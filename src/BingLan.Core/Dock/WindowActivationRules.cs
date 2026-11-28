@@ -30,9 +30,24 @@ public static class WindowActivationRules
         nint currentForegroundRoot,
         uint? inputTickAtRequest,
         uint? currentInputTick) =>
+        CanRetryForegroundRequest(
+            originalForegroundRoot,
+            currentForegroundRoot,
+            inputTickAtRequest,
+            currentInputTick,
+            targetRoot: 0);
+
+    public static bool CanRetryForegroundRequest(
+        nint originalForegroundRoot,
+        nint currentForegroundRoot,
+        uint? inputTickAtRequest,
+        uint? currentInputTick,
+        nint targetRoot) =>
         inputTickAtRequest.HasValue
         && inputTickAtRequest == currentInputTick
-        && (currentForegroundRoot == 0 || currentForegroundRoot == originalForegroundRoot);
+        && (currentForegroundRoot == 0
+            || currentForegroundRoot == originalForegroundRoot
+            || (targetRoot != 0 && currentForegroundRoot == targetRoot));
 
     public static bool ShouldIncludeTopLevelWindow(
         bool isAppWindow,

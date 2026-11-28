@@ -84,7 +84,7 @@ internal static class WindowCommandService
         {
             cooldown.Clear(restored.Handle);
         }
-        return await FocusAsync(target, action == DockClickAction.RestoreAndActivate, name);
+        return await FocusAsync(target, action == DockClickAction.RestoreAndActivate, name, liveWindowCount: live.Count);
     }
 
     internal static Task<WindowCommandResult> FocusAttentionAsync(
@@ -98,14 +98,19 @@ internal static class WindowCommandService
             handle => handle == attentionWindow ? 2 : 0);
         return selected is null
             ? Task.FromResult(new WindowCommandResult(false, "窗口已关闭", NoLiveWindows: true))
-            : FocusAsync(live.First(entry => entry.Window.Handle == selected.Handle).Window, selected.IsMinimized, displayName);
+            : FocusAsync(
+                live.First(entry => entry.Window.Handle == selected.Handle).Window,
+                selected.IsMinimized,
+                displayName,
+                liveWindowCount: live.Count);
     }
 
     internal static async Task<WindowCommandResult> FocusAsync(
         TrackedWindow target,
         bool restore,
         string? displayName = null,
-        bool flashOnFailure = true)
+        bool flashOnFailure = true,
+        int liveWindowCount = 1)
     {
         var name = string.IsNullOrWhiteSpace(displayName) ? target.Title : displayName;
         var handle = target.Handle;
@@ -114,12 +119,38 @@ internal static class WindowCommandService
             return new WindowCommandResult(false, "窗口已关闭", NoLiveWindows: true);
         }
 
+        var targetRoot = GetRootOwnerOrSelf(handle);
         var originalForeground = GetRootOwnerOrSelf(DockNativeMethods.GetForegroundWindow());
         var inputTick = ShellSurfaceNativeMethods.GetLastInputTick();
         var deadline = Environment.TickCount64 + ForegroundRequestLifetimeMs;
-        if (restore)
+        var needsRestore = restore || DockNativeMethods.IsIconic(handle);
+
+        if (needsRestore)
         {
-            DockNativeMethods.ShowWindowAsync(handle, DockNativeMethods.SwRestore);
+            var restoreAccepted = DockNativeMethods.ShowWindowAsync(handle, DockNativeMethods.SwRestore);
+            if (ShellSurfaceNativeMethods.IsWindowElevated(handle))
+            {
+                if (restoreAccepted)
+                {
+                    // ShowWindowAsync posts asynchronously and may return true even when UIPI
+                    // drops the restore of an elevated window; wait one tick before delegating.
+                    await Task.Delay(ForegroundConfirmationDelayMs);
+                    if (!IsLiveFocusWindow(target))
+                    {
+                        return new WindowCommandResult(false, "窗口已关闭", NoLiveWindows: true);
+                    }
+                }
+
+                if (DockNativeMethods.IsIconic(handle))
+                {
+                    var restoredResult = await TryRestoreElevatedViaTaskbarAsync(target, name, liveWindowCount);
+                    if (restoredResult is not null)
+                    {
+                        return restoredResult;
+                    }
+                    return BuildFocusFailureResult(handle, name, flashOnFailure);
+                }
+            }
         }
 
         var activationTarget = ResolvePopupOrSelf(handle);
@@ -141,8 +172,12 @@ internal static class WindowCommandService
 
             if (pass > 0 && (Environment.TickCount64 > deadline
                 || !WindowActivationRules.CanRetryForegroundRequest(
-                    originalForeground, foregroundRoot, inputTick, ShellSurfaceNativeMethods.GetLastInputTick())))
+                    originalForeground, foregroundRoot, inputTick, ShellSurfaceNativeMethods.GetLastInputTick(), targetRoot)))
             {
+                if (minimized && ShellSurfaceNativeMethods.IsWindowElevated(handle))
+                {
+                    break;
+                }
                 return new WindowCommandResult(false, string.Empty);
             }
             if (!requestAccepted && (ShellSurfaceNativeMethods.IsWindowElevated(activationTarget)
@@ -163,6 +198,26 @@ internal static class WindowCommandService
         }
 
         return BuildFocusFailureResult(handle, name, flashOnFailure);
+    }
+
+    private static async Task<WindowCommandResult?> TryRestoreElevatedViaTaskbarAsync(
+        TrackedWindow target,
+        string name,
+        int liveWindowCount)
+    {
+        var outcome = await TaskbarWindowRestorer.TryRestoreElevatedWindowAsync(
+            target,
+            name,
+            liveWindowCount,
+            IsLiveFocusWindow,
+            ResolvePopupOrSelf,
+            ReadWindowOwner);
+        return outcome switch
+        {
+            TaskbarRestoreOutcome.Restored => new WindowCommandResult(true, $"已切换到 {name}"),
+            TaskbarRestoreOutcome.WindowClosed => new WindowCommandResult(false, "窗口已关闭", NoLiveWindows: true),
+            _ => null
+        };
     }
 
     /// <summary>
