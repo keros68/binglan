@@ -132,7 +132,7 @@ public sealed class DockState
     public bool ReleaseWhenMaximized { get; set; }
 
     /// <summary>Include background maximized windows on the Dock's monitor when releasing reserved space.</summary>
-    public bool ReleaseForBackgroundMaximizedWindow { get; set; }
+    public bool ReleaseForBackgroundMaximizedWindow { get; set; } = true;
 
     /// <summary>
     /// Whether smart hide keeps the dock tucked away until the pointer reaches its edge
