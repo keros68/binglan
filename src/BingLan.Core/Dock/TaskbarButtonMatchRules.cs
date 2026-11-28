@@ -9,7 +9,9 @@ public sealed record TaskbarButtonCandidate(
     string Name,
     bool IsEnabled,
     bool CanInvoke,
-    bool FromTaskListHost = false);
+    bool FromTaskListHost = false,
+    bool CanExpand = false,
+    bool ControlsTargetWindow = false);
 
 public sealed record TaskbarThumbnailCandidate(
     int Index,
@@ -18,14 +20,24 @@ public sealed record TaskbarThumbnailCandidate(
     string Name,
     bool IsEnabled,
     bool CanInvoke,
-    bool CanSelect);
+    bool CanSelect,
+    bool IsListItem = false);
 
 public sealed record TaskbarRestoreTarget(
     string? AppUserModelId,
     string? ExecutablePath,
     string? WindowTitle,
     string? DisplayName,
-    int LiveWindowCount = 1);
+    int? LiveWindowCount = null);
+
+public sealed record TaskbarButtonMatch(TaskbarButtonCandidate Candidate, bool IsGrouped);
+
+public enum TaskbarRestoreOutcome
+{
+    NotRestored,
+    Restored,
+    WindowClosed
+}
 
 /// <summary>
 /// Matches a minimized elevated window to its Explorer taskbar button (and, for combined
@@ -56,7 +68,7 @@ public static class TaskbarButtonMatchRules
     {
         ArgumentNullException.ThrowIfNull(candidate);
 
-        if (!candidate.IsEnabled || !candidate.CanInvoke)
+        if (!candidate.IsEnabled || !(candidate.CanInvoke || candidate.CanExpand))
         {
             return false;
         }
@@ -140,7 +152,7 @@ public static class TaskbarButtonMatchRules
         return false;
     }
 
-    public static TaskbarButtonCandidate? SelectTaskbarButton(
+    public static TaskbarButtonMatch? SelectTaskbarButton(
         IReadOnlyList<TaskbarButtonCandidate> candidates,
         TaskbarRestoreTarget target,
         Func<Guid, string?>? resolveKnownFolder = null)
@@ -158,8 +170,17 @@ public static class TaskbarButtonMatchRules
         var targetExe = string.IsNullOrWhiteSpace(target.ExecutablePath)
             ? null
             : WindowGrouping.NormalizeExecutablePath(target.ExecutablePath);
-        var targetTitle = NullIfBlank(target.WindowTitle);
+        // Without any application identity a title alone cannot rule out another application's button.
+        if (targetAumid is null && targetExe is null)
+        {
+            return null;
+        }
+
+        var targetTitle = string.IsNullOrWhiteSpace(target.WindowTitle) ? null : target.WindowTitle;
         var targetDisplayName = NullIfBlank(target.DisplayName);
+        var exeName = Path.GetFileNameWithoutExtension(targetExe);
+        TaskbarButtonMatch? Confirm(TaskbarButtonCandidate candidate) =>
+            ConfirmRunningButton(candidate, targetTitle, target.LiveWindowCount);
 
         // Tier 1: Exact AppId match (AUMID or normalized executable path after KnownFolder expansion).
         var identityMatches = new List<TaskbarButtonCandidate>();
@@ -187,12 +208,22 @@ public static class TaskbarButtonMatchRules
 
         if (identityMatches.Count == 1)
         {
-            return identityMatches[0];
+            return Confirm(identityMatches[0]);
         }
 
         if (identityMatches.Count > 1)
         {
-            return DisambiguateByWindowTitle(identityMatches, targetTitle);
+            var exact = identityMatches.Where(c => targetTitle is not null && string.Equals(c.Name, targetTitle, StringComparison.Ordinal)).ToArray();
+            if (exact.Length != 1 || !exact[0].CanInvoke
+                || !TryExtractAppId(exact[0].AutomationId, out var exactAppId)
+                || identityMatches.Count(c => TryExtractAppId(c.AutomationId, out var id)
+                    && string.Equals(id, exactAppId, StringComparison.OrdinalIgnoreCase)) < 2
+                || TryParseRunningButtonLabel(exact[0].Name, out _, out _))
+            {
+                return null;
+            }
+
+            return new TaskbarButtonMatch(exact[0], IsGrouped: false);
         }
 
         // Tier 2: Unique name match for Win10 MSTaskListWClass or shortcuts with an opaque AppId.
@@ -200,12 +231,15 @@ public static class TaskbarButtonMatchRules
         var fallbackPool = new List<TaskbarButtonCandidate>(eligible.Length);
         foreach (var candidate in eligible)
         {
-            if (targetExe is not null
-                && TryExtractAppId(candidate.AutomationId, out var rawAppId)
-                && TryResolveAppIdPath(rawAppId, resolveKnownFolder, out var resolvedPath)
-                && !string.Equals(resolvedPath, targetExe, StringComparison.OrdinalIgnoreCase))
+            if (TryExtractAppId(candidate.AutomationId, out var rawAppId))
             {
-                continue;
+                var conflicts = TryResolveAppIdPath(rawAppId, resolveKnownFolder, out var resolvedPath)
+                    ? targetExe is not null && !string.Equals(resolvedPath, targetExe, StringComparison.OrdinalIgnoreCase)
+                    : targetAumid is not null && !string.Equals(rawAppId, targetAumid, StringComparison.OrdinalIgnoreCase);
+                if (conflicts)
+                {
+                    continue;
+                }
             }
 
             fallbackPool.Add(candidate);
@@ -219,11 +253,13 @@ public static class TaskbarButtonMatchRules
         if (targetTitle is not null)
         {
             var titleMatches = fallbackPool
-                .Where(c => EqualsTrimmed(c.Name, targetTitle) || MatchesRunningButtonLabel(c.Name, targetTitle))
+                .Where(c => string.Equals(c.Name, targetTitle, StringComparison.Ordinal)
+                    || (TryParseRunningButtonLabel(c.Name, out var label, out _)
+                        && string.Equals(label, targetTitle, StringComparison.Ordinal)))
                 .ToArray();
             if (titleMatches.Length == 1)
             {
-                return titleMatches[0];
+                return Confirm(titleMatches[0]);
             }
             if (titleMatches.Length > 1)
             {
@@ -238,7 +274,7 @@ public static class TaskbarButtonMatchRules
                 .ToArray();
             if (displayMatches.Length == 1)
             {
-                return displayMatches[0];
+                return Confirm(displayMatches[0]);
             }
             if (displayMatches.Length > 1)
             {
@@ -246,18 +282,14 @@ public static class TaskbarButtonMatchRules
             }
         }
 
-        if (targetExe is not null)
+        if (!string.IsNullOrWhiteSpace(exeName) && exeName.Length >= 2)
         {
-            var exeName = Path.GetFileNameWithoutExtension(targetExe);
-            if (!string.IsNullOrWhiteSpace(exeName) && exeName.Length >= 2)
+            var exeMatches = fallbackPool
+                .Where(c => MatchesRunningButtonLabel(c.Name, exeName))
+                .ToArray();
+            if (exeMatches.Length == 1)
             {
-                var exeMatches = fallbackPool
-                    .Where(c => MatchesRunningButtonLabel(c.Name, exeName))
-                    .ToArray();
-                if (exeMatches.Length == 1)
-                {
-                    return exeMatches[0];
-                }
+                return Confirm(exeMatches[0]);
             }
         }
 
@@ -270,118 +302,103 @@ public static class TaskbarButtonMatchRules
     {
         ArgumentNullException.ThrowIfNull(candidates);
 
-        var title = NullIfBlank(windowTitle);
-        if (title is null)
+        if (string.IsNullOrWhiteSpace(windowTitle))
         {
             return null;
         }
 
-        var actionable = candidates
-            .Where(c => c.IsEnabled
-                && (c.CanInvoke || c.CanSelect)
-                && !string.IsNullOrWhiteSpace(c.Name)
-                && !IsCloseThumbnailButton(c, title))
-            .ToArray();
-        if (actionable.Length == 0)
+        var exact = candidates.Where(c => string.Equals(c.Name, windowTitle, StringComparison.Ordinal)).ToArray();
+        if (exact.Length != 1 || !exact[0].IsEnabled || !(exact[0].CanInvoke || exact[0].CanSelect))
         {
             return null;
         }
 
-        var exact = actionable.Where(c => EqualsTrimmed(c.Name, title)).ToArray();
-        if (exact.Length == 1)
-        {
-            return exact[0];
-        }
-        if (exact.Length > 1)
+        var item = exact[0];
+        if (item.AutomationId.Contains("Close", StringComparison.OrdinalIgnoreCase)
+            || item.ClassName.Contains("Close", StringComparison.OrdinalIgnoreCase))
         {
             return null;
         }
 
-        var prefix = actionable.Where(c => StartsWithTitleBoundary(c.Name, title)).ToArray();
-        return prefix.Length == 1 ? prefix[0] : null;
+        return item.IsListItem || item.ClassName == "TaskListThumbnail" ? item : null;
     }
 
-    internal static bool MatchesRunningButtonLabel(string? buttonName, string label)
+    public static TaskbarRestoreOutcome EvaluateRestore(bool isLive, bool isMinimized, bool isTargetForeground)
     {
-        if (string.IsNullOrWhiteSpace(buttonName) || string.IsNullOrWhiteSpace(label))
+        if (!isLive)
+        {
+            return TaskbarRestoreOutcome.WindowClosed;
+        }
+
+        return !isMinimized && isTargetForeground
+            ? TaskbarRestoreOutcome.Restored
+            : TaskbarRestoreOutcome.NotRestored;
+    }
+
+    private static TaskbarButtonMatch? ConfirmRunningButton(
+        TaskbarButtonCandidate candidate, string? targetTitle, int? liveWindowCount)
+    {
+        var hasRunningCount = TryParseRunningButtonLabel(candidate.Name, out _, out var count);
+        if (hasRunningCount && count > 1)
+        {
+            return candidate.CanExpand ? new TaskbarButtonMatch(candidate, IsGrouped: true) : null;
+        }
+
+        // A counted label describes the app or shortcut, even when it equals a window title.
+        var confirmedTitle = candidate.ControlsTargetWindow
+            && string.Equals(candidate.Name, targetTitle, StringComparison.Ordinal);
+        return candidate.CanInvoke && !candidate.CanExpand
+            && (confirmedTitle || (hasRunningCount && liveWindowCount == 1))
+            ? new TaskbarButtonMatch(candidate, IsGrouped: false)
+            : null;
+    }
+
+    private static bool MatchesRunningButtonLabel(string buttonName, string label) =>
+        TryParseRunningButtonLabel(buttonName, out var runningLabel, out _) && EqualsTrimmed(runningLabel, label);
+
+    private static bool TryParseRunningButtonLabel(string buttonName, out string label, out int count)
+    {
+        label = string.Empty;
+        count = 0;
+        var name = buttonName.Trim();
+        var separator = name.LastIndexOf(" - ", StringComparison.Ordinal);
+        if (separator <= 0)
         {
             return false;
         }
 
-        var trimmed = buttonName.Trim();
-        var prefix = label.Trim() + " - ";
-        if (!trimmed.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) || trimmed.Length <= prefix.Length)
+        var suffix = name.AsSpan(separator + 3);
+        var digits = 0;
+        while (digits < suffix.Length && char.IsAsciiDigit(suffix[digits]))
+        {
+            digits++;
+        }
+
+        if (!int.TryParse(suffix[..digits], out count) || count < 1)
         {
             return false;
         }
 
-        // Windows formats running taskbar labels across locales as "<Name> - <count> <localized text>".
-        return char.IsAsciiDigit(trimmed[prefix.Length]);
-    }
-
-    private static TaskbarButtonCandidate? DisambiguateByWindowTitle(
-        IReadOnlyList<TaskbarButtonCandidate> matches,
-        string? targetTitle)
-    {
-        if (targetTitle is null)
+        // Require a recognized running-window label. A title such as "Build - 2 errors"
+        // also ends in digits and text, and is not evidence of a running or combined button.
+        var description = suffix[digits..].Trim();
+        if (description is not ("个运行窗口" or "個執行中的視窗" or "個執行中視窗" or "個の実行中のウィンドウ" or "個の実行中のウインドウ")
+            && !description.Equals(count == 1 ? "running window" : "running windows", StringComparison.OrdinalIgnoreCase)
+            && !description.Equals(count == 1 ? "laufendes Fenster" : "laufende Fenster", StringComparison.OrdinalIgnoreCase)
+            && !description.Equals(count == 1 ? "ausgeführt Fenster" : "ausgeführte Fenster", StringComparison.OrdinalIgnoreCase)
+            && !description.Equals(count == 1 ? "fenêtre en cours d’exécution" : "fenêtres en cours d’exécution", StringComparison.OrdinalIgnoreCase)
+            && !description.Equals(count == 1 ? "fenêtre en cours d'exécution" : "fenêtres en cours d'exécution", StringComparison.OrdinalIgnoreCase))
         {
-            return null;
+            return false;
         }
 
-        var exact = matches.Where(c => EqualsTrimmed(c.Name, targetTitle)).ToArray();
-        if (exact.Length == 1)
-        {
-            return exact[0];
-        }
-
-        var prefix = matches.Where(c => StartsWithTitleBoundary(c.Name, targetTitle)).ToArray();
-        if (prefix.Length == 1)
-        {
-            return prefix[0];
-        }
-
-        var contains = matches
-            .Where(c => !string.IsNullOrWhiteSpace(c.Name)
-                && c.Name.Contains(targetTitle, StringComparison.OrdinalIgnoreCase))
-            .ToArray();
-        return contains.Length == 1 ? contains[0] : null;
-    }
-
-    private static bool IsCloseThumbnailButton(TaskbarThumbnailCandidate candidate, string windowTitle)
-    {
-        if (candidate.AutomationId.Contains("Close", StringComparison.OrdinalIgnoreCase)
-            || candidate.ClassName.Contains("Close", StringComparison.OrdinalIgnoreCase))
-        {
-            return true;
-        }
-
-        var name = candidate.Name.Trim();
-        return (name.StartsWith("关闭", StringComparison.Ordinal)
-                && !windowTitle.StartsWith("关闭", StringComparison.Ordinal))
-            || (name.StartsWith("Close", StringComparison.OrdinalIgnoreCase)
-                && !windowTitle.StartsWith("Close", StringComparison.OrdinalIgnoreCase));
+        label = name[..separator];
+        return true;
     }
 
     private static bool EqualsTrimmed(string? value, string expected) =>
         !string.IsNullOrWhiteSpace(value)
         && string.Equals(value.Trim(), expected, StringComparison.OrdinalIgnoreCase);
-
-    private static bool StartsWithTitleBoundary(string? value, string title)
-    {
-        if (string.IsNullOrWhiteSpace(value))
-        {
-            return false;
-        }
-
-        var trimmed = value.Trim();
-        if (!trimmed.StartsWith(title, StringComparison.OrdinalIgnoreCase) || trimmed.Length <= title.Length)
-        {
-            return false;
-        }
-
-        var next = trimmed[title.Length];
-        return char.IsWhiteSpace(next) || next is '-' or '—' or '–';
-    }
 
     private static string? NullIfBlank(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();

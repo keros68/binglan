@@ -98,11 +98,11 @@ internal static class WindowCommandService
             handle => handle == attentionWindow ? 2 : 0);
         return selected is null
             ? Task.FromResult(new WindowCommandResult(false, "窗口已关闭", NoLiveWindows: true))
+            // These are one process instance's windows, so the application's window count stays unknown.
             : FocusAsync(
                 live.First(entry => entry.Window.Handle == selected.Handle).Window,
                 selected.IsMinimized,
-                displayName,
-                liveWindowCount: live.Count);
+                displayName);
     }
 
     internal static async Task<WindowCommandResult> FocusAsync(
@@ -110,7 +110,7 @@ internal static class WindowCommandService
         bool restore,
         string? displayName = null,
         bool flashOnFailure = true,
-        int liveWindowCount = 1)
+        int? liveWindowCount = null)
     {
         var name = string.IsNullOrWhiteSpace(displayName) ? target.Title : displayName;
         var handle = target.Handle;
@@ -120,7 +120,8 @@ internal static class WindowCommandService
         }
 
         var targetRoot = GetRootOwnerOrSelf(handle);
-        var originalForeground = GetRootOwnerOrSelf(DockNativeMethods.GetForegroundWindow());
+        var originalForeground = DockNativeMethods.GetForegroundWindow();
+        var originalForegroundRoot = GetRootOwnerOrSelf(originalForeground);
         var inputTick = ShellSurfaceNativeMethods.GetLastInputTick();
         var deadline = Environment.TickCount64 + ForegroundRequestLifetimeMs;
         var needsRestore = restore || DockNativeMethods.IsIconic(handle);
@@ -143,7 +144,8 @@ internal static class WindowCommandService
 
                 if (DockNativeMethods.IsIconic(handle))
                 {
-                    var restoredResult = await TryRestoreElevatedViaTaskbarAsync(target, name, liveWindowCount);
+                    var restoredResult = await TryRestoreElevatedViaTaskbarAsync(
+                        target, name, liveWindowCount, originalForeground, inputTick);
                     if (restoredResult is not null)
                     {
                         return restoredResult;
@@ -172,7 +174,7 @@ internal static class WindowCommandService
 
             if (pass > 0 && (Environment.TickCount64 > deadline
                 || !WindowActivationRules.CanRetryForegroundRequest(
-                    originalForeground, foregroundRoot, inputTick, ShellSurfaceNativeMethods.GetLastInputTick(), targetRoot)))
+                    originalForegroundRoot, foregroundRoot, inputTick, ShellSurfaceNativeMethods.GetLastInputTick(), targetRoot)))
             {
                 if (minimized && ShellSurfaceNativeMethods.IsWindowElevated(handle))
                 {
@@ -203,12 +205,16 @@ internal static class WindowCommandService
     private static async Task<WindowCommandResult?> TryRestoreElevatedViaTaskbarAsync(
         TrackedWindow target,
         string name,
-        int liveWindowCount)
+        int? liveWindowCount,
+        nint originalForeground,
+        uint? inputTick)
     {
         var outcome = await TaskbarWindowRestorer.TryRestoreElevatedWindowAsync(
             target,
             name,
             liveWindowCount,
+            originalForeground,
+            inputTick,
             IsLiveFocusWindow,
             ResolvePopupOrSelf,
             ReadWindowOwner);
@@ -511,7 +517,7 @@ internal static class WindowCommandService
         return WindowCommandResult.TrayRevealFailed(app.DisplayName);
     }
 
-    private static Task<WindowCommandResult> FocusRevealedHandleAsync(
+    private static async Task<WindowCommandResult> FocusRevealedHandleAsync(
         nint handle,
         uint processId,
         DockPinnedApp app)
@@ -524,7 +530,23 @@ internal static class WindowCommandService
             app.ExecutablePath,
             false,
             DockNativeMethods.IsIconic(handle));
-        return FocusAsync(tracked, tracked.IsMinimized, app.DisplayName);
+        int? liveWindowCount = null;
+        if (tracked.IsMinimized && ShellSurfaceNativeMethods.IsWindowElevated(handle))
+        {
+            var windows = await Task.Run(() => new WindowCatalog().Capture());
+            var liveTarget = windows.FirstOrDefault(window => window.Handle == handle && window.ProcessId == processId);
+            if (liveTarget is not null)
+            {
+                tracked = liveTarget;
+                var identity = WindowGrouping.IdentityKey(liveTarget);
+                liveWindowCount = windows.Count(window => window.ProcessId == processId
+                    || string.Equals(WindowGrouping.IdentityKey(window), identity, StringComparison.OrdinalIgnoreCase)
+                    || (!string.IsNullOrWhiteSpace(liveTarget.ExecutablePath)
+                        && string.Equals(window.ExecutablePath, liveTarget.ExecutablePath, StringComparison.OrdinalIgnoreCase)));
+            }
+        }
+
+        return await FocusAsync(tracked, tracked.IsMinimized, app.DisplayName, liveWindowCount: liveWindowCount);
     }
 
     internal static WindowCommandResult Close(IEnumerable<TrackedWindow> windows)
