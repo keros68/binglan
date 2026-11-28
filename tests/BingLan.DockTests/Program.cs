@@ -92,6 +92,7 @@ Run("微信双开提醒：跨实例托盘闪烁、辅助进程归属、最近闪
 Run("微信辅助进程按父进程创建时间和最近的主程序归属", TestWeChatHelperProcessIdentity);
 Run("微信共享热键区分已退出进程与未能读取身份的运行进程", TestRunningHotkeyCandidateSnapshot);
 Run("Dock 结束应用：同目录托盘宿主/子进程/启动器联动清理与系统/多应用安全边界", TestDockQuitProcessTreeAndSafety);
+Run("管理员窗口最小化经任务栏按钮匹配与缩略图 disambiguation 规则", TestTaskbarButtonMatchRules);
 
 if (failures.Count > 0)
 {
@@ -3026,6 +3027,10 @@ static void TestForegroundRequestRetry()
     Assert(WindowActivationRules.CanRetryForegroundRequest(1, 1, 100, 100), "原前台和输入均未变化时允许重试");
     Assert(WindowActivationRules.CanRetryForegroundRequest(1, 0, 100, 100), "窗口切换间的空前台允许重试");
     Assert(!WindowActivationRules.CanRetryForegroundRequest(1, 2, 100, 100), "资源管理器等其他窗口取得前台后应取消重试");
+    Assert(WindowActivationRules.CanRetryForegroundRequest(1, 2, 100, 100, targetRoot: 2),
+        "目标窗口自身刚拿到前台但仍在还原中时应继续等待，不能当成其他窗口抢占而静默失败");
+    Assert(!WindowActivationRules.CanRetryForegroundRequest(1, 3, 100, 100, targetRoot: 2),
+        "无关窗口取得前台后仍应取消重试");
     Assert(!WindowActivationRules.CanRetryForegroundRequest(1, 1, 100, 101), "右 Alt 等新输入应取消重试");
     Assert(!WindowActivationRules.CanRetryForegroundRequest(1, 1, null, null), "读取不到输入时间时不得重试");
 }
@@ -4171,6 +4176,117 @@ static void TestDockQuitProcessTreeAndSafety()
             new(9302, 500, null, null)
         ]);
     Assert(unidentifiedTargets.Count == 0, "没有可执行路径或 AUMID 的窗口快照不能授权结束进程");
+}
+
+static void TestTaskbarButtonMatchRules()
+{
+    var systemFolderId = new Guid("1AC14E77-02E7-4E5D-B744-2EB1AE5198B7");
+    var programFilesId = new Guid("6D809377-6AF0-444B-8957-A3773F02200E");
+    string? ResolveKnownFolder(Guid id) =>
+        id == systemFolderId ? @"C:\Windows\System32"
+        : id == programFilesId ? @"C:\Program Files"
+        : null;
+
+    var buttons = new TaskbarButtonCandidate[]
+    {
+        new(0, "StartButton", "Start", "开始", IsEnabled: true, CanInvoke: true),
+        new(1, "SystemTrayIcon", "SystemTray.OmniButton", "任务管理器", IsEnabled: true, CanInvoke: true),
+        new(2, $"Appid: {{{systemFolderId}}}\\Taskmgr.exe", "Taskbar.TaskListButton", "任务管理器 - 1 个运行窗口", IsEnabled: true, CanInvoke: true),
+        new(3, "Appid: Microsoft.WindowsTerminal_8wekyb3d8bbwe!App", "Taskbar.TaskListButton", "终端 - 1 个运行窗口", IsEnabled: true, CanInvoke: true),
+        new(4, @"Appid: D:\Tools\AdminTool\Tool.exe", "Taskbar.TaskListButton", "AdminTool - 1 running window", IsEnabled: true, CanInvoke: true),
+        new(5, "Appid: Vendor.CustomApp", "Taskbar.TaskListButton", "自定义工具 - 1 个运行窗口", IsEnabled: true, CanInvoke: true),
+        new(6, $"Appid: {{{programFilesId}}}\\Other\\Other.exe", "Taskbar.TaskListButton", "PinnedOnly", IsEnabled: true, CanInvoke: true),
+        new(7, $"Appid: {{{programFilesId}}}\\Disabled\\App.exe", "Taskbar.TaskListButton", "Disabled - 1 running window", IsEnabled: false, CanInvoke: true),
+    };
+
+    var taskMgr = TaskbarButtonMatchRules.SelectTaskbarButton(
+        buttons,
+        new TaskbarRestoreTarget(null, @"C:\Windows\System32\Taskmgr.exe", "任务管理器", "任务管理器"),
+        ResolveKnownFolder);
+    AssertEqual(2, taskMgr?.Index ?? -1, "KnownFolder GUID 前缀的 Appid 应展开并精确匹配可执行路径");
+
+    var terminal = TaskbarButtonMatchRules.SelectTaskbarButton(
+        buttons,
+        new TaskbarRestoreTarget("Microsoft.WindowsTerminal_8wekyb3d8bbwe!App", @"C:\Program Files\WindowsApps\wt.exe", "管理员: Windows PowerShell", "终端"),
+        ResolveKnownFolder);
+    AssertEqual(3, terminal?.Index ?? -1, "带 AUMID 的打包应用应按 Appid 精确匹配");
+
+    var directPath = TaskbarButtonMatchRules.SelectTaskbarButton(
+        buttons,
+        new TaskbarRestoreTarget(null, @"d:/tools/admintool/tool.exe", "AdminTool", "AdminTool"),
+        ResolveKnownFolder);
+    AssertEqual(4, directPath?.Index ?? -1, "非 KnownFolder 路径的 Appid 应规范化后匹配可执行路径");
+
+    var opaqueAppId = TaskbarButtonMatchRules.SelectTaskbarButton(
+        buttons,
+        new TaskbarRestoreTarget(null, @"C:\Tools\CustomTool\custom.exe", "主界面", "自定义工具"),
+        ResolveKnownFolder);
+    AssertEqual(5, opaqueAppId?.Index ?? -1, "非路径形式自定义 Appid 在名称唯一且带运行计数时应回退匹配");
+
+    var exeMismatchGuard = TaskbarButtonMatchRules.SelectTaskbarButton(
+        buttons,
+        new TaskbarRestoreTarget(null, @"C:\Other\FakeTaskmgr.exe", "任务管理器", "任务管理器"),
+        ResolveKnownFolder);
+    Assert(exeMismatchGuard is null, "Appid 已解析为不同可执行文件路径时不得被名称回退误点");
+
+    var pinnedNotRunning = TaskbarButtonMatchRules.SelectTaskbarButton(
+        buttons,
+        new TaskbarRestoreTarget(null, @"C:\Unknown\PinnedOnly.exe", "Different Title", "PinnedOnly"),
+        ResolveKnownFolder);
+    Assert(pinnedNotRunning is null, "未带运行窗口计数且不匹配窗口标题的纯固定按钮不应被名称回退误点");
+
+    var disabledMatch = TaskbarButtonMatchRules.SelectTaskbarButton(
+        buttons,
+        new TaskbarRestoreTarget(null, @"C:\Program Files\Disabled\App.exe", "Disabled", "Disabled"),
+        ResolveKnownFolder);
+    Assert(disabledMatch is null, "禁用按钮不应被选中");
+
+    // 不合并任务栏按钮模式下同应用多窗口共享同一 Appid，应按窗口标题消歧。
+    var uncombined = new TaskbarButtonCandidate[]
+    {
+        new(0, $"Appid: {{{systemFolderId}}}\\cmd.exe", "Taskbar.TaskListButton", "管理员: 命令提示符 - 构建", IsEnabled: true, CanInvoke: true),
+        new(1, $"Appid: {{{systemFolderId}}}\\cmd.exe", "Taskbar.TaskListButton", "管理员: 命令提示符 - 日志", IsEnabled: true, CanInvoke: true),
+    };
+    var matchedUncombined = TaskbarButtonMatchRules.SelectTaskbarButton(
+        uncombined,
+        new TaskbarRestoreTarget(null, @"C:\Windows\System32\cmd.exe", "管理员: 命令提示符 - 日志", "命令提示符", LiveWindowCount: 2),
+        ResolveKnownFolder);
+    AssertEqual(1, matchedUncombined?.Index ?? -1, "同 Appid 多按钮应按窗口标题精确选中目标窗口");
+
+    var ambiguousUncombined = TaskbarButtonMatchRules.SelectTaskbarButton(
+        uncombined,
+        new TaskbarRestoreTarget(null, @"C:\Windows\System32\cmd.exe", "不存在的标题", "命令提示符", LiveWindowCount: 2),
+        ResolveKnownFolder);
+    Assert(ambiguousUncombined is null, "同 Appid 多按钮无法按标题消歧时应放弃而不乱点");
+
+    // Windows 10 MSTaskListWClass 按钮无 Appid，应按唯一运行窗口名称匹配。
+    var win10Buttons = new TaskbarButtonCandidate[]
+    {
+        new(0, string.Empty, string.Empty, "任务管理器 - 1 个运行窗口", IsEnabled: true, CanInvoke: true, FromTaskListHost: true),
+        new(1, string.Empty, string.Empty, "记事本 - 1 个运行窗口", IsEnabled: true, CanInvoke: true, FromTaskListHost: true),
+    };
+    var win10Match = TaskbarButtonMatchRules.SelectTaskbarButton(
+        win10Buttons,
+        new TaskbarRestoreTarget(null, @"C:\Windows\System32\Taskmgr.exe", "任务管理器", "任务管理器"));
+    AssertEqual(0, win10Match?.Index ?? -1, "Windows 10 任务列表宿主中的按钮应按唯一运行标签匹配");
+
+    // 多窗口缩略图浮层应排除关闭按钮，并按唯一窗口标题选中。
+    var thumbnails = new TaskbarThumbnailCandidate[]
+    {
+        new(0, "CloseButton", "Button", "关闭 管理员: 命令提示符 - 日志", IsEnabled: true, CanInvoke: true, CanSelect: false),
+        new(1, "ThumbnailItem1", "TaskListThumbnail", "管理员: 命令提示符 - 构建", IsEnabled: true, CanInvoke: true, CanSelect: false),
+        new(2, "ThumbnailItem2", "TaskListThumbnail", "管理员: 命令提示符 - 日志", IsEnabled: true, CanInvoke: true, CanSelect: false),
+    };
+    var thumbMatch = TaskbarButtonMatchRules.SelectThumbnailItem(thumbnails, "管理员: 命令提示符 - 日志");
+    AssertEqual(2, thumbMatch?.Index ?? -1, "缩略图匹配应选中目标窗口项并跳过关闭按钮");
+
+    var duplicateThumbs = new TaskbarThumbnailCandidate[]
+    {
+        new(0, "ThumbnailItem1", "TaskListThumbnail", "管理员: 命令提示符", IsEnabled: true, CanInvoke: true, CanSelect: false),
+        new(1, "ThumbnailItem2", "TaskListThumbnail", "管理员: 命令提示符", IsEnabled: true, CanInvoke: true, CanSelect: false),
+    };
+    Assert(TaskbarButtonMatchRules.SelectThumbnailItem(duplicateThumbs, "管理员: 命令提示符") is null,
+        "同名缩略图存在歧义时应返回 null");
 }
 
 static void AssertEqual<T>(T expected, T actual, string message)

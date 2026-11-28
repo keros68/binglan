@@ -17,9 +17,11 @@ internal static class KnownFolders
         nint token,
         out nint path);
 
-    public static string? GetDownloadsPath()
+    public static string? GetDownloadsPath() => GetPath(DownloadsFolderId);
+
+    public static string? GetPath(Guid folderId)
     {
-        if (SHGetKnownFolderPath(DownloadsFolderId, 0, 0, out var pathPtr) != 0 || pathPtr == 0)
+        if (SHGetKnownFolderPath(folderId, 0, 0, out var pathPtr) != 0 || pathPtr == 0)
         {
             return null;
         }
