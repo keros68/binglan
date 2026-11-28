@@ -269,11 +269,11 @@ internal sealed class TaskbarMinimizeFocusGuard : IDisposable
             && !DockNativeMethods.SetForegroundWindow(shellWindow)
             && Interlocked.CompareExchange(ref _desktopFocusPending, 1, 0) == 0)
         {
-            _ = Task.Run(() => TryFocusDesktopIconListAsync(taskbarWindow, shellWindow, minimizedWindow, inputTick, deadline));
+            _ = Task.Run(() => TryFocusDesktopViewAsync(taskbarWindow, shellWindow, minimizedWindow, inputTick, deadline));
         }
     }
 
-    private async Task TryFocusDesktopIconListAsync(nint taskbarWindow, nint shellWindow, nint minimizedWindow, uint inputTick, long deadline)
+    private async Task TryFocusDesktopViewAsync(nint taskbarWindow, nint shellWindow, nint minimizedWindow, uint inputTick, long deadline)
     {
         try
         {
@@ -291,15 +291,15 @@ internal sealed class TaskbarMinimizeFocusGuard : IDisposable
 
             var view = NativeMethods.FindWindowExW(desktop, 0, "SHELLDLL_DefView", null);
             var icons = view == 0 ? 0 : NativeMethods.FindWindowExW(view, 0, "SysListView32", null);
-            if (icons == 0 || !DockNativeMethods.IsWindowVisible(icons))
+            var focusWindow = icons != 0 && DockNativeMethods.IsWindowVisible(icons) ? icons : view;
+            if (focusWindow == 0 || !DockNativeMethods.IsWindowVisible(focusWindow))
             {
                 return;
             }
 
-            // Explorer's desktop list can take keyboard focus even when Windows refuses
-            // to activate Progman from BingLan. A stalled provider keeps this one attempt
-            // pending without blocking the UI or starting additional calls.
-            var element = AutomationElement.FromHandle(icons);
+            // Explorer's desktop view remains visible when the native icon list is hidden.
+            // A stalled provider keeps this one attempt pending without blocking the UI.
+            var element = AutomationElement.FromHandle(focusWindow);
             if (StillWaitingForDesktop(taskbarWindow, minimizedWindow, inputTick, deadline)
                 && !HasVisibleApplicationWindow(shellWindow)
                 && !await _dispatcher.InvokeAsync(_hasAttentionFlash, DispatcherPriority.Input)
