@@ -5,7 +5,7 @@ using BingLan.Core.Models;
 
 namespace BingLan.Core.Services;
 
-// OpenStreetMap Nominatim 地理编码客户端。只有调用 SearchAsync 时才联网，不读取设备位置。
+// OpenStreetMap Nominatim 备用地理编码客户端。只有调用 SearchAsync 时才联网，不读取设备位置。
 // 使用政策要求：带应用标识、每秒最多 1 次请求、不做输入即搜，界面需注明 © OpenStreetMap。
 public sealed class CitySearchService
 {
@@ -13,7 +13,7 @@ public sealed class CitySearchService
 
     public static readonly TimeSpan MinimumRequestInterval = TimeSpan.FromSeconds(1);
 
-    private static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(12);
     private readonly HttpClient _httpClient;
     private readonly SemaphoreSlim _requestGate = new(1, 1);
     private DateTimeOffset _lastRequestAt = DateTimeOffset.MinValue;

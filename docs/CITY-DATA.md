@@ -4,7 +4,7 @@
 
 ## 为什么有这个文件
 
-天气城市此前只能通过 OpenStreetMap Nominatim 在线搜索。`nominatim.openstreetmap.org` 在中国大陆网络下直连不可达（DNS 污染 + 连接超时），用户因此无法设置城市、天气无法使用（2026-10-08 本机实测，见当次任务记录）。内置离线城市库后，国内省、市、区县搜索完全在本地完成，境外冷门地名仍走 Nominatim 在线兜底。
+天气城市此前只能通过 OpenStreetMap Nominatim 在线搜索。`nominatim.openstreetmap.org` 在 2026-10-08 的本机直连测试中出现 DNS 污染和连接超时，导致无法通过在线搜索设置城市。国内省、市、区县优先在内置离线库中匹配。本地无匹配时先查 Open-Meteo，失败或无结果时再查 Nominatim。
 
 数据文件：`src/BingLan.Core/Assets/city-library.cn.json`（作为 EmbeddedResource 编入 `BingLan.Core`，运行时由 `CityLibrary.LoadDefault()` 加载）。
 
@@ -119,9 +119,14 @@ json.dump({"schema": 1, "entries": entries},
 
 - 坐标精度：pyecharts 坐标多数保留两位小数（约 1 km），且可能来自百度坐标系，与 WGS84 存在数百米到约 2 km 偏移。天气是区域数据，该误差无实际影响。
 - 上级坐标回退的 747 条（多在西藏、青海、新疆等），精度为市/省级中心，天气场景同样足够。
-- 乡镇/街道级地名不在库内；这部分和所有境外地名继续走 Nominatim 在线搜索（受其可达性限制）。
+- 乡镇、街道级地名未收录在离线库中，搜索结果取决于在线服务的覆盖情况。
 - 不支持拼音或拼音首字母搜索，只支持中文名及其组合（“杭州西湖”“朝阳 北京”）。
 - 港澳台：香港、澳门为单条目；台湾按 mumuy 数据中的省市层级收录。
+
+## 在线搜索数据
+
+- Open-Meteo 地理编码基于 [GeoNames](https://www.geonames.org/)。[GeoNames 数据说明](https://download.geonames.org/export/dump/readme.txt)和 [Open-Meteo 数据许可](https://open-meteo.com/en/licence)均列出 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。冰蓝将返回的地名、各级行政区和国家拼接为候选标签，并在搜索界面提供来源和许可链接。Open-Meteo 公共免费接口的使用受[非商业服务条款](https://open-meteo.com/en/terms)约束。
+- 备用 Nominatim 使用 [© OpenStreetMap 贡献者](https://www.openstreetmap.org/copyright)的数据，适用 ODbL。备用请求由用户主动搜索触发，带应用标识，相邻请求至少间隔 1 秒。[Nominatim 使用政策](https://operations.osmfoundation.org/policies/nominatim/)
 
 ## 更新方式
 

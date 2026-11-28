@@ -134,8 +134,19 @@
                          BorderBrush="{DynamicResource SettingsInputBorderBrush}"/>
                 <TextBlock x:Name="CitySearchStatusText" Margin="0,6,0,0" Style="{StaticResource NoteStyle}"/>
                 <TextBlock Margin="0,8,0,0"
-                           Style="{StaticResource NoteStyle}"
-                           Text="可搜索国内省市区县或境外城市：国内地名来自内置城市库，境外地名联网使用 OpenStreetMap（© OpenStreetMap 贡献者）。天气数据需联网获取。可以跳过，之后在设置中心填写。"/>
+                           Style="{StaticResource NoteStyle}">
+                    <Run Text="优先查内置城市库。预报需联网获取。"/>
+                    <Run Text="在线地名来自 "/>
+                    <Hyperlink NavigateUri="https://www.geonames.org/" RequestNavigate="CityAttribution_RequestNavigate">GeoNames</Hyperlink>
+                    <Run Text="，由 "/>
+                    <Hyperlink NavigateUri="https://open-meteo.com/" RequestNavigate="CityAttribution_RequestNavigate">Open-Meteo</Hyperlink>
+                    <Run Text=" 提供城市搜索（"/>
+                    <Hyperlink NavigateUri="https://creativecommons.org/licenses/by/4.0/" RequestNavigate="CityAttribution_RequestNavigate">CC BY 4.0</Hyperlink>
+                    <Run Text="）和天气预报。备用地名数据 © "/>
+                    <Hyperlink NavigateUri="https://www.openstreetmap.org/copyright" RequestNavigate="CityAttribution_RequestNavigate">OpenStreetMap 贡献者</Hyperlink>
+                    <Run Text="。"/>
+                    <Run Text=" 可跳过，稍后在设置中心选择城市。"/>
+                </TextBlock>
             </StackPanel>
         </ScrollViewer>
 

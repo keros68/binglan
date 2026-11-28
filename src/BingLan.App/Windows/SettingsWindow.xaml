@@ -1779,8 +1779,18 @@
                                             </Grid>
                                             <TextBlock Grid.Row="4"
                                                        Margin="0,12,0,0"
-                                                       Style="{StaticResource CaptionStyle}"
-                                                       Text="只按你选的城市查询，不定位。国内省市区县来自内置离线城市库；境外地名联网使用 OpenStreetMap（© OpenStreetMap 贡献者）。天气数据来自 Open-Meteo。"/>
+                                                       Style="{StaticResource CaptionStyle}">
+                                                <Run Text="优先查内置城市库。预报按所选城市查询。"/>
+                                                <Run Text="在线地名来自 "/>
+                                                <Hyperlink NavigateUri="https://www.geonames.org/" RequestNavigate="CityAttribution_RequestNavigate">GeoNames</Hyperlink>
+                                                <Run Text="，由 "/>
+                                                <Hyperlink NavigateUri="https://open-meteo.com/" RequestNavigate="CityAttribution_RequestNavigate">Open-Meteo</Hyperlink>
+                                                <Run Text=" 提供城市搜索（"/>
+                                                <Hyperlink NavigateUri="https://creativecommons.org/licenses/by/4.0/" RequestNavigate="CityAttribution_RequestNavigate">CC BY 4.0</Hyperlink>
+                                                <Run Text="）和天气预报。备用地名数据 © "/>
+                                                <Hyperlink NavigateUri="https://www.openstreetmap.org/copyright" RequestNavigate="CityAttribution_RequestNavigate">OpenStreetMap 贡献者</Hyperlink>
+                                                <Run Text="。"/>
+                                            </TextBlock>
                                         </Grid>
                                     </Border>
                                 </StackPanel>

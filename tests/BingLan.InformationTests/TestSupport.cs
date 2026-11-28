@@ -8,6 +8,13 @@ namespace BingLan.InformationTests;
 
 internal static class TestSupport
 {
+    public static CityLookupService CreateCityLookup(StubHttpMessageHandler? handler = null, CityLibrary? library = null)
+    {
+        handler ??= new StubHttpMessageHandler();
+        return new CityLookupService(
+            new OpenMeteoCitySearchService(handler), new CitySearchService(handler), library ?? CityLibrary.Empty);
+    }
+
     public static void Assert(bool condition, string message)
     {
         if (!condition)

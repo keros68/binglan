@@ -99,7 +99,7 @@ internal static class CityLibraryTests
         {
             Behavior = (_, _) => throw new InvalidOperationException("本地命中时不应联网")
         };
-        var lookup = new CityLookupService(new CitySearchService(stub), CityLibrary.Parse(SampleJson));
+        var lookup = CreateCityLookup(stub, CityLibrary.Parse(SampleJson));
 
         var outcome = Await(lookup.SearchAsync("西湖区"));
 
@@ -117,19 +117,19 @@ internal static class CityLibraryTests
             {
                 Content = new StringContent(
                     """
-                    [
+                    {"results": [
                       {
-                        "place_id": 1547565,
-                        "lat": "35.6895",
-                        "lon": "139.6917",
+                        "id": 1547565,
+                        "latitude": 35.6895,
+                        "longitude": 139.6917,
                         "name": "东京",
-                        "display_name": "东京, 日本"
+                        "country": "日本"
                       }
-                    ]
+                    ]}
                     """)
             })
         };
-        var lookup = new CityLookupService(new CitySearchService(stub), CityLibrary.Parse(SampleJson));
+        var lookup = CreateCityLookup(stub, CityLibrary.Parse(SampleJson));
 
         var outcome = Await(lookup.SearchAsync("东京"));
 

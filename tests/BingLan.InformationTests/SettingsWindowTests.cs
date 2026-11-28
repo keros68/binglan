@@ -12,16 +12,15 @@ namespace BingLan.InformationTests;
 internal static class SettingsWindowTests
 {
     private const string SearchJson = """
-        [
+        {"results": [
           {
-            "place_id": 219704754,
-            "lat": "39.9057",
-            "lon": "116.3913",
+            "id": 219704754,
+            "latitude": 39.9057,
+            "longitude": 116.3913,
             "name": "北京市",
-            "display_name": "北京市, 中国",
-            "address": { "city": "北京市", "country": "中国" }
+            "country": "中国"
           }
-        ]
+        ]}
         """;
 
     public static void SearchSelectAndSave()
@@ -42,7 +41,7 @@ internal static class SettingsWindowTests
         bool? savedClock = null;
         CitySearchResult? savedCity = null;
         var window = new SettingsWindow(
-            new CityLookupService(new CitySearchService(stub), CityLibrary.Empty),
+            CreateCityLookup(stub),
             state,
             (greeting, use24Hour) =>
             {
@@ -102,7 +101,7 @@ internal static class SettingsWindowTests
         var todoWindow = new TodoWidgetWindow(new TodoWidgetState { Title = "今日待办" });
         ShowAndPump(todoWindow);
         var window = new SettingsWindow(
-            new CityLookupService(new CitySearchService(new StubHttpMessageHandler()), CityLibrary.Empty),
+            CreateCityLookup(),
             new InformationWidgetState(),
             experience,
             (_, _) => { },
@@ -262,7 +261,7 @@ internal static class SettingsWindowTests
                 experience.GetComponent(DesktopComponentKind.Todo).Placement = todoState.Placement;
             };
             var window = new SettingsWindow(
-                new CityLookupService(new CitySearchService(new StubHttpMessageHandler()), CityLibrary.Empty),
+                CreateCityLookup(),
                 new InformationWidgetState(),
                 experience,
                 (_, _) => { },
@@ -370,7 +369,7 @@ internal static class SettingsWindowTests
         var favoriteMode = LauncherFavoriteMode.FollowDock;
         var backdropMode = LauncherBackdropMode.LiveWindow;
         var window = new SettingsWindow(
-            new CityLookupService(new CitySearchService(new StubHttpMessageHandler()), CityLibrary.Empty),
+            CreateCityLookup(),
             new InformationWidgetState(),
             DesktopExperienceRules.CreateDefault(),
             (_, _) => { },
@@ -628,7 +627,7 @@ internal static class SettingsWindowTests
         var updater = new BingLan.App.Services.AppUpdater(
             updateState, new Version(0, 2, 2), () => saves++, static () => Task.CompletedTask, canAutoCheck: false, stub);
         var window = new SettingsWindow(
-            new CityLookupService(new CitySearchService(new StubHttpMessageHandler()), CityLibrary.Empty),
+            CreateCityLookup(),
             new InformationWidgetState(),
             DesktopExperienceRules.CreateDefault(),
             (_, _) => { },
@@ -666,7 +665,7 @@ internal static class SettingsWindowTests
     public static void UninstallEntryFollowsInstallation()
     {
         static SettingsWindow Create(SettingsMaintenance maintenance) => new(
-            new CityLookupService(new CitySearchService(new StubHttpMessageHandler()), CityLibrary.Empty),
+            CreateCityLookup(),
             new InformationWidgetState(),
             DesktopExperienceRules.CreateDefault(),
             (_, _) => { },
@@ -733,7 +732,7 @@ internal static class SettingsWindowTests
         };
         var glassCalls = 0;
         var window = new SettingsWindow(
-            new CityLookupService(new CitySearchService(new StubHttpMessageHandler()), CityLibrary.Empty),
+            CreateCityLookup(),
             new InformationWidgetState(),
             DesktopExperienceRules.CreateDefault(),
             (_, _) => { },
