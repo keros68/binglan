@@ -328,7 +328,8 @@ internal sealed class FullScreenWatcher : IDisposable
 
         var className = new StringBuilder(64);
         DockNativeMethods.GetClassNameW(window, className, className.Capacity);
-        if (ShellSurfaceWindows.IsShellSurface(className.ToString()))
+        var surfaceClass = className.ToString();
+        if (ShellSurfaceWindows.IsShellSurface(surfaceClass) || DesktopSurfaceWatcher.IsDesktopViewWindow(window, surfaceClass))
         {
             return false;
         }

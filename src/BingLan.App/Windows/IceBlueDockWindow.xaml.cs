@@ -3946,7 +3946,14 @@ public partial class IceBlueDockWindow : Window
 
         var className = new StringBuilder(64);
         DockNativeMethods.GetClassNameW(window, className, className.Capacity);
-        if (ShellSurfaceWindows.IsShellSurface(className.ToString()))
+        var foregroundClass = className.ToString();
+        if (DesktopSurfaceWatcher.IsDesktopViewWindow(window, foregroundClass))
+        {
+            window = 0;
+            return false;
+        }
+
+        if (ShellSurfaceWindows.IsShellSurface(foregroundClass))
         {
             return false;
         }

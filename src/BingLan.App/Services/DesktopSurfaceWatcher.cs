@@ -240,6 +240,26 @@ internal sealed class DesktopSurfaceWatcher : IDisposable
                 : progman;
     }
 
+    internal static bool IsDesktopViewWindow(nint window, string className)
+    {
+        if (className is not ("SHELLDLL_DefView" or "SysListView32"))
+        {
+            return false;
+        }
+
+        var root = DockNativeMethods.GetAncestor(window, DockNativeMethods.GaRoot);
+        if (root == 0 || ClassNameOf(root) is not ("Progman" or "WorkerW"))
+        {
+            return false;
+        }
+
+        DockNativeMethods.GetWindowThreadProcessId(root, out var rootProcess);
+        DockNativeMethods.GetWindowThreadProcessId(DockNativeMethods.GetShellWindow(), out var shellProcess);
+        var view = NativeMethods.FindWindowExW(root, 0, "SHELLDLL_DefView", null);
+        return rootProcess != 0 && rootProcess == shellProcess && view != 0
+            && (window == view || window == NativeMethods.FindWindowExW(view, 0, "SysListView32", null));
+    }
+
     private static bool IsTopmostDesktopCandidate(nint window, string className, uint shellProcessId)
     {
         if (shellProcessId == 0)
