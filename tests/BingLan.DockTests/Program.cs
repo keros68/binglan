@@ -269,6 +269,7 @@ static void TestDockBottomGap()
 
 static void TestDockVacateRules()
 {
+    var defaults = new DockState();
     Assert(
         DockVacateRules.ShouldReleaseForMaximized(DockVisibilityMode.ReserveWorkArea, true, true),
         "保留模式且开启开关且前台在该显示器最大化时应让出");
@@ -282,16 +283,16 @@ static void TestDockVacateRules()
         !DockVacateRules.ShouldReleaseForMaximized(DockVisibilityMode.SmartHide, true, true),
         "智能隐藏模式无需让出规则");
     Assert(
-        !new DockState().ReleaseWhenMaximized,
+        !defaults.ReleaseWhenMaximized,
         "DockState.ReleaseWhenMaximized 默认应关闭，避免始终显示模式下最大化窗口时误隐藏");
     Assert(
         DockVacateRules.ShouldReleaseForMaximized(DockVisibilityMode.ReserveWorkArea, true, false,
-            releaseForBackgroundMaximizedWindow: true, backgroundMaximizedOnDockMonitor: true),
-        "启用后台选项后，焦点切到小窗口仍应为同屏后台最大化窗口让出空间");
+            defaults.ReleaseForBackgroundMaximizedWindow, backgroundMaximizedOnDockMonitor: true),
+        "启用最大化让出后，焦点切到小窗口时默认继续为同屏后台最大化窗口让出空间");
     Assert(
         !DockVacateRules.ShouldReleaseForMaximized(DockVisibilityMode.ReserveWorkArea, true, false,
             releaseForBackgroundMaximizedWindow: false, backgroundMaximizedOnDockMonitor: true),
-        "旧设置应在焦点切到小窗口后恢复预留，即便后台仍有最大化窗口");
+        "关闭后台选项后，焦点切到小窗口时应恢复预留");
     Assert(
         !DockVacateRules.ShouldReleaseForMaximized(DockVisibilityMode.ReserveWorkArea, true, false,
             releaseForBackgroundMaximizedWindow: true, backgroundMaximizedOnDockMonitor: false),
@@ -2344,7 +2345,7 @@ static void TestStartMenuMigration()
         Assert(state.Dock.ShowDesktopButton, "旧版本数据中没有的“显示桌面”按钮默认开启");
         Assert(!state.Dock.ShowTaskViewButton, "旧配置的任务视图按钮应默认关闭");
         Assert(!state.Dock.ShowQuickSettingsButton, "旧配置的快速设置按钮应默认关闭");
-        Assert(!state.Dock.ReleaseForBackgroundMaximizedWindow, "旧配置的后台最大化让出应默认关闭");
+        Assert(state.Dock.ReleaseForBackgroundMaximizedWindow, "没有后台最大化设置的配置应使用默认开启");
         Assert(!state.Dock.ShowRunningPinsSeparately, "旧配置应保留固定应用在原位亮点的布局");
         AssertEqual(DockRevealMode.EdgeAndHandle, state.Dock.RevealMode, "旧版本迁移后唤出方式应为底边和把手");
         AssertEqual(48d, state.Dock.IconSize, "图标大小应保留");
@@ -2375,7 +2376,7 @@ static void TestDockStateRoundTrip()
         state.Dock.VisibilityMode = DockVisibilityMode.SmartHide;
         state.Dock.BottomGapDip = 52;
         state.Dock.ReleaseWhenMaximized = true;
-        state.Dock.ReleaseForBackgroundMaximizedWindow = true;
+        state.Dock.ReleaseForBackgroundMaximizedWindow = false;
         state.Dock.RevealMode = DockRevealMode.EdgeOnly;
         state.Dock.HiddenHandleLeftDip = 120;
         state.Dock.HiddenHandleTopDip = 88;
@@ -2417,7 +2418,7 @@ static void TestDockStateRoundTrip()
         AssertEqual(DockVisibilityMode.SmartHide, loaded.Dock.VisibilityMode, "可见性模式未保留");
         AssertEqual(52d, loaded.Dock.BottomGapDip, "距底高度未保留");
         Assert(loaded.Dock.ReleaseWhenMaximized, "最大化让出开关未保留");
-        Assert(loaded.Dock.ReleaseForBackgroundMaximizedWindow, "后台最大化让出开关未保留");
+        Assert(!loaded.Dock.ReleaseForBackgroundMaximizedWindow, "关闭后台最大化让出的个人设置应保留");
         AssertEqual(DockRevealMode.EdgeOnly, loaded.Dock.RevealMode, "唤出方式未保留");
         AssertEqual(120d, loaded.Dock.HiddenHandleLeftDip, "把手横坐标未保留");
         AssertEqual(88d, loaded.Dock.HiddenHandleTopDip, "把手纵坐标未保留");
