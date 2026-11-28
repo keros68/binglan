@@ -1,4 +1,6 @@
+using System.Runtime.InteropServices;
 using System.Text;
+using System.Windows.Automation;
 using System.Windows.Threading;
 using BingLan.App.Dock;
 using BingLan.App.Interop;
@@ -28,6 +30,7 @@ internal sealed class TaskbarMinimizeFocusGuard : IDisposable
     private nint _minimizingWindow;
     private long _lastMinimizeTick;
     private uint? _inputTickAtMinimize;
+    private int _desktopFocusPending;
     private int _disposed;
 
     internal TaskbarMinimizeFocusGuard(
@@ -204,25 +207,9 @@ internal sealed class TaskbarMinimizeFocusGuard : IDisposable
             return;
         }
 
-        DockNativeMethods.GetCursorPos(out var cursor);
-        PixelRect taskbarBounds = default;
-        if (DockNativeMethods.GetWindowRect(foreground, out var rawRect))
-        {
-            taskbarBounds = new PixelRect(rawRect.Left, rawRect.Top, rawRect.Right, rawRect.Bottom);
-        }
-
-        var monitorBounds = ResolveMonitorBounds(foreground);
-        var taskbarEdge = TaskbarEdgeGuard.InferNativeTaskbarEdge(monitorBounds, taskbarBounds)
-            ?? DockEdge.Bottom;
-        var pointerNear = TaskbarPassiveFocusRules.IsPointerNearTaskbarOrEdge(
-            cursor.X,
-            cursor.Y,
-            taskbarBounds,
-            monitorBounds,
-            taskbarEdge);
         var shellWindow = DockNativeMethods.GetShellWindow();
-        var hasNewInput = !_inputTickAtMinimize.HasValue
-            || _inputTickAtMinimize != ShellSurfaceNativeMethods.GetLastInputTick();
+        var inputTick = _inputTickAtMinimize;
+        var hasNewInput = !inputTick.HasValue || inputTick != ShellSurfaceNativeMethods.GetLastInputTick();
         var isIconic = DockNativeMethods.IsIconic(_minimizingWindow);
         if (!isIconic && !hasNewInput)
         {
@@ -235,13 +222,13 @@ internal sealed class TaskbarMinimizeFocusGuard : IDisposable
             MinimizedWindowStillIconic: isIconic,
             HasNewUserInput: hasNewInput,
             HasVisibleApplicationWindow: isIconic && !hasNewInput && HasVisibleApplicationWindow(shellWindow),
-            PointerInTaskbarOrEdge: pointerNear,
+            PointerInTaskbarOrEdge: IsPointerNearTaskbar(foreground),
             AnyModifierHeld: ShellSurfaceNativeMethods.HasHeldModifier(),
             AnyMouseButtonDown: ShellSurfaceNativeMethods.IsAnyMouseButtonPressed(),
             HasAttentionFlash: _hasAttentionFlash(),
             SystemPopupOpen: ShellSurfaceNativeMethods.IsStartMenuForeground()
                 || ShellSurfaceNativeMethods.IsQuickSettingsVisible());
-        if (!TaskbarPassiveFocusRules.ShouldRestoreDesktopFocus(input))
+        if (!TaskbarPassiveFocusRules.ShouldRestoreDesktopFocus(input) || inputTick is not { } recordedInput)
         {
             if (hasNewInput)
             {
@@ -250,8 +237,10 @@ internal sealed class TaskbarMinimizeFocusGuard : IDisposable
             return;
         }
 
+        var minimizedWindow = _minimizingWindow;
+        var deadline = _lastMinimizeTick + TaskbarPassiveFocusRules.MinimizeGraceWindowMs;
         CancelPendingMinimize();
-        TryReturnFocusToDesktop(foreground, shellWindow);
+        TryReturnFocusToDesktop(foreground, shellWindow, minimizedWindow, recordedInput, deadline);
     }
 
     private static bool HasVisibleApplicationWindow(nint shellWindow)
@@ -267,7 +256,7 @@ internal sealed class TaskbarMinimizeFocusGuard : IDisposable
         return found;
     }
 
-    private void TryReturnFocusToDesktop(nint taskbarWindow, nint shellWindow)
+    private void TryReturnFocusToDesktop(nint taskbarWindow, nint shellWindow, nint minimizedWindow, uint inputTick, long deadline)
     {
         if (shellWindow == 0)
         {
@@ -276,10 +265,83 @@ internal sealed class TaskbarMinimizeFocusGuard : IDisposable
         if (shellWindow != 0 && shellWindow != taskbarWindow
             && !ShellSurfaceNativeMethods.IsWindowElevated(taskbarWindow)
             && DockNativeMethods.GetForegroundWindow() == taskbarWindow
-            && _inputTickAtMinimize == ShellSurfaceNativeMethods.GetLastInputTick())
+            && inputTick == ShellSurfaceNativeMethods.GetLastInputTick()
+            && !DockNativeMethods.SetForegroundWindow(shellWindow)
+            && Interlocked.CompareExchange(ref _desktopFocusPending, 1, 0) == 0)
         {
-            _ = DockNativeMethods.SetForegroundWindow(shellWindow);
+            _ = Task.Run(() => TryFocusDesktopIconListAsync(taskbarWindow, shellWindow, minimizedWindow, inputTick, deadline));
         }
+    }
+
+    private async Task TryFocusDesktopIconListAsync(nint taskbarWindow, nint shellWindow, nint minimizedWindow, uint inputTick, long deadline)
+    {
+        try
+        {
+            if (!StillWaitingForDesktop(taskbarWindow, minimizedWindow, inputTick, deadline))
+            {
+                return;
+            }
+
+            var desktop = DesktopSurfaceWatcher.FindDesktopSurfaceWindow(out var explorerProcessId);
+            DockNativeMethods.GetWindowThreadProcessId(taskbarWindow, out var taskbarProcessId);
+            if (desktop == 0 || explorerProcessId == 0 || explorerProcessId != taskbarProcessId)
+            {
+                return;
+            }
+
+            var view = NativeMethods.FindWindowExW(desktop, 0, "SHELLDLL_DefView", null);
+            var icons = view == 0 ? 0 : NativeMethods.FindWindowExW(view, 0, "SysListView32", null);
+            if (icons == 0 || !DockNativeMethods.IsWindowVisible(icons))
+            {
+                return;
+            }
+
+            // Explorer's desktop list can take keyboard focus even when Windows refuses
+            // to activate Progman from BingLan. A stalled provider keeps this one attempt
+            // pending without blocking the UI or starting additional calls.
+            var element = AutomationElement.FromHandle(icons);
+            if (StillWaitingForDesktop(taskbarWindow, minimizedWindow, inputTick, deadline)
+                && !HasVisibleApplicationWindow(shellWindow)
+                && !await _dispatcher.InvokeAsync(_hasAttentionFlash, DispatcherPriority.Input)
+                && StillWaitingForDesktop(taskbarWindow, minimizedWindow, inputTick, deadline))
+            {
+                element.SetFocus();
+            }
+        }
+        catch (Exception exception) when (exception is ElementNotAvailableException or InvalidOperationException
+            or ArgumentException or COMException or OperationCanceledException)
+        {
+        }
+        finally
+        {
+            Volatile.Write(ref _desktopFocusPending, 0);
+        }
+    }
+
+    private bool StillWaitingForDesktop(nint taskbarWindow, nint minimizedWindow, uint inputTick, long deadline) =>
+        Volatile.Read(ref _disposed) == 0
+        && Environment.TickCount64 <= deadline
+        && DockNativeMethods.GetForegroundWindow() == taskbarWindow
+        && DockNativeMethods.IsIconic(minimizedWindow)
+        && inputTick == ShellSurfaceNativeMethods.GetLastInputTick()
+        && !IsPointerNearTaskbar(taskbarWindow)
+        && !ShellSurfaceNativeMethods.HasHeldModifier()
+        && !ShellSurfaceNativeMethods.IsAnyMouseButtonPressed()
+        && !ShellSurfaceNativeMethods.IsStartMenuForeground()
+        && !ShellSurfaceNativeMethods.IsQuickSettingsVisible();
+
+    private static bool IsPointerNearTaskbar(nint taskbarWindow)
+    {
+        DockNativeMethods.GetCursorPos(out var cursor);
+        PixelRect taskbarBounds = default;
+        if (DockNativeMethods.GetWindowRect(taskbarWindow, out var bounds))
+        {
+            taskbarBounds = new PixelRect(bounds.Left, bounds.Top, bounds.Right, bounds.Bottom);
+        }
+
+        var monitorBounds = ResolveMonitorBounds(taskbarWindow);
+        var edge = TaskbarEdgeGuard.InferNativeTaskbarEdge(monitorBounds, taskbarBounds) ?? DockEdge.Bottom;
+        return TaskbarPassiveFocusRules.IsPointerNearTaskbarOrEdge(cursor.X, cursor.Y, taskbarBounds, monitorBounds, edge);
     }
 
     private static bool IsPointerInAnyTaskbar()
