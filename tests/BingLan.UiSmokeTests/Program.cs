@@ -5750,8 +5750,9 @@ internal static class Program
             Assert(
                 !state.DesktopExperience.GetComponent(DesktopComponentKind.QuickLaunch).IsVisible,
                 "清爽桌面启动应保留已隐藏的快捷入口");
-            Assert(!Application.Current.Windows.OfType<WidgetWindowBase>().Any(window => window.IsVisible),
-                "启动后桌面组件应保持隐藏");
+            Assert(Application.Current.Windows.OfType<WidgetWindowBase>().Where(window => window.IsVisible).ToList()
+                    is [FileBoxWindow { IsUnclaimedDesktop: true }],
+                "隐藏桌面图标时只显示「未归类」盒，已隐藏的桌面组件保持隐藏");
 
             state.TopBar.IsEnabled = false;
             InvokeApplyTopBar(coordinator);
@@ -7726,16 +7727,16 @@ internal static class Program
                 "从智能隐藏切回始终显示时应恢复启用并清除残留的最大化让出开关");
 
             var backgroundMaximize = Require<CheckBox>(window, "DockBackgroundMaximizeCheckBox");
-            Assert(!backgroundMaximize.IsEnabled && backgroundMaximize.IsChecked == false,
-                "后台最大化选项默认关闭，先开启最大化让出才可调整");
+            Assert(!backgroundMaximize.IsEnabled && backgroundMaximize.IsChecked == true,
+                "后台最大化选项默认开启，先开启最大化让出才可调整");
             Require<CheckBox>(window, "DockMaximizeReleaseCheckBox").IsChecked = true;
             Pump();
             Assert(backgroundMaximize.IsEnabled, "最大化让出开启后可以选择是否包含后台窗口");
             var beforeBackgroundChange = dockApplied;
-            backgroundMaximize.IsChecked = true;
+            backgroundMaximize.IsChecked = false;
             Pump();
-            Assert(dock.ReleaseForBackgroundMaximizedWindow && dockApplied == beforeBackgroundChange + 1,
-                "后台最大化选项应保存并立即应用");
+            Assert(!dock.ReleaseForBackgroundMaximizedWindow && dockApplied == beforeBackgroundChange + 1,
+                "关闭后台最大化选项应保存并立即应用");
 
             var quickSettings = Require<CheckBox>(window, "DockQuickSettingsButtonCheckBox");
             Assert(quickSettings.IsChecked == false, "快速设置按钮应默认关闭");
