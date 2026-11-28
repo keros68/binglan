@@ -2022,13 +2022,12 @@ public partial class IceBlueDockWindow : Window
         };
     }
 
-    private async Task FocusWindowFromMenuAsync(TrackedWindow window, string displayName, int liveWindowCount)
+    private async Task FocusWindowFromMenuAsync(TrackedWindow window, string displayName)
     {
         var result = await WindowCommandService.FocusAsync(
             window,
             DockNativeMethods.IsIconic(window.Handle),
-            displayName,
-            liveWindowCount: liveWindowCount);
+            displayName);
         if (result.NoLiveWindows)
         {
             RefreshWindows();
@@ -2598,7 +2597,7 @@ public partial class IceBlueDockWindow : Window
                     var captured = window;
                     menu.AddItem(
                         string.IsNullOrWhiteSpace(captured.Title) ? name : captured.Title,
-                        () => _ = FocusWindowFromMenuAsync(captured, name, group.Windows.Count));
+                        () => _ = FocusWindowFromMenuAsync(captured, name));
                 }
                 menu.AddSeparator();
             }
