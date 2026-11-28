@@ -8,8 +8,11 @@ namespace BingLan.App;
 
 public sealed partial class WidgetCoordinator
 {
-    partial void NotifyMultiScreenUiChanged(bool refreshComponentList) =>
+    partial void NotifyMultiScreenUiChanged(bool refreshComponentList)
+    {
         _settingsWindow?.RefreshMultiScreenUi(refreshComponentList);
+        UpdateLegacyRootNotice(allowAutoShow: false);
+    }
 
     internal MultiScreenSettingsBridge BuildMultiScreenSettingsBridge() => new()
     {

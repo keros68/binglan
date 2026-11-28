@@ -43,15 +43,50 @@ public static class ScreenProfileAccessor
     public static bool IsMultiScreenEnabled(AppState state) =>
         state?.MultiScreen is { IsEnabled: true };
 
+    /// <summary>
+    /// Transitions <paramref name="state"/> between per-screen independent desktops and shared desktop mode
+    /// while preserving all per-screen profiles, surface preferences, cards, and <see cref="MultiScreenState.RootMonitorKey"/>.
+    /// Returns <see langword="true"/> if the enabled state changed.
+    /// </summary>
+    public static bool SetMultiScreenEnabled(
+        AppState state,
+        bool enabled,
+        string? primaryMonitorKeyForFirstActivation = null,
+        Action? beforeInitialBind = null)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        if (enabled == IsMultiScreenEnabled(state))
+        {
+            return false;
+        }
+
+        var firstActivation = state.MultiScreen is null;
+        state.MultiScreen ??= new MultiScreenState();
+        if (enabled && firstActivation && MultiScreenRules.NormalizeScreenKey(primaryMonitorKeyForFirstActivation) is { } primaryKey)
+        {
+            beforeInitialBind?.Invoke();
+            BindLegacyRootToScreen(state, primaryKey);
+        }
+
+        state.MultiScreen.IsEnabled = enabled;
+        return true;
+    }
+
+    public static bool CanBindLegacyRootToScreen(AppState state, string? screenKey)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        return MultiScreenRules.NormalizeScreenKey(screenKey) is { } normalized
+            && MultiScreenRules.NormalizeScreenKey(state.MultiScreen?.RootMonitorKey) is null
+            && state.MultiScreen?.Screens.ContainsKey(normalized) != true
+            && !HasCardsForScreen(state, normalized);
+    }
+
     /// <summary>Explicitly pins the existing root layout without copying or moving any card.</summary>
     public static bool BindLegacyRootToScreen(AppState state, string screenKey)
     {
         ArgumentNullException.ThrowIfNull(state);
-        var normalized = MultiScreenRules.NormalizeScreenKey(screenKey);
-        if (normalized is null
-            || MultiScreenRules.NormalizeScreenKey(state.MultiScreen?.RootMonitorKey) is not null
-            || state.MultiScreen?.Screens.ContainsKey(normalized) == true
-            || HasCardsForScreen(state, normalized))
+        if (!CanBindLegacyRootToScreen(state, screenKey)
+            || MultiScreenRules.NormalizeScreenKey(screenKey) is not { } normalized)
         {
             return false;
         }

@@ -1,0 +1,81 @@
+<Window x:Class="BingLan.App.Windows.LegacyRootNoticeWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="原来的桌面卡片暂未显示"
+        Width="420"
+        SizeToContent="Height"
+        ResizeMode="NoResize"
+        WindowStartupLocation="Manual"
+        ShowActivated="False"
+        Topmost="False"
+        ShowInTaskbar="True"
+        Background="{DynamicResource IcePageBrush}"
+        Foreground="{DynamicResource IceInkBrush}"
+        FontFamily="{StaticResource UiFont}"
+        PreviewKeyDown="Window_PreviewKeyDown">
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="SettingsTheme.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+            <Style x:Key="NoteStyle" TargetType="TextBlock">
+                <Setter Property="TextWrapping" Value="Wrap"/>
+                <Setter Property="Foreground" Value="{DynamicResource IceMutedInkBrush}"/>
+            </Style>
+        </ResourceDictionary>
+    </Window.Resources>
+
+    <StackPanel Margin="24,20">
+        <TextBlock FontSize="18"
+                   FontWeight="SemiBold"
+                   Text="原来的桌面卡片暂未显示"/>
+        <TextBlock Margin="0,8,0,0"
+                   Style="{StaticResource NoteStyle}"
+                   Text="原来的桌面卡片还没有关联到任何屏幕，因此暂时没有显示。卡片内容都在。"/>
+
+        <Border x:Name="BindSection"
+                Margin="0,14,0,0"
+                Style="{StaticResource SettingsPanelStyle}"
+                Visibility="Collapsed">
+            <StackPanel>
+                <TextBlock x:Name="BindTargetText"
+                           FontWeight="Medium"
+                           TextWrapping="Wrap"/>
+                <Button x:Name="BindButton"
+                        Margin="0,10,0,0"
+                        HorizontalAlignment="Left"
+                        Style="{StaticResource AccentButtonStyle}"
+                        Content="在这块屏幕显示"
+                        Click="Bind_Click"/>
+            </StackPanel>
+        </Border>
+
+        <TextBlock x:Name="StatusText"
+                   Margin="0,10,0,0"
+                   Style="{StaticResource NoteStyle}"
+                   Visibility="Collapsed"/>
+
+        <Border Margin="0,12,0,0"
+                Style="{StaticResource SettingsPanelStyle}">
+            <StackPanel>
+                <Button x:Name="SharedDesktopButton"
+                        HorizontalAlignment="Left"
+                        Content="改回所有屏幕共用一套桌面"
+                        Click="SharedDesktop_Click"/>
+                <TextBlock Margin="0,6,0,0"
+                           FontSize="12"
+                           Style="{StaticResource NoteStyle}"
+                           Text="共用期间，各屏单独设置的卡片暂不显示；重新开启每屏独立桌面后恢复。"/>
+            </StackPanel>
+        </Border>
+
+        <Grid Margin="0,16,0,0">
+            <Button HorizontalAlignment="Left"
+                    Content="打开屏幕设置"
+                    Click="OpenSettings_Click"/>
+            <Button HorizontalAlignment="Right"
+                    Content="暂不处理"
+                    Click="Dismiss_Click"/>
+        </Grid>
+    </StackPanel>
+</Window>

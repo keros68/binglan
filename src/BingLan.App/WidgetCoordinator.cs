@@ -237,6 +237,9 @@ public sealed partial class WidgetCoordinator : IDisposable
         {
             ShowOnboarding();
         }
+        System.Windows.Application.Current?.Dispatcher.BeginInvoke(
+            DispatcherPriority.ContextIdle,
+            () => UpdateLegacyRootNotice(allowAutoShow: true));
     }
 
     private void RestoreRootWindows()
@@ -765,6 +768,7 @@ public sealed partial class WidgetCoordinator : IDisposable
                 }
 
                 HandleMultiScreenDisplayLayoutChanged();
+                UpdateLegacyRootNotice(allowAutoShow: true);
                 _topBar.Apply();
                 _dock.Apply();
                 RefreshInformationCardVisibility();
@@ -989,6 +993,7 @@ public sealed partial class WidgetCoordinator : IDisposable
         _trayIcon.Visible = false;
         _trayIcon.Dispose();
         _launcherPanel?.Close();
+        CloseLegacyRootNoticeWindow();
         _settingsWindow?.Close();
         _settingsWindow = null;
         SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
@@ -3747,6 +3752,7 @@ public sealed partial class WidgetCoordinator : IDisposable
         {
             ReportSaveFailure(error);
         }
+        UpdateLegacyRootNotice(allowAutoShow: false);
     }
 
     private void SaveNow()
@@ -3763,6 +3769,7 @@ public sealed partial class WidgetCoordinator : IDisposable
         {
             ReportSaveFailure(exception);
         }
+        UpdateLegacyRootNotice(allowAutoShow: false);
     }
 
     private void ReportSaveFailure(Exception exception)
@@ -3858,6 +3865,7 @@ public sealed partial class WidgetCoordinator : IDisposable
         }
         _isExiting = true;
         _saveTimer.Stop();
+        CloseLegacyRootNoticeWindow();
         _settingsWindow?.Close();
         _settingsWindow = null;
         var canCaptureSecondaryPlacement = !WindowScreenRecovery.IsLayoutTransitioning()
@@ -3890,6 +3898,8 @@ public sealed partial class WidgetCoordinator : IDisposable
     {
         _trayBaseText = interactiveQa ? "冰蓝桌面（测试预览）" : "冰蓝桌面";
         var trayIcon = new TrayIconHost(_trayBaseText);
+        _legacyRootNoticeMenuItem = trayIcon.AddItem("原桌面卡片未显示…", OpenLegacyRootNoticeFromTray);
+        _legacyRootNoticeMenuItem.Visible = false;
         _launcherMenuItem = trayIcon.AddItem("打开冰蓝总览卡", ToggleLauncherPanel);
         _launcherMenuItem.Visible = _state.LauncherEnabled && !_gameModeActive;
         _peekMenuItem = trayIcon.AddItem("临时浮起文件收纳盒", TogglePeekFileBoxes);

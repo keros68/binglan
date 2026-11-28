@@ -209,8 +209,13 @@ public sealed partial class WidgetCoordinator
 
     internal bool BindLegacyRootToScreen(string monitorKey)
     {
-        if (!ScreenProfileAccessor.IsMultiScreenEnabled(_state)
-            || _multiScreen?.ConnectedMonitors.Any(m => m.IsPersistentIdentity && m.MonitorKey == monitorKey) != true
+        if (!ScreenProfileAccessor.IsMultiScreenEnabled(_state))
+        {
+            return false;
+        }
+
+        var liveMonitors = MonitorIdentityResolver.ResolveConnected();
+        if (!liveMonitors.Any(m => m.IsPersistentIdentity && string.Equals(m.MonitorKey, monitorKey, StringComparison.Ordinal))
             || !ScreenProfileAccessor.BindLegacyRootToScreen(_state, monitorKey))
         {
             return false;
@@ -443,9 +448,8 @@ public sealed partial class WidgetCoordinator
             return;
         }
 
-        var firstActivation = _state.MultiScreen is null;
-        _state.MultiScreen ??= new MultiScreenState();
-        if (enabled && firstActivation)
+        string? primaryKey = null;
+        if (enabled && _state.MultiScreen is null)
         {
             // Enabling from the legacy desktop explicitly adopts the current main screen,
             // provided it has no independent profile. Previously enabled v65 state awaits
@@ -453,12 +457,15 @@ public sealed partial class WidgetCoordinator
             var primary = MonitorIdentityResolver.ResolveConnected().FirstOrDefault(m => m.IsPrimary);
             if (primary is { IsPersistentIdentity: true })
             {
-                CaptureAll();
-                ScreenProfileAccessor.BindLegacyRootToScreen(_state, primary.MonitorKey);
+                primaryKey = primary.MonitorKey;
             }
         }
 
-        _state.MultiScreen.IsEnabled = enabled;
+        if (!ScreenProfileAccessor.SetMultiScreenEnabled(_state, enabled, primaryKey, CaptureAll))
+        {
+            return;
+        }
+
         SyncMultiScreenRuntime();
         _topBar.Apply();
         _dock.Apply();
