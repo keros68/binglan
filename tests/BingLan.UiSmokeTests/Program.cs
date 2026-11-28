@@ -336,6 +336,7 @@ internal static class Program
         Run("周历跨月不断行，每月 1 日标出月份", TestTodoWeekRowsStayContinuous, failures);
         Run("贴屏卡片切周历后完整留在工作区", TestTodoViewSwitchStaysInWorkArea, failures);
         Run("单实例门禁占用与释放", TestSingleInstanceGate, failures);
+        Run("预览标记选择交互测试模式", TestPreviewStartupMode, failures);
         Run("冰蓝托盘通知打开并恢复同一设置窗口", TestTrayActivation, failures);
         Run("缺失本机标题字体安全回退", TestUnavailableTitleFontFallback, failures);
         Run("桌面模式同时设置 Dock 与任务栏", TestDesktopModeSelection, failures);
@@ -3197,6 +3198,30 @@ internal static class Program
                 interactiveQa is not null,
                 "交互测试模式未取得独立门禁");
             (interactiveQa ?? throw new InvalidOperationException("交互测试门禁为空")).Dispose();
+        }
+    }
+
+    private static void TestPreviewStartupMode()
+    {
+        var executableDirectory = Directory.CreateTempSubdirectory("BingLan-preview-mode-");
+        var marker = Path.Combine(executableDirectory.FullName, App.PreviewMarkerFileName);
+        try
+        {
+            Assert(!App.UsesInteractiveQa(executableDirectory.FullName, ["--replace"]),
+                "正式构建应能替换正式实例");
+            Assert(App.UsesInteractiveQa(executableDirectory.FullName, ["--interactive-qa"]),
+                "未暂存的构建也应接受交互测试参数");
+
+            File.WriteAllText(marker, string.Empty);
+            Assert(App.UsesInteractiveQa(executableDirectory.FullName, []),
+                "直接打开暂存的预览构建应使用交互测试模式");
+            Assert(App.UsesInteractiveQa(executableDirectory.FullName, ["--replace"]),
+                "暂存的预览构建应只替换交互测试实例");
+        }
+        finally
+        {
+            File.Delete(marker);
+            executableDirectory.Delete();
         }
     }
 

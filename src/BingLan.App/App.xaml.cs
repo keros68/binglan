@@ -9,6 +9,7 @@ public partial class App : System.Windows.Application
         "BingLan.SuppressCoordinatorStartupForTests";
     private const string ProductionInstanceName = "Local\\BingLan.Desktop.Production";
     private const string InteractiveQaInstanceName = "Local\\BingLan.Desktop.InteractiveQa";
+    internal const string PreviewMarkerFileName = "BingLan.preview";
     public const string WaitForPreviousInstanceSwitch = "--wait-for-previous";
     /// <summary>
     /// Asks the running instance to save and exit the same way as the tray's Exit, then
@@ -53,9 +54,7 @@ public partial class App : System.Windows.Application
             {
                 return;
             }
-            var interactiveQa = e.Args.Contains(
-                "--interactive-qa",
-                StringComparer.OrdinalIgnoreCase);
+            var interactiveQa = UsesInteractiveQa(AppContext.BaseDirectory, e.Args);
             var dataDirectory = interactiveQa
                 ? Path.Combine(Path.GetTempPath(), "BingLanWidgets-InteractiveQa")
                 : null;
@@ -103,6 +102,10 @@ public partial class App : System.Windows.Application
             Shutdown(1);
         }
     }
+
+    internal static bool UsesInteractiveQa(string executableDirectory, string[] arguments) =>
+        arguments.Contains("--interactive-qa", StringComparer.OrdinalIgnoreCase)
+        || File.Exists(Path.Combine(executableDirectory, PreviewMarkerFileName));
 
     private void RegisterCrashHandlers()
     {
