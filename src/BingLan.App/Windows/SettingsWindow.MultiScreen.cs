@@ -703,7 +703,8 @@ public partial class SettingsWindow
         if (bridge is null
             || !bridge.IsEnabled()
             || _multiScreenOptions.Count < 2
-            || entry?.Window is not { } targetWindow)
+            || entry?.Window is not { } targetWindow
+            || targetWindow is FileBoxWindow { IsUnclaimedDesktop: true })
         {
             BuiltInMoveScreenHost.Child = null;
             BuiltInMoveScreenHost.Visibility = Visibility.Collapsed;

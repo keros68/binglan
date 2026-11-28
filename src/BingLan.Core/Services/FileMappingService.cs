@@ -22,6 +22,12 @@ public sealed record PreparedDesktopEntries(
     IReadOnlyDictionary<DesktopGroupCategory, IReadOnlyList<string>> Entries,
     IReadOnlySet<string> TemporarilyHiddenPaths);
 
+public sealed record DesktopEntrySnapshot(
+    IReadOnlyList<string> Entries,
+    IReadOnlySet<string> Roots,
+    IReadOnlySet<string> ReadableRoots,
+    IReadOnlySet<string> UnreadableEntries);
+
 public static class FileMappingService
 {
     /// <summary>File type groups offered when choosing what a box collects.</summary>
@@ -63,7 +69,8 @@ public static class FileMappingService
         IReadOnlySet<string>? automaticCandidates = null)
     {
         ArgumentNullException.ThrowIfNull(boxes);
-        var custom = boxes.Where(box => box.CollectFolders || box.CollectExtensions.Count > 0).ToList();
+        var targets = boxes.Where(box => !box.IsUnclaimedDesktop).ToList();
+        var custom = targets.Where(box => box.CollectFolders || box.CollectExtensions.Count > 0).ToList();
         var byBox = new Dictionary<Guid, List<string>>();
         var unclaimed = new Dictionary<DesktopGroupCategory, List<string>>();
         foreach (var (category, categoryPaths) in entries)
@@ -80,7 +87,7 @@ public static class FileMappingService
                 var box = custom.FirstOrDefault(candidate => isFolder
                         ? candidate.CollectFolders
                         : candidate.CollectExtensions.Contains(extension))
-                    ?? boxes.FirstOrDefault(candidate => candidate.DesktopCategory == category);
+                    ?? targets.FirstOrDefault(candidate => candidate.DesktopCategory == category);
                 if (automaticCandidates is not null && box is not null
                     && box.AutoCollectExcludedPaths.Contains(path, StringComparer.OrdinalIgnoreCase))
                 {
@@ -115,7 +122,7 @@ public static class FileMappingService
         // Keep the lookup proportional to the notification batch while checking the live mappings once.
         var pending = entries.Values.SelectMany(paths => paths)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        foreach (var mapping in allBoxes.SelectMany(box => box.Items))
+        foreach (var mapping in allBoxes.Where(box => !box.IsUnclaimedDesktop).SelectMany(box => box.Items))
         {
             if (pending.Count == 0)
             {
@@ -266,11 +273,16 @@ public static class FileMappingService
         return parents;
     }
 
-    public static IReadOnlyList<string> EnumerateDirectChildren(IEnumerable<string> directories)
+    public static IReadOnlyList<string> EnumerateDirectChildren(IEnumerable<string> directories) =>
+        ReadDesktopEntries(directories).Entries;
+
+    public static DesktopEntrySnapshot ReadDesktopEntries(IEnumerable<string> directories)
     {
         var comparer = StringComparer.OrdinalIgnoreCase;
         var roots = new HashSet<string>(comparer);
+        var readableRoots = new HashSet<string>(comparer);
         var entries = new HashSet<string>(comparer);
+        var unreadableEntries = new HashSet<string>(comparer);
 
         foreach (var rawDirectory in directories)
         {
@@ -282,7 +294,7 @@ public static class FileMappingService
             string directory;
             try
             {
-                directory = Path.GetFullPath(rawDirectory);
+                directory = Path.TrimEndingDirectorySeparator(Path.GetFullPath(rawDirectory));
             }
             catch (Exception ex) when (ex is ArgumentException or NotSupportedException)
             {
@@ -301,11 +313,22 @@ public static class FileMappingService
                              "*",
                              SearchOption.TopDirectoryOnly))
                 {
-                    if (ReadDesktopEntryAttributes(entry) is { } attributes && IsVisibleDesktopEntry(attributes))
+                    if (IsPartialDownload(entry))
                     {
-                        entries.Add(Path.GetFullPath(entry));
+                        continue;
+                    }
+
+                    var path = Path.GetFullPath(entry);
+                    if (ReadDesktopEntryAttributes(path) is not { } attributes)
+                    {
+                        unreadableEntries.Add(path);
+                    }
+                    else if (IsVisibleDesktopEntry(attributes))
+                    {
+                        entries.Add(path);
                     }
                 }
+                readableRoots.Add(directory);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -313,10 +336,13 @@ public static class FileMappingService
             }
         }
 
-        return entries
-            .OrderBy(GetDisplayName, StringComparer.CurrentCultureIgnoreCase)
-            .ThenBy(path => path, comparer)
-            .ToArray();
+        return new DesktopEntrySnapshot(
+            entries.OrderBy(GetDisplayName, StringComparer.CurrentCultureIgnoreCase)
+                .ThenBy(path => path, comparer)
+                .ToArray(),
+            roots,
+            readableRoots,
+            unreadableEntries);
     }
 
     private static FileAttributes? ReadDesktopEntryAttributes(string path)
@@ -475,6 +501,11 @@ public static class FileMappingService
     /// </summary>
     public static bool Transfer(FileBoxState source, FileBoxState target, Guid itemId)
     {
+        if (target.IsUnclaimedDesktop)
+        {
+            return false;
+        }
+
         var item = source.Items.FirstOrDefault(x => x.Id == itemId);
         if (item is null ||
             ReferenceEquals(source, target) ||
@@ -484,7 +515,10 @@ public static class FileMappingService
         }
 
         source.Items.Remove(item);
-        ExcludeAutoCollection(source, item.Path);
+        if (!source.IsUnclaimedDesktop)
+        {
+            ExcludeAutoCollection(source, item.Path);
+        }
         AllowAutoCollection(target, item.Path);
         Normalize(source);
         item.Order = target.Items.Count;
@@ -504,6 +538,11 @@ public static class FileMappingService
         out FileMappingState? copied)
     {
         copied = null;
+        if (target.IsUnclaimedDesktop)
+        {
+            return false;
+        }
+
         var item = source.Items.FirstOrDefault(x => x.Id == itemId);
         if (item is null ||
             ReferenceEquals(source, target) ||

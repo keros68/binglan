@@ -356,6 +356,12 @@ public partial class FileBoxWindow
             return "该文件收纳盒已移除。";
         }
 
+        if (targetTab.IsUnclaimedDesktop)
+        {
+            StatusText.Text = UnclaimedAddStatus;
+            return UnclaimedAddStatus;
+        }
+
         var (added, invalid, total) = await PrepareAndAddMappingsForTabAsync(targetTab, paths, countInvalid: true, iconLoader);
         var skipped = invalid > 0 ? $"{invalid} 项路径无效，已跳过" : string.Empty;
         var isActive = targetTab.Id == State.Id;
@@ -397,6 +403,12 @@ public partial class FileBoxWindow
         IReadOnlyList<Guid> mappingIds,
         bool copyOnly = false)
     {
+        if (targetTab.IsUnclaimedDesktop)
+        {
+            targetWindow.SetOperationStatus(UnclaimedAddStatus);
+            return (0, mappingIds.Count);
+        }
+
         if (mappingIds.Count == 0 || sourceTab.Id == targetTab.Id)
         {
             return (0, 0);
@@ -527,7 +539,7 @@ public partial class FileBoxWindow
         IReadOnlyList<FileTile> selected,
         bool copyOnly = false)
     {
-        if (selected.Count == 0 || targetTab.Id == State.Id)
+        if (targetTab.IsUnclaimedDesktop || selected.Count == 0 || targetTab.Id == State.Id)
         {
             return (0, 0);
         }
@@ -629,7 +641,7 @@ public partial class FileBoxWindow
         // Then tabs/boxes from other open FileBoxWindow instances.
         foreach (var other in OtherBoxes())
         {
-            foreach (var tab in other.Tabs.OrderBy(t => t.TabOrder))
+            foreach (var tab in other.Tabs.Where(tab => !tab.IsUnclaimedDesktop).OrderBy(t => t.TabOrder))
             {
                 var capturedWindow = other;
                 var capturedTab = tab;

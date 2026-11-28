@@ -83,6 +83,12 @@ public partial class FileBoxWindow : WidgetWindowBase
         InitializeComponent();
         _foldAnimator = new CardFoldAnimator(this, BodySurface);
         DataContext = state;
+        if (state.IsUnclaimedDesktop)
+        {
+            AddButton.Visibility = Visibility.Collapsed;
+            FileBoxEmptyTitleText.Text = "没有未归类的桌面项目";
+            FileBoxEmptyGuideText.Visibility = Visibility.Collapsed;
+        }
         ApplyAppearance(state.Appearance);
         FileList.ItemsSource = _items;
         ApplyViewMode();
@@ -273,7 +279,7 @@ public partial class FileBoxWindow : WidgetWindowBase
             mergeInto.Items.Clear();
             foreach (var other in OtherBoxes())
             {
-                if (!other.IsVisible || other.IsEdgeDocked)
+                if (!other.IsVisible || other.IsEdgeDocked || other.IsUnclaimedDesktop)
                 {
                     continue;
                 }
@@ -283,7 +289,7 @@ public partial class FileBoxWindow : WidgetWindowBase
                 target.Click += (_, _) => MergeRequested?.Invoke(this, captured);
                 mergeInto.Items.Add(target);
             }
-            mergeInto.Visibility = !IsEdgeDocked && mergeInto.Items.Count > 0
+            mergeInto.Visibility = !IsUnclaimedDesktop && !IsEdgeDocked && mergeInto.Items.Count > 0
                 ? Visibility.Visible
                 : Visibility.Collapsed;
 
@@ -628,6 +634,11 @@ public partial class FileBoxWindow : WidgetWindowBase
     /// <summary>Sets the file types and whether folders this box collects when organising.</summary>
     internal void SetCollectRule(IEnumerable<string> extensions, bool folders)
     {
+        if (IsUnclaimedDesktop)
+        {
+            return;
+        }
+
         State.CollectExtensions = FileMappingService.NormalizeExtensions(extensions);
         State.CollectFolders = folders;
         NotifyStateChanged();
@@ -668,7 +679,7 @@ public partial class FileBoxWindow : WidgetWindowBase
         }
     }
 
-    protected override System.Windows.Controls.TextBox? TitleEditorBox => TitleEditor;
+    protected override System.Windows.Controls.TextBox? TitleEditorBox => IsUnclaimedDesktop ? null : TitleEditor;
 
     private void RefreshEdgeDockTabToolTip()
     {
@@ -683,6 +694,11 @@ public partial class FileBoxWindow : WidgetWindowBase
 
     public override bool ApplyWidgetTitle(string? title, IEnumerable<string>? otherSameKindTitles = null)
     {
+        if (IsUnclaimedDesktop)
+        {
+            return false;
+        }
+
         var committed = WidgetTitleRules.CommitUniqueTitle(
             title,
             EditableWidgetTitleKind.FileBox,
@@ -877,6 +893,13 @@ public partial class FileBoxWindow : WidgetWindowBase
         SyncGroupSharedProperties();
     }
 
+    internal bool IsUnclaimedDesktop => State.IsUnclaimedDesktop;
+
+    private const string UnclaimedDeleteReason = "隐藏桌面图标期间不能删除「未归类」";
+    private const string UnclaimedAddStatus = "「未归类」自动显示桌面上尚未收纳的项目";
+
+    internal override string? DeleteBlockedReason => IsUnclaimedDesktop ? UnclaimedDeleteReason : null;
+
     private const string InternalBoxDragFormat = "BingLan.FileBoxMappings";
 
     private sealed record InternalBoxDragPayload(Guid SourceBoxId, Guid[] MappingIds);
@@ -903,6 +926,14 @@ public partial class FileBoxWindow : WidgetWindowBase
         }
 
         FileReorderIndicator.Visibility = Visibility.Collapsed;
+        if (IsUnclaimedDesktop && (payload is not null || e.Data.GetDataPresent(System.Windows.DataFormats.FileDrop)))
+        {
+            StatusText.Text = UnclaimedAddStatus;
+            e.Effects = System.Windows.DragDropEffects.None;
+            e.Handled = true;
+            return;
+        }
+
         if (payload is not null)
         {
             if (payload.MappingIds.Length == 0)
@@ -1257,7 +1288,7 @@ public partial class FileBoxWindow : WidgetWindowBase
             return;
         }
 
-        if (tile.IsMissing && FileMappingService.IsMissing(tile.Mapping))
+        if (!IsUnclaimedDesktop && tile.IsMissing && FileMappingService.IsMissing(tile.Mapping))
         {
             BeginRelink(tile);
             return;
@@ -1357,9 +1388,17 @@ public partial class FileBoxWindow : WidgetWindowBase
         }
         foreach (var item in menu.Items.OfType<System.Windows.Controls.MenuItem>())
         {
-            if (Equals(item.Header, "打开所在位置") || Equals(item.Header, "重新定位…"))
+            if (Equals(item.Header, "打开所在位置"))
             {
                 item.Visibility = locationVisibility;
+            }
+            else if (Equals(item.Header, "移除映射"))
+            {
+                item.Visibility = IsUnclaimedDesktop ? Visibility.Collapsed : Visibility.Visible;
+            }
+            else if (Equals(item.Header, "重新定位…"))
+            {
+                item.Visibility = IsUnclaimedDesktop ? Visibility.Collapsed : locationVisibility;
             }
             else if (Equals(item.Header, "转移到其他文件收纳盒"))
             {
@@ -1547,7 +1586,9 @@ public partial class FileBoxWindow : WidgetWindowBase
         }
         if (!exists)
         {
-            StatusText.Text = "原文件或文件夹已不存在，已标记为“已失效”，可重新定位或移除";
+            StatusText.Text = IsUnclaimedDesktop
+                ? "原文件或文件夹当前不可用"
+                : "原文件或文件夹已不存在，已标记为“已失效”，可重新定位或移除";
             return;
         }
         StartShell(new ProcessStartInfo(tile.Path) { UseShellExecute = true });
@@ -1635,7 +1676,7 @@ public partial class FileBoxWindow : WidgetWindowBase
 
     private void RemoveMapping_Click(object sender, RoutedEventArgs e)
     {
-        if ((sender as FrameworkElement)?.DataContext is not FileTile tile)
+        if (IsUnclaimedDesktop || (sender as FrameworkElement)?.DataContext is not FileTile tile)
         {
             return;
         }
@@ -1781,6 +1822,7 @@ public partial class FileBoxWindow : WidgetWindowBase
             switch (item.Tag as string)
             {
                 case "BatchRemove":
+                    item.Visibility = IsUnclaimedDesktop ? Visibility.Collapsed : Visibility.Visible;
                     item.Header = $"移除 {selected.Count} 项映射";
                     break;
                 case "DeleteOriginal":
@@ -1796,7 +1838,7 @@ public partial class FileBoxWindow : WidgetWindowBase
     private void BatchRemoveMappings_Click(object sender, RoutedEventArgs e)
     {
         var selected = SelectedTiles();
-        if (selected.Count == 0)
+        if (IsUnclaimedDesktop || selected.Count == 0)
         {
             return;
         }
@@ -2208,6 +2250,11 @@ public partial class FileBoxWindow : WidgetWindowBase
         bool countInvalid,
         Func<string, ImageSource?>? iconLoader = null)
     {
+        if (targetTab.IsUnclaimedDesktop)
+        {
+            return (0, 0, 0);
+        }
+
         var knownPaths = (targetTab.Id == State.Id
                 ? _items.Select(tile => tile.Path)
                 : targetTab.Items.Select(item => item.Path))

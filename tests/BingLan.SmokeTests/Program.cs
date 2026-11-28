@@ -35,6 +35,7 @@ Run("文件映射去重与移除", TestMappings);
 Run("桌面项目导入去重、排序与持久化", TestDesktopGrouping);
 Run("桌面软件、文件夹和文件安全分类", TestDesktopClassification);
 Run("文件盒系统入口、失效判定与重新定位", FileBoxRuleTests.Run);
+Run("未归类桌面收纳盒与设置迁移", UnclaimedDesktopTests.Run);
 Run("文件收纳盒向上展开、DPI 几何与保存隔离", FileBoxExpansionTests.Run);
 Run("位置、尺寸和内容重启保留", TestPersistence);
 Run("启动面板外观 v48 迁移与独立设置保存", TestLauncherAppearancePersistence);

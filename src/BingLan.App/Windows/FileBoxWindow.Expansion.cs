@@ -91,7 +91,7 @@ public partial class FileBoxWindow
         }
         State.IsCollapsed = collapsed;
         RefreshExpansionLayout();
-        AddButton.Visibility = collapsed ? Visibility.Collapsed : Visibility.Visible;
+        AddButton.Visibility = collapsed || IsUnclaimedDesktop ? Visibility.Collapsed : Visibility.Visible;
         SortButton.Visibility = collapsed ? Visibility.Collapsed : Visibility.Visible;
         CollapsedSummaryText.Visibility = collapsed ? Visibility.Visible : Visibility.Collapsed;
         RefreshPinOpenButton();

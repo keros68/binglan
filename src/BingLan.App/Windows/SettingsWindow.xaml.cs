@@ -1755,11 +1755,11 @@ public partial class SettingsWindow : Window
             var previousMergeTarget = (FileBoxMergeTargetComboBox.SelectedItem as ComboBoxItem)?.Tag as FileBoxWindow;
             FileBoxMergeTargetComboBox.Items.Clear();
             ComboBoxItem? restoredMergeTargetItem = null;
-            if (!box.IsEdgeDocked)
+            if (!box.IsEdgeDocked && !box.IsUnclaimedDesktop)
             {
                 foreach (var other in GetActiveScreenWindows().OfType<FileBoxWindow>())
                 {
-                    if (ReferenceEquals(other, box) || !other.IsVisible || other.IsEdgeDocked)
+                    if (ReferenceEquals(other, box) || !other.IsVisible || other.IsEdgeDocked || other.IsUnclaimedDesktop)
                     {
                         continue;
                     }
@@ -1982,6 +1982,11 @@ public partial class SettingsWindow : Window
 
     private void LoadFileBoxCollect(FileBoxWindow? box)
     {
+        if (box is { IsUnclaimedDesktop: true })
+        {
+            FileBoxCollectPanel.Visibility = Visibility.Collapsed;
+            return;
+        }
         FileBoxCollectPanel.Visibility = box is null ? Visibility.Collapsed : Visibility.Visible;
         FileBoxDesktopHintPanel.Visibility = box is null ? Visibility.Collapsed : Visibility.Visible;
         RefreshFileBoxCleanDesktopHint();
@@ -2481,6 +2486,7 @@ public partial class SettingsWindow : Window
         }
 
         RefreshFileBoxCleanDesktopHint();
+        LoadFileBoxAutomation();
 
         // A restore that did not complete stays visible here until it is resolved.
         if (notice.Length > 0)
@@ -2765,7 +2771,12 @@ public partial class SettingsWindow : Window
         _loadingFileBoxAutomation = true;
         try
         {
-            FileBoxAutomationCheckBox.IsChecked = _maintenance.IsFileBoxAutomationEnabled();
+            var forced = _maintenance.IsCleanDesktopEnabled();
+            FileBoxAutomationCheckBox.IsChecked = forced || _maintenance.IsFileBoxAutomationEnabled();
+            FileBoxAutomationCheckBox.IsEnabled = !forced;
+            FileBoxAutomationRow.Description = forced
+                ? "隐藏桌面图标时自动开启"
+                : "自动收纳新的桌面项目，只记路径不搬原文件；对所有文件收纳盒生效";
             FileBoxDeleteOriginalsCheckBox.IsChecked = _maintenance.IsFileBoxDeleteOriginalsEnabled();
             HeaderToolsOnHoverCheckBox.IsChecked = _maintenance.IsHeaderToolsOnHover();
         }
@@ -2777,7 +2788,7 @@ public partial class SettingsWindow : Window
 
     private void FileBoxAutomationCheckBox_Changed(object sender, RoutedEventArgs e)
     {
-        if (_loadingFileBoxAutomation)
+        if (_loadingFileBoxAutomation || _maintenance.IsCleanDesktopEnabled())
         {
             return;
         }

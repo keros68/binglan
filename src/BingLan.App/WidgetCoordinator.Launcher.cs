@@ -171,7 +171,7 @@ public sealed partial class WidgetCoordinator
 
     private IReadOnlyList<(Guid Id, string Title)> ReadLauncherFileBoxes()
     {
-        var boxes = _state.FileBoxes;
+        var boxes = _state.FileBoxes.Where(box => !box.IsUnclaimedDesktop).ToList();
         var sameNames = boxes.GroupBy(box => box.Title, StringComparer.CurrentCultureIgnoreCase)
             .Where(group => group.Count() > 1)
             .Select(group => group.Key)
@@ -258,9 +258,10 @@ public sealed partial class WidgetCoordinator
     private async Task<LauncherPanelSnapshot> ReadLauncherSnapshotAsync()
     {
         var pins = _state.Dock.PinnedApps.Select(DockPinRules.Copy).ToArray();
-        var mapped = _state.FileBoxes.SelectMany(box => box.Items.Select(item =>
+        var visibleFileBoxes = _state.FileBoxes.Where(box => !box.IsUnclaimedDesktop || _state.CleanDesktopEnabled);
+        var mapped = visibleFileBoxes.SelectMany(box => box.Items.Select(item =>
             (item.Path, item.Title, Source: box.Title))).ToArray();
-        var fileBoxSummaries = _state.FileBoxes.Select(box => (
+        var fileBoxSummaries = visibleFileBoxes.Select(box => (
             box.Id,
             box.Title,
             Items: (IReadOnlyList<(string Path, string? Title)>)box.Items.Select(item => (item.Path, (string?)item.Title)).ToArray())).ToArray();

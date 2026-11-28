@@ -6,21 +6,21 @@ namespace BingLan.App.Services;
 
 /// <summary>
 /// Watches the folders that hold file-box mappings, plus the desktop folders. Deletes and
-/// renames request a debounced sweep so mappings whose originals were deleted stop lingering
-/// as “已失效”; creations and in-place renames on the desktops request a debounced import so
+/// renames request a coalesced sweep so mappings whose originals were deleted stop lingering
+/// as “已失效”; creations and in-place renames on the desktops request a coalesced import so
 /// new desktop items join their boxes on their own. One service covers every box; each
 /// folder gets a single watcher. Callbacks start on the UI thread and must do filesystem
 /// work off it; they return tasks that are discarded, so failures must be caught inside.
 /// </summary>
 public sealed class FileMappingWatchService : IDisposable
 {
-    private static readonly TimeSpan DebounceDelay = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan BatchDelay = TimeSpan.FromSeconds(1);
 
     private readonly Dictionary<string, FileSystemWatcher> _watchers = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _pendingImports = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, long> _visibilityCandidates = new(StringComparer.OrdinalIgnoreCase);
-    private readonly DispatcherTimer _sweepDebounce;
-    private readonly DispatcherTimer _importDebounce;
+    private readonly DispatcherTimer _sweepTimer;
+    private readonly DispatcherTimer _importTimer;
     private readonly Func<Task> _sweep;
     private readonly Func<IReadOnlyList<string>, Task<IReadOnlySet<string>>> _import;
     private HashSet<string> _mappingDirectories = new(StringComparer.OrdinalIgnoreCase);
@@ -41,16 +41,16 @@ public sealed class FileMappingWatchService : IDisposable
     {
         _sweep = sweep;
         _import = import;
-        _sweepDebounce = new DispatcherTimer { Interval = DebounceDelay };
-        _sweepDebounce.Tick += (_, _) =>
+        _sweepTimer = new DispatcherTimer { Interval = BatchDelay };
+        _sweepTimer.Tick += (_, _) =>
         {
-            _sweepDebounce.Stop();
+            _sweepTimer.Stop();
             _ = _sweep();
         };
-        _importDebounce = new DispatcherTimer { Interval = DebounceDelay };
-        _importDebounce.Tick += (_, _) =>
+        _importTimer = new DispatcherTimer { Interval = BatchDelay };
+        _importTimer.Tick += (_, _) =>
         {
-            _importDebounce.Stop();
+            _importTimer.Stop();
             if (!_isImporting && _pendingImports.Count > 0)
             {
                 _ = ImportPendingPathsAsync();
@@ -85,7 +85,7 @@ public sealed class FileMappingWatchService : IDisposable
         }
         if (_pendingImports.Count == 0)
         {
-            _importDebounce.Stop();
+            _importTimer.Stop();
         }
 
         UpdateWatchers();
@@ -121,18 +121,16 @@ public sealed class FileMappingWatchService : IDisposable
         }
     }
 
-    /// <summary>Schedules a debounced sweep; safe to call from any thread.</summary>
-    public void RequestSweep() => Restart(_sweepDebounce);
-
-    private void Restart(DispatcherTimer timer) =>
-        timer.Dispatcher.BeginInvoke(() =>
+    /// <summary>Schedules a coalesced sweep; safe to call from any thread.</summary>
+    public void RequestSweep() =>
+        _sweepTimer.Dispatcher.BeginInvoke(() =>
         {
             if (_disposed)
             {
                 return;
             }
-            timer.Stop();
-            timer.Start();
+            // Start leaves an already enabled timer due at its original deadline.
+            _sweepTimer.Start();
         });
 
     private FileSystemWatcher? CreateWatcher(string directory)
@@ -187,7 +185,7 @@ public sealed class FileMappingWatchService : IDisposable
             return;
         }
 
-        _importDebounce.Dispatcher.BeginInvoke(() =>
+        _importTimer.Dispatcher.BeginInvoke(() =>
         {
             if (!IsCurrentDesktopWatcher(directory, snapshot, sender))
             {
@@ -211,7 +209,7 @@ public sealed class FileMappingWatchService : IDisposable
                     changes[added] = true;
                 }
                 TrackCandidate(added);
-                RestartImportDebounce();
+                _importTimer.Start();
             }
         });
     }
@@ -223,12 +221,21 @@ public sealed class FileMappingWatchService : IDisposable
             return;
         }
 
-        _importDebounce.Dispatcher.BeginInvoke(() =>
+        _importTimer.Dispatcher.BeginInvoke(() =>
         {
-            if (IsCurrentDesktopWatcher(directory, snapshot, sender) && _visibilityCandidates.ContainsKey(path))
+            if (!IsCurrentDesktopWatcher(directory, snapshot, sender))
+            {
+                return;
+            }
+
+            if (_visibilityCandidates.ContainsKey(path))
             {
                 _pendingImports.Add(path);
-                RestartImportDebounce();
+                _importTimer.Start();
+            }
+            else
+            {
+                RequestSweep();
             }
         });
     }
@@ -245,12 +252,6 @@ public sealed class FileMappingWatchService : IDisposable
         _pendingImports.Remove(path);
     }
 
-    private void RestartImportDebounce()
-    {
-        _importDebounce.Stop();
-        _importDebounce.Start();
-    }
-
     private void RequestDesktopRecovery(string directory, object sender)
     {
         if (!_importDirectories.TryGetValue(directory, out var snapshot))
@@ -258,7 +259,7 @@ public sealed class FileMappingWatchService : IDisposable
             return;
         }
 
-        _importDebounce.Dispatcher.BeginInvoke(() =>
+        _importTimer.Dispatcher.BeginInvoke(() =>
         {
             if (!IsCurrentDesktopWatcher(directory, snapshot, sender))
             {
@@ -288,7 +289,7 @@ public sealed class FileMappingWatchService : IDisposable
         var changes = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
         snapshot.ChangesDuringScan = changes;
         var current = await Task.Run(() => ReadDesktopSnapshot(directory)).ConfigureAwait(false);
-        await _importDebounce.Dispatcher.InvokeAsync(() => CompleteDesktopScan(directory, snapshot, changes, current));
+        await _importTimer.Dispatcher.InvokeAsync(() => CompleteDesktopScan(directory, snapshot, changes, current));
     }
 
     private void CompleteDesktopScan(string directory, DesktopSnapshot snapshot, Dictionary<string, bool> changes,
@@ -328,7 +329,7 @@ public sealed class FileMappingWatchService : IDisposable
                 }
                 if (_pendingImports.Count > 0)
                 {
-                    _importDebounce.Start();
+                    _importTimer.Start();
                 }
             }
             snapshot.Entries = current;
@@ -375,7 +376,7 @@ public sealed class FileMappingWatchService : IDisposable
             _isImporting = false;
             if (!_disposed && _pendingImports.Count > 0)
             {
-                _importDebounce.Start();
+                _importTimer.Start();
             }
         }
     }
@@ -387,8 +388,8 @@ public sealed class FileMappingWatchService : IDisposable
             return;
         }
         _disposed = true;
-        _sweepDebounce.Stop();
-        _importDebounce.Stop();
+        _sweepTimer.Stop();
+        _importTimer.Stop();
         _pendingImports.Clear();
         _visibilityCandidates.Clear();
         foreach (var watcher in _watchers.Values)

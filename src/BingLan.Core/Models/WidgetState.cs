@@ -404,6 +404,8 @@ public enum FileBoxEdgeDockSide
 
 public sealed class FileBoxState
 {
+    public bool IsUnclaimedDesktop { get; set; }
+
     private double _cornerRadius = WidgetAppearanceRules.DefaultCornerRadius;
 
     public Guid Id { get; set; } = Guid.NewGuid();

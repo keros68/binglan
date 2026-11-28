@@ -2352,6 +2352,8 @@ public class WidgetWindowBase : Window
         return false;
     }
 
+    internal virtual string? DeleteBlockedReason => null;
+
     private ContextMenu BuildContextMenu()
     {
         var menu = new ContextMenu();
@@ -2370,6 +2372,9 @@ public class WidgetWindowBase : Window
         {
             lockPosition.IsChecked = IsWidgetLocked;
             rename.Visibility = TitleEditorBox is not null ? Visibility.Visible : Visibility.Collapsed;
+            delete.IsEnabled = DeleteBlockedReason is null;
+            delete.ToolTip = DeleteBlockedReason;
+            ToolTipService.SetShowOnDisabled(delete, true);
         };
 
         menu.Items.Add(appSettings);

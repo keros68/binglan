@@ -201,6 +201,7 @@ public sealed partial class WidgetCoordinator
             : 0;
         var notes = ScreenProfileAccessor.GetNotesForScreen(_state, screenKey).Count(note => !note.IsHidden);
         var visibleBoxes = ScreenProfileAccessor.GetFileBoxesForScreen(_state, screenKey)
+            .Where(box => !box.IsUnclaimedDesktop || _state.CleanDesktopEnabled)
             .Where(box => !box.IsHidden)
             .ToList();
         var boxWindows = FileBoxGroupRules.PartitionIntoHosts(visibleBoxes).Count;

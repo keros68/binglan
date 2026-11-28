@@ -1220,6 +1220,15 @@ public sealed class LocalStateStore
             }
             box.ScreenKey = MultiScreenRules.NormalizeScreenKey(box.ScreenKey);
         }
+        if (state.SchemaVersion < 71)
+        {
+            // Only v71 and later can designate a box as the desktop view.
+            foreach (var box in state.FileBoxes)
+            {
+                box.IsUnclaimedDesktop = false;
+            }
+        }
+        UnclaimedDesktopRules.Normalize(state.FileBoxes);
         FileBoxGroupRules.NormalizeGroups(state.FileBoxes);
         foreach (var note in state.NoteWidgets)
         {

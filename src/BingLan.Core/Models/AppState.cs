@@ -5,7 +5,7 @@ namespace BingLan.Core.Models;
 
 public sealed class AppState
 {
-    public const int CurrentSchemaVersion = 70;
+    public const int CurrentSchemaVersion = 71;
 
     public int SchemaVersion { get; set; } = CurrentSchemaVersion;
 

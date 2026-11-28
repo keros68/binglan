@@ -645,6 +645,11 @@ internal sealed class MultiScreenHost : IDisposable
         string? targetScreenKey,
         IReadOnlyList<ResolvedMonitor> allMonitors)
     {
+        if (window is FileBoxWindow { IsUnclaimedDesktop: true })
+        {
+            return new MoveWidgetResult(false, "「未归类」保留在原桌面", window);
+        }
+
         _connectedMonitors = allMonitors;
         var sourceKey = TryGetScreenKey(window);
         var destKey = MultiScreenRules.NormalizeScreenKey(targetScreenKey);
@@ -929,7 +934,8 @@ internal sealed class MultiScreenHost : IDisposable
     /// </summary>
     internal bool ReconcileWindowScreenAfterMove(WidgetWindowBase window)
     {
-        if (_disposed
+        if (window is FileBoxWindow { IsUnclaimedDesktop: true }
+            || _disposed
             || !window.IsVisible
             || _connectedMonitors.Count < 2
             || WindowScreenRecovery.IsLayoutTransitioning()

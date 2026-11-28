@@ -187,8 +187,7 @@ public sealed partial class WidgetCoordinator : IDisposable
             disableShellMutations: interactiveQa);
         _cleanDesktop.TakenOver += () =>
         {
-            _state.CleanDesktopEnabled = false;
-            ScheduleSave();
+            SetCleanDesktopPreference(false);
             _settingsWindow?.RefreshCleanDesktopSettings();
         };
     }
@@ -203,12 +202,11 @@ public sealed partial class WidgetCoordinator : IDisposable
     {
         _trayIcon.Visible = true;
         _cardRuntimeStarted = true;
+        EnsureUnclaimedDesktopBox();
         SyncMultiScreenRuntime();
         ApplyDisplayRecovery();
         WindowScreenRecovery.SettleLayout();
-        // Catches deletions that happened while the app was off; later ones arrive through
-        // the mapping watcher, as do new desktop items through the import watcher. All of
-        // it only when the user opted in to file-box automation.
+        // Catches offline deletions and populates the desktop view before live watcher updates.
         ApplyFileBoxAutomation();
         StartShellModulesAsync().ContinueWith(
             task => StartupLog.Write($"启动未完成：{task.Exception?.GetBaseException().Message}"),
@@ -286,7 +284,8 @@ public sealed partial class WidgetCoordinator : IDisposable
                 ShowNote(note);
             }
             foreach (var group in FileBoxGroupRules.PartitionIntoHosts(
-                         ScreenProfileAccessor.FilterPrimaryFileBoxes(_state.FileBoxes)))
+                         ScreenProfileAccessor.FilterPrimaryFileBoxes(_state.FileBoxes)
+                             .Where(box => !box.IsUnclaimedDesktop || _state.CleanDesktopEnabled).ToList()))
             {
                 ShowFileBoxGroup(group);
             }
@@ -333,7 +332,7 @@ public sealed partial class WidgetCoordinator : IDisposable
                 {
                     _cleanDesktopRestoreFailed = !restoredWhenFailed;
                     _cleanDesktopRecovered = restoredWhenFailed && originalKnown;
-                    _state.CleanDesktopEnabled = false;
+                    SetCleanDesktopPreference(false);
                     _settingsWindow?.RefreshCleanDesktopSettings();
                 }
             }
@@ -373,7 +372,7 @@ public sealed partial class WidgetCoordinator : IDisposable
         {
             // The original icon state is unknown or could not be put back; stay off
             // instead of recording a hidden desktop as the new original.
-            _state.CleanDesktopEnabled = false;
+            SetCleanDesktopPreference(false);
             _settingsWindow?.RefreshCleanDesktopSettings();
             if (_cleanDesktopRestoreFailed)
             {
@@ -1327,7 +1326,7 @@ public sealed partial class WidgetCoordinator : IDisposable
         {
             _topBar.RefreshTodoSummary();
         }
-        if (window is FileBoxWindow && _state.FileBoxAutomationEnabled)
+        if (window is FileBoxWindow { IsUnclaimedDesktop: false } && UnclaimedDesktopRules.IsAutomationEffective(_state))
         {
             // Box membership changed; keep the watched folders and the gone sweep current.
             _mappingWatcher.RequestSweep();
@@ -2530,7 +2529,7 @@ public sealed partial class WidgetCoordinator : IDisposable
             {
                 _temporaryNativeDesktopActive = false;
                 RestoreWidgetsHiddenByNativeToggle();
-                _state.CleanDesktopEnabled = false;
+                SetCleanDesktopPreference(false);
                 SyncGlobalHotkeys();
                 ScheduleSave();
                 return await _cleanDesktop.DisableAsync()
@@ -2551,7 +2550,7 @@ public sealed partial class WidgetCoordinator : IDisposable
             var problem = await _cleanDesktop.EnableAsync();
             _temporaryNativeDesktopActive = false;
             RestoreWidgetsHiddenByNativeToggle();
-            _state.CleanDesktopEnabled = problem.Length == 0;
+            SetCleanDesktopPreference(problem.Length == 0);
             SyncGlobalHotkeys();
             // A successful turn-on either recorded visible icons or found them hidden with
             // a known history, so the original state is known again from here on.
@@ -2878,7 +2877,8 @@ public sealed partial class WidgetCoordinator : IDisposable
 
     private void SetWidgetVisibility(WidgetWindowBase window, bool visible)
     {
-        if (_isExiting || window.IsClosingOrClosed || !_windows.Contains(window))
+        if (_isExiting || window.IsClosingOrClosed || !_windows.Contains(window)
+            || window is FileBoxWindow { IsUnclaimedDesktop: true })
         {
             return;
         }
@@ -2952,6 +2952,11 @@ public sealed partial class WidgetCoordinator : IDisposable
 
     private void DeleteWidget(WidgetWindowBase window)
     {
+        if (window is FileBoxWindow { IsUnclaimedDesktop: true })
+        {
+            return;
+        }
+
         var message = window switch
         {
             NoteWidgetWindow => "将删除此便签及其中的文字。继续吗？",
@@ -2980,6 +2985,15 @@ public sealed partial class WidgetCoordinator : IDisposable
 
     private void RemoveWidget(WidgetWindowBase window)
     {
+        if (window is FileBoxWindow { IsUnclaimedDesktop: true })
+        {
+            return;
+        }
+        if (window is FileBoxWindow && _state.CleanDesktopEnabled)
+        {
+            _mappingWatcher.RequestSweep();
+        }
+
         if (_multiScreen?.TryRemoveSecondaryWindow(window) == true)
         {
             return;
@@ -3233,13 +3247,104 @@ public sealed partial class WidgetCoordinator : IDisposable
         Process.Start(new ProcessStartInfo(_store.DataDirectory) { UseShellExecute = true });
     }
 
+    private FileBoxState? EnsureUnclaimedDesktopBox()
+    {
+        if (!_state.CleanDesktopEnabled)
+        {
+            return null;
+        }
+
+        var box = _state.FileBoxes.FirstOrDefault(box => box.IsUnclaimedDesktop);
+        if (box is null)
+        {
+            var offset = (_state.FileBoxes.Count % 5) * 24;
+            box = new FileBoxState
+            {
+                IsUnclaimedDesktop = true,
+                Title = UnclaimedDesktopRules.Title,
+                Placement = new WindowPlacement
+                {
+                    Left = 432 + offset,
+                    Top = 92 + offset,
+                    Width = 366,
+                    Height = 306
+                }
+            };
+            UseSharedLook(box.Appearance);
+            _state.FileBoxes.Add(box);
+        }
+        return box;
+    }
+
+    private void SetCleanDesktopPreference(bool enabled)
+    {
+        if (_state.CleanDesktopEnabled == enabled)
+        {
+            return;
+        }
+
+        var wasEffective = UnclaimedDesktopRules.IsAutomationEffective(_state);
+        _state.CleanDesktopEnabled = enabled;
+        if (wasEffective != UnclaimedDesktopRules.IsAutomationEffective(_state))
+        {
+            _fileBoxAutomationRevision++;
+        }
+        if (enabled)
+        {
+            if (EnsureUnclaimedDesktopBox() is { } box && _rootWindowsRestored
+                && FindPrimaryFileBoxWindow(box.Id) is null)
+            {
+                ShowFileBox(box);
+            }
+        }
+        else if (_windows.OfType<FileBoxWindow>().FirstOrDefault(window => window.IsUnclaimedDesktop) is { } window)
+        {
+            Capture(window);
+            _windows.Remove(window);
+            _windowsHiddenFromTray.Remove(window);
+            window.CanClose = true;
+            window.Close();
+            _edgeDock.ApplyAll();
+        }
+        ApplyFileBoxAutomation();
+        _settingsWindow?.RefreshWidgetsAfterGroupChange(null);
+        ScheduleSave();
+    }
+
+    private void RefreshUnclaimedDesktopMappings(DesktopEntrySnapshot desktop)
+    {
+        if (_state.FileBoxes.FirstOrDefault(box => box.IsUnclaimedDesktop) is not { } view)
+        {
+            return;
+        }
+
+        var (append, remove) = UnclaimedDesktopRules.Plan(view, desktop, _state.FileBoxes);
+        if (FindPrimaryFileBoxWindow(view.Id) is { } window)
+        {
+            if (remove.Count > 0)
+            {
+                window.RemoveGoneMappings(remove);
+            }
+            if (append.Count > 0)
+            {
+                window.AddPreparedAutomaticMappingsToBox(view.Id, append);
+            }
+        }
+        else if (remove.Count > 0 || append.Count > 0)
+        {
+            FileMappingService.RemoveGone(view, remove);
+            FileMappingService.AddPrepared(view, append, explicitImport: false);
+            ScheduleSave();
+        }
+    }
+
     /// <summary>
-    /// Removes mappings whose originals are confirmed missing and refreshes the watched folders.
-    /// Runs once at startup and after watcher notices or box changes; the filesystem checks run off the UI thread.
+    /// Updates file-box mappings and watched folders after startup, watcher notices or box changes.
+    /// Filesystem checks run off the UI thread.
     /// </summary>
     private async Task SweepGoneFileMappings()
     {
-        if (_isExiting || !_state.FileBoxAutomationEnabled)
+        if (_isExiting || !UnclaimedDesktopRules.IsAutomationEffective(_state))
         {
             return;
         }
@@ -3255,11 +3360,14 @@ public sealed partial class WidgetCoordinator : IDisposable
             {
                 _sweepGoneAgain = false;
                 var revision = _fileBoxAutomationRevision;
-                var items = _state.FileBoxes.SelectMany(box => box.Items).Select(item => (item.Id, item.Path)).ToArray();
-                var (gonePaths, parents) = await Task.Run(() => (
+                var items = _state.FileBoxes.Where(box => !box.IsUnclaimedDesktop)
+                    .SelectMany(box => box.Items).Select(item => (item.Id, item.Path)).ToArray();
+                var readDesktop = _state.CleanDesktopEnabled;
+                var (gonePaths, parents, desktop) = await Task.Run(() => (
                     FileMappingService.CollectGonePaths(items),
-                    FileMappingService.CollectExistingParentDirectories(items.Select(item => item.Path))));
-                if (_isExiting || !_state.FileBoxAutomationEnabled)
+                    FileMappingService.CollectExistingParentDirectories(items.Select(item => item.Path)),
+                    readDesktop ? FileMappingService.ReadDesktopEntries(DesktopDirectories()) : null));
+                if (_isExiting || !UnclaimedDesktopRules.IsAutomationEffective(_state))
                 {
                     return;
                 }
@@ -3280,6 +3388,10 @@ public sealed partial class WidgetCoordinator : IDisposable
                     }
                 }
                 _mappingWatcher.UpdateWatchedDirectories(parents);
+                if (_state.CleanDesktopEnabled && desktop is not null)
+                {
+                    RefreshUnclaimedDesktopMappings(desktop);
+                }
             }
             while (_sweepGoneAgain && !_isExiting);
         }
@@ -3295,11 +3407,8 @@ public sealed partial class WidgetCoordinator : IDisposable
         Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory)
     ];
 
-    // 手动整理读取桌面现有项目，跳过下载中的临时文件。
-    private static List<string> CollectImportableDesktopEntries() =>
-        FileMappingService.EnumerateDirectChildren(DesktopDirectories())
-            .Where(path => !FileMappingService.IsPartialDownload(path))
-            .ToList();
+    private static IReadOnlyList<string> CollectImportableDesktopEntries() =>
+        FileMappingService.EnumerateDirectChildren(DesktopDirectories());
 
     /// <summary>
     /// Turns file-box automation on or off and applies it: on starts watching the mapped
@@ -3307,7 +3416,7 @@ public sealed partial class WidgetCoordinator : IDisposable
     /// </summary>
     private void SetFileBoxAutomation(bool enabled)
     {
-        if (_state.FileBoxAutomationEnabled == enabled)
+        if (_state.CleanDesktopEnabled || _state.FileBoxAutomationEnabled == enabled)
         {
             return;
         }
@@ -3320,9 +3429,9 @@ public sealed partial class WidgetCoordinator : IDisposable
 
     private void ApplyFileBoxAutomation()
     {
-        if (_state.FileBoxAutomationEnabled)
+        if (UnclaimedDesktopRules.IsAutomationEffective(_state))
         {
-            _mappingWatcher.UpdateImportDirectories(DesktopDirectories().Where(Directory.Exists));
+            _mappingWatcher.UpdateImportDirectories(DesktopDirectories().Where(path => path.Length > 0));
             // The sweep establishes the watched folders and clears anything already gone.
             _mappingWatcher.RequestSweep();
         }
@@ -3341,15 +3450,19 @@ public sealed partial class WidgetCoordinator : IDisposable
     /// </summary>
     private async Task<IReadOnlySet<string>> ImportNewDesktopEntries(IReadOnlyList<string> paths)
     {
-        if (_isExiting || !_state.FileBoxAutomationEnabled)
+        if (_isExiting || !UnclaimedDesktopRules.IsAutomationEffective(_state))
         {
             return System.Collections.Frozen.FrozenSet<string>.Empty;
         }
         var revision = _fileBoxAutomationRevision;
         var prepared = await Task.Run(() => FileMappingService.PrepareAutomaticDesktopEntries(paths));
-        if (_isExiting || !_state.FileBoxAutomationEnabled || revision != _fileBoxAutomationRevision)
+        if (_isExiting || !UnclaimedDesktopRules.IsAutomationEffective(_state) || revision != _fileBoxAutomationRevision)
         {
             return System.Collections.Frozen.FrozenSet<string>.Empty;
+        }
+        if (_state.CleanDesktopEnabled)
+        {
+            _mappingWatcher.RequestSweep();
         }
         if (prepared.Entries.Count == 0)
         {
@@ -3368,6 +3481,12 @@ public sealed partial class WidgetCoordinator : IDisposable
                 {
                     boxWindow.SetOperationStatus($"已自动收纳 {added} 项新桌面项目");
                 }
+            }
+            else if (_state.CleanDesktopEnabled
+                && FileMappingService.AddPrepared(boxes.First(box => box.Id == boxId), candidates, explicitImport: false) > 0)
+            {
+                // The saved primary layout can exist while its display is disconnected.
+                ScheduleSave();
             }
         }
         return prepared.TemporarilyHiddenPaths;
@@ -3435,6 +3554,7 @@ public sealed partial class WidgetCoordinator : IDisposable
                 FileBoxWindow window;
                 var state = _state.FileBoxes.FirstOrDefault(
                     box => ScreenProfileAccessor.IsPrimary(box.ScreenKey) &&
+                           !box.IsUnclaimedDesktop &&
                            box.DesktopCategory == DesktopGroupCategory.None &&
                            box.Items.Count == 0 &&
                            box.CollectExtensions.Count == 0 &&
@@ -3509,6 +3629,10 @@ public sealed partial class WidgetCoordinator : IDisposable
         finally
         {
             _isOrganizingDesktop = false;
+            if (_state.CleanDesktopEnabled)
+            {
+                _mappingWatcher.RequestSweep();
+            }
         }
     }
 

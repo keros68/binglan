@@ -2418,7 +2418,8 @@
                                                 <TextBlock FontSize="12" FontWeight="Medium" Foreground="{DynamicResource IceMutedInkBrush}" Text="原文件"/>
                                                 <TextBlock FontSize="12" Foreground="{DynamicResource SettingsFaintInkBrush}" Text=" · 对所有文件收纳盒生效"/>
                                             </StackPanel>
-                                            <local:SettingsRow Header="文件收纳盒自动刷新"
+                                            <local:SettingsRow x:Name="FileBoxAutomationRow"
+                                                               Header="文件收纳盒自动刷新"
                                                                Description="自动收纳新的桌面项目，只记路径不搬原文件；对所有文件收纳盒生效"
                                                                local:SettingsSearch.Keywords="桌面分组盒 分组盒 文件盒 文件收纳盒 围栏 Fences 分组盒自动刷新 收纳 刷新">
                                                 <CheckBox x:Name="FileBoxAutomationCheckBox"

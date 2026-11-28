@@ -64,7 +64,7 @@ public sealed partial class WidgetCoordinator
 
     private void OnFileBoxDragMoveEvaluated(FileBoxWindow dragged, PixelRect bounds, bool altHeld)
     {
-        if (altHeld || dragged.IsEdgeDocked)
+        if (altHeld || dragged.IsEdgeDocked || dragged.IsUnclaimedDesktop)
         {
             ClearDragMergeHighlight();
             return;
@@ -76,6 +76,7 @@ public sealed partial class WidgetCoordinator
             if (ReferenceEquals(candidate, dragged)
                 || !candidate.IsVisible
                 || candidate.IsEdgeDocked
+                || candidate.IsUnclaimedDesktop
                 || candidate.WindowHandle == 0
                 || !DockNativeMethods.GetWindowRect(candidate.WindowHandle, out var rect))
             {
@@ -141,6 +142,8 @@ public sealed partial class WidgetCoordinator
         if (ReferenceEquals(source, target)
             || !_windows.Contains(source)
             || !_windows.Contains(target)
+            || source.IsUnclaimedDesktop
+            || target.IsUnclaimedDesktop
             || source.IsEdgeDocked
             || target.IsEdgeDocked)
         {
@@ -252,6 +255,10 @@ public sealed partial class WidgetCoordinator
 
         host.CaptureState();
         _state.FileBoxes.RemoveAll(box => box.Id == tab.Id);
+        if (_state.CleanDesktopEnabled)
+        {
+            _mappingWatcher.RequestSweep();
+        }
         if (tab.DesktopCategory != DesktopGroupCategory.None
             && !_state.DismissedDesktopCategories.Contains(tab.DesktopCategory))
         {

@@ -29,6 +29,7 @@ internal static class BugFixRegressionTests
         TestTaskbarAdapterFiltersChildWinEvents(show, pump);
         TestLauncherPanelWindowCollectsAfterClose(show, pump);
         TestFileMappingWatchServiceSkipsBadDirectoryAndWatchesValidOnes(pump, pumpUntil);
+        TestFileMappingWatchServiceRunsDuringAttributeChanges(pumpUntil);
         TestMixedDpiAndNegativeOffsetPlacementRules();
         TestBoxMarqueePhysicalPlacement(pump, pumpUntil);
         TestWidgetCoordinatorDisposeStopsTimerAndDisposesServices(pump, pumpUntil);
@@ -288,6 +289,54 @@ internal static class BugFixRegressionTests
         {
             watcher.Dispose();
             try { Directory.Delete(root, true); } catch (IOException) { }
+        }
+    }
+
+    private static void TestFileMappingWatchServiceRunsDuringAttributeChanges(
+        Action<Func<bool>, string> pumpUntil)
+    {
+        var root = Directory.CreateTempSubdirectory("BingLan-watch-attribute-changes-");
+        var existing = Path.Combine(root.FullName, "existing.txt");
+        var added = Path.Combine(root.FullName, "added.txt");
+        var removed = Path.Combine(root.FullName, "removed.txt");
+        File.WriteAllText(existing, "");
+        File.WriteAllText(removed, "");
+
+        var swept = false;
+        var imported = false;
+        using var watcher = new FileMappingWatchService(
+            () =>
+            {
+                swept = true;
+                return Task.CompletedTask;
+            },
+            paths =>
+            {
+                imported |= paths.Contains(added, StringComparer.OrdinalIgnoreCase);
+                return Task.FromResult<IReadOnlySet<string>>(System.Collections.Frozen.FrozenSet<string>.Empty);
+            });
+        var attributes = FileAttributes.Archive;
+        var changes = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
+        changes.Tick += (_, _) =>
+        {
+            attributes = attributes == FileAttributes.Archive ? FileAttributes.Normal : FileAttributes.Archive;
+            File.SetAttributes(existing, attributes);
+            File.SetAttributes(added, attributes);
+        };
+
+        try
+        {
+            watcher.UpdateImportDirectories([root.FullName]);
+            File.WriteAllText(added, "");
+            File.Delete(removed);
+            changes.Start();
+            pumpUntil(() => swept && imported, "持续的桌面属性变化期间应完成清理和新项目导入");
+        }
+        finally
+        {
+            changes.Stop();
+            watcher.Dispose();
+            root.Delete(recursive: true);
         }
     }
 

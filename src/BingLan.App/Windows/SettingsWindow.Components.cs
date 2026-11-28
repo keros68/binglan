@@ -376,6 +376,7 @@ public partial class SettingsWindow
         SelectedWidgetHeadingText.Text = name;
         SelectedWidgetCaptionText.Text = window switch
         {
+            FileBoxWindow { IsUnclaimedDesktop: true } => "显示桌面上尚未收纳的项目，隐藏桌面图标期间保留。",
             FileBoxWindow => "文件收纳盒 · 未锁定时可直接拖动空白区，删除只删映射不删原文件。",
             NoteWidgetWindow => "普通便签 · 未锁定时可直接拖动标题区，改名立即同步到桌面卡片。",
             _ => "未锁定时可直接拖动空白区；修改名称后立即同步到桌面卡片。"
@@ -389,6 +390,12 @@ public partial class SettingsWindow
         {
             _loadingTitleEditor = false;
         }
+        var isUnclaimed = window is FileBoxWindow { IsUnclaimedDesktop: true };
+        SelectedWidgetTitleEditor.IsReadOnly = isUnclaimed;
+        SelectedWidgetVisibleCheckBox.IsEnabled = !isUnclaimed;
+        DeleteWidgetButton.IsEnabled = window.DeleteBlockedReason is null;
+        DeleteWidgetButton.ToolTip = window.DeleteBlockedReason;
+        ToolTipService.SetShowOnDisabled(DeleteWidgetButton, true);
         SelectedWidgetVisibleCheckBox.IsChecked = IsWidgetShown(window);
         SelectedWidgetLockedCheckBox.IsChecked = window.IsWidgetLocked;
     }
