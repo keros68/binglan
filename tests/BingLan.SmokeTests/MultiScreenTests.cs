@@ -32,6 +32,7 @@ internal static class MultiScreenTests
         TestQuickPlacesMergeTodoOwnershipAndLayoutOrder();
         TestGroupedFileBoxMultiScreenSync();
         TestCodexReviewEdgeCases();
+        TestLegacyRootNotice();
     }
 
     private static void TestLegacySchemaMigrationAndNullZeroOverhead()
@@ -1065,6 +1066,343 @@ internal static class MultiScreenTests
             copyState, null, DesktopLayoutPreset.GlacierWorkbench, PrimaryWorkPx, PrimaryDpi);
         Check(copyState.DesktopExperience.Components.All(c => c.Placement.MonitorLocal is null),
             "主屏应用布局预设后不得写入副屏专用的 MonitorLocal 元数据");
+    }
+
+    private static void TestLegacyRootNotice()
+    {
+        // 1. Trigger and non-trigger combinations.
+        var defaultState = LocalStateStore.CreateDefault();
+        Check(!LegacyRootNoticeRules.ShouldNotify(defaultState),
+            "未启用每屏独立桌面时不应触发原桌面卡片提示");
+
+        defaultState.MultiScreen = new MultiScreenState { IsEnabled = false };
+        Check(!LegacyRootNoticeRules.ShouldNotify(defaultState),
+            "每屏独立桌面关闭时不应触发原桌面卡片提示");
+
+        defaultState.MultiScreen.IsEnabled = true;
+        Check(LegacyRootNoticeRules.ShouldNotify(defaultState),
+            "开启每屏独立桌面、RootMonitorKey 为空且存在默认原桌面卡片时应触发提示");
+
+        defaultState.MultiScreen.RootMonitorKey = "  primary  ";
+        Check(LegacyRootNoticeRules.ShouldNotify(defaultState),
+            "RootMonitorKey 为 primary 哨兵或空白时仍按未关联处理并触发提示");
+
+        defaultState.MultiScreen.RootMonitorKey = "monitor:offline:root";
+        Check(!LegacyRootNoticeRules.ShouldNotify(defaultState),
+            "原桌面已关联到屏幕（即使该屏当前离线）不应触发未关联提示");
+
+        defaultState.MultiScreen.RootMonitorKey = null;
+
+        // Hide all root cards and verify non-trigger, then enable each category one by one.
+        foreach (var component in defaultState.DesktopExperience.Components)
+        {
+            component.IsVisible = false;
+        }
+        defaultState.TodoWidgets.Clear();
+        defaultState.NoteWidgets.Clear();
+        defaultState.FileBoxes.Clear();
+        Check(!LegacyRootNoticeRules.ShouldNotify(defaultState),
+            "原桌面没有任何设为显示的卡片时不应触发提示");
+
+        // Todo component marked visible but no root todo item exists -> should not trigger.
+        defaultState.DesktopExperience.GetComponent(DesktopComponentKind.Todo).IsVisible = true;
+        var secOnlyTodo = TodoService.CreateDefaultWidget();
+        secOnlyTodo.ScreenKey = SecondaryKey;
+        defaultState.TodoWidgets.Add(secOnlyTodo);
+        Check(!LegacyRootNoticeRules.ShouldNotify(defaultState),
+            "待办组件设为显示但只有副屏待办时不应触发原桌面提示");
+
+        var rootTodo = TodoService.CreateDefaultWidget();
+        rootTodo.ScreenKey = null;
+        defaultState.TodoWidgets.Add(rootTodo);
+        Check(LegacyRootNoticeRules.ShouldNotify(defaultState),
+            "原桌面待办设为显示且存在原桌面待办卡片时应触发提示");
+        defaultState.DesktopExperience.GetComponent(DesktopComponentKind.Todo).IsVisible = false;
+        Check(!LegacyRootNoticeRules.ShouldNotify(defaultState),
+            "原桌面待办组件关闭显示后不应触发提示");
+
+        // Built-in information cards & QuickLaunch.
+        foreach (var kind in new[]
+                 {
+                     DesktopComponentKind.TimeDate,
+                     DesktopComponentKind.Greeting,
+                     DesktopComponentKind.Weather,
+                     DesktopComponentKind.Performance,
+                     DesktopComponentKind.AudioVisualizer,
+                     DesktopComponentKind.QuickLaunch
+                 })
+        {
+            defaultState.DesktopExperience.GetComponent(kind).IsVisible = true;
+            Check(LegacyRootNoticeRules.ShouldNotify(defaultState),
+                $"原桌面组件 {kind} 设为显示时应触发提示");
+            defaultState.DesktopExperience.GetComponent(kind).IsVisible = false;
+            Check(!LegacyRootNoticeRules.ShouldNotify(defaultState),
+                $"原桌面组件 {kind} 关闭显示后不应触发提示");
+        }
+
+        // Information card with empty InformationWidgets should not trigger.
+        var savedInfo = defaultState.InformationWidgets.ToList();
+        defaultState.InformationWidgets.Clear();
+        defaultState.DesktopExperience.GetComponent(DesktopComponentKind.TimeDate).IsVisible = true;
+        Check(!LegacyRootNoticeRules.ShouldNotify(defaultState),
+            "InformationWidgets 为空时即使信息组件设为显示也不应触发");
+        defaultState.InformationWidgets.AddRange(savedInfo);
+        defaultState.DesktopExperience.GetComponent(DesktopComponentKind.TimeDate).IsVisible = false;
+
+        // Notes: secondary or hidden notes do not trigger; visible root note triggers.
+        var secNote = NoteService.CreateDefaultWidget();
+        secNote.ScreenKey = SecondaryKey;
+        defaultState.NoteWidgets.Add(secNote);
+        var rootNote = NoteService.CreateDefaultWidget();
+        rootNote.ScreenKey = null;
+        rootNote.IsHidden = true;
+        defaultState.NoteWidgets.Add(rootNote);
+        Check(!LegacyRootNoticeRules.ShouldNotify(defaultState),
+            "仅有副屏便签和已隐藏的原桌面便签时不应触发提示");
+        rootNote.IsHidden = false;
+        Check(LegacyRootNoticeRules.ShouldNotify(defaultState),
+            "存在未隐藏的原桌面便签时应触发提示");
+        rootNote.IsHidden = true;
+
+        // FileBoxes: secondary or hidden file boxes do not trigger; visible root file box triggers.
+        var secBox = new FileBoxState { Title = "副屏盒", ScreenKey = SecondaryKey };
+        defaultState.FileBoxes.Add(secBox);
+        var rootBox = new FileBoxState { Title = "原桌面盒", ScreenKey = null, IsHidden = true };
+        defaultState.FileBoxes.Add(rootBox);
+        Check(!LegacyRootNoticeRules.ShouldNotify(defaultState),
+            "仅有副屏收纳盒和已隐藏的原桌面收纳盒时不应触发提示");
+        rootBox.IsHidden = false;
+        Check(LegacyRootNoticeRules.ShouldNotify(defaultState),
+            "存在未隐藏的原桌面收纳盒时应触发提示");
+
+        // 2. Picking a bindable screen.
+        var pickState = LocalStateStore.CreateDefault();
+        pickState.MultiScreen = new MultiScreenState { IsEnabled = true };
+        const string primaryKey = "DISPLAY#PRI0001#5&1111&0&UID1";
+        const string secondaryBlankKey = "DISPLAY#SEC0002#5&2222&0&UID2";
+        const string secondaryOrphanKey = "DISPLAY#SEC0003#5&3333&0&UID3";
+
+        // Both primary and secondary are blank -> prefers primary.
+        var bothBlank = new[]
+        {
+            new RootBindingCandidate(secondaryBlankKey, IsPrimary: false, IsPersistentIdentity: true, "副屏显示器", DisplayIndex: 2),
+            new RootBindingCandidate(primaryKey, IsPrimary: true, IsPersistentIdentity: true, "主屏显示器", DisplayIndex: 1)
+        };
+        var pickedPrimary = LegacyRootNoticeRules.PickBindableScreen(pickState, bothBlank);
+        Check(pickedPrimary is { MonitorKey: primaryKey, IsPrimary: true }
+            && LegacyRootNoticeRules.FormatCandidateDescription(pickedPrimary) == "主屏（主屏显示器）",
+            "多块空白屏幕可关联时应优先挑选主屏并格式化主屏说明");
+
+        // Primary has an independent profile, secondary is blank -> picks secondary.
+        ScreenProfileAccessor.EnsureScreenProfile(pickState, primaryKey, @"\\.\DISPLAY1", "主屏显示器");
+        var pickedSecondary = LegacyRootNoticeRules.PickBindableScreen(pickState, bothBlank);
+        Check(pickedSecondary is { MonitorKey: secondaryBlankKey, IsPrimary: false }
+            && LegacyRootNoticeRules.FormatCandidateDescription(pickedSecondary) == "副屏 2（副屏显示器）",
+            "主屏已有独立档案、副屏空白时应挑选空白副屏并格式化副屏说明");
+
+        // Evaluate state machine: auto-show at most once per run, tray visibility, and auto-close when condition disappears.
+        var evalInitialSave = LegacyRootNoticeRules.Evaluate(pickState, bothBlank, allowAutoShow: false, alreadyAutoShown: false);
+        Check(evalInitialSave is
+            {
+                ShouldNotify: true,
+                TrayVisible: true,
+                CloseWindow: false,
+                AutoShowWindow: false,
+                NextAutoShown: false
+            } && evalInitialSave.Candidate?.MonitorKey == secondaryBlankKey,
+            "非自动弹出时机（如普通保存/界面刷新）仅保持托盘入口可见并更新候选屏幕，不消耗自动弹出机会");
+
+        var evalFirstAuto = LegacyRootNoticeRules.Evaluate(pickState, bothBlank, allowAutoShow: true, alreadyAutoShown: evalInitialSave.NextAutoShown);
+        Check(evalFirstAuto is
+            {
+                ShouldNotify: true,
+                TrayVisible: true,
+                CloseWindow: false,
+                AutoShowWindow: true,
+                NextAutoShown: true,
+                CandidateDescription: "副屏 2（副屏显示器）"
+            },
+            "启动完成或显示器变化首次满足条件时应自动弹出提示并记为已弹出");
+
+        var evalSecondAuto = LegacyRootNoticeRules.Evaluate(pickState, bothBlank, allowAutoShow: true, alreadyAutoShown: evalFirstAuto.NextAutoShown);
+        Check(evalSecondAuto is
+            {
+                ShouldNotify: true,
+                TrayVisible: true,
+                CloseWindow: false,
+                AutoShowWindow: false,
+                NextAutoShown: true
+            },
+            "同一次运行中后续显示器变化不得重复自动弹出提示，但托盘入口保持可见");
+
+        // Screen with only SurfacePreferences is still bindable for legacy root.
+        pickState.MultiScreen.SurfacePreferences[secondaryBlankKey] = new ScreenSurfacePreferences
+        {
+            DisplayLabel = "副屏显示器",
+            DockEnableMode = ScreenSurfaceEnableMode.Enabled
+        };
+        Check(LegacyRootNoticeRules.PickBindableScreen(pickState, bothBlank)?.MonitorKey == secondaryBlankKey,
+            "仅包含逐屏栏位设置的空白屏幕仍可作为原桌面关联目标");
+
+        // Screen with orphan cards (no profile in Screens, but has a card) or unstable identity -> excluded.
+        pickState.NoteWidgets.Add(new NoteWidgetState { ScreenKey = secondaryOrphanKey, Content = "游离便签" });
+        var nonBindableCandidates = new[]
+        {
+            new RootBindingCandidate(primaryKey, IsPrimary: true, IsPersistentIdentity: true),
+            new RootBindingCandidate(secondaryOrphanKey, IsPrimary: false, IsPersistentIdentity: true),
+            new RootBindingCandidate("FALLBACK_DISPLAY2", IsPrimary: false, IsPersistentIdentity: false)
+        };
+        Check(LegacyRootNoticeRules.PickBindableScreen(pickState, nonBindableCandidates) is null,
+            "已有档案、已有游离卡片或身份不稳定的屏幕均不得被挑中");
+
+        // Binding the picked screen succeeds and stops the notice (CloseWindow becomes true, TrayVisible becomes false).
+        Check(ScreenProfileAccessor.BindLegacyRootToScreen(pickState, pickedSecondary!.MonitorKey)
+            && pickState.MultiScreen.RootMonitorKey == secondaryBlankKey
+            && !LegacyRootNoticeRules.ShouldNotify(pickState)
+            && LegacyRootNoticeRules.PickBindableScreen(pickState, bothBlank) is null,
+            "挑中的屏幕调用 BindLegacyRootToScreen 必须成功，关联后不再触发提示");
+        var evalAfterBind = LegacyRootNoticeRules.Evaluate(pickState, bothBlank, allowAutoShow: true, alreadyAutoShown: evalSecondAuto.NextAutoShown);
+        Check(evalAfterBind is
+            {
+                ShouldNotify: false,
+                TrayVisible: false,
+                CloseWindow: true,
+                AutoShowWindow: false,
+                NextAutoShown: true,
+                Candidate: null
+            },
+            "关联成功后触发条件消失，提示窗口必须自动关闭且托盘入口隐藏");
+
+        // 3. Switching back to shared desktop via ScreenProfileAccessor.SetMultiScreenEnabled preserves all multi-screen data,
+        // both when RootMonitorKey is null (unbound) and when RootMonitorKey is already bound.
+        var tempDir = Path.Combine(Path.GetTempPath(), "binglan-legacy-root-notice-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var store = new LocalStateStore(tempDir);
+
+            // First activation from legacy desktop (MultiScreen is null) binds the current primary monitor.
+            var firstEnableState = LocalStateStore.CreateDefault();
+            var beforeBindCalled = false;
+            Check(ScreenProfileAccessor.SetMultiScreenEnabled(
+                    firstEnableState,
+                    enabled: true,
+                    primaryMonitorKeyForFirstActivation: primaryKey,
+                    beforeInitialBind: () => beforeBindCalled = true)
+                && beforeBindCalled
+                && firstEnableState.MultiScreen is { IsEnabled: true, RootMonitorKey: primaryKey },
+                "首次开启每屏独立桌面时 SetMultiScreenEnabled 应绑定当前主屏");
+            Check(!ScreenProfileAccessor.SetMultiScreenEnabled(firstEnableState, enabled: true, primaryKey),
+                "重复设置相同开关状态时 SetMultiScreenEnabled 应返回 false 且不做多余改动");
+
+            var sharedState = LocalStateStore.CreateDefault();
+            sharedState.MultiScreen = new MultiScreenState
+            {
+                IsEnabled = true,
+                RootMonitorKey = null
+            };
+            var secProfile = ScreenProfileAccessor.EnsureScreenProfile(
+                sharedState, SecondaryKey, @"\\.\DISPLAY2", "副屏 2");
+            secProfile.QuickPlaces = [new QuickPlaceState { Name = "副屏快捷", Target = @"D:\Work" }];
+            sharedState.MultiScreen.SurfacePreferences[SecondaryKey] = new ScreenSurfacePreferences
+            {
+                DisplayLabel = "副屏 2",
+                DockEnableMode = ScreenSurfaceEnableMode.Enabled,
+                TopBarEnableMode = ScreenSurfaceEnableMode.Disabled
+            };
+
+            var rootTodoItem = sharedState.TodoWidgets[0];
+            rootTodoItem.Items.Add(new TodoItemState { Text = "原桌面待办内容" });
+            var rootNoteItem = NoteService.CreateDefaultWidget();
+            rootNoteItem.Content = "原桌面便签内容";
+            sharedState.NoteWidgets.Add(rootNoteItem);
+            var rootBoxItem = sharedState.FileBoxes[0];
+            rootBoxItem.Items.Add(new FileMappingState { Title = "原桌面文件", Path = @"C:\Root\doc.txt" });
+
+            var secTodoItem = TodoService.CreateDefaultWidget();
+            secTodoItem.ScreenKey = SecondaryKey;
+            secTodoItem.Items.Add(new TodoItemState { Text = "副屏待办内容" });
+            sharedState.TodoWidgets.Add(secTodoItem);
+            secProfile.PrimaryTodoId = secTodoItem.Id.ToString("D");
+
+            var secNoteItem = NoteService.CreateDefaultWidget();
+            secNoteItem.ScreenKey = SecondaryKey;
+            secNoteItem.Content = "副屏便签内容";
+            sharedState.NoteWidgets.Add(secNoteItem);
+
+            var secBoxItem = new FileBoxState { Title = "副屏收纳盒", ScreenKey = SecondaryKey };
+            secBoxItem.Items.Add(new FileMappingState { Title = "副屏文件", Path = @"D:\Sec\slide.pptx" });
+            sharedState.FileBoxes.Add(secBoxItem);
+
+            Check(LegacyRootNoticeRules.ShouldNotify(sharedState),
+                "切回共用桌面前，未关联的原桌面状态应触发提示");
+
+            // Switch to shared desktop through the real ScreenProfileAccessor.SetMultiScreenEnabled path, save and reload.
+            Check(ScreenProfileAccessor.SetMultiScreenEnabled(sharedState, enabled: false),
+                "调用 ScreenProfileAccessor.SetMultiScreenEnabled(false) 切回共用桌面应成功");
+            Check(LegacyRootNoticeRules.Evaluate(sharedState, bothBlank, allowAutoShow: true, alreadyAutoShown: false) is
+                {
+                    ShouldNotify: false,
+                    TrayVisible: false,
+                    CloseWindow: true,
+                    AutoShowWindow: false
+                },
+                "切回所有屏幕共用一套桌面后不应再触发提示且应关闭提示窗口");
+
+            store.Save(sharedState);
+            var reloaded = store.Load();
+
+            Check(reloaded.MultiScreen is { IsEnabled: false, RootMonitorKey: null },
+                "切回共用桌面保存重载后 MultiScreen.IsEnabled 应为 false 且 RootMonitorKey 保持为空");
+            Check(reloaded.MultiScreen!.Screens.TryGetValue(SecondaryKey, out var reloadedSecProfile)
+                && reloadedSecProfile.ParsedPrimaryTodoId == secTodoItem.Id
+                && reloadedSecProfile.QuickPlaces.Single().Target == @"D:\Work",
+                "切回共用桌面后副屏独立档案与快捷入口应完整保留");
+            Check(reloaded.MultiScreen.SurfacePreferences.TryGetValue(SecondaryKey, out var reloadedPref)
+                && reloadedPref.DockEnableMode == ScreenSurfaceEnableMode.Enabled
+                && reloadedPref.TopBarEnableMode == ScreenSurfaceEnableMode.Disabled,
+                "切回共用桌面后逐屏栏位设置应完整保留");
+            Check(reloaded.TodoWidgets.Any(t => t.Id == rootTodoItem.Id && t.ScreenKey is null && t.Items.Any(i => i.Text == "原桌面待办内容"))
+                && reloaded.NoteWidgets.Any(n => n.Id == rootNoteItem.Id && n.ScreenKey is null && n.Content == "原桌面便签内容")
+                && reloaded.FileBoxes.Any(b => b.Id == rootBoxItem.Id && b.ScreenKey is null && b.Items.Any(i => i.Path == @"C:\Root\doc.txt")),
+                "切回共用桌面后原桌面待办、便签与文件收纳盒内容应完整保留");
+            Check(reloaded.TodoWidgets.Any(t => t.Id == secTodoItem.Id && t.ScreenKey == SecondaryKey && t.Items.Any(i => i.Text == "副屏待办内容"))
+                && reloaded.NoteWidgets.Any(n => n.Id == secNoteItem.Id && n.ScreenKey == SecondaryKey && n.Content == "副屏便签内容")
+                && reloaded.FileBoxes.Any(b => b.Id == secBoxItem.Id && b.ScreenKey == SecondaryKey && b.Items.Any(i => i.Path == @"D:\Sec\slide.pptx")),
+                "切回共用桌面后副屏待办、便签与文件收纳盒的 ScreenKey 和内容应原样保留");
+            Check(!LegacyRootNoticeRules.ShouldNotify(reloaded),
+                "共用桌面重载状态下不应触发未关联提示");
+
+            // Re-enabling independent desktops via SetMultiScreenEnabled does NOT auto-bind primary (since MultiScreen already existed)
+            // and restores the previous unassociated state.
+            Check(ScreenProfileAccessor.SetMultiScreenEnabled(reloaded, enabled: true, primaryMonitorKeyForFirstActivation: primaryKey)
+                && reloaded.MultiScreen is { IsEnabled: true, RootMonitorKey: null }
+                && LegacyRootNoticeRules.ShouldNotify(reloaded),
+                "重新开启每屏独立桌面后不得擅自自动绑定主屏，应恢复原未关联状态并再次触发提示");
+
+            // Also verify that when RootMonitorKey is already bound, SetMultiScreenEnabled(false) -> Save/Load -> SetMultiScreenEnabled(true)
+            // preserves the non-null RootMonitorKey without clearing or overwriting it.
+            Check(ScreenProfileAccessor.BindLegacyRootToScreen(reloaded, primaryKey)
+                && reloaded.MultiScreen.RootMonitorKey == primaryKey,
+                "显式关联主屏应写入 RootMonitorKey");
+            Check(ScreenProfileAccessor.SetMultiScreenEnabled(reloaded, enabled: false)
+                && reloaded.MultiScreen is { IsEnabled: false, RootMonitorKey: primaryKey },
+                "已关联原桌面时切回共用桌面必须保留非空的 RootMonitorKey");
+            store.Save(reloaded);
+            var reloadedBound = store.Load();
+            Check(reloadedBound.MultiScreen is { IsEnabled: false, RootMonitorKey: primaryKey }
+                && reloadedBound.MultiScreen.Screens.ContainsKey(SecondaryKey)
+                && ScreenProfileAccessor.SetMultiScreenEnabled(reloadedBound, enabled: true, primaryMonitorKeyForFirstActivation: secondaryBlankKey)
+                && reloadedBound.MultiScreen is { IsEnabled: true, RootMonitorKey: primaryKey }
+                && !LegacyRootNoticeRules.ShouldNotify(reloadedBound),
+                "已关联原桌面切回共用桌面保存重载并重新开启后，原有非空 RootMonitorKey 与副屏档案应原样保留且不触发未关联提示");
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
     }
 
     private sealed class StubWeatherHandler(Func<HttpResponseMessage> factory) : HttpMessageHandler

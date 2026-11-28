@@ -1822,9 +1822,21 @@ internal static class MultiScreenUiTests
             Check(coordinator.GetWindowsForScreen(null).Count == 0
                 && coordinator.GetWindowsForScreen(SecondaryHardwareKey).OfType<NoteWidgetWindow>().Any(w => w.State.Id == savedNote.Id),
                 "旧版已启用但根屏未知时仅停放根布局，已确认独立屏档案照常恢复");
+            // 启动提示排在 ContextIdle，低于 pump 的优先级，需要多轮处理后才会出现。
+            var noticeDeadline = DateTime.UtcNow.AddSeconds(5);
+            while (!coordinator.HasOpenLegacyRootNoticeWindow && DateTime.UtcNow < noticeDeadline)
+            {
+                System.Windows.Threading.Dispatcher.CurrentDispatcher.Invoke(
+                    () => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                Thread.Sleep(10);
+            }
+            Check(coordinator.HasOpenLegacyRootNoticeWindow && coordinator.IsLegacyRootNoticeTrayItemVisible,
+                "未关联原桌面启动完成后应自动弹出提示窗口并显示托盘菜单项");
             Check(!coordinator.BindLegacyRootToScreen(SecondaryHardwareKey), "有独立档案的物理屏不得接管旧根布局");
             Check(coordinator.BindLegacyRootToScreen(PrimaryHardwareKey), "用户明确选择空白物理屏后应绑定根布局");
             pump();
+            Check(!coordinator.HasOpenLegacyRootNoticeWindow && !coordinator.IsLegacyRootNoticeTrayItemVisible,
+                "关联屏幕后应自动关闭提示窗口并隐藏托盘菜单项");
             Check(coordinator.GetWindowsForScreen(null).Count > 0
                 && new LocalStateStore(temp).Load().MultiScreen?.RootMonitorKey == PrimaryHardwareKey,
                 "显式选择后应恢复根窗口并立即持久保存根屏归属");
