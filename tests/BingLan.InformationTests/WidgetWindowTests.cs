@@ -978,7 +978,7 @@ internal static class WidgetWindowTests
         ShowAndPump(window);
 
         var settings = new SettingsWindow(
-            new CityLookupService(new CitySearchService(new StubHttpMessageHandler()), CityLibrary.Empty),
+            CreateCityLookup(),
             state,
             experience,
             (greeting, use24) =>

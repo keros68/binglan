@@ -63,7 +63,7 @@ Requires Windows 11 x64. Windows 10 version 2004 or later also works. The taskba
 ## Privacy
 
 - No telemetry. To-dos, notes, file paths, app lists, and window titles stay on this computer under `%LOCALAPPDATA%\BingLanWidgets`.
-- The weather city is chosen by searching by hand. Chinese provinces, cities, and districts are found in a bundled offline list without any network access; other places fall back to OpenStreetMap Nominatim, and requests send only the search text and the chosen city's coordinates. IP address and device location are never used.
+- Choose a weather city by submitting a search. If the bundled offline list has no match, BingLan sends the search term to Open-Meteo and tries OpenStreetMap Nominatim if the first search fails or finds nothing. Open-Meteo forecasts use only the coordinates of the selected city. BingLan does not use your IP address or device location to determine where you are. [City data sources and licenses](docs/CITY-DATA.md#在线搜索数据)
 - Once a day the app asks GitHub for the latest version number (can be turned off under Settings → 通用). A new version is only announced; you decide whether to download and install it.
 - Adding, sorting, or removing items in a file group changes only the mapping. Original files are never moved, renamed, or deleted.
 

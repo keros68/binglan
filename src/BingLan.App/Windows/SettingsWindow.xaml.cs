@@ -4897,6 +4897,14 @@ public partial class SettingsWindow : Window
             ? Math.Clamp(parsed, minimum, maximum)
             : fallback;
 
+    private void CityAttribution_RequestNavigate(
+        object sender, System.Windows.Navigation.RequestNavigateEventArgs e)
+    {
+        e.Handled = true;
+        _ = Services.ShellLauncher.StartAsync(
+            new System.Diagnostics.ProcessStartInfo(e.Uri.AbsoluteUri) { UseShellExecute = true });
+    }
+
     private async void SearchCity_Click(object sender, RoutedEventArgs e) =>
         await SearchCityAsync();
 

@@ -10,6 +10,15 @@ using System.Text;
 using System.Text.Json;
 
 var failures = new List<string>();
+Run("天气城市搜索优先使用 Open-Meteo", CitySearchFallbackTests.PrefersOpenMeteo);
+Run("城市搜索服务失败和超时后使用备用服务", CitySearchFallbackTests.FallsBackAfterFailure);
+Run("城市搜索接受较慢的备用服务响应", CitySearchFallbackTests.AcceptsSlowFallbackResponse);
+Run("城市搜索兼容仅注入 Nominatim 的调用方", CitySearchFallbackTests.UsesInjectedNominatim);
+Run("城市搜索两家服务失败提示网络错误", CitySearchFallbackTests.ReportsNetworkFailure);
+Run("城市搜索无结果回退与提示", CitySearchFallbackTests.FallsBackAfterNoMatch);
+Run("城市搜索响应用户取消", CitySearchFallbackTests.CancelsOnUserRequest);
+Run("城市搜索在线总时限", CitySearchFallbackTests.EnforcesTotalTimeout);
+Run("城市搜索本地命中和短关键词不联网", CitySearchFallbackTests.SkipsNetworkForLocalAndShortQueries);
 Run("音频频谱 FFT 分频、静音退落与播放采样率切换", AudioSpectrumTests.Run);
 Run("待办编辑、勾选、排序", TestTodo);
 Run("空白待办在结束输入后删除", TestRemoveBlank);

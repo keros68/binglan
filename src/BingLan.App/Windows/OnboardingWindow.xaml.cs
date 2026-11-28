@@ -211,6 +211,14 @@ public partial class OnboardingWindow : Window
         }
     }
 
+    private void CityAttribution_RequestNavigate(
+        object sender, System.Windows.Navigation.RequestNavigateEventArgs e)
+    {
+        e.Handled = true;
+        _ = Services.ShellLauncher.StartAsync(
+            new System.Diagnostics.ProcessStartInfo(e.Uri.AbsoluteUri) { UseShellExecute = true });
+    }
+
     private async void SearchCity_Click(object sender, RoutedEventArgs e) => await SearchCityAsync();
 
     private void CityQueryEditor_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
