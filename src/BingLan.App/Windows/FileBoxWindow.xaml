@@ -365,7 +365,7 @@
                             Value="{Binding WidgetHeaderBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"/>
                     <Style.Triggers>
                         <Trigger Property="Tag" Value="PendingUnclaimedItems">
-                            <Setter Property="Background" Value="{DynamicResource CardFocusBorderBrush}"/>
+                            <Setter Property="Background" Value="{DynamicResource EdgeDockNoticeBrush}"/>
                         </Trigger>
                     </Style.Triggers>
                 </Style>

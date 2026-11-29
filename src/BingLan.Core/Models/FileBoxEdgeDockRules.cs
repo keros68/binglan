@@ -148,6 +148,13 @@ public static class FileBoxEdgeDockRules
     }
 
     /// <summary>
+    /// Whether the pointer asks a hidden box to slide out: at the outermost screen edge beside
+    /// the tab, or anywhere on the tab while no other window covers it.
+    /// </summary>
+    public static bool IsRevealPointer(int x, int y, PixelRect hotEdge, PixelRect tab, bool tabUncovered) =>
+        IsPointerInside(x, y, hotEdge) || tabUncovered && IsPointerInside(x, y, tab);
+
+    /// <summary>
     /// Resolves which monitor owns a docked file box on <paramref name="side"/>: prefers the
     /// saved device if its <paramref name="side"/> is still an outer edge, otherwise falls back
     /// to the primary monitor (if outer) or the outermost monitor on that side.

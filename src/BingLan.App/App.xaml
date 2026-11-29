@@ -62,6 +62,7 @@
         <SolidColorBrush x:Key="CardInteractivePressedBrush" Color="#48FFFFFF"/>
         <SolidColorBrush x:Key="CardInteractiveSelectedBrush" Color="#4DFFFFFF"/>
         <SolidColorBrush x:Key="CardFocusBorderBrush" Color="#CC2B7CD3"/>
+        <SolidColorBrush x:Key="EdgeDockNoticeBrush" Color="#FFF5A524"/>
         <SolidColorBrush x:Key="CardPopupSurfaceBrush" Color="#FFF4F6FB"/>
         <SolidColorBrush x:Key="CardPopupBorderBrush" Color="#FFC9D2E6"/>
         <SolidColorBrush x:Key="CardPopupHeaderBrush" Color="#FFB8C4EA"/>

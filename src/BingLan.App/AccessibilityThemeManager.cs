@@ -142,6 +142,7 @@ internal static class AccessibilityThemeManager
         Set(resources, "CardInteractivePressedBrush", SystemColors.HighlightBrush);
         Set(resources, "CardInteractiveSelectedBrush", SystemColors.HighlightBrush);
         Set(resources, "CardFocusBorderBrush", SystemColors.HighlightBrush);
+        Set(resources, "EdgeDockNoticeBrush", SystemColors.HighlightBrush);
         Set(resources, "CardPopupSurfaceBrush", SystemColors.WindowBrush);
         Set(resources, "CardPopupBorderBrush", SystemColors.WindowTextBrush);
         Set(resources, "CardPopupHeaderBrush", SystemColors.ControlBrush);
@@ -254,6 +255,7 @@ internal static class AccessibilityThemeManager
         Set(resources, "CardInteractivePressedBrush", Brush("#48FFFFFF"));
         Set(resources, "CardInteractiveSelectedBrush", Brush("#4DFFFFFF"));
         Set(resources, "CardFocusBorderBrush", Brush("#CC2B7CD3"));
+        Set(resources, "EdgeDockNoticeBrush", Brush("#FFF5A524"));
         Set(resources, "CardPopupSurfaceBrush", Brush("#FFF4F6FB"));
         Set(resources, "CardPopupBorderBrush", Brush("#FFC9D2E6"));
         Set(resources, "CardPopupHeaderBrush", Brush("#FFB8C4EA"));

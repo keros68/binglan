@@ -796,6 +796,12 @@ internal static class FileBoxRuleTests
             && FileBoxEdgeDockRules.IsPointerInside(-1920, triggerLeft.Top + 10, triggerLeft)
             && !FileBoxEdgeDockRules.IsPointerInside(-1918, triggerLeft.Top + 10, triggerLeft),
             "左外侧触发区应严格限定在最外侧 2 个物理像素热边");
+        var shownTab = FileBoxEdgeDockRules.ComputeHiddenTabBounds(resolvedLeft.Value, FileBoxEdgeDockSide.Left, 100d);
+        Assert(FileBoxEdgeDockRules.IsRevealPointer(shownTab.Right - 1, shownTab.Top + 10, triggerLeft, shownTab, tabUncovered: true)
+            && !FileBoxEdgeDockRules.IsRevealPointer(shownTab.Right - 1, shownTab.Top + 10, triggerLeft, shownTab, tabUncovered: false)
+            && FileBoxEdgeDockRules.IsRevealPointer(triggerLeft.Left, shownTab.Top + 10, triggerLeft, shownTab, tabUncovered: false)
+            && !FileBoxEdgeDockRules.IsRevealPointer(shownTab.Right, shownTab.Top + 10, triggerLeft, shownTab, tabUncovered: true),
+            "露出的色条整条可唤出；被其他窗口盖住时只认最外侧热边");
         var expandedRight = FileBoxEdgeDockRules.ComputeExpandedBounds(resolvedRight.Value, FileBoxEdgeDockSide.Right, 100d, 366d, 306d);
         Assert(expandedRight.Right == 2560 && expandedRight.Top >= 32 && expandedRight.Bottom <= 1440,
             "滑出展开区应贴紧工作区右边并完整落在工作区内");

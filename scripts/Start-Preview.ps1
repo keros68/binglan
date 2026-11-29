@@ -19,4 +19,13 @@ try {
 # The app also reads this marker when the staged executable is opened directly.
 New-Item -ItemType File -Path (Join-Path $previewDirectory 'BingLan.preview') | Out-Null
 $executable = Join-Path $previewDirectory 'BingLan.exe'
-Start-Process -FilePath $executable -ArgumentList '--interactive-qa', '--replace' -PassThru
+$preview = Start-Process -FilePath $executable -ArgumentList '--interactive-qa', '--replace' -PassThru
+$preview
+
+# Each preview is a full build; remove earlier ones once the replaced instance has exited.
+Start-Sleep -Seconds 5
+$running = @(Get-Process -Name BingLan -ErrorAction SilentlyContinue | ForEach-Object Path)
+Get-ChildItem -LiteralPath $previewRoot -Directory |
+    Where-Object { $_.FullName -ne $previewDirectory -and $_.Name -match '^[0-9a-f]{32}$' } |
+    Where-Object { $prefix = $_.FullName + '\'; -not ($running | Where-Object { $_ -and $_.StartsWith($prefix) }) } |
+    ForEach-Object { Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue }

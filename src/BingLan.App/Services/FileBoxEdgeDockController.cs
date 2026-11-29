@@ -401,7 +401,11 @@ internal sealed class FileBoxEdgeDockController : IDisposable
             }
 
             var triggerRect = tracker.LastTriggerRect;
-            var inTrigger = FileBoxEdgeDockRules.IsPointerInside(cursor.X, cursor.Y, triggerRect);
+            var tabRect = FileBoxEdgeDockRules.ComputeHiddenTabBounds(
+                entry.Monitor, side, box.State.EdgeDockOffsetDip ?? 92d);
+            var inTrigger = FileBoxEdgeDockRules.IsRevealPointer(cursor.X, cursor.Y, triggerRect, tabRect,
+                !box.IsEdgeDockExpanded && FileBoxEdgeDockRules.IsPointerInside(cursor.X, cursor.Y, tabRect)
+                    && IsTopWindowAt(box, cursor));
             tracker.DragFromOutside = FileBoxEdgeDockRules.UpdateDragFromOutside(
                 tracker.WasLeftButtonDown,
                 isLeftButtonDown,
@@ -748,6 +752,12 @@ internal sealed class FileBoxEdgeDockController : IDisposable
             _trackers[id] = tracker;
         }
         return tracker;
+    }
+
+    private static bool IsTopWindowAt(FileBoxWindow box, DockNativeMethods.NativePoint point)
+    {
+        var window = DesktopDoubleClickNativeMethods.WindowFromPoint(point);
+        return window != 0 && DockNativeMethods.GetAncestor(window, DockNativeMethods.GaRoot) == box.WindowHandle;
     }
 
     private static PixelRect ComputeTriggerRect(FileBoxWindow box, EdgeDockMonitor monitor, FileBoxEdgeDockSide side) =>
