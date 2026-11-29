@@ -142,6 +142,8 @@ UiSmokeTests、InformationTests、NoteTests 会创建真实窗口并抢占前台
 
 试用预览版统一运行 `pwsh -NoProfile -File .\scripts\Start-Preview.ps1`。脚本在 `%LOCALAPPDATA%\BingLan-Preview` 下生成独立构建，使用隔离配置，只替换上一版预览，并删除没有在运行的旧预览构建。正式数据验收由 Windows 开始菜单或资源管理器打开已安装的冰蓝，并回读正式配置验证。需要重开时先让应用正常保存并退出。
 
+临时验收构建、诊断输出和测试数据统一放在 `%TEMP%\BingLan-Verify\<任务名>` 下，验证结束即删除；其中含正式配置副本时不得保留。
+
 不要声称未运行的检查已经通过。UI 自动测试通过也不能替代真实多显示器、全屏和 Explorer 重启测试。
 
 ## 12. 完成标准
