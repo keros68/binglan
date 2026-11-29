@@ -28,21 +28,24 @@ foreach ($fileName in @("BingLan.exe", "BingLan.Composition.dll", "BingLan.Taskb
         throw "发布目录缺少 $fileName。"
     }
 }
+# Setup reads the file list with the system code page, so the list stays ASCII: a name
+# with other characters is written as # followed by its UTF-16 code units in hex.
+function ConvertTo-ManifestName([string]$name) {
+    if ($name -notmatch '[^ -~]') { return $name }
+    return '#' + [Convert]::ToHexString([Text.Encoding]::BigEndianUnicode.GetBytes($name))
+}
 if ($selfContained) {
     $packageHashes = & {
         foreach ($file in (Get-ChildItem -LiteralPath $publish -File -Recurse)) {
             $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash
             $name = [IO.Path]::GetRelativePath($publish, $file.FullName)
-            if ($name -match '[^ -~]') { throw "安装清单只接受 ASCII 文件名：$name" }
-            "$hash  $name"
+            "$hash  $(ConvertTo-ManifestName $name)"
         }
         foreach ($file in $fontLicenses) {
-            "$((Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash)  @FONTS\$($file.Name)"
+            "$((Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash)  $(ConvertTo-ManifestName "字体许可\$($file.Name)")"
         }
-        "$((Get-FileHash -LiteralPath $guide -Algorithm SHA256).Hash)  @GUIDE"
+        "$((Get-FileHash -LiteralPath $guide -Algorithm SHA256).Hash)  $(ConvertTo-ManifestName '使用说明.md')"
     }
-    # Setup reads this list with the system code page, so it stays ASCII; BingLan.iss
-    # puts the Chinese names back.
     $packageHashes | Set-Content -LiteralPath (Join-Path $PSScriptRoot "obj\publish-sha256.txt") -Encoding ascii
 
     & $iscc "/DAppVersion=$Version" (Join-Path $PSScriptRoot "BingLan.iss")

@@ -137,6 +137,26 @@ begin
   Result := PackageFilesVerified;
 end;
 
+// The file list is ASCII so that every system code page reads it the same way. build.ps1
+// writes other names as # followed by their UTF-16 code units in hex.
+function DecodeManifestName(const Name: String): String;
+var
+  I: Integer;
+begin
+  if Copy(Name, 1, 1) <> '#' then
+  begin
+    Result := Name;
+    exit;
+  end;
+  Result := '';
+  I := 2;
+  while I + 3 <= Length(Name) do
+  begin
+    Result := Result + Chr(StrToInt('$' + Copy(Name, I, 4)));
+    I := I + 4;
+  end;
+end;
+
 procedure LoadPackageManifest();
 var
   Entry, RelativeName, Segments: String;
@@ -149,10 +169,8 @@ begin
   for I := 0 to GetArrayLength(PackageFiles) - 1 do
   begin
     Entry := PackageFiles[I];
-    // The list is ASCII so that every system code page reads it the same way.
-    StringChangeEx(Entry, '@FONTS', '字体许可', True);
-    StringChangeEx(Entry, '@GUIDE', '使用说明.md', True);
-    PackageFiles[I] := Entry;
+    PackageFiles[I] := Copy(Entry, 1, 66) + DecodeManifestName(Copy(Entry, 67, Length(Entry)));
+    Entry := PackageFiles[I];
     RelativeName := Copy(Entry, 67, Length(Entry));
     Segments := '\' + RelativeName + '\';
     if (Copy(Entry, 65, 2) <> '  ') or (Pos('\\', Segments) <> 0) or
