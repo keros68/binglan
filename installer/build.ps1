@@ -33,14 +33,17 @@ if ($selfContained) {
         foreach ($file in (Get-ChildItem -LiteralPath $publish -File -Recurse)) {
             $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash
             $name = [IO.Path]::GetRelativePath($publish, $file.FullName)
+            if ($name -match '[^ -~]') { throw "安装清单只接受 ASCII 文件名：$name" }
             "$hash  $name"
         }
         foreach ($file in $fontLicenses) {
-            "$((Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash)  字体许可\$($file.Name)"
+            "$((Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash)  @FONTS\$($file.Name)"
         }
-        "$((Get-FileHash -LiteralPath $guide -Algorithm SHA256).Hash)  使用说明.md"
+        "$((Get-FileHash -LiteralPath $guide -Algorithm SHA256).Hash)  @GUIDE"
     }
-    $packageHashes | Set-Content -LiteralPath (Join-Path $PSScriptRoot "obj\publish-sha256.txt") -Encoding utf8BOM
+    # Setup reads this list with the system code page, so it stays ASCII; BingLan.iss
+    # puts the Chinese names back.
+    $packageHashes | Set-Content -LiteralPath (Join-Path $PSScriptRoot "obj\publish-sha256.txt") -Encoding ascii
 
     & $iscc "/DAppVersion=$Version" (Join-Path $PSScriptRoot "BingLan.iss")
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

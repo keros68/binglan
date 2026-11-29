@@ -149,6 +149,10 @@ begin
   for I := 0 to GetArrayLength(PackageFiles) - 1 do
   begin
     Entry := PackageFiles[I];
+    // The list is ASCII so that every system code page reads it the same way.
+    StringChangeEx(Entry, '@FONTS', '字体许可', True);
+    StringChangeEx(Entry, '@GUIDE', '使用说明.md', True);
+    PackageFiles[I] := Entry;
     RelativeName := Copy(Entry, 67, Length(Entry));
     Segments := '\' + RelativeName + '\';
     if (Copy(Entry, 65, 2) <> '  ') or (Pos('\\', Segments) <> 0) or
