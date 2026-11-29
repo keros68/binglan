@@ -3981,7 +3981,9 @@ public sealed partial class WidgetCoordinator : IDisposable
                 observed.HasChevron, _hiddenTrayAttempt, manualRetry, snapshot.HasOverflowReadError,
                 taskbarHidden: _taskbarFullHide.IsActive, hasNewUnmatchedRegisteredIcons: hasNewUnmatched);
             if (decision == TrayOverflowBootstrapDecision.Skip) return default;
-            if (decision == TrayOverflowBootstrapDecision.OfferRetry) return (null, !snapshot.HasReadableOverflow);
+            if (decision == TrayOverflowBootstrapDecision.OfferRetry)
+                return (null, TrayOverflowBootstrapRules.ShowsRetryWithoutSync(
+                    snapshot.HasReadableOverflow, _taskbarFullHide.IsActive, hasNewUnmatched));
             var controller = _trayOverflow ??= new TrayOverflowController();
             if (controller.IsStopping || controller.IsBootstrapping || controller.IsInvoking) return (null, !snapshot.HasReadableOverflow);
             var (nativeOverflowClosed, noChevron) = await controller.BootstrapAsync(panel, pid,

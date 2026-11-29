@@ -48,6 +48,14 @@ public static class TrayOverflowBootstrapRules
         return false;
     }
 
+    /// <summary>
+    /// Whether a panel that did not sync should show the retry link: when the hidden icons
+    /// could not be read, or new ones wait for the user because the taskbar is fully hidden.
+    /// </summary>
+    public static bool ShowsRetryWithoutSync(
+        bool hasReadableOverflow, bool taskbarHidden, bool hasNewUnmatchedRegisteredIcons) =>
+        !hasReadableOverflow || taskbarHidden && hasNewUnmatchedRegisteredIcons;
+
     public static bool IsOverflowReadable(bool hasSurface, bool hasReadError) => hasSurface && !hasReadError;
 
     public static bool NeedsRetry(bool nativeOverflowClosed, bool readSameExplorer, bool hasReadableOverflow) =>

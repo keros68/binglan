@@ -2439,6 +2439,11 @@ static void TestTrayOverflowBootstrap()
         && TrayOverflowBootstrapRules.Decide(explorer, true, null, explorer, true, taskbarHidden: true,
             hasNewUnmatchedRegisteredIcons: true) == TrayOverflowBootstrapDecision.Attempt,
         "完全隐藏下发现未同步图标时等用户刷新后再同步");
+    Assert(TrayOverflowBootstrapRules.ShowsRetryWithoutSync(true, taskbarHidden: true, hasNewUnmatchedRegisteredIcons: true)
+        && TrayOverflowBootstrapRules.ShowsRetryWithoutSync(false, taskbarHidden: false, hasNewUnmatchedRegisteredIcons: false)
+        && !TrayOverflowBootstrapRules.ShowsRetryWithoutSync(true, taskbarHidden: true, hasNewUnmatchedRegisteredIcons: false)
+        && !TrayOverflowBootstrapRules.ShowsRetryWithoutSync(true, taskbarHidden: false, hasNewUnmatchedRegisteredIcons: true),
+        "等用户手动同步时给出重试入口，没有新图标时不打扰");
     Assert(TrayOverflowBootstrapRules.Decide(explorer, true, true, explorer, false, hasNewUnmatchedRegisteredIcons: false)
             == TrayOverflowBootstrapDecision.Skip,
         "无新增未同步注册图标时不再重复展开折叠区");
