@@ -2421,20 +2421,24 @@ static void TestTrayOverflowBootstrap()
     Assert(!TrayOverflowBootstrapRules.CanRestoreFocus(0, 2, true, false), "面板已关闭时不抢回");
 
     Assert(TrayOverflowBootstrapRules.Decide(explorer, false, null, null, false, taskbarHidden: true)
-            == TrayOverflowBootstrapDecision.Attempt,
-        "完全隐藏任务栏下展开按钮暂不可读时，首次应尝试临时显现后同步");
-    Assert(TrayOverflowBootstrapRules.Decide(explorer, false, null, explorer, false, taskbarHidden: true)
+            == TrayOverflowBootstrapDecision.OfferRetry
+        && TrayOverflowBootstrapRules.Decide(explorer, false, true, null, false, taskbarHidden: true)
             == TrayOverflowBootstrapDecision.OfferRetry,
-        "完全隐藏下同 Explorer 自动尝试仍受一次上限约束");
+        "完全隐藏任务栏时打开面板不自动唤出任务栏，只给手动重试");
+    Assert(TrayOverflowBootstrapRules.Decide(explorer, false, true, explorer, true, taskbarHidden: true)
+            == TrayOverflowBootstrapDecision.Attempt,
+        "完全隐藏下展开按钮可读时手动重试同样允许同步");
     Assert(TrayOverflowBootstrapRules.Decide(explorer, false, null, explorer, true, taskbarHidden: true)
             == TrayOverflowBootstrapDecision.Attempt,
         "完全隐藏下手动重试应允许临时显现后同步");
     Assert(TrayOverflowBootstrapRules.Decide(explorer, true, true, explorer, false, hasNewUnmatchedRegisteredIcons: true)
             == TrayOverflowBootstrapDecision.Attempt,
         "已有折叠区但检测到新注册未同步托盘图标时应触发一次同步");
-    Assert(TrayOverflowBootstrapRules.Decide(explorer, true, null, explorer, false, taskbarHidden: true,
+    Assert(TrayOverflowBootstrapRules.Decide(explorer, true, true, explorer, false, taskbarHidden: true,
+            hasNewUnmatchedRegisteredIcons: true) == TrayOverflowBootstrapDecision.OfferRetry
+        && TrayOverflowBootstrapRules.Decide(explorer, true, null, explorer, true, taskbarHidden: true,
             hasNewUnmatchedRegisteredIcons: true) == TrayOverflowBootstrapDecision.Attempt,
-        "完全隐藏下检测到新注册未同步托盘图标时应触发同步");
+        "完全隐藏下发现未同步图标时等用户刷新后再同步");
     Assert(TrayOverflowBootstrapRules.Decide(explorer, true, true, explorer, false, hasNewUnmatchedRegisteredIcons: false)
             == TrayOverflowBootstrapDecision.Skip,
         "无新增未同步注册图标时不再重复展开折叠区");
