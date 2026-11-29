@@ -713,7 +713,8 @@ public partial class IceBlueDockWindow : Window
                 className.ToString(),
                 foreground,
                 EffectiveAttentionProcessId(foreground),
-                foregroundMinimized))
+                foregroundMinimized,
+                DockNativeMethods.IsWindowVisible(window)))
         {
             return false;
         }

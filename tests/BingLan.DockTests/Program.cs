@@ -947,8 +947,14 @@ static void TestTrayAppRevealRules()
     AssertEqual(weixin, TrayAppRevealRules.HotkeyFor(@"C:\Program Files\Tencent\WeChat\WECHAT.EXE"), "微信 3.x 不区分大小写也应匹配");
 
     AssertEqual<TrayRevealHotkey?>(null, TrayAppRevealRules.HotkeyFor(@"D:\App\QQ\QQ.exe"), "QQ 不在无法确认归属时盲发 Ctrl+Alt+Z");
+    AssertEqual<TrayRevealHotkey?>(null, TrayAppRevealRules.HotkeyFor(@"D:\App\TIM\Bin\TIM.exe"), "TIM 不在无法确认归属时盲发全局热键");
     Assert(TrayAppRevealRules.PreventsRelaunchWhenRunning(@"D:\App\QQ\QQ.exe"), "QQ 驻留托盘时左键不应重复拉起新登录窗");
+    Assert(TrayAppRevealRules.PreventsRelaunchWhenRunning(@"D:\App\QQNT\QQNT.exe"), "QQNT 驻留托盘时左键不应重复拉起新登录窗");
+    Assert(TrayAppRevealRules.PreventsRelaunchWhenRunning(@"D:\App\TIM\Bin\TIM.exe"), "TIM 驻留托盘时左键不应重复拉起新登录窗");
     Assert(TrayAppRevealRules.PreventsRelaunchWhenRunning(@"D:\App\Weixin\Weixin.exe"), "微信驻留托盘时左键不应重复拉起新登录窗");
+    AssertEqual(@"D:\App\TIM\Bin\TIM.exe",
+        TrayAppRevealRules.ResolveRevealExecutable(@"D:\App\TIM\Bin\QQScLauncher.exe", @"D:\App\TIM\Bin\TIM.exe"),
+        "TIM 提醒激活时应优先使用真实 TIM.exe 判定防重复启动");
     Assert(!TrayAppRevealRules.PreventsRelaunchWhenRunning(@"C:\Users\me\AppData\Local\Feishu\Feishu.exe"), "单实例自唤回的通讯软件允许默认启动唤回");
     AssertEqual<TrayRevealHotkey?>(null, TrayAppRevealRules.HotkeyFor(@"D:\Tools\Weixin.exe.lnk"), "只按可执行文件名匹配");
     AssertEqual<TrayRevealHotkey?>(null, TrayAppRevealRules.HotkeyFor(null), "无路径的固定项（打包应用）不发送快捷键");

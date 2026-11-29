@@ -412,17 +412,57 @@ public static class AttentionFlashRules
 {
     /// <summary>
     /// Dedicated desktop apps share their process across visible and hidden message windows;
-    /// <c>ApplicationFrameHost.exe</c> hosts unrelated packaged apps in one process and must
-    /// match strictly by window handle.
+    /// <c>ApplicationFrameHost.exe</c> and WSLg's <c>msrdc.exe</c> host unrelated windows in one
+    /// process and must match strictly by window handle.
     /// </summary>
     public static uint EffectiveProcessId(uint processId, string? executablePath) =>
-        processId != 0 && !DockFileDropRules.IsFrameHostPath(executablePath)
+        processId != 0
+        && !DockFileDropRules.IsFrameHostPath(executablePath)
+        && !IsWslgRemoteDesktopPath(executablePath)
             ? processId
             : 0;
 
     /// <summary>
-    /// System notification hosts, input-method helpers and Explorer's non-folder shell
-    /// surfaces are not user applications that the dock or top bar should flag.
+    /// Returns true for WSLg's bundled Remote Desktop client (<c>msrdc.exe</c> inside a WSL/WSLg
+    /// installation or WindowsSubsystemForLinux package directory), distinct from standalone
+    /// Microsoft Remote Desktop installations.
+    /// </summary>
+    public static bool IsWslgRemoteDesktopPath(string? executablePath)
+    {
+        if (string.IsNullOrWhiteSpace(executablePath))
+        {
+            return false;
+        }
+
+        var trimmed = executablePath.Trim().Trim('"');
+        if (!string.Equals(Path.GetFileName(trimmed), "msrdc.exe", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        var directory = Path.GetDirectoryName(trimmed);
+        if (string.IsNullOrWhiteSpace(directory))
+        {
+            return false;
+        }
+
+        foreach (var segment in directory.Split(['\\', '/'], StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (segment.Equals("WSL", StringComparison.OrdinalIgnoreCase)
+                || segment.Equals("WSLg", StringComparison.OrdinalIgnoreCase)
+                || segment.Contains("WindowsSubsystemForLinux", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// System notification hosts, input-method helpers, WSLg's headless RDP container, and
+    /// Explorer's non-folder shell surfaces are not user applications that the dock or top bar
+    /// should flag.
     /// </summary>
     public static bool IsIgnoredSystemFlash(string? executablePath, string? className)
     {
@@ -453,6 +493,11 @@ public static class AttentionFlashRules
             return className is not ("CabinetWClass" or "ExploreWClass");
         }
 
+        if (IsWslgRemoteDesktopPath(executablePath))
+        {
+            return !string.Equals(className, "RAIL_WINDOW", StringComparison.Ordinal);
+        }
+
         return false;
     }
 
@@ -465,7 +510,8 @@ public static class AttentionFlashRules
         string? className,
         nint foregroundWindow,
         uint foregroundProcessId,
-        bool foregroundIsMinimized)
+        bool foregroundIsMinimized,
+        bool isWindowVisible = true)
     {
         if (window == 0 || !isLiveWindow || rawProcessId == 0 || rawProcessId == currentProcessId)
         {
@@ -473,6 +519,11 @@ public static class AttentionFlashRules
         }
 
         if (IsIgnoredSystemFlash(executablePath, className))
+        {
+            return false;
+        }
+
+        if (!isWindowVisible && IsWslgRemoteDesktopPath(executablePath))
         {
             return false;
         }
@@ -510,7 +561,8 @@ public static class AttentionFlashRules
         }
 
         if (!string.IsNullOrWhiteSpace(executablePath)
-            && !DockFileDropRules.IsFrameHostPath(executablePath))
+            && !DockFileDropRules.IsFrameHostPath(executablePath)
+            && !IsWslgRemoteDesktopPath(executablePath))
         {
             var fileName = Path.GetFileNameWithoutExtension(executablePath.Trim().Trim('"'));
             if (AppDisplayNameRules.Normalize(fileName, executablePath) is { } normalizedExe)
