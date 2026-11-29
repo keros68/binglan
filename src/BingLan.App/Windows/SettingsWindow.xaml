@@ -412,7 +412,7 @@
                                     </Grid>
                                 </Border>
                                 <TextBlock Margin="4,0" FontWeight="SemiBold" Text="苹果式"/>
-                                <TextBlock Margin="4,2,4,0" Style="{StaticResource CaptionStyle}" Text="顶部信息条与悬浮 Dock，任务栏自动隐藏"/>
+                                <TextBlock Margin="4,2,4,0" Style="{StaticResource CaptionStyle}" Text="顶部信息条与悬浮 Dock，任务栏隐藏，按 Win 键唤出"/>
                             </StackPanel>
                         </RadioButton>
                     </UniformGrid>

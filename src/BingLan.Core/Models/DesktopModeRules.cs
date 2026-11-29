@@ -45,12 +45,15 @@ public static class DesktopModeRules
                 dock.VisibilityMode = DockVisibilityMode.ReserveWorkArea;
                 dock.ReleaseWhenMaximized = false;
                 taskbar.Mode = TaskbarMode.Transparent;
+                taskbar.FullHide = false;
                 break;
             case DesktopMode.AppleStyle:
                 dock.IsEnabled = true;
                 dock.VisibilityMode = DockVisibilityMode.ReserveWorkArea;
                 dock.ReleaseWhenMaximized = false;
                 taskbar.Mode = TaskbarMode.SmartHide;
+                // Hidden while the app runs; the mode above is what returns when it is switched off.
+                taskbar.FullHide = true;
                 if (taskbar.EdgeRevealMode == TaskbarEdgeRevealMode.AnyEdge)
                 {
                     taskbar.EdgeRevealMode = TaskbarEdgeRevealMode.CornersOnly;
@@ -60,6 +63,7 @@ public static class DesktopModeRules
             default:
                 dock.IsEnabled = false;
                 taskbar.Mode = TaskbarMode.SystemDefault;
+                taskbar.FullHide = false;
                 break;
         }
     }
@@ -185,6 +189,13 @@ public static class DesktopModeRules
         if (!taskbarMatches)
         {
             differences.Add($"任务栏改为{GetTaskbarName(taskbar.Mode)}");
+            weight += 1;
+            changed.Taskbar = true;
+        }
+        else if (mode != DesktopMode.AppleStyle && taskbar.FullHide)
+        {
+            // An apple-style setup saved before full hiding existed keeps matching without it.
+            differences.Add("任务栏改为完全隐藏");
             weight += 1;
             changed.Taskbar = true;
         }

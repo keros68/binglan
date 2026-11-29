@@ -193,7 +193,7 @@
                 <RadioButton x:Name="AppleModeRadio" Margin="0,12,0,0" GroupName="Mode">
                     <StackPanel>
                         <TextBlock FontWeight="SemiBold" Text="苹果式"/>
-                        <TextBlock Style="{StaticResource NoteStyle}" Text="显示冰蓝 Dock，任务栏自动隐藏。"/>
+                        <TextBlock Style="{StaticResource NoteStyle}" Text="显示顶部信息条和冰蓝 Dock，任务栏隐藏，按 Win 键唤出。"/>
                     </StackPanel>
                 </RadioButton>
                 <TextBlock x:Name="DockNoteText"

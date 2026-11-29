@@ -3158,12 +3158,14 @@ public partial class SettingsWindow : Window
                     : $"{(topBar.VisibilityMode == TopBarVisibilityMode.SmartHide ? "智能隐藏" : "始终显示")} · {CountTopBarModules(topBar)} 个模块",
                 match.TopBarChanged);
         }
-        var activeName = DesktopModeRules.GetTaskbarName(activeMode);
+        var activeName = _taskbarState.FullHide && _topBarState is { IsEnabled: true } && TopBarWindow.CanShowTrayPanel
+            ? "完全隐藏"
+            : DesktopModeRules.GetTaskbarName(activeMode);
         SetSummary(
             SchemeTaskbarDot,
             SchemeTaskbarStateText,
             SchemeTaskbarCustomTag,
-            activeMode != TaskbarMode.SystemDefault,
+            activeMode != TaskbarMode.SystemDefault || _taskbarState.FullHide,
             problem.Length == 0 ? activeName : $"{activeName}（{problem}）",
             match.TaskbarChanged);
 
@@ -3223,6 +3225,11 @@ public partial class SettingsWindow : Window
             _applyDesktopExperience(_desktopExperience);
             _applyTopBar?.Invoke();
             LoadTopBarSettings();
+        }
+        // Without the tray panel the switch cannot work and would only lock the mode cards.
+        if (_topBarState is null || !TopBarWindow.CanShowTrayPanel)
+        {
+            _taskbarState.FullHide = false;
         }
         _applyDock();
         _applyTaskbar();

@@ -7874,7 +7874,7 @@ internal static class Program
             Pump();
             Assert(dock.IsEnabled && topBar.IsEnabled && taskbar.Mode == TaskbarMode.SmartHide, "苹果式应同时设好三条栏");
             Assert(Require<TextBlock>(window, "SchemeTopBarStateText").Text.Contains("个模块", StringComparison.Ordinal)
-                    && Require<TextBlock>(window, "SchemeTaskbarStateText").Text == "自动隐藏",
+                    && Require<TextBlock>(window, "SchemeTaskbarStateText").Text == "完全隐藏" && taskbar.FullHide,
                 "摘要应写出信息条模块数和任务栏实际样式");
 
             Require<RadioButton>(window, "TaskbarTransparentRadio").IsChecked = true;

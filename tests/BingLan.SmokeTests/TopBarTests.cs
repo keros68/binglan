@@ -215,6 +215,7 @@ public static class TopBarTests
         dock.IsEnabled = false;
         topBar.IsEnabled = true;
         taskbar.Mode = TaskbarMode.SystemDefault;
+        taskbar.FullHide = false;
         drifted = DesktopModeRules.Match(dock, taskbar, topBar);
         Assert(drifted is { Mode: DesktopMode.WindowsNative, TopBarChanged: true, DockChanged: false, TaskbarChanged: false },
             "只开顶栏时按 Windows 原生描述，摘要只标出顶端信息条");

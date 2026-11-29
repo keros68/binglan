@@ -674,6 +674,7 @@ public sealed partial class WidgetCoordinator : IDisposable
                     _state.TopBar,
                     _state.DesktopExperience,
                     updateInformationCards: !ScreenProfileAccessor.IsMultiScreenEnabled(_state));
+                if (!TopBarWindow.CanShowTrayPanel) _state.Taskbar.FullHide = false;
                 _topBar.Apply();
                 _dock.Apply();
                 ApplyDesktopExperience(_state.DesktopExperience);

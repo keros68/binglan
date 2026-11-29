@@ -2502,7 +2502,9 @@ static void TestTaskbarFullHidePersistence()
         state = store.Load();
         Assert(state.Taskbar.FullHide, "v72 保存和重读独立开关");
         DesktopModeRules.Apply(DesktopMode.WindowsNative, state.Dock, state.Taskbar);
-        Assert(state.Taskbar.FullHide, "桌面方案不写入完全隐藏设置");
+        Assert(!state.Taskbar.FullHide, "Windows 原生方案关闭完全隐藏");
+        DesktopModeRules.Apply(DesktopMode.AppleStyle, state.Dock, state.Taskbar);
+        Assert(state.Taskbar.FullHide, "苹果式方案开启完全隐藏");
         var package = ThemeRules.Export(state, "试验", new ThemeArea(0, 0, 1920, 1080), new Version(0, 0, 0));
         Assert(!JsonSerializer.Serialize(package).Contains(nameof(TaskbarState.FullHide), StringComparison.Ordinal),
             "主题不导出完全隐藏设置");
@@ -2739,6 +2741,20 @@ static void TestDesktopModes()
 
     DesktopModeRules.Apply(DesktopMode.AppleStyle, dock, taskbar);
     Assert(taskbar.Mode == TaskbarMode.SmartHide && dock.IsEnabled, "苹果式应让任务栏自动隐藏");
+    Assert(taskbar.FullHide, "苹果式应一并开启完全隐藏任务栏");
+    Assert(DesktopModeRules.Match(dock, new TaskbarState { Mode = TaskbarMode.SmartHide }, null)
+            is { Mode: DesktopMode.AppleStyle, TaskbarChanged: false },
+        "完全隐藏出现之前保存的苹果式设置不应被标为自定义");
+    foreach (var other in new[] { DesktopMode.IceBlueHybrid, DesktopMode.WindowsNative })
+    {
+        var otherDock = new DockState();
+        var otherTaskbar = new TaskbarState { FullHide = true };
+        DesktopModeRules.Apply(other, otherDock, otherTaskbar);
+        Assert(!otherTaskbar.FullHide, $"{other} 方案应关闭完全隐藏");
+        otherTaskbar.FullHide = true;
+        Assert(DesktopModeRules.Match(otherDock, otherTaskbar, null) is { TaskbarChanged: true },
+            $"{other} 方案下开启完全隐藏应显示为自定义");
+    }
 
     taskbar.Mode = TaskbarMode.Blur;
     Assert(DesktopModeRules.Detect(dock, taskbar) == DesktopMode.IceBlueHybrid, "Dock 加模糊任务栏也属于冰蓝混合");
