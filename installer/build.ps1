@@ -28,25 +28,27 @@ foreach ($fileName in @("BingLan.exe", "BingLan.Composition.dll", "BingLan.Taskb
         throw "发布目录缺少 $fileName。"
     }
 }
-# Setup reads the file list with the system code page, so the list stays ASCII: a name
-# with other characters is written as # followed by its UTF-16 code units in hex.
-function ConvertTo-ManifestName([string]$name) {
-    if ($name -notmatch '[^ -~]') { return $name }
-    return '#' + [Convert]::ToHexString([Text.Encoding]::BigEndianUnicode.GetBytes($name))
-}
 if ($selfContained) {
     $packageHashes = & {
         foreach ($file in (Get-ChildItem -LiteralPath $publish -File -Recurse)) {
             $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash
             $name = [IO.Path]::GetRelativePath($publish, $file.FullName)
-            "$hash  $(ConvertTo-ManifestName $name)"
+            "$hash  $name"
         }
         foreach ($file in $fontLicenses) {
-            "$((Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash)  $(ConvertTo-ManifestName "字体许可\$($file.Name)")"
+            "$((Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash)  字体许可\$($file.Name)"
         }
-        "$((Get-FileHash -LiteralPath $guide -Algorithm SHA256).Hash)  $(ConvertTo-ManifestName '使用说明.md')"
+        "$((Get-FileHash -LiteralPath $guide -Algorithm SHA256).Hash)  使用说明.md"
     }
-    $packageHashes | Set-Content -LiteralPath (Join-Path $PSScriptRoot "obj\publish-sha256.txt") -Encoding ascii
+    # The list is compiled into Setup: reading a text file at run time depends on the
+    # system code page, which breaks the Chinese file names on other locales.
+    $manifest = @("procedure FillPackageFiles();", "begin",
+        "  SetArrayLength(PackageFiles, $($packageHashes.Count));")
+    $manifest += for ($i = 0; $i -lt $packageHashes.Count; $i++) {
+        "  PackageFiles[$i] := '$($packageHashes[$i].Replace("'", "''"))';"
+    }
+    $manifest += "end;"
+    $manifest | Set-Content -LiteralPath (Join-Path $PSScriptRoot "obj\package-manifest.iss") -Encoding utf8BOM
 
     & $iscc "/DAppVersion=$Version" (Join-Path $PSScriptRoot "BingLan.iss")
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
