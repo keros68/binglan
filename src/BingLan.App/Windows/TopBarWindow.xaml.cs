@@ -757,7 +757,8 @@ public sealed partial class TopBarWindow : Window
                 className.ToString(),
                 foreground,
                 EffectiveAttentionProcessId(foreground),
-                foregroundMinimized))
+                foregroundMinimized,
+                DockNativeMethods.IsWindowVisible(window)))
         {
             return false;
         }
@@ -3992,11 +3993,13 @@ public sealed partial class TopBarWindow : Window
                 .Select(item => item.ExecutablePath)
                 .FirstOrDefault(path => !string.IsNullOrWhiteSpace(path))
             ?? (processId != 0 ? WindowCatalog.ExecutablePathOf(processId) : null);
-        var fileDescription = !string.IsNullOrWhiteSpace(executablePath)
-            && !DockAppResolver.IsFrameHost(executablePath)
-            && !DockAppResolver.IsPackagedPath(executablePath)
-                ? DockAppResolver.GetFileDescription(executablePath)
-                : null;
+        var isSharedHost = !string.IsNullOrWhiteSpace(executablePath)
+            && (DockAppResolver.IsFrameHost(executablePath)
+                || DockAppResolver.IsPackagedPath(executablePath)
+                || AttentionFlashRules.IsWslgRemoteDesktopPath(executablePath));
+        var fileDescription = !string.IsNullOrWhiteSpace(executablePath) && !isSharedHost
+            ? DockAppResolver.GetFileDescription(executablePath)
+            : null;
         var trackedTitle = running.FirstOrDefault(candidate => candidate.Handle == window)?.Title;
         if (string.IsNullOrWhiteSpace(trackedTitle) && window != 0)
         {
@@ -4012,11 +4015,9 @@ public sealed partial class TopBarWindow : Window
             group?.DisplayName,
             executablePath,
             trackedTitle);
-        var iconPath = !string.IsNullOrWhiteSpace(executablePath)
-            && !DockAppResolver.IsFrameHost(executablePath)
-            && !DockAppResolver.IsPackagedPath(executablePath)
-                ? executablePath
-                : null;
+        var iconPath = !string.IsNullOrWhiteSpace(executablePath) && !isSharedHost
+            ? executablePath
+            : null;
         return (name, iconPath);
     }
 

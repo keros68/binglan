@@ -236,7 +236,7 @@ public static class TrayAppRevealRules
     }
 
     /// <summary>
-    /// Returns true for tray-resident chat apps (WeChat, QQ) whose re-launch while already
+    /// Returns true for tray-resident chat apps (WeChat, QQ, TIM) whose re-launch while already
     /// running opens a new login panel instead of raising the logged-in main window.
     /// </summary>
     public static bool PreventsRelaunchWhenRunning(string? executablePath)
@@ -248,7 +248,9 @@ public static class TrayAppRevealRules
 
         return name.Equals("Weixin.exe", StringComparison.OrdinalIgnoreCase)
             || name.Equals("WeChat.exe", StringComparison.OrdinalIgnoreCase)
-            || name.Equals("QQ.exe", StringComparison.OrdinalIgnoreCase);
+            || name.Equals("QQ.exe", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("QQNT.exe", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("TIM.exe", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>

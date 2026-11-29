@@ -312,8 +312,37 @@ public static class TopBarTests
             "微信主窗口已处于前台未最小化时，其隐藏窗口闪烁不应挂出常驻消息");
         Assert(AttentionFlashRules.ShouldRecordFlash(
                 9001, true, 42, 99, @"D:\Program Files\Tencent\Weixin\Weixin.exe", "Qt51514QWindowIcon",
-                3001, 42, foregroundIsMinimized: true),
+                3001, 42, foregroundIsMinimized: true, isWindowVisible: false),
             "微信主窗口已最小化时，其隐藏窗口闪烁仍应提示");
+        Assert(!AttentionFlashRules.ShouldRecordFlash(
+                8101, true, 60, 99, @"C:\Program Files\WSL\msrdc.exe", "TscShellContainerClass",
+                200, 20, false, isWindowVisible: true),
+            "WSLg 后台 Remote Desktop 容器窗口闪烁不应生成顶栏常驻消息");
+        Assert(!AttentionFlashRules.ShouldRecordFlash(
+                8102, true, 60, 99,
+                @"C:\Program Files\WindowsApps\MicrosoftCorporationII.WindowsSubsystemForLinux_2.3.26.0_x64__8wekyb3d8bbwe\msrdc.exe",
+                "TscShellContainerClass", 200, 20, false, isWindowVisible: false),
+            "Store 版 WSLg 后台 Remote Desktop 容器窗口闪烁应忽略");
+        Assert(!AttentionFlashRules.ShouldRecordFlash(
+                8103, true, 60, 99, @"C:\Program Files\WSL\msrdc.exe", "RAIL_WINDOW",
+                200, 20, false, isWindowVisible: false),
+            "WSLg 不可见的 RAIL_WINDOW 不应生成无法清除的顶栏消息");
+        Assert(AttentionFlashRules.ShouldRecordFlash(
+                8104, true, 60, 99, @"C:\Program Files\WSL\msrdc.exe", "RAIL_WINDOW",
+                200, 20, false, isWindowVisible: true),
+            "WSLg 可见的 Linux GUI 窗口闪烁允许提示");
+        Assert(AttentionFlashRules.EffectiveProcessId(60, @"C:\Program Files\WSL\msrdc.exe") == 0,
+            "WSLg msrdc.exe 作为多窗口共享宿主不按进程号合并");
+        Assert(AttentionFlashRules.ChooseDisplayName(null, null, @"C:\Program Files\WSL\msrdc.exe", "gedit (Ubuntu)") == "gedit (Ubuntu)",
+            "WSLg 可见窗口应显示自身窗口标题而非 msrdc");
+        Assert(AttentionFlashRules.ShouldRecordFlash(
+                8105, true, 61, 99, @"C:\Program Files\Remote Desktop\msrdc.exe", "TscShellContainerClass",
+                200, 20, false, isWindowVisible: true),
+            "独立安装的 Microsoft Remote Desktop 客户端闪烁不应被 WSLg 规则误伤");
+        Assert(AttentionFlashRules.ShouldRecordFlash(
+                8106, true, 62, 99, @"C:\Windows\System32\mstsc.exe", "TscShellContainerClass",
+                200, 20, false, isWindowVisible: true),
+            "Windows 原生远程桌面闪烁不应被 WSLg 规则误伤");
         Assert(AttentionFlashRules.ChooseDisplayName("微信", null, @"D:\App\Weixin.exe", "") == "微信",
             "托盘驻留无可见窗口时优先显示程序友好名称而非泛化的“消息”");
         Assert(AttentionFlashRules.ChooseDisplayName("Weixin", "Weixin", @"D:\Program Files\Tencent\Weixin\Weixin.exe", "") == "微信",
