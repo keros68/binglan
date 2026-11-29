@@ -162,6 +162,19 @@ internal sealed class TaskbarFullHideWindows
         return root != 0 ? root : window;
     }
 
+    /// <summary>A visible Explorer XAML popup tall enough to be a menu, or zero.</summary>
+    internal static nint FindXamlMenuPopup(uint explorerPid)
+    {
+        for (nint w = NativeMethods.FindWindowExW(0, 0, XamlPopupClass, null), count = 0;
+             w != 0 && count < 32;
+             w = NativeMethods.FindWindowExW(0, w, XamlPopupClass, null), count++)
+        {
+            if (PidOf(w) == explorerPid && IsVisibleNonEmpty(w, out var rect)
+                && rect.Bottom - rect.Top >= MinimumXamlMenuHeightPixels) return w;
+        }
+        return 0;
+    }
+
     internal static bool IsTaskbarMenuWindow(nint window, nint[] bars, uint explorerPid)
     {
         if (window == 0 || explorerPid == 0 || PidOf(window) != explorerPid) return false;

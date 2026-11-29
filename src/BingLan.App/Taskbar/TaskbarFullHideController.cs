@@ -12,6 +12,7 @@ internal sealed class TaskbarFullHideController : IDisposable
 {
     private const int FailureGraceMs = 1500;
     private const int RevealGraceMs = 750;
+    private Task? _menuFocus;
     private const uint EventSystemMenuPopupStart = 0x0006;
     private const uint EventSystemMenuPopupEnd = 0x0007;
     private const uint EventObjectLocationChange = 0x800B;
@@ -261,6 +262,7 @@ internal sealed class TaskbarFullHideController : IDisposable
                 _lastSettledShow = decision.Show;
                 TaskbarEdgeGuard.InvalidateNativeTaskbarLayouts();
             }
+            if (decision.Show && settled && kind == TaskbarFullHideForeground.Taskbar) RepairMenuFocus(pid);
             // Explorer can refuse input changes while a shell panel is up; showing is retried
             // and only a taskbar that cannot be hidden ends the mode.
             TrackResult(settled || decision.Show);
@@ -270,6 +272,13 @@ internal sealed class TaskbarFullHideController : IDisposable
             Debug.WriteLine(exception);
             TrackResult(false);
         }
+    }
+
+    private void RepairMenuFocus(uint pid)
+    {
+        if (_menuFocus is { IsCompleted: false }) return;
+        var popup = TaskbarFullHideWindows.FindXamlMenuPopup(pid);
+        if (popup != 0) _menuFocus = Task.Run(() => TaskbarMenuKeyboardFocus.Repair(popup));
     }
 
     private void ClearBarHooks()
