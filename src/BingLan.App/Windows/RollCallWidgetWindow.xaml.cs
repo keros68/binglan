@@ -253,15 +253,20 @@ public partial class RollCallWidgetWindow : WidgetWindowBase
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center
         };
-        var glyph = new TextBlock
+        var icon = new System.Windows.Shapes.Path
         {
-            Text = CategoryGlyph(card.Category),
-            FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
-            FontSize = 20,
+            Data = IconGeometry(card.Category),
+            StrokeThickness = 2,
+            StrokeLineJoin = PenLineJoin.Round,
+            StrokeStartLineCap = PenLineCap.Round,
+            StrokeEndLineCap = PenLineCap.Round,
+            Width = 24,
+            Height = 24,
+            Stretch = Stretch.Uniform,
             HorizontalAlignment = HorizontalAlignment.Center
         };
-        glyph.SetBinding(TextBlock.ForegroundProperty, WidgetTextBinding());
-        stack.Children.Add(glyph);
+        icon.SetBinding(System.Windows.Shapes.Path.StrokeProperty, WidgetTextBinding());
+        stack.Children.Add(icon);
 
         // The label names the category under its icon; a missing category's
         // label takes the alarm color (red for 缺, orange for 被换) so the
@@ -312,30 +317,46 @@ public partial class RollCallWidgetWindow : WidgetWindowBase
         _ => null
     };
 
+    private static readonly Dictionary<string, Geometry> IconGeometryCache = [];
+
     /// <summary>
-    /// Category icons in the same Segoe glyph family as the peripheral
-    /// battery module (mouse E962, headset E95B, keyboard E765, gamepad
-    /// E7FC); categories without a device glyph of their own fall back to
-    /// the generic device glyph E737.
+    /// The drawn icon for one category: Lucide outline artwork (see
+    /// RollCallIconArt) parsed once per category and frozen. A parse
+    /// failure can never take the card down — it lands on the fallback
+    /// artwork, and if even that fails, on an empty geometry.
     /// </summary>
-    internal static string CategoryGlyph(string category) => category switch
+    private static Geometry IconGeometry(string category)
     {
-        "处理器" => "\uE9D9",
-        "内存" => "\uE950",
-        "显卡" => "\uE7F4",
-        "硬盘" => "\uE977",
-        "主板" => "\uE737",
-        "显示器" => "\uE7F8",
-        "接收器" => "\uE701",
-        "鼠标" or "无线鼠标" => "\uE962",
-        "键盘" or "无线键盘" => "\uE765",
-        "手柄" => "\uE7FC",
-        "耳机" => "\uE7F6",
-        "音箱" or "音频设备" => "\uE767",
-        "USB设备" => "\uE88E",
-        "蓝牙设备" or "无线设备" => "\uE702",
-        _ => "\uE737"
-    };
+        lock (IconGeometryCache)
+        {
+            if (IconGeometryCache.TryGetValue(category, out var cached))
+            {
+                return cached;
+            }
+            Geometry geometry;
+            try
+            {
+                geometry = Geometry.Parse(RollCallIconArt.GeometryFor(category));
+            }
+            catch (FormatException)
+            {
+                try
+                {
+                    geometry = Geometry.Parse(RollCallIconArt.FallbackGeometry);
+                }
+                catch (FormatException)
+                {
+                    geometry = Geometry.Empty;
+                }
+            }
+            if (geometry.CanFreeze)
+            {
+                geometry.Freeze();
+            }
+            IconGeometryCache[category] = geometry;
+            return geometry;
+        }
+    }
 
     private static Brush LampBrush(RollCallLight light) => light switch
     {
@@ -414,11 +435,30 @@ public partial class RollCallWidgetWindow : WidgetWindowBase
             }
         }
         var viewport = RollCallDetailLayout.SnapViewportHeight(
-            heights, RollCallDetailLayout.MaxViewportHeight);
+            heights, DetailViewportCap());
         var delta = RollCallDetailLayout.ExpandedDelta(viewport);
         Height = Math.Max(MinHeight, Height + (delta - _detailExpandedHeight));
         DetailScroller.Height = viewport;
         _detailExpandedHeight = delta;
+    }
+
+    /// <summary>
+    /// The most the open detail viewport may grow on this screen: the
+    /// whole list shows at once, so the cap is the space the expanded
+    /// card can actually occupy — the standing face plus viewport plus
+    /// panel chrome must fit the work area's height and stay above its
+    /// bottom edge from where the card sits. Only content taller than
+    /// the screen itself falls back to scrolling. WorkArea is the
+    /// primary display's; on a secondary display the cap is approximate
+    /// in the safe direction (the snap still never lands mid-line).
+    /// </summary>
+    private double DetailViewportCap()
+    {
+        var workArea = SystemParameters.WorkArea;
+        var standing = Height - _detailExpandedHeight;
+        var byHeight = workArea.Height - standing - RollCallDetailLayout.PanelChrome;
+        var byBottom = workArea.Bottom - Top - standing - RollCallDetailLayout.PanelChrome;
+        return Math.Max(0, Math.Min(byHeight, byBottom));
     }
 
     private void DetailToggle_Click(object sender, RoutedEventArgs e) =>
@@ -525,12 +565,18 @@ public partial class RollCallWidgetWindow : WidgetWindowBase
         return grid;
     }
 
+    /// <summary>
+    /// One present item, one short line: status dot + category + the
+    /// companion's display name ("内存 · 威刚 8GB DDR4 3600（A2槽）"). The
+    /// serials and parameter strings stay in the status file's detail
+    /// layer for settings/diagnostics — on the card they were pure noise
+    /// and squeezed the name itself into an ellipsis.
+    /// </summary>
     private Grid ItemLine(RollCallDetailRow row)
     {
         var grid = new Grid { Margin = new Thickness(2, 1, 2, 1) };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var dot = new Ellipse
         {
             Width = 7,
@@ -550,20 +596,6 @@ public partial class RollCallWidgetWindow : WidgetWindowBase
         name.SetBinding(TextBlock.ForegroundProperty, WidgetTextBinding());
         Grid.SetColumn(name, 1);
         grid.Children.Add(name);
-        if (!string.IsNullOrWhiteSpace(row.Code))
-        {
-            var code = new TextBlock
-            {
-                Text = row.Code,
-                FontSize = 11,
-                Opacity = 0.75,
-                VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(8, 0, 0, 0)
-            };
-            code.SetBinding(TextBlock.ForegroundProperty, WidgetTextBinding());
-            Grid.SetColumn(code, 2);
-            grid.Children.Add(code);
-        }
         return grid;
     }
 

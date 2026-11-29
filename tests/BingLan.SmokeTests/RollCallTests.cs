@@ -14,6 +14,44 @@ internal static class RollCallTests
         TestDetailRows();
         TestDetailLayout();
         TestCategoryOrderLabelsAndVisibility();
+        TestIconArt();
+    }
+
+    private static void TestIconArt()
+    {
+        // Every category the order table knows has dedicated drawn artwork
+        // (a Lucide outline icon as WPF path mini-language), so no face
+        // cell ever falls back to an abstract font glyph again.
+        var known =
+            new[]
+            {
+                "处理器", "内存", "显卡", "硬盘", "主板", "显示器",
+                "接收器", "鼠标", "键盘", "耳机",
+                "手柄", "音箱", "音频设备", "USB设备", "蓝牙设备",
+                "无线鼠标", "无线键盘", "无线设备"
+            };
+        Check(RollCallIconArt.Categories.Count == known.Length,
+            "icon art covers exactly the known category set");
+        foreach (var category in known)
+        {
+            Check(RollCallIconArt.Categories.Contains(category),
+                $"icon art exists for {category}");
+            var geometry = RollCallIconArt.GeometryFor(category);
+            Check(geometry.Length > 20
+                && (geometry.StartsWith('M') || geometry.StartsWith('m')),
+                $"artwork for {category} is path data");
+            Check(!geometry.Contains("NaN", StringComparison.Ordinal),
+                $"artwork for {category} carries no NaN");
+            Check(RollCallIconArt.IconNameFor(category).Length > 0,
+                $"artwork for {category} names its Lucide source");
+        }
+        Check(RollCallIconArt.GeometryFor("光驱") == RollCallIconArt.FallbackGeometry
+            && RollCallIconArt.IconNameFor("光驱") == RollCallIconArt.FallbackIconName,
+            "unknown categories fall back to the generic device artwork");
+        Check(RollCallIconArt.GeometryFor(null) == RollCallIconArt.FallbackGeometry,
+            "a null category falls back too");
+        Check(RollCallIconArt.GeometryFor("鼠标") == RollCallIconArt.GeometryFor("无线鼠标"),
+            "wireless variants share the wired artwork");
     }
 
     private static void Check(bool condition, string message)
@@ -157,6 +195,13 @@ internal static class RollCallTests
         // Short content fits whole: viewport is the content itself, no scroll.
         Check(RollCallDetailLayout.SnapViewportHeight([20, 20, 20], 176) == 60,
             "short detail fits whole");
+        // A screen-sized cap takes the entire list at once (the owner's
+        // one-gesture full expansion): twenty 20px lines under a 900px
+        // screen cap give the full 400px, nothing left to scroll.
+        Check(RollCallDetailLayout.SnapViewportHeight(
+            [20, 20, 20, 20, 20, 20, 20, 20, 20, 20,
+             20, 20, 20, 20, 20, 20, 20, 20, 20, 20], 900) == 400,
+            "a screen-sized cap expands the whole list at once");
         Check(RollCallDetailLayout.ExpandedDelta(60) == 82,
             "expanded delta is viewport plus the 22px panel chrome");
         // Nine 20px lines need 180px: the viewport stops at eight whole lines,

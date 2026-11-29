@@ -143,7 +143,6 @@
                     Background="{DynamicResource WidgetItemSurfaceBrush}"
                     CornerRadius="{Binding ItemCornerRadius, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}">
                 <ScrollViewer x:Name="DetailScroller"
-                              MaxHeight="176"
                               CanContentScroll="True"
                               VerticalScrollBarVisibility="Auto"
                               HorizontalScrollBarVisibility="Disabled">
