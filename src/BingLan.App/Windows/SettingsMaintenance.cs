@@ -87,6 +87,8 @@ public sealed class MultiScreenSettingsBridge
 /// <summary>Startup, data folder, backup and theme actions offered by the settings window.</summary>
 public sealed class SettingsMaintenance
 {
+    public Action<bool>? SetTaskbarFullHide { get; init; }
+    public Func<(bool CanChange, string Status)>? TaskbarFullHideStatus { get; init; }
     public bool CanChangeStartup { get; init; }
     public Func<bool> IsStartupEnabled { get; init; } = () => false;
     public Action<bool> SetStartupEnabled { get; init; } = _ => { };

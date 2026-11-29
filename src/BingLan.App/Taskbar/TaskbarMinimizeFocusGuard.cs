@@ -32,6 +32,13 @@ internal sealed class TaskbarMinimizeFocusGuard : IDisposable
     private uint? _inputTickAtMinimize;
     private int _desktopFocusPending;
     private int _disposed;
+    private volatile bool _suspended;
+
+    internal void SetSuspended(bool suspended)
+    {
+        _suspended = suspended;
+        if (suspended) CancelPendingMinimize();
+    }
 
     internal TaskbarMinimizeFocusGuard(
         Dispatcher dispatcher,
@@ -158,7 +165,7 @@ internal sealed class TaskbarMinimizeFocusGuard : IDisposable
 
     private void OnMinimizeStarted(nint window, long receivedAt, uint? inputTick)
     {
-        if (!inputTick.HasValue || Environment.TickCount64 - receivedAt > TaskbarPassiveFocusRules.MinimizeGraceWindowMs)
+        if (_suspended || !inputTick.HasValue || Environment.TickCount64 - receivedAt > TaskbarPassiveFocusRules.MinimizeGraceWindowMs)
         {
             return;
         }
@@ -188,6 +195,7 @@ internal sealed class TaskbarMinimizeFocusGuard : IDisposable
 
     private void TryRecoverPassiveTaskbarFocus()
     {
+        if (_suspended) return;
         if (_minimizingWindow == 0)
         {
             return;
@@ -325,6 +333,7 @@ internal sealed class TaskbarMinimizeFocusGuard : IDisposable
 
     private bool StillWaitingForDesktop(nint taskbarWindow, nint minimizedWindow, uint inputTick, long deadline) =>
         Volatile.Read(ref _disposed) == 0
+        && !_suspended
         && Environment.TickCount64 <= deadline
         && DockNativeMethods.GetForegroundWindow() == taskbarWindow
         && DockNativeMethods.IsIconic(minimizedWindow)

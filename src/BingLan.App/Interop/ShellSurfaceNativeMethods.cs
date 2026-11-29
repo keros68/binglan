@@ -191,10 +191,7 @@ internal static class ShellSurfaceNativeMethods
     /// menus hosted by explorer use DV2ControlHost or OpenShellMenu.CMenuContainer.
     /// </summary>
     internal static bool IsStartMenuSurface(string className, string processName) =>
-        (className == "Windows.UI.Core.CoreWindow"
-            && processName is "StartMenuExperienceHost" or "SearchHost" or "ShellExperienceHost")
-        || (processName == "explorer"
-            && className is "DV2ControlHost" or "OpenShellMenu.CMenuContainer");
+        BingLan.Core.Dock.ShellSurfaceWindows.IsStartMenu(className, processName);
 
     internal static bool IsQuickSettingsForeground()
     {
@@ -271,14 +268,14 @@ internal static class ShellSurfaceNativeMethods
         }
     }
 
-    private static string ClassNameOf(nint window)
+    internal static string ClassNameOf(nint window)
     {
         var className = new StringBuilder(128);
         DockNativeMethods.GetClassNameW(window, className, className.Capacity);
         return className.ToString();
     }
 
-    private static string? ProcessNameOf(nint window)
+    internal static string? ProcessNameOf(nint window)
     {
         try
         {
@@ -292,37 +289,17 @@ internal static class ShellSurfaceNativeMethods
         }
     }
 
-    internal static BingLan.Core.Dock.SystemSurfaceKind ClassifySystemMenu(string className, string processName)
-    {
-        if (processName == "explorer")
-        {
-            if (className is "Shell_TrayWnd" or "Shell_SecondaryTrayWnd")
-            {
-                return BingLan.Core.Dock.SystemSurfaceKind.Taskbar;
-            }
-            if (IsTaskbarPopupClass(className))
-            {
-                return BingLan.Core.Dock.SystemSurfaceKind.TaskbarPopup;
-            }
-        }
-
-        if (IsStartMenuSurface(className, processName)
-            || (processName is "ShellHost" or "ShellExperienceHost" && className == "ControlCenterWindow"))
-        {
-            return BingLan.Core.Dock.SystemSurfaceKind.GlobalSystemMenu;
-        }
-
-        return BingLan.Core.Dock.SystemSurfaceKind.None;
-    }
+    internal static BingLan.Core.Dock.SystemSurfaceKind ClassifySystemMenu(string className, string processName) =>
+        BingLan.Core.Dock.ShellSurfaceWindows.ClassifySystemMenu(className, processName);
 
     internal static bool IsSystemMenu(string className, string processName) =>
         ClassifySystemMenu(className, processName) != BingLan.Core.Dock.SystemSurfaceKind.None;
 
     internal static bool IsExplorerTaskbarPopup(nint window, string className) =>
-        IsTaskbarPopupClass(className) && ProcessNameOf(window) == "explorer";
+        IsTaskbarPopupClass(className) && BingLan.Core.Dock.ShellSurfaceWindows.IsExplorer(ProcessNameOf(window));
 
     private static bool IsTaskbarPopupClass(string className) =>
-        className is "Xaml_WindowedPopupClass" or "TopLevelWindowForOverflowXamlIsland" or "NotifyIconOverflowWindow";
+        BingLan.Core.Dock.ShellSurfaceWindows.IsTaskbarPopup(className);
 
     internal static bool SendChord(ushort modifier, ushort key) => SendChord([modifier], key);
 

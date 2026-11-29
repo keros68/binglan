@@ -57,7 +57,8 @@ public static class DockQuitRules
         "phoneexperiencehost.exe",
         "system",
         "idle",
-        "binglan.exe"
+        "binglan.exe",
+        "binglan.taskbarguard.exe"
     };
 
     // Generic shells/script hosts can still be quit directly if explicitly targeted,

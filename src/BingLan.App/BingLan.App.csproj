@@ -7,6 +7,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AssemblyName>BingLan</AssemblyName>
+    <StartupObject>BingLan.App.EntryPoint</StartupObject>
     <RootNamespace>BingLan.App</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\Brand\BingLan.ico</ApplicationIcon>
@@ -48,5 +49,14 @@
           Outputs="$(TrayContextNativeOutput)/BingLan.TrayContextNative.dll">
     <Exec Command="pwsh -NoProfile -File &quot;$(MSBuildProjectDirectory)/Tray/native/build.ps1&quot; -OutputDirectory &quot;$(TrayContextNativeOutput)&quot;"
           WorkingDirectory="$(MSBuildProjectDirectory)" />
+  </Target>
+  <!-- A second apphost name shares the managed application and runtime files. -->
+  <Target Name="CopyTaskbarGuardToOutput" AfterTargets="CopyFilesToOutputDirectory"
+          Condition="'$(UseAppHost)' == 'true'">
+    <Copy SourceFiles="$(TargetDir)BingLan.exe" DestinationFiles="$(TargetDir)BingLan.TaskbarGuard.exe" SkipUnchangedFiles="true" />
+  </Target>
+  <Target Name="CopyTaskbarGuardToPublish" AfterTargets="Publish"
+          Condition="'$(UseAppHost)' == 'true'">
+    <Copy SourceFiles="$(PublishDir)BingLan.exe" DestinationFiles="$(PublishDir)BingLan.TaskbarGuard.exe" SkipUnchangedFiles="true" />
   </Target>
 </Project>

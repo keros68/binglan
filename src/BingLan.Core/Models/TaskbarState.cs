@@ -22,6 +22,8 @@ public sealed class TaskbarState
 {
     public TaskbarMode Mode { get; set; } = TaskbarMode.SystemDefault;
 
+    public bool FullHide { get; set; }
+
     /// <summary>
     /// Legacy boolean kept for Schema &lt;= 56 compatibility; mirrored from
     /// <see cref="EdgeRevealMode"/> on load and update.

@@ -62,6 +62,8 @@ Run("普通便签持久化与 v6-v9 状态迁移", TestNotePersistenceAndMigrati
 Run("桌面信息持久化与 v7-v9 状态迁移", TestInformationPersistenceAndMigration);
 Run("三套布局与内置组件状态持久化及 v9-v12 迁移", TestDesktopExperiencePersistence);
 Run("任务栏兼容性按模式判定", TestTaskbarCompatibility);
+Run("完全隐藏任务栏的开启条件、显隐、焦点和恢复记录", TestTaskbarFullHide);
+Run("完全隐藏任务栏的配置迁移与预设隔离", TestTaskbarFullHidePersistence);
 Run("任务栏检查点与恢复计划", TestTaskbarRecovery);
 Run("任务栏连续失败熔断", TestTaskbarBreaker);
 Run("任务栏设置持久化与 v13-v14 迁移", TestTaskbarPersistence);
@@ -2373,6 +2375,101 @@ static void TestDesktopExperiencePersistence()
     finally
     {
         Directory.Delete(temp, true);
+    }
+}
+
+static void TestTaskbarFullHide()
+{
+    Assert(TaskbarFullHideRules.UnavailableReason(true, true, true, true) is null, "四项条件满足时可开启");
+    Assert(TaskbarFullHideRules.UnavailableReason(false, true, true, true) is not null
+        && TaskbarFullHideRules.UnavailableReason(true, false, true, true) is not null
+        && TaskbarFullHideRules.UnavailableReason(true, true, false, true) is not null
+        && TaskbarFullHideRules.UnavailableReason(true, true, true, false) is not null, "任一条件缺失时禁用");
+
+    foreach (var (name, process) in new[]
+    {
+        ("Windows.UI.Core.CoreWindow", "StartMenuExperienceHost"),
+        ("Windows.UI.Core.CoreWindow", "SEARCHHOST"),
+        ("ControlCenterWindow", "shellhost"),
+        ("NotificationCenterWindow", "ShellExperienceHost"),
+        ("TopLevelWindowForOverflowXamlIsland", "Explorer")
+    })
+    {
+        var kind = TaskbarFullHideRules.Classify(name, process);
+        Assert(TaskbarFullHideRules.Decide(kind, false, false, 0, false) == new TaskbarFullHideDecision(true, true, false),
+            $"应与系统面板一起显示：{name}/{process}");
+    }
+
+    var bar = TaskbarFullHideRules.Classify("Shell_SecondaryTrayWnd", "Explorer");
+    Assert(TaskbarFullHideRules.Classify("Shell_TrayWnd", "EXPLORER") == TaskbarFullHideForeground.Taskbar,
+        "主任务栏识别不受 Explorer 进程名大小写影响");
+    var app = TaskbarFullHideRules.Classify("ControlCenterWindow", "OtherApp");
+    Assert(bar == TaskbarFullHideForeground.Taskbar && app == TaskbarFullHideForeground.Ordinary, "分类校验窗口类与进程");
+    Assert(!TaskbarFullHideRules.Decide(bar, false, false, 0, false).Show, "任务栏独自拿前台不建立面板会话");
+    Assert(TaskbarFullHideRules.Decide(app, false, true, 0, false).Show, "冰蓝调用期间临时显示");
+    Assert(TaskbarFullHideRules.Decide(bar, true, false, 599, false).Show
+        && TaskbarFullHideRules.Decide(bar, true, false, 600, true).Show
+        && TaskbarFullHideRules.Decide(bar, true, false, 600, false).SessionEnded
+        && TaskbarFullHideRules.Decide(app, true, false, 0, false).SessionEnded,
+        "会话内等待焦点过渡及任务栏上的指针，离开后收回");
+    Assert(!TaskbarFullHideRules.ShouldReleaseFocus(false, false, null, true)
+        && TaskbarFullHideRules.ShouldReleaseFocus(true, false, null, false)
+        && TaskbarFullHideRules.ShouldReleaseFocus(false, false, 450, false)
+        && !TaskbarFullHideRules.ShouldReleaseFocus(false, false, 451, false)
+        && TaskbarFullHideRules.ShouldReleaseFocus(false, true, null, false)
+        && !TaskbarFullHideRules.ShouldReleaseFocus(false, true, null, true),
+        "启动、最小化边界和面板结束可交还焦点，Win 键过渡不抢焦点");
+    Assert(!TaskbarFullHideRules.CanChangeVisibility(true, false)
+        && !TaskbarFullHideRules.CanChangeVisibility(false, true)
+        && TaskbarFullHideRules.CanChangeVisibility(true, true)
+        && TaskbarFullHideRules.CanChangeVisibility(false, false), "显隐前必须确认对应输入状态");
+
+    var journal = new TaskbarFullHideJournal(TaskbarFullHideJournal.CurrentSchemaVersion, Guid.NewGuid(),
+        42, DateTime.UtcNow.Ticks, 3);
+    Assert(TaskbarFullHideJournal.Parse(JsonSerializer.Serialize(journal)) == journal, "恢复记录保留原始 AppBar 位");
+    var cached = journal with { Shell = new TaskbarFullHideShell(43, DateTime.UtcNow.Ticks, [101L, 102L]) };
+    var parsed = TaskbarFullHideJournal.Parse(JsonSerializer.Serialize(cached));
+    Assert(parsed?.Shell is { } shell && shell.ExplorerPid == cached.Shell.ExplorerPid
+        && shell.ExplorerStartedUtcTicks == cached.Shell.ExplorerStartedUtcTicks
+        && shell.TaskbarHandles.SequenceEqual(cached.Shell.TaskbarHandles), "恢复保留带 Explorer 身份的任务栏句柄");
+    Assert(TaskbarFullHideJournal.Parse(JsonSerializer.Serialize(cached with
+        { Shell = cached.Shell with { TaskbarHandles = [0] } })) is null, "损坏的任务栏句柄不用于恢复");
+    Assert(TaskbarFullHideJournal.Parse(JsonSerializer.Serialize(journal with { SchemaVersion = 2 })) is null
+        && TaskbarFullHideJournal.Parse(JsonSerializer.Serialize(journal with { OriginalAppBarFlags = -1 })) is null
+        && TaskbarFullHideJournal.Parse(JsonSerializer.Serialize(journal with { RunId = Guid.Empty })) is null
+        && TaskbarFullHideJournal.Parse(JsonSerializer.Serialize(journal).Replace(",\"OriginalAppBarFlags\":3", "")) is null
+        && TaskbarFullHideJournal.Parse("{") is null, "拒绝未知、缺失及损坏的恢复记录");
+}
+
+static void TestTaskbarFullHidePersistence()
+{
+    var folder = Path.Combine(Path.GetTempPath(), $"BingLan-full-hide-{Guid.NewGuid():N}");
+    Directory.CreateDirectory(folder);
+    try
+    {
+        var store = new LocalStateStore(folder);
+        File.WriteAllText(store.StatePath, """
+            { "SchemaVersion": 71, "Taskbar": { "Mode": 3, "EdgeRevealMode": 2, "FullHide": true } }
+            """);
+        var state = store.Load();
+        Assert(state.SchemaVersion == 72 && !state.Taskbar.FullHide && state.Taskbar.Mode == TaskbarMode.Blur
+            && state.Taskbar.EdgeRevealMode == TaskbarEdgeRevealMode.Disabled,
+            "v71 升级关闭新设置并保留原模式和触边选项");
+        state.Taskbar.FullHide = true;
+        store.Save(state);
+        state = store.Load();
+        Assert(state.Taskbar.FullHide, "v72 保存和重读独立开关");
+        DesktopModeRules.Apply(DesktopMode.WindowsNative, state.Dock, state.Taskbar);
+        Assert(state.Taskbar.FullHide, "桌面方案不写入完全隐藏设置");
+        var package = ThemeRules.Export(state, "试验", new ThemeArea(0, 0, 1920, 1080), new Version(0, 0, 0));
+        Assert(!JsonSerializer.Serialize(package).Contains(nameof(TaskbarState.FullHide), StringComparison.Ordinal),
+            "主题不导出完全隐藏设置");
+        ThemeRules.ApplyStyle(package, state.Style, state.Taskbar);
+        Assert(state.Taskbar.FullHide, "主题导入保留完全隐藏设置");
+    }
+    finally
+    {
+        Directory.Delete(folder, true);
     }
 }
 

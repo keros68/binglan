@@ -23,7 +23,7 @@ if (Test-Path -LiteralPath $publish) { Remove-Item -Recurse -Force -LiteralPath 
 dotnet publish (Join-Path $root "src\BingLan.App\BingLan.App.csproj") -c Release -r win-x64 `
     --self-contained $selfContained.ToString().ToLowerInvariant() -p:SatelliteResourceLanguages="zh-Hans%3Ben" -p:Version=$Version -o $publish
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-foreach ($fileName in @("BingLan.exe", "BingLan.Composition.dll", "BingLan.Taskbar.Xaml.dll", "BingLan.TrayContextNative.dll")) {
+foreach ($fileName in @("BingLan.exe", "BingLan.Composition.dll", "BingLan.Taskbar.Xaml.dll", "BingLan.TrayContextNative.dll", "BingLan.TaskbarGuard.exe")) {
     if (-not (Test-Path -LiteralPath (Join-Path $publish $fileName) -PathType Leaf)) {
         throw "发布目录缺少 $fileName。"
     }

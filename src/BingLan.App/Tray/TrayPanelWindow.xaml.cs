@@ -281,7 +281,18 @@ internal sealed partial class TrayPanelWindow : Window
                 anchor = new TrayMenuAnchor(new Rect(topLeft, bottomRight),
                     PresentationSource.FromVisual(source)?.CompositionTarget?.TransformToDevice.M22 ?? 1, PreferMenuAbove);
             }
-            result = await TrayReader.InvokeAsync(identity, contextMenu, _lifetime.Token, _activateApp, displayedEntry, anchor);
+            Task<string> InvokeIconAsync() =>
+                TrayReader.InvokeAsync(identity, contextMenu, _lifetime.Token, _activateApp, displayedEntry, anchor);
+
+            result = await InvokeIconAsync();
+            // A missing element or pattern has done no work. Retry once with Explorer's bar visible.
+            if (!_closed && result is ("element-unavailable" or "invoke-unavailable"))
+            {
+                using var reveal = await Services.ShellSurfaceService.RevealTaskbarAsync();
+                if (_closed) return;
+                if (reveal is { Ready: true }) result = await InvokeIconAsync();
+                else if (reveal is { Ready: false }) result = "taskbar-unavailable";
+            }
             if (_closed) return;
             if (_anchored && result is ("invoked" or "context-opened"))
             {
@@ -299,6 +310,7 @@ internal sealed partial class TrayPanelWindow : Window
                 "invoked" or "context-opened" => null,
                 "context-unconfirmed" => "未能确认应用菜单的位置。",
                 "action-in-progress" => "已有托盘操作正在处理。",
+                "taskbar-unavailable" => "Windows 任务栏暂不可用，可稍后重试。",
                 _ => "未能操作该图标，请刷新后重试。"
             };
         }

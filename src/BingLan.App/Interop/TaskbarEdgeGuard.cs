@@ -27,6 +27,10 @@ internal static class TaskbarEdgeGuard
 
     internal static void InvalidateNativeTaskbarLayout(CoreRect monitor) => NativeLayouts.Remove(monitor);
 
+    internal static void InvalidateNativeTaskbarLayouts() => NativeLayouts.Clear();
+
+    internal static bool FullHideOwnsTaskbars { get; set; }
+
     internal static NativeTaskbarLayout? GetNativeTaskbarLayout(CoreRect monitor)
     {
         var now = Environment.TickCount64;
@@ -36,7 +40,8 @@ internal static class TaskbarEdgeGuard
         NativeTaskbarLayout? layout = null;
         foreach (var window in TaskbarAdapter.FindTaskbars())
         {
-            if (!DockNativeMethods.GetWindowRect(window, out var rectangle)) continue;
+            if ((FullHideOwnsTaskbars && !DockNativeMethods.IsWindowVisible(window))
+                || !DockNativeMethods.GetWindowRect(window, out var rectangle)) continue;
             var bounds = new CoreRect(rectangle.Left, rectangle.Top, rectangle.Right, rectangle.Bottom);
             for (uint edge = AbeLeft; edge <= AbeBottom; edge++)
             {

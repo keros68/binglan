@@ -42,6 +42,15 @@ public sealed partial class WidgetCoordinator : IDisposable
     private TrayOverflowController? _trayOverflow;
     private Task<string>? _closingTrayOverflow;
     private readonly TaskbarAdapter _taskbar;
+    private readonly TaskbarFullHideController _taskbarFullHide = new();
+    private readonly SemaphoreSlim _taskbarModeGate = new(1, 1);
+    private readonly bool _interactiveQa;
+    private bool _taskbarSettingsReady;
+    private bool _fullHideAvailable;
+    private bool _fullHideFailed;
+    private bool _fullHideRecoveryPending = true;
+    private int _fullHideRequest;
+    private string? _fullHideProblem;
     private readonly CleanDesktopAdapter _cleanDesktop;
     private readonly TaskbarCornerReveal _cornerReveal = new();
     private readonly TaskbarMinimizeFocusGuard _taskbarMinimizeFocusGuard;
@@ -99,6 +108,7 @@ public sealed partial class WidgetCoordinator : IDisposable
         bool showOnboarding = false)
     {
         _showOnboarding = showOnboarding;
+        _interactiveQa = interactiveQa;
         _launchArguments = interactiveQa ? ["--interactive-qa"] : [];
         _startup = new StartupRegistration(
             Environment.ProcessPath ?? string.Empty,
@@ -153,6 +163,10 @@ public sealed partial class WidgetCoordinator : IDisposable
             Dispatcher.CurrentDispatcher,
             () => _dock.HasAttention);
         _taskbar.StatusChanged += OnTaskbarStatusChanged;
+        _taskbarFullHide.Failed += OnTaskbarFullHideFailed;
+        _taskbarFullHide.Restored += () => _ = ApplyTaskbarModeAsync();
+        _taskbarFullHide.EdgeBlockingChanged += _cornerReveal.SetFullHideBlocking;
+        ShellSurfaceService.PrepareTaskbar = _taskbarFullHide.RevealAsync;
         _taskbar.AutoHideTakenOver += () =>
         {
             _state.Taskbar.Mode = TaskbarMode.SystemDefault;
@@ -171,6 +185,8 @@ public sealed partial class WidgetCoordinator : IDisposable
                 message,
                 TrayTipKind.Info));
         _topBar.ShellRecovered += _desktopSurfaceWatcher.ScheduleCheck;
+        _topBar.ShellRecovered += RetryInitialTaskbarRecovery;
+        _topBar.AvailabilityChanged += SyncTaskbarWithTopBar;
         _dock.ResolvePanelForeground = current => ResolveLauncherForeground(_topBar.ResolveTrayPanelForeground(current));
         _topBar.ExplorerNotified += _cornerReveal.ScheduleZOrderCheck;
         _topBar.ReadScreenPreferences = ReadScreenSurfacePreferences;
@@ -367,9 +383,10 @@ public sealed partial class WidgetCoordinator : IDisposable
         // A bar-only desktop has no information card whose load would start the shared
         // sampler, so the bar brings it up itself here.
         RunShellStep("共享采样", UpdateSamplingMode);
+        _taskbarSettingsReady = true;
+        _fullHideAvailable = CanRunTaskbarFullHide();
         await ApplyTaskbarModeAsync();
         StartupLog.Write("任务栏模式已应用");
-        RunShellStep("任务栏边缘唤出", () => _cornerReveal.SetMode(_state.Taskbar.EdgeRevealMode));
         if (!_isExiting) TopBarWindow.EnableTrayPanelWarmup();
         if (!_cleanDesktopRecovered)
         {
@@ -971,7 +988,7 @@ public sealed partial class WidgetCoordinator : IDisposable
         _launcherPanel?.Close();
         _dock.Dispose();
         _topBar.Dispose();
-        _taskbar.Dispose();
+        DisposeTaskbar();
     }
 
     public void Dispose()
@@ -1010,7 +1027,7 @@ public sealed partial class WidgetCoordinator : IDisposable
         _dock.Dispose();
         _taskbarMinimizeFocusGuard.Dispose();
         _cornerReveal.Dispose();
-        _taskbar.Dispose();
+        DisposeTaskbar();
         _cleanDesktop.Dispose();
         _updater.Dispose();
         _topBar.Dispose();
@@ -1763,6 +1780,8 @@ public sealed partial class WidgetCoordinator : IDisposable
             () => (_taskbar.ActiveMode, _taskbar.Problem),
             new SettingsMaintenance
             {
+                SetTaskbarFullHide = SetTaskbarFullHide,
+                TaskbarFullHideStatus = ReadTaskbarFullHideStatus,
                 CanChangeStartup = _startup.CanModify,
                 IsStartupEnabled = _startup.IsEnabled,
                 SetStartupEnabled = _startup.SetEnabled,
@@ -2727,14 +2746,10 @@ public sealed partial class WidgetCoordinator : IDisposable
 
     private void ApplyTaskbar()
     {
-        if (Core.Taskbar.TaskbarCornerRules.NeedsModeReapply(
-                _taskbar.ActiveMode,
-                _state.Taskbar.Mode,
-                _taskbar.Problem))
-        {
+        if (!WantsTaskbarFullHide() && !_taskbarFullHide.NeedsRestore
+            && Core.Taskbar.TaskbarCornerRules.NeedsModeReapply(_taskbar.ActiveMode, _state.Taskbar.Mode, _taskbar.Problem))
             _ = ApplyTaskbarModeAsync();
-        }
-        _cornerReveal.SetMode(_state.Taskbar.EdgeRevealMode);
+        UpdateTaskbarHelpers();
         RefreshInformationCardVisibility();
         UpdateSamplingMode();
         SaveNow();
@@ -2746,19 +2761,152 @@ public sealed partial class WidgetCoordinator : IDisposable
     // rather than as a tray notice. The adapter restores the default on any failure.
     private async Task ApplyTaskbarModeAsync()
     {
+        if (!_taskbarSettingsReady || _isExiting || _exitRequested || _sessionEndedHandled) return;
+        await _taskbarModeGate.WaitAsync();
         _isApplyingTaskbar = true;
         try
         {
-            await _taskbar.ApplyAsync(_state.Taskbar.Mode);
+            if (_isExiting || _exitRequested || _sessionEndedHandled) return;
+            if (_taskbarFullHide.IsActive && WantsTaskbarFullHide()) return;
+            if (!await _taskbarFullHide.StopAsync()) return;
+            if (!_interactiveQa && _fullHideRecoveryPending)
+            {
+                if (!await Task.Run(() => TaskbarFullHideRecovery.Restore(attempts: 6)))
+                {
+                    _fullHideProblem = "未能确认 Windows 任务栏已恢复。";
+                    return;
+                }
+                _fullHideRecoveryPending = false;
+                _fullHideProblem = null;
+            }
+            if (_isExiting || _exitRequested || _sessionEndedHandled) return;
+
+            if (WantsTaskbarFullHide())
+            {
+                var environment = TaskbarAdapter.ReadEnvironment();
+                if (environment.CompetingCustomizer is { } competitor)
+                {
+                    OnTaskbarFullHideFailed($"{competitor} 正在调整任务栏。");
+                }
+                else
+                {
+                    var request = _fullHideRequest;
+                    bool MayStart() => request == _fullHideRequest && WantsTaskbarFullHide();
+                    UpdateTaskbarHelpers(suspend: true);
+                    await _taskbar.ApplyAsync(TaskbarMode.SystemDefault);
+                    if (MayStart() && _taskbar.Problem.Length == 0
+                        && await _taskbarFullHide.StartAsync(MayStart)) return;
+                    if (MayStart())
+                        OnTaskbarFullHideFailed("未能启用完全隐藏，请检查 Windows 任务栏和恢复守护程序。");
+                }
+            }
+            if (!_taskbarFullHide.NeedsRestore && !_isExiting && !_exitRequested && !_sessionEndedHandled)
+                await _taskbar.ApplyAsync(_state.Taskbar.Mode);
         }
         finally
         {
             _isApplyingTaskbar = false;
+            _taskbarModeGate.Release();
+            if (!_isExiting && !_exitRequested && !_sessionEndedHandled)
+            {
+                UpdateTaskbarHelpers();
+                _settingsWindow?.RefreshTaskbarSettings();
+            }
         }
-        if (!_isExiting)
+    }
+
+    private string? TaskbarFullHideUnavailable() => _interactiveQa
+        ? "隔离测试模式中不可用。"
+        : Core.Taskbar.TaskbarFullHideRules.UnavailableReason(
+            _state.TopBar.IsEnabled, TopBarRules.IsModuleOn(_state.TopBar.Modules, TopBarModuleKind.TrayOverflow),
+            TopBarWindow.CanShowTrayPanel && TaskbarNativeMethods.GetSystemMetrics(TaskbarNativeMethods.SmRemoteSession) == 0,
+            _topBar.HasWindow || _gameModeActive);
+
+    private bool CanRunTaskbarFullHide() => !_gameModeActive && TaskbarFullHideUnavailable() is null;
+
+    private bool WantsTaskbarFullHide() =>
+        !_isExiting && !_exitRequested && !_sessionEndedHandled
+        && _state.Taskbar.FullHide && !_fullHideFailed && CanRunTaskbarFullHide();
+
+    private (bool CanChange, string Status) ReadTaskbarFullHideStatus()
+    {
+        if (!_taskbarFullHide.IsActive && _taskbarFullHide.NeedsRestore)
+            return (_state.Taskbar.FullHide, _taskbarFullHide.IsRestoring
+                ? "正在恢复 Windows 任务栏。"
+                : !_isApplyingTaskbar || !WantsTaskbarFullHide()
+                    ? "未能恢复 Windows 任务栏，正在重试。"
+                    : "正在启用完全隐藏。");
+        if (_fullHideRecoveryPending && _fullHideProblem is { } recoveryProblem)
+            return (_state.Taskbar.FullHide, recoveryProblem);
+        if (TaskbarFullHideUnavailable() is { } reason) return (!_interactiveQa && _state.Taskbar.FullHide, reason);
+        if (_gameModeActive) return (_state.Taskbar.FullHide, "免打扰模式期间暂停完全隐藏。");
+        if (_taskbarFullHide.IsActive)
+            return (true, $"已开启。关闭后恢复「{DesktopModeRules.GetTaskbarName(_state.Taskbar.Mode)}」。");
+        if (_state.Taskbar.FullHide) return (true, _fullHideProblem ?? "正在启用完全隐藏。");
+        return (true, _fullHideProblem ?? string.Empty);
+    }
+
+    private void SetTaskbarFullHide(bool enabled)
+    {
+        if (enabled && (_gameModeActive || TaskbarFullHideUnavailable() is not null)) return;
+        if (_interactiveQa) return;
+        _fullHideRequest++;
+        _fullHideFailed = false;
+        _fullHideProblem = null;
+        _state.Taskbar.FullHide = enabled;
+        if (!enabled && _taskbarFullHide.NeedsRestore) _ = _taskbarFullHide.StopAsync();
+        ScheduleSave();
+        _ = ApplyTaskbarModeAsync();
+    }
+
+    private void SyncTaskbarWithTopBar()
+    {
+        if (!_taskbarSettingsReady || _isExiting || _exitRequested || _sessionEndedHandled) return;
+        var available = CanRunTaskbarFullHide();
+        if (_fullHideAvailable != available)
         {
-            _cornerReveal.SetMode(_state.Taskbar.EdgeRevealMode);
+            _fullHideAvailable = available;
+            _fullHideRequest++;
+            if (_state.Taskbar.FullHide)
+            {
+                _fullHideFailed = false;
+                _fullHideProblem = null;
+                if (!available && _taskbarFullHide.NeedsRestore) _ = _taskbarFullHide.StopAsync();
+                _ = ApplyTaskbarModeAsync();
+            }
         }
+        _settingsWindow?.RefreshTaskbarSettings();
+    }
+
+    private void OnTaskbarFullHideFailed(string reason)
+    {
+        _fullHideProblem = reason;
+        _fullHideFailed = true;
+        _settingsWindow?.RefreshTaskbarSettings();
+        if (!_isApplyingTaskbar && !_taskbarFullHide.NeedsRestore) _ = ApplyTaskbarModeAsync();
+    }
+
+    private void UpdateTaskbarHelpers(bool suspend = false)
+    {
+        suspend |= _taskbarFullHide.IsActive || _taskbarFullHide.NeedsRestore;
+        _taskbarMinimizeFocusGuard.SetSuspended(suspend);
+        _cornerReveal.SetMode(suspend ? TaskbarEdgeRevealMode.AnyEdge : _state.Taskbar.EdgeRevealMode);
+        TaskbarEdgeGuard.InvalidateNativeTaskbarLayouts();
+    }
+
+    private void RetryInitialTaskbarRecovery()
+    {
+        if (!_interactiveQa && _fullHideRecoveryPending && !_isApplyingTaskbar)
+            _ = ApplyTaskbarModeAsync();
+    }
+
+    private void DisposeTaskbar()
+    {
+        _topBar.ShellRecovered -= RetryInitialTaskbarRecovery;
+        _topBar.AvailabilityChanged -= SyncTaskbarWithTopBar;
+        ShellSurfaceService.PrepareTaskbar = null;
+        _taskbarFullHide.Dispose();
+        _taskbar.Dispose();
     }
 
     private void OnTaskbarStatusChanged()
@@ -3880,7 +4028,7 @@ public sealed partial class WidgetCoordinator : IDisposable
         _dock.Dispose();
         _taskbarMinimizeFocusGuard.Dispose();
         _cornerReveal.Dispose();
-        _taskbar.Dispose();
+        DisposeTaskbar();
         _cleanDesktop.Dispose();
         _updater.Dispose();
         _topBar.Dispose();

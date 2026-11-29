@@ -152,7 +152,7 @@ internal static class UnclaimedDesktopTests
             """);
 
         var state = store.Load();
-        Assert(state.SchemaVersion == 71 && state.CleanDesktopEnabled && !state.FileBoxAutomationEnabled,
+        Assert(state.SchemaVersion == AppState.CurrentSchemaVersion && state.CleanDesktopEnabled && !state.FileBoxAutomationEnabled,
             "版本 70 应向前迁移并保留隐藏图标和自动刷新设置");
         Assert(state.FileBoxes[0] is { Title: "未归类", IsUnclaimedDesktop: false, CollectFolders: true },
             "旧版未设置标记的同名用户盒应保留为普通收纳盒");

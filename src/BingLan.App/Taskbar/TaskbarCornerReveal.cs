@@ -43,6 +43,7 @@ internal sealed class TaskbarCornerReveal : IDisposable
     private long _lastRaise;
     private TaskbarEdgeRevealMode _mode = TaskbarEdgeRevealMode.AnyEdge;
     private bool _suspended;
+    private bool _blockFullHideEdge;
     private bool _raising;
     private bool _settleForceRaise;
 
@@ -83,7 +84,22 @@ internal sealed class TaskbarCornerReveal : IDisposable
     internal void SetMode(TaskbarEdgeRevealMode mode)
     {
         _mode = mode;
-        if (mode != TaskbarEdgeRevealMode.AnyEdge)
+        UpdateMode();
+    }
+
+    internal void SetFullHideBlocking(bool blocking)
+    {
+        if (_blockFullHideEdge == blocking) return;
+        _blockFullHideEdge = blocking;
+        UpdateMode();
+    }
+
+    private TaskbarEdgeRevealMode EffectiveMode =>
+        _blockFullHideEdge ? TaskbarEdgeRevealMode.Disabled : _mode;
+
+    private void UpdateMode()
+    {
+        if (EffectiveMode != TaskbarEdgeRevealMode.AnyEdge)
         {
             _timer.Start();
         }
@@ -118,13 +134,14 @@ internal sealed class TaskbarCornerReveal : IDisposable
     internal void Update()
     {
         var wanted = new Dictionary<string, PixelRect>(StringComparer.OrdinalIgnoreCase);
-        if (_mode != TaskbarEdgeRevealMode.AnyEdge && !_suspended)
+        var mode = EffectiveMode;
+        if (mode != TaskbarEdgeRevealMode.AnyEdge && (!_suspended || _blockFullHideEdge))
         {
             var autoHideOn = TaskbarAdapter.IsWindowsAutoHideOn();
-            var visibleTaskbarRects = ReadVisibleTaskbarRects();
+            var taskbarRects = ReadTaskbarRects(includeHidden: _blockFullHideEdge);
             foreach (var monitor in MonitorCatalog.GetAll())
             {
-                var matchingTaskbar = FindMatchingBottomTaskbar(visibleTaskbarRects, monitor.Bounds);
+                var matchingTaskbar = FindMatchingBottomTaskbar(taskbarRects, monitor.Bounds);
                 var hasBottomAutoHide = TaskbarEdgeGuard.HasBottomAutoHideBar(monitor.Bounds)
                     || (autoHideOn && matchingTaskbar.HasValue);
                 if (!hasBottomAutoHide)
@@ -150,7 +167,7 @@ internal sealed class TaskbarCornerReveal : IDisposable
                     }
                 }
 
-                if (TaskbarCornerRules.StripForMode(monitor.Bounds, monitor.Dpi, _mode, stripPixels) is { } stripBounds)
+                if (TaskbarCornerRules.StripForMode(monitor.Bounds, monitor.Dpi, mode, stripPixels) is { } stripBounds)
                 {
                     wanted[monitor.DeviceName] = stripBounds;
                 }
@@ -220,12 +237,12 @@ internal sealed class TaskbarCornerReveal : IDisposable
         return true;
     }
 
-    private static List<PixelRect> ReadVisibleTaskbarRects()
+    private static List<PixelRect> ReadTaskbarRects(bool includeHidden = false)
     {
         var rects = new List<PixelRect>(2);
         foreach (var taskbar in TaskbarAdapter.FindTaskbars())
         {
-            if (DockNativeMethods.IsWindowVisible(taskbar)
+            if ((includeHidden || DockNativeMethods.IsWindowVisible(taskbar))
                 && DockNativeMethods.GetWindowRect(taskbar, out var rect))
             {
                 rects.Add(new PixelRect(rect.Left, rect.Top, rect.Right, rect.Bottom));
@@ -251,7 +268,7 @@ internal sealed class TaskbarCornerReveal : IDisposable
     {
         var hasAutoHide = TaskbarEdgeGuard.HasBottomAutoHideBar(monitorBounds)
             || (TaskbarAdapter.IsWindowsAutoHideOn()
-                && FindMatchingBottomTaskbar(ReadVisibleTaskbarRects(), monitorBounds).HasValue);
+                && FindMatchingBottomTaskbar(ReadTaskbarRects(), monitorBounds).HasValue);
         if (!hasAutoHide)
         {
             return false;
@@ -384,7 +401,7 @@ internal sealed class TaskbarCornerReveal : IDisposable
         }
         // If the strip was first created while the taskbar was expanded, remeasure the collapsed
         // taskbar peek height as soon as it closes instead of waiting for the 5-second Update poll.
-        foreach (var taskbarRect in ReadVisibleTaskbarRects())
+        foreach (var taskbarRect in ReadTaskbarRects())
         {
             if (TaskbarCornerRules.IsSameMonitorBottomTaskbar(taskbarRect, strip.Bounds))
             {

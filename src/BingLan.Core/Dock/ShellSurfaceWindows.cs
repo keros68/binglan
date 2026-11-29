@@ -8,6 +8,40 @@ namespace BingLan.Core.Dock;
 /// </summary>
 public static class ShellSurfaceWindows
 {
+    public static bool IsTaskbar(string className) => className is "Shell_TrayWnd" or "Shell_SecondaryTrayWnd";
+
+    public static bool IsTaskbarPopup(string className) =>
+        className is "Xaml_WindowedPopupClass" or "TopLevelWindowForOverflowXamlIsland" or "NotifyIconOverflowWindow";
+
+    public static bool IsExplorer(string? processName) =>
+        string.Equals(processName, "explorer", StringComparison.OrdinalIgnoreCase);
+
+    public static bool IsStartMenu(string className, string processName) =>
+        (className == "Windows.UI.Core.CoreWindow"
+            && (processName.Equals("StartMenuExperienceHost", StringComparison.OrdinalIgnoreCase)
+                || processName.Equals("SearchHost", StringComparison.OrdinalIgnoreCase)
+                || processName.Equals("SearchApp", StringComparison.OrdinalIgnoreCase)
+                || processName.Equals("ShellExperienceHost", StringComparison.OrdinalIgnoreCase)))
+        || (IsExplorer(processName)
+            && className is "DV2ControlHost" or "OpenShellMenu.CMenuContainer");
+
+    public static SystemSurfaceKind ClassifySystemMenu(string className, string processName)
+    {
+        if (IsExplorer(processName))
+        {
+            if (IsTaskbar(className)) return SystemSurfaceKind.Taskbar;
+            if (IsTaskbarPopup(className)) return SystemSurfaceKind.TaskbarPopup;
+        }
+
+        if (IsStartMenu(className, processName)
+            || ((processName.Equals("ShellHost", StringComparison.OrdinalIgnoreCase)
+                || processName.Equals("ShellExperienceHost", StringComparison.OrdinalIgnoreCase))
+                && className is "ControlCenterWindow" or "NotificationCenterWindow" or "Windows.UI.Core.CoreWindow"))
+            return SystemSurfaceKind.GlobalSystemMenu;
+
+        return SystemSurfaceKind.None;
+    }
+
     public static bool IsShellSurface(string className) =>
         className is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd" or "Shell_OOBEProxy";
 }

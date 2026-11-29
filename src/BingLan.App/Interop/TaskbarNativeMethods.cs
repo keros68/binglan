@@ -4,6 +4,13 @@ namespace BingLan.App.Interop;
 
 internal static class TaskbarNativeMethods
 {
+    internal const int SwHide = 0;
+    internal const int SwShowNoActivate = 4;
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool EnableWindow(nint window, [MarshalAs(UnmanagedType.Bool)] bool enable);
+
     internal const int WcaAccentPolicy = 19;
     internal const int AccentDisabled = 0;
     internal const int AccentEnableTransparentGradient = 2;

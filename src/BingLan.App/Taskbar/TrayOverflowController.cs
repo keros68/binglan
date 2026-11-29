@@ -68,6 +68,9 @@ internal sealed class TrayOverflowController : IDisposable
             // Verified on Windows 11 only; older shells keep their own tray behavior.
             if (!IsSupported) return "unsupported-build";
             if (IsVisible) return "already-open";
+            using var reveal = await Services.ShellSurfaceService.RevealTaskbarAsync();
+            if (reveal is { Ready: false }) return "taskbar-unavailable";
+            cancellationToken.ThrowIfCancellationRequested();
             _ownsPanel = false;
             var tray = TaskbarNativeMethods.FindWindowW("Shell_TrayWnd", null);
             if (tray == 0) return "taskbar-missing";
@@ -147,6 +150,8 @@ internal sealed class TrayOverflowController : IDisposable
         // All callers are on the owner dispatcher. Do not await an older call here:
         // multiple waiters could otherwise resume and each issue a new toggle.
         _dispatcher.VerifyAccess();
+        using var reveal = expectVisible ? await Services.ShellSurfaceService.RevealTaskbarAsync() : null;
+        if (reveal is { Ready: false }) return "taskbar-unavailable";
         if (IsInvoking) return "pending";
         var call = Task.Run(() => InvokeButton(expectVisible, cancellationToken));
         _uiaCall = call;

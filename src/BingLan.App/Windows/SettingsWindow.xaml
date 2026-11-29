@@ -3499,7 +3499,7 @@
                         <StackPanel>
                             <TextBlock Style="{StaticResource PageTitleStyle}" Text="Windows 任务栏"/>
                             <TextBlock Style="{StaticResource PageSubtitleStyle}"
-                                       Text="系统任务栏的外观和隐藏方式：保持默认、透明、模糊或自动隐藏。"/>
+                                       Text="系统任务栏的外观、自动隐藏与完全隐藏。"/>
                         </StackPanel>
                         <Button x:Name="TaskbarRestoreModeButton"
                                 Grid.Column="1"
@@ -3513,7 +3513,7 @@
                             <StackPanel>
                                 <TextBlock Margin="0,0,0,10" Style="{StaticResource CaptionStyle}"
                                            Text="只改外观和显示方式，退出冰蓝桌面时自动恢复系统默认。"/>
-                                <Grid>
+                                <Grid x:Name="TaskbarModeChoices">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*"/>
                                         <ColumnDefinition Width="*"/>
@@ -3597,6 +3597,20 @@
                                         Content="打开 Windows 任务栏设置" Click="OpenWindowsTaskbarSettings_Click"/>
                             </StackPanel>
                         </Border>
+                        <local:SettingsGroup Margin="0,12,0,4">
+                            <local:SettingsRow Header="完全隐藏原生任务栏"
+                                               Description="平时隐藏所有屏幕的原生任务栏，鼠标触边不会唤出。打开开始菜单、搜索、快速设置或通知中心时临时显示。"
+                                               local:SettingsSearch.Keywords="彻底隐藏任务栏 full hide taskbar">
+                                <CheckBox x:Name="TaskbarFullHideCheck"
+                                          AutomationProperties.Name="完全隐藏原生任务栏"
+                                          Style="{StaticResource ToggleSwitchStyle}"
+                                          Checked="TaskbarFullHide_Changed" Unchecked="TaskbarFullHide_Changed"/>
+                            </local:SettingsRow>
+                            <TextBlock x:Name="TaskbarFullHideStatusText" Margin="16,0,16,8"
+                                       TextWrapping="Wrap"
+                                       AutomationProperties.LiveSetting="Polite"
+                                       Style="{StaticResource CaptionStyle}"/>
+                        </local:SettingsGroup>
                         <!-- 只在选“自动隐藏”时显示：两项都只影响任务栏弹出。 -->
                         <local:SettingsGroup x:Name="TaskbarPopupPanel" Margin="0,12,0,4" Visibility="Collapsed">
                             <local:SettingsRow Header="鼠标触边唤出"

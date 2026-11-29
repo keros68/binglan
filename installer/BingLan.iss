@@ -170,6 +170,31 @@ begin
     RaiseException('Installed file hash mismatch: ' + Name);
 end;
 
+function RestoreFullHide(const AppDir: String): Boolean;
+var
+  GuardPath: String;
+  ExePath: String;
+  JournalPath: String;
+  ResultCode: Integer;
+begin
+  GuardPath := AddBackslash(AppDir) + 'BingLan.TaskbarGuard.exe';
+  ExePath := AddBackslash(AppDir) + 'BingLan.exe';
+  JournalPath := ExpandConstant('{localappdata}\BingLanWidgets\taskbar-full-hide-recovery.json');
+  if FileExists(JournalPath) and FileExists(GuardPath) then
+    Exec(GuardPath, '--restore-taskbar', AppDir, SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  if FileExists(JournalPath) and FileExists(ExePath) then
+    Exec(ExePath, '--restore-taskbar', AppDir, SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Result := not FileExists(JournalPath);
+  if not Result then exit;
+
+  // Recovery signals the watcher after verifying the taskbar. Let it release the old files.
+  Result := RunPowerShell(
+    '$p = ' + PowerShellLiteral(GuardPath) + '; ' +
+    'foreach ($g in @(Get-Process -Name BingLan.TaskbarGuard -ErrorAction SilentlyContinue | ' +
+    'Where-Object { $_.Path -eq $p })) { ' +
+    'try { if (-not $g.WaitForExit(5000)) { exit 1 } } catch { if (-not $g.HasExited) { exit 1 } } }; exit 0');
+end;
+
 procedure VerifyInstalledFiles();
 var
   Entry: String;
@@ -181,6 +206,8 @@ begin
       Entry := PackageFiles[I];
       VerifyInstalledFile(Copy(Entry, 67, Length(Entry)), Copy(Entry, 1, 64));
     end;
+    if not RestoreFullHide(ExpandConstant('{app}')) then
+      RaiseException('未能确认 Windows 任务栏已恢复。');
     PackageFilesVerified := True;
   except
     Log(GetExceptionMessage);
@@ -383,6 +410,8 @@ begin
   if IsUpdate then
   begin
     Exec(ExePath, '--restore-taskbar', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    if not RestoreFullHide(AppDir) then
+      Result := '未能确认 Windows 任务栏已恢复，安装已停止。';
   end;
 end;
 
@@ -471,6 +500,23 @@ begin
     '''OnlyErrorDialogs'', ''SendToRecycleBin'')');
 end;
 
+function InitializeUninstall(): Boolean;
+var
+  AppDir: String;
+  ExePath: String;
+begin
+  AppDir := ExpandConstant('{app}');
+  ExePath := AddBackslash(AppDir) + 'BingLan.exe';
+  StopInstalledApp(ExePath, False);
+  Result := RestoreFullHide(AppDir);
+  if not Result then
+  begin
+    Log('Windows taskbar recovery could not be verified.');
+    if not UninstallSilent then
+      MsgBox('未能确认 Windows 任务栏已恢复，卸载已停止。可重启 Windows 资源管理器后重试。', mbError, MB_OK);
+  end;
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   DataDir: String;
@@ -481,8 +527,6 @@ begin
   if CurUninstallStep = usUninstall then
   begin
     ExePath := ExpandConstant('{app}\BingLan.exe');
-    StopInstalledApp(ExePath, False);
-
     // Undo any taskbar or desktop icon change the app or a crashed run left behind.
     // A failed restore keeps its record, but the app is being removed, so say how to
     // put things back by hand.

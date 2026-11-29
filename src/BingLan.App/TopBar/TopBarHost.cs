@@ -46,6 +46,8 @@ internal sealed class TopBarHost : IDisposable
 
     internal event Action? ShellRecovered;
 
+    internal event Action? AvailabilityChanged;
+
     internal event Action? ExplorerNotified;
 
     internal Func<IReadOnlyDictionary<string, ScreenSurfacePreferences>?>? ReadScreenPreferences { get; set; }
@@ -129,6 +131,7 @@ internal sealed class TopBarHost : IDisposable
         if (_suppressed)
         {
             Close();
+            AvailabilityChanged?.Invoke();
             return;
         }
 
@@ -194,6 +197,7 @@ internal sealed class TopBarHost : IDisposable
         {
             _applying = false;
             if (_windows.Count == 0) _environment.StopPeripheralBattery();
+            AvailabilityChanged?.Invoke();
         }
     }
 
@@ -258,6 +262,7 @@ internal sealed class TopBarHost : IDisposable
             if (_windows.TryGetValue(target.Key, out var current) && ReferenceEquals(current, window))
             {
                 _windows.Remove(target.Key);
+                if (!_applying) AvailabilityChanged?.Invoke();
             }
         };
         _windows[target.Key] = window;

@@ -27,6 +27,11 @@ internal static class ShellSurfaceService
     private static int _watchingQuickSettings;
     private static long _quickSettingsClosedAt;
 
+    internal static Func<Task<Taskbar.TaskbarFullHideController.Reveal?>>? PrepareTaskbar { get; set; }
+
+    internal static Task<Taskbar.TaskbarFullHideController.Reveal?> RevealTaskbarAsync() =>
+        PrepareTaskbar?.Invoke() ?? Task.FromResult<Taskbar.TaskbarFullHideController.Reveal?>(null);
+
     /// <summary>
     /// Minimizes every window to show the desktop, or brings them back, the same as the
     /// taskbar's corner and Win+D. The shell's own command needs no key injection, so it
@@ -63,6 +68,8 @@ internal static class ShellSurfaceService
         if (Interlocked.CompareExchange(ref _openingStart, 1, 0) != 0) return ShellSurfaceResult.Opened;
         try
         {
+            using var reveal = await RevealTaskbarAsync();
+            if (reveal is { Ready: false }) return ShellSurfaceResult.Failed;
             if (ShellSurfaceNativeMethods.PostStartMenuCommand())
             {
                 for (var check = 0; check < 16; check++)
@@ -155,6 +162,8 @@ internal static class ShellSurfaceService
         try
         {
             if (ShellSurfaceNativeMethods.IsForegroundElevated()) return ShellSurfaceResult.ElevatedForeground;
+            using var reveal = await RevealTaskbarAsync();
+            if (reveal is { Ready: false }) return ShellSurfaceResult.Failed;
             return await RunWhenModifiersReleasedAsync(open)
                 ? ShellSurfaceResult.Opened
                 : ShellSurfaceResult.Failed;
@@ -188,6 +197,8 @@ internal static class ShellSurfaceService
         if (Interlocked.CompareExchange(ref _openingTray, 1, 0) != 0) return true;
         try
         {
+            using var reveal = await RevealTaskbarAsync();
+            if (reveal is { Ready: false }) return OpenSettings(fallbackUri);
             return await Task.Run(async () =>
             {
                 // The top bar never takes activation, so an open panel keeps the

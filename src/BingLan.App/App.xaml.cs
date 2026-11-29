@@ -63,11 +63,12 @@ public partial class App : System.Windows.Application
                 // Used by an uninstaller or by hand: undo taskbar and desktop icon changes
                 // left by a crash.
                 var directory = new Core.Services.LocalStateStore(dataDirectory).DataDirectory;
+                var fullHideRestored = interactiveQa || Taskbar.TaskbarFullHideRecovery.Restore(attempts: 30);
                 var taskbarRestored = Taskbar.TaskbarAdapter.RecoverFromCheckpoint(
                     WidgetCoordinator.TaskbarCheckpointPath(directory));
                 var iconsRestored = Services.CleanDesktopAdapter.RecoverNow(
                     WidgetCoordinator.CleanDesktopCheckpointPath(directory));
-                Shutdown(taskbarRestored && iconsRestored ? 0 : 1);
+                Shutdown(fullHideRestored && taskbarRestored && iconsRestored ? 0 : 1);
                 return;
             }
             var instanceName = interactiveQa
@@ -85,6 +86,7 @@ public partial class App : System.Windows.Application
                 Shutdown();
                 return;
             }
+            // The coordinator recovers the taskbar before applying its saved mode.
             _coordinator = new WidgetCoordinator(interactiveQa, dataDirectory, showOnboarding: true);
             _coordinator.Start();
             _startupCompleted = true;

@@ -1220,6 +1220,12 @@ public sealed class LocalStateStore
             }
             box.ScreenKey = MultiScreenRules.NormalizeScreenKey(box.ScreenKey);
         }
+        if (state.SchemaVersion < 72)
+        {
+            state.Taskbar ??= new TaskbarState();
+            state.Taskbar.FullHide = false;
+        }
+
         if (state.SchemaVersion < 71)
         {
             // Only v71 and later can designate a box as the desktop view.

@@ -3236,6 +3236,12 @@ public partial class SettingsWindow : Window
         _loadingTaskbar = true;
         try
         {
+            var (canChange, status) = _maintenance.TaskbarFullHideStatus?.Invoke() ?? (false, string.Empty);
+            TaskbarFullHideCheck.IsChecked = _taskbarState.FullHide;
+            TaskbarFullHideCheck.IsEnabled = canChange;
+            TaskbarFullHideStatusText.Text = status;
+            TaskbarFullHideStatusText.Visibility = status.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+            TaskbarModeChoices.IsEnabled = !_taskbarState.FullHide;
             TaskbarDefaultRadio.IsChecked = _taskbarState.Mode == TaskbarMode.SystemDefault;
             TaskbarTransparentRadio.IsChecked = _taskbarState.Mode == TaskbarMode.Transparent;
             TaskbarBlurRadio.IsChecked = _taskbarState.Mode == TaskbarMode.Blur;
@@ -3245,7 +3251,7 @@ public partial class SettingsWindow : Window
                 .FirstOrDefault(item => (string)item.Tag == _taskbarState.EdgeRevealMode.ToString())
                 ?? TaskbarEdgeRevealComboBox.Items.OfType<ComboBoxItem>().First();
             // Both pop-up options only matter while the taskbar hides itself.
-            TaskbarPopupPanel.Visibility = _taskbarState.Mode == TaskbarMode.SmartHide
+            TaskbarPopupPanel.Visibility = !_taskbarState.FullHide && _taskbarState.Mode == TaskbarMode.SmartHide
                 ? Visibility.Visible
                 : Visibility.Collapsed;
         }
@@ -3284,10 +3290,17 @@ public partial class SettingsWindow : Window
         TaskbarPositionText.Text = edgeName is null ? string.Empty : $"主显示器任务栏位于{edgeName}";
 
         // The app owns auto-hide only in the auto-hide mode; anywhere else it is Windows' own.
-        WindowsAutoHidePanel.Visibility = _taskbarState.Mode != TaskbarMode.SmartHide
+        WindowsAutoHidePanel.Visibility = !_taskbarState.FullHide && _taskbarState.Mode != TaskbarMode.SmartHide
             && Taskbar.TaskbarAdapter.IsWindowsAutoHideOn()
                 ? Visibility.Visible
                 : Visibility.Collapsed;
+    }
+
+    private void TaskbarFullHide_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loadingTaskbar || !IsLoaded) return;
+        _maintenance.SetTaskbarFullHide?.Invoke(TaskbarFullHideCheck.IsChecked == true);
+        LoadTaskbarSettings();
     }
 
     private void ShowTaskbarAlways_Click(object sender, RoutedEventArgs e)

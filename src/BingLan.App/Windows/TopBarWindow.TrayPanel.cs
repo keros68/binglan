@@ -20,7 +20,7 @@ public partial class TopBarWindow
     private const double TrayPanelScreenMargin = 8;
     private const double MinimumTrayPanelHeight = 110;
 
-    private static bool CanShowTrayPanel =>
+    internal static bool CanShowTrayPanel =>
         TrayOverflowController.IsSupported && RuntimeInformation.ProcessArchitecture == Architecture.X64;
 
     private static bool _trayPanelWarmupAllowed;

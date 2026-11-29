@@ -1,0 +1,76 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using BingLan.Core.Dock;
+
+namespace BingLan.Core.Taskbar;
+
+public enum TaskbarFullHideForeground { Unknown, Ordinary, Panel, Taskbar, Popup }
+
+public readonly record struct TaskbarFullHideDecision(bool Show, bool PanelSession, bool SessionEnded);
+
+public static class TaskbarFullHideRules
+{
+    public static string? UnavailableReason(bool topBarOn, bool trayOn, bool supported, bool hasTopBar) =>
+        !topBarOn ? "开启顶部信息条后可用。"
+        : !trayOn ? "开启顶部信息条的托盘模块后可用。"
+        : !supported ? "此系统不支持冰蓝托盘面板。"
+        : !hasTopBar ? "当前没有可用的顶部信息条。"
+        : null;
+
+    public static TaskbarFullHideForeground Classify(string name, string? process)
+    {
+        if (name.Length == 0 || process is null) return TaskbarFullHideForeground.Unknown;
+        return ShellSurfaceWindows.ClassifySystemMenu(name, process) switch
+        {
+            SystemSurfaceKind.Taskbar => TaskbarFullHideForeground.Taskbar,
+            SystemSurfaceKind.TaskbarPopup => name is "TopLevelWindowForOverflowXamlIsland" or "NotifyIconOverflowWindow"
+                ? TaskbarFullHideForeground.Panel : TaskbarFullHideForeground.Popup,
+            SystemSurfaceKind.GlobalSystemMenu => TaskbarFullHideForeground.Panel,
+            _ => TaskbarFullHideForeground.Ordinary
+        };
+    }
+
+    public static TaskbarFullHideDecision Decide(TaskbarFullHideForeground foreground, bool panelSession,
+        bool revealing, long foregroundMs, bool pointerOverBar)
+    {
+        if (revealing || foreground == TaskbarFullHideForeground.Panel) return new(true, true, false);
+        if (!panelSession) return default;
+        if (foreground == TaskbarFullHideForeground.Taskbar && foregroundMs >= 600 && !pointerOverBar)
+            return new(false, false, true);
+        return foreground is TaskbarFullHideForeground.Taskbar or TaskbarFullHideForeground.Popup
+            or TaskbarFullHideForeground.Unknown ? new(true, true, false) : new(false, false, true);
+    }
+
+    public static bool ShouldReleaseFocus(bool initial, bool sessionEnded, long? sinceMinimizeMs, bool modifierHeld) =>
+        initial || sinceMinimizeMs is >= 0 and <= 450 || (sessionEnded && !modifierHeld);
+
+    public static bool CanChangeVisibility(bool show, bool inputEnabled) => show == inputEnabled;
+}
+
+// The recovery state describes the user's original setting across Explorer restarts.
+public sealed record TaskbarFullHideShell(uint ExplorerPid, long ExplorerStartedUtcTicks, long[] TaskbarHandles);
+
+public sealed record TaskbarFullHideJournal(int SchemaVersion, Guid RunId, int HostPid,
+    long HostStartedUtcTicks, [property: JsonRequired] int OriginalAppBarFlags,
+    TaskbarFullHideShell? Shell = null)
+{
+    public const int CurrentSchemaVersion = 1;
+
+    public static TaskbarFullHideJournal? Parse(string json)
+    {
+        try
+        {
+            var record = JsonSerializer.Deserialize<TaskbarFullHideJournal>(json);
+            return record is { SchemaVersion: CurrentSchemaVersion, HostPid: > 0,
+                HostStartedUtcTicks: > 0 and <= 3155378975999999999L, OriginalAppBarFlags: >= 0 and <= 3 }
+                && record.RunId != Guid.Empty
+                && (record.Shell is null || record.Shell is { ExplorerPid: > 0,
+                    ExplorerStartedUtcTicks: > 0 and <= 3155378975999999999L, TaskbarHandles.Length: > 0 }
+                    && record.Shell.TaskbarHandles.All(handle => handle != 0)) ? record : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+}
