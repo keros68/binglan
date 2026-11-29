@@ -8,6 +8,7 @@ using BingLan.App.Services;
 using BingLan.App.Taskbar;
 using BingLan.App.Themes;
 using BingLan.App.TopBar;
+using BingLan.App.Tray;
 using BingLan.Core.Dock;
 using Microsoft.Win32;
 using BingLan.Core.Themes;
@@ -41,6 +42,8 @@ public sealed partial class WidgetCoordinator : IDisposable
     private readonly TopBarHost _topBar;
     private TrayOverflowController? _trayOverflow;
     private Task<string>? _closingTrayOverflow;
+    private TrayExplorerInstance? _hiddenTrayAttempt;
+    private Task<(uint Pid, bool? HasChevron, long? Start)>? _hiddenTrayProbe;
     private readonly TaskbarAdapter _taskbar;
     private readonly TaskbarFullHideController _taskbarFullHide = new();
     private readonly SemaphoreSlim _taskbarModeGate = new(1, 1);
@@ -3960,6 +3963,47 @@ public sealed partial class WidgetCoordinator : IDisposable
         }
     }
 
+    private async Task<(TrayPanelEntry[]? Entries, bool NeedsRetry)> LoadHiddenTrayIconsAsync(
+        nint panel, TraySnapshot snapshot, bool manualRetry, CancellationToken cancellationToken)
+    {
+        if (_exitRequested || _isExiting || _closingTrayOverflow is not null) return default;
+        var pid = snapshot.ExplorerProcessId;
+        var probe = _hiddenTrayProbe;
+        if (probe is null || probe.IsCompleted)
+        {
+            probe = _hiddenTrayProbe = Task.Run(() =>
+                (pid, TrayOverflowController.HasOverflowChevron(pid), TaskbarFullHideWindows.ReadExplorerStart(pid)));
+        }
+        try
+        {
+            var observed = await probe.WaitAsync(TimeSpan.FromSeconds(2), cancellationToken);
+            if (observed.Pid != pid || TrayReader.ReadExplorerProcessId() != pid) return (null, true);
+            if (_exitRequested || _isExiting || _closingTrayOverflow is not null
+                || DockNativeMethods.GetForegroundWindow() != panel) return (null, true);
+            var explorer = new TrayExplorerInstance(pid, observed.Start);
+            var decision = TrayOverflowBootstrapRules.Decide(explorer, snapshot.HasReadableOverflow,
+                observed.HasChevron, _hiddenTrayAttempt, manualRetry, snapshot.HasOverflowReadError);
+            if (decision == TrayOverflowBootstrapDecision.Skip) return default;
+            if (decision == TrayOverflowBootstrapDecision.OfferRetry) return (null, true);
+            var controller = _trayOverflow ??= new TrayOverflowController();
+            if (controller.IsStopping || controller.IsBootstrapping || controller.IsInvoking) return (null, true);
+            var nativeOverflowClosed = await controller.BootstrapAsync(panel, pid,
+                () => _hiddenTrayAttempt = explorer, cancellationToken);
+            if (cancellationToken.IsCancellationRequested) return default;
+
+            var fresh = await TrayReader.ReadSnapshotAsync().WaitAsync(TrayReader.OperationTimeout, cancellationToken);
+            var sameExplorer = fresh?.ExplorerProcessId == pid;
+            return (fresh?.Entries,
+                TrayOverflowBootstrapRules.NeedsRetry(nativeOverflowClosed, sameExplorer, fresh?.HasReadableOverflow == true));
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { return default; }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            Debug.WriteLine($"隐藏托盘图标读取失败：{exception}");
+            return (null, true);
+        }
+    }
+
     internal Task<string> CloseTrayOverflowAsync()
     {
         if (_closingTrayOverflow is { } pending) return pending;
@@ -4328,6 +4372,10 @@ public sealed partial class WidgetCoordinator : IDisposable
             owner.ScheduleSave();
         }
 
+        public Task<(TrayPanelEntry[]? Entries, bool NeedsRetry)> LoadHiddenTrayIconsAsync(
+            nint panel, TraySnapshot snapshot, bool manualRetry, CancellationToken cancellationToken) =>
+            owner.LoadHiddenTrayIconsAsync(panel, snapshot, manualRetry, cancellationToken);
+
         public async void OpenTrayOverflow()
         {
             if (owner._exitRequested || owner._isExiting || owner._closingTrayOverflow is not null) return;
@@ -4341,6 +4389,11 @@ public sealed partial class WidgetCoordinator : IDisposable
                 }
                 if (owner._exitRequested || owner._isExiting) return;
                 var controller = owner._trayOverflow ??= new TrayOverflowController();
+                if (controller.IsBootstrapping)
+                {
+                    ReportShellFailure();
+                    return;
+                }
                 // A second click closes the panel this button opened, like the native chevron.
                 if (controller.OwnsPanel && TrayOverflowController.IsVisible)
                 {

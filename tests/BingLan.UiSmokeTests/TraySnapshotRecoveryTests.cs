@@ -158,8 +158,8 @@ internal static class TraySnapshotRecoveryTests
     private static TrayRead Read(uint explorer, SurfaceReport[] surfaces, TrayEntry[] entries) =>
         new(new TrayReport("test", 1, true, surfaces, entries.Length, ""), entries, explorer);
 
-    private static TrayPanelEntry[]? Result(Task<TrayPanelEntry[]?> task) =>
-        task.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+    private static TrayPanelEntry[]? Result(Task<TraySnapshot?> task) =>
+        task.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult()?.Entries;
 
     private static void Check(bool condition, string message)
     {

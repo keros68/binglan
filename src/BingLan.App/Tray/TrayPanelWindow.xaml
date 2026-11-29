@@ -62,10 +62,16 @@
             <StackPanel Grid.Row="2">
                 <TextBlock x:Name="Status" Margin="5,5,5,3" TextWrapping="Wrap" FontSize="12"
                            Foreground="{DynamicResource SoftInk}" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite"/>
-                <Button x:Name="NativeTrayLink" Width="Auto" Height="28" Margin="5,0" HorizontalAlignment="Left"
-                        Visibility="Collapsed" AutomationProperties.Name="打开 Windows 托盘" Click="OnOpenWindowsTray">
-                    <TextBlock Text="打开 Windows 托盘" TextDecorations="Underline"/>
-                </Button>
+                <WrapPanel>
+                    <Button x:Name="RetryHiddenIconsLink" Width="Auto" Height="28" Margin="5,0"
+                            Visibility="Collapsed" AutomationProperties.Name="重试读取隐藏图标" Click="OnRetryHiddenIcons">
+                        <TextBlock Text="重试" TextDecorations="Underline"/>
+                    </Button>
+                    <Button x:Name="NativeTrayLink" Width="Auto" Height="28" Margin="5,0" HorizontalAlignment="Left"
+                            Visibility="Collapsed" AutomationProperties.Name="打开 Windows 托盘" Click="OnOpenWindowsTray">
+                        <TextBlock Text="打开 Windows 托盘" TextDecorations="Underline"/>
+                    </Button>
+                </WrapPanel>
             </StackPanel>
         </Grid>
     </Border>

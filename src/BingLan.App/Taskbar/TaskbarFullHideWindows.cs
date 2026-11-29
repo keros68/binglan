@@ -83,7 +83,7 @@ internal sealed class TaskbarFullHideWindows
         return (primary, pid, _explorer.Start, _known.Where(pair => pair.Value.Pid == pid).Select(pair => pair.Key).Order().ToArray());
     }
 
-    private static long? ReadExplorerStart(uint pid)
+    internal static long? ReadExplorerStart(uint pid)
     {
         try
         {

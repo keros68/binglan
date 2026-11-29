@@ -119,6 +119,13 @@ internal static class ShellSurfaceNativeMethods
     /// <summary>Closes the quick settings panel only while it holds the foreground.</summary>
     internal static bool CloseQuickSettings() => IsQuickSettingsForeground() && SendKey(EscapeKey);
 
+    internal static bool DismissForegroundPopupWithEscape(nint popup)
+    {
+        var foreground = DockNativeMethods.GetForegroundWindow();
+        return popup != 0 && (foreground == popup || DockNativeMethods.GetAncestor(foreground, DockNativeMethods.GaRoot) == popup)
+            && SendKey(EscapeKey);
+    }
+
     internal static bool HasHeldModifier() =>
         new[] { 0x10, 0x11, 0x12, 0x5B, 0x5C }.Any(key => (GetAsyncKeyState(key) & 0x8000) != 0);
 

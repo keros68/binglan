@@ -71,6 +71,7 @@ Run("三种桌面模式编排 Dock 与任务栏", TestDesktopModes);
 Run("Dock 与悬浮图标形变动效规格", DockMorphTests.Run);
 Run("Dock 智能隐藏的延迟与最大化立即收起", DockSmartHideTests.Run);
 Run("顶端信息条模型、持久化与编排", TopBarTests.Run);
+Run("托盘折叠区按需加载、同进程去重、降级和焦点", TestTrayOverflowBootstrap);
 Run("顶栏搜索匹配、热键与 v29 迁移", TopBarSearchTests.Run);
 Run("顶栏内联搜索的行组成与浏览器兜底", TopBarSearchRowTests.Run);
 Run("应用显示名规范化（电商客户端与控制面板）与固定去重规则", AppDisplayNameAndShortcutsTests.Run);
@@ -2376,6 +2377,47 @@ static void TestDesktopExperiencePersistence()
     {
         Directory.Delete(temp, true);
     }
+}
+
+static void TestTrayOverflowBootstrap()
+{
+    var explorer = new TrayExplorerInstance(100, 10);
+    var replacement = new TrayExplorerInstance(200, 20);
+    TrayOverflowBootstrapDecision Decide(TrayExplorerInstance current, bool readable = false, bool? chevron = true,
+        TrayExplorerInstance? attempted = null, bool manual = false, bool readError = false) =>
+        TrayOverflowBootstrapRules.Decide(current, readable, chevron, attempted, manual, readError);
+
+    Assert(Decide(explorer) == TrayOverflowBootstrapDecision.Attempt, "有展开按钮的未初始化 Explorer 应自动尝试");
+    Assert(Decide(default) == TrayOverflowBootstrapDecision.Skip, "Explorer 不可用时不尝试");
+    Assert(Decide(explorer, readable: true, manual: true) == TrayOverflowBootstrapDecision.Skip, "已有可读折叠区时只刷新");
+    Assert(Decide(explorer, chevron: false, attempted: explorer) == TrayOverflowBootstrapDecision.Skip, "没有展开按钮时不提示重试");
+    Assert(Decide(explorer, chevron: null) == TrayOverflowBootstrapDecision.OfferRetry,
+        "辅助功能读取失败时应保留常显图标和手动出口");
+    Assert(Decide(explorer, chevron: false, manual: true) == TrayOverflowBootstrapDecision.OfferRetry,
+        "重试找不到按钮时保留手动入口");
+    Assert(Decide(explorer, chevron: false, readError: true) == TrayOverflowBootstrapDecision.OfferRetry,
+        "折叠区报告读取错误时保留手动入口");
+    Assert(TrayOverflowBootstrapRules.IsOverflowReadable(true, false), "无读取错误的现有折叠区可用");
+    Assert(!TrayOverflowBootstrapRules.IsOverflowReadable(true, true), "仍有可用条目的部分读取失败也应报告");
+    Assert(!TrayOverflowBootstrapRules.IsOverflowReadable(false, false), "未找到折叠区时应判断能否按需加载");
+    Assert(Decide(explorer, attempted: explorer) == TrayOverflowBootstrapDecision.OfferRetry, "同进程只允许一次自动尝试");
+    Assert(Decide(explorer with { StartedUtcTicks = null }, attempted: explorer) == TrayOverflowBootstrapDecision.OfferRetry,
+        "偶发的进程启动时间读取失败不应取消去重");
+    Assert(Decide(explorer, attempted: explorer, manual: true) == TrayOverflowBootstrapDecision.Attempt, "允许手动重试");
+    Assert(Decide(replacement, attempted: explorer) == TrayOverflowBootstrapDecision.Attempt, "Explorer 重启后可自动尝试");
+    Assert(Decide(explorer with { StartedUtcTicks = 20 }, attempted: explorer) == TrayOverflowBootstrapDecision.Attempt,
+        "PID 被新 Explorer 重用时应允许尝试");
+
+    Assert(!TrayOverflowBootstrapRules.NeedsRetry(true, true, true), "收起且同 Explorer 的折叠区可读才算成功");
+    Assert(TrayOverflowBootstrapRules.NeedsRetry(false, true, true), "未确认收起时提供重试");
+    Assert(TrayOverflowBootstrapRules.NeedsRetry(true, true, false), "折叠区仍不可读时提供重试");
+    Assert(TrayOverflowBootstrapRules.NeedsRetry(true, false, true), "不能把新 Explorer 的结果算作本次成功");
+
+    Assert(TrayOverflowBootstrapRules.CanRestoreFocus(1, 1, false, false), "冰蓝面板持有焦点时可恢复键盘焦点");
+    Assert(TrayOverflowBootstrapRules.CanRestoreFocus(1, 2, true, false), "原生托盘持有焦点时可交还");
+    Assert(!TrayOverflowBootstrapRules.CanRestoreFocus(1, 2, false, false), "其他应用持有焦点时不抢回");
+    Assert(!TrayOverflowBootstrapRules.CanRestoreFocus(1, 2, true, true), "用户已切走时不抢回");
+    Assert(!TrayOverflowBootstrapRules.CanRestoreFocus(0, 2, true, false), "面板已关闭时不抢回");
 }
 
 static void TestTaskbarFullHide()

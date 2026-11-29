@@ -94,7 +94,7 @@ public partial class TopBarWindow
             else if (!wasOpen && _modules.TryGetValue(TopBarModuleKind.TrayOverflow, out var element)
                 && element is Button anchor)
             {
-                OpenTrayPanel(anchor);
+                OpenTrayPanel(anchor, loadHiddenIcons: true);
             }
         }, "\uE70E");
         if (ModuleText(TopBarModuleKind.TrayOverflow) is { } trayText)
@@ -121,7 +121,7 @@ public partial class TopBarWindow
         _environment.OpenTrayOverflow();
     }
 
-    private void OpenTrayPanel(Button anchor)
+    private void OpenTrayPanel(Button anchor, bool loadHiddenIcons = false)
     {
         if (_closing || !IsVisible || !anchor.IsLoaded || (_appBar?.Monitor ?? _monitor) is not { } monitor)
         {
@@ -138,6 +138,7 @@ public partial class TopBarWindow
         var panel = new TrayPanelWindow(anchored: true, activateApp: TrayPanelWindow.ActivateTrayAppAsync)
         {
             Owner = this,
+            LoadHiddenIconsAsync = loadHiddenIcons ? _environment.LoadHiddenTrayIconsAsync : null,
             OpenWindowsTray = () =>
             {
                 CloseTrayPanel();
@@ -251,9 +252,21 @@ public partial class TopBarWindow
                 if (ReferenceEquals(_trayPanel, panel) && !panel.IsActive
                     && !pressingAnchor && !(anchor.IsPressed && IsCursorOverTrayPanelAnchor(anchor)))
                 {
-                    if (!panel.IsRequestingContextMenu) CloseTrayPanel();
+                    if (!panel.IsRequestingContextMenu && !panel.IsLoadingHiddenIcons) CloseTrayPanel();
                 }
             });
+        };
+        panel.HiddenIconsLoadFinished += () =>
+        {
+            if (!ReferenceEquals(_trayPanel, panel) || panel.IsActive || panel.IsRequestingContextMenu) return;
+            // Deactivation was ignored during the load. A refused focus restore leaves the
+            // shell in front, so only another window means the user moved on.
+            var foreground = DockNativeMethods.GetForegroundWindow();
+            if (foreground != 0 && ShellSurfaceNativeMethods.ClassNameOf(foreground)
+                    is not ("Shell_TrayWnd" or "TopLevelWindowForOverflowXamlIsland"))
+            {
+                CloseTrayPanel();
+            }
         };
         panel.Closed += (_, _) =>
         {
@@ -282,7 +295,7 @@ public partial class TopBarWindow
 
     private void CheckTrayPanelDismissal()
     {
-        if (_trayPanel is not { IsVisible: true } panel) return;
+        if (_trayPanel is not { IsVisible: true, IsLoadingHiddenIcons: false } panel) return;
         // The bar and some other desktop surfaces process clicks without taking focus.
         var leftPressed = TopBarNativeMethods.IsMouseButtonDown(TopBarNativeMethods.LeftMouseButton);
         var rightPressed = TopBarNativeMethods.IsMouseButtonDown(TopBarNativeMethods.RightMouseButton);

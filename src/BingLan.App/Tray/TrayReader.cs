@@ -18,23 +18,24 @@ internal sealed record ChildReport(string Handle, string Class, bool Visible, st
 internal sealed record SurfaceReport(string Source, int ProcessId, string Class, ProbeNode[] Nodes, ChildReport[] Windows, string? Error);
 internal sealed record TrayReport(string Windows, int SessionId, bool Interactive, SurfaceReport[] Surfaces, int Actionable, string Limitation);
 internal sealed record TrayRead(TrayReport Report, TrayEntry[] Entries, uint ExplorerProcessId);
-internal sealed record TraySnapshot(uint ExplorerProcessId, TrayPanelEntry[] Entries);
+internal sealed record TraySnapshot(uint ExplorerProcessId, TrayPanelEntry[] Entries, bool HasReadableOverflow = false,
+    bool HasOverflowReadError = false);
 
 internal sealed class TraySnapshotCache(Func<uint> readExplorerProcessId, Func<TraySnapshot?> readSnapshot)
 {
     private readonly object _gate = new();
-    private Task<TrayPanelEntry[]?>? _read;
+    private Task<TraySnapshot?>? _read;
     private TraySnapshot? _cached;
 
     internal TrayPanelEntry[]? CachedSnapshot
     {
         get
         {
-            lock (_gate) return ReadCurrentCache();
+            lock (_gate) return ReadCurrentCache()?.Entries;
         }
     }
 
-    internal Task<TrayPanelEntry[]?> ReadAsync(bool refresh)
+    internal Task<TraySnapshot?> ReadAsync(bool refresh)
     {
         lock (_gate)
         {
@@ -44,7 +45,7 @@ internal sealed class TraySnapshotCache(Func<uint> readExplorerProcessId, Func<T
             var cached = ReadCurrentCache();
             if (!refresh && cached is not null && _read is { IsCompletedSuccessfully: true }
                 && _read.Result is not null) return _read;
-            return _read = Task.Run<TrayPanelEntry[]?>(() =>
+            return _read = Task.Run<TraySnapshot?>(() =>
             {
                 var snapshot = readSnapshot();
                 lock (_gate)
@@ -53,16 +54,16 @@ internal sealed class TraySnapshotCache(Func<uint> readExplorerProcessId, Func<T
                     if (snapshot is null || snapshot.ExplorerProcessId == 0
                         || snapshot.ExplorerProcessId != readExplorerProcessId()) return null;
                     _cached = snapshot;
-                    return snapshot.Entries;
+                    return snapshot;
                 }
             });
         }
     }
 
-    private TrayPanelEntry[]? ReadCurrentCache()
+    private TraySnapshot? ReadCurrentCache()
     {
         if (_cached is not null && _cached.ExplorerProcessId != readExplorerProcessId()) _cached = null;
-        return _cached?.Entries;
+        return _cached;
     }
 }
 
@@ -76,9 +77,13 @@ internal static class TrayReader
 
     internal static TrayPanelEntry[]? CachedSnapshot => SnapshotCache.CachedSnapshot;
 
-    internal static Task<TrayPanelEntry[]?> WarmSnapshotAsync() => SnapshotCache.ReadAsync(refresh: false);
+    internal static async Task<TrayPanelEntry[]?> WarmSnapshotAsync() =>
+        (await SnapshotCache.ReadAsync(refresh: false).ConfigureAwait(false))?.Entries;
 
-    internal static Task<TrayPanelEntry[]?> RefreshSnapshotAsync() => SnapshotCache.ReadAsync(refresh: true);
+    internal static async Task<TrayPanelEntry[]?> RefreshSnapshotAsync() =>
+        (await ReadSnapshotAsync().ConfigureAwait(false))?.Entries;
+
+    internal static Task<TraySnapshot?> ReadSnapshotAsync() => SnapshotCache.ReadAsync(refresh: true);
 
     private static TraySnapshot? ReadSnapshot()
     {
@@ -102,7 +107,11 @@ internal static class TrayReader
                 }
                 snapshot[i] = new TrayPanelEntry(entry.Identity, artwork?.Name ?? entry.Name, entry.Source, thumbnail, artwork?.ActivationOwner);
             }
-            return new TraySnapshot(read.ExplorerProcessId, snapshot);
+            var overflow = read.Report.Surfaces.Where(surface => surface.Source == "existing-overflow"
+                && surface.ProcessId == read.ExplorerProcessId).ToArray();
+            var hasReadError = overflow.Any(surface => surface.Error is not null);
+            var isReadable = BingLan.Core.TopBar.TrayOverflowBootstrapRules.IsOverflowReadable(overflow.Length > 0, hasReadError);
+            return new TraySnapshot(read.ExplorerProcessId, snapshot, isReadable, hasReadError);
         }
         catch (Exception exception) when (exception is ElementNotAvailableException or InvalidOperationException
             or COMException or ArgumentException or NotSupportedException or System.IO.IOException)
@@ -170,28 +179,17 @@ internal static class TrayReader
             if (pid != shellPid || pid == 0) continue;
             var source = className.Contains("Overflow", StringComparison.Ordinal) ? "existing-overflow" : "taskbar";
             var windows = new List<ChildReport>();
-            var roots = new List<nint> { window };
-            var childWindows = new List<nint>();
-            Native.EnumChildWindows(window, (child, unused) =>
+            var children = GetShellChildren(window, shellPid);
+            if (diagnostics)
             {
-                if (childWindows.Count < 32) childWindows.Add(child);
-                return true;
-            }, 0);
-            if (diagnostics) windows.Add(ReadWindow(window));
-            foreach (var child in childWindows)
-            {
-                Native.GetWindowThreadProcessId(child, out var childPid);
-                if (childPid == shellPid)
-                {
-                    if (diagnostics) windows.Add(ReadWindow(child));
-                    if (Native.ClassName(child) == "Windows.UI.Input.InputSite.WindowClass") roots.Add(child);
-                }
+                windows.Add(ReadWindow(window));
+                windows.AddRange(children.Select(ReadWindow));
             }
             var nodes = new List<ProbeNode>();
             var seen = new HashSet<string>();
             var reported = diagnostics ? new HashSet<string>() : null;
             string? error = null;
-            foreach (var rootHandle in roots)
+            foreach (var rootHandle in GetAutomationRoots(window, children))
             {
                 try
                 {
@@ -242,6 +240,28 @@ internal static class TrayReader
         }
         return new TrayRead(new TrayReport(Environment.OSVersion.Version.ToString(), System.Diagnostics.Process.GetCurrentProcess().SessionId, Environment.UserInteractive, reports.ToArray(), entries.Count,
             "Actions require live buttons from the current Explorer process. Overflow icons require an existing accessibility surface."), entries.ToArray(), shellPid);
+    }
+
+    internal static IEnumerable<nint> GetAutomationRoots(nint window, uint explorerProcessId) =>
+        GetAutomationRoots(window, GetShellChildren(window, explorerProcessId));
+
+    private static IEnumerable<nint> GetAutomationRoots(nint window, IEnumerable<nint> children)
+    {
+        yield return window;
+        foreach (var child in children)
+            if (Native.ClassName(child) == "Windows.UI.Input.InputSite.WindowClass") yield return child;
+    }
+
+    private static List<nint> GetShellChildren(nint window, uint explorerProcessId)
+    {
+        var children = new List<nint>();
+        Native.EnumChildWindows(window, (child, _) =>
+        {
+            Native.GetWindowThreadProcessId(child, out var childPid);
+            if (childPid == explorerProcessId) children.Add(child);
+            return children.Count < 32;
+        }, 0);
+        return children;
     }
 
     private static ChildReport ReadWindow(nint window)
@@ -368,7 +388,7 @@ internal static class TrayReader
     private static bool IsCurrentExplorer(uint expectedProcessId) =>
         expectedProcessId != 0 && ReadExplorerProcessId() == expectedProcessId;
 
-    private static uint ReadExplorerProcessId()
+    internal static uint ReadExplorerProcessId()
     {
         var tray = Native.FindWindowW("Shell_TrayWnd", null);
         return tray != 0 && Native.GetWindowThreadProcessId(tray, out var processId) != 0 ? processId : 0;
