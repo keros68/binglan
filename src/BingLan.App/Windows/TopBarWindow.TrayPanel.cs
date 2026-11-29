@@ -58,7 +58,7 @@ public partial class TopBarWindow
         }
         if (!HasOpenTrayPanel)
         {
-            OpenTrayPanel(anchor);
+            OpenTrayPanel(anchor, loadHiddenIcons: true);
         }
         return HasOpenTrayPanel;
     }

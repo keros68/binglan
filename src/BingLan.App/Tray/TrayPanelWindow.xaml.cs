@@ -93,7 +93,7 @@ internal sealed partial class TrayPanelWindow : Window
     {
         _actionMessage = null;
         _offerNativeTrayAfterAction = false;
-        await RefreshAsync(tryHiddenIcons: true);
+        await RefreshAsync(tryHiddenIcons: true, manualRetry: true);
     }
     private async void OnRetryHiddenIcons(object sender, RoutedEventArgs e)
     {
@@ -152,18 +152,20 @@ internal sealed partial class TrayPanelWindow : Window
             if (snapshot?.HasReadableOverflow == true) _offerHiddenIconRetry = false;
             else if (snapshot?.HasOverflowReadError == true) _offerHiddenIconRetry = true;
             ShowEntries(snapshot?.Entries);
-            if (tryHiddenIcons && snapshot is { HasReadableOverflow: false } && LoadHiddenIconsAsync is { } load)
+            var needsHiddenSync = snapshot is not null
+                && (!snapshot.HasReadableOverflow || snapshot.UnmatchedRegisteredKeys is { Length: > 0 });
+            if (tryHiddenIcons && needsHiddenSync && LoadHiddenIconsAsync is { } load)
             {
                 if (!IsActive || _invoking)
                 {
-                    _offerHiddenIconRetry = true;
+                    if (!snapshot!.HasReadableOverflow) _offerHiddenIconRetry = true;
                     return true;
                 }
 
                 _loadingHiddenIcons = true;
                 try
                 {
-                    var loading = load(new WindowInteropHelper(this).Handle, snapshot, manualRetry, token);
+                    var loading = load(new WindowInteropHelper(this).Handle, snapshot!, manualRetry, token);
                     try
                     {
                         ApplyHiddenIconResult(version, await loading.WaitAsync(TimeSpan.FromSeconds(12), token));
@@ -290,9 +292,9 @@ internal sealed partial class TrayPanelWindow : Window
                 : icon;
             RenderOptions.SetBitmapScalingMode(button, BitmapScalingMode.HighQuality);
         }
-        else if (name is "" or "蓝牙设备" or "Bluetooth Devices")
+        else if (TryGetSystemGlyph(name) is { } glyph)
         {
-            button.Content = new TextBlock { Text = name.Length == 0 ? "\uE71D" : "\uE702", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 19 };
+            button.Content = new TextBlock { Text = glyph, FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 19 };
         }
         else
         {
@@ -303,6 +305,19 @@ internal sealed partial class TrayPanelWindow : Window
             tile.SetResourceReference(BackgroundProperty, "Hover");
             button.Content = tile;
         }
+    }
+
+    private static string? TryGetSystemGlyph(string name)
+    {
+        if (name.Length == 0) return "\uE71D";
+        if (name is "蓝牙设备" or "Bluetooth Devices") return "\uE702";
+        if (name.StartsWith("安全删除硬件", StringComparison.Ordinal)
+            || name.StartsWith("Safely Remove Hardware", StringComparison.OrdinalIgnoreCase))
+            return "\uE88E";
+        if (name.StartsWith("Windows 安全中心", StringComparison.OrdinalIgnoreCase)
+            || name.StartsWith("Windows Security", StringComparison.OrdinalIgnoreCase))
+            return "\uE83D";
+        return null;
     }
 
     private Brush? ContrastBacking(BitmapSource image)

@@ -64,12 +64,13 @@ internal sealed class TrayOverflowController : IDisposable
     internal Task<string> OpenAsync(bool invokeButton = true) =>
         OpenAsync(invokeButton, 0, 0, null, CancellationToken.None);
 
-    internal async Task<bool> BootstrapAsync(nint panel, uint explorerProcessId, Action onAttempt, CancellationToken cancellationToken)
+    internal async Task<(bool Closed, bool NoChevron)> BootstrapAsync(
+        nint panel, uint explorerProcessId, Action onAttempt, CancellationToken cancellationToken)
     {
-        if (_disposed || _stopping || _opening != 0 || IsBootstrapping || IsInvoking) return false;
-        await OpenAsync(true, panel, explorerProcessId, onAttempt, cancellationToken);
+        if (_disposed || _stopping || _opening != 0 || IsBootstrapping || IsInvoking) return (false, false);
+        var result = await OpenAsync(true, panel, explorerProcessId, onAttempt, cancellationToken);
         if (_lateBootstrapCleanup is { } cleanup) await cleanup.WaitAsync(cancellationToken);
-        return !IsVisible;
+        return (!IsVisible, result == "no-chevron");
     }
 
     private async Task<string> OpenAsync(bool invokeButton, nint panel, uint explorerProcessId, Action? onAttempt,
@@ -117,6 +118,11 @@ internal sealed class TrayOverflowController : IDisposable
                 {
                     opened = await ObserveOpenAsync(direct, focus, 800, token);
                     return opened ? "opened" : OpenFailure(direct);
+                }
+                if (bootstrap && direct == "missing"
+                    && await Task.Run(() => HasOverflowChevron(explorerProcessId), token) == false)
+                {
+                    return "no-chevron";
                 }
             }
 

@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -11,6 +12,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Interop;
 using System.Windows.Automation;
+using BingLan.Core.TopBar;
 using Microsoft.Win32;
 using Microsoft.Win32.SafeHandles;
 
@@ -34,32 +36,159 @@ internal static class TrayIconArtwork
     private const uint ProcessQueryLimitedInformation = 0x1000;
     private const uint TokenQuery = 0x0008;
     private const string BluetoothTrayOwnerClass = "BluetoothNotificationAreaIconWindowClass";
-    private sealed record Snapshot(string Tooltip, string FirstLine, string Application, string Path, byte[] Bytes, string Digest, uint? Uid, Guid IconGuid);
-    private sealed record LocatedIcon(Snapshot Icon, Rect Bounds, nint Owner, uint ProcessId);
+    private const int MaximumMetadataCacheEntries = 256;
+    private static readonly ConcurrentDictionary<string, (string Product, string Description)> FileMetadataCache = new(StringComparer.OrdinalIgnoreCase);
+    private sealed record Snapshot(string SubKeyName, string Tooltip, string FirstLine, string Application, string Path, uint? Uid, Guid IconGuid);
+    private sealed record LocatedIcon(Snapshot Icon, Rect Bounds, nint Owner, uint ProcessId)
+    {
+        internal string RegistrationKey => Icon.IconGuid != Guid.Empty
+            ? $"msaa.guid.{Icon.IconGuid:N}"
+            : $"msaa.window.{Owner:X}.{ProcessId}.{Icon.Uid.GetValueOrDefault()}";
+    }
 
     internal sealed record Artwork(string Name, BitmapSource? Image, TrayActivationOwner? ActivationOwner = null);
+    internal sealed record LoadResult(IReadOnlyDictionary<string, Artwork> Artworks, string[] UnmatchedRegisteredKeys);
 
-    internal static IReadOnlyDictionary<string, Artwork> Load(IReadOnlyList<TrayEntry> entries)
+    internal static IReadOnlyDictionary<string, Artwork> Load(IReadOnlyList<TrayEntry> entries) =>
+        LoadWithDiagnostics(entries).Artworks;
+
+    internal static LoadResult LoadWithDiagnostics(IReadOnlyList<TrayEntry> entries)
     {
         var result = new Dictionary<string, Artwork>(StringComparer.Ordinal);
-        if (entries.Count == 0) return result;
+        var unmatchedRegistered = Array.Empty<string>();
         try
         {
             var snapshots = ReadSnapshots();
             var running = ReadRunningProcesses(snapshots);
             var runningPaths = running.Values.ToHashSet(StringComparer.OrdinalIgnoreCase);
-            var located = entries.Any(entry => string.IsNullOrWhiteSpace(entry.Name))
-                ? LocateRegisteredIcons(snapshots, running)
-                : entries.Any(entry => IsClashVergeTooltip(entry.Name))
-                    ? LocateRegisteredIcons(snapshots.Where(snapshot => IsClashVergeExecutable(snapshot.Path)).ToArray(), running)
-                    : [];
+            var located = LocateRegisteredIcons(snapshots, running);
+            if (entries.Count == 0)
+            {
+                unmatchedRegistered = located.Select(item => item.RegistrationKey)
+                    .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+                return new LoadResult(result, unmatchedRegistered);
+            }
+
+            var locatedPaths = located.Select(item => item.Icon.Path)
+                .Where(path => path.Length > 0)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var matchedRegistrationKeys = new HashSet<string>(StringComparer.Ordinal);
+            var matchedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var pngCache = new Dictionary<string, (byte[] Bytes, string Digest)>(StringComparer.Ordinal);
+            var totalBytes = 0;
+
+            using var notifyRoot = Registry.CurrentUser.OpenSubKey(@"Control Panel\NotifyIconSettings", writable: false);
+
+            (byte[] Bytes, string Digest) ReadPng(Snapshot snapshot)
+            {
+                if (pngCache.TryGetValue(snapshot.SubKeyName, out var cached)) return cached;
+                if (notifyRoot is null || totalBytes >= MaximumTotalBytes) return pngCache[snapshot.SubKeyName] = ([], "");
+                try
+                {
+                    using var key = notifyRoot.OpenSubKey(snapshot.SubKeyName, writable: false);
+                    var bytes = key is null ? [] : ReadSnapshot(key) ?? [];
+                    if (totalBytes + bytes.Length > MaximumTotalBytes) bytes = [];
+                    totalBytes += bytes.Length;
+                    var digest = bytes.Length == 0 ? "" : Convert.ToHexString(SHA256.HashData(bytes));
+                    return pngCache[snapshot.SubKeyName] = (bytes, digest);
+                }
+                catch (Exception exception) when (IsReadFailure(exception))
+                {
+                    return pngCache[snapshot.SubKeyName] = ([], "");
+                }
+            }
+
+            (string Product, string Description) ReadMetadata(string path)
+            {
+                if (path.Length == 0) return ("", "");
+                if (FileMetadataCache.TryGetValue(path, out var cached)) return cached;
+                if (!runningPaths.Contains(path) && !locatedPaths.Contains(path)) return ("", "");
+                try
+                {
+                    var info = FileVersionInfo.GetVersionInfo(path);
+                    var metadata = (info.ProductName?.Trim() ?? "", info.FileDescription?.Trim() ?? "");
+                    if (FileMetadataCache.Count >= MaximumMetadataCacheEntries) FileMetadataCache.Clear();
+                    FileMetadataCache[path] = metadata;
+                    return metadata;
+                }
+                catch (Exception exception) when (IsReadFailure(exception) || exception is System.ComponentModel.Win32Exception)
+                {
+                    return ("", "");
+                }
+            }
+
+            BitmapSource? ResolveImageFromSnapshots(IReadOnlyList<Snapshot> candidates)
+            {
+                if (candidates.Count == 0) return null;
+                var loaded = candidates.Select(snapshot => (Snapshot: snapshot, Png: ReadPng(snapshot))).ToArray();
+                var withBytes = loaded.Where(item => item.Png.Bytes.Length > 0).ToArray();
+                if (withBytes.Length > 0
+                    && withBytes.Select(item => item.Png.Digest).Distinct(StringComparer.Ordinal).Take(2).Count() == 1)
+                {
+                    return Decode(withBytes[0].Png.Bytes);
+                }
+
+                var products = candidates.Select(snapshot => Product(snapshot.Application))
+                    .Where(product => product.Length > 0)
+                    .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+                if (products.Length == 1)
+                {
+                    var runningWithBytes = withBytes.Where(item => runningPaths.Contains(item.Snapshot.Path)).ToArray();
+                    if (runningWithBytes.Length > 0
+                        && runningWithBytes.Select(item => item.Png.Digest).Distinct(StringComparer.Ordinal).Take(2).Count() == 1)
+                    {
+                        return Decode(runningWithBytes[0].Png.Bytes);
+                    }
+
+                    var candidatePaths = candidates.Select(snapshot => snapshot.Path)
+                        .Where(path => path.Length > 0 && runningPaths.Contains(path))
+                        .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+                    if (candidatePaths.Length == 0)
+                    {
+                        candidatePaths = runningPaths.Where(path => Product(Normalize(Path.GetFileNameWithoutExtension(path)))
+                            .Equals(products[0], StringComparison.OrdinalIgnoreCase)).ToArray();
+                    }
+                    if (candidatePaths.Length == 0)
+                    {
+                        candidatePaths = candidates.Select(snapshot => snapshot.Path)
+                            .Where(path => path.Length > 0 && Path.IsPathFullyQualified(path) && File.Exists(path))
+                            .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+                    }
+                    if (candidatePaths.Length == 1 && ExtractApplicationIcon(candidatePaths[0]) is { } extracted)
+                    {
+                        return extracted;
+                    }
+                    if (runningWithBytes.Length > 0 && Decode(runningWithBytes[0].Png.Bytes) is { } runningSnapshot)
+                    {
+                        return runningSnapshot;
+                    }
+                    if (candidatePaths.Length > 1)
+                    {
+                        var distinctNames = candidatePaths.Select(Path.GetFileName).Distinct(StringComparer.OrdinalIgnoreCase).Take(2).Count();
+                        if (distinctNames == 1 && ExtractApplicationIcon(candidatePaths[0]) is { } extractedSame)
+                        {
+                            return extractedSame;
+                        }
+                    }
+                }
+                return null;
+            }
+
             foreach (var entry in entries)
             {
                 if (entry.Name.Length > 4096) continue;
                 var name = Normalize(entry.Name);
                 if (name.Length == 0)
                 {
-                    if (ResolveUnnamed(entry, located) is { } resolved) result[entry.Key] = resolved;
+                    if (ResolveUnnamed(entry, located, ReadPng, out var matchedUnnamed) is { } resolved)
+                    {
+                        result[entry.Key] = resolved;
+                        foreach (var item in matchedUnnamed)
+                        {
+                            matchedRegistrationKeys.Add(item.RegistrationKey);
+                            if (item.Icon.Path.Length > 0) matchedPaths.Add(item.Icon.Path);
+                        }
+                    }
                     continue;
                 }
                 var owner = IsClashVergeTooltip(entry.Name) ? ResolveClashVergeOwner(entry, located) : null;
@@ -68,14 +197,60 @@ internal static class TrayIconArtwork
                 if (IsOneDriveAccountName(firstLine))
                 {
                     result[entry.Key] = new Artwork(entry.Name, CreateOneDriveArtwork());
+                    foreach (var item in located.Where(item => Product(item.Icon.Application).Equals("OneDrive", StringComparison.OrdinalIgnoreCase)))
+                        matchedRegistrationKeys.Add(item.RegistrationKey);
                     continue;
                 }
-                var matches = snapshots.Where(snapshot => snapshot.Bytes.Length > 0).Select(snapshot => (Snapshot: snapshot, Score: Match(name, firstLine, snapshot)))
+
+                // Prefer direct registration/bounds match for live taskbar tiles before falling back to tooltip text.
+                var directMatches = MatchLocatedForEntry(entry, located);
+                if (directMatches.Length > 0)
+                {
+                    foreach (var item in directMatches)
+                    {
+                        matchedRegistrationKeys.Add(item.RegistrationKey);
+                        if (item.Icon.Path.Length > 0) matchedPaths.Add(item.Icon.Path);
+                    }
+                    var directProducts = directMatches.Select(item => Product(item.Icon.Application))
+                        .Where(product => product.Length > 0)
+                        .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+                    if (directProducts.Length == 1)
+                    {
+                        if (directProducts[0].Equals("OneDrive", StringComparison.OrdinalIgnoreCase))
+                        {
+                            result[entry.Key] = new Artwork(entry.Name, CreateOneDriveArtwork(), owner);
+                            continue;
+                        }
+                        if (ResolveImageFromSnapshots(directMatches.Select(item => item.Icon).ToArray()) is { } directImage)
+                        {
+                            result[entry.Key] = new Artwork(entry.Name, directImage, owner);
+                            continue;
+                        }
+                    }
+                }
+
+                var matches = snapshots
+                    .Where(snapshot => snapshot.Path.Length > 0 || snapshot.Tooltip.Length > 0)
+                    .Select(snapshot =>
+                    {
+                        var meta = ReadMetadata(snapshot.Path);
+                        return (Snapshot: snapshot, Score: Match(name, firstLine, snapshot, meta.Product, meta.Description));
+                    })
                     .Where(match => match.Score > 0).ToArray();
                 if (matches.Length == 0) continue;
                 var bestScore = matches.Max(match => match.Score);
                 var best = matches.Where(match => match.Score == bestScore).Select(match => match.Snapshot).ToArray();
-                var products = best.Select(snapshot => Product(snapshot.Application)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+                var liveLocatedBest = best.Where(snapshot => locatedPaths.Contains(snapshot.Path)).ToArray();
+                if (liveLocatedBest.Length > 0) best = liveLocatedBest;
+                else
+                {
+                    var liveRunningBest = best.Where(snapshot => runningPaths.Contains(snapshot.Path)).ToArray();
+                    if (liveRunningBest.Length > 0) best = liveRunningBest;
+                }
+
+                var products = best.Select(snapshot => Product(snapshot.Application))
+                    .Where(product => product.Length > 0)
+                    .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
                 // OneDrive snapshots contain historical sync/account state, not neutral artwork.
                 if (products.Any(product => product.Equals("OneDrive", StringComparison.OrdinalIgnoreCase))) continue;
                 if (products.Length == 1)
@@ -83,32 +258,52 @@ internal static class TrayIconArtwork
                     var current = matches.Select(match => match.Snapshot).Where(snapshot =>
                         Product(snapshot.Application).Equals(products[0], StringComparison.OrdinalIgnoreCase)
                         && runningPaths.Contains(snapshot.Path)).ToArray();
-                    if (current.Length > 0) best = current;
+                    if (current.Length > 0)
+                    {
+                        var currentBest = best.Where(snapshot => runningPaths.Contains(snapshot.Path)).ToArray();
+                        best = currentBest.Length > 0 ? currentBest : current;
+                    }
                 }
-                // Cached records can outlive applications and repeat across installations.
-                // Equal labels are usable only when every best candidate has the same artwork.
-                BitmapSource? image;
-                if (best.Select(snapshot => snapshot.Digest).Distinct(StringComparer.Ordinal).Take(2).Count() == 1)
-                    image = Decode(best[0].Bytes);
-                else if (products.Length == 1)
-                {
-                    var paths = runningPaths.Where(path => Product(Path.GetFileNameWithoutExtension(path))
-                        .Equals(products[0], StringComparison.OrdinalIgnoreCase)).ToArray();
-                    image = paths.Length == 1 ? ExtractApplicationIcon(paths[0]) : null;
-                }
-                else image = null;
-                if (image is not null) result[entry.Key] = new Artwork(entry.Name, image, owner);
+
+                foreach (var snapshot in best)
+                    if (snapshot.Path.Length > 0) matchedPaths.Add(snapshot.Path);
+
+                if (ResolveImageFromSnapshots(best) is { } image)
+                    result[entry.Key] = new Artwork(entry.Name, image, owner);
             }
+
+            unmatchedRegistered = located
+                .Where(item => !matchedRegistrationKeys.Contains(item.RegistrationKey)
+                    && (item.Icon.Path.Length == 0 || !matchedPaths.Contains(item.Icon.Path)))
+                .Select(item => item.RegistrationKey)
+                .Distinct(StringComparer.Ordinal)
+                .Order(StringComparer.Ordinal)
+                .ToArray();
         }
         catch (Exception exception) when (IsReadFailure(exception)) { }
-        return result;
+        return new LoadResult(result, unmatchedRegistered);
+    }
+
+    private static LocatedIcon[] MatchLocatedForEntry(TrayEntry entry, List<LocatedIcon> located)
+    {
+        if (located.Count == 0) return [];
+        if (entry.Registration is { } reg)
+        {
+            var exact = located.Where(item =>
+                (reg.IconGuid != Guid.Empty && item.Icon.IconGuid == reg.IconGuid)
+                || (reg.Owner != 0 && item.Owner == reg.Owner && item.ProcessId == reg.ProcessId
+                    && item.Icon.Uid == reg.IconId)).ToArray();
+            if (exact.Length > 0) return exact;
+        }
+        if (entry.Source != "taskbar" || ReadBounds(entry) is not { } bounds) return [];
+        return located.Where(item => MatchBounds(bounds, item.Bounds)).ToArray();
     }
 
     internal static TrayRegisteredIcon[]? ReadRegisteredIcons()
     {
         try
         {
-            var snapshots = ReadSnapshots(includeArtwork: false);
+            var snapshots = ReadSnapshots();
             return LocateRegisteredIcons(snapshots, ReadRunningProcesses(snapshots))
                 .Select(icon => new TrayRegisteredIcon(icon.Owner, icon.ProcessId, icon.Icon.Uid.GetValueOrDefault(), icon.Icon.IconGuid, icon.Bounds))
                 .DistinctBy(icon => icon.Key)
@@ -129,7 +324,7 @@ internal static class TrayIconArtwork
         try
         {
             // Overflow registrations may share the chevron's rectangle.
-            var snapshots = ReadSnapshots(includeArtwork: false);
+            var snapshots = ReadSnapshots();
             var running = ReadRunningProcesses(snapshots);
             var locations = LocateRegisteredIcons(snapshots, running);
             var named = tooltip.Length == 0 ? [] : locations.Where(icon => icon.Icon.Tooltip == tooltip).ToArray();
@@ -142,7 +337,7 @@ internal static class TrayIconArtwork
                 // Exact labels and product matches take priority over localized status suffixes.
                 // Dispatch still uses the UIA item; menu placement requires one live registration.
                 var firstLine = Normalize(FirstLine(entry.Name));
-                candidates = locations.Where(icon => Match(tooltip, firstLine, icon.Icon) > 0).ToArray();
+                candidates = locations.Where(icon => Match(tooltip, firstLine, icon.Icon, null, null) > 0).ToArray();
                 if (candidates.Length == 0)
                     candidates = locations.Where(icon => IsContextMenuTooltipPrefix(entry.Name, icon.Icon.Tooltip)).ToArray();
             }
@@ -286,12 +481,11 @@ internal static class TrayIconArtwork
         return matches is [var match] ? match : null;
     }
 
-    private static List<Snapshot> ReadSnapshots(bool includeArtwork = true)
+    private static List<Snapshot> ReadSnapshots()
     {
         var result = new List<Snapshot>();
         using var root = Registry.CurrentUser.OpenSubKey(@"Control Panel\NotifyIconSettings", writable: false);
         if (root is null) return result;
-        var totalBytes = 0;
         // This is a bounded, on-demand cache lookup; it does not enumerate executable files.
         foreach (var name in root.GetSubKeyNames().Take(2048))
         {
@@ -299,17 +493,13 @@ internal static class TrayIconArtwork
             {
                 using var key = root.OpenSubKey(name, writable: false);
                 if (key is null) continue;
-                var bytes = includeArtwork && totalBytes < MaximumTotalBytes ? ReadSnapshot(key) ?? [] : [];
-                if (totalBytes + bytes.Length > MaximumTotalBytes) bytes = [];
-                totalBytes += bytes.Length;
                 var tooltip = key.GetValue("InitialTooltip", null, RegistryValueOptions.DoNotExpandEnvironmentNames) as string ?? "";
                 var path = key.GetValue("ExecutablePath", null, RegistryValueOptions.DoNotExpandEnvironmentNames) as string ?? "";
                 if (tooltip.Length > 4096 || path.Length > 32768) continue;
                 // Taking only the filename also handles unresolved known-folder GUID paths.
-                // Use executable resources only for paths confirmed against a running process.
+                // Use executable resources only for paths confirmed against a running process or recorded path.
                 var application = Normalize(Path.GetFileNameWithoutExtension(path));
-                result.Add(new Snapshot(Normalize(tooltip), Normalize(FirstLine(tooltip)), application, ResolvePath(path),
-                    bytes, bytes.Length == 0 ? "" : Convert.ToHexString(SHA256.HashData(bytes)),
+                result.Add(new Snapshot(name, Normalize(tooltip), Normalize(FirstLine(tooltip)), application, ResolvePath(path),
                     key.GetValue("UID") is int uid ? unchecked((uint)uid) : null,
                     Guid.TryParse(key.GetValue("IconGuid") as string, out var guid) ? guid : Guid.Empty));
             }
@@ -448,10 +638,12 @@ internal static class TrayIconArtwork
         && Math.Abs(registered.Top - bounds.Top) <= 2 && Math.Abs(registered.Right - bounds.Right) <= 2
         && Math.Abs(registered.Bottom - bounds.Bottom) <= 2;
 
-    private static Artwork? ResolveUnnamed(TrayEntry entry, List<LocatedIcon> locations)
+    private static Artwork? ResolveUnnamed(TrayEntry entry, List<LocatedIcon> locations,
+        Func<Snapshot, (byte[] Bytes, string Digest)> readPng, out LocatedIcon[] matchingLocations)
     {
+        matchingLocations = [];
         if (ReadBounds(entry) is not { } bounds) return null;
-        var matchingLocations = locations.Where(item => MatchBounds(bounds, item.Bounds)).Distinct().ToArray();
+        matchingLocations = locations.Where(item => MatchBounds(bounds, item.Bounds)).Distinct().ToArray();
         var matches = matchingLocations.Select(item => item.Icon).Distinct().ToArray();
         if (matches.Length != 1) return null;
         var icon = matches[0];
@@ -460,8 +652,9 @@ internal static class TrayIconArtwork
         catch (Exception ex) when (IsReadFailure(ex) || ex is System.ComponentModel.Win32Exception) { }
         if (string.IsNullOrWhiteSpace(displayName)) displayName = icon.Application;
         if (displayName.Equals("Feishu", StringComparison.OrdinalIgnoreCase)) displayName = "飞书";
+        var bytes = readPng(icon).Bytes;
         var image = IsOneDriveAccountName(icon.Application) ? CreateOneDriveArtwork()
-            : (icon.Bytes.Length > 0 ? Decode(icon.Bytes) : null) ?? ExtractApplicationIcon(icon.Path);
+            : (bytes.Length > 0 ? Decode(bytes) : null) ?? ExtractApplicationIcon(icon.Path);
         var owner = matchingLocations is [var match] && match.Owner != 0 && match.ProcessId != 0
             && icon.Uid is { } uid && icon.Tooltip.Length == 0
             && icon.Application.Equals("Feishu", StringComparison.OrdinalIgnoreCase)
@@ -488,36 +681,13 @@ internal static class TrayIconArtwork
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool QueryFullProcessImageNameW(SafeProcessHandle process, uint flags, StringBuilder path, ref uint length);
 
-    private static int Match(string name, string firstLine, Snapshot snapshot)
-    {
-        if (snapshot.Tooltip.Length > 0 && name.Equals(snapshot.Tooltip, StringComparison.OrdinalIgnoreCase)) return 4;
-        if (snapshot.FirstLine.Length >= 4 && firstLine.Equals(snapshot.FirstLine, StringComparison.OrdinalIgnoreCase)) return 3;
-        // Shell tooltips may be truncated at the native tooltip capacity.
-        var shorter = name.Length < snapshot.Tooltip.Length ? name : snapshot.Tooltip;
-        var longer = name.Length < snapshot.Tooltip.Length ? snapshot.Tooltip : name;
-        if (shorter.Length >= 120 && longer.StartsWith(shorter, StringComparison.OrdinalIgnoreCase)) return 2;
-        if (snapshot.Application.Length < 4) return 0;
-        if (Product(snapshot.Application) == "weixin" && firstLine is "微信" or "Weixin" or "WeChat") return 1;
-        // Match an executable's complete name, permitting its customary spaces/hyphens.
-        // Deliberately avoid substrings and fuzzy matching; unknown icons retain a fallback.
-        var application = Compact(snapshot.Application);
-        if (application.Length < 4) return 0;
-        var matched = 0;
-        for (var index = 0; index < firstLine.Length; index++)
-        {
-            if (!char.IsLetterOrDigit(firstLine[index])) continue;
-            if (char.ToUpperInvariant(firstLine[index]) != char.ToUpperInvariant(application[matched++])) return 0;
-            if (matched != application.Length) continue;
-            return index + 1 == firstLine.Length || !char.IsLetterOrDigit(firstLine[index + 1]) ? 1 : 0;
-        }
-        return 0;
-    }
+    private static int Match(string name, string firstLine, Snapshot snapshot, string? productName, string? fileDescription) =>
+        TrayArtworkMatchRules.MatchLabel(name, firstLine, snapshot.Tooltip, snapshot.FirstLine,
+            snapshot.Application, productName, fileDescription);
 
-    private static string Normalize(string value) => string.Join(' ', value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
-    private static string FirstLine(string value) => value.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "";
-    private static string Compact(string value) => new(value.Where(char.IsLetterOrDigit).ToArray());
-    private static string Product(string application) => application.Equals("WeChat", StringComparison.OrdinalIgnoreCase)
-        || application.Equals("Weixin", StringComparison.OrdinalIgnoreCase) ? "weixin" : application;
+    private static string Normalize(string value) => TrayArtworkMatchRules.Normalize(value);
+    private static string FirstLine(string value) => TrayArtworkMatchRules.FirstLine(value);
+    private static string Product(string application) => TrayArtworkMatchRules.Product(application);
 
     private static bool IsOneDriveAccountName(string firstLine)
     {
@@ -577,7 +747,7 @@ internal static class TrayIconArtwork
             {
                 try
                 {
-                    if (!applications.Contains(process.ProcessName)) continue;
+                    if (!applications.Contains(Normalize(process.ProcessName))) continue;
                     var processId = (uint)process.Id;
                     using var handle = OpenProcess(ProcessQueryLimitedInformation, false, processId);
                     var length = (uint)path.Capacity;
@@ -598,7 +768,7 @@ internal static class TrayIconArtwork
         var info = new ShellFileInfo();
         try
         {
-            if (SHGetFileInfoW(path, 0, ref info, (uint)Marshal.SizeOf<ShellFileInfo>(), 0x100 | 0x1) == 0 || info.Icon == 0) return null;
+            if (SHGetFileInfoW(path, 0, ref info, (uint)Marshal.SizeOf<ShellFileInfo>(), 0x100) == 0 || info.Icon == 0) return null;
             var image = Imaging.CreateBitmapSourceFromHIcon(info.Icon, System.Windows.Int32Rect.Empty,
                 BitmapSizeOptions.FromWidthAndHeight(32, 32));
             if (!image.CanFreeze) return null;

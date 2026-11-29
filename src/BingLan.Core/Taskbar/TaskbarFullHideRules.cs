@@ -23,7 +23,8 @@ public static class TaskbarFullHideRules
         return ShellSurfaceWindows.ClassifySystemMenu(name, process) switch
         {
             SystemSurfaceKind.Taskbar => TaskbarFullHideForeground.Taskbar,
-            SystemSurfaceKind.TaskbarPopup => name is "TopLevelWindowForOverflowXamlIsland" or "NotifyIconOverflowWindow"
+            SystemSurfaceKind.TaskbarPopup => name is "TopLevelWindowForOverflowXamlIsland"
+                or "NotifyIconOverflowWindow" or "LauncherTipContextMenu"
                 ? TaskbarFullHideForeground.Panel : TaskbarFullHideForeground.Popup,
             SystemSurfaceKind.GlobalSystemMenu => TaskbarFullHideForeground.Panel,
             _ => TaskbarFullHideForeground.Ordinary
@@ -31,9 +32,12 @@ public static class TaskbarFullHideRules
     }
 
     public static TaskbarFullHideDecision Decide(TaskbarFullHideForeground foreground, bool panelSession,
-        bool revealing, long foregroundMs, bool pointerOverBar)
+        bool revealing, long foregroundMs, bool pointerOverBar, bool taskbarMenuOpen = false)
     {
         if (revealing || foreground == TaskbarFullHideForeground.Panel) return new(true, true, false);
+        if (taskbarMenuOpen && foreground is TaskbarFullHideForeground.Taskbar or TaskbarFullHideForeground.Popup
+            or TaskbarFullHideForeground.Unknown)
+            return new(true, true, false);
         if (!panelSession) return default;
         if (foreground == TaskbarFullHideForeground.Taskbar && foregroundMs >= 600 && !pointerOverBar)
             return new(false, false, true);

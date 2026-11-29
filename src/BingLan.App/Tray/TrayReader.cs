@@ -19,7 +19,7 @@ internal sealed record SurfaceReport(string Source, int ProcessId, string Class,
 internal sealed record TrayReport(string Windows, int SessionId, bool Interactive, SurfaceReport[] Surfaces, int Actionable, string Limitation);
 internal sealed record TrayRead(TrayReport Report, TrayEntry[] Entries, uint ExplorerProcessId);
 internal sealed record TraySnapshot(uint ExplorerProcessId, TrayPanelEntry[] Entries, bool HasReadableOverflow = false,
-    bool HasOverflowReadError = false);
+    bool HasOverflowReadError = false, string[]? UnmatchedRegisteredKeys = null);
 
 internal sealed class TraySnapshotCache(Func<uint> readExplorerProcessId, Func<TraySnapshot?> readSnapshot)
 {
@@ -93,7 +93,8 @@ internal static class TrayReader
             var entries = SelectSnapshotEntries(read);
             if (entries is null) return null;
             var previous = CachedSnapshot?.ToDictionary(entry => entry.Identity);
-            var pictures = TrayIconArtwork.Load(entries);
+            var artworkLoad = TrayIconArtwork.LoadWithDiagnostics(entries);
+            var pictures = artworkLoad.Artworks;
             var snapshot = new TrayPanelEntry[entries.Length];
             for (var i = 0; i < entries.Length; i++)
             {
@@ -111,7 +112,7 @@ internal static class TrayReader
                 && surface.ProcessId == read.ExplorerProcessId).ToArray();
             var hasReadError = overflow.Any(surface => surface.Error is not null);
             var isReadable = BingLan.Core.TopBar.TrayOverflowBootstrapRules.IsOverflowReadable(overflow.Length > 0, hasReadError);
-            return new TraySnapshot(read.ExplorerProcessId, snapshot, isReadable, hasReadError);
+            return new TraySnapshot(read.ExplorerProcessId, snapshot, isReadable, hasReadError, artworkLoad.UnmatchedRegisteredKeys);
         }
         catch (Exception exception) when (exception is ElementNotAvailableException or InvalidOperationException
             or COMException or ArgumentException or NotSupportedException or System.IO.IOException)
@@ -178,6 +179,7 @@ internal static class TrayReader
             Native.GetWindowThreadProcessId(window, out var pid);
             if (pid != shellPid || pid == 0) continue;
             var source = className.Contains("Overflow", StringComparison.Ordinal) ? "existing-overflow" : "taskbar";
+            var allowDisabledTaskbar = source == "taskbar" && !BingLan.App.Interop.DockNativeMethods.IsWindowEnabled(window);
             var windows = new List<ChildReport>();
             var children = GetShellChildren(window, shellPid);
             if (diagnostics)
@@ -218,7 +220,7 @@ internal static class TrayReader
                             if (current.ProcessId != shellPid || current.AutomationId != "NotifyItemIcon"
                                 || current.ClassName is not ("SystemTray.NotifyIconView" or "SystemTray.NormalButton")) continue;
                             var canInvoke = element.TryGetCurrentPattern(InvokePattern.Pattern, out _);
-                            if (!canInvoke || !current.IsEnabled) continue;
+                            if (!canInvoke || (!current.IsEnabled && !allowDisabledTaskbar)) continue;
                             if (entries.Any(e => e.Key == key)) continue;
                             var name = current.Name;
                             if (name.Length > 4096) name = name[..4096];
@@ -352,6 +354,10 @@ internal static class TrayReader
                 if (!IsCurrentExplorer(identity.ExplorerProcessId) || token.IsCancellationRequested) return "cancelled-before-invoke";
                 invoke.Invoke();
                 return "invoked";
+            }
+            catch (ElementNotEnabledException)
+            {
+                return "invoke-unavailable";
             }
             catch (Exception exception) when (exception is ElementNotAvailableException or InvalidOperationException or COMException
                 or DllNotFoundException or EntryPointNotFoundException)

@@ -72,6 +72,7 @@ Run("Dock 与悬浮图标形变动效规格", DockMorphTests.Run);
 Run("Dock 智能隐藏的延迟与最大化立即收起", DockSmartHideTests.Run);
 Run("顶端信息条模型、持久化与编排", TopBarTests.Run);
 Run("托盘折叠区按需加载、同进程去重、降级和焦点", TestTrayOverflowBootstrap);
+Run("托盘图标标签、动态提示、中文短名与版本信息匹配", TestTrayArtworkMatching);
 Run("顶栏搜索匹配、热键与 v29 迁移", TopBarSearchTests.Run);
 Run("顶栏内联搜索的行组成与浏览器兜底", TopBarSearchRowTests.Run);
 Run("应用显示名规范化（电商客户端与控制面板）与固定去重规则", AppDisplayNameAndShortcutsTests.Run);
@@ -2418,6 +2419,59 @@ static void TestTrayOverflowBootstrap()
     Assert(!TrayOverflowBootstrapRules.CanRestoreFocus(1, 2, false, false), "其他应用持有焦点时不抢回");
     Assert(!TrayOverflowBootstrapRules.CanRestoreFocus(1, 2, true, true), "用户已切走时不抢回");
     Assert(!TrayOverflowBootstrapRules.CanRestoreFocus(0, 2, true, false), "面板已关闭时不抢回");
+
+    Assert(TrayOverflowBootstrapRules.Decide(explorer, false, null, null, false, taskbarHidden: true)
+            == TrayOverflowBootstrapDecision.Attempt,
+        "完全隐藏任务栏下展开按钮暂不可读时，首次应尝试临时显现后同步");
+    Assert(TrayOverflowBootstrapRules.Decide(explorer, false, null, explorer, false, taskbarHidden: true)
+            == TrayOverflowBootstrapDecision.OfferRetry,
+        "完全隐藏下同 Explorer 自动尝试仍受一次上限约束");
+    Assert(TrayOverflowBootstrapRules.Decide(explorer, false, null, explorer, true, taskbarHidden: true)
+            == TrayOverflowBootstrapDecision.Attempt,
+        "完全隐藏下手动重试应允许临时显现后同步");
+    Assert(TrayOverflowBootstrapRules.Decide(explorer, true, true, explorer, false, hasNewUnmatchedRegisteredIcons: true)
+            == TrayOverflowBootstrapDecision.Attempt,
+        "已有折叠区但检测到新注册未同步托盘图标时应触发一次同步");
+    Assert(TrayOverflowBootstrapRules.Decide(explorer, true, null, explorer, false, taskbarHidden: true,
+            hasNewUnmatchedRegisteredIcons: true) == TrayOverflowBootstrapDecision.Attempt,
+        "完全隐藏下检测到新注册未同步托盘图标时应触发同步");
+    Assert(TrayOverflowBootstrapRules.Decide(explorer, true, true, explorer, false, hasNewUnmatchedRegisteredIcons: false)
+            == TrayOverflowBootstrapDecision.Skip,
+        "无新增未同步注册图标时不再重复展开折叠区");
+    var synced = new HashSet<string>(StringComparer.Ordinal) { "msaa.window.1.10.1" };
+    Assert(!TrayOverflowBootstrapRules.HasNewUnmatchedRegisteredIcons([], synced)
+        && !TrayOverflowBootstrapRules.HasNewUnmatchedRegisteredIcons(["msaa.window.1.10.1"], synced)
+        && TrayOverflowBootstrapRules.HasNewUnmatchedRegisteredIcons(["msaa.window.1.10.1", "msaa.window.2.20.1"], synced),
+        "仅当出现此前未同步过的新注册键时才触发再次同步");
+}
+
+static void TestTrayArtworkMatching()
+{
+    int Score(string current, string regTooltip, string app, string? product = null, string? desc = null)
+    {
+        var full = TrayArtworkMatchRules.Normalize(current);
+        var first = TrayArtworkMatchRules.Normalize(TrayArtworkMatchRules.FirstLine(current));
+        var regFull = TrayArtworkMatchRules.Normalize(regTooltip);
+        var regFirst = TrayArtworkMatchRules.Normalize(TrayArtworkMatchRules.FirstLine(regTooltip));
+        return TrayArtworkMatchRules.MatchLabel(full, first, regFull, regFirst, app, product, desc);
+    }
+
+    Assert(Score("酷狗音乐 - 周杰伦 - 晴天", "酷狗音乐", "KuGou") >= 3,
+        "动态播放后缀的中文托盘提示应命中前缀匹配");
+    Assert(Score("酷狗音乐 - 歌曲B", "酷狗音乐 - 歌曲A", "KuGou") >= 3,
+        "不同动态后缀的同名应用应按首段产品名匹配");
+    Assert(Score("微信\n有新消息", "微信", "Weixin") >= 4,
+        "2 字中文名称在多行提示变化时应保持首行精确匹配");
+    Assert(Score("酷狗音乐 - 晴天", "", "KuGou", product: "酷狗音乐") >= 2,
+        "缺少初始提示时应能通过 PE ProductName 匹配中文应用");
+    Assert(Score("Windows 安全中心 - 无需操作", "", "SecurityHealthSystray", desc: "Windows 安全中心") >= 2,
+        "应能通过 PE FileDescription 匹配系统托盘应用");
+    Assert(Score("QQ\n昵称", "", "QQ") >= 1
+        && Score("WPS Office - 已登录", "", "wps", product: "WPS Office") >= 2,
+        "短可执行文件名 QQ 和 WPS 不应被长度阈值拦截");
+    Assert(Score("QQ音乐", "", "QQ") == 0
+        && Score("网易云音乐助手", "网易云音乐", "cloudmusic") == 0,
+        "短名与中文前缀匹配必须遵守词边界，不能误匹配其他应用");
 }
 
 static void TestTaskbarFullHide()
@@ -2434,13 +2488,17 @@ static void TestTaskbarFullHide()
         ("Windows.UI.Core.CoreWindow", "SEARCHHOST"),
         ("ControlCenterWindow", "shellhost"),
         ("NotificationCenterWindow", "ShellExperienceHost"),
-        ("TopLevelWindowForOverflowXamlIsland", "Explorer")
+        ("TopLevelWindowForOverflowXamlIsland", "Explorer"),
+        ("LauncherTipContextMenu", "Explorer")
     })
     {
         var kind = TaskbarFullHideRules.Classify(name, process);
         Assert(TaskbarFullHideRules.Decide(kind, false, false, 0, false) == new TaskbarFullHideDecision(true, true, false),
             $"应与系统面板一起显示：{name}/{process}");
     }
+
+    Assert(TaskbarFullHideRules.Classify("LauncherTipContextMenu", "OtherApp") == TaskbarFullHideForeground.Ordinary,
+        "非 Explorer 进程的同名窗口不得当作开始右键菜单");
 
     var bar = TaskbarFullHideRules.Classify("Shell_SecondaryTrayWnd", "Explorer");
     Assert(TaskbarFullHideRules.Classify("Shell_TrayWnd", "EXPLORER") == TaskbarFullHideForeground.Taskbar,
@@ -2454,6 +2512,13 @@ static void TestTaskbarFullHide()
         && TaskbarFullHideRules.Decide(bar, true, false, 600, false).SessionEnded
         && TaskbarFullHideRules.Decide(app, true, false, 0, false).SessionEnded,
         "会话内等待焦点过渡及任务栏上的指针，离开后收回");
+    var xamlPopup = TaskbarFullHideRules.Classify("Xaml_WindowedPopupClass", "Explorer");
+    Assert(TaskbarFullHideRules.Decide(bar, true, false, 2000, false, taskbarMenuOpen: true)
+            == new TaskbarFullHideDecision(true, true, false)
+        && TaskbarFullHideRules.Decide(xamlPopup, false, false, 0, false, taskbarMenuOpen: true)
+            == new TaskbarFullHideDecision(true, true, false)
+        && TaskbarFullHideRules.Decide(app, true, false, 0, false, taskbarMenuOpen: true).SessionEnded,
+        "开始右键等任务栏菜单打开期间不得因鼠标移入菜单而超时收起，切到普通应用仍应收回");
     Assert(!TaskbarFullHideRules.ShouldReleaseFocus(false, false, null, true)
         && TaskbarFullHideRules.ShouldReleaseFocus(true, false, null, false)
         && TaskbarFullHideRules.ShouldReleaseFocus(false, false, 450, false)
