@@ -39,7 +39,10 @@ public sealed class RollCallDetailRow
     public string Name { get; set; } = "";
     public string Code { get; set; } = "";
 
-    /// <summary>在 / 缺 / 被换 / 多出.</summary>
+    /// <summary>The item's own identity string from the status file (element 2).</summary>
+    public string Ident { get; set; } = "";
+
+    /// <summary>在 / 缺 / 被换 / 新增 (present but not on the baseline).</summary>
     public string Status { get; set; } = "";
 }
 
@@ -93,6 +96,9 @@ public sealed class RollCallStatusSnapshot
 
     public List<RollCallCardEntry> Cards { get; set; } = [];
     public List<RollCallDetailRow> Items { get; set; } = [];
+
+    /// <summary>Idents of present items that are not on the baseline （明细.新增）.</summary>
+    public List<string> ExtraIdents { get; set; } = [];
     public List<RollCallPairedDevice> Paired { get; set; } = [];
     public int HiddenCount { get; set; }
 }

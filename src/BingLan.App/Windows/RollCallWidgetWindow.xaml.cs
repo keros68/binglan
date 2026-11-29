@@ -501,7 +501,7 @@ public partial class RollCallWidgetWindow : WidgetWindowBase
 
         foreach (var row in RollCallStatusService.BuildDetailRows(snap))
         {
-            if (row.Status != "在")
+            if (row.Status is not ("在" or "新增"))
             {
                 continue; // Missing / swapped rows already headline above.
             }
@@ -570,10 +570,13 @@ public partial class RollCallWidgetWindow : WidgetWindowBase
     /// companion's display name ("内存 · 威刚 8GB DDR4 3600（A2槽）"). The
     /// serials and parameter strings stay in the status file's detail
     /// layer for settings/diagnostics — on the card they were pure noise
-    /// and squeezed the name itself into an ellipsis.
+    /// and squeezed the name itself into an ellipsis. An item that is
+    /// present but not on the baseline （新增） gets a neutral gray dot
+    /// and a （新增） suffix: visible, but never alarm-colored.
     /// </summary>
     private Grid ItemLine(RollCallDetailRow row)
     {
+        var isExtra = row.Status == "新增";
         var grid = new Grid { Margin = new Thickness(2, 1, 2, 1) };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -583,12 +586,17 @@ public partial class RollCallWidgetWindow : WidgetWindowBase
             Height = 7,
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(0, 0, 6, 0),
-            Fill = GreenBrush
+            Fill = isExtra ? GrayBrush : GreenBrush
         };
         grid.Children.Add(dot);
+        var label = string.IsNullOrWhiteSpace(row.Category) ? row.Name : $"{row.Category} · {row.Name}";
+        if (isExtra)
+        {
+            label += "（新增）";
+        }
         var name = new TextBlock
         {
-            Text = string.IsNullOrWhiteSpace(row.Category) ? row.Name : $"{row.Category} · {row.Name}",
+            Text = label,
             FontSize = 12,
             TextTrimming = TextTrimming.CharacterEllipsis,
             VerticalAlignment = VerticalAlignment.Center

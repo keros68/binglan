@@ -158,9 +158,20 @@ public static class RollCallStatusService
                         {
                             Category = ElementString(item[0]),
                             Name = ElementString(item[1]),
+                            Ident = item.GetArrayLength() > 2 ? ElementString(item[2]) : "",
                             Code = item.GetArrayLength() > 3 ? ElementString(item[3]) : "",
                             Status = "在"
                         });
+                    }
+                }
+                if (detail.TryGetProperty("新增", out var extras) && extras.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var entry in extras.EnumerateArray())
+                    {
+                        if (entry.ValueKind == JsonValueKind.String && entry.GetString() is { } ident)
+                        {
+                            snapshot.ExtraIdents.Add(ident);
+                        }
                     }
                 }
                 if (detail.TryGetProperty("配对", out var paired) && paired.ValueKind == JsonValueKind.Array)
@@ -229,6 +240,20 @@ public static class RollCallStatusService
     public static List<RollCallDetailRow> BuildDetailRows(RollCallStatusSnapshot snapshot)
     {
         var rows = new List<RollCallDetailRow>(snapshot.Items);
+        // Present-but-not-on-the-baseline items are marked 新增 by ident
+        // (the companion lists their idents under 明细.新增): matching by
+        // identity, never by name, so a same-named baseline item keeps 在.
+        if (snapshot.ExtraIdents.Count > 0)
+        {
+            var extraIdents = new HashSet<string>(snapshot.ExtraIdents, StringComparer.Ordinal);
+            foreach (var row in rows)
+            {
+                if (row.Status == "在" && extraIdents.Contains(row.Ident))
+                {
+                    row.Status = "新增";
+                }
+            }
+        }
         var categoryByMissingName = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var card in snapshot.Cards)
         {

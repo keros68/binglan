@@ -12,6 +12,7 @@ internal static class RollCallTests
         TestParseToleratesGarbage();
         TestLightsAndStaleness();
         TestDetailRows();
+        TestDetailRowsExtra();
         TestDetailLayout();
         TestCategoryOrderLabelsAndVisibility();
         TestIconArt();
@@ -188,6 +189,45 @@ internal static class RollCallTests
         Check(rows[0].Status == "在" && rows[1].Status == "在", "present items come first");
         Check(rows[2].Status == "缺" && rows[2].Category == "接收器",
             "missing row borrows its category from the card layer");
+    }
+
+    private const string ExtraStatusJson = """
+    {
+      "总状态": "全齐",
+      "应到": 1,
+      "实到": 1,
+      "实扫": 2,
+      "缺件": [],
+      "被换": [],
+      "多出": ["VendorCo 15GB"],
+      "多出数": 1,
+      "明细": {
+        "items": [["处理器", "Intel i5-12600KF", "CPUID", ""],
+                  ["USB设备", "VendorCo 15GB", "USB\\VID_346D&PID_5678\\SN999", "SN SN999"]],
+        "hidden": 0,
+        "新增": ["USB\\VID_346D&PID_5678\\SN999"]
+      }
+    }
+    """;
+
+    private static void TestDetailRowsExtra()
+    {
+        var snapshot = RollCallStatusService.Parse(ExtraStatusJson);
+        Check(snapshot is not null, "extra status parses");
+        Check(snapshot!.ExtraIdents is ["USB\\VID_346D&PID_5678\\SN999"],
+            "extra idents parsed from 明细.新增");
+        Check(snapshot.Items[1].Ident == "USB\\VID_346D&PID_5678\\SN999",
+            "item ident parsed from element 2");
+        var rows = RollCallStatusService.BuildDetailRows(snapshot);
+        Check(rows.Count == 2, "extra detail rows = present items only");
+        Check(rows[0].Status == "在", "baseline item stays 在");
+        Check(rows[1].Status == "新增" && rows[1].Name == "VendorCo 15GB",
+            "off-baseline item is marked 新增 by ident");
+        // A status file from an older companion (no 明细.新增) marks nothing.
+        var legacy = RollCallStatusService.Parse(FullStatusJson)!;
+        Check(legacy.ExtraIdents.Count == 0, "legacy status has no extra idents");
+        Check(RollCallStatusService.BuildDetailRows(legacy).All(r => r.Status != "新增"),
+            "legacy status marks no 新增 rows");
     }
 
     private static void TestDetailLayout()
