@@ -12,6 +12,7 @@ internal static class RollCallTests
         TestParseToleratesGarbage();
         TestLightsAndStaleness();
         TestDetailRows();
+        TestDetailLayout();
     }
 
     private static void Check(bool condition, string message)
@@ -148,5 +149,28 @@ internal static class RollCallTests
         Check(rows[0].Status == "在" && rows[1].Status == "在", "present items come first");
         Check(rows[2].Status == "缺" && rows[2].Category == "接收器",
             "missing row borrows its category from the card layer");
+    }
+
+    private static void TestDetailLayout()
+    {
+        // Short content fits whole: viewport is the content itself, no scroll.
+        Check(RollCallDetailLayout.SnapViewportHeight([20, 20, 20], 176) == 60,
+            "short detail fits whole");
+        Check(RollCallDetailLayout.ExpandedDelta(60) == 82,
+            "expanded delta is viewport plus the 22px panel chrome");
+        // Nine 20px lines need 180px: the viewport stops at eight whole lines,
+        // never mid-line (the reported defect: last row cut in half).
+        Check(RollCallDetailLayout.SnapViewportHeight(
+            [20, 20, 20, 20, 20, 20, 20, 20, 20], 176) == 160,
+            "viewport snaps to the largest whole-line prefix inside the cap");
+        Check(RollCallDetailLayout.ExpandedDelta(160) == 182,
+            "snapped viewport plus chrome is the expanded height");
+        // A single wrapped line taller than the cap still shows its head.
+        Check(RollCallDetailLayout.SnapViewportHeight([200], 176) == 176,
+            "one over-cap line clamps to the cap");
+        Check(RollCallDetailLayout.SnapViewportHeight([], 176) == 0,
+            "no detail lines means no viewport");
+        Check(RollCallDetailLayout.SnapViewportHeight([18, 18], 176) == 36,
+            "two short lines fit whole");
     }
 }

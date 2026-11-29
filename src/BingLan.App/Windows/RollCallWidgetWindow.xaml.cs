@@ -17,7 +17,7 @@ namespace BingLan.App.Windows;
 /// </summary>
 public partial class RollCallWidgetWindow : WidgetWindowBase
 {
-    private const double DetailHeight = 196d;
+    private double _detailExpandedHeight;
 
     private static readonly Brush GreenBrush = Freeze(Color.FromRgb(0x2F, 0xB3, 0x5C));
     private static readonly Brush RedBrush = Freeze(Color.FromRgb(0xE5, 0x48, 0x4D));
@@ -110,7 +110,7 @@ public partial class RollCallWidgetWindow : WidgetWindowBase
         {
             // The saved placement describes the collapsed card; the detail
             // layer is a temporary peek, not the card's standing size.
-            State.Placement.Height = Math.Max(MinHeight, State.Placement.Height - DetailHeight);
+            State.Placement.Height = Math.Max(MinHeight, State.Placement.Height - _detailExpandedHeight);
         }
         State.CornerRadius = WidgetCornerRadius;
     }
@@ -131,6 +131,7 @@ public partial class RollCallWidgetWindow : WidgetWindowBase
         if (_detailExpanded)
         {
             RebuildDetail();
+            ApplyDetailHeight();
         }
     }
 
@@ -284,17 +285,57 @@ public partial class RollCallWidgetWindow : WidgetWindowBase
             if (expanded)
             {
                 RebuildDetail();
+                ApplyDetailHeight();
             }
             return;
         }
         _detailExpanded = expanded;
-        DetailPanel.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
         DetailToggle.Content = expanded ? "\uE70E" : "\uE70D";
-        Height = Math.Max(MinHeight, Height + (expanded ? DetailHeight : -DetailHeight));
         if (expanded)
         {
+            DetailPanel.Visibility = Visibility.Visible;
             RebuildDetail();
+            ApplyDetailHeight();
         }
+        else
+        {
+            Height = Math.Max(MinHeight, Height - _detailExpandedHeight);
+            _detailExpandedHeight = 0;
+            DetailScroller.ClearValue(ScrollViewer.HeightProperty);
+            DetailPanel.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    /// <summary>
+    /// Snaps the open detail layer to whole lines: the viewport takes the
+    /// largest whole-line prefix that fits the cap (or the whole content
+    /// when it is shorter), and the card grows by exactly that plus the
+    /// panel chrome. Called after every rebuild while open, so a fresh
+    /// scan that changes the line count re-fits instead of clipping.
+    /// A no-op until the window is laid out, when there is no width yet
+    /// to measure wrapped lines against.
+    /// </summary>
+    private void ApplyDetailHeight()
+    {
+        if (!_detailExpanded || !IsLoaded)
+        {
+            return;
+        }
+        DetailScroller.UpdateLayout();
+        var heights = new List<double>(DetailHost.Children.Count);
+        foreach (var child in DetailHost.Children)
+        {
+            if (child is FrameworkElement element)
+            {
+                heights.Add(element.DesiredSize.Height + element.Margin.Top + element.Margin.Bottom);
+            }
+        }
+        var viewport = RollCallDetailLayout.SnapViewportHeight(
+            heights, RollCallDetailLayout.MaxViewportHeight);
+        var delta = RollCallDetailLayout.ExpandedDelta(viewport);
+        Height = Math.Max(MinHeight, Height + (delta - _detailExpandedHeight));
+        DetailScroller.Height = viewport;
+        _detailExpandedHeight = delta;
     }
 
     private void DetailToggle_Click(object sender, RoutedEventArgs e) =>
