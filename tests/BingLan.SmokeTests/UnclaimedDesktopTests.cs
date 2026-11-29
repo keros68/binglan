@@ -57,9 +57,9 @@ internal static class UnclaimedDesktopTests
         var keepId = view.Items.Single(item => item.Path == keep).Id;
         Assert(FileMappingService.Rename(view, keepId, "保留显示名"), "应可修改显示名称");
         FileMappingService.Sort(view, FileMappingSortMode.Name);
-        var order = view.Items.Select(item => item.Id).ToArray();
+        var order = view.Items.OrderBy(item => item.Order).Select(item => item.Id).ToArray();
         Refresh();
-        Assert(view.Items.Select(item => item.Id).SequenceEqual(order), "对账应保留已有映射与顺序");
+        Assert(view.Items.OrderBy(item => item.Order).Select(item => item.Id).SequenceEqual(order), "对账应保留已有映射与顺序");
 
         ordinary.CollectFolders = true;
         Assert(Route(folder).ByBox[ordinary.Id].Single() == folder,
