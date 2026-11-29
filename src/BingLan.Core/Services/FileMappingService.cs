@@ -4,7 +4,7 @@ namespace BingLan.Core.Services;
 
 /// <summary>A file held by more than one box, with the copy to keep.</summary>
 public sealed record DuplicateMapping(string Path, FileMappingState KeptMapping, FileBoxState Keep,
-    IReadOnlyList<FileBoxState> Others, bool SuggestRemove);
+    IReadOnlyList<FileBoxState> Others);
 
 public enum FileMappingSortMode
 {
@@ -80,6 +80,13 @@ public static class FileMappingService
         boxes.Where(box => !box.IsUnclaimedDesktop).SelectMany(box => box.Items)
             .Select(item => item.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
+    public static IReadOnlyList<string> WithoutPathsClaimedByOtherBoxes(IEnumerable<FileBoxState> boxes,
+        FileBoxState target, IReadOnlyList<string> paths)
+    {
+        var claimed = ClaimedPaths(boxes.Where(box => box.Id != target.Id));
+        return paths.Where(path => !claimed.Contains(path)).ToArray();
+    }
+
     /// <summary>
     /// A file lives in one box: after the user adds it to <paramref name="target"/>, removes
     /// it from every other box, keeping its custom name. Returns the boxes it left.
@@ -130,8 +137,7 @@ public static class FileMappingService
             .Where(copies => copies.Count > 1)
             .Select(copies => new DuplicateMapping(
                 copies[0].Item.Path, copies[0].Item, copies[0].Box,
-                copies.Skip(1).Select(entry => entry.Box).ToList(),
-                copies.Skip(1).All(entry => Rank(entry.Box) > 0)))
+                copies.Skip(1).Select(entry => entry.Box).ToList()))
             .ToList();
     }
 
@@ -465,11 +471,7 @@ public static class FileMappingService
     public static int AddPrepared(FileBoxState box, IEnumerable<string> fullPaths, bool explicitImport = true) =>
         AddPaths(box, fullPaths, checkExistence: false, explicitImport);
 
-    internal static int AddPrepared(FileBoxState box, IEnumerable<string> fullPaths, IReadOnlyDictionary<string, string> titles) =>
-        AddPaths(box, fullPaths, checkExistence: false, explicitImport: false, titles);
-
-    private static int AddPaths(FileBoxState box, IEnumerable<string> paths, bool checkExistence, bool explicitImport = true,
-        IReadOnlyDictionary<string, string>? titles = null)
+    private static int AddPaths(FileBoxState box, IEnumerable<string> paths, bool checkExistence, bool explicitImport = true)
     {
         var known = box.Items.Select(x => x.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var added = 0;
@@ -500,7 +502,6 @@ public static class FileMappingService
             box.Items.Add(new FileMappingState
             {
                 Path = path,
-                Title = titles?.GetValueOrDefault(path),
                 Order = box.Items.Count
             });
             added++;

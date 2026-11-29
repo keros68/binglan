@@ -155,12 +155,7 @@ public sealed partial class WidgetCoordinator
                 return new MoveWidgetResult(false, "请先开启多屏模式并连接副屏", null);
             }
             var monitors = MonitorIdentityResolver.ResolveConnected();
-            var result = _multiScreen.MoveWindowToScreen(window, targetScreenKey, monitors);
-            if (result.Succeeded && window is FileBoxWindow)
-            {
-                SyncUnclaimedDesktopPreferenceAfterBoxChange();
-            }
-            return result;
+            return _multiScreen.MoveWindowToScreen(window, targetScreenKey, monitors);
         }
     };
 

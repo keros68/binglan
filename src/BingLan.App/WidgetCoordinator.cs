@@ -1276,6 +1276,7 @@ public sealed partial class WidgetCoordinator : IDisposable
         _edgeDock.CollapseAllExpanded();
         if (_desktopSurfaceWatcher.IsDesktopShown)
         {
+            SyncUnclaimedDesktopWindow();
             var slot = RaiseCardsAboveDesktop();
             _topBar.SetDesktopShown(true, slot, _desktopSurfaceWatcher.IsTopmostLayerRequired);
             _cornerReveal.Raise();
@@ -1839,7 +1840,7 @@ public sealed partial class WidgetCoordinator : IDisposable
                 PinBoundApp = PinBoundApp,
                 IsCleanDesktopEnabled = () => _state.CleanDesktopEnabled,
                 ReadUnclaimedDesktopSettings = ReadUnclaimedDesktopSettings,
-                SetUnclaimedDesktopPreference = SetUnclaimedDesktopPreference,
+                SetUnclaimedDesktopEnabled = SetUnclaimedDesktopEnabled,
                 ShowUnclaimedDesktopNow = ShowUnclaimedDesktopNow,
                 FindDuplicateMappings = FindDuplicateMappings,
                 RemoveDuplicateMappings = RemoveDuplicateMappings,
@@ -3218,7 +3219,7 @@ public sealed partial class WidgetCoordinator : IDisposable
             case FileBoxWindow box:
                 var tabIds = box.Tabs.Select(tab => tab.Id).ToHashSet();
                 _state.FileBoxes.RemoveAll(x => tabIds.Contains(x.Id));
-                SyncUnclaimedDesktopPreferenceAfterBoxChange();
+                _settingsWindow?.RefreshUnclaimedDesktopSettings();
                 // Category boxes the user deleted are not created again by organising.
                 foreach (var tab in box.Tabs)
                 {
@@ -3496,16 +3497,12 @@ public sealed partial class WidgetCoordinator : IDisposable
                 var items = _state.FileBoxes.Where(box => !box.IsUnclaimedDesktop)
                     .SelectMany(box => box.Items).Select(item => (item.Id, item.Path)).ToArray();
                 var readDesktop = _state.CleanDesktopEnabled;
-                var routing = readDesktop && UnclaimedDesktopRules.FindTarget(_state) is not null;
-                var (gonePaths, parents, desktop, prepared) = await Task.Run(() =>
+                var (gonePaths, parents, desktop) = await Task.Run(() =>
                 {
                     var desktop = readDesktop ? FileMappingService.ReadDesktopEntries(DesktopDirectories()) : null;
                     return (FileMappingService.CollectGonePaths(items),
                         FileMappingService.CollectExistingParentDirectories(items.Select(item => item.Path)),
-                        desktop,
-                        routing && desktop is not null
-                            ? FileMappingService.PrepareAutomaticDesktopEntries(desktop.Entries)
-                            : null);
+                        desktop);
                 });
                 if (_isExiting || !UnclaimedDesktopRules.IsAutomationEffective(_state))
                 {
@@ -3530,7 +3527,7 @@ public sealed partial class WidgetCoordinator : IDisposable
                 _mappingWatcher.UpdateWatchedDirectories(parents);
                 if (_state.CleanDesktopEnabled && desktop is not null)
                 {
-                    RefreshUnclaimedDesktopMappings(desktop, prepared);
+                    RefreshUnclaimedDesktopMappings(desktop);
                 }
             }
             while (_sweepGoneAgain && !_isExiting);
@@ -3604,8 +3601,7 @@ public sealed partial class WidgetCoordinator : IDisposable
         {
             _mappingWatcher.RequestSweep();
         }
-        if (prepared.Entries.Count == 0
-            || (_state.CleanDesktopEnabled && UnclaimedDesktopRules.FindTarget(_state) is not null))
+        if (prepared.Entries.Count == 0)
         {
             return prepared.TemporarilyHiddenPaths;
         }

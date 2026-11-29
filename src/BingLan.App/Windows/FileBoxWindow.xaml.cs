@@ -89,6 +89,7 @@ public partial class FileBoxWindow : WidgetWindowBase
             TemporarilyHideButton.Visibility = Visibility.Visible;
             FileBoxEmptyTitleText.Text = "没有未归类的桌面项目";
             FileBoxEmptyGuideText.Visibility = Visibility.Collapsed;
+            FileList.IsVisibleChanged += (_, _) => RefreshUnclaimedHighlights();
         }
         ApplyAppearance(state.Appearance);
         FileList.ItemsSource = _items;
@@ -1598,9 +1599,10 @@ public partial class FileBoxWindow : WidgetWindowBase
             return;
         }
 
+        var movedFrom = ReleaseFromOtherBoxes(State, [tile.Mapping]);
         ReloadItems();
         NotifyStateChanged();
-        StatusText.Text = "已重新定位映射";
+        StatusText.Text = "已重新定位映射" + FormatMovedFrom(movedFrom);
     }
 
     private void Open(FileTile tile)
@@ -2276,7 +2278,7 @@ public partial class FileBoxWindow : WidgetWindowBase
 
     internal async Task<int> AddMappingsAsync(
         IEnumerable<string> paths, Func<string, ImageSource?>? iconLoader = null) =>
-        (await PrepareAndAddMappingsForTabAsync(State, paths, countInvalid: false, iconLoader)).Added;
+        (await PrepareAndAddMappingsForTabAsync(State, paths, countInvalid: false, moveExisting: true, iconLoader)).Added;
 
     /// <summary>Paths already held by a box on any screen.</summary>
     internal Func<IReadOnlySet<string>> ClaimedPaths { get; set; } = () => new HashSet<string>();
@@ -2285,18 +2287,22 @@ public partial class FileBoxWindow : WidgetWindowBase
     internal Func<FileBoxState, IReadOnlyList<FileMappingState>, IReadOnlyList<string>> ReleaseFromOtherBoxes
         { get; set; } = (_, _) => [];
 
-    private IReadOnlyList<string> _movedFromTitles = [];
+    internal Func<FileBoxState, IReadOnlyList<string>, IReadOnlyList<string>> ExcludeClaimedByOtherBoxes
+        { get; set; } = (_, paths) => paths;
 
-    internal async Task<(int Added, int Invalid, int Total)> PrepareAndAddMappingsForTabAsync(
+    private static string FormatMovedFrom(IReadOnlyList<string> titles) =>
+        titles.Count > 0 ? $"；已从{string.Join("、", titles.Select(title => $"「{title}」"))}移到这里" : string.Empty;
+
+    private async Task<(int Added, int Invalid, int Total, IReadOnlyList<string> MovedFrom)> PrepareAndAddMappingsForTabAsync(
         FileBoxState targetTab,
         IEnumerable<string> paths,
         bool countInvalid,
+        bool moveExisting,
         Func<string, ImageSource?>? iconLoader = null)
     {
-        _movedFromTitles = [];
         if (targetTab.IsUnclaimedDesktop)
         {
-            return (0, 0, 0);
+            return (0, 0, 0, []);
         }
 
         var knownPaths = (targetTab.Id == State.Id
@@ -2311,7 +2317,7 @@ public partial class FileBoxWindow : WidgetWindowBase
             .ToArray();
         if (candidates.Length == 0)
         {
-            return (0, countInvalid ? normalized.Length : 0, normalized.Length);
+            return (0, countInvalid ? normalized.Length : 0, normalized.Length, []);
         }
 
         var loadIcons = targetTab.Id == State.Id;
@@ -2326,33 +2332,36 @@ public partial class FileBoxWindow : WidgetWindowBase
         });
         if (existingCandidates.Length == 0 || _closeCts.IsCancellationRequested || !ContainsBox(targetTab.Id))
         {
-            return (0, invalid, normalized.Length);
+            return (0, invalid, normalized.Length, []);
         }
 
-        var added = CommitPreparedMappingsForTab(targetTab, existingCandidates, preparedIcons, explicitImport: true);
-        return (added, invalid, normalized.Length);
+        var (added, movedFrom) = CommitPreparedMappingsForTab(targetTab, existingCandidates, preparedIcons,
+            explicitImport: true, moveExisting);
+        return (added, invalid, normalized.Length, movedFrom);
     }
 
-    private int CommitPreparedMappingsForTab(FileBoxState targetTab, IReadOnlyList<string> paths,
-        IReadOnlyDictionary<string, ImageSource?>? preparedIcons, bool explicitImport)
+    private (int Added, IReadOnlyList<string> MovedFrom) CommitPreparedMappingsForTab(
+        FileBoxState targetTab, IReadOnlyList<string> paths, IReadOnlyDictionary<string, ImageSource?>? preparedIcons,
+        bool explicitImport, bool moveExisting)
     {
         CaptureState();
+        if (!moveExisting)
+        {
+            paths = ExcludeClaimedByOtherBoxes(targetTab, paths);
+        }
         var existingIds = targetTab.Items.Select(item => item.Id).ToHashSet();
         var added = FileMappingService.AddPrepared(targetTab, paths, explicitImport);
         if (added == 0)
         {
-            return 0;
+            return (0, []);
         }
 
         var newMappings = targetTab.Items
             .Where(item => !existingIds.Contains(item.Id))
             .OrderBy(item => item.Order)
             .ToList();
-        if (explicitImport)
-        {
-            // Before the tiles are built, so a name carried over from the old box shows.
-            _movedFromTitles = ReleaseFromOtherBoxes(targetTab, newMappings);
-        }
+        // Inherit the source name before building the tiles.
+        var movedFrom = moveExisting ? ReleaseFromOtherBoxes(targetTab, newMappings) : [];
         if (targetTab.Id == State.Id)
         {
             var addedTiles = new List<FileTile>(newMappings.Count);
@@ -2386,7 +2395,7 @@ public partial class FileBoxWindow : WidgetWindowBase
             RefreshTabStripItems();
             NotifyStateChanged();
         }
-        return added;
+        return (added, movedFrom);
     }
 
     internal int RemoveGoneMappings(IReadOnlyDictionary<Guid, string> gonePaths)

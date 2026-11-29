@@ -7,51 +7,27 @@ namespace BingLan.App;
 public sealed partial class WidgetCoordinator
 {
     private bool _unclaimedDesktopNeedsScan = true;
-    private bool _unclaimedDesktopRoutePending;
     private bool _unclaimedDesktopScanned;
     private readonly HashSet<string> _unclaimedHighlightPaths = new(StringComparer.OrdinalIgnoreCase);
 
     private FileBoxState? UnclaimedDesktopBox =>
         _state.FileBoxes.FirstOrDefault(box => box.IsUnclaimedDesktop);
 
-    private (UnclaimedDesktopMode Mode, Guid? TargetId, bool TemporarilyHidden, IReadOnlyList<FileBoxState> Targets)
-        ReadUnclaimedDesktopSettings() =>
-        (_state.UnclaimedDesktopMode, _state.UnclaimedDesktopTargetBoxId,
-            UnclaimedDesktopRules.IsTemporarilyHidden(_state, UnclaimedDesktopBox),
-            UnclaimedDesktopRules.EligibleTargets(_state.FileBoxes).ToList());
+    private (bool Enabled, bool TemporarilyHidden) ReadUnclaimedDesktopSettings() =>
+        (_state.UnclaimedDesktopEnabled, UnclaimedDesktopRules.IsTemporarilyHidden(_state, UnclaimedDesktopBox));
 
-    private void SetUnclaimedDesktopPreference(UnclaimedDesktopMode mode, Guid? targetId)
+    private void SetUnclaimedDesktopEnabled(bool enabled)
     {
-        if (mode == _state.UnclaimedDesktopMode && targetId == _state.UnclaimedDesktopTargetBoxId)
+        if (enabled == _state.UnclaimedDesktopEnabled)
         {
             return;
         }
-        UnclaimedDesktopRules.SetPreference(_state, mode, targetId);
-        UnclaimedDesktopRules.NormalizePreference(_state);
-        _unclaimedDesktopRoutePending = _state.UnclaimedDesktopMode == UnclaimedDesktopMode.RouteToBox;
+
+        UnclaimedDesktopRules.SetEnabled(_state, enabled);
         _unclaimedHighlightPaths.Clear();
-        if (_state.CleanDesktopEnabled)
-        {
-            _mappingWatcher.RequestSweep();
-        }
         SyncUnclaimedDesktopWindow();
         _settingsWindow?.RefreshUnclaimedDesktopSettings();
         ScheduleSave();
-    }
-
-    private void SyncUnclaimedDesktopPreferenceAfterBoxChange()
-    {
-        if (UnclaimedDesktopRules.NormalizePreference(_state))
-        {
-            _unclaimedDesktopRoutePending = false;
-            if (_state.CleanDesktopEnabled)
-            {
-                _mappingWatcher.RequestSweep();
-            }
-            SyncUnclaimedDesktopWindow();
-            ScheduleSave();
-        }
-        _settingsWindow?.RefreshUnclaimedDesktopSettings();
     }
 
     private void ShowUnclaimedDesktopNow()
@@ -75,7 +51,7 @@ public sealed partial class WidgetCoordinator
         ScheduleSave();
     }
 
-    private void RefreshUnclaimedDesktopMappings(DesktopEntrySnapshot desktop, PreparedDesktopEntries? prepared)
+    private void RefreshUnclaimedDesktopMappings(DesktopEntrySnapshot desktop)
     {
         var view = EnsureUnclaimedDesktopBox();
         if (view is null)
@@ -83,28 +59,8 @@ public sealed partial class WidgetCoordinator
             return;
         }
 
-        SyncUnclaimedDesktopPreferenceAfterBoxChange();
-        if (UnclaimedDesktopRules.FindTarget(_state) is { } target)
-        {
-            if (prepared is null)
-            {
-                // The target was chosen after this scan started; the next one reads the file types.
-                _mappingWatcher.RequestSweep();
-                return;
-            }
-            foreach (var (boxId, paths) in UnclaimedDesktopRules.PlanRoute(view, prepared, _state.FileBoxes, target))
-            {
-                var box = _state.FileBoxes.First(candidate => candidate.Id == boxId);
-                if (UnclaimedDesktopRules.AppendToTarget(view, box, paths) > 0)
-                {
-                    FindPrimaryFileBoxWindow(box.Id)?.RefreshDesktopReconciledItems(box);
-                    ScheduleSave();
-                }
-            }
-        }
-
         var (append, remove) = UnclaimedDesktopRules.Plan(view, desktop, _state.FileBoxes);
-        if (_unclaimedDesktopScanned && _state.UnclaimedDesktopMode != UnclaimedDesktopMode.Hidden
+        if (_unclaimedDesktopScanned && _state.UnclaimedDesktopEnabled
             && append.Count > 0)
         {
             var previousPaths = view.Items.Select(item => item.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -125,7 +81,6 @@ public sealed partial class WidgetCoordinator
         }
         _unclaimedDesktopScanned = true;
         _unclaimedDesktopNeedsScan = false;
-        _unclaimedDesktopRoutePending = false;
         SyncUnclaimedDesktopWindow(delayEmptyClose: true);
         _settingsWindow?.RefreshUnclaimedDesktopSettings();
     }
@@ -138,22 +93,25 @@ public sealed partial class WidgetCoordinator
         }
         var view = UnclaimedDesktopBox;
         var window = _windows.OfType<FileBoxWindow>().FirstOrDefault(box => box.IsUnclaimedDesktop);
-        var shouldShow = _rootWindowsRestored && CanPresentRootWidgets && !_unclaimedDesktopNeedsScan
-            && UnclaimedDesktopRules.ShouldShowWindow(_state, view);
-        if (!shouldShow)
+        var hasVisibleItems = !_unclaimedDesktopNeedsScan && UnclaimedDesktopRules.ShouldShowWindow(_state, view);
+        if (!_rootWindowsRestored || !CanPresentRootWidgets || !hasVisibleItems)
         {
             if (window is null)
             {
                 return;
             }
             if (_rootWindowsRestored && _state.CleanDesktopEnabled && !_unclaimedDesktopNeedsScan
-                && _state.UnclaimedDesktopMode != UnclaimedDesktopMode.Hidden && view is { Items.Count: 0 }
+                && _state.UnclaimedDesktopEnabled && view is { Items.Count: 0 }
                 && window.IsVisible && (delayEmptyClose || window.IsWaitingToCloseEmpty))
             {
                 window.CloseWhenEmptyAfterInteraction(() => SyncUnclaimedDesktopWindow());
                 return;
             }
 
+            if (hasVisibleItems)
+            {
+                _unclaimedHighlightPaths.UnionWith(window.PendingUnclaimedHighlightPaths);
+            }
             Capture(window);
             _windows.Remove(window);
             _windowsHiddenFromTray.Remove(window);
@@ -169,11 +127,7 @@ public sealed partial class WidgetCoordinator
         }
 
         window?.CancelEmptyClose();
-        if (_desktopHidden || _temporaryNativeDesktopActive || _gameModeActive || _desktopSurfaceWatcher.IsDesktopShown)
-        {
-            return;
-        }
-        if (window?.IsVisible != true && _unclaimedDesktopRoutePending)
+        if (_desktopHidden || _temporaryNativeDesktopActive || _gameModeActive)
         {
             return;
         }
@@ -191,6 +145,10 @@ public sealed partial class WidgetCoordinator
         {
             window.HighlightNewUnclaimedItems(_unclaimedHighlightPaths);
             _unclaimedHighlightPaths.Clear();
+        }
+        else
+        {
+            window.RefreshUnclaimedHighlights();
         }
     }
 }

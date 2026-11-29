@@ -3,13 +3,6 @@ using System.Text.Json.Serialization;
 
 namespace BingLan.Core.Models;
 
-public enum UnclaimedDesktopMode
-{
-    ShowOnNewItems,
-    RouteToBox,
-    Hidden
-}
-
 public sealed class AppState
 {
     public const int CurrentSchemaVersion = 73;
@@ -56,9 +49,7 @@ public sealed class AppState
     /// <summary>Whether the native desktop icons stay hidden while the app runs.</summary>
     public bool CleanDesktopEnabled { get; set; }
 
-    public UnclaimedDesktopMode UnclaimedDesktopMode { get; set; }
-
-    public Guid? UnclaimedDesktopTargetBoxId { get; set; }
+    public bool UnclaimedDesktopEnabled { get; set; } = true;
 
     public List<string> UnclaimedDesktopDismissedPaths { get; set; } = [];
 

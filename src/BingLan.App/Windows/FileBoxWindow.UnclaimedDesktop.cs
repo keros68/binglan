@@ -11,7 +11,10 @@ public partial class FileBoxWindow
     private DispatcherTimer? _emptyCloseTimer;
     private DispatcherTimer? _unclaimedHighlightTimer;
     private long? _emptyIdleSince;
-    private readonly Dictionary<string, long> _unclaimedHighlights = new(StringComparer.OrdinalIgnoreCase);
+    private const int UnclaimedHighlightMilliseconds = 3000;
+    private long _unclaimedVisibleElapsed;
+    private long? _unclaimedVisibleSince;
+    private readonly Dictionary<string, long?> _unclaimedHighlights = new(StringComparer.OrdinalIgnoreCase);
 
     internal event Action<FileBoxWindow>? TemporarilyHideRequested;
     internal event Action? StopShowingRequested;
@@ -59,6 +62,7 @@ public partial class FileBoxWindow
         {
             ReloadItems();
             PruneSelection();
+            RefreshUnclaimedHighlights();
         }
         if (IsGrouped)
         {
@@ -106,12 +110,14 @@ public partial class FileBoxWindow
         _emptyIdleSince = null;
     }
 
+    internal IEnumerable<string> PendingUnclaimedHighlightPaths =>
+        _unclaimedHighlights.Where(pair => pair.Value is null).Select(pair => pair.Key);
+
     internal void HighlightNewUnclaimedItems(IEnumerable<string> paths)
     {
-        var expiresAt = Environment.TickCount64 + 3000;
         foreach (var path in paths)
         {
-            _unclaimedHighlights[path] = expiresAt;
+            _unclaimedHighlights.TryAdd(path, null);
         }
         if (_unclaimedHighlightTimer is null)
         {
@@ -121,26 +127,54 @@ public partial class FileBoxWindow
         RefreshUnclaimedHighlights();
     }
 
-    private void RefreshUnclaimedHighlights()
+    internal void RefreshUnclaimedHighlights()
     {
-        var now = Environment.TickCount64;
-        foreach (var path in _unclaimedHighlights.Where(pair => pair.Value <= now).Select(pair => pair.Key).ToArray())
+        if (!IsUnclaimedDesktop || _unclaimedHighlightTimer is not { } timer)
         {
-            _unclaimedHighlights.Remove(path);
+            return;
         }
-        // A static highlight works with reduced motion and high contrast.
+
+        var now = Environment.TickCount64;
+        if (_unclaimedVisibleSince is { } visibleSince)
+        {
+            _unclaimedVisibleElapsed += now - visibleSince;
+        }
+        var itemsVisible = FileList.IsVisible && !State.IsCollapsed && !_isIdleHiddenVisual
+            && (!IsEdgeDocked || IsEdgeDockExpanded);
+        _unclaimedVisibleSince = itemsVisible && _unclaimedHighlights.Count > 0 ? now : null;
+
+        var paths = State.Items.Select(item => item.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var (path, expiresAt) in _unclaimedHighlights.ToArray())
+        {
+            if (!paths.Contains(path) || expiresAt <= _unclaimedVisibleElapsed)
+            {
+                _unclaimedHighlights.Remove(path);
+            }
+            else if (itemsVisible && expiresAt is null)
+            {
+                _unclaimedHighlights[path] = _unclaimedVisibleElapsed + UnclaimedHighlightMilliseconds;
+            }
+        }
+
+        // Pending items keep the edge tab highlighted until the list becomes visible.
+        EdgeDockTab.Tag = _unclaimedHighlights.ContainsValue(null) ? "PendingUnclaimedItems" : null;
         foreach (var tile in _items)
         {
             tile.IsNewUnclaimedItem = _unclaimedHighlights.ContainsKey(tile.Path);
         }
-        if (_unclaimedHighlightTimer is { } timer)
+
+        timer.Stop();
+        if (_unclaimedHighlights.Count == 0)
         {
-            timer.Stop();
-            if (_unclaimedHighlights.Count > 0)
-            {
-                timer.Interval = TimeSpan.FromMilliseconds(_unclaimedHighlights.Values.Min() - now);
-                timer.Start();
-            }
+            _unclaimedVisibleSince = null;
+            _unclaimedVisibleElapsed = 0;
+            _unclaimedHighlightTimer = null;
+        }
+        else if (itemsVisible)
+        {
+            var nextExpiry = _unclaimedHighlights.Values.Min()!.Value;
+            timer.Interval = TimeSpan.FromMilliseconds(nextExpiry - _unclaimedVisibleElapsed);
+            timer.Start();
         }
     }
 }

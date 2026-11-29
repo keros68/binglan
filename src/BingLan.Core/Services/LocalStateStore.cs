@@ -1376,13 +1376,20 @@ public sealed class LocalStateStore
 
         if (state.SchemaVersion < 73)
         {
-            state.UnclaimedDesktopMode = UnclaimedDesktopMode.ShowOnNewItems;
-            state.UnclaimedDesktopTargetBoxId = null;
+            state.UnclaimedDesktopEnabled = true;
             state.UnclaimedDesktopDismissedPaths = [];
         }
         state.UnclaimedDesktopDismissedPaths = UnclaimedDesktopRules.NormalizePaths(
             state.UnclaimedDesktopDismissedPaths);
-        UnclaimedDesktopRules.NormalizePreference(state);
+        if (state.ExtensionData is { } extensionData)
+        {
+            foreach (var key in extensionData.Keys.Where(key =>
+                key.Equals("UnclaimedDesktopMode", StringComparison.OrdinalIgnoreCase)
+                || key.Equals("UnclaimedDesktopTargetBoxId", StringComparison.OrdinalIgnoreCase)).ToArray())
+            {
+                extensionData.Remove(key);
+            }
+        }
         state.SchemaVersion = AppState.CurrentSchemaVersion;
     }
 

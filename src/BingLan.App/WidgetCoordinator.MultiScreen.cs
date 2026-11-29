@@ -96,7 +96,6 @@ public sealed partial class WidgetCoordinator
             _rootWindowsRestored = true;
             RestoreRootWindows();
         }
-        SyncUnclaimedDesktopPreferenceAfterBoxChange();
     }
 
     private void ShowRootWindow(WidgetWindowBase window)

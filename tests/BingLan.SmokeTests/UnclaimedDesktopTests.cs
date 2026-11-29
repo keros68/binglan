@@ -13,8 +13,8 @@ internal static class UnclaimedDesktopTests
         {
             TestReconciliation(temp.FullName);
             TestMigration(Path.Combine(temp.FullName, "state"));
-            TestDisplayModes(Path.Combine(temp.FullName, "modes"));
-            TestTargetAppendTitles(temp.FullName);
+            TestDisplayPreference(Path.Combine(temp.FullName, "display"));
+            TestBatchCommitAndRelink(Path.Combine(temp.FullName, "batch"));
             TestOneBoxPerFile(Path.Combine(temp.FullName, "one-box"));
         }
         finally
@@ -187,7 +187,7 @@ internal static class UnclaimedDesktopTests
             "保存后应保留唯一的主屏视图和布局，并清除分类、组合和单卡隐藏设置");
     }
 
-    private static void TestDisplayModes(string dataDirectory)
+    private static void TestDisplayPreference(string dataDirectory)
     {
         var desktop = Directory.CreateDirectory(Path.Combine(dataDirectory, "desktop")).FullName;
         var store = new LocalStateStore(Path.Combine(dataDirectory, "settings"));
@@ -204,21 +204,18 @@ internal static class UnclaimedDesktopTests
         FileMappingService.AddPrepared(view, [original]);
         var originalMapping = view.Items.Single().Id;
 
-        Assert(new AppState() is { UnclaimedDesktopMode: UnclaimedDesktopMode.ShowOnNewItems,
-            UnclaimedDesktopTargetBoxId: null, UnclaimedDesktopDismissedPaths.Count: 0 },
-            "新状态默认有新文件时显示，且未配置目标和隐藏记录");
+        Assert(new AppState() is { UnclaimedDesktopEnabled: true, UnclaimedDesktopDismissedPaths.Count: 0 },
+            "新状态默认显示未归类文件");
         var legacy = new AppState
         {
             SchemaVersion = 72, CleanDesktopEnabled = true, FileBoxes = [view],
-            UnclaimedDesktopMode = UnclaimedDesktopMode.Hidden,
-            UnclaimedDesktopTargetBoxId = Guid.NewGuid(), UnclaimedDesktopDismissedPaths = [original]
+            UnclaimedDesktopEnabled = false, UnclaimedDesktopDismissedPaths = [original]
         };
         File.WriteAllText(store.StatePath, System.Text.Json.JsonSerializer.Serialize(legacy));
         var state = store.Load();
         view = state.FileBoxes.Single();
         Assert(state.SchemaVersion == AppState.CurrentSchemaVersion
-            && state.UnclaimedDesktopMode == UnclaimedDesktopMode.ShowOnNewItems
-            && state.UnclaimedDesktopTargetBoxId is null && state.UnclaimedDesktopDismissedPaths.Count == 0
+            && state.UnclaimedDesktopEnabled && state.UnclaimedDesktopDismissedPaths.Count == 0
             && view.Id == legacy.FileBoxes.Single().Id && view.Items.Single().Id == originalMapping
             && view is { IsCollapsed: true, ExpandedHeight: 332, Placement.Left: 155, Placement.Top: 85,
                 EdgeDockSide: FileBoxEdgeDockSide.Left, EdgeDockOffsetDip: 148 },
@@ -227,14 +224,6 @@ internal static class UnclaimedDesktopTests
         void Reconcile()
         {
             var entries = FileMappingService.ReadDesktopEntries([desktop]);
-            if (UnclaimedDesktopRules.FindTarget(state) is { } target)
-            {
-                foreach (var (boxId, paths) in UnclaimedDesktopRules.PlanRoute(view,
-                    FileMappingService.PrepareAutomaticDesktopEntries(entries.Entries), state.FileBoxes, target))
-                {
-                    UnclaimedDesktopRules.AppendToTarget(view, state.FileBoxes.Single(box => box.Id == boxId), paths);
-                }
-            }
             var (append, remove) = UnclaimedDesktopRules.Plan(view, entries, state.FileBoxes);
             FileMappingService.RemoveGone(view, remove);
             FileMappingService.AddPrepared(view, append, explicitImport: false);
@@ -273,68 +262,29 @@ internal static class UnclaimedDesktopTests
         Assert(UnclaimedDesktopRules.IsTemporarilyHidden(state, view),
             "保存时先删后写不应让已暂时隐藏的项目唤回盒子");
 
-        var targetBox = new FileBoxState { GroupId = Guid.NewGuid(), AutoCollectExcludedPaths = [newcomer] };
-        var claimedBox = new FileBoxState { GroupId = targetBox.GroupId };
-        var onOtherScreen = new FileBoxState { ScreenKey = "secondary" };
-        state.FileBoxes.AddRange([targetBox, claimedBox, onOtherScreen]);
-        Assert(UnclaimedDesktopRules.EligibleTargets(state.FileBoxes).SequenceEqual([targetBox, claimedBox]),
-            "组合标签页可作目标，只列主屏普通盒");
-        var alreadyMapped = Path.Combine(desktop, "claimed.txt");
-        File.WriteAllText(alreadyMapped, "");
-        FileMappingService.AddPrepared(onOtherScreen, [alreadyMapped]);
-
-        UnclaimedDesktopRules.SetPreference(state, UnclaimedDesktopMode.RouteToBox, targetBox.Id);
-        Assert(state.UnclaimedDesktopDismissedPaths.Count == 0, "切换模式清除隐藏记录");
+        UnclaimedDesktopRules.SetEnabled(state, false);
+        Assert(state.UnclaimedDesktopDismissedPaths.Count == 0, "切换开关清除暂时隐藏记录");
+        var tracked = Path.Combine(desktop, "tracked.txt");
+        File.WriteAllText(tracked, "tracked");
         Reconcile();
-        Assert(targetBox.Items.Single().Path == original && view.Items.Single().Path == newcomer
-            && UnclaimedDesktopRules.ShouldShowWindow(state, view), "分配未认领项目，排除项目回到未归类");
-        UnclaimedDesktopRules.Dismiss(state, view);
-        Reconcile();
-        Assert(UnclaimedDesktopRules.IsTemporarilyHidden(state, view), "排除项目适用暂时隐藏");
-        Assert(FileMappingService.Transfer(view, targetBox, view.Items.Single().Id)
-            && targetBox.AutoCollectExcludedPaths.Count == 0, "手动放回目标盒解除排除");
-        Reconcile();
-
-        var documents = new FileBoxState { CollectExtensions = [".pdf"] };
-        state.FileBoxes.Add(documents);
-        var report = Path.Combine(desktop, "report.pdf");
-        var note = Path.Combine(desktop, "note.md");
-        File.WriteAllText(report, "");
-        File.WriteAllText(note, "");
-        Reconcile();
-        Assert(documents.Items.Single().Path == report && targetBox.Items.Any(item => item.Path == note)
-            && targetBox.Items.All(item => item.Path != report),
-            "指定盒模式下匹配收纳类型的项目进对应盒，其余进指定盒");
-        File.Delete(report);
-        File.Delete(note);
-        FileMappingService.Remove(targetBox, targetBox.Items.Single(item => item.Path == note).Id);
-        documents.Items.Clear();
-        state.FileBoxes.Remove(documents);
-        Reconcile();
-
-        UnclaimedDesktopRules.SetPreference(state, UnclaimedDesktopMode.Hidden, null);
-        var hidden = Path.Combine(desktop, "tracked.txt");
-        File.WriteAllText(hidden, "");
-        Reconcile();
-        Assert(view.Items.Single().Path == hidden && !UnclaimedDesktopRules.ShouldShowWindow(state, view)
-            && !UnclaimedDesktopRules.IsTemporarilyHidden(state, view) && targetBox.Items.Count == 2,
-            "不显示模式持续跟踪，已转入目标的映射保留");
-        Assert(File.ReadAllText(original) == "recreated", "分配只增加映射");
-
-        UnclaimedDesktopRules.SetPreference(state, UnclaimedDesktopMode.RouteToBox, targetBox.Id);
-        state.FileBoxes.Remove(targetBox);
-        Assert(UnclaimedDesktopRules.NormalizePreference(state)
-            && state.UnclaimedDesktopMode == UnclaimedDesktopMode.ShowOnNewItems
-            && state.UnclaimedDesktopTargetBoxId is null, "删除目标盒后回到默认项");
-        foreach (var invalidTarget in new[] { view, onOtherScreen })
-        {
-            UnclaimedDesktopRules.SetPreference(state, UnclaimedDesktopMode.RouteToBox, invalidTarget.Id);
-            Assert(UnclaimedDesktopRules.NormalizePreference(state) && UnclaimedDesktopRules.FindTarget(state) is null,
-                "未归类与副屏盒不可设为目标");
-        }
-        state.UnclaimedDesktopMode = (UnclaimedDesktopMode)99;
+        Assert(view.Items.Any(item => item.Path == tracked) && !UnclaimedDesktopRules.ShouldShowWindow(state, view)
+            && !UnclaimedDesktopRules.IsTemporarilyHidden(state, view), "关闭开关时仍在后台跟踪");
         store.Save(state);
-        Assert(store.Load().UnclaimedDesktopMode == UnclaimedDesktopMode.ShowOnNewItems, "非法枚举值回到默认项");
+        state = store.Load();
+        view = state.FileBoxes.Single();
+        Assert(!state.UnclaimedDesktopEnabled, "重启后保留关闭状态");
+        UnclaimedDesktopRules.SetEnabled(state, true);
+        Assert(UnclaimedDesktopRules.ShouldShowWindow(state, view), "重新开启时显示已跟踪的项目");
+        UnclaimedDesktopRules.Dismiss(state, view);
+        UnclaimedDesktopRules.ClearDismissed(state);
+        Assert(UnclaimedDesktopRules.ShouldShowWindow(state, view), "现在显示清除暂时隐藏记录");
+
+        File.WriteAllText(store.StatePath, """
+            {"SchemaVersion":73,"UnclaimedDesktopMode":2,"unclaimedDesktopTargetBoxId":null,"FutureSetting":1}
+            """);
+        var preview = store.Load();
+        Assert(preview.UnclaimedDesktopEnabled && preview.ExtensionData?.Keys.SequenceEqual(["FutureSetting"]) == true,
+            "旧预览字段应清除，缺少新字段采用默认值并保留其他扩展字段");
     }
 
     private static void TestOneBoxPerFile(string root)
@@ -371,15 +321,17 @@ internal static class UnclaimedDesktopTests
 
         FileMappingService.AddPrepared(category, [placed]);
         var duplicate = FileMappingService.FindDuplicates([category, other, view]).Single();
-        Assert(duplicate.Keep == other && duplicate.Others.Single() == category && duplicate.SuggestRemove,
-            "整理产生的重复应保留手工盒里的一份并默认清理分类盒");
+        Assert(duplicate.Keep == other && duplicate.Others.Single() == category,
+            "同一文件优先保留手工盒里的一份");
         var copyBox = new FileBoxState { Title = "复制到这里" };
-        FileMappingService.AddPrepared(copyBox, [placed]);
-        Assert(!FileMappingService.FindDuplicates([other, copyBox]).Single().SuggestRemove,
-            "两个手工盒之间的重复默认不清理");
+        FileMappingService.AddPrepared(copyBox, [loose]);
+        FileMappingService.AddPrepared(other, [loose]);
+        var duplicates = FileMappingService.FindDuplicates([category, other, copyBox, view]);
+        Assert(duplicates.Count == 2 && FileMappingService.RemoveDuplicates([]) == 0
+            && category.Items.Count == 1 && copyBox.Items.Count == 1, "没有勾选时不移除任何映射");
         Assert(FileMappingService.RemoveDuplicates([duplicate]) == 1 && category.Items.Count == 0
-            && other.Items.Count == 1 && File.ReadAllText(placed) == "placed",
-            "清理只删除多余映射，不改原文件");
+            && other.Items.Count == 2 && copyBox.Items.Single().Path == loose
+            && File.ReadAllText(placed) == "placed", "清理只移除选中文件的多余映射");
         FileMappingService.AddPrepared(category, [placed]);
         var stale = FileMappingService.FindDuplicates([category, other]).Single();
         other.Items.Clear();
@@ -387,19 +339,46 @@ internal static class UnclaimedDesktopTests
             "要保留的一份已被移走时不再删除剩下的映射");
     }
 
-    private static void TestTargetAppendTitles(string root)
+    private static void TestBatchCommitAndRelink(string root)
     {
-        var existing = new FileMappingState { Path = Path.Combine(root, "existing.txt"), Title = "目标里的名称", Order = 100 };
-        var target = new FileBoxState { Items = [existing] };
-        var named = new FileMappingState { Path = Path.Combine(root, "named.txt"), Title = "未归类里的名称" };
-        var plain = Path.Combine(root, "plain.txt");
-        var view = new FileBoxState { Items = [named] };
+        Directory.CreateDirectory(root);
+        var moved = Path.Combine(root, "moved.txt");
+        var loose = Path.Combine(root, "loose.txt");
+        var alreadyHere = Path.Combine(root, "here.txt");
+        var missing = Path.Combine(root, "missing.txt");
+        File.WriteAllText(moved, "original");
+        File.WriteAllText(loose, "loose");
+        File.WriteAllText(alreadyHere, "here");
 
-        Assert(UnclaimedDesktopRules.AppendToTarget(view, target, [named.Path, plain]) == 2
-            && target.Items.Last().Id == existing.Id && existing.Title == "目标里的名称"
-            && target.Items.Single(item => item.Path == named.Path).Title == named.Title
-            && FileMappingService.GetDisplayName(target.Items.Single(item => item.Path == plain)) == "plain.txt",
-            "追加并重排后，旧映射保留名称，转入项继承自定义名称，新文件使用文件名");
+        var target = new FileBoxState();
+        var other = new FileBoxState { ScreenKey = "secondary" };
+        var unclaimed = new FileBoxState { IsUnclaimedDesktop = true };
+        FileBoxState[] boxes = [target, other, unclaimed];
+        FileMappingService.AddPrepared(target, [alreadyHere, missing]);
+        FileMappingService.AddPrepared(unclaimed, [loose]);
+        var prepared = FileMappingService.PrepareAutomaticDesktopEntries([moved, loose, alreadyHere]);
+        Assert(prepared.Entries.Values.SelectMany(paths => paths).Contains(moved)
+            && !FileMappingService.ClaimedPaths(boxes).Contains(moved),
+            "准备时，待导入项目尚未归属其他盒子");
+
+        FileMappingService.AddPrepared(other, [moved]);
+        var sourceMapping = other.Items.Single();
+        sourceMapping.Title = "原盒名称";
+        var filtered = FileMappingService.WithoutPathsClaimedByOtherBoxes(boxes, target,
+            [moved.ToUpperInvariant(), loose, alreadyHere]);
+        Assert(filtered.SequenceEqual([loose, alreadyHere])
+            && FileMappingService.AddPrepared(target, filtered, explicitImport: true) == 1
+            && other.Items.Single() == sourceMapping
+            && target.Items.All(item => item.Path != moved),
+            "批量提交跳过异步准备期间归属其他屏幕盒的路径，保留其他条目的顺序");
+
+        var invalid = target.Items.Single(item => item.Path == missing);
+        Assert(FileMappingService.Relink(target, invalid.Id, moved), "失效映射应能定位到其他盒已有原文件");
+        var sources = FileMappingService.ReleaseFromOtherBoxes(boxes, target, [invalid]);
+        Assert(sources.SequenceEqual([other]) && other.Items.Count == 0
+            && other.AutoCollectExcludedPaths.Contains(moved, StringComparer.OrdinalIgnoreCase)
+            && invalid.Path == moved && invalid.Title == "原盒名称" && File.ReadAllText(moved) == "original",
+            "重新定位应沿用移动规则，保留来源名称与原文件");
     }
 
     private static void Assert(bool condition, string message)

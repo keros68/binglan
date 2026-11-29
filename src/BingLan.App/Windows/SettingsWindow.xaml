@@ -520,28 +520,15 @@
                             </StackPanel>
                         </local:SettingsRow>
                         <local:SettingsRow x:Name="UnclaimedDesktopRow"
-                                           Header="未归类文件"
-                                           local:SettingsSearch.Keywords="未归类 暂时隐藏 现在显示 放进指定的收纳盒">
+                                           Header="显示未归类文件"
+                                           local:SettingsSearch.Keywords="未归类 暂时隐藏 现在显示">
                             <StackPanel MaxWidth="300">
-                                <ComboBox x:Name="UnclaimedDesktopModeSelector"
-                                          AutomationProperties.Name="未归类文件"
-                                          SelectionChanged="UnclaimedDesktopMode_Changed">
-                                    <ComboBoxItem Content="有新文件时显示"/>
-                                    <ComboBoxItem x:Name="UnclaimedDesktopRouteOption" Content="放进指定的收纳盒"
-                                                  ToolTip="需要主屏上有文件收纳盒"
-                                                  ToolTipService.ShowOnDisabled="True"/>
-                                    <ComboBoxItem Content="不显示"/>
-                                </ComboBox>
-                                <ComboBox x:Name="UnclaimedDesktopTargetSelector"
-                                          Margin="0,6,0,0"
-                                          AutomationProperties.Name="目标收纳盒"
-                                          DisplayMemberPath="Label" SelectedValuePath="Id"
-                                          Visibility="Collapsed"
-                                          DropDownOpened="UnclaimedDesktopTarget_Opened"
-                                          SelectionChanged="UnclaimedDesktopTarget_Changed"/>
-                                <TextBlock x:Name="UnclaimedDesktopTargetHint" Margin="0,6,0,0"
-                                           Style="{StaticResource CaptionStyle}" Visibility="Collapsed"
-                                           Text="选择目标收纳盒"/>
+                                <CheckBox x:Name="UnclaimedDesktopCheckBox"
+                                          HorizontalAlignment="Right"
+                                          AutomationProperties.Name="显示未归类文件"
+                                          Style="{StaticResource ToggleSwitchStyle}"
+                                          Checked="UnclaimedDesktopCheckBox_Changed"
+                                          Unchecked="UnclaimedDesktopCheckBox_Changed"/>
                                 <TextBlock x:Name="UnclaimedDesktopHiddenHint" Margin="0,6,0,0"
                                            Style="{StaticResource CaptionStyle}" TextWrapping="Wrap"
                                            Visibility="Collapsed"

@@ -178,6 +178,7 @@ public partial class FileBoxWindow
         RefreshAutoCollapseTimer();
         RefreshHoverExpandTimer();
         RefreshHoverRevealState();
+        RefreshUnclaimedHighlights();
     }
 
     private PixelRect? CurrentExpansionBounds() =>

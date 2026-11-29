@@ -41,7 +41,6 @@ internal sealed class DuplicateMappingsDialog : Window
             var choice = new CheckBox
             {
                 Content = text,
-                IsChecked = duplicate.SuggestRemove,
                 Margin = new Thickness(0, 0, 0, 10),
                 VerticalContentAlignment = VerticalAlignment.Top,
                 ToolTip = duplicate.Path
@@ -52,16 +51,43 @@ internal sealed class DuplicateMappingsDialog : Window
 
         var hint = new TextBlock
         {
-            Text = "只从收纳盒里移除，原文件不动。两个手工整理的盒子之间的重复默认不勾选，可能是你复制过去的。",
+            Text = "只从收纳盒里移除，原文件不动。",
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(0, 6, 0, 14)
         };
         hint.SetResourceReference(TextBlock.ForegroundProperty, "IceMutedInkBrush");
 
         var cancel = new Button { Content = "取消", IsCancel = true };
-        var confirm = new Button { Content = "移除勾选项", IsDefault = true, Margin = new Thickness(10, 0, 0, 0) };
+        var confirm = new Button { Content = "移除勾选项", IsDefault = true, IsEnabled = false, Margin = new Thickness(10, 0, 0, 0) };
         confirm.SetResourceReference(StyleProperty, "AccentButtonStyle");
         confirm.Click += (_, _) => DialogResult = true;
+        var selectAll = new CheckBox
+        {
+            Content = "全选",
+            IsEnabled = _choices.Count > 0,
+            Margin = new Thickness(0, 0, 0, 10)
+        };
+        var selectedCount = 0;
+        void UpdateSelection(int change)
+        {
+            selectedCount += change;
+            confirm.IsEnabled = selectedCount > 0;
+            selectAll.IsChecked = selectedCount == _choices.Count;
+        }
+        selectAll.Click += (_, _) =>
+        {
+            var selected = selectAll.IsChecked == true;
+            foreach (var (choice, _) in _choices)
+            {
+                choice.IsChecked = selected;
+            }
+        };
+        foreach (var (choice, _) in _choices)
+        {
+            choice.Checked += (_, _) => UpdateSelection(1);
+            choice.Unchecked += (_, _) => UpdateSelection(-1);
+        }
+
         var buttons = new StackPanel
         {
             Orientation = Orientation.Horizontal,
@@ -77,6 +103,7 @@ internal sealed class DuplicateMappingsDialog : Window
             {
                 new TextBlock { Text = "清理重复项", FontSize = 19, FontWeight = FontWeights.SemiBold },
                 hint,
+                selectAll,
                 new ScrollViewer
                 {
                     MaxHeight = 360,

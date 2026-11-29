@@ -358,8 +358,19 @@
                 Width="6"
                 HorizontalAlignment="Left"
                 Visibility="Collapsed"
-                CornerRadius="0,3,3,0"
-                Background="{Binding WidgetHeaderBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"/>
+                CornerRadius="0,3,3,0">
+            <Border.Style>
+                <Style TargetType="Border">
+                    <Setter Property="Background"
+                            Value="{Binding WidgetHeaderBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"/>
+                    <Style.Triggers>
+                        <Trigger Property="Tag" Value="PendingUnclaimedItems">
+                            <Setter Property="Background" Value="{DynamicResource CardFocusBorderBrush}"/>
+                        </Trigger>
+                    </Style.Triggers>
+                </Style>
+            </Border.Style>
+        </Border>
         <!-- 平时全透明模式下的不可见命中层（Alpha=1/255），保证鼠标移入和拖入文件时窗口不被系统点击穿透。 -->
         <Border x:Name="IdleHitSurface"
                 Background="#01FFFFFF"

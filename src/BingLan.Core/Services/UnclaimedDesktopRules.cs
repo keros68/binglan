@@ -7,36 +7,9 @@ public static class UnclaimedDesktopRules
     public const string Title = "未归类";
     private static readonly StringComparer PathComparer = StringComparer.OrdinalIgnoreCase;
 
-    public static IEnumerable<FileBoxState> EligibleTargets(IEnumerable<FileBoxState> boxes) =>
-        boxes.Where(box => !box.IsUnclaimedDesktop && ScreenProfileAccessor.IsPrimary(box.ScreenKey));
-
-    public static FileBoxState? FindTarget(AppState state) =>
-        state.UnclaimedDesktopMode == UnclaimedDesktopMode.RouteToBox
-            ? EligibleTargets(state.FileBoxes).FirstOrDefault(box => box.Id == state.UnclaimedDesktopTargetBoxId)
-            : null;
-
-    public static bool NormalizePreference(AppState state)
+    public static void SetEnabled(AppState state, bool enabled)
     {
-        if (Enum.IsDefined(state.UnclaimedDesktopMode)
-            && (state.UnclaimedDesktopMode == UnclaimedDesktopMode.RouteToBox
-                ? FindTarget(state) is not null
-                : state.UnclaimedDesktopTargetBoxId is null))
-        {
-            return false;
-        }
-
-        SetPreference(state,
-            state.UnclaimedDesktopMode == UnclaimedDesktopMode.Hidden
-                ? UnclaimedDesktopMode.Hidden
-                : UnclaimedDesktopMode.ShowOnNewItems,
-            null);
-        return true;
-    }
-
-    public static void SetPreference(AppState state, UnclaimedDesktopMode mode, Guid? targetBoxId)
-    {
-        state.UnclaimedDesktopMode = mode;
-        state.UnclaimedDesktopTargetBoxId = targetBoxId;
+        state.UnclaimedDesktopEnabled = enabled;
         ClearDismissed(state);
     }
 
@@ -57,7 +30,7 @@ public static class UnclaimedDesktopRules
 
     public static bool ShouldShowWindow(AppState state, FileBoxState? view)
     {
-        if (!state.CleanDesktopEnabled || state.UnclaimedDesktopMode == UnclaimedDesktopMode.Hidden
+        if (!state.CleanDesktopEnabled || !state.UnclaimedDesktopEnabled
             || view is not { Items.Count: > 0 })
         {
             return false;
@@ -68,49 +41,8 @@ public static class UnclaimedDesktopRules
     }
 
     public static bool IsTemporarilyHidden(AppState state, FileBoxState? view) =>
-        state.CleanDesktopEnabled && state.UnclaimedDesktopMode != UnclaimedDesktopMode.Hidden
+        state.CleanDesktopEnabled && state.UnclaimedDesktopEnabled
         && view is { Items.Count: > 0 } && !ShouldShowWindow(state, view);
-
-    /// <summary>
-    /// Where items that are in no box go when a box is designated for them: one that matches
-    /// a box's collect rules or category goes there, the rest go to <paramref name="target"/>.
-    /// An item the user removed from its destination stays in the unclaimed view.
-    /// </summary>
-    public static IReadOnlyDictionary<Guid, IReadOnlyList<string>> PlanRoute(
-        FileBoxState view, PreparedDesktopEntries prepared, IReadOnlyList<FileBoxState> boxes, FileBoxState target)
-    {
-        var distribution = FileMappingService.DistributePreparedAutomatically(
-            prepared, ScreenProfileAccessor.FilterPrimaryFileBoxes(boxes), boxes);
-        var routes = distribution.ByBox.ToDictionary(pair => pair.Key, pair => pair.Value);
-        var excluded = target.AutoCollectExcludedPaths.ToHashSet(PathComparer);
-        var order = view.Items.ToDictionary(item => item.Path, item => item.Order, PathComparer);
-        var rest = distribution.Unclaimed.Values.SelectMany(paths => paths)
-            .Where(path => !excluded.Contains(path))
-            .OrderBy(path => order.GetValueOrDefault(path, int.MaxValue))
-            .ToArray();
-        if (rest.Length > 0)
-        {
-            routes[target.Id] = [.. routes.GetValueOrDefault(target.Id) ?? [], .. rest];
-        }
-        return routes;
-    }
-
-    public static int AppendToTarget(FileBoxState view, FileBoxState target, IReadOnlyList<string> paths)
-    {
-        if (paths.Count == 0)
-        {
-            return 0;
-        }
-        var titles = new Dictionary<string, string>(PathComparer);
-        foreach (var item in view.Items)
-        {
-            if (!string.IsNullOrWhiteSpace(item.Title))
-            {
-                titles.TryAdd(item.Path, item.Title);
-            }
-        }
-        return FileMappingService.AddPrepared(target, paths, titles);
-    }
 
     public static bool IsAutomationEffective(AppState state) =>
         state.FileBoxAutomationEnabled || state.CleanDesktopEnabled;

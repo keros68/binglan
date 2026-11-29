@@ -5708,6 +5708,9 @@ internal static class Program
     {
         var temp = Path.Combine(Path.GetTempPath(), $"BingLan-sampler-{Guid.NewGuid():N}");
         Directory.CreateDirectory(temp);
+        var desktop = Directory.CreateDirectory(
+            Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory)).FullName;
+        var sample = Path.Combine(desktop, $"BingLan-Unclaimed-{Guid.NewGuid():N}.txt");
         var store = new LocalStateStore(temp);
         var savedState = new AppState { CleanDesktopEnabled = true };
         var savedTodo = TodoService.CreateDefaultWidget();
@@ -5723,6 +5726,7 @@ internal static class Program
         var coordinator = new WidgetCoordinator(interactiveQa: true, dataDirectory: temp);
         try
         {
+            File.WriteAllText(sample, "未归类回归测试");
             var state = typeof(WidgetCoordinator)
                 .GetField("_state", System.Reflection.BindingFlags.Instance |
                     System.Reflection.BindingFlags.NonPublic)
@@ -5735,9 +5739,17 @@ internal static class Program
             // The shell steps ride the dispatcher queue; within the logon window they
             // also wait for the desktop to settle, so the wait outlasts that delay.
             var deadline = DateTime.UtcNow.AddSeconds(30);
-            while (!SamplerOf(coordinator).IsRunning && DateTime.UtcNow < deadline)
+            FileBoxWindow? unclaimed = null;
+            while (DateTime.UtcNow < deadline)
             {
                 Pump();
+                unclaimed = Application.Current.Windows.OfType<FileBoxWindow>()
+                    .FirstOrDefault(box => box is { IsUnclaimedDesktop: true, IsVisible: true }
+                        && box.State.Items.Any(item => item.Path == sample));
+                if (unclaimed is not null && SamplerOf(coordinator).IsRunning)
+                {
+                    break;
+                }
                 Thread.Sleep(50);
             }
             Assert(
@@ -5753,10 +5765,11 @@ internal static class Program
             Assert(
                 !state.DesktopExperience.GetComponent(DesktopComponentKind.QuickLaunch).IsVisible,
                 "清爽桌面启动应保留已隐藏的快捷入口");
-            Assert(Application.Current.Windows.OfType<WidgetWindowBase>().Where(window => window.IsVisible)
-                .All(window => window is FileBoxWindow { IsUnclaimedDesktop: true } box
-                    && UnclaimedDesktopRules.ShouldShowWindow(state, box.State)),
-                "已隐藏的组件保持隐藏，未归类盒按扫描结果显示");
+            Assert(unclaimed is not null && UnclaimedDesktopRules.ShouldShowWindow(state, unclaimed.State),
+                "扫描到未归类的桌面文件时必须创建可见的未归类窗口");
+            Assert(Application.Current.Windows.OfType<WidgetWindowBase>()
+                .Where(window => window.IsVisible).SequenceEqual([unclaimed!]),
+                "已隐藏的组件保持隐藏");
 
             state.TopBar.IsEnabled = false;
             InvokeApplyTopBar(coordinator);
@@ -5770,10 +5783,21 @@ internal static class Program
             Pump();
             Assert(
                 SamplerOf(coordinator).IsRunning,
-                "重新启用顶栏后采样服务应随之恢复，不依赖任何卡片窗口");
+                "重新启用顶栏后采样服务应随之恢复，不依赖信息卡片窗口");
+
+            var addFileBox = typeof(WidgetCoordinator).GetMethod("AddFileBox",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+                ?? throw new InvalidOperationException("找不到新建文件收纳盒入口");
+            addFileBox.Invoke(coordinator, null);
+            Pump();
+            var regular = Application.Current.Windows.OfType<FileBoxWindow>()
+                .Single(box => !box.IsUnclaimedDesktop && box.IsVisible);
+            CheckUnclaimedMenu(unclaimed!, expectedVisible: true);
+            CheckUnclaimedMenu(regular, expectedVisible: false);
         }
         finally
         {
+            File.Delete(sample);
             coordinator.Dispose();
             foreach (var window in Application.Current.Windows.OfType<WidgetWindowBase>().ToList())
             {
@@ -5782,6 +5806,28 @@ internal static class Program
             }
             Pump();
             Directory.Delete(temp, true);
+        }
+    }
+
+    private static void CheckUnclaimedMenu(FileBoxWindow window, bool expectedVisible)
+    {
+        var menu = window.ContextMenu ?? throw new InvalidOperationException("收纳盒未创建右键菜单");
+        menu.PlacementTarget = window;
+        menu.IsOpen = true;
+        try
+        {
+            Pump();
+            Assert(menu.IsOpen, "收纳盒右键菜单应能打开");
+            foreach (var header in new[] { "暂时隐藏", "不再显示…" })
+            {
+                var entry = menu.Items.OfType<MenuItem>().Single(item => Equals(item.Header, header));
+                Assert((entry.Visibility == Visibility.Visible) == expectedVisible, $"右键菜单应正确显示「{header}」");
+            }
+        }
+        finally
+        {
+            menu.IsOpen = false;
+            Pump();
         }
     }
 
@@ -7972,6 +8018,8 @@ internal static class Program
                 $"索引应覆盖各页设置行，实际 {index.Count} 项");
             Assert(index.All(entry => entry.Display.StartsWith(entry.Path, StringComparison.Ordinal) && entry.Display.EndsWith(entry.Name, StringComparison.Ordinal)),
                 "结果文字应为“页面 › 设置名”");
+            Assert(window.SearchSettings("未归类").Any(entry => entry.Name == "显示未归类文件"),
+                "未归类关键词应能找到显示开关");
             Assert(window.SearchSettings("开机").Any(entry => entry.Name == "登录 Windows 时启动冰蓝桌面"), "同义词应能找到设置");
             Assert(window.SearchSettings("清爽桌面").Any(entry => entry.Name == "隐藏 Windows 桌面图标"), "旧术语“清爽桌面”应仍能搜到隐藏桌面图标");
             Assert(window.SearchSettings("分组盒").Any(entry => entry.Name == "文件收纳盒自动刷新"), "旧术语“分组盒”应仍能搜到文件收纳盒设置");

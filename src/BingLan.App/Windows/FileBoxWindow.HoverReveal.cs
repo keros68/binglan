@@ -244,6 +244,7 @@ public partial class FileBoxWindow
     private void SetIdleHiddenVisual(bool hidden, bool animate)
     {
         _isIdleHiddenVisual = hidden;
+        RefreshUnclaimedHighlights();
         if (IsEdgeDocked && !IsEdgeDockExpanded)
         {
             return;

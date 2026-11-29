@@ -53,7 +53,7 @@ public sealed partial class WidgetCoordinator
         if (window.IsUnclaimedDesktop)
         {
             window.TemporarilyHideRequested += TemporarilyHideUnclaimedDesktop;
-            window.StopShowingRequested += () => SetUnclaimedDesktopPreference(UnclaimedDesktopMode.Hidden, null);
+            window.StopShowingRequested += () => SetUnclaimedDesktopEnabled(false);
         }
         Wire(window);
         _windows.Add(window);
@@ -261,7 +261,7 @@ public sealed partial class WidgetCoordinator
 
         host.CaptureState();
         _state.FileBoxes.RemoveAll(box => box.Id == tab.Id);
-        SyncUnclaimedDesktopPreferenceAfterBoxChange();
+        _settingsWindow?.RefreshUnclaimedDesktopSettings();
         if (_state.CleanDesktopEnabled)
         {
             _mappingWatcher.RequestSweep();

@@ -170,10 +170,9 @@ public sealed class SettingsMaintenance
     public Action ApplyGlass { get; init; } = () => { };
     public Func<bool> IsCleanDesktopEnabled { get; init; } = () => false;
 
-    public Func<(UnclaimedDesktopMode Mode, Guid? TargetId, bool TemporarilyHidden, IReadOnlyList<FileBoxState> Targets)>
-        ReadUnclaimedDesktopSettings { get; init; } = () => (UnclaimedDesktopMode.ShowOnNewItems, null, false, []);
+    public Func<(bool Enabled, bool TemporarilyHidden)> ReadUnclaimedDesktopSettings { get; init; } = () => (true, false);
 
-    public Action<UnclaimedDesktopMode, Guid?> SetUnclaimedDesktopPreference { get; init; } = (_, _) => { };
+    public Action<bool> SetUnclaimedDesktopEnabled { get; init; } = _ => { };
 
     public Action ShowUnclaimedDesktopNow { get; init; } = () => { };
 

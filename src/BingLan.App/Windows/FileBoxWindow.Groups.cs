@@ -331,7 +331,7 @@ public partial class FileBoxWindow
             return 0;
         }
 
-        return (await PrepareAndAddMappingsForTabAsync(targetTab, paths, countInvalid: false, iconLoader)).Added;
+        return (await PrepareAndAddMappingsForTabAsync(targetTab, paths, countInvalid: false, moveExisting: false, iconLoader)).Added;
     }
 
     internal int AddPreparedAutomaticMappingsToBox(Guid boxId, IReadOnlyList<string> paths)
@@ -342,7 +342,7 @@ public partial class FileBoxWindow
             return 0;
         }
 
-        return CommitPreparedMappingsForTab(targetTab, paths, preparedIcons: null, explicitImport: false);
+        return CommitPreparedMappingsForTab(targetTab, paths, preparedIcons: null, explicitImport: false, moveExisting: false).Added;
     }
 
     internal async Task<string> AddMappingsWithStatusToBoxAsync(
@@ -362,7 +362,8 @@ public partial class FileBoxWindow
             return UnclaimedAddStatus;
         }
 
-        var (added, invalid, total) = await PrepareAndAddMappingsForTabAsync(targetTab, paths, countInvalid: true, iconLoader);
+        var (added, invalid, total, movedFrom) = await PrepareAndAddMappingsForTabAsync(targetTab, paths,
+            countInvalid: true, moveExisting: true, iconLoader);
         var skipped = invalid > 0 ? $"{invalid} 项路径无效，已跳过" : string.Empty;
         var isActive = targetTab.Id == State.Id;
         var message = added > 0
@@ -373,10 +374,7 @@ public partial class FileBoxWindow
                 ? skipped
                 : (isActive ? "这些项目已经在文件收纳盒中" : $"这些项目已经在“{targetTab.Title}”中")
                   + (skipped.Length > 0 ? $"；{skipped}" : string.Empty);
-        if (added > 0 && _movedFromTitles.Count > 0)
-        {
-            message += $"；已从{string.Join("、", _movedFromTitles.Select(title => $"「{title}」"))}移到这里";
-        }
+        message += FormatMovedFrom(movedFrom);
         StatusText.Text = message;
         return message;
     }
