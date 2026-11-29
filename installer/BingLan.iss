@@ -156,7 +156,7 @@ begin
       (Pos('\..\', Segments) <> 0) or (Pos('\.\', Segments) <> 0) or
       (Pos(':', RelativeName) <> 0) or (Pos('/', RelativeName) <> 0) or
       (Pos('*', RelativeName) <> 0) or (Pos('?', RelativeName) <> 0) then
-      RaiseException('Invalid packaged file hash entry.');
+      RaiseException('Invalid packaged file hash entry: ' + Entry);
   end;
 end;
 
