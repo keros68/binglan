@@ -7918,6 +7918,12 @@ internal static class Program
             Assert(Require<FrameworkElement>(window, "TaskbarPage").IsVisible && Require<FrameworkElement>(window, "TaskbarSection").IsVisible,
                 "“调整 →”应跳到独立的 Windows 任务栏页");
             var taskbarPopup = Require<FrameworkElement>(window, "TaskbarPopupPanel");
+            Assert(taskbar.FullHide && !taskbarPopup.IsVisible, "完全隐藏开启时不显示弹出方式");
+            taskbar.FullHide = false;
+            Require<RadioButton>(window, "TaskbarTransparentRadio").IsChecked = true;
+            Pump();
+            Require<RadioButton>(window, "TaskbarSmartHideRadio").IsChecked = true;
+            Pump();
             Assert(taskbarPopup.IsVisible,
                 "任务栏自动隐藏时应显示两项弹出方式");
             var openTaskbarSettingsButton = Require<Button>(window, "OpenWindowsTaskbarSettingsButton");
