@@ -105,7 +105,7 @@ pwsh -NoProfile -File .\scripts\Start-Preview.ps1
 pwsh -NoProfile -File .\installer\build.ps1 -Version 0.6.0
 ```
 
-生成按用户安装的 `installer\bin\BingLan-Setup-0.7.6.exe`（Inno Setup，自包含 .NET 运行时，不需要管理员权限）。安装位置、卸载行为、依赖许可证和验证状态见 [安装包](INSTALLER.md)。独立托盘支持鼠标和键盘操作。Explorer 未在 UI Automation 枚举中返回常显区时，冰蓝按当前注册图标的位置查找同一 Explorer 的 MSAA 按钮。点击前重新核对注册信息与按钮边界，再执行默认动作或打开应用菜单。使用面板时 Dock 按先前应用的遮挡状态决定是否显示，操作成功后收起面板。驻留应用需要选择账号或 Dock 通过快捷键唤回失败时，优先打开冰蓝托盘；面板不可用时显示打开提示。兼容性验收包由 `installer/build-tray-preview.ps1` 生成；操作步骤与限制见[托盘验收说明](TRAY-PREVIEW.md)。
+生成按用户安装的 `installer\bin\BingLan-Setup-0.8.0.exe`（Inno Setup，自包含 .NET 运行时，不需要管理员权限）。安装位置、卸载行为、依赖许可证和验证状态见 [安装包](INSTALLER.md)。独立托盘支持鼠标和键盘操作。Explorer 未在 UI Automation 枚举中返回常显区时，冰蓝按当前注册图标的位置查找同一 Explorer 的 MSAA 按钮。点击前重新核对注册信息与按钮边界，再执行默认动作或打开应用菜单。使用面板时 Dock 按先前应用的遮挡状态决定是否显示，操作成功后收起面板。驻留应用需要选择账号或 Dock 通过快捷键唤回失败时，优先打开冰蓝托盘；面板不可用时显示打开提示。兼容性验收包由 `installer/build-tray-preview.ps1` 生成；操作步骤与限制见[托盘验收说明](TRAY-PREVIEW.md)。
 
 使用 `-FrameworkDependentPortable` 可单独生成轻量便携包，运行环境和文件名见 [轻量便携包](INSTALLER.md#轻量便携包)。
 
