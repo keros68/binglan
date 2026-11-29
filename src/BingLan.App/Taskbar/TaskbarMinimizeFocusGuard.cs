@@ -63,12 +63,16 @@ internal sealed class TaskbarMinimizeFocusGuard : IDisposable
             return;
         }
 
+        // Minimizing our own windows (settings) hands focus to the taskbar too,
+        // so this hook keeps events from the current process.
         Subscribe(
             DockNativeMethods.EventSystemMinimizeStart,
-            DockNativeMethods.EventSystemMinimizeEnd);
+            DockNativeMethods.EventSystemMinimizeEnd,
+            DockNativeMethods.WineventOutOfContext);
         Subscribe(
             DockNativeMethods.EventSystemForeground,
-            DockNativeMethods.EventSystemForeground);
+            DockNativeMethods.EventSystemForeground,
+            BackgroundWinEventPump.DefaultFlags);
     }
 
     public void Dispose()
@@ -86,13 +90,14 @@ internal sealed class TaskbarMinimizeFocusGuard : IDisposable
         _subscriptions.Clear();
     }
 
-    private void Subscribe(uint eventMin, uint eventMax)
+    private void Subscribe(uint eventMin, uint eventMax, uint flags)
     {
         var subscription = _pump.Subscribe(
             eventMin,
             eventMax,
             static e => e.ChildId == 0 && e.ObjectId == ObjidWindow && e.Window != 0,
-            OnBackgroundEvent);
+            OnBackgroundEvent,
+            flags: flags);
         if (subscription.IsActive)
         {
             _subscriptions.Add(subscription);
