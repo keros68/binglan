@@ -139,9 +139,13 @@ end;
 
 // The file list is ASCII so that every system code page reads it the same way. build.ps1
 // writes other names as # followed by their UTF-16 code units in hex.
+function wsprintfW(Buffer: String; Format: String; CodeUnit: Integer): Integer;
+  external 'wsprintfW@user32.dll cdecl';
+
 function DecodeManifestName(const Name: String): String;
 var
   I: Integer;
+  CodeUnit: String;
 begin
   if Copy(Name, 1, 1) <> '#' then
   begin
@@ -152,7 +156,10 @@ begin
   I := 2;
   while I + 3 <= Length(Name) do
   begin
-    Result := Result + Chr(StrToInt('$' + Copy(Name, I, 4)));
+    // Pascal Script's Chr keeps only the low byte, so Windows builds the character.
+    CodeUnit := '    ';
+    SetLength(CodeUnit, wsprintfW(CodeUnit, '%c', StrToInt('$' + Copy(Name, I, 4))));
+    Result := Result + CodeUnit;
     I := I + 4;
   end;
 end;
