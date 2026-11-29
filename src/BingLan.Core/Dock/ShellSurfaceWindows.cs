@@ -11,7 +11,8 @@ public static class ShellSurfaceWindows
     public static bool IsTaskbar(string className) => className is "Shell_TrayWnd" or "Shell_SecondaryTrayWnd";
 
     public static bool IsTaskbarPopup(string className) =>
-        className is "Xaml_WindowedPopupClass" or "TopLevelWindowForOverflowXamlIsland" or "NotifyIconOverflowWindow";
+        className is "Xaml_WindowedPopupClass" or "TopLevelWindowForOverflowXamlIsland"
+            or "NotifyIconOverflowWindow" or "LauncherTipContextMenu";
 
     public static bool IsExplorer(string? processName) =>
         string.Equals(processName, "explorer", StringComparison.OrdinalIgnoreCase);

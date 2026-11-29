@@ -12,6 +12,8 @@ internal sealed class TaskbarFullHideController : IDisposable
 {
     private const int FailureGraceMs = 1500;
     private const int RevealGraceMs = 750;
+    private const uint EventSystemMenuPopupStart = 0x0006;
+    private const uint EventSystemMenuPopupEnd = 0x0007;
     private const uint EventObjectLocationChange = 0x800B;
     private readonly Dispatcher _dispatcher = Dispatcher.CurrentDispatcher;
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(500) };
@@ -209,23 +211,30 @@ internal sealed class TaskbarFullHideController : IDisposable
                 ClearBarHooks();
                 SubscribeBars(TaskbarNativeMethods.EventObjectShow, TaskbarNativeMethods.EventObjectHide, pid);
                 SubscribeBars(EventObjectLocationChange, EventObjectLocationChange, pid);
+                _barHooks.Add(BackgroundWinEventPump.Shared.Subscribe(
+                    EventSystemMenuPopupStart, EventSystemMenuPopupEnd,
+                    static e => e.ObjectId == 0 && e.ChildId == 0,
+                    _ => Queue(), processId: pid));
                 _lastSettledShow = null;
                 _explorer = (pid, started);
             }
 
             var now = Environment.TickCount64;
-            var kind = ObserveForeground(now);
+            var kind = ObserveForeground(now, bars, pid);
             var revealing = _revealCount > 0 || now < _revealUntil;
+            var taskbarMenuOpen = TaskbarFullHideWindows.HasActiveTaskbarMenu(bars, pid, _foreground, _panelSession || revealing);
             var decision = TaskbarFullHideRules.Decide(kind, _panelSession, revealing,
-                now - _foregroundAt, kind == TaskbarFullHideForeground.Taskbar && TaskbarFullHideWindows.PointerOverBar(bars));
+                now - _foregroundAt, kind == TaskbarFullHideForeground.Taskbar && TaskbarFullHideWindows.PointerOverBar(bars),
+                taskbarMenuOpen);
             if (!decision.Show && kind == TaskbarFullHideForeground.Taskbar
                 && TaskbarFullHideRules.ShouldReleaseFocus(_initial, decision.SessionEnded,
                     now - Interlocked.Read(ref _minimizedAt), decision.SessionEnded && ShellSurfaceNativeMethods.HasHeldModifier())
                 && TaskbarFullHideWindows.ReadForeground() == _foreground)
             {
                 DockNativeMethods.SetForegroundWindow(DockNativeMethods.GetShellWindow());
-                kind = ObserveForeground(now);
-                decision = TaskbarFullHideRules.Decide(kind, decision.PanelSession, revealing, now - _foregroundAt, false);
+                kind = ObserveForeground(now, bars, pid);
+                taskbarMenuOpen = TaskbarFullHideWindows.HasActiveTaskbarMenu(bars, pid, _foreground, decision.PanelSession || revealing);
+                decision = TaskbarFullHideRules.Decide(kind, decision.PanelSession, revealing, now - _foregroundAt, false, taskbarMenuOpen);
             }
             _initial = false;
             _panelSession = decision.PanelSession;
@@ -302,7 +311,7 @@ internal sealed class TaskbarFullHideController : IDisposable
         return restored;
     }
 
-    private TaskbarFullHideForeground ObserveForeground(long now)
+    private TaskbarFullHideForeground ObserveForeground(long now, nint[] bars, uint explorerPid)
     {
         var window = TaskbarFullHideWindows.ReadForeground();
         if (window != _foreground)
@@ -310,7 +319,11 @@ internal sealed class TaskbarFullHideController : IDisposable
             _foreground = window;
             _foregroundAt = now;
         }
-        return TaskbarFullHideRules.Classify(ShellSurfaceNativeMethods.ClassNameOf(window), ShellSurfaceNativeMethods.ProcessNameOf(window));
+        var kind = TaskbarFullHideRules.Classify(ShellSurfaceNativeMethods.ClassNameOf(window), ShellSurfaceNativeMethods.ProcessNameOf(window));
+        return kind is TaskbarFullHideForeground.Ordinary or TaskbarFullHideForeground.Popup
+            && TaskbarFullHideWindows.IsTaskbarMenuWindow(window, bars, explorerPid)
+            ? TaskbarFullHideForeground.Panel
+            : kind;
     }
 
     private void TrackResult(bool settled)

@@ -42,11 +42,12 @@ internal static class TrayAccessibleIcons
                 failed = true;
                 return [];
             }
+            var allowUnavailable = !BingLan.App.Interop.DockNativeMethods.IsWindowEnabled(tray);
             try
             {
                 return ReadCandidates(candidates, icon =>
                 {
-                    if (HitButton(client, icon.Bounds) is not { } button) return null;
+                    if (HitButton(client, icon.Bounds, allowUnavailable) is not { } button) return null;
                     try
                     {
                         var name = button.get_accName(Self) ?? "";
@@ -145,7 +146,7 @@ internal static class TrayAccessibleIcons
         return true;
     }
 
-    private static IAccessible? HitButton(IAccessible client, Rect registered)
+    private static IAccessible? HitButton(IAccessible client, Rect registered, bool allowUnavailable = false)
     {
         var center = Center(registered);
         object? hit = null;
@@ -159,7 +160,7 @@ internal static class TrayAccessibleIcons
                 {
                     node.accLocation(out var x, out var y, out var width, out var height, Self);
                     if (width > 0 && height > 0 && TrayIconArtwork.MatchBounds(new Rect(x, y, width, height), registered)
-                        && node.get_accState(Self) is int state && (state & Unavailable) == 0
+                        && (allowUnavailable || (node.get_accState(Self) is int state && (state & Unavailable) == 0))
                         && !string.IsNullOrEmpty(node.get_accDefaultAction(Self)))
                     {
                         hit = null;

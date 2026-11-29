@@ -11,7 +11,13 @@ namespace BingLan.App.Taskbar;
 internal sealed class TaskbarFullHideWindows
 {
     private const string PrimaryClass = "Shell_TrayWnd";
+    private const string QuickLinkMenuClass = "LauncherTipContextMenu";
+    private const string Win32PopupMenuClass = "#32768";
+    private const string XamlPopupClass = "Xaml_WindowedPopupClass";
     private const uint SmtoErrorOnExit = 0x0020;
+    private const uint GuiInMenuMode = 0x00000004;
+    private const uint GuiPopupMenuMode = 0x00000010;
+    private const int MinimumXamlMenuHeightPixels = 120;
     private readonly Dictionary<nint, (uint Pid, string Class)> _known = [];
     private (uint Pid, long Start) _explorer;
 
@@ -154,5 +160,103 @@ internal sealed class TaskbarFullHideWindows
         var window = GetForegroundWindow();
         var root = GetAncestor(window, GaRoot);
         return root != 0 ? root : window;
+    }
+
+    internal static bool IsTaskbarMenuWindow(nint window, nint[] bars, uint explorerPid)
+    {
+        if (window == 0 || explorerPid == 0 || PidOf(window) != explorerPid) return false;
+        var className = ShellSurfaceNativeMethods.ClassNameOf(window);
+        if (className == QuickLinkMenuClass) return true;
+        if (className is not (Win32PopupMenuClass or XamlPopupClass)) return false;
+
+        var owner = NativeMethods.GetWindow(window, NativeMethods.GwOwner);
+        for (var depth = 0; depth < 4 && owner != 0; depth++)
+        {
+            var root = GetAncestor(owner, GaRoot);
+            if (root != 0) owner = root;
+            if (Array.IndexOf(bars, owner) >= 0) return true;
+            var ownerClass = ShellSurfaceNativeMethods.ClassNameOf(owner);
+            if (ShellSurfaceWindows.IsTaskbar(ownerClass) || ownerClass == QuickLinkMenuClass) return true;
+            if (IsDesktopOrFolderClass(ownerClass)) return false;
+            owner = NativeMethods.GetWindow(owner, NativeMethods.GwOwner);
+        }
+
+        var threadId = DockNativeMethods.GetWindowThreadProcessId(window, out _);
+        return threadId != 0 && bars.Any(bar => DockNativeMethods.GetWindowThreadProcessId(bar, out _) == threadId);
+    }
+
+    internal static bool HasActiveTaskbarMenu(nint[] bars, uint explorerPid, nint foreground, bool sessionOrRevealing)
+    {
+        if (bars.Length == 0 || explorerPid == 0) return false;
+
+        for (nint w = NativeMethods.FindWindowExW(0, 0, QuickLinkMenuClass, null), count = 0;
+             w != 0 && count < 16;
+             w = NativeMethods.FindWindowExW(0, w, QuickLinkMenuClass, null), count++)
+        {
+            if (PidOf(w) == explorerPid && IsVisibleNonEmpty(w)) return true;
+        }
+
+        var checkedThreads = new HashSet<uint>();
+        foreach (var bar in bars)
+        {
+            var threadId = DockNativeMethods.GetWindowThreadProcessId(bar, out var barPid);
+            if (threadId == 0 || barPid != explorerPid || !checkedThreads.Add(threadId)) continue;
+            var info = new TopBarNativeMethods.GuiThreadInfo { Size = Marshal.SizeOf<TopBarNativeMethods.GuiThreadInfo>() };
+            if (!TopBarNativeMethods.GetGUIThreadInfo(threadId, ref info)) continue;
+            if (info.HwndMenuOwner != 0)
+            {
+                if (IsBarOrQuickLink(info.HwndMenuOwner, bars)) return true;
+                continue;
+            }
+            if ((info.Flags & (GuiInMenuMode | GuiPopupMenuMode)) != 0)
+            {
+                var active = info.HwndActive != 0 ? info.HwndActive : foreground;
+                if (active != 0 && (IsBarOrQuickLink(active, bars) || IsTaskbarMenuWindow(active, bars, explorerPid)))
+                    return true;
+            }
+        }
+
+        if (!sessionOrRevealing && (foreground == 0 || PidOf(foreground) != explorerPid)) return false;
+
+        var hasCursor = GetCursorPos(out var cursor);
+        foreach (var className in new[] { Win32PopupMenuClass, XamlPopupClass })
+        {
+            for (nint w = NativeMethods.FindWindowExW(0, 0, className, null), count = 0;
+                 w != 0 && count < 32;
+                 w = NativeMethods.FindWindowExW(0, w, className, null), count++)
+            {
+                if (PidOf(w) != explorerPid || !IsVisibleNonEmpty(w, out var rect)) continue;
+                if (!IsTaskbarMenuWindow(w, bars, explorerPid)) continue;
+                if (className == Win32PopupMenuClass) return true;
+                var isForeground = foreground == w;
+                var tallEnough = rect.Bottom - rect.Top >= MinimumXamlMenuHeightPixels;
+                var cursorInside = hasCursor && cursor.X >= rect.Left && cursor.X < rect.Right
+                    && cursor.Y >= rect.Top && cursor.Y < rect.Bottom;
+                if (isForeground || tallEnough || cursorInside) return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsBarOrQuickLink(nint window, nint[] bars)
+    {
+        var root = GetAncestor(window, GaRoot);
+        var candidate = root != 0 ? root : window;
+        if (Array.IndexOf(bars, candidate) >= 0) return true;
+        var className = ShellSurfaceNativeMethods.ClassNameOf(candidate);
+        return ShellSurfaceWindows.IsTaskbar(className) || className == QuickLinkMenuClass;
+    }
+
+    private static bool IsDesktopOrFolderClass(string className) =>
+        className is "Progman" or "WorkerW" or "SHELLDLL_DefView" or "CabinetWClass";
+
+    private static bool IsVisibleNonEmpty(nint window) => IsVisibleNonEmpty(window, out _);
+
+    private static bool IsVisibleNonEmpty(nint window, out NativeRect rect)
+    {
+        rect = default;
+        return IsWindowVisible(window) && !NativeMethods.IsWindowCloaked(window)
+            && GetWindowRect(window, out rect) && rect.Right > rect.Left && rect.Bottom > rect.Top;
     }
 }

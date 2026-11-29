@@ -43,6 +43,8 @@ public sealed partial class WidgetCoordinator : IDisposable
     private TrayOverflowController? _trayOverflow;
     private Task<string>? _closingTrayOverflow;
     private TrayExplorerInstance? _hiddenTrayAttempt;
+    private TrayExplorerInstance? _syncedTrayExplorer;
+    private readonly HashSet<string> _syncedTrayRegisteredKeys = new(StringComparer.Ordinal);
     private Task<(uint Pid, bool? HasChevron, long? Start)>? _hiddenTrayProbe;
     private readonly TaskbarAdapter _taskbar;
     private readonly TaskbarFullHideController _taskbarFullHide = new();
@@ -3952,6 +3954,12 @@ public sealed partial class WidgetCoordinator : IDisposable
     {
         if (_exitRequested || _isExiting || _closingTrayOverflow is not null) return default;
         var pid = snapshot.ExplorerProcessId;
+        var unmatched = snapshot.UnmatchedRegisteredKeys ?? [];
+        if (snapshot.HasReadableOverflow && !manualRetry && _syncedTrayExplorer is { } prev && prev.ProcessId == pid
+            && !TrayOverflowBootstrapRules.HasNewUnmatchedRegisteredIcons(unmatched, _syncedTrayRegisteredKeys))
+        {
+            return default;
+        }
         var probe = _hiddenTrayProbe;
         if (probe is null || probe.IsCompleted)
         {
@@ -3965,26 +3973,43 @@ public sealed partial class WidgetCoordinator : IDisposable
             if (_exitRequested || _isExiting || _closingTrayOverflow is not null
                 || DockNativeMethods.GetForegroundWindow() != panel) return (null, true);
             var explorer = new TrayExplorerInstance(pid, observed.Start);
+            if (_syncedTrayExplorer is { } syncedExplorer && (syncedExplorer.ProcessId != explorer.ProcessId
+                || (syncedExplorer.StartedUtcTicks.HasValue && explorer.StartedUtcTicks.HasValue
+                    && syncedExplorer.StartedUtcTicks != explorer.StartedUtcTicks)))
+            {
+                _syncedTrayRegisteredKeys.Clear();
+            }
+            var hasNewUnmatched = TrayOverflowBootstrapRules.HasNewUnmatchedRegisteredIcons(unmatched, _syncedTrayRegisteredKeys)
+                || (manualRetry && unmatched.Length > 0);
             var decision = TrayOverflowBootstrapRules.Decide(explorer, snapshot.HasReadableOverflow,
-                observed.HasChevron, _hiddenTrayAttempt, manualRetry, snapshot.HasOverflowReadError);
+                observed.HasChevron, _hiddenTrayAttempt, manualRetry, snapshot.HasOverflowReadError,
+                taskbarHidden: _taskbarFullHide.IsActive, hasNewUnmatchedRegisteredIcons: hasNewUnmatched);
             if (decision == TrayOverflowBootstrapDecision.Skip) return default;
-            if (decision == TrayOverflowBootstrapDecision.OfferRetry) return (null, true);
+            if (decision == TrayOverflowBootstrapDecision.OfferRetry) return (null, !snapshot.HasReadableOverflow);
             var controller = _trayOverflow ??= new TrayOverflowController();
-            if (controller.IsStopping || controller.IsBootstrapping || controller.IsInvoking) return (null, true);
-            var nativeOverflowClosed = await controller.BootstrapAsync(panel, pid,
-                () => _hiddenTrayAttempt = explorer, cancellationToken);
+            if (controller.IsStopping || controller.IsBootstrapping || controller.IsInvoking) return (null, !snapshot.HasReadableOverflow);
+            var (nativeOverflowClosed, noChevron) = await controller.BootstrapAsync(panel, pid,
+                () =>
+                {
+                    _hiddenTrayAttempt = explorer;
+                    _syncedTrayExplorer = explorer;
+                    foreach (var key in unmatched) _syncedTrayRegisteredKeys.Add(key);
+                }, cancellationToken);
             if (cancellationToken.IsCancellationRequested) return default;
+            _syncedTrayExplorer = explorer;
+            foreach (var key in unmatched) _syncedTrayRegisteredKeys.Add(key);
 
             var fresh = await TrayReader.ReadSnapshotAsync().WaitAsync(TrayReader.OperationTimeout, cancellationToken);
             var sameExplorer = fresh?.ExplorerProcessId == pid;
+            var overflowReady = fresh?.HasReadableOverflow == true || noChevron;
             return (fresh?.Entries,
-                TrayOverflowBootstrapRules.NeedsRetry(nativeOverflowClosed, sameExplorer, fresh?.HasReadableOverflow == true));
+                TrayOverflowBootstrapRules.NeedsRetry(nativeOverflowClosed, sameExplorer, overflowReady));
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { return default; }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             Debug.WriteLine($"隐藏托盘图标读取失败：{exception}");
-            return (null, true);
+            return (null, !snapshot.HasReadableOverflow);
         }
     }
 
