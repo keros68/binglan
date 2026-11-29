@@ -1,0 +1,146 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Threading;
+using BingLan.Core.Models;
+
+namespace BingLan.App.Windows;
+
+public partial class FileBoxWindow
+{
+    private const string TemporaryHideHint = "暂时隐藏，有新文件时再出现";
+    private DispatcherTimer? _emptyCloseTimer;
+    private DispatcherTimer? _unclaimedHighlightTimer;
+    private long? _emptyIdleSince;
+    private readonly Dictionary<string, long> _unclaimedHighlights = new(StringComparer.OrdinalIgnoreCase);
+
+    internal event Action<FileBoxWindow>? TemporarilyHideRequested;
+    internal event Action? StopShowingRequested;
+
+    internal bool IsWaitingToCloseEmpty => _emptyCloseTimer?.IsEnabled == true;
+
+    private void TemporarilyHideButton_Click(object sender, RoutedEventArgs e) =>
+        TemporarilyHideRequested?.Invoke(this);
+
+    // The base constructor builds the menu before State is assigned, so the entries are
+    // always added and only shown when the menu opens on the unclaimed view.
+    private void AddUnclaimedDesktopMenuItems(ContextMenu menu)
+    {
+        var hide = new MenuItem { Header = "暂时隐藏", ToolTip = TemporaryHideHint };
+        hide.Click += (_, _) => TemporarilyHideRequested?.Invoke(this);
+        var stopShowing = new MenuItem { Header = "不再显示…" };
+        stopShowing.Click += (_, _) =>
+        {
+            if (RunModalInteraction(() => MessageBox.Show(this,
+                "隐藏桌面图标期间，未归类的文件在桌面上看不到。可在设置中重新打开。",
+                "未归类文件", MessageBoxButton.OKCancel, MessageBoxImage.Information) == MessageBoxResult.OK))
+            {
+                StopShowingRequested?.Invoke();
+            }
+        };
+        Control[] entries = [new Separator(), hide, stopShowing];
+        foreach (var entry in entries)
+        {
+            entry.Visibility = Visibility.Collapsed;
+            menu.Items.Add(entry);
+        }
+        menu.Opened += (_, _) =>
+        {
+            var visibility = IsUnclaimedDesktop ? Visibility.Visible : Visibility.Collapsed;
+            foreach (var entry in entries)
+            {
+                entry.Visibility = visibility;
+            }
+        };
+    }
+
+    internal void RefreshDesktopReconciledItems(FileBoxState tab)
+    {
+        if (tab.Id == State.Id)
+        {
+            ReloadItems();
+            PruneSelection();
+        }
+        if (IsGrouped)
+        {
+            RefreshTabStripItems();
+        }
+    }
+
+    internal void CloseWhenEmptyAfterInteraction(Action close)
+    {
+        if (_emptyCloseTimer is not null)
+        {
+            return;
+        }
+        // Only sample while this open box is empty. The edge handle also has a
+        // native cursor hit area, so checking WPF mouse events alone misses it.
+        _emptyCloseTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
+        _emptyCloseTimer.Tick += (_, _) =>
+        {
+            if (State.Items.Count > 0)
+            {
+                CancelEmptyClose();
+                return;
+            }
+            if (IsMouseOver || IsCursorInsideWindow() || IsEdgeDockInteractionBusy)
+            {
+                _emptyIdleSince = null;
+                return;
+            }
+
+            var now = Environment.TickCount64;
+            _emptyIdleSince ??= now;
+            if (now - _emptyIdleSince >= 1500)
+            {
+                CancelEmptyClose();
+                close();
+            }
+        };
+        _emptyCloseTimer.Start();
+    }
+
+    internal void CancelEmptyClose()
+    {
+        _emptyCloseTimer?.Stop();
+        _emptyCloseTimer = null;
+        _emptyIdleSince = null;
+    }
+
+    internal void HighlightNewUnclaimedItems(IEnumerable<string> paths)
+    {
+        var expiresAt = Environment.TickCount64 + 3000;
+        foreach (var path in paths)
+        {
+            _unclaimedHighlights[path] = expiresAt;
+        }
+        if (_unclaimedHighlightTimer is null)
+        {
+            _unclaimedHighlightTimer = new DispatcherTimer();
+            _unclaimedHighlightTimer.Tick += (_, _) => RefreshUnclaimedHighlights();
+        }
+        RefreshUnclaimedHighlights();
+    }
+
+    private void RefreshUnclaimedHighlights()
+    {
+        var now = Environment.TickCount64;
+        foreach (var path in _unclaimedHighlights.Where(pair => pair.Value <= now).Select(pair => pair.Key).ToArray())
+        {
+            _unclaimedHighlights.Remove(path);
+        }
+        // A static highlight works with reduced motion and high contrast.
+        foreach (var tile in _items)
+        {
+            tile.IsNewUnclaimedItem = _unclaimedHighlights.ContainsKey(tile.Path);
+        }
+        if (_unclaimedHighlightTimer is { } timer)
+        {
+            timer.Stop();
+            if (_unclaimedHighlights.Count > 0)
+            {
+                timer.Interval = TimeSpan.FromMilliseconds(_unclaimedHighlights.Values.Min() - now);
+                timer.Start();
+            }
+        }
+    }
+}

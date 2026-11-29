@@ -2494,7 +2494,7 @@ static void TestTaskbarFullHidePersistence()
             { "SchemaVersion": 71, "Taskbar": { "Mode": 3, "EdgeRevealMode": 2, "FullHide": true } }
             """);
         var state = store.Load();
-        Assert(state.SchemaVersion == 72 && !state.Taskbar.FullHide && state.Taskbar.Mode == TaskbarMode.Blur
+        Assert(state.SchemaVersion == AppState.CurrentSchemaVersion && !state.Taskbar.FullHide && state.Taskbar.Mode == TaskbarMode.Blur
             && state.Taskbar.EdgeRevealMode == TaskbarEdgeRevealMode.Disabled,
             "v71 升级关闭新设置并保留原模式和触边选项");
         state.Taskbar.FullHide = true;

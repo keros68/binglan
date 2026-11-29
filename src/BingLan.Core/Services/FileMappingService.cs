@@ -2,6 +2,10 @@ using BingLan.Core.Models;
 
 namespace BingLan.Core.Services;
 
+/// <summary>A file held by more than one box, with the copy to keep.</summary>
+public sealed record DuplicateMapping(string Path, FileMappingState KeptMapping, FileBoxState Keep,
+    IReadOnlyList<FileBoxState> Others, bool SuggestRemove);
+
 public enum FileMappingSortMode
 {
     Manual,
@@ -55,13 +59,107 @@ public static class FileMappingService
             .ToList();
 
     /// <summary>
-    /// Assigns each desktop item to the first box, in box order, that collects it: boxes
-    /// with their own file types first, then the original category boxes (software,
-    /// folders, other files). Items no box collects are returned by category, so missing
-    /// category boxes can be created for them. Nothing on disk is touched.
+    /// Assigns each desktop item that is in no box yet to the first box, in box order, that
+    /// collects it: boxes with their own file types first, then the original category boxes
+    /// (software, folders, other files). Items no box collects are returned by category, so
+    /// missing category boxes can be created for them. Items already in a box stay where
+    /// they are. Nothing on disk is touched.
     /// </summary>
-    public static DesktopDistribution Distribute(IEnumerable<string> paths, IReadOnlyList<FileBoxState> boxes) =>
-        Distribute(ClassifyDesktopEntries(paths), boxes);
+    /// <param name="claimed">Paths already in a box; defaults to those in <paramref name="boxes"/>.</param>
+    public static DesktopDistribution Distribute(IEnumerable<string> paths, IReadOnlyList<FileBoxState> boxes,
+        IReadOnlySet<string>? claimed = null)
+    {
+        ArgumentNullException.ThrowIfNull(paths);
+        claimed ??= ClaimedPaths(boxes);
+        return Distribute(ClassifyDesktopEntries(paths.Where(path => !claimed.Contains(path))), boxes,
+            automaticCandidates: null);
+    }
+
+    /// <summary>Paths held by any box. The unclaimed-items view does not count.</summary>
+    public static HashSet<string> ClaimedPaths(IEnumerable<FileBoxState> boxes) =>
+        boxes.Where(box => !box.IsUnclaimedDesktop).SelectMany(box => box.Items)
+            .Select(item => item.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// A file lives in one box: after the user adds it to <paramref name="target"/>, removes
+    /// it from every other box, keeping its custom name. Returns the boxes it left.
+    /// </summary>
+    public static IReadOnlyList<FileBoxState> ReleaseFromOtherBoxes(IEnumerable<FileBoxState> boxes,
+        FileBoxState target, IReadOnlyList<FileMappingState> added)
+    {
+        var incoming = added.ToDictionary(item => item.Path, StringComparer.OrdinalIgnoreCase);
+        var released = new List<FileBoxState>();
+        foreach (var box in boxes.Where(box => !box.IsUnclaimedDesktop && box.Id != target.Id).ToList())
+        {
+            var leaving = box.Items.Where(item => incoming.ContainsKey(item.Path)).ToList();
+            if (leaving.Count == 0)
+            {
+                continue;
+            }
+            foreach (var item in leaving)
+            {
+                var arrival = incoming[item.Path];
+                if (string.IsNullOrWhiteSpace(arrival.Title))
+                {
+                    arrival.Title = item.Title;
+                }
+                box.Items.Remove(item);
+                ExcludeAutoCollection(box, item.Path);
+            }
+            Normalize(box);
+            released.Add(box);
+        }
+        return released;
+    }
+
+    /// <summary>
+    /// Files held by more than one box. The copy in a box the user filled by hand is kept
+    /// ahead of a box with collect rules, and that ahead of a category box. Removal is
+    /// suggested only when every other copy sits in a box that organising fills, because a
+    /// second hand-filled box usually means the user copied the item there.
+    /// </summary>
+    public static IReadOnlyList<DuplicateMapping> FindDuplicates(IEnumerable<FileBoxState> boxes)
+    {
+        static int Rank(FileBoxState box) => box.CollectFolders || box.CollectExtensions.Count > 0 ? 1
+            : box.DesktopCategory != DesktopGroupCategory.None ? 2 : 0;
+
+        return boxes.Where(box => !box.IsUnclaimedDesktop)
+            .SelectMany(box => box.Items.Select(item => (Box: box, Item: item)))
+            .GroupBy(entry => entry.Item.Path, StringComparer.OrdinalIgnoreCase)
+            .Select(group => group.DistinctBy(entry => entry.Box.Id).OrderBy(entry => Rank(entry.Box)).ToList())
+            .Where(copies => copies.Count > 1)
+            .Select(copies => new DuplicateMapping(
+                copies[0].Item.Path, copies[0].Item, copies[0].Box,
+                copies.Skip(1).Select(entry => entry.Box).ToList(),
+                copies.Skip(1).All(entry => Rank(entry.Box) > 0)))
+            .ToList();
+    }
+
+    /// <summary>Removes the extra copies of the chosen duplicates. Files are not touched.</summary>
+    public static int RemoveDuplicates(IEnumerable<DuplicateMapping> duplicates)
+    {
+        var removed = 0;
+        foreach (var duplicate in duplicates)
+        {
+            // The kept copy may have been removed while the list was open.
+            if (duplicate.Keep.Items.All(item => !StringComparer.OrdinalIgnoreCase.Equals(item.Path, duplicate.Path)))
+            {
+                continue;
+            }
+            foreach (var box in duplicate.Others)
+            {
+                var count = box.Items.RemoveAll(
+                    item => StringComparer.OrdinalIgnoreCase.Equals(item.Path, duplicate.Path));
+                if (count > 0)
+                {
+                    ExcludeAutoCollection(box, duplicate.Path);
+                    Normalize(box);
+                    removed += count;
+                }
+            }
+        }
+        return removed;
+    }
 
     private static DesktopDistribution Distribute(
         IReadOnlyDictionary<DesktopGroupCategory, IReadOnlyList<string>> entries,
@@ -367,7 +465,11 @@ public static class FileMappingService
     public static int AddPrepared(FileBoxState box, IEnumerable<string> fullPaths, bool explicitImport = true) =>
         AddPaths(box, fullPaths, checkExistence: false, explicitImport);
 
-    private static int AddPaths(FileBoxState box, IEnumerable<string> paths, bool checkExistence, bool explicitImport = true)
+    internal static int AddPrepared(FileBoxState box, IEnumerable<string> fullPaths, IReadOnlyDictionary<string, string> titles) =>
+        AddPaths(box, fullPaths, checkExistence: false, explicitImport: false, titles);
+
+    private static int AddPaths(FileBoxState box, IEnumerable<string> paths, bool checkExistence, bool explicitImport = true,
+        IReadOnlyDictionary<string, string>? titles = null)
     {
         var known = box.Items.Select(x => x.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var added = 0;
@@ -398,6 +500,7 @@ public static class FileMappingService
             box.Items.Add(new FileMappingState
             {
                 Path = path,
+                Title = titles?.GetValueOrDefault(path),
                 Order = box.Items.Count
             });
             added++;

@@ -86,6 +86,7 @@ public partial class FileBoxWindow : WidgetWindowBase
         if (state.IsUnclaimedDesktop)
         {
             AddButton.Visibility = Visibility.Collapsed;
+            TemporarilyHideButton.Visibility = Visibility.Visible;
             FileBoxEmptyTitleText.Text = "没有未归类的桌面项目";
             FileBoxEmptyGuideText.Visibility = Visibility.Collapsed;
         }
@@ -315,6 +316,7 @@ public partial class FileBoxWindow : WidgetWindowBase
         menu.Items.Add(detachTab);
         menu.Items.Add(splitGroup);
         menu.Items.Add(deleteTab);
+        AddUnclaimedDesktopMenuItems(menu);
     }
 
     protected override bool SuppressLayeredClip => IsEdgeDocked && !IsEdgeDockExpanded;
@@ -589,6 +591,8 @@ public partial class FileBoxWindow : WidgetWindowBase
         _autoCollapseTimer.Stop();
         _dragExpandTimer.Stop();
         _hoverExpandTimer.Stop();
+        CancelEmptyClose();
+        _unclaimedHighlightTimer?.Stop();
         DisposeHoverReveal();
         DisposeGroups();
         _closeCts.Cancel();
@@ -837,8 +841,11 @@ public partial class FileBoxWindow : WidgetWindowBase
                 Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
                 Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory)
             };
-            var paths = await Task.Run(
+            var children = await Task.Run(
                 () => FileMappingService.EnumerateDirectChildren(desktopDirectories));
+            // Importing leaves items that already sit in a box where they are.
+            var claimed = ClaimedPaths();
+            var paths = children.Where(path => !claimed.Contains(path)).ToArray();
             var added = await AddMappingsToBoxAsync(targetTab.Id, paths);
             StatusText.Text = added > 0
                 ? (targetTab.Id == State.Id
@@ -2225,7 +2232,7 @@ public partial class FileBoxWindow : WidgetWindowBase
     {
         var previous = _items.ToDictionary(
             tile => tile.Mapping.Id,
-            tile => (tile.Icon, tile.IsMissing));
+            tile => (tile.Icon, tile.IsMissing, tile.IsNewUnclaimedItem));
         _items.Clear();
         var pendingProbe = new List<FileTile>();
         foreach (var item in State.Items.OrderBy(x => x.Order))
@@ -2235,6 +2242,7 @@ public partial class FileBoxWindow : WidgetWindowBase
             if (known)
             {
                 tile.IsMissing = prev.IsMissing;
+                tile.IsNewUnclaimedItem = prev.IsNewUnclaimedItem;
             }
             if (!known || tile.Icon is null)
             {
@@ -2270,12 +2278,22 @@ public partial class FileBoxWindow : WidgetWindowBase
         IEnumerable<string> paths, Func<string, ImageSource?>? iconLoader = null) =>
         (await PrepareAndAddMappingsForTabAsync(State, paths, countInvalid: false, iconLoader)).Added;
 
+    /// <summary>Paths already held by a box on any screen.</summary>
+    internal Func<IReadOnlySet<string>> ClaimedPaths { get; set; } = () => new HashSet<string>();
+
+    /// <summary>Drops newly added items from their other boxes and returns those boxes' titles.</summary>
+    internal Func<FileBoxState, IReadOnlyList<FileMappingState>, IReadOnlyList<string>> ReleaseFromOtherBoxes
+        { get; set; } = (_, _) => [];
+
+    private IReadOnlyList<string> _movedFromTitles = [];
+
     internal async Task<(int Added, int Invalid, int Total)> PrepareAndAddMappingsForTabAsync(
         FileBoxState targetTab,
         IEnumerable<string> paths,
         bool countInvalid,
         Func<string, ImageSource?>? iconLoader = null)
     {
+        _movedFromTitles = [];
         if (targetTab.IsUnclaimedDesktop)
         {
             return (0, 0, 0);
@@ -2330,6 +2348,11 @@ public partial class FileBoxWindow : WidgetWindowBase
             .Where(item => !existingIds.Contains(item.Id))
             .OrderBy(item => item.Order)
             .ToList();
+        if (explicitImport)
+        {
+            // Before the tiles are built, so a name carried over from the old box shows.
+            _movedFromTitles = ReleaseFromOtherBoxes(targetTab, newMappings);
+        }
         if (targetTab.Id == State.Id)
         {
             var addedTiles = new List<FileTile>(newMappings.Count);
@@ -2951,6 +2974,21 @@ public partial class FileBoxWindow : WidgetWindowBase
                 }
                 _icon = value;
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Icon)));
+            }
+        }
+
+        private bool _isNewUnclaimedItem;
+        public bool IsNewUnclaimedItem
+        {
+            get => _isNewUnclaimedItem;
+            internal set
+            {
+                if (_isNewUnclaimedItem == value)
+                {
+                    return;
+                }
+                _isNewUnclaimedItem = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsNewUnclaimedItem)));
             }
         }
 

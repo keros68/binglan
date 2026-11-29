@@ -75,6 +75,7 @@ public sealed partial class WidgetCoordinator
         if (!CanPresentRootWidgets)
         {
             _rootWindowsRestored = false;
+            SyncUnclaimedDesktopWindow();
             foreach (var window in _windows.Where(window => !IsSecondaryWindow(window)).ToList())
             {
                 Capture(window);
@@ -95,6 +96,7 @@ public sealed partial class WidgetCoordinator
             _rootWindowsRestored = true;
             RestoreRootWindows();
         }
+        SyncUnclaimedDesktopPreferenceAfterBoxChange();
     }
 
     private void ShowRootWindow(WidgetWindowBase window)
@@ -379,6 +381,7 @@ public sealed partial class WidgetCoordinator
             .Where(other => other.Id != window.State.Id)
             .Select(other => other.Title);
         window.IsDeleteOriginalsEnabled = () => _state.FileBoxDeleteOriginalsEnabled;
+        WireFileBoxMappings(window);
         window.EdgeDockToggled += (box, enabled) => _edgeDock.ToggleEdgeDock(box, enabled);
         window.EdgeDockFileDragNear += box => _edgeDock.RevealImmediatelyForDrag(box);
         window.MergeRequested += (source, target) => MergeFileBoxes(source, target);

@@ -157,8 +157,9 @@ internal static class FileBoxRuleTests
             var automatic = Route([collector], boxes);
             Assert(automatic.ByBox[collector.Id].SequenceEqual([fresh]),
                 "自动刷新只应收纳新路径，保留手动移除与其他盒中的分类");
-            Assert(FileMappingService.Distribute([removed, curated, fresh], boxes).ByBox[collector.Id].Count == 3,
-                "用户主动整理仍应处理所请求的现存桌面项目");
+            Assert(FileMappingService.Distribute([removed, curated, fresh], boxes).ByBox[collector.Id]
+                    .SequenceEqual([removed, fresh]),
+                "用户主动整理应处理不在任何盒子里的项目，其他盒中的项目保持原位");
             Assert(FileMappingService.AddPrepared(collector, automatic.ByBox[collector.Id], explicitImport: false) == 1,
                 "自动提交应只导入当前分配的映射");
             Assert(ReferenceEquals(manual.Items.Single(), retained) && retained.Title == "自定分类",
@@ -768,25 +769,29 @@ internal static class FileBoxRuleTests
         var resolvedRight = FileBoxEdgeDockRules.ResolveMonitor(@"\\.\DISPLAY1", FileBoxEdgeDockSide.Right, monitors);
         Assert(resolvedRight is { DeviceName: @"\\.\DISPLAY1" }, "右停靠应命中主屏外侧右边");
 
-        var tabRight = FileBoxEdgeDockRules.ComputeHiddenTabBounds(resolvedRight!.Value, FileBoxEdgeDockSide.Right, 100d, 300d);
+        var tabRight = FileBoxEdgeDockRules.ComputeHiddenTabBounds(resolvedRight!.Value, FileBoxEdgeDockSide.Right, 100d);
         Assert(tabRight.Right == 2560 && tabRight.Width == 9, "150% DPI 下 6 DIP 色条应为 9 物理像素并紧贴右外侧边");
-        // 刚停靠的折叠盒（Placement.Height=48 DIP）：立即按规则上限高度（220 DIP = 330 px @ 150%）显示，与触发区等高，不缩成 72 px。
+        var tabTrigger = FileBoxEdgeDockRules.ComputeTriggerRect(resolvedRight.Value, FileBoxEdgeDockSide.Right, 100d);
+        Assert(tabRight.Height == 96 && tabTrigger.Top == tabRight.Top && tabTrigger.Bottom == tabRight.Bottom,
+            "150% DPI 下色条应固定为 96 px（64 DIP）且与触发区等高");
+        // 停靠位置靠近底部时，滑出的盒子仍要盖住色条，指针停在色条上不会随即收回。
+        var lowTab = FileBoxEdgeDockRules.ComputeHiddenTabBounds(resolvedRight.Value, FileBoxEdgeDockSide.Right, 2000d);
+        var lowExpanded = FileBoxEdgeDockRules.ComputeExpandedBounds(resolvedRight.Value, FileBoxEdgeDockSide.Right, 2000d, 366d, 306d);
+        Assert(lowExpanded.Top <= lowTab.Top && lowExpanded.Bottom >= lowTab.Bottom,
+            "靠近屏幕底部时展开区应覆盖色条");
+        // 折叠盒（Placement.Height=48 DIP）滑出时按展开高度或默认高度计算。
         var collapsedCardHeightDip = FileBoxEdgeDockRules.ResolveEffectiveCardHeightDip(expandedHeightDip: 306d, placementHeightDip: 48d);
         var collapsedNoExpandedHeightDip = FileBoxEdgeDockRules.ResolveEffectiveCardHeightDip(expandedHeightDip: 0d, placementHeightDip: 48d);
-        var initialCollapsedTab = FileBoxEdgeDockRules.ComputeHiddenTabBounds(resolvedRight.Value, FileBoxEdgeDockSide.Right, 100d, collapsedCardHeightDip);
-        var initialCollapsedTrigger = FileBoxEdgeDockRules.ComputeTriggerRect(resolvedRight.Value, FileBoxEdgeDockSide.Right, 100d, collapsedCardHeightDip);
         Assert(collapsedCardHeightDip == 306d && collapsedNoExpandedHeightDip == 306d,
-            "折叠状态（48 DIP）的文件盒在刚停靠时应按展开高度或默认高度计算，不得沿用折叠标题栏高度");
-        Assert(initialCollapsedTab.Height == 330 && initialCollapsedTab.Height == initialCollapsedTrigger.Height,
-            "150% DPI 下刚停靠的折叠文件盒色条高度应立即等于规则上限 330 px（220 DIP）且与触发区严格等高");
-        var triggerRight = FileBoxEdgeDockRules.ComputeTriggerRect(resolvedRight.Value, FileBoxEdgeDockSide.Right, 100d, 300d);
+            "折叠状态（48 DIP）的文件盒滑出时应按展开高度或默认高度计算，不得沿用折叠标题栏高度");
+        var triggerRight = FileBoxEdgeDockRules.ComputeTriggerRect(resolvedRight.Value, FileBoxEdgeDockSide.Right, 100d);
         Assert(triggerRight.Right == 2560 && triggerRight.Width == FileBoxEdgeDockRules.HotEdgeWidthPixels && triggerRight.Width == 2,
             "右外侧触发区应严格限定在最外侧 2 个物理像素热边");
         Assert(FileBoxEdgeDockRules.IsPointerInside(2559, tabRight.Top + 10, triggerRight)
             && FileBoxEdgeDockRules.IsPointerInside(2558, tabRight.Top + 10, triggerRight)
             && !FileBoxEdgeDockRules.IsPointerInside(2557, tabRight.Top + 10, triggerRight),
             "最外侧 2 像素命中热边，第 3 像素（如最大化窗口滚动条）不应命中");
-        var triggerLeft = FileBoxEdgeDockRules.ComputeTriggerRect(resolvedLeft!.Value, FileBoxEdgeDockSide.Left, 100d, 300d);
+        var triggerLeft = FileBoxEdgeDockRules.ComputeTriggerRect(resolvedLeft!.Value, FileBoxEdgeDockSide.Left, 100d);
         Assert(triggerLeft.Left == -1920 && triggerLeft.Width == 2
             && FileBoxEdgeDockRules.IsPointerInside(-1920, triggerLeft.Top + 10, triggerLeft)
             && !FileBoxEdgeDockRules.IsPointerInside(-1918, triggerLeft.Top + 10, triggerLeft),

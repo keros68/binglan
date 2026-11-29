@@ -5729,6 +5729,9 @@ internal static class Program
                 ?.GetValue(coordinator) as AppState ??
                 throw new InvalidOperationException("应用状态没有创建");
             coordinator.Start();
+            Assert(state.FileBoxes.Where(box => box.IsUnclaimedDesktop).ToList() is [{ Items.Count: 0 }]
+                && !Application.Current.Windows.OfType<FileBoxWindow>().Any(box => box.IsUnclaimedDesktop),
+                "首次扫描前，空的未归类收纳盒只保留状态");
             // The shell steps ride the dispatcher queue; within the logon window they
             // also wait for the desktop to settle, so the wait outlasts that delay.
             var deadline = DateTime.UtcNow.AddSeconds(30);
@@ -5750,9 +5753,10 @@ internal static class Program
             Assert(
                 !state.DesktopExperience.GetComponent(DesktopComponentKind.QuickLaunch).IsVisible,
                 "清爽桌面启动应保留已隐藏的快捷入口");
-            Assert(Application.Current.Windows.OfType<WidgetWindowBase>().Where(window => window.IsVisible).ToList()
-                    is [FileBoxWindow { IsUnclaimedDesktop: true }],
-                "隐藏桌面图标时只显示「未归类」盒，已隐藏的桌面组件保持隐藏");
+            Assert(Application.Current.Windows.OfType<WidgetWindowBase>().Where(window => window.IsVisible)
+                .All(window => window is FileBoxWindow { IsUnclaimedDesktop: true } box
+                    && UnclaimedDesktopRules.ShouldShowWindow(state, box.State)),
+                "已隐藏的组件保持隐藏，未归类盒按扫描结果显示");
 
             state.TopBar.IsEnabled = false;
             InvokeApplyTopBar(coordinator);

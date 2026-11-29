@@ -373,6 +373,10 @@ public partial class FileBoxWindow
                 ? skipped
                 : (isActive ? "这些项目已经在文件收纳盒中" : $"这些项目已经在“{targetTab.Title}”中")
                   + (skipped.Length > 0 ? $"；{skipped}" : string.Empty);
+        if (added > 0 && _movedFromTitles.Count > 0)
+        {
+            message += $"；已从{string.Join("、", _movedFromTitles.Select(title => $"「{title}」"))}移到这里";
+        }
         StatusText.Text = message;
         return message;
     }

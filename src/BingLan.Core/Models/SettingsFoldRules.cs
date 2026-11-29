@@ -54,7 +54,7 @@ public static class SettingsFoldRules
 
     public static IReadOnlyList<SettingsPageExposureSummary> PageExposures { get; } =
     [
-        new(SettingsNavigationRules.SchemePageKey, SettingsNavigationRules.SchemePageKey, 5, []),
+        new(SettingsNavigationRules.SchemePageKey, SettingsNavigationRules.SchemePageKey, 6, []),
         new(SettingsNavigationRules.ComponentsPageKey, "Builtin", 8, [ComponentMoreFold, ComponentOwnLookFold]),
         new(SettingsNavigationRules.ComponentsPageKey, "Widget", 8, [SelectedWidgetMoreFold, SelectedWidgetOwnLookFold]),
         new(SettingsNavigationRules.AppearancePageKey, SettingsNavigationRules.AppearancePageKey, 6, [AppearanceMoreFold, AppearanceLayoutFold]),

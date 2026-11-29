@@ -2487,6 +2487,7 @@ public partial class SettingsWindow : Window
 
         RefreshFileBoxCleanDesktopHint();
         LoadFileBoxAutomation();
+        RefreshUnclaimedDesktopSettings();
 
         // A restore that did not complete stays visible here until it is resolved.
         if (notice.Length > 0)

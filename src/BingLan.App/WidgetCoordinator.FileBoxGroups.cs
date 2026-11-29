@@ -41,6 +41,7 @@ public sealed partial class WidgetCoordinator
             .Where(other => other.Id != window.State.Id)
             .Select(other => other.Title);
         window.IsDeleteOriginalsEnabled = () => _state.FileBoxDeleteOriginalsEnabled;
+        WireFileBoxMappings(window);
         window.EdgeDockToggled += (box, enabled) => _edgeDock.ToggleEdgeDock(box, enabled);
         window.EdgeDockFileDragNear += box => _edgeDock.RevealImmediatelyForDrag(box);
         window.MergeRequested += (source, target) => MergeFileBoxes(source, target);
@@ -49,6 +50,11 @@ public sealed partial class WidgetCoordinator
         window.DeleteTabRequested += DeleteFileBoxTab;
         window.DragMoveEvaluated += OnFileBoxDragMoveEvaluated;
         window.DragMoveFinished += OnFileBoxDragMoveFinished;
+        if (window.IsUnclaimedDesktop)
+        {
+            window.TemporarilyHideRequested += TemporarilyHideUnclaimedDesktop;
+            window.StopShowingRequested += () => SetUnclaimedDesktopPreference(UnclaimedDesktopMode.Hidden, null);
+        }
         Wire(window);
         _windows.Add(window);
         if (!window.State.IsHidden)
@@ -255,6 +261,7 @@ public sealed partial class WidgetCoordinator
 
         host.CaptureState();
         _state.FileBoxes.RemoveAll(box => box.Id == tab.Id);
+        SyncUnclaimedDesktopPreferenceAfterBoxChange();
         if (_state.CleanDesktopEnabled)
         {
             _mappingWatcher.RequestSweep();

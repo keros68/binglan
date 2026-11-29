@@ -155,7 +155,12 @@ public sealed partial class WidgetCoordinator
                 return new MoveWidgetResult(false, "请先开启多屏模式并连接副屏", null);
             }
             var monitors = MonitorIdentityResolver.ResolveConnected();
-            return _multiScreen.MoveWindowToScreen(window, targetScreenKey, monitors);
+            var result = _multiScreen.MoveWindowToScreen(window, targetScreenKey, monitors);
+            if (result.Succeeded && window is FileBoxWindow)
+            {
+                SyncUnclaimedDesktopPreferenceAfterBoxChange();
+            }
+            return result;
         }
     };
 
@@ -204,7 +209,7 @@ public sealed partial class WidgetCoordinator
             : 0;
         var notes = ScreenProfileAccessor.GetNotesForScreen(_state, screenKey).Count(note => !note.IsHidden);
         var visibleBoxes = ScreenProfileAccessor.GetFileBoxesForScreen(_state, screenKey)
-            .Where(box => !box.IsUnclaimedDesktop || _state.CleanDesktopEnabled)
+            .Where(box => !box.IsUnclaimedDesktop || UnclaimedDesktopRules.ShouldShowWindow(_state, box))
             .Where(box => !box.IsHidden)
             .ToList();
         var boxWindows = FileBoxGroupRules.PartitionIntoHosts(visibleBoxes).Count;

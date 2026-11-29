@@ -1,3 +1,5 @@
+using BingLan.Core.Services;
+using BingLan.Core.Models;
 using BingLan.Core.Themes;
 
 namespace BingLan.App.Windows;
@@ -167,6 +169,17 @@ public sealed class SettingsMaintenance
     /// <summary>Writes the shared card material from <see cref="Style"/> to every card.</summary>
     public Action ApplyGlass { get; init; } = () => { };
     public Func<bool> IsCleanDesktopEnabled { get; init; } = () => false;
+
+    public Func<(UnclaimedDesktopMode Mode, Guid? TargetId, bool TemporarilyHidden, IReadOnlyList<FileBoxState> Targets)>
+        ReadUnclaimedDesktopSettings { get; init; } = () => (UnclaimedDesktopMode.ShowOnNewItems, null, false, []);
+
+    public Action<UnclaimedDesktopMode, Guid?> SetUnclaimedDesktopPreference { get; init; } = (_, _) => { };
+
+    public Action ShowUnclaimedDesktopNow { get; init; } = () => { };
+
+    public Func<IReadOnlyList<DuplicateMapping>> FindDuplicateMappings { get; init; } = () => [];
+
+    public Action<IReadOnlyList<DuplicateMapping>> RemoveDuplicateMappings { get; init; } = _ => { };
     public Func<bool> IsCleanDesktopAvailable { get; init; } = () => true;
     public Func<bool, Task<string>> SetCleanDesktop { get; init; } =
         _ => Task.FromResult("当前无法隐藏 Windows 桌面图标");

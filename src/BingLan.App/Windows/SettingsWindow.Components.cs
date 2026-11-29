@@ -131,6 +131,7 @@ public partial class SettingsWindow
         RefreshComponentList(
             preferredWindow: preferred ?? _selectedComponentEntry?.Window,
             preferredKind: preferred is null ? _selectedComponentEntry?.Kind : null);
+        RefreshUnclaimedDesktopSettings();
         if (IsMultiScreenActive)
         {
             RefreshMultiScreenTopologyBarsOnly();
@@ -376,7 +377,7 @@ public partial class SettingsWindow
         SelectedWidgetHeadingText.Text = name;
         SelectedWidgetCaptionText.Text = window switch
         {
-            FileBoxWindow { IsUnclaimedDesktop: true } => "显示桌面上尚未收纳的项目，隐藏桌面图标期间保留。",
+            FileBoxWindow { IsUnclaimedDesktop: true } => "显示桌面上尚未收纳的项目，按「未归类文件」设置显示。",
             FileBoxWindow => "文件收纳盒 · 未锁定时可直接拖动空白区，删除只删映射不删原文件。",
             NoteWidgetWindow => "普通便签 · 未锁定时可直接拖动标题区，改名立即同步到桌面卡片。",
             _ => "未锁定时可直接拖动空白区；修改名称后立即同步到桌面卡片。"

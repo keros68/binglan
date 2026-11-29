@@ -519,6 +519,44 @@
                                           Unchecked="CleanDesktopCheckBox_Changed"/>
                             </StackPanel>
                         </local:SettingsRow>
+                        <local:SettingsRow x:Name="UnclaimedDesktopRow"
+                                           Header="未归类文件"
+                                           local:SettingsSearch.Keywords="未归类 暂时隐藏 现在显示 放进指定的收纳盒">
+                            <StackPanel MaxWidth="300">
+                                <ComboBox x:Name="UnclaimedDesktopModeSelector"
+                                          AutomationProperties.Name="未归类文件"
+                                          SelectionChanged="UnclaimedDesktopMode_Changed">
+                                    <ComboBoxItem Content="有新文件时显示"/>
+                                    <ComboBoxItem x:Name="UnclaimedDesktopRouteOption" Content="放进指定的收纳盒"
+                                                  ToolTip="需要主屏上有文件收纳盒"
+                                                  ToolTipService.ShowOnDisabled="True"/>
+                                    <ComboBoxItem Content="不显示"/>
+                                </ComboBox>
+                                <ComboBox x:Name="UnclaimedDesktopTargetSelector"
+                                          Margin="0,6,0,0"
+                                          AutomationProperties.Name="目标收纳盒"
+                                          DisplayMemberPath="Label" SelectedValuePath="Id"
+                                          Visibility="Collapsed"
+                                          DropDownOpened="UnclaimedDesktopTarget_Opened"
+                                          SelectionChanged="UnclaimedDesktopTarget_Changed"/>
+                                <TextBlock x:Name="UnclaimedDesktopTargetHint" Margin="0,6,0,0"
+                                           Style="{StaticResource CaptionStyle}" Visibility="Collapsed"
+                                           Text="选择目标收纳盒"/>
+                                <TextBlock x:Name="UnclaimedDesktopHiddenHint" Margin="0,6,0,0"
+                                           Style="{StaticResource CaptionStyle}" TextWrapping="Wrap"
+                                           Visibility="Collapsed"
+                                           Text="隐藏图标期间，未归类的文件在桌面上看不到。可开启「双击桌面空白处切换桌面图标」临时查看。"/>
+                                <Button x:Name="UnclaimedDesktopShowNowButton" Margin="0,6,0,0"
+                                        HorizontalAlignment="Left" Content="现在显示" Visibility="Collapsed"
+                                        Click="UnclaimedDesktopShowNow_Click"/>
+                            </StackPanel>
+                        </local:SettingsRow>
+                        <local:SettingsRow x:Name="DuplicateMappingsRow"
+                                           Header="重复项"
+                                           Visibility="Collapsed"
+                                           local:SettingsSearch.Keywords="重复 重复映射 清理 多个收纳盒">
+                            <Button Content="清理重复项…" Click="CleanDuplicateMappings_Click"/>
+                        </local:SettingsRow>
                         <local:SettingsRow x:Name="DoubleClickDesktopRow"
                                            Header="双击桌面空白处切换桌面图标"
                                            Description="默认关闭，仅在桌面空白处双击时生效"

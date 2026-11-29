@@ -3,9 +3,16 @@ using System.Text.Json.Serialization;
 
 namespace BingLan.Core.Models;
 
+public enum UnclaimedDesktopMode
+{
+    ShowOnNewItems,
+    RouteToBox,
+    Hidden
+}
+
 public sealed class AppState
 {
-    public const int CurrentSchemaVersion = 72;
+    public const int CurrentSchemaVersion = 73;
 
     public int SchemaVersion { get; set; } = CurrentSchemaVersion;
 
@@ -48,6 +55,12 @@ public sealed class AppState
 
     /// <summary>Whether the native desktop icons stay hidden while the app runs.</summary>
     public bool CleanDesktopEnabled { get; set; }
+
+    public UnclaimedDesktopMode UnclaimedDesktopMode { get; set; }
+
+    public Guid? UnclaimedDesktopTargetBoxId { get; set; }
+
+    public List<string> UnclaimedDesktopDismissedPaths { get; set; } = [];
 
     /// <summary>
     /// Whether left double-clicking an empty area of the desktop toggles

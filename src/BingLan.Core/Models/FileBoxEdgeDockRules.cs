@@ -19,8 +19,7 @@ public static class FileBoxEdgeDockRules
 {
     public const double VisibleTabWidthDip = 6d;
     public const int HotEdgeWidthPixels = 2;
-    public const double MinTabHeightDip = 96d;
-    public const double MaxTabHeightDip = 220d;
+    public const double TabHeightDip = 64d;
     public const double MinExpandedWidthDip = 240d;
     public const double MinExpandedHeightDip = 180d;
     public const int EdgeAdjacencyTolerancePixels = 2;
@@ -196,9 +195,8 @@ public static class FileBoxEdgeDockRules
     }
 
     /// <summary>
-    /// Resolves the effective card height (in DIPs) used for hidden-tab and trigger sizing,
-    /// ignoring a collapsed title-bar height (e.g. 48 DIP) so a newly docked collapsed box
-    /// immediately uses the full rule-sized tab matching its trigger zone.
+    /// Resolves the card height (in DIPs) used when a docked box slides out or is restored,
+    /// ignoring a collapsed title-bar height (e.g. 48 DIP).
     /// </summary>
     public static double ResolveEffectiveCardHeightDip(double expandedHeightDip, double placementHeightDip)
     {
@@ -214,17 +212,12 @@ public static class FileBoxEdgeDockRules
     public static PixelRect ComputeHiddenTabBounds(
         EdgeDockMonitor monitor,
         FileBoxEdgeDockSide side,
-        double offsetDip,
-        double cardHeightDip)
+        double offsetDip)
     {
         var scale = Math.Max(1d, monitor.Dpi / 96d);
         var work = monitor.WorkArea.HasArea ? monitor.WorkArea : monitor.Bounds;
         var tabWidthPx = Math.Max(6, (int)Math.Round(VisibleTabWidthDip * scale));
-        var desiredHeightDip = Math.Clamp(
-            double.IsFinite(cardHeightDip) && cardHeightDip > 0 ? cardHeightDip : MaxTabHeightDip,
-            MinTabHeightDip,
-            MaxTabHeightDip);
-        var tabHeightPx = Math.Clamp((int)Math.Round(desiredHeightDip * scale), 32, Math.Max(32, work.Height));
+        var tabHeightPx = Math.Clamp((int)Math.Round(TabHeightDip * scale), 32, Math.Max(32, work.Height));
         var topPx = ClampTop(work, offsetDip, scale, tabHeightPx);
 
         return side == FileBoxEdgeDockSide.Left
@@ -235,10 +228,9 @@ public static class FileBoxEdgeDockRules
     public static PixelRect ComputeTriggerRect(
         EdgeDockMonitor monitor,
         FileBoxEdgeDockSide side,
-        double offsetDip,
-        double cardHeightDip)
+        double offsetDip)
     {
-        var tab = ComputeHiddenTabBounds(monitor, side, offsetDip, cardHeightDip);
+        var tab = ComputeHiddenTabBounds(monitor, side, offsetDip);
         return side == FileBoxEdgeDockSide.Left
             ? new PixelRect(
                 monitor.Bounds.Left,

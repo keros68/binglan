@@ -457,8 +457,7 @@ internal sealed class FileBoxEdgeDockController : IDisposable
         var tabRect = FileBoxEdgeDockRules.ComputeHiddenTabBounds(
             entry.Monitor,
             side,
-            box.State.EdgeDockOffsetDip ?? 92d,
-            EffectiveCardHeightDip(box));
+            box.State.EdgeDockOffsetDip ?? 92d);
         var tracker = GetTracker(box.State.Id);
         tracker.Expanded = false;
         tracker.EnteredTriggerTick = null;
@@ -755,8 +754,7 @@ internal sealed class FileBoxEdgeDockController : IDisposable
         FileBoxEdgeDockRules.ComputeTriggerRect(
             monitor,
             side,
-            box.State.EdgeDockOffsetDip ?? 92d,
-            EffectiveCardHeightDip(box));
+            box.State.EdgeDockOffsetDip ?? 92d);
 
     private static PixelRect ComputeExpandedRect(FileBoxWindow box, EdgeDockMonitor monitor, FileBoxEdgeDockSide side) =>
         FileBoxEdgeDockRules.ComputeExpandedBounds(

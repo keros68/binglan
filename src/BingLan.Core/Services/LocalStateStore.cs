@@ -1374,6 +1374,15 @@ public sealed class LocalStateStore
             ? null
             : SettingsNavigationRules.NormalizePageKey(state.LastSettingsPage);
 
+        if (state.SchemaVersion < 73)
+        {
+            state.UnclaimedDesktopMode = UnclaimedDesktopMode.ShowOnNewItems;
+            state.UnclaimedDesktopTargetBoxId = null;
+            state.UnclaimedDesktopDismissedPaths = [];
+        }
+        state.UnclaimedDesktopDismissedPaths = UnclaimedDesktopRules.NormalizePaths(
+            state.UnclaimedDesktopDismissedPaths);
+        UnclaimedDesktopRules.NormalizePreference(state);
         state.SchemaVersion = AppState.CurrentSchemaVersion;
     }
 
