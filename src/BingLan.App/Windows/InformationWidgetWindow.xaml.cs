@@ -175,6 +175,9 @@ public partial class InformationWidgetWindow : WidgetWindowBase
         DesktopExperienceRules.Normalize(experience);
         _experience = experience;
 
+        KeepHorizontallyCentered = _componentKind is { } centredKind
+            && experience.GetComponent(centredKind).KeepHorizontallyCentered;
+
         if (_componentKind == DesktopComponentKind.AudioVisualizer)
         {
             ApplyAudioSpectrum(experience.GetComponent(DesktopComponentKind.AudioVisualizer));
@@ -293,6 +296,7 @@ public partial class InformationWidgetWindow : WidgetWindowBase
         UploadLabelText.FontSize = 12d * performance.FontScale;
         DownloadLabelText.FontSize = 12d * performance.FontScale;
 
+        WeatherTopLine.Visibility = weather.ShowWeatherTopLine ? Visibility.Visible : Visibility.Collapsed;
         var isIsolatedWeather = _componentKind == DesktopComponentKind.Weather;
         var weatherRender = isIsolatedWeather
             ? null
@@ -349,6 +353,8 @@ public partial class InformationWidgetWindow : WidgetWindowBase
         _spectrumView.SpectrumBrush = GetComponentTextBrush(component);
         _spectrumView.BarWidth = component.SpectrumBarWidth;
         _spectrumView.SpectrumStyle = component.SpectrumStyle;
+        _spectrumView.ShowBaseline = component.ShowSpectrumBaseline;
+        _spectrumView.BaselineThickness = component.SpectrumBaselineThickness;
         Title = DesktopExperienceRules.GetComponentName(component.Kind);
         MinWidth = 180d;
         MinHeight = 72d;

@@ -829,6 +829,21 @@ static void TestSnapRules()
         SnapRules.SnapToGrid(new PixelRect(108, 600, 308, 700), originX: 100, originY: 40, cell: 16).Left,
         "正中半格距离时取偶数条格线");
     AssertEqual(far, SnapRules.SnapToGrid(far, 0, 0, cell: 0), "无效格距不应改动位置");
+
+    // The middle of the work area is a snap line of its own.
+    var nearCentre = SnapRules.Snap(new PixelRect(866, 600, 1066, 700), [], area, threshold: 10, gap: 16, reach: 64);
+    AssertEqual(new PixelRect(860, 600, 1060, 700), nearCentre.Bounds, "靠近屏幕中线时应吸附居中");
+    Assert(nearCentre.Guides.Any(guide => guide.X1 == 960 && guide.X2 == 960 && guide.Y1 == 0 && guide.Y2 == 1040),
+        "居中吸附应显示贯穿工作区的中线");
+    var offCentre = new PixelRect(900, 600, 1100, 700);
+    AssertEqual(offCentre, SnapRules.Snap(offCentre, [], area, threshold: 10, gap: 16, reach: 64).Bounds,
+        "超出吸附距离时不应居中");
+    var neighbour = new PixelRect(864, 480, 1164, 580);
+    AssertEqual(864, SnapRules.Snap(new PixelRect(864, 600, 1064, 700), [neighbour], area,
+        threshold: 10, gap: 16, reach: 64).Bounds.Left, "更近的卡片边缘应优先于中线");
+    AssertEqual(new PixelRect(2820, 30, 3020, 130),
+        SnapRules.CenterHorizontally(new PixelRect(1930, 30, 2130, 130), new PixelRect(1920, 0, 3920, 1040)),
+        "水平居中应按所在屏幕工作区计算且不改变高度与纵向位置");
 }
 
 static void TestIdentityPriority()

@@ -666,191 +666,114 @@
                         <local:SettingsRow x:Name="AppearanceCardsPartRow"
                                            Header="桌面卡片"
                                            Description="全部跟随全局"
-                                           local:SettingsSearch.Keywords="桌面卡片 独立外观 卡片外观 卡片颜色">
+                                           local:SettingsSearch.Keywords="桌面卡片 独立外观 卡片外观 卡片颜色 单独设置">
                             <StackPanel Orientation="Horizontal">
-                                <Button x:Name="AppearanceCardsCustomizeButton"
-                                        Style="{StaticResource GhostButtonStyle}"
-                                        Content="自定义…"
-                                        Tag="Cards"
-                                        AutomationProperties.Name="展开或收起桌面卡片外观摘要"
-                                        Click="AppearancePartCustomize_Click"/>
-                                <Button x:Name="AppearanceCardsRestoreButton"
-                                        Margin="8,0,0,0"
-                                        Content="恢复跟随"
-                                        Tag="Cards"
-                                        IsEnabled="False"
-                                        AutomationProperties.Name="全部桌面卡片恢复跟随全局外观"
-                                        Click="AppearancePartRestore_Click"/>
-                            </StackPanel>
-                        </local:SettingsRow>
-                        <StackPanel x:Name="AppearanceCardsPartEditor"
-                                    Visibility="Collapsed"
-                                    local:SettingsSearch.Title="桌面卡片"
-                                    local:SettingsSearch.AccordionPart="Cards">
-                            <local:SettingsRow x:Name="AppearanceCardsSummaryRow"
-                                               Style="{StaticResource NestedSettingsRowStyle}"
-                                               Header="卡片独立外观"
-                                               Description="所有桌面卡片均跟随全局外观，如需给单张卡片单独设色，可前往桌面卡片页调整。"
-                                               local:SettingsSearch.Keywords="桌面卡片 独立外观 卡片颜色 单独设置">
                                 <Button x:Name="AppearanceViewCustomCardsButton"
                                         Style="{StaticResource GhostButtonStyle}"
                                         Content="前往桌面卡片页 ›"
                                         AutomationProperties.Name="查看使用独立外观的桌面卡片"
                                         Click="AppearanceViewCustomCards_Click"/>
-                            </local:SettingsRow>
-                        </StackPanel>
+                                <Button x:Name="AppearanceCardsRestoreButton"
+                                        Margin="8,0,0,0"
+                                        Content="恢复跟随"
+                                        IsEnabled="False"
+                                        AutomationProperties.Name="全部桌面卡片恢复跟随全局外观"
+                                        Click="AppearanceCardsRestore_Click"/>
+                            </StackPanel>
+                        </local:SettingsRow>
 
                         <local:SettingsRow x:Name="AppearanceLauncherPartRow"
                                            Header="冰蓝总览卡"
-                                           Description="跟随全局"
                                            local:SettingsSearch.Keywords="冰蓝总览卡 总览卡外观 总览卡颜色 总览卡透明 总览卡圆角 外观与材质">
-                            <StackPanel Orientation="Horizontal">
-                                <Button x:Name="AppearanceLauncherCustomizeButton"
-                                        Style="{StaticResource GhostButtonStyle}"
-                                        Content="自定义…"
-                                        Tag="Launcher"
-                                        AutomationProperties.Name="自定义冰蓝总览卡外观"
-                                        Click="AppearancePartCustomize_Click"/>
-                                <Button x:Name="AppearanceLauncherRestoreButton"
-                                        Margin="8,0,0,0"
-                                        Content="恢复跟随"
-                                        Tag="Launcher"
-                                        IsEnabled="False"
-                                        AutomationProperties.Name="冰蓝总览卡恢复跟随全局外观"
-                                        Click="AppearancePartRestore_Click"/>
-                            </StackPanel>
+                            <Border Style="{StaticResource SegmentHostStyle}">
+                                <StackPanel Orientation="Horizontal">
+                                    <RadioButton x:Name="LauncherFollowLookRadio"
+                                                 GroupName="LauncherLook"
+                                                 Style="{StaticResource SegmentRadioStyle}"
+                                                 Content="跟随全局"
+                                                 AutomationProperties.Name="冰蓝总览卡跟随全局外观"
+                                                 Checked="LauncherLook_Changed"/>
+                                    <RadioButton x:Name="LauncherCustomLookRadio"
+                                                 GroupName="LauncherLook"
+                                                 Style="{StaticResource SegmentRadioStyle}"
+                                                 Content="自定义"
+                                                 AutomationProperties.Name="冰蓝总览卡使用自定义外观"
+                                                 Checked="LauncherLook_Changed"/>
+                                </StackPanel>
+                            </Border>
                         </local:SettingsRow>
-                        <StackPanel x:Name="AppearanceLauncherPartEditor"
+                        <StackPanel x:Name="LauncherCustomLookPanel"
                                     Visibility="Collapsed"
                                     local:SettingsSearch.Title="冰蓝总览卡"
                                     local:SettingsSearch.AccordionPart="Launcher">
-                            <local:SettingsRow x:Name="LauncherLookSettingsRow"
-                                               Style="{StaticResource NestedSettingsRowStyle}"
-                                               Header="冰蓝总览卡外观"
-                                               local:SettingsSearch.Keywords="冰蓝总览卡 总览卡外观 总览卡颜色 总览卡透明 透明玻璃 颜色 圆角 外观与材质">
-                                <Border Style="{StaticResource SegmentHostStyle}">
-                                    <StackPanel Orientation="Horizontal">
-                                        <RadioButton x:Name="LauncherFollowLookRadio"
-                                                     GroupName="LauncherLook"
-                                                     Style="{StaticResource SegmentRadioStyle}"
-                                                     Content="跟随卡片外观"
-                                                     Checked="LauncherLook_Changed"/>
-                                        <RadioButton x:Name="LauncherCustomLookRadio"
-                                                     GroupName="LauncherLook"
-                                                     Style="{StaticResource SegmentRadioStyle}"
-                                                     Content="自定义"
-                                                     Checked="LauncherLook_Changed"/>
-                                    </StackPanel>
-                                </Border>
+                            <local:SettingsRow Style="{StaticResource NestedSettingsRowStyle}"
+                                               Header="冰蓝总览卡配色"
+                                               local:SettingsSearch.Keywords="总览卡配色 总览卡颜色">
+                                <WrapPanel x:Name="LauncherPaletteSwatches"/>
                             </local:SettingsRow>
-                            <StackPanel x:Name="LauncherCustomLookPanel">
-                                <local:SettingsRow Style="{StaticResource NestedSettingsRowStyle}"
-                                                   Header="冰蓝总览卡配色"
-                                                   local:SettingsSearch.Keywords="总览卡配色 总览卡颜色">
-                                    <WrapPanel x:Name="LauncherPaletteSwatches"/>
-                                </local:SettingsRow>
-                                <local:SettingsRow Style="{StaticResource NestedSettingsRowStyle}"
-                                                   Header="冰蓝总览卡底色"
-                                                   local:SettingsSearch.Keywords="总览卡底色 总览卡颜色">
-                                    <StackPanel Orientation="Horizontal">
-                                        <Border x:Name="LauncherColorPreview" Width="30" Height="30" CornerRadius="6"
-                                                VerticalAlignment="Center" BorderThickness="1"
-                                                BorderBrush="{DynamicResource SettingsControlBorderBrush}"/>
-                                        <TextBox x:Name="LauncherColorEditor" Width="110" Margin="8,0,0,0"
-                                                 AutomationProperties.Name="冰蓝总览卡底色"
-                                                 LostFocus="LauncherColorEditor_Commit"
-                                                 KeyDown="LauncherColorEditor_KeyDown"/>
-                                        <Button Margin="8,0,0,0" Content="选择颜色…" AutomationProperties.Name="选择冰蓝总览卡底色"
-                                                Click="LauncherChooseColor_Click"/>
-                                    </StackPanel>
-                                </local:SettingsRow>
-                                <local:SettingsRow Style="{StaticResource NestedSettingsRowStyle}"
-                                                   Header="冰蓝总览卡玻璃浓度"
-                                                   local:SettingsSearch.Keywords="总览卡透明 总览卡不透明度 总览卡透明度 总览卡玻璃">
-                                    <StackPanel Orientation="Horizontal">
-                                        <Slider x:Name="LauncherOpacitySlider" Width="200" Minimum="0.12" Maximum="1"
-                                                SmallChange="0.02" LargeChange="0.1" AutomationProperties.Name="冰蓝总览卡玻璃浓度"
-                                                ValueChanged="LauncherOpacity_Changed"/>
-                                        <TextBlock x:Name="LauncherOpacityText" Style="{StaticResource ValueTextStyle}"/>
-                                    </StackPanel>
-                                </local:SettingsRow>
-                                <local:SettingsRow Style="{StaticResource NestedSettingsRowStyle}"
-                                                   Header="冰蓝总览卡圆角"
-                                                   local:SettingsSearch.Keywords="总览卡圆角">
-                                    <StackPanel Orientation="Horizontal">
-                                        <Slider x:Name="LauncherCornerRadiusSlider" Width="200" Minimum="0" Maximum="32"
-                                                IsSnapToTickEnabled="True" TickFrequency="1" SmallChange="1" LargeChange="4"
-                                                AutomationProperties.Name="冰蓝总览卡圆角" ValueChanged="LauncherCornerRadius_Changed"/>
-                                        <TextBlock x:Name="LauncherCornerRadiusText" Style="{StaticResource ValueTextStyle}"/>
-                                    </StackPanel>
-                                </local:SettingsRow>
-                            </StackPanel>
+                            <local:SettingsRow Style="{StaticResource NestedSettingsRowStyle}"
+                                               Header="冰蓝总览卡底色"
+                                               local:SettingsSearch.Keywords="总览卡底色 总览卡颜色">
+                                <StackPanel Orientation="Horizontal">
+                                    <Border x:Name="LauncherColorPreview" Width="30" Height="30" CornerRadius="6"
+                                            VerticalAlignment="Center" BorderThickness="1"
+                                            BorderBrush="{DynamicResource SettingsControlBorderBrush}"/>
+                                    <TextBox x:Name="LauncherColorEditor" Width="110" Margin="8,0,0,0"
+                                             AutomationProperties.Name="冰蓝总览卡底色"
+                                             LostFocus="LauncherColorEditor_Commit"
+                                             KeyDown="LauncherColorEditor_KeyDown"/>
+                                    <Button Margin="8,0,0,0" Content="选择颜色…" AutomationProperties.Name="选择冰蓝总览卡底色"
+                                            Click="LauncherChooseColor_Click"/>
+                                </StackPanel>
+                            </local:SettingsRow>
+                            <local:SettingsRow Style="{StaticResource NestedSettingsRowStyle}"
+                                               Header="冰蓝总览卡玻璃浓度"
+                                               local:SettingsSearch.Keywords="总览卡透明 总览卡不透明度 总览卡透明度 总览卡玻璃">
+                                <StackPanel Orientation="Horizontal">
+                                    <Slider x:Name="LauncherOpacitySlider" Width="200" Minimum="0.12" Maximum="1"
+                                            SmallChange="0.02" LargeChange="0.1" AutomationProperties.Name="冰蓝总览卡玻璃浓度"
+                                            ValueChanged="LauncherOpacity_Changed"/>
+                                    <TextBlock x:Name="LauncherOpacityText" Style="{StaticResource ValueTextStyle}"/>
+                                </StackPanel>
+                            </local:SettingsRow>
+                            <local:SettingsRow Style="{StaticResource NestedSettingsRowStyle}"
+                                               Header="冰蓝总览卡圆角"
+                                               local:SettingsSearch.Keywords="总览卡圆角">
+                                <StackPanel Orientation="Horizontal">
+                                    <Slider x:Name="LauncherCornerRadiusSlider" Width="200" Minimum="0" Maximum="32"
+                                            IsSnapToTickEnabled="True" TickFrequency="1" SmallChange="1" LargeChange="4"
+                                            AutomationProperties.Name="冰蓝总览卡圆角" ValueChanged="LauncherCornerRadius_Changed"/>
+                                    <TextBlock x:Name="LauncherCornerRadiusText" Style="{StaticResource ValueTextStyle}"/>
+                                </StackPanel>
+                            </local:SettingsRow>
                         </StackPanel>
 
                         <local:SettingsRow x:Name="AppearanceDockPartRow"
                                            Header="冰蓝 Dock"
-                                           Description="跟随全局"
                                            local:SettingsSearch.Keywords="Dock 外观 Dock 颜色 Dock 透明 Dock 玻璃浓度">
-                            <StackPanel Orientation="Horizontal">
-                                <Button x:Name="AppearanceDockCustomizeButton"
-                                        Style="{StaticResource GhostButtonStyle}"
-                                        Content="自定义…"
-                                        Tag="Dock"
-                                        AutomationProperties.Name="自定义冰蓝 Dock 外观"
-                                        Click="AppearancePartCustomize_Click"/>
-                                <Button x:Name="AppearanceDockRestoreButton"
-                                        Margin="8,0,0,0"
-                                        Content="恢复跟随"
-                                        Tag="Dock"
-                                        IsEnabled="False"
-                                        AutomationProperties.Name="冰蓝 Dock 恢复跟随全局外观"
-                                        Click="AppearancePartRestore_Click"/>
-                            </StackPanel>
+                            <Border Style="{StaticResource SegmentHostStyle}">
+                                <StackPanel Orientation="Horizontal">
+                                    <RadioButton x:Name="DockFollowLookRadio"
+                                                 GroupName="DockLook"
+                                                 Style="{StaticResource SegmentRadioStyle}"
+                                                 Content="跟随全局"
+                                                 AutomationProperties.Name="冰蓝 Dock 跟随全局外观"
+                                                 Checked="DockLook_Changed"/>
+                                    <RadioButton x:Name="DockCustomLookRadio"
+                                                 GroupName="DockLook"
+                                                 Style="{StaticResource SegmentRadioStyle}"
+                                                 Content="自定义"
+                                                 AutomationProperties.Name="冰蓝 Dock 使用自定义外观"
+                                                 Checked="DockLook_Changed"/>
+                                </StackPanel>
+                            </Border>
                         </local:SettingsRow>
                         <StackPanel x:Name="AppearanceDockPartEditor"
-                                    Visibility="Collapsed"
                                     local:SettingsSearch.Title="冰蓝 Dock"
                                     local:SettingsSearch.AccordionPart="Dock">
-                            <local:SettingsRow x:Name="DockFrostedRow"
-                                               Style="{StaticResource NestedSettingsRowStyle}"
-                                               Header="Dock 质感"
-                                               Description="磨砂玻璃在 Windows 11 下对背景做实时模糊；清透玻璃不模糊，呈现与分组盒一致的透明玻璃质感（若部分系统下底色发黑或动态壁纸负载偏高也可选清透玻璃）"
-                                               local:SettingsSearch.Keywords="Dock 质感 磨砂玻璃 清透玻璃 透明玻璃 Dock 实时毛玻璃 Dock 磨砂 毛玻璃 发黑 黑灰 模糊 性能">
-                                <Border Style="{StaticResource SegmentHostStyle}">
-                                    <StackPanel Orientation="Horizontal">
-                                        <RadioButton x:Name="DockFrostedRadio"
-                                                     GroupName="DockMaterial"
-                                                     Style="{StaticResource SegmentRadioStyle}"
-                                                     Content="磨砂玻璃"
-                                                     Checked="DockFrosted_Changed"/>
-                                        <RadioButton x:Name="DockClearGlassRadio"
-                                                     GroupName="DockMaterial"
-                                                     Style="{StaticResource SegmentRadioStyle}"
-                                                     Content="清透玻璃"
-                                                     Checked="DockFrosted_Changed"/>
-                                    </StackPanel>
-                                </Border>
-                            </local:SettingsRow>
-                            <local:SettingsRow x:Name="DockLookSettingsRow"
-                                               Style="{StaticResource NestedSettingsRowStyle}"
-                                               Header="Dock 外观"
-                                               local:SettingsSearch.Keywords="Dock 外观 Dock 颜色 配色 玻璃浓度 Dock 透明">
-                                <Border Style="{StaticResource SegmentHostStyle}">
-                                    <StackPanel Orientation="Horizontal">
-                                        <RadioButton x:Name="DockFollowLookRadio"
-                                                     GroupName="DockLook"
-                                                     Style="{StaticResource SegmentRadioStyle}"
-                                                     Content="跟随卡片外观"
-                                                     Checked="DockLook_Changed"/>
-                                        <RadioButton x:Name="DockCustomLookRadio"
-                                                     GroupName="DockLook"
-                                                     Style="{StaticResource SegmentRadioStyle}"
-                                                     Content="自定义"
-                                                     Checked="DockLook_Changed"/>
-                                    </StackPanel>
-                                </Border>
-                            </local:SettingsRow>
-                            <StackPanel x:Name="DockCustomLookPanel">
+                            <StackPanel x:Name="DockCustomLookPanel"
+                                        Visibility="Collapsed"
+                                        local:SettingsSearch.AccordionPart="Dock">
                                 <local:SettingsRow Style="{StaticResource NestedSettingsRowStyle}"
                                                    Header="Dock 配色"
                                                    local:SettingsSearch.Keywords="Dock 颜色 配色">
@@ -892,101 +815,101 @@
                                     </StackPanel>
                                 </local:SettingsRow>
                             </StackPanel>
+                            <local:SettingsRow x:Name="DockFrostedRow"
+                                               Style="{StaticResource NestedSettingsRowStyle}"
+                                               Header="Dock 质感"
+                                               Description="磨砂玻璃在 Windows 11 下对背景做实时模糊；清透玻璃不模糊，呈现与分组盒一致的透明玻璃质感（若部分系统下底色发黑或动态壁纸负载偏高也可选清透玻璃）"
+                                               local:SettingsSearch.Keywords="Dock 质感 磨砂玻璃 清透玻璃 透明玻璃 Dock 实时毛玻璃 Dock 磨砂 毛玻璃 发黑 黑灰 模糊 性能">
+                                <Border Style="{StaticResource SegmentHostStyle}">
+                                    <StackPanel Orientation="Horizontal">
+                                        <RadioButton x:Name="DockFrostedRadio"
+                                                     GroupName="DockMaterial"
+                                                     Style="{StaticResource SegmentRadioStyle}"
+                                                     Content="磨砂玻璃"
+                                                     Checked="DockFrosted_Changed"/>
+                                        <RadioButton x:Name="DockClearGlassRadio"
+                                                     GroupName="DockMaterial"
+                                                     Style="{StaticResource SegmentRadioStyle}"
+                                                     Content="清透玻璃"
+                                                     Checked="DockFrosted_Changed"/>
+                                    </StackPanel>
+                                </Border>
+                            </local:SettingsRow>
                         </StackPanel>
 
                         <local:SettingsRow x:Name="AppearanceTopBarPartRow"
                                            Header="顶部信息条"
-                                           Description="跟随全局"
                                            local:SettingsSearch.Keywords="顶部信息条 顶端信息条 顶栏外观 顶栏颜色 顶栏透明">
-                            <StackPanel Orientation="Horizontal">
-                                <Button x:Name="AppearanceTopBarCustomizeButton"
-                                        Style="{StaticResource GhostButtonStyle}"
-                                        Content="自定义…"
-                                        Tag="TopBar"
-                                        AutomationProperties.Name="自定义顶部信息条外观"
-                                        Click="AppearancePartCustomize_Click"/>
-                                <Button x:Name="AppearanceTopBarRestoreButton"
-                                        Margin="8,0,0,0"
-                                        Content="恢复跟随"
-                                        Tag="TopBar"
-                                        IsEnabled="False"
-                                        AutomationProperties.Name="顶部信息条恢复跟随全局外观"
-                                        Click="AppearancePartRestore_Click"/>
-                            </StackPanel>
+                            <Border Style="{StaticResource SegmentHostStyle}">
+                                <StackPanel Orientation="Horizontal">
+                                    <RadioButton x:Name="TopBarFollowLookRadio"
+                                                 GroupName="TopBarLook"
+                                                 Style="{StaticResource SegmentRadioStyle}"
+                                                 Content="跟随全局"
+                                                 AutomationProperties.Name="顶部信息条跟随全局外观"
+                                                 Checked="TopBarLook_Changed"/>
+                                    <RadioButton x:Name="TopBarCustomLookRadio"
+                                                 GroupName="TopBarLook"
+                                                 Style="{StaticResource SegmentRadioStyle}"
+                                                 Content="自定义"
+                                                 AutomationProperties.Name="顶部信息条使用自定义外观"
+                                                 Checked="TopBarLook_Changed"/>
+                                </StackPanel>
+                            </Border>
                         </local:SettingsRow>
                         <StackPanel x:Name="AppearanceTopBarPartEditor"
-                                    Visibility="Collapsed"
                                     local:SettingsSearch.Title="顶部信息条"
                                     local:SettingsSearch.AccordionPart="TopBar">
-                            <StackPanel x:Name="TopBarLookPanel">
-                                <local:SettingsRow x:Name="TopBarFrostedRow"
-                                                   Style="{StaticResource NestedSettingsRowStyle}"
-                                                   Header="顶部信息条磨砂玻璃"
-                                                   Description="模糊底板背后的画面，弹层同步使用磨砂。"
-                                                   local:SettingsSearch.Keywords="顶端信息条磨砂玻璃 顶端信息条 顶栏磨砂 顶栏外观">
-                                    <CheckBox x:Name="TopBarFrostedCheckBox"
-                                              AutomationProperties.Name="磨砂玻璃"
-                                              Style="{StaticResource ToggleSwitchStyle}"
-                                              Checked="TopBarFrosted_Changed"
-                                              Unchecked="TopBarFrosted_Changed"/>
+                            <StackPanel x:Name="TopBarCustomLookPanel"
+                                        Visibility="Collapsed"
+                                        local:SettingsSearch.AccordionPart="TopBar">
+                                <local:SettingsRow Style="{StaticResource NestedSettingsRowStyle}"
+                                                   Header="顶部信息条颜色"
+                                                   local:SettingsSearch.Keywords="顶端信息条颜色 顶端信息条 顶栏颜色">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Border x:Name="TopBarColorPreview"
+                                                VerticalAlignment="Center"
+                                                Width="30"
+                                                Height="30"
+                                                CornerRadius="6"
+                                                BorderThickness="1"
+                                                BorderBrush="{DynamicResource SettingsControlBorderBrush}"/>
+                                        <TextBox x:Name="TopBarColorEditor"
+                                                 Width="110"
+                                                 Margin="8,0,0,0"
+                                                 AutomationProperties.Name="顶部信息条颜色"
+                                                 LostFocus="TopBarColorEditor_Commit"
+                                                 KeyDown="TopBarColorEditor_KeyDown"/>
+                                        <Button Margin="8,0,0,0" Content="选择颜色…" AutomationProperties.Name="选择顶部信息条颜色" Click="TopBarChooseColor_Click"/>
+                                    </StackPanel>
                                 </local:SettingsRow>
-                                <local:SettingsRow x:Name="TopBarLookSettingsRow"
-                                                   Style="{StaticResource NestedSettingsRowStyle}"
-                                                   Header="顶部信息条外观"
-                                                   local:SettingsSearch.Keywords="顶端信息条外观 顶端信息条 顶栏外观 顶栏颜色 顶栏透明 信息条 颜色 不透明度">
-                                    <Border Style="{StaticResource SegmentHostStyle}">
-                                        <StackPanel Orientation="Horizontal">
-                                            <RadioButton x:Name="TopBarFollowLookRadio"
-                                                         GroupName="TopBarLook"
-                                                         Style="{StaticResource SegmentRadioStyle}"
-                                                         Content="跟随卡片外观"
-                                                         Checked="TopBarLook_Changed"/>
-                                            <RadioButton x:Name="TopBarCustomLookRadio"
-                                                         GroupName="TopBarLook"
-                                                         Style="{StaticResource SegmentRadioStyle}"
-                                                         Content="自定义"
-                                                         Checked="TopBarLook_Changed"/>
-                                        </StackPanel>
-                                    </Border>
+                                <local:SettingsRow Style="{StaticResource NestedSettingsRowStyle}"
+                                                   Header="顶部信息条不透明度"
+                                                   local:SettingsSearch.Keywords="顶端信息条不透明度 顶端信息条 顶栏透明 顶栏不透明度">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Slider x:Name="TopBarOpacitySlider"
+                                                Width="200"
+                                                Minimum="0"
+                                                Maximum="1"
+                                                SmallChange="0.02"
+                                                LargeChange="0.1"
+                                                AutomationProperties.Name="顶部信息条不透明度"
+                                                ValueChanged="TopBarOpacity_Changed"/>
+                                        <TextBlock x:Name="TopBarOpacityText" Style="{StaticResource ValueTextStyle}"/>
+                                    </StackPanel>
                                 </local:SettingsRow>
-                                <StackPanel x:Name="TopBarCustomLookPanel">
-                                    <local:SettingsRow Style="{StaticResource NestedSettingsRowStyle}"
-                                                       Header="顶部信息条颜色"
-                                                       local:SettingsSearch.Keywords="顶端信息条颜色 顶端信息条 顶栏颜色">
-                                        <StackPanel Orientation="Horizontal">
-                                            <Border x:Name="TopBarColorPreview"
-                                                    VerticalAlignment="Center"
-                                                    Width="30"
-                                                    Height="30"
-                                                    CornerRadius="6"
-                                                    BorderThickness="1"
-                                                    BorderBrush="{DynamicResource SettingsControlBorderBrush}"/>
-                                            <TextBox x:Name="TopBarColorEditor"
-                                                     Width="110"
-                                                     Margin="8,0,0,0"
-                                                     AutomationProperties.Name="顶部信息条颜色"
-                                                     LostFocus="TopBarColorEditor_Commit"
-                                                     KeyDown="TopBarColorEditor_KeyDown"/>
-                                            <Button Margin="8,0,0,0" Content="选择颜色…" AutomationProperties.Name="选择顶部信息条颜色" Click="TopBarChooseColor_Click"/>
-                                        </StackPanel>
-                                    </local:SettingsRow>
-                                    <local:SettingsRow Style="{StaticResource NestedSettingsRowStyle}"
-                                                       Header="顶部信息条不透明度"
-                                                       local:SettingsSearch.Keywords="顶端信息条不透明度 顶端信息条 顶栏透明 顶栏不透明度">
-                                        <StackPanel Orientation="Horizontal">
-                                            <Slider x:Name="TopBarOpacitySlider"
-                                                    Width="200"
-                                                    Minimum="0"
-                                                    Maximum="1"
-                                                    SmallChange="0.02"
-                                                    LargeChange="0.1"
-                                                    AutomationProperties.Name="顶部信息条不透明度"
-                                                    ValueChanged="TopBarOpacity_Changed"/>
-                                            <TextBlock x:Name="TopBarOpacityText" Style="{StaticResource ValueTextStyle}"/>
-                                        </StackPanel>
-                                    </local:SettingsRow>
-                                </StackPanel>
                             </StackPanel>
+                            <local:SettingsRow x:Name="TopBarFrostedRow"
+                                               Style="{StaticResource NestedSettingsRowStyle}"
+                                               Header="顶部信息条磨砂玻璃"
+                                               Description="模糊底板背后的画面，弹层同步使用磨砂。"
+                                               local:SettingsSearch.Keywords="顶端信息条磨砂玻璃 顶端信息条 顶栏磨砂 顶栏外观">
+                                <CheckBox x:Name="TopBarFrostedCheckBox"
+                                          AutomationProperties.Name="磨砂玻璃"
+                                          Style="{StaticResource ToggleSwitchStyle}"
+                                          Checked="TopBarFrosted_Changed"
+                                          Unchecked="TopBarFrosted_Changed"/>
+                            </local:SettingsRow>
                         </StackPanel>
                     </local:SettingsGroup>
 
@@ -1460,6 +1383,18 @@
                                               Style="{StaticResource ToggleSwitchStyle}"
                                               Checked="ComponentToggle_Changed"
                                               Unchecked="ComponentToggle_Changed"/>
+                                    <CheckBox x:Name="SelectedComponentCenteredCheckBox"
+                                              Margin="0,4,14,0"
+                                              Visibility="Collapsed"
+                                              Content="卡片水平居中"
+                                              ToolTip="卡片固定在屏幕的水平中间，拖动时只能上下移动"
+                                              AutomationProperties.Name="卡片水平居中"
+                                              local:SettingsSearch.Scope="Kind:TimeDate"
+                                              local:SettingsSearch.EntryName="卡片水平居中"
+                                              local:SettingsSearch.Keywords="水平居中 自动居中 屏幕中间 时间 频谱 对齐 位置"
+                                              Style="{StaticResource ToggleSwitchStyle}"
+                                              Checked="ComponentToggle_Changed"
+                                              Unchecked="ComponentToggle_Changed"/>
                                     <Button x:Name="ResetComponentPlacementButton"
                                             Margin="0,4,8,0"
                                             Content="恢复默认位置"
@@ -1629,6 +1564,34 @@
                                                     Click="ResetSpectrumBarWidth_Click"/>
                                         </StackPanel>
                                     </local:SettingsRow>
+                                    <local:SettingsRow x:Name="SpectrumBaselineRow"
+                                                       Header="静音底线"
+                                                       Description="没有声音时显示的横线"
+                                                       local:SettingsSearch.Keywords="频谱 音频 底线 白线 细线 静音 隐藏">
+                                        <CheckBox x:Name="SpectrumBaselineCheckBox"
+                                                  AutomationProperties.Name="显示频谱静音底线"
+                                                  Style="{StaticResource ToggleSwitchStyle}"
+                                                  Checked="SpectrumBaseline_Changed"
+                                                  Unchecked="SpectrumBaseline_Changed"/>
+                                    </local:SettingsRow>
+                                    <local:SettingsRow x:Name="SpectrumBaselineThicknessRow"
+                                                       Header="底线粗细"
+                                                       local:SettingsSearch.Keywords="频谱 音频 底线 白线 细线 粗细">
+                                        <StackPanel Orientation="Horizontal">
+                                            <Slider x:Name="SpectrumBaselineThicknessSlider"
+                                                    Width="160"
+                                                    Minimum="1"
+                                                    Maximum="6"
+                                                    Value="1.25"
+                                                    SmallChange="0.25"
+                                                    LargeChange="1"
+                                                    IsSnapToTickEnabled="True"
+                                                    TickFrequency="0.25"
+                                                    AutomationProperties.Name="频谱底线粗细"
+                                                    ValueChanged="SpectrumBaselineThickness_ValueChanged"/>
+                                            <TextBlock x:Name="SpectrumBaselineThicknessText" Style="{StaticResource ValueTextStyle}"/>
+                                        </StackPanel>
+                                    </local:SettingsRow>
                                 </local:SettingsGroup>
 
                                 <StackPanel x:Name="DisplayContentSettingsCard"
@@ -1793,6 +1756,17 @@
                                             </TextBlock>
                                         </Grid>
                                     </Border>
+                                    <local:SettingsGroup Margin="0,12,0,0">
+                                        <local:SettingsRow x:Name="WeatherTopLineRow"
+                                                           Header="城市上方的细线"
+                                                           local:SettingsSearch.Keywords="天气 细线 白线 横线 分隔线 隐藏">
+                                            <CheckBox x:Name="WeatherTopLineCheckBox"
+                                                      AutomationProperties.Name="显示天气城市上方的细线"
+                                                      Style="{StaticResource ToggleSwitchStyle}"
+                                                      Checked="ComponentToggle_Changed"
+                                                      Unchecked="ComponentToggle_Changed"/>
+                                        </local:SettingsRow>
+                                    </local:SettingsGroup>
                                 </StackPanel>
 
                                 <StackPanel x:Name="QuickPlacesSettingsCard"
@@ -2781,7 +2755,7 @@
                                                   Checked="DockSetting_Changed"
                                                   Unchecked="DockSetting_Changed"/>
                                     </local:SettingsRow>
-                                    <local:SettingsRow Header="固定的应用"
+                                    <local:SettingsRow Header="添加固定应用"
                                                        Description="也可以把程序或快捷方式拖到 Dock 上，或在 Dock 中右键正在运行的应用选择“固定到 Dock”；拖动图标可调整顺序"
                                                        local:SettingsSearch.Keywords="固定 Pin 添加应用">
                                         <StackPanel Orientation="Horizontal">
@@ -2789,8 +2763,15 @@
                                             <Button Margin="8,0,0,0" Content="导入任务栏应用" Click="ImportTaskbarPins_Click"/>
                                         </StackPanel>
                                     </local:SettingsRow>
-                                    <Border Style="{StaticResource SettingsBlockStyle}" Background="{DynamicResource SettingsSurfaceHoverBrush}" Padding="34,10,18,12">
-                                        <StackPanel>
+                                    <Expander x:Name="DockPinnedFold"
+                                              Margin="18,0,18,14"
+                                              IsExpanded="False"
+                                              Style="{StaticResource SettingsFoldStyle}"
+                                              AutomationProperties.Name="固定的应用">
+                                        <Expander.Header>
+                                            <TextBlock x:Name="DockPinnedFoldText" Style="{StaticResource FoldTitleStyle}" Text="固定的应用"/>
+                                        </Expander.Header>
+                                        <StackPanel Margin="18,10,18,12">
                                             <ListBox x:Name="DockPinnedList"
                                                      MinHeight="84"
                                                      MaxHeight="220"
@@ -2818,7 +2799,7 @@
                                                 <Button Margin="8,0,0,0" Content="取消固定" Click="UnpinDockApp_Click"/>
                                             </WrapPanel>
                                         </StackPanel>
-                                    </Border>
+                                    </Expander>
                                 </StackPanel>
                             </local:SettingsGroup>
 

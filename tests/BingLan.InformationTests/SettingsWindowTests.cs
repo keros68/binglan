@@ -224,6 +224,27 @@ internal static class SettingsWindowTests
             AssertEqual(0.52d, barWidth.Value, "切回音柱应恢复保存的柱宽");
             Click(Require<Button>(window, "ResetSpectrumBarWidthButton"));
             AssertEqual(0.4d, spectrum.SpectrumBarWidth, "恢复默认应立即还原 40% 柱宽");
+            var baseline = Require<CheckBox>(window, "SpectrumBaselineCheckBox");
+            var baselineRow = Require<SettingsRow>(window, "SpectrumBaselineThicknessRow");
+            var thickness = Require<Slider>(window, "SpectrumBaselineThicknessSlider");
+            Assert(baseline.IsChecked == true && thickness.Value == 1.25d, "频谱底线默认显示，粗细 1.25");
+            thickness.Value = 3d;
+            AssertEqual(3d, spectrum.SpectrumBaselineThickness, "底线粗细应立即写入组件");
+            baseline.IsChecked = false;
+            Assert(!spectrum.ShowSpectrumBaseline && !baselineRow.IsEnabled, "关闭底线应写入组件并禁用粗细");
+            AssertEqual("静音时留白，播放时音柱向上伸展",
+                Require<SettingsRow>(window, "SpectrumStyleRow").Description, "关闭底线后的样式说明");
+            var centred = Require<CheckBox>(window, "SelectedComponentCenteredCheckBox");
+            AssertEqual(Visibility.Visible, centred.Visibility, "频谱卡片应提供卡片水平居中");
+            centred.IsChecked = true;
+            Assert(spectrum.KeepHorizontallyCentered, "水平居中应写入组件");
+            window.ShowComponentSettings(DesktopComponentKind.Weather);
+            AssertEqual(Visibility.Collapsed, centred.Visibility, "天气卡片不提供水平居中");
+            var topLine = Require<CheckBox>(window, "WeatherTopLineCheckBox");
+            Assert(topLine.IsChecked == true, "天气细线默认显示");
+            topLine.IsChecked = false;
+            Assert(!experience.GetComponent(DesktopComponentKind.Weather).ShowWeatherTopLine, "关闭天气细线应写入组件");
+            window.ShowComponentSettings(DesktopComponentKind.AudioVisualizer);
             Require<TextBox>(window, "SelectedComponentTextColorEditor").Text = "#5689AB";
             window.CommitPendingChanges();
             AssertEqual("#5689AB", spectrum.Appearance.TextColor, "频谱柱颜色应写入组件");
@@ -504,12 +525,12 @@ internal static class SettingsWindowTests
             var appliesBeforeAppearance = applies;
             Click(Require<Button>(window, "TopBarLookJumpButton"));
             Assert(Require<FrameworkElement>(window, "AppearancePage").IsVisible
-                && Require<FrameworkElement>(window, "AppearanceTopBarPartEditor").IsVisible,
-                "点击顶部信息条页去调整应跳到外观样式页并展开顶部信息条行");
+                && Require<RadioButton>(window, "TopBarCustomLookRadio").IsVisible,
+                "点击顶部信息条页去调整应跳到外观样式页的顶部信息条行");
 
             var frosted = Require<CheckBox>(window, "TopBarFrostedCheckBox");
             var opacity = Require<Slider>(window, "TopBarOpacitySlider");
-            Assert(frosted.IsVisible, "展开顶部信息条行后应显示磨砂玻璃开关");
+            Assert(frosted.IsVisible, "顶部信息条行下应直接显示磨砂玻璃开关");
             Assert(opacity.Value == 0d && !frosted.IsEnabled && frosted.IsChecked == false
                 && topBar.FrostedGlass && applies == appliesBeforeAppearance,
                 "打开设置时白色 0% 顶栏应显示清透并保留已有磨砂偏好，且不写入设置");
@@ -521,22 +542,18 @@ internal static class SettingsWindowTests
             Pump();
             Assert(!frosted.IsEnabled && frosted.IsChecked == false && topBar.FrostedGlass,
                 "选择 0% 应取消实际磨砂效果");
-            var customize = Require<Button>(window, "AppearanceTopBarCustomizeButton");
-            var appliesBeforeReopen = applies;
-            Click(customize);
-            Click(customize);
-            Assert(frosted.IsVisible && !frosted.IsEnabled && frosted.IsChecked == false
-                && topBar.FrostedGlass && applies == appliesBeforeReopen,
-                "重新展开外观应显示当前清透状态并保留已有磨砂偏好，且不写入设置");
             opacity.Value = 0.8d;
             frosted.IsChecked = false;
             Pump();
             Assert(!topBar.FrostedGlass, "磨砂开关应写入状态");
 
+            var customPanel = Require<FrameworkElement>(window, "TopBarCustomLookPanel");
             Require<RadioButton>(window, "TopBarFollowLookRadio").IsChecked = true;
             Pump();
+            AssertEqual(Visibility.Collapsed, customPanel.Visibility, "跟随全局时应收起颜色设置");
             Require<RadioButton>(window, "TopBarCustomLookRadio").IsChecked = true;
             Pump();
+            AssertEqual(Visibility.Visible, customPanel.Visibility, "选择自定义应直接显示颜色设置");
             Assert(!topBar.FollowCardLook, "自定义外观应写入状态");
             Assert(topBarLookSummary.Header == "外观：已自定义", "自定义后顶部信息条页摘要应同步更新为已自定义");
 
@@ -584,10 +601,9 @@ internal static class SettingsWindowTests
             Assert(launcherLookSummary.Header == "外观：跟随全局", "冰蓝总览卡页应显示外观跟随全局单行摘要");
             Click(Require<Button>(window, "LauncherLookJumpButton"));
             Assert(Require<FrameworkElement>(window, "AppearancePage").IsVisible
-                && Require<FrameworkElement>(window, "AppearanceLauncherPartEditor").IsVisible
-                && !Require<FrameworkElement>(window, "AppearanceTopBarPartEditor").IsVisible
+                && !Require<FrameworkElement>(window, "LauncherCustomLookPanel").IsVisible
                 && Require<RadioButton>(window, "LauncherFollowLookRadio").IsVisible,
-                "点击冰蓝总览卡页去调整应跳到外观样式页并互斥展开冰蓝总览卡外观设置");
+                "点击冰蓝总览卡页去调整应跳到外观样式页的冰蓝总览卡行");
         }
         finally
         {

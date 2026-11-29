@@ -124,7 +124,7 @@ Run("天气卡片最小高度随字号与疏密缩放", ThemeStyleTests.TestWeat
 Run("卡片折叠与条目增删动效规格", ThemeStyleTests.TestWp6CardMotionRules);
 Run("设置窗口尺寸与最小尺寸不超过显示器工作区", ThemeStyleTests.TestSettingsWindowSizingRules);
 Run("设置中心更多选项折叠映射与搜索展开规则", SettingsFoldRulesTests.Run);
-Run("设置中心外观集中四行状态与手风琴互斥规则", AppearancePartLookRulesTests.Run);
+Run("设置中心外观集中四行状态与摘要", AppearancePartLookRulesTests.Run);
 Run("设置中心分组导航、旧 Bars 迁移与页面键规范化", SettingsNavigationRulesTests.Run);
 Run("设置首页「我想…」任务入口定义与目标校验", SettingsQuickActionsTests.Run);
 Run("设置中心与全应用术语通俗化映射与搜索同义词校验", UserFacingTermsTests.Run);

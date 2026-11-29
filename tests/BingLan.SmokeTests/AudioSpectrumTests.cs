@@ -15,6 +15,7 @@ internal static class AudioSpectrumTests
     {
         CheckBarWidthSettings();
         CheckStyleSettings();
+        CheckCardDisplayOptions();
         var bass = AnalyzeTone(120, 48000);
         var treble = AnalyzeTone(4000, 48000);
         var treble44 = AnalyzeTone(4000, 44100);
@@ -165,6 +166,90 @@ internal static class AudioSpectrumTests
         Check(token.SpectrumBarWidth == 0.8d, "主题中的柱宽应限制在有效范围");
         var legacyToken = JsonSerializer.Deserialize<ThemeComponentTokens>("{}")!;
         Check(legacyToken.SpectrumBarWidth == 0.4d, "旧主题缺少柱宽应使用 40% 默认值");
+    }
+
+    private static void CheckCardDisplayOptions()
+    {
+        static void Check(bool condition, string message)
+        {
+            if (!condition) throw new InvalidOperationException(message);
+        }
+
+        var state = LocalStateStore.CreateDefault();
+        var spectrum = state.DesktopExperience.GetComponent(DesktopComponentKind.AudioVisualizer);
+        var weather = state.DesktopExperience.GetComponent(DesktopComponentKind.Weather);
+        Check(spectrum.ShowSpectrumBaseline && spectrum.SpectrumBaselineThickness == 1.25d
+                && weather.ShowWeatherTopLine && !spectrum.KeepHorizontallyCentered,
+            "默认应保留频谱底线与天气细线，且不强制居中");
+        foreach (var (input, expected) in new[] { (0d, 1d), (9d, 6d), (3.5d, 3.5d), (double.NaN, 1.25d) })
+        {
+            spectrum.SpectrumBaselineThickness = input;
+            Check(spectrum.SpectrumBaselineThickness == expected, "频谱底线粗细应限制范围并处理非有限数");
+        }
+        spectrum.ShowSpectrumBaseline = false;
+        spectrum.SpectrumBaselineThickness = 3.5d;
+        spectrum.KeepHorizontallyCentered = true;
+        weather.ShowWeatherTopLine = false;
+
+        const string screenKey = "DISPLAY#CARD#OPTIONS";
+        var secondary = ScreenProfileAccessor.CopyPrimaryProfileToScreen(
+            state, screenKey, new PixelRect(1920, 0, 3840, 1080), 96).Profile.Experience;
+        var copied = secondary.GetComponent(DesktopComponentKind.AudioVisualizer);
+        Check(!copied.ShowSpectrumBaseline && copied.SpectrumBaselineThickness == 3.5d && copied.KeepHorizontallyCentered
+                && !secondary.GetComponent(DesktopComponentKind.Weather).ShowWeatherTopLine,
+            "复制主屏设置应保留底线、细线与居中选项");
+
+        var directory = Path.Combine(Path.GetTempPath(), $"BingLanCardOptions-{Guid.NewGuid():N}");
+        try
+        {
+            var store = new LocalStateStore(directory);
+            store.Save(state);
+            var savedJson = File.ReadAllText(store.StatePath);
+            var reloaded = store.Load().DesktopExperience;
+            var loaded = reloaded.GetComponent(DesktopComponentKind.AudioVisualizer);
+            Check(!loaded.ShowSpectrumBaseline && loaded.SpectrumBaselineThickness == 3.5d && loaded.KeepHorizontallyCentered
+                    && !reloaded.GetComponent(DesktopComponentKind.Weather).ShowWeatherTopLine,
+                "底线、细线与居中选项应保存重载");
+
+            var json = JsonNode.Parse(savedJson)!;
+            foreach (var component in json["DesktopExperience"]!["Components"]!.AsArray())
+            {
+                foreach (var name in new[] { "ShowSpectrumBaseline", "SpectrumBaselineThickness",
+                             "ShowWeatherTopLine", "KeepHorizontallyCentered" })
+                {
+                    component!.AsObject().Remove(name);
+                }
+            }
+            File.WriteAllText(store.StatePath, json.ToJsonString());
+            var legacy = store.Load().DesktopExperience;
+            var old = legacy.GetComponent(DesktopComponentKind.AudioVisualizer);
+            Check(old.ShowSpectrumBaseline && old.SpectrumBaselineThickness == 1.25d && !old.KeepHorizontallyCentered
+                    && legacy.GetComponent(DesktopComponentKind.Weather).ShowWeatherTopLine,
+                "旧配置缺少这些选项时应保持原有外观");
+        }
+        finally
+        {
+            if (Directory.Exists(directory)) Directory.Delete(directory, true);
+        }
+
+        var area = new ThemeArea(0, 0, 1920, 1080);
+        var version = new Version(0, 1, 0);
+        var theme = ThemeRules.Export(state, "卡片选项测试", area, version);
+        using var archive = new MemoryStream();
+        ThemeArchive.Write(archive, theme);
+        archive.Position = 0;
+        var read = ThemeArchive.Read(archive, version);
+        Check(read.Succeeded, "主题应可导出重读");
+        var imported = DesktopExperienceRules.CreateDefault();
+        ThemeRules.ApplyVisuals(read.Package!, imported, area);
+        var themed = imported.GetComponent(DesktopComponentKind.AudioVisualizer);
+        Check(!themed.ShowSpectrumBaseline && themed.SpectrumBaselineThickness == 3.5d
+                && !imported.GetComponent(DesktopComponentKind.Weather).ShowWeatherTopLine,
+            "底线与细线外观应随主题导入导出");
+        var legacyToken = JsonSerializer.Deserialize<ThemeComponentTokens>("{}")!;
+        Check(legacyToken.ShowSpectrumBaseline && legacyToken.SpectrumBaselineThickness == 1.25d
+                && legacyToken.ShowWeatherTopLine,
+            "旧主题缺少这些选项时应保持原有外观");
     }
 
     private static void CheckStyleSettings()

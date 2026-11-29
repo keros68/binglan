@@ -164,16 +164,8 @@ public partial class SettingsWindow
     private void ExpandFoldsForElement(DependencyObject target)
     {
         var ancestorFolds = new List<Expander>();
-        AppearancePartKind? targetAccordionPart = null;
         for (var node = target; node is not null; node = LogicalTreeHelper.GetParent(node))
         {
-            if (targetAccordionPart is null
-                && SettingsSearch.GetAccordionPart(node) is { Length: > 0 } partKey
-                && AppearancePartLookRules.TryParsePartKey(partKey, out var parsedPart))
-            {
-                targetAccordionPart = parsedPart;
-            }
-
             if (!ReferenceEquals(node, target) && node is Expander fold)
             {
                 ancestorFolds.Add(fold);
@@ -181,12 +173,6 @@ public partial class SettingsWindow
         }
 
         var targetName = (target as FrameworkElement)?.Name;
-        targetAccordionPart ??= AppearancePartLookRules.ResolvePartForControl(targetName);
-        if (targetAccordionPart is { } accordionPart)
-        {
-            ExpandAppearancePart(AppearancePartLookRules.ExpandAccordion(_expandedAppearancePart, accordionPart));
-        }
-
         ancestorFolds.Reverse();
         foreach (var fold in ancestorFolds)
         {

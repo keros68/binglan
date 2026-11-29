@@ -10,7 +10,6 @@ namespace BingLan.App.Windows;
 /// <summary>A noninteractive, local playback spectrum. Audio is never stored or uploaded.</summary>
 public sealed class AudioSpectrumView : FrameworkElement
 {
-    private const double BaselineThickness = 1.25;
     private const double CurveThickness = 1.75;
 
     public static readonly DependencyProperty SpectrumBrushProperty = DependencyProperty.Register(
@@ -26,6 +25,16 @@ public sealed class AudioSpectrumView : FrameworkElement
     public static readonly DependencyProperty SpectrumStyleProperty = DependencyProperty.Register(
         nameof(SpectrumStyle), typeof(AudioSpectrumStyle), typeof(AudioSpectrumView),
         new FrameworkPropertyMetadata(AudioSpectrumStyle.Bars, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    public static readonly DependencyProperty ShowBaselineProperty = DependencyProperty.Register(
+        nameof(ShowBaseline), typeof(bool), typeof(AudioSpectrumView),
+        new FrameworkPropertyMetadata(true, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    public static readonly DependencyProperty BaselineThicknessProperty = DependencyProperty.Register(
+        nameof(BaselineThickness), typeof(double), typeof(AudioSpectrumView),
+        new FrameworkPropertyMetadata(DesktopExperienceRules.DefaultSpectrumBaselineThickness,
+            FrameworkPropertyMetadataOptions.AffectsRender, null,
+            (_, value) => DesktopExperienceRules.CoerceSpectrumBaselineThickness((double)value)));
 
     private readonly float[] _levels = new float[SharedAudioSpectrumService.BarCount];
     private readonly Action _renderFrame;
@@ -61,6 +70,18 @@ public sealed class AudioSpectrumView : FrameworkElement
     {
         get => (AudioSpectrumStyle)GetValue(SpectrumStyleProperty);
         set => SetValue(SpectrumStyleProperty, value);
+    }
+
+    public bool ShowBaseline
+    {
+        get => (bool)GetValue(ShowBaselineProperty);
+        set => SetValue(ShowBaselineProperty, value);
+    }
+
+    public double BaselineThickness
+    {
+        get => (double)GetValue(BaselineThicknessProperty);
+        set => SetValue(BaselineThicknessProperty, value);
     }
 
     public void SetSuspended(bool suspended)
@@ -132,13 +153,16 @@ public sealed class AudioSpectrumView : FrameworkElement
         }
 
         var mirrored = SpectrumStyle == AudioSpectrumStyle.Mirror;
-        var thickness = Math.Min(BaselineThickness, ActualHeight);
-        var lineWidth = mirrored ? ActualWidth / 3 : ActualWidth;
-        var lineY = mirrored ? (ActualHeight - thickness) / 2 : ActualHeight - thickness;
-        drawingContext.PushOpacity(0.7);
-        drawingContext.DrawRoundedRectangle(brush, null,
-            new Rect((ActualWidth - lineWidth) / 2, lineY, lineWidth, thickness), thickness / 2, thickness / 2);
-        drawingContext.Pop();
+        if (ShowBaseline)
+        {
+            var thickness = Math.Min(BaselineThickness, ActualHeight);
+            var lineWidth = mirrored ? ActualWidth / 3 : ActualWidth;
+            var lineY = mirrored ? (ActualHeight - thickness) / 2 : ActualHeight - thickness;
+            drawingContext.PushOpacity(0.7);
+            drawingContext.DrawRoundedRectangle(brush, null,
+                new Rect((ActualWidth - lineWidth) / 2, lineY, lineWidth, thickness), thickness / 2, thickness / 2);
+            drawingContext.Pop();
+        }
 
         var step = ActualWidth / _levels.Length;
         var barWidth = step * BarWidth;
@@ -146,7 +170,8 @@ public sealed class AudioSpectrumView : FrameworkElement
         for (var column = 0; column < _levels.Length; column++)
         {
             var height = DisplayLevel(column) * ActualHeight;
-            if (height <= thickness) continue;
+            // Bars this short only read as noise, with or without the resting line.
+            if (height <= DesktopExperienceRules.DefaultSpectrumBaselineThickness) continue;
             var top = mirrored ? (ActualHeight - height) / 2 : ActualHeight - height;
             drawingContext.DrawRoundedRectangle(brush, null,
                 new Rect(column * step + (step - barWidth) * 0.5, top, barWidth, height),

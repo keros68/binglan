@@ -3178,6 +3178,7 @@ public sealed partial class TopBarWindow : Window
             MinWidth = TopBarSearchRules.MinCenteredEntryWidth,
             Height = Math.Clamp(BarHeight - 10d, 18d, 30d),
             VerticalAlignment = VerticalAlignment.Center,
+            HorizontalContentAlignment = System.Windows.HorizontalAlignment.Center,
             Focusable = true,
             Content = content
         };

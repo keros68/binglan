@@ -14,8 +14,8 @@ public readonly record struct SnapGuide(int X1, int Y1, int X2, int Y2, SnapGuid
 public sealed record SnapResult(PixelRect Bounds, IReadOnlyList<SnapGuide> Guides);
 
 /// <summary>
-/// Snaps a card being dragged to the work-area edges, to the matching edges of nearby
-/// cards and to a standard gap beside them. Horizontal and vertical snapping are
+/// Snaps a card being dragged to the work-area edges and vertical centre line, to the
+/// matching edges of nearby cards and to a standard gap beside them. Horizontal and vertical snapping are
 /// independent. Cards farther away than the reach are ignored, so a card crossing open
 /// desktop moves freely instead of catching on every other card's edges.
 /// </summary>
@@ -43,6 +43,15 @@ public static class SnapRules
             Candidates(workArea.Top, workArea.Bottom, others.Select(other => (other.Top, other.Bottom)), gap),
             threshold);
 
+        // The screen's centre line, unless an edge is at least as close.
+        var centreOffset = CenterHorizontally(moving, workArea).Left - moving.Left;
+        var onCentre = Math.Abs(centreOffset) <= threshold
+            && (horizontal.Line is null || Math.Abs(centreOffset) < Math.Abs(horizontal.Offset));
+        if (onCentre)
+        {
+            horizontal = (centreOffset, (workArea.Left + workArea.Right) / 2, SnapGuideKind.Align);
+        }
+
         var snapped = new PixelRect(
             moving.Left + horizontal.Offset,
             moving.Top + vertical.Offset,
@@ -52,7 +61,9 @@ public static class SnapRules
         var guides = new List<SnapGuide>();
         if (horizontal.Line is { } x)
         {
-            var span = VerticalSpan(snapped, others, workArea, horizontal.Kind);
+            var span = onCentre
+                ? (Start: workArea.Top, End: workArea.Bottom)
+                : VerticalSpan(snapped, others, workArea, horizontal.Kind);
             guides.Add(new SnapGuide(x, span.Start, x, span.End, horizontal.Kind));
         }
         if (vertical.Line is { } y)
@@ -61,6 +72,14 @@ public static class SnapRules
             guides.Add(new SnapGuide(span.Start, y, span.End, y, vertical.Kind));
         }
         return new SnapResult(snapped, guides);
+    }
+
+    /// <summary>Moves a card to the middle of the work area; its size and top stay.</summary>
+    public static PixelRect CenterHorizontally(PixelRect bounds, PixelRect workArea)
+    {
+        var width = bounds.Right - bounds.Left;
+        var left = workArea.Left + (workArea.Right - workArea.Left - width) / 2;
+        return new PixelRect(left, bounds.Top, left + width, bounds.Bottom);
     }
 
     /// <summary>

@@ -88,18 +88,52 @@ public partial class SettingsWindow
         ApplySelectedComponent(refreshList: false);
     }
 
+    private void SpectrumBaseline_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loadingComponentEditor || _selectedComponentEntry?.Kind != DesktopComponentKind.AudioVisualizer)
+        {
+            return;
+        }
+        UpdateSpectrumStyleEditor();
+        _componentApplyTimer.Stop();
+        ApplySelectedComponent(refreshList: false);
+    }
+
+    private void SpectrumBaselineThickness_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_loadingComponentEditor || SpectrumBaselineThicknessText is null
+            || _selectedComponentEntry?.Kind != DesktopComponentKind.AudioVisualizer)
+        {
+            return;
+        }
+        SpectrumBaselineThicknessText.Text = $"{SpectrumBaselineThicknessSlider.Value:0.##} px";
+        _componentApplyTimer.Stop();
+        ApplySelectedComponent(refreshList: false);
+    }
+
     private void UpdateSpectrumStyleEditor()
     {
-        SpectrumBarWidthRow.Visibility = SpectrumStyleSelector.SelectedIndex == (int)AudioSpectrumStyle.Curve
-            ? Visibility.Collapsed
-            : Visibility.Visible;
-        SpectrumStyleRow.Description = (AudioSpectrumStyle)SpectrumStyleSelector.SelectedIndex switch
+        var style = (AudioSpectrumStyle)SpectrumStyleSelector.SelectedIndex;
+        var barStyle = style != AudioSpectrumStyle.Curve;
+        var baseline = SpectrumBaselineCheckBox.IsChecked == true;
+        SpectrumBarWidthRow.Visibility = barStyle ? Visibility.Visible : Visibility.Collapsed;
+        SpectrumBaselineRow.Visibility = SpectrumBarWidthRow.Visibility;
+        SpectrumBaselineThicknessRow.Visibility = SpectrumBarWidthRow.Visibility;
+        SpectrumBaselineThicknessRow.IsEnabled = baseline;
+        SpectrumStyleRow.Description = style switch
         {
-            AudioSpectrumStyle.Mirror => "静音时显示居中短线，播放时音柱上下展开",
             AudioSpectrumStyle.Curve => "播放时显示连续曲线，静音时淡出",
-            _ => "静音时显示一条细线，播放时音柱向上伸展"
+            AudioSpectrumStyle.Mirror => baseline
+                ? "静音时显示居中短线，播放时音柱上下展开"
+                : "静音时留白，播放时音柱上下展开",
+            _ => baseline
+                ? "静音时显示一条细线，播放时音柱向上伸展"
+                : "静音时留白，播放时音柱向上伸展"
         };
     }
+
+    private static bool CanKeepCentered(DesktopComponentKind kind) =>
+        kind is DesktopComponentKind.TimeDate or DesktopComponentKind.AudioVisualizer;
 
     private void ResetSpectrumBarWidth_Click(object sender, RoutedEventArgs e) =>
         SpectrumBarWidthSlider.Value = DesktopExperienceRules.DefaultSpectrumBarWidth;
@@ -344,10 +378,13 @@ public partial class SettingsWindow
         SelectedComponentCaptionText.Text = kind switch
         {
             DesktopComponentKind.Todo when canRename => "待办卡片 · 未锁定时可直接拖动空白区，改名立即同步到桌面卡片。",
-            DesktopComponentKind.AudioVisualizer => "随默认扬声器或耳机的声音跳动，低音在中间，高音在两侧。安静时显示一排短线。",
+            DesktopComponentKind.AudioVisualizer => "随默认扬声器或耳机的声音跳动，低音在中间，高音在两侧。",
             _ => "未锁定时可直接拖动桌面空白区。"
         };
 
+        SelectedComponentCenteredCheckBox.Visibility = CanKeepCentered(kind)
+            ? Visibility.Visible
+            : Visibility.Collapsed;
         BuiltInComponentTitleRow.Visibility = canRename ? Visibility.Visible : Visibility.Collapsed;
         ResetTodoTitleEditor(canRename ? GetWidgetName(entry.Window!) : string.Empty);
 
