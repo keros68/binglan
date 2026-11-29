@@ -268,6 +268,11 @@ public partial class TopBarWindow
                 CloseTrayPanel();
             }
         };
+        // Covers every way the panel closes while it still holds the keyboard.
+        panel.Closing += (_, _) =>
+        {
+            if (panel.IsActive) HandBackTrayPanelFocus(previous);
+        };
         panel.Closed += (_, _) =>
         {
             if (ReferenceEquals(_trayPanel, panel))
@@ -291,6 +296,18 @@ public partial class TopBarWindow
         var panel = _trayPanel;
         _trayPanel = null;
         panel?.Close();
+    }
+
+    // Closing a focused owned window lets Windows pick the taskbar, which slides an
+    // auto-hidden taskbar into view. Return to the earlier window, or else the desktop.
+    private static void HandBackTrayPanelFocus(nint previous)
+    {
+        var usable = previous != 0 && DockNativeMethods.IsWindow(previous)
+            && DockNativeMethods.IsWindowVisible(previous) && !DockNativeMethods.IsIconic(previous)
+            && ShellSurfaceNativeMethods.ClassNameOf(previous) is not ("Shell_TrayWnd"
+                or "Shell_SecondaryTrayWnd" or "TopLevelWindowForOverflowXamlIsland");
+        var target = usable ? previous : DockNativeMethods.GetShellWindow();
+        if (target != 0) DockNativeMethods.SetForegroundWindow(target);
     }
 
     private void CheckTrayPanelDismissal()
