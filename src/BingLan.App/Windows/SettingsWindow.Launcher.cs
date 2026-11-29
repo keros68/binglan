@@ -120,7 +120,7 @@ public partial class SettingsWindow
         {
             LauncherFollowLookRadio.IsChecked = look.FollowCardLook;
             LauncherCustomLookRadio.IsChecked = !look.FollowCardLook;
-            LauncherCustomLookPanel.IsEnabled = !look.FollowCardLook;
+            LauncherCustomLookPanel.Visibility = look.FollowCardLook ? Visibility.Collapsed : Visibility.Visible;
             LauncherColorEditor.Text = look.SurfaceColor;
             var preview = new SolidColorBrush((Color)ColorConverter.ConvertFromString(look.SurfaceColor));
             preview.Freeze();

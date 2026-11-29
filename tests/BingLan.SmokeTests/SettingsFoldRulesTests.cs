@@ -6,7 +6,7 @@ internal static class SettingsFoldRulesTests
 {
     public static void Run()
     {
-        Check(SettingsFoldRules.Folds.Count == 10, "应登记全部 10 个设置页折叠区（模块顺序已并入模拟顶栏编辑器）");
+        Check(SettingsFoldRules.Folds.Count == 11, "应登记全部 11 个设置页折叠区（模块顺序已并入模拟顶栏编辑器）");
         Check(SettingsFoldRules.Folds.Select(fold => fold.FoldKey).Distinct(StringComparer.Ordinal).Count()
                 == SettingsFoldRules.Folds.Count,
             "折叠区 Key 不得重复");
@@ -18,7 +18,8 @@ internal static class SettingsFoldRulesTests
         Check(topBarFold.Title == "高度" && !topBarFold.Title.Contains("外观", StringComparison.Ordinal),
             "顶部信息条高级折叠区标题不应再含“外观”");
 
-        foreach (var fold in SettingsFoldRules.Folds.Where(fold => !fold.IsPreExisting))
+        foreach (var fold in SettingsFoldRules.Folds.Where(fold =>
+                     !fold.IsPreExisting && fold.FoldKey != SettingsFoldRules.DockPinnedFold))
         {
             Check(fold.Title == SettingsFoldRules.MoreOptionsTitle,
                 $"新增折叠区 {fold.FoldKey} 标题应统一为“{SettingsFoldRules.MoreOptionsTitle}”");
@@ -82,6 +83,7 @@ internal static class SettingsFoldRulesTests
             ("FileBoxAutomationCheckBox", SettingsFoldRules.SelectedWidgetMoreFold),
             ("FileBoxDeleteOriginalsCheckBox", SettingsFoldRules.SelectedWidgetMoreFold),
             ("LauncherFavoriteModeComboBox", SettingsFoldRules.LauncherMoreFold),
+            ("DockPinnedList", SettingsFoldRules.DockPinnedFold),
             ("DockStartMenuButtonCheckBox", SettingsFoldRules.DockAdvancedFold),
             ("DockLauncherButtonCheckBox", SettingsFoldRules.DockAdvancedFold),
             ("DockShowDesktopButtonCheckBox", SettingsFoldRules.DockAdvancedFold),
@@ -117,22 +119,20 @@ internal static class SettingsFoldRulesTests
                 && !SettingsFoldRules.TryGetFoldForSetting("DeleteWidgetButton", out _),
             "上提到桌面组件顶部操作栏的恢复默认位置与删除按钮不应映射到折叠区");
 
-        // 移入外观页「各部分外观」手风琴的三处外观控件不应继续归属原页折叠区，而应由 AppearancePartLookRules 解析。
+        // 外观页「各部分外观」里的控件不归属任何折叠区。
         var movedAppearanceControls = new[]
         {
-            "LauncherLookSettingsRow", "LauncherFollowLookRadio", "LauncherCustomLookRadio",
+            "AppearanceLauncherPartRow", "LauncherFollowLookRadio", "LauncherCustomLookRadio",
             "LauncherCustomLookPanel", "LauncherColorEditor", "LauncherOpacitySlider", "LauncherCornerRadiusSlider",
-            "DockLookSettingsRow", "DockFollowLookRadio", "DockCustomLookRadio",
+            "AppearanceDockPartRow", "DockFollowLookRadio", "DockCustomLookRadio",
             "DockCustomLookPanel", "DockColorEditor", "DockOpacitySlider",
-            "TopBarFrostedCheckBox", "TopBarLookSettingsRow", "TopBarFollowLookRadio", "TopBarCustomLookRadio",
+            "TopBarFrostedCheckBox", "AppearanceTopBarPartRow", "TopBarFollowLookRadio", "TopBarCustomLookRadio",
             "TopBarCustomLookPanel", "TopBarColorEditor", "TopBarOpacitySlider"
         };
         foreach (var moved in movedAppearanceControls)
         {
             Check(!SettingsFoldRules.TryGetFoldForSetting(moved, out _),
                 $"已移入外观页的控件 {moved} 不应再映射到原页面折叠区");
-            Check(AppearancePartLookRules.ResolvePartForControl(moved) is not null,
-                $"已移入外观页的控件 {moved} 应能解析到对应手风琴部分");
         }
 
         // 搜索命中时，合并逻辑祖先与映射表并按从外到内去重。

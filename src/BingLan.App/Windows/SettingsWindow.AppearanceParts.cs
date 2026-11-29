@@ -6,105 +6,34 @@ namespace BingLan.App.Windows;
 
 public partial class SettingsWindow
 {
-    private AppearancePartKind? _expandedAppearancePart;
-
-    internal AppearancePartKind? ExpandedAppearancePart => _expandedAppearancePart;
-
-    internal void ExpandAppearancePart(AppearancePartKind? part)
+    // A custom look's controls are hidden while its part follows the global look. Going to
+    // one shows the part's row, where the choice is made, without changing the setting.
+    private FrameworkElement ShownAppearanceTarget(FrameworkElement target)
     {
-        if (part == AppearancePartKind.TopBar && _topBarState is null)
+        for (DependencyObject? node = target; node is not null; node = LogicalTreeHelper.GetParent(node))
         {
-            part = null;
+            if (node is not FrameworkElement { Visibility: Visibility.Collapsed } panel)
+            {
+                continue;
+            }
+            if (ReferenceEquals(panel, LauncherCustomLookPanel))
+            {
+                return AppearanceLauncherPartRow;
+            }
+            if (ReferenceEquals(panel, DockCustomLookPanel))
+            {
+                return AppearanceDockPartRow;
+            }
+            if (ReferenceEquals(panel, TopBarCustomLookPanel))
+            {
+                return AppearanceTopBarPartRow;
+            }
         }
-
-        _expandedAppearancePart = part;
-
-        SetAccordionVisual(
-            AppearanceCardsPartEditor,
-            AppearanceCardsCustomizeButton,
-            part == AppearancePartKind.DesktopCards);
-        SetAccordionVisual(
-            AppearanceLauncherPartEditor,
-            AppearanceLauncherCustomizeButton,
-            part == AppearancePartKind.Launcher);
-        SetAccordionVisual(
-            AppearanceDockPartEditor,
-            AppearanceDockCustomizeButton,
-            part == AppearancePartKind.Dock);
-        SetAccordionVisual(
-            AppearanceTopBarPartEditor,
-            AppearanceTopBarCustomizeButton,
-            part == AppearancePartKind.TopBar && _topBarState is not null);
-        if (part == AppearancePartKind.TopBar)
-        {
-            LoadTopBarLook();
-        }
+        return target;
     }
 
-    private static void SetAccordionVisual(
-        FrameworkElement? editor,
-        System.Windows.Controls.Button? button,
-        bool isExpanded)
-    {
-        if (editor is not null)
-        {
-            editor.Visibility = isExpanded ? Visibility.Visible : Visibility.Collapsed;
-        }
-
-        if (button is not null)
-        {
-            button.Content = AppearancePartLookRules.FormatCustomizeButtonLabel(isExpanded);
-        }
-    }
-
-    private void ToggleAppearancePart(AppearancePartKind part)
-    {
-        var next = AppearancePartLookRules.ToggleAccordion(_expandedAppearancePart, part);
-        ExpandAppearancePart(next);
-    }
-
-    private void AppearancePartCustomize_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is FrameworkElement { Tag: string key }
-            && AppearancePartLookRules.TryParsePartKey(key, out var part))
-        {
-            ToggleAppearancePart(part);
-        }
-    }
-
-    private void AppearancePartRestore_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is not FrameworkElement { Tag: string key }
-            || !AppearancePartLookRules.TryParsePartKey(key, out var part))
-        {
-            return;
-        }
-
-        switch (part)
-        {
-            case AppearancePartKind.DesktopCards:
-                RestoreAllDesktopCardsToGlobalLook();
-                break;
-
-            case AppearancePartKind.Launcher:
-                _maintenance.LauncherAppearance.FollowCardLook = true;
-                _maintenance.ApplyLauncherAppearance();
-                LoadLauncherLook();
-                break;
-
-            case AppearancePartKind.Dock:
-                _dockState.FollowCardLook = true;
-                ApplyDockChange("Dock 跟随卡片外观");
-                LoadDockLook();
-                break;
-
-            case AppearancePartKind.TopBar when _topBarState is { } topBar:
-                topBar.FollowCardLook = true;
-                ApplyTopBarChange("信息条跟随卡片外观");
-                LoadTopBarLook();
-                break;
-        }
-    }
+    private void AppearanceCardsRestore_Click(object sender, RoutedEventArgs e) =>
+        RestoreAllDesktopCardsToGlobalLook();
 
     private void AppearanceViewCustomCards_Click(object sender, RoutedEventArgs e)
     {
@@ -155,9 +84,9 @@ public partial class SettingsWindow
 
         FrameworkElement? target = part switch
         {
-            AppearancePartKind.Launcher => LauncherLookSettingsRow,
-            AppearancePartKind.Dock => DockLookSettingsRow,
-            AppearancePartKind.TopBar when _topBarState is not null => TopBarLookSettingsRow,
+            AppearancePartKind.Launcher => AppearanceLauncherPartRow,
+            AppearancePartKind.Dock => AppearanceDockPartRow,
+            AppearancePartKind.TopBar when _topBarState is not null => AppearanceTopBarPartRow,
             _ => null
         };
 
@@ -359,8 +288,8 @@ public partial class SettingsWindow
     }
 
     /// <summary>
-    /// Refreshes the four fixed rows in AppearancePage's "各部分外观" section and
-    /// synchronizes the one-line appearance summary entries on Launcher, Dock, and TopBar pages.
+    /// Refreshes the desktop cards row in AppearancePage's "各部分外观" section and the
+    /// one-line appearance summaries on the Launcher, Dock, and TopBar pages.
     /// </summary>
     private void RefreshAppearanceOverrides()
     {
@@ -373,35 +302,22 @@ public partial class SettingsWindow
         var cardsStatus = AppearancePartLookRules.EvaluateDesktopCardsPart(customCardCount);
         AppearanceCardsPartRow.Description = cardsStatus.StatusText;
         AppearanceCardsRestoreButton.IsEnabled = cardsStatus.CanRestoreFollow;
-        AppearanceCardsSummaryRow.Description = AppearancePartLookRules.FormatCardsExpandedSummary(
-            DesktopStyleRules.DescribeSharedLookSummary(_maintenance.Style),
-            customCardCount);
         AppearanceViewCustomCardsButton.Content = AppearancePartLookRules.FormatViewCardsButtonLabel(customCardCount);
 
-        var launcherFollow = _maintenance.LauncherAppearance.FollowCardLook;
-        var launcherStatus = AppearancePartLookRules.EvaluateBinaryPart(AppearancePartKind.Launcher, launcherFollow);
-        AppearanceLauncherPartRow.Description = launcherStatus.StatusText;
-        AppearanceLauncherRestoreButton.IsEnabled = launcherStatus.CanRestoreFollow;
         if (LauncherLookSummaryRow is not null)
         {
-            LauncherLookSummaryRow.Header = AppearancePartLookRules.FormatPageSummary(launcherFollow);
+            LauncherLookSummaryRow.Header = AppearancePartLookRules.FormatPageSummary(
+                _maintenance.LauncherAppearance.FollowCardLook);
         }
 
-        var dockFollow = _dockState.FollowCardLook;
-        var dockStatus = AppearancePartLookRules.EvaluateBinaryPart(AppearancePartKind.Dock, dockFollow);
-        AppearanceDockPartRow.Description = dockStatus.StatusText;
-        AppearanceDockRestoreButton.IsEnabled = dockStatus.CanRestoreFollow;
         if (DockLookSummaryRow is not null)
         {
-            DockLookSummaryRow.Header = AppearancePartLookRules.FormatPageSummary(dockFollow);
+            DockLookSummaryRow.Header = AppearancePartLookRules.FormatPageSummary(_dockState.FollowCardLook);
         }
 
         if (_topBarState is { } topBar)
         {
             RefreshTopBarMaterialControls(topBar);
-            var topBarStatus = AppearancePartLookRules.EvaluateBinaryPart(AppearancePartKind.TopBar, topBar.FollowCardLook);
-            AppearanceTopBarPartRow.Description = topBarStatus.StatusText;
-            AppearanceTopBarRestoreButton.IsEnabled = topBarStatus.CanRestoreFollow;
             if (TopBarLookSummaryRow is not null)
             {
                 TopBarLookSummaryRow.Header = AppearancePartLookRules.FormatPageSummary(topBar.FollowCardLook);

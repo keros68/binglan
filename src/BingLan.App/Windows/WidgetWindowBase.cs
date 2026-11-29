@@ -287,6 +287,8 @@ public class WidgetWindowBase : Window
     private bool _isApplyingPlacement;
     private bool _isRecoveringPlacement;
     private int _suppressPlacementCaptureDepth;
+    private bool _keepHorizontallyCentered;
+    private bool _centeringQueued;
     private double? _savedWidthBelowMin;
     private double? _savedHeightBelowMin;
     private DesktopStyleState _currentStyle = new();
@@ -320,9 +322,14 @@ public class WidgetWindowBase : Window
                 SendToBack();
             }
         };
-        LocationChanged += (_, _) => PlacementChanged();
+        LocationChanged += (_, _) =>
+        {
+            PlacementChanged();
+            QueueHorizontalCentering();
+        };
         SizeChanged += (_, _) =>
         {
+            QueueHorizontalCentering();
             if (!_isApplyingMinimumFloor
                 && !_isApplyingTaskbarSafeBounds
                 && !_isApplyingReservedEdges
@@ -471,6 +478,24 @@ public class WidgetWindowBase : Window
     internal event Action<WidgetWindowBase>? DragCompleted;
 
     public bool IsWidgetLocked { get; private set; }
+
+    /// <summary>
+    /// Holds the card in the horizontal middle of its screen's work area, locked or not;
+    /// dragging then only moves it up and down, or onto another screen.
+    /// </summary>
+    internal bool KeepHorizontallyCentered
+    {
+        get => _keepHorizontallyCentered;
+        set
+        {
+            if (_keepHorizontallyCentered == value)
+            {
+                return;
+            }
+            _keepHorizontallyCentered = value;
+            ApplyHorizontalCentering();
+        }
+    }
 
     public bool IsTitleEditing => (bool)GetValue(IsTitleEditingProperty);
 
@@ -1680,6 +1705,8 @@ public class WidgetWindowBase : Window
         Func<BingLan.Core.Dock.PixelRect, BingLan.Core.Dock.PixelRect?> targetFor,
         string? layout = null)
     {
+        // A work area can change without moving the window, so centre again here.
+        ApplyHorizontalCentering();
         layout ??= WindowScreenRecovery.CurrentLayout();
         if (_displacedFrom is not null && _displacedLayout != layout)
         {
@@ -1733,6 +1760,56 @@ public class WidgetWindowBase : Window
         }
         _displacedFrom = target == wanted ? null : wanted;
         _displacedLayout = _displacedFrom is null ? null : layout;
+    }
+
+    // Moves arrive while Windows is still positioning the window, so centre afterwards.
+    private void QueueHorizontalCentering()
+    {
+        if (!_keepHorizontallyCentered || _centeringQueued || _drag is not null)
+        {
+            return;
+        }
+        _centeringQueued = true;
+        Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
+        {
+            _centeringQueued = false;
+            ApplyHorizontalCentering();
+        });
+    }
+
+    private void ApplyHorizontalCentering()
+    {
+        if (!_keepHorizontallyCentered || _isClosing || _drag is not null
+            || _source is null || _source.IsDisposed || WindowState != WindowState.Normal
+            || !DockNativeMethods.GetWindowRect(_source.Handle, out var native))
+        {
+            return;
+        }
+
+        var current = new BingLan.Core.Dock.PixelRect(native.Left, native.Top, native.Right, native.Bottom);
+        if (!current.HasArea || MonitorAt(MonitorCatalog.GetAll(), current) is not { } monitor)
+        {
+            return;
+        }
+
+        var target = SnapRules.CenterHorizontally(current, monitor.WorkingArea);
+        if (target != current)
+        {
+            NativeMethods.SetWindowPos(_source.Handle, 0, target.Left, target.Top, 0, 0,
+                NativeMethods.SwpNoSize | NativeMethods.SwpNoZOrder | NativeMethods.SwpNoActivate);
+        }
+    }
+
+    // The monitor under the middle of the bounds, or the primary one.
+    private static MonitorSnapshot? MonitorAt(
+        IReadOnlyList<MonitorSnapshot> monitors, BingLan.Core.Dock.PixelRect bounds)
+    {
+        var centerX = (bounds.Left + bounds.Right) / 2;
+        var centerY = (bounds.Top + bounds.Bottom) / 2;
+        return monitors.FirstOrDefault(candidate =>
+                centerX >= candidate.Bounds.Left && centerX < candidate.Bounds.Right
+                && centerY >= candidate.Bounds.Top && centerY < candidate.Bounds.Bottom)
+            ?? monitors.FirstOrDefault(candidate => candidate.IsPrimary);
     }
 
     private void EnsureTaskbarSafeBounds(bool preferClampHeight = false, bool keepTopFixedOnBottom = false)
@@ -2184,6 +2261,7 @@ public class WidgetWindowBase : Window
             OnResizeEnded();
         }
         OnDragMoveEnded(wasMoving && committed, altHeld);
+        QueueHorizontalCentering();
         ScheduleDragBitmapCacheRelease();
         OnDragEnded();
     }
@@ -2245,6 +2323,14 @@ public class WidgetWindowBase : Window
     // guides, or to the desktop grid while grid alignment is on. Holding Alt moves freely.
     private BingLan.Core.Dock.PixelRect Snap(BingLan.Core.Dock.PixelRect moving)
     {
+        _moveSession ??= CreateMoveSession();
+        var session = _moveSession;
+        var monitor = MonitorAt(session.Monitors, moving);
+        if (_keepHorizontallyCentered && monitor is not null)
+        {
+            moving = SnapRules.CenterHorizontally(moving, monitor.WorkingArea);
+        }
+
         if ((Keyboard.Modifiers & ModifierKeys.Alt) != 0)
         {
             SnapGuideOverlay.HideGuides();
@@ -2252,14 +2338,6 @@ public class WidgetWindowBase : Window
             return moving;
         }
 
-        _moveSession ??= CreateMoveSession();
-        var session = _moveSession;
-        var centerX = (moving.Left + moving.Right) / 2;
-        var centerY = (moving.Top + moving.Bottom) / 2;
-        var monitor = session.Monitors.FirstOrDefault(candidate =>
-                centerX >= candidate.Bounds.Left && centerX < candidate.Bounds.Right
-                && centerY >= candidate.Bounds.Top && centerY < candidate.Bounds.Bottom)
-            ?? session.Monitors.FirstOrDefault(candidate => candidate.IsPrimary);
         if (monitor is null)
         {
             return moving;
@@ -2270,7 +2348,10 @@ public class WidgetWindowBase : Window
         {
             var cell = (int)Math.Round(DesktopStyleRules.GridCellDip * scale);
             SnapGridOverlay.ShowGrid(monitor, cell);
-            return SnapRules.SnapToGrid(moving, monitor.WorkingArea.Left, monitor.WorkingArea.Top, cell);
+            var onGrid = SnapRules.SnapToGrid(moving, monitor.WorkingArea.Left, monitor.WorkingArea.Top, cell);
+            return _keepHorizontallyCentered
+                ? SnapRules.CenterHorizontally(onGrid, monitor.WorkingArea)
+                : onGrid;
         }
 
         var result = SnapRules.Snap(

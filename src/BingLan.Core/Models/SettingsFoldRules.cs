@@ -34,6 +34,7 @@ public static class SettingsFoldRules
     public const string SelectedWidgetMoreFold = "SelectedWidgetMoreFold";
     public const string SelectedWidgetOwnLookFold = "SelectedWidgetOwnLookFold";
     public const string LauncherMoreFold = "LauncherMoreFold";
+    public const string DockPinnedFold = "DockPinnedFold";
     public const string DockAdvancedFold = "DockAdvancedFold";
     public const string TopBarAdvancedFold = "TopBarAdvancedFold";
     public const string GeneralMoreFold = "GeneralMoreFold";
@@ -46,6 +47,7 @@ public static class SettingsFoldRules
         new(ComponentOwnLookFold, SettingsNavigationRules.ComponentsPageKey, "Builtin", "独立外观", IsPreExisting: true),
         new(SelectedWidgetMoreFold, SettingsNavigationRules.ComponentsPageKey, "Widget", MoreOptionsTitle, IsPreExisting: false),
         new(SelectedWidgetOwnLookFold, SettingsNavigationRules.ComponentsPageKey, "Widget", "独立外观", IsPreExisting: true),
+        new(DockPinnedFold, SettingsNavigationRules.DockPageKey, null, "固定的应用", IsPreExisting: false),
         new(DockAdvancedFold, SettingsNavigationRules.DockPageKey, null, "尺寸与高级", IsPreExisting: true),
         new(TopBarAdvancedFold, SettingsNavigationRules.TopBarPageKey, null, "高度", IsPreExisting: true),
         new(LauncherMoreFold, SettingsNavigationRules.LauncherPageKey, null, MoreOptionsTitle, IsPreExisting: false),
@@ -58,7 +60,7 @@ public static class SettingsFoldRules
         new(SettingsNavigationRules.ComponentsPageKey, "Builtin", 8, [ComponentMoreFold, ComponentOwnLookFold]),
         new(SettingsNavigationRules.ComponentsPageKey, "Widget", 8, [SelectedWidgetMoreFold, SelectedWidgetOwnLookFold]),
         new(SettingsNavigationRules.AppearancePageKey, SettingsNavigationRules.AppearancePageKey, 6, [AppearanceMoreFold, AppearanceLayoutFold]),
-        new(SettingsNavigationRules.DockPageKey, SettingsNavigationRules.DockPageKey, 8, [DockAdvancedFold]),
+        new(SettingsNavigationRules.DockPageKey, SettingsNavigationRules.DockPageKey, 8, [DockPinnedFold, DockAdvancedFold]),
         new(SettingsNavigationRules.TopBarPageKey, SettingsNavigationRules.TopBarPageKey, 7, [TopBarAdvancedFold]),
         new(SettingsNavigationRules.TaskbarPageKey, SettingsNavigationRules.TaskbarPageKey, 3, []),
         new(SettingsNavigationRules.LauncherPageKey, SettingsNavigationRules.LauncherPageKey, 6, [LauncherMoreFold]),
@@ -92,6 +94,9 @@ public static class SettingsFoldRules
         ["ClockDividerRow"] = ComponentMoreFold,
         ["ClockDividerCheckBox"] = ComponentMoreFold,
         ["ClockDividerThicknessSlider"] = ComponentMoreFold,
+
+        // DockPage -> DockPinnedFold
+        ["DockPinnedList"] = DockPinnedFold,
 
         // ComponentsPage (BuiltIn) -> ComponentOwnLookFold
         ["ComponentFollowSharedLookRow"] = ComponentOwnLookFold,

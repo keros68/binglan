@@ -62,9 +62,9 @@ internal static class SettingsSearch
         "EntryName", typeof(string), typeof(SettingsSearch), new PropertyMetadata(null));
 
     /// <summary>
-    /// Marks an in-page accordion editor panel (such as one surface in AppearancePage's
-    /// "各部分外观") so search still indexes controls inside it while collapsed, and
-    /// opening a hit expands that accordion row automatically.
+    /// Marks a panel the page hides by choice (a custom look in AppearancePage's
+    /// "各部分外观", or a top bar module's options) so search still offers the controls
+    /// inside it while it is hidden.
     /// </summary>
     public static readonly DependencyProperty AccordionPartProperty = DependencyProperty.RegisterAttached(
         "AccordionPart", typeof(string), typeof(SettingsSearch), new PropertyMetadata(null));
@@ -256,7 +256,7 @@ internal static class SettingsSearch
 
     /// <summary>
     /// Whether nothing between the element and <paramref name="stop"/> is collapsed; the
-    /// page itself, folds, and in-page accordion editor panels are left to the caller, which opens them.
+    /// page itself, folds, and panels hidden by choice are left to the caller.
     /// </summary>
     internal static bool IsShown(FrameworkElement element, DependencyObject stop)
     {

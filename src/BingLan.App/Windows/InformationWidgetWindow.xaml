@@ -168,7 +168,7 @@
                         <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
                     <!-- A thin rule over the city, as in the original desktop theme. -->
-                    <Rectangle Height="1" Margin="0,0,0,7" Opacity="0.2" Fill="{Binding Foreground, ElementName=WeatherCityText}"/>
+                    <Rectangle x:Name="WeatherTopLine" Height="1" Margin="0,0,0,7" Opacity="0.2" Fill="{Binding Foreground, ElementName=WeatherCityText}"/>
                     <Grid Grid.Row="1">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>

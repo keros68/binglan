@@ -8061,15 +8061,15 @@ internal static class Program
                     && Require<CheckBox>(window, "GridSnapCheckBox").IsVisible,
                 "搜索外观更多选项内的网格对齐应自动展开更多选项");
 
-            var dockLookHit = window.SearchSettings("Dock 外观").First();
-            Assert(dockLookHit.Path == "外观样式 › 冰蓝 Dock",
-                $"搜“Dock 外观”应命中外观样式页冰蓝 Dock 分组，实际路径：{dockLookHit.Path}");
-            window.OpenSearchResult(dockLookHit);
+            var dockLookHit = window.SearchSettings("Dock 外观")
+                .FirstOrDefault(hit => hit.Path == "外观样式" && hit.Name == "冰蓝 Dock");
+            Assert(dockLookHit is not null,
+                $"搜“Dock 外观”应命中外观样式页冰蓝 Dock 行，实际：{string.Join(" | ", window.SearchSettings("Dock 外观").Select(hit => hit.Display))}");
+            window.OpenSearchResult(dockLookHit!);
             Pump();
             Assert(Require<FrameworkElement>(window, "AppearancePage").IsVisible
-                    && window.ExpandedAppearancePart == AppearancePartKind.Dock
                     && Require<RadioButton>(window, "DockFollowLookRadio").IsVisible,
-                "搜“Dock 外观”应切到外观样式页并展开冰蓝 Dock 手风琴行");
+                "搜“Dock 外观”应切到外观样式页并显示冰蓝 Dock 行");
 
             var topBarColorHit = window.SearchSettings("顶栏颜色").FirstOrDefault(hit => hit.Path == "外观样式 › 顶部信息条");
             Assert(topBarColorHit is not null,
@@ -8077,21 +8077,25 @@ internal static class Program
             window.OpenSearchResult(topBarColorHit);
             Pump();
             Assert(Require<FrameworkElement>(window, "AppearancePage").IsVisible
-                    && window.ExpandedAppearancePart == AppearancePartKind.TopBar
-                    && Require<TextBox>(window, "TopBarColorEditor").IsVisible
-                    && !Require<FrameworkElement>(window, "AppearanceDockPartEditor").IsVisible,
-                "搜“顶栏颜色”应切到外观样式页、展开顶部信息条行并互斥收起 Dock 行");
+                    && Require<RadioButton>(window, "TopBarFollowLookRadio").IsVisible
+                    && (Require<TextBox>(window, "TopBarColorEditor").IsVisible
+                        || Require<FrameworkElement>(window, "TopBarCustomLookPanel").Visibility == Visibility.Collapsed),
+                "搜“顶栏颜色”应切到外观样式页的顶部信息条设置，跟随全局时停在该行");
 
             var launcherOpacityHit = window.SearchSettings("总览卡透明").FirstOrDefault(hit => hit.Path == "外观样式 › 冰蓝总览卡");
             Assert(launcherOpacityHit is not null,
                 $"搜“总览卡透明”应命中外观样式页冰蓝总览卡分组，实际路径：{string.Join(" | ", window.SearchSettings("总览卡透明").Select(hit => hit.Path))}");
             window.OpenSearchResult(launcherOpacityHit);
             Pump();
+            FrameworkElement launcherShown = Require<FrameworkElement>(window, "LauncherCustomLookPanel").IsVisible
+                ? Require<Slider>(window, "LauncherOpacitySlider")
+                : Require<SettingsRow>(window, "AppearanceLauncherPartRow");
+            var launcherFocus = System.Windows.Input.FocusManager.GetFocusedElement(window) as DependencyObject;
             Assert(Require<FrameworkElement>(window, "AppearancePage").IsVisible
-                    && window.ExpandedAppearancePart == AppearancePartKind.Launcher
-                    && Require<Slider>(window, "LauncherOpacitySlider").IsVisible
-                    && !Require<FrameworkElement>(window, "AppearanceTopBarPartEditor").IsVisible,
-                "搜“总览卡透明”应切到外观样式页、展开冰蓝总览卡行并互斥收起顶栏行");
+                    && Require<RadioButton>(window, "LauncherFollowLookRadio").IsVisible
+                    && launcherFocus is System.Windows.Media.Visual focusedControl
+                    && (ReferenceEquals(focusedControl, launcherShown) || launcherShown.IsAncestorOf(focusedControl)),
+                "搜“总览卡透明”应切到外观样式页的冰蓝总览卡设置，跟随全局时停在该行");
 
             window.OpenSearchResult(window.SearchSettings("备份").First());
             Pump();
@@ -8665,30 +8669,21 @@ internal static class Program
         try
         {
             var cardsPartRow = Require<SettingsRow>(window, "AppearanceCardsPartRow");
-            var dockPartRow = Require<SettingsRow>(window, "AppearanceDockPartRow");
-            var launcherPartRow = Require<SettingsRow>(window, "AppearanceLauncherPartRow");
             var cardsRestoreButton = Require<Button>(window, "AppearanceCardsRestoreButton");
-            var dockRestoreButton = Require<Button>(window, "AppearanceDockRestoreButton");
-            var launcherRestoreButton = Require<Button>(window, "AppearanceLauncherRestoreButton");
 
             Assert(cardsPartRow.Description == "1 张卡片使用独立外观" && cardsRestoreButton.IsEnabled,
                 "各部分外观中桌面卡片行应显示 1 张卡片使用独立外观并启用恢复跟随");
-            Assert(dockPartRow.Description == "已自定义" && dockRestoreButton.IsEnabled,
-                "各部分外观中冰蓝 Dock 行应显示已自定义并启用恢复跟随");
-            Assert(launcherPartRow.Description == "跟随全局" && !launcherRestoreButton.IsEnabled,
-                "各部分外观中冰蓝总览卡行应显示跟随全局且禁用恢复跟随");
+            Assert(Require<RadioButton>(window, "DockCustomLookRadio").IsChecked == true,
+                "各部分外观中冰蓝 Dock 行应选中自定义");
+            Assert(Require<RadioButton>(window, "LauncherFollowLookRadio").IsChecked == true,
+                "各部分外观中冰蓝总览卡行应选中跟随全局");
 
-            // 外观页手风琴互斥展开与就地编辑。
+            // 外观页每行直接切换，自定义设置就地显示。
             window.ShowSettingsPage("Appearance");
             Pump();
-            ClickButton(Require<Button>(window, "AppearanceDockCustomizeButton"));
-            Assert(window.ExpandedAppearancePart == AppearancePartKind.Dock
-                    && Require<RadioButton>(window, "DockFollowLookRadio").IsVisible,
-                "点击冰蓝 Dock 自定义应就地展开 Dock 外观编辑区");
-            ClickButton(Require<Button>(window, "AppearanceCardsCustomizeButton"));
-            Assert(window.ExpandedAppearancePart == AppearancePartKind.DesktopCards
-                    && !Require<FrameworkElement>(window, "AppearanceDockPartEditor").IsVisible,
-                "点击桌面卡片自定义应互斥展开桌面卡片摘要区并收起 Dock 行");
+            Assert(Require<FrameworkElement>(window, "DockCustomLookPanel").IsVisible
+                    && !Require<FrameworkElement>(window, "LauncherCustomLookPanel").IsVisible,
+                "自定义的部分直接显示颜色设置，跟随全局的部分保持收起");
             ClickButton(Require<Button>(window, "AppearanceViewCustomCardsButton"));
             Assert(Require<FrameworkElement>(window, "ComponentsPage").IsVisible
                     && Require<Expander>(window, "ComponentOwnLookFold").IsExpanded,
@@ -8717,24 +8712,22 @@ internal static class Program
             Assert(Require<FrameworkElement>(window, "AppearancePage").IsVisible,
                 "独立外观顶部查看全局外观入口应跳到外观样式页");
 
-            // Dock 页仅保留单行外观摘要入口，点击去调整跳回外观样式页并展开冰蓝 Dock 行。
+            // Dock 页仅保留单行外观摘要入口，点击去调整跳回外观样式页的冰蓝 Dock 行。
             window.ShowSettingsPage("Dock");
             Pump();
             var dockSummaryRow = Require<SettingsRow>(window, "DockLookSummaryRow");
             Assert(dockSummaryRow.Header == "外观：已自定义", "Dock 页应显示外观：已自定义单行摘要");
             ClickButton(Require<Button>(window, "DockLookJumpButton"));
             Assert(Require<FrameworkElement>(window, "AppearancePage").IsVisible
-                    && window.ExpandedAppearancePart == AppearancePartKind.Dock
                     && Require<RadioButton>(window, "DockFollowLookRadio").IsVisible,
-                "点击 Dock 页去调整应跳到外观样式页并展开冰蓝 Dock 外观编辑区");
+                "点击 Dock 页去调整应跳到外观样式页的冰蓝 Dock 行");
 
-            ClickButton(dockRestoreButton);
+            Require<RadioButton>(window, "DockFollowLookRadio").IsChecked = true;
+            Pump();
             Assert(dock.FollowCardLook
-                    && dockPartRow.Description == "跟随全局"
-                    && !dockRestoreButton.IsEnabled
-                    && dockSummaryRow.Header == "外观：跟随全局"
-                    && Require<RadioButton>(window, "DockFollowLookRadio").IsChecked == true,
-                "Dock 恢复跟随后外观页与 Dock 页摘要均应同步更新为跟随全局");
+                    && !Require<FrameworkElement>(window, "DockCustomLookPanel").IsVisible
+                    && dockSummaryRow.Header == "外观：跟随全局",
+                "Dock 选择跟随全局后应收起颜色设置并同步 Dock 页摘要");
 
             // 桌面卡片页展示统一配色引导并可一键跳往外观样式页。
             window.ShowComponentSettings(DesktopComponentKind.TimeDate);

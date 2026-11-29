@@ -29,6 +29,9 @@ public static class TopBarSearchLookRules
 {
     public const double MinimumFallbackOpacity = 0.94d;
 
+    /// <summary>Below this opacity the bar's own colour cannot be seen, so popups do not take it.</summary>
+    public const double MinimumVisibleBarOpacity = 0.05d;
+
     public const string DarkSurfaceForeground = "#F2F6FC";
     public const string DarkSurfaceMutedForeground = "#C4D5E6";
     public const string DarkSurfacePlaceholderForeground = "#B0C4D8";
@@ -63,8 +66,14 @@ public static class TopBarSearchLookRules
     {
         var effectiveStyle = style ?? new DesktopStyleState();
         var effectiveTopBar = topBar ?? new TopBarState();
-        var glass = DesktopStyleRules.TopBar(effectiveStyle, effectiveTopBar);
-        var allowBackdropBlur = DesktopStyleRules.TopBarFrostedScrim(effectiveTopBar, glass.Surface);
+        var barGlass = DesktopStyleRules.TopBar(effectiveStyle, effectiveTopBar);
+        var allowBackdropBlur = DesktopStyleRules.TopBarFrostedScrim(effectiveTopBar, barGlass.Surface);
+        // A popup needs a readable plate; painting one in an invisible colour would
+        // show a colour the bar itself never shows.
+        var glass = effectiveTopBar is { FollowCardLook: false, SurfaceOpacity: < MinimumVisibleBarOpacity }
+            ? DesktopStyleRules.Dock(effectiveStyle)
+            : barGlass;
+        allowBackdropBlur &= ReferenceEquals(glass, barGlass);
         var opacity = ColorContrastRules.ParseHex(glass.Surface).A;
         var baseRgb = "#" + glass.Surface[3..];
         var accentRgb = WidgetAppearanceRules.CoerceColorOrDefault(

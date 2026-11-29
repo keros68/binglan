@@ -1444,7 +1444,8 @@ internal static class TopBarWindowTests
         state.SurfaceOpacity = 0d;
         var expectedSurface = AccessibilityThemeManager.IsHighContrastEnabled || SystemParameters.HighContrast
             ? SystemColors.WindowColor
-            : Color.FromArgb(0xF0, 0, 255, 255);
+            : (Color)ColorConverter.ConvertFromString(
+                TopBarSearchLookRules.ResolveForTopBar(new DesktopStyleState(), state).FallbackSurface);
         using var sampler = new WindowsPerformanceSamplingService();
         var bar = new TopBarWindow(state, new DesktopStyleState(), new FakeEnvironment(), sampler);
         show(bar);

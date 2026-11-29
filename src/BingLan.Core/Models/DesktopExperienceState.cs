@@ -42,6 +42,7 @@ public sealed class DesktopComponentState
     private double _cornerRadius = WidgetAppearanceRules.DefaultCornerRadius;
     private double _spectrumBarWidth = DesktopExperienceRules.DefaultSpectrumBarWidth;
     private AudioSpectrumStyle _spectrumStyle = AudioSpectrumStyle.Bars;
+    private double _spectrumBaselineThickness = DesktopExperienceRules.DefaultSpectrumBaselineThickness;
 
     public DesktopComponentKind Kind { get; set; }
     public bool IsVisible { get; set; } = true;
@@ -58,6 +59,12 @@ public sealed class DesktopComponentState
         get => _dividerThickness;
         set => _dividerThickness = double.IsFinite(value) ? Math.Clamp(value, 1d, 6d) : 2d;
     }
+
+    /// <summary>For the weather card: the thin line above the city.</summary>
+    public bool ShowWeatherTopLine { get; set; } = true;
+
+    /// <summary>Keeps the card in the horizontal middle of its screen.</summary>
+    public bool KeepHorizontallyCentered { get; set; }
 
     public DesktopInformationDensity Density { get; set; } = DesktopInformationDensity.Standard;
     public WindowPlacement Placement { get; set; } = new();
@@ -91,6 +98,16 @@ public sealed class DesktopComponentState
         set => _spectrumStyle = DesktopExperienceRules.CoerceSpectrumStyle(value);
     }
 
+    /// <summary>The resting line of the bar styles; the curve style has none.</summary>
+    public bool ShowSpectrumBaseline { get; set; } = true;
+
+    /// <summary>How thick that line is, from 1 to 6 DIPs.</summary>
+    public double SpectrumBaselineThickness
+    {
+        get => _spectrumBaselineThickness;
+        set => _spectrumBaselineThickness = DesktopExperienceRules.CoerceSpectrumBaselineThickness(value);
+    }
+
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? ExtensionData { get; set; }
 }
@@ -116,6 +133,9 @@ public static class DesktopExperienceRules
     public const double DefaultSpectrumBarWidth = 0.4d;
     public const double MinimumSpectrumBarWidth = 0.25d;
     public const double MaximumSpectrumBarWidth = 0.8d;
+    public const double DefaultSpectrumBaselineThickness = 1.25d;
+    public const double MinimumSpectrumBaselineThickness = 1d;
+    public const double MaximumSpectrumBaselineThickness = 6d;
     public const double PresetColumnGap = 12d;
     public const double DefaultWeatherCardHeight = 137d;
     public const double DefaultPerformanceCardHeight = 86d;
@@ -229,6 +249,10 @@ public static class DesktopExperienceRules
     public static double CoerceSpectrumBarWidth(double value) => double.IsFinite(value)
         ? Math.Clamp(value, MinimumSpectrumBarWidth, MaximumSpectrumBarWidth)
         : DefaultSpectrumBarWidth;
+
+    public static double CoerceSpectrumBaselineThickness(double value) => double.IsFinite(value)
+        ? Math.Clamp(value, MinimumSpectrumBaselineThickness, MaximumSpectrumBaselineThickness)
+        : DefaultSpectrumBaselineThickness;
 
     public static AudioSpectrumStyle CoerceSpectrumStyle(AudioSpectrumStyle value) =>
         Enum.IsDefined(value) ? value : AudioSpectrumStyle.Bars;

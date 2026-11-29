@@ -713,7 +713,12 @@ public partial class SettingsWindow : Window
             SpectrumBarWidthSlider.Value = component.SpectrumBarWidth;
             SpectrumBarWidthValueText.Text = $"{component.SpectrumBarWidth * 100:0}%";
             SpectrumStyleSelector.SelectedIndex = (int)component.SpectrumStyle;
+            SpectrumBaselineCheckBox.IsChecked = component.ShowSpectrumBaseline;
+            SpectrumBaselineThicknessSlider.Value = component.SpectrumBaselineThickness;
+            SpectrumBaselineThicknessText.Text = $"{component.SpectrumBaselineThickness:0.##} px";
             UpdateSpectrumStyleEditor();
+            WeatherTopLineCheckBox.IsChecked = component.ShowWeatherTopLine;
+            SelectedComponentCenteredCheckBox.IsChecked = component.KeepHorizontallyCentered;
             SelectedComponentFontPicker.SelectedItem = fontFamily is { } font
                 ? InstalledFontCatalog.Resolve(font)
                 : DefaultFontLabel;
@@ -1362,6 +1367,16 @@ public partial class SettingsWindow : Window
             {
                 component.SpectrumBarWidth = SpectrumBarWidthSlider.Value;
                 component.SpectrumStyle = (AudioSpectrumStyle)SpectrumStyleSelector.SelectedIndex;
+                component.ShowSpectrumBaseline = SpectrumBaselineCheckBox.IsChecked == true;
+                component.SpectrumBaselineThickness = SpectrumBaselineThicknessSlider.Value;
+            }
+            if (kind == DesktopComponentKind.Weather)
+            {
+                component.ShowWeatherTopLine = WeatherTopLineCheckBox.IsChecked == true;
+            }
+            if (CanKeepCentered(kind))
+            {
+                component.KeepHorizontallyCentered = SelectedComponentCenteredCheckBox.IsChecked == true;
             }
             component.FontFamily = fontFamily;
             component.Appearance.TextColor = WidgetAppearanceRules.CoerceTextColor(
@@ -2269,17 +2284,11 @@ public partial class SettingsWindow : Window
         {
             SelectSearchScope(scope, entry.Target);
         }
-        if (entry.AccordionPart is { Length: > 0 } partKey)
+        if (entry.AccordionPart is { Length: > 0 } partKey
+            && partKey.StartsWith("TopBarModule:", StringComparison.Ordinal)
+            && Enum.TryParse<TopBarModuleKind>(partKey["TopBarModule:".Length..], out var topBarModule))
         {
-            if (partKey.StartsWith("TopBarModule:", StringComparison.Ordinal)
-                && Enum.TryParse<TopBarModuleKind>(partKey["TopBarModule:".Length..], out var topBarModule))
-            {
-                SelectTopBarModule(topBarModule);
-            }
-            else if (AppearancePartLookRules.TryParsePartKey(partKey, out var part))
-            {
-                ExpandAppearancePart(AppearancePartLookRules.ExpandAccordion(_expandedAppearancePart, part));
-            }
+            SelectTopBarModule(topBarModule);
         }
         foreach (var fold in entry.Folds)
         {
@@ -3520,6 +3529,7 @@ public partial class SettingsWindow : Window
         DockPinnedList.ItemsSource = entries;
         DockPinnedList.SelectedItem = entries.FirstOrDefault(entry => ReferenceEquals(entry.App, selected));
         DockPinnedEmptyText.Visibility = entries.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        DockPinnedFoldText.Text = $"固定的应用（{entries.Count}）";
     }
 
     private void RefreshDockHiddenList()
@@ -3626,7 +3636,7 @@ public partial class SettingsWindow : Window
             DockClearGlassRadio.IsChecked = !_dockState.FrostedGlass;
             DockFollowLookRadio.IsChecked = _dockState.FollowCardLook;
             DockCustomLookRadio.IsChecked = !_dockState.FollowCardLook;
-            DockCustomLookPanel.IsEnabled = !_dockState.FollowCardLook;
+            DockCustomLookPanel.Visibility = _dockState.FollowCardLook ? Visibility.Collapsed : Visibility.Visible;
             DockColorEditor.Text = _dockState.SurfaceColor;
             DockOpacitySlider.Value = _dockState.SurfaceOpacity;
             DockOpacityText.Text = $"{_dockState.SurfaceOpacity * 100:0}%";
@@ -4112,7 +4122,7 @@ public partial class SettingsWindow : Window
         {
             TopBarFollowLookRadio.IsChecked = state.FollowCardLook;
             TopBarCustomLookRadio.IsChecked = !state.FollowCardLook;
-            TopBarCustomLookPanel.IsEnabled = !state.FollowCardLook;
+            TopBarCustomLookPanel.Visibility = state.FollowCardLook ? Visibility.Collapsed : Visibility.Visible;
             TopBarColorEditor.Text = state.SurfaceColor;
             TopBarOpacitySlider.Value = state.SurfaceOpacity;
             TopBarOpacityText.Text = $"{state.SurfaceOpacity * 100:0}%";
@@ -4620,6 +4630,7 @@ public partial class SettingsWindow : Window
     private void RevealElement(FrameworkElement target, bool focus = false)
     {
         var generation = BeginRevealGeneration();
+        target = ShownAppearanceTarget(target);
         ExpandFoldsForElement(target);
         ScheduleRevealElement(target, focus, generation, SettingsQuickActions.MaxRevealRetries);
     }

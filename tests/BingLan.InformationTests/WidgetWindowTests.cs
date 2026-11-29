@@ -663,6 +663,61 @@ internal static class WidgetWindowTests
         }
     }
 
+    public static void CardDisplayOptionsApply()
+    {
+        var experience = DesktopExperienceRules.CreateDefault();
+        var weather = experience.GetComponent(DesktopComponentKind.Weather);
+        var window = new InformationWidgetWindow(
+            new InformationWidgetState(),
+            new FakeSamplingService(),
+            new WeatherService(new StubHttpMessageHandler()),
+            experience,
+            DesktopComponentKind.Weather);
+        var timeDate = experience.GetComponent(DesktopComponentKind.TimeDate);
+        var clock = new InformationWidgetWindow(
+            new InformationWidgetState(),
+            new FakeSamplingService(),
+            new WeatherService(new StubHttpMessageHandler()),
+            experience,
+            DesktopComponentKind.TimeDate);
+        ShowAndPump(window);
+        ShowAndPump(clock);
+        try
+        {
+            var line = Require<System.Windows.Shapes.Rectangle>(window, "WeatherTopLine");
+            AssertEqual(Visibility.Visible, line.Visibility, "默认显示天气城市上方的细线");
+            weather.ShowWeatherTopLine = false;
+            window.ApplyDesktopExperience(experience);
+            Pump();
+            AssertEqual(Visibility.Collapsed, line.Visibility, "关闭后应隐藏天气细线");
+
+            var area = SystemParameters.WorkArea;
+            clock.Left = area.Left + 20;
+            Pump();
+            timeDate.KeepHorizontallyCentered = true;
+            clock.ApplyDesktopExperience(experience);
+            Pump();
+            var centre = area.Left + area.Width / 2;
+            Assert(Math.Abs(clock.Left + clock.ActualWidth / 2 - centre) <= 2d, "开启水平居中后卡片应移到屏幕中间");
+            clock.Left = area.Left + 20;
+            Pump();
+            Assert(Math.Abs(clock.Left + clock.ActualWidth / 2 - centre) <= 2d, "居中的卡片被移开后应回到中间");
+            timeDate.KeepHorizontallyCentered = false;
+            clock.ApplyDesktopExperience(experience);
+            clock.Left = area.Left + 20;
+            Pump();
+            Assert(Math.Abs(clock.Left - (area.Left + 20)) <= 2d, "关闭居中后卡片应停在放下的位置");
+        }
+        finally
+        {
+            window.CanClose = true;
+            window.Close();
+            clock.CanClose = true;
+            clock.Close();
+            Pump();
+        }
+    }
+
     public static void IsolatedSurfaceVisibilityAndPlacement()
     {
         var state = new InformationWidgetState();
