@@ -2,6 +2,8 @@ using System.IO;
 using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Interop;
+using BingLan.App.Interop;
 using BingLan.App.Windows;
 using BingLan.Core.Models;
 using BingLan.Core.Services;
@@ -14,6 +16,7 @@ internal static class FileBoxTransferTests
         Directory.CreateDirectory(directory);
         FileBoxWindow? source = null;
         FileBoxWindow? target = null;
+        FileBoxWindow? unclaimed = null;
         try
         {
             var paths = Enumerable.Range(1, 4)
@@ -128,12 +131,28 @@ internal static class FileBoxTransferTests
                     .SequenceEqual([tiledOrder[1], tiledOrder[2], tiledOrder[0], tiledOrder[3]]),
                 "列表视图应按目标行的下半部分将条目插到目标行之后");
 
+            unclaimed = new FileBoxWindow(new FileBoxState { IsUnclaimedDesktop = true });
+            show(unclaimed);
+            var unclaimedHandle = new WindowInteropHelper(unclaimed).Handle;
+            Assert((NativeMethods.GetExStyleOf(unclaimedHandle) & NativeMethods.WsExAcceptFiles) == 0,
+                "未归类窗口应禁用旧式文件投放回退");
+            var externalFile = new DataObject(DataFormats.FileDrop, paths.Take(1).ToArray());
+            var rejected = RaiseDrop(unclaimed, externalFile, new Point(), DragDropKeyStates.None);
+            Assert(rejected.Handled && rejected.Effects == DragDropEffects.None
+                && unclaimed.State.Items.Count == 0,
+                "向未归类投放外部文件时，拖动来源应收到拒绝结果");
+
             Assert(Directory.GetFiles(directory).Order().SequenceEqual(paths.Order())
                 && paths.All(path => File.ReadAllText(path) == $"原文件：{Path.GetFileName(path)}"),
                 "转移、复制和排序映射不应移动、复制或修改磁盘原文件");
         }
         finally
         {
+            if (unclaimed is not null)
+            {
+                unclaimed.CanClose = true;
+                unclaimed.Close();
+            }
             if (source is not null)
             {
                 source.CanClose = true;
@@ -163,12 +182,19 @@ internal static class FileBoxTransferTests
             ?? throw new InvalidOperationException("无法创建分组盒拖放数据");
         var data = new DataObject();
         data.SetData("BingLan.FileBoxMappings", payload);
+        RaiseDrop(target, data, position, keys);
+    }
+
+    private static DragEventArgs RaiseDrop(FrameworkElement target, DataObject data, Point position,
+        DragDropKeyStates keys)
+    {
         var args = (DragEventArgs?)Activator.CreateInstance(typeof(DragEventArgs),
             BindingFlags.Instance | BindingFlags.NonPublic, binder: null,
             args: [data, keys, DragDropEffects.Copy | DragDropEffects.Link, target, position],
             culture: null) ?? throw new InvalidOperationException("无法创建 WPF 拖放事件");
         args.RoutedEvent = DragDrop.DropEvent;
         target.RaiseEvent(args);
+        return args;
     }
 
     private static string Status(FileBoxWindow window) => ((TextBlock)window.FindName("StatusText")).Text;

@@ -122,6 +122,10 @@ public partial class FileBoxWindow : WidgetWindowBase
         };
         DragEnter += (_, e) =>
         {
+            if (IsUnclaimedDesktop && RejectIncomingUnclaimedDrop(e, GetBoxDragPayload(e)))
+            {
+                return;
+            }
             _externalDragOver = true;
             _hoverExpandTimer.Stop();
             if (IsEdgeDocked && !IsEdgeDockExpanded && e.Data.GetDataPresent(System.Windows.DataFormats.FileDrop))
@@ -895,6 +899,9 @@ public partial class FileBoxWindow : WidgetWindowBase
 
     internal bool IsUnclaimedDesktop => State.IsUnclaimedDesktop;
 
+    // Explorer can otherwise fall back to WM_DROPFILES after an OLE file drop is rejected.
+    protected override bool AcceptsLegacyFileDrops => !IsUnclaimedDesktop;
+
     private const string UnclaimedDeleteReason = "隐藏桌面图标期间不能删除「未归类」";
     private const string UnclaimedAddStatus = "「未归类」自动显示桌面上尚未收纳的项目";
 
@@ -904,11 +911,14 @@ public partial class FileBoxWindow : WidgetWindowBase
 
     private sealed record InternalBoxDragPayload(Guid SourceBoxId, Guid[] MappingIds);
 
-    private void Window_DragOver(object sender, System.Windows.DragEventArgs e)
-    {
-        var payload = e.Data.GetDataPresent(InternalBoxDragFormat)
+    private static InternalBoxDragPayload? GetBoxDragPayload(System.Windows.DragEventArgs e) =>
+        e.Data.GetDataPresent(InternalBoxDragFormat)
             ? e.Data.GetData(InternalBoxDragFormat) as InternalBoxDragPayload
             : null;
+
+    private void Window_DragOver(object sender, System.Windows.DragEventArgs e)
+    {
+        var payload = GetBoxDragPayload(e);
         if (payload?.SourceBoxId == State.Id)
         {
             e.Effects = System.Windows.DragDropEffects.None;
@@ -926,11 +936,8 @@ public partial class FileBoxWindow : WidgetWindowBase
         }
 
         FileReorderIndicator.Visibility = Visibility.Collapsed;
-        if (IsUnclaimedDesktop && (payload is not null || e.Data.GetDataPresent(System.Windows.DataFormats.FileDrop)))
+        if (RejectIncomingUnclaimedDrop(e, payload))
         {
-            StatusText.Text = UnclaimedAddStatus;
-            e.Effects = System.Windows.DragDropEffects.None;
-            e.Handled = true;
             return;
         }
 
@@ -967,12 +974,31 @@ public partial class FileBoxWindow : WidgetWindowBase
         e.Handled = true;
     }
 
+    private bool RejectIncomingUnclaimedDrop(System.Windows.DragEventArgs e, InternalBoxDragPayload? payload)
+    {
+        if (!IsUnclaimedDesktop || payload?.SourceBoxId == State.Id
+            || (payload is null && !e.Data.GetDataPresent(System.Windows.DataFormats.FileDrop)))
+        {
+            return false;
+        }
+
+        StatusText.Text = UnclaimedAddStatus;
+        e.Effects = System.Windows.DragDropEffects.None;
+        e.Handled = true;
+        return true;
+    }
+
     private async void Window_Drop(object sender, System.Windows.DragEventArgs e)
     {
         FileReorderIndicator.Visibility = Visibility.Collapsed;
         var restoreCollapse = BeginExternalDropCleanup();
-        if (e.Data.GetDataPresent(InternalBoxDragFormat)
-            && e.Data.GetData(InternalBoxDragFormat) is InternalBoxDragPayload payload)
+        var payload = GetBoxDragPayload(e);
+        if (RejectIncomingUnclaimedDrop(e, payload))
+        {
+            EndExternalDropCleanup(restoreCollapse);
+            return;
+        }
+        if (payload is not null)
         {
             e.Handled = true;
             if (payload.SourceBoxId == State.Id)

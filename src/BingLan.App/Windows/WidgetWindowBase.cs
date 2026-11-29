@@ -1467,7 +1467,9 @@ public class WidgetWindowBase : Window
             : new RectangleGeometry(new Rect(0d, 0d, width, height), radius, radius);
     }
 
-    private static void ApplyNativeWindowStyles(nint handle, bool showInTaskbar)
+    protected virtual bool AcceptsLegacyFileDrops => true;
+
+    private void ApplyNativeWindowStyles(nint handle, bool showInTaskbar)
     {
         var style = NativeMethods.GetWindowLongPtr(handle, NativeMethods.GwlStyle).ToInt64();
         style |= NativeMethods.WsThickFrame;
@@ -1477,7 +1479,9 @@ public class WidgetWindowBase : Window
         SetWindowLongChecked(handle, NativeMethods.GwlStyle, style);
 
         var exStyle = NativeMethods.GetWindowLongPtr(handle, NativeMethods.GwlExStyle).ToInt64();
-        exStyle |= NativeMethods.WsExAcceptFiles;
+        exStyle = AcceptsLegacyFileDrops
+            ? exStyle | NativeMethods.WsExAcceptFiles
+            : exStyle & ~NativeMethods.WsExAcceptFiles;
         if (showInTaskbar)
         {
             exStyle |= NativeMethods.WsExAppWindow;
