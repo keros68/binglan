@@ -40,8 +40,8 @@ public static class SettingsNavigationRules
 
     public static IReadOnlyList<SettingsNavigationGroup> Groups { get; } =
     [
-        // 首页和显示器在最上；中间按它们在屏幕上的位置从上到下排（桌面卡片、顶部信息条、Dock、任务栏），
-        // 再是冰蓝总览卡，最后是作用于以上各部分的「外观样式」；通用设置与具体对象无关，单独放最后。
+        // 首页在最上；随后按屏幕上的位置从上到下排桌面卡片、顶部信息、Dock、任务栏，
+        // 再是冰蓝总览和作用于以上各部分的「外观样式」；用得少的多屏设置在主体末尾，通用设置单独放最后。
         new(
             MainGroupKey,
             [
@@ -49,12 +49,7 @@ public static class SettingsNavigationRules
                     SchemePageKey,
                     MainGroupKey,
                     "桌面方案",
-                    "选一套方案，一次设好冰蓝 Dock、顶部信息条和 Windows 任务栏。之后可在左侧的 Dock、顶部信息条、Windows 任务栏页里单独微调。"),
-                new(
-                    DisplaysPageKey,
-                    MainGroupKey,
-                    "显示器",
-                    "选择屏幕，调整此屏的 Dock 和顶部信息条，或恢复离线档案。"),
+                    "选一套方案，一次设好冰蓝 Dock、顶部信息条和 Windows 任务栏。之后可在左侧的「冰蓝 Dock」「顶部信息」「任务栏设置」页里单独微调。"),
                 new(
                     ComponentsPageKey,
                     MainGroupKey,
@@ -63,7 +58,7 @@ public static class SettingsNavigationRules
                 new(
                     TopBarPageKey,
                     MainGroupKey,
-                    "顶部信息条",
+                    "顶部信息",
                     "屏幕最上方的状态栏：显示哪些模块、常驻还是智能隐藏、多高。"),
                 new(
                     DockPageKey,
@@ -73,18 +68,23 @@ public static class SettingsNavigationRules
                 new(
                     TaskbarPageKey,
                     MainGroupKey,
-                    "Windows 任务栏",
+                    "任务栏设置",
                     "系统任务栏的外观和隐藏方式：保持默认、透明、模糊或自动隐藏。"),
                 new(
                     LauncherPageKey,
                     MainGroupKey,
-                    "冰蓝总览卡",
+                    "冰蓝总览",
                     "快速找应用、翻常用文件夹的全局面板（按快捷键随时呼出）。也可从 Dock、顶部信息条搜索或托盘菜单打开。"),
                 new(
                     AppearancePageKey,
                     MainGroupKey,
                     "外观样式",
-                    "所有桌面卡片、冰蓝总览卡、Dock 和顶部信息条默认跟随这里的共享外观；也可以在下方“各部分外观”单独调整。")
+                    "所有桌面卡片、冰蓝总览卡、Dock 和顶部信息条默认跟随这里的共享外观；也可以在下方“各部分外观”单独调整。"),
+                new(
+                    DisplaysPageKey,
+                    MainGroupKey,
+                    "多屏设置",
+                    "选择屏幕，调整此屏的 Dock 和顶部信息条，或恢复离线档案。")
             ]),
         new(
             FooterGroupKey,

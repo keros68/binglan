@@ -242,14 +242,6 @@
                             <TextBlock VerticalAlignment="Center" Text="桌面方案"/>
                         </StackPanel>
                     </ListBoxItem>
-                    <ListBoxItem Tag="Displays" AutomationProperties.Name="显示器">
-                        <StackPanel Orientation="Horizontal">
-                            <Border Style="{StaticResource NavigationTileStyle}">
-                                <Path Style="{StaticResource NavigationIconStyle}" Data="{StaticResource NavIcon.Displays}"/>
-                            </Border>
-                            <TextBlock VerticalAlignment="Center" Text="显示器"/>
-                        </StackPanel>
-                    </ListBoxItem>
                     <ListBoxItem Tag="Components" AutomationProperties.Name="桌面卡片">
                         <StackPanel Orientation="Horizontal">
                             <Border Style="{StaticResource NavigationTileStyle}">
@@ -258,12 +250,12 @@
                             <TextBlock VerticalAlignment="Center" Text="桌面卡片"/>
                         </StackPanel>
                     </ListBoxItem>
-                    <ListBoxItem x:Name="TopBarNavItem" Tag="TopBar" AutomationProperties.Name="顶部信息条">
+                    <ListBoxItem x:Name="TopBarNavItem" Tag="TopBar" AutomationProperties.Name="顶部信息">
                         <StackPanel Orientation="Horizontal">
                             <Border Style="{StaticResource NavigationTileStyle}">
                                 <Path Style="{StaticResource NavigationIconStyle}" Data="{StaticResource NavIcon.TopBar}"/>
                             </Border>
-                            <TextBlock VerticalAlignment="Center" Text="顶部信息条"/>
+                            <TextBlock VerticalAlignment="Center" Text="顶部信息"/>
                         </StackPanel>
                     </ListBoxItem>
                     <ListBoxItem Tag="Dock" AutomationProperties.Name="冰蓝 Dock">
@@ -274,20 +266,20 @@
                             <TextBlock VerticalAlignment="Center" Text="冰蓝 Dock"/>
                         </StackPanel>
                     </ListBoxItem>
-                    <ListBoxItem Tag="Taskbar" AutomationProperties.Name="Windows 任务栏">
+                    <ListBoxItem Tag="Taskbar" AutomationProperties.Name="任务栏设置">
                         <StackPanel Orientation="Horizontal">
                             <Border Style="{StaticResource NavigationTileStyle}">
                                 <Path Style="{StaticResource NavigationIconStyle}" Data="{StaticResource NavIcon.Taskbar}"/>
                             </Border>
-                            <TextBlock VerticalAlignment="Center" Text="Windows 任务栏"/>
+                            <TextBlock VerticalAlignment="Center" Text="任务栏设置"/>
                         </StackPanel>
                     </ListBoxItem>
-                    <ListBoxItem Tag="Launcher" AutomationProperties.Name="冰蓝总览卡">
+                    <ListBoxItem Tag="Launcher" AutomationProperties.Name="冰蓝总览">
                         <StackPanel Orientation="Horizontal">
                             <Border Style="{StaticResource NavigationTileStyle}">
                                 <Path Style="{StaticResource NavigationIconStyle}" Data="{StaticResource NavIcon.Launcher}"/>
                             </Border>
-                            <TextBlock VerticalAlignment="Center" Text="冰蓝总览卡"/>
+                            <TextBlock VerticalAlignment="Center" Text="冰蓝总览"/>
                         </StackPanel>
                     </ListBoxItem>
                     <ListBoxItem Tag="Appearance" AutomationProperties.Name="外观样式">
@@ -296,6 +288,14 @@
                                 <Path Style="{StaticResource NavigationIconStyle}" Data="{StaticResource NavIcon.Look}"/>
                             </Border>
                             <TextBlock VerticalAlignment="Center" Text="外观样式"/>
+                        </StackPanel>
+                    </ListBoxItem>
+                    <ListBoxItem Tag="Displays" AutomationProperties.Name="多屏设置">
+                        <StackPanel Orientation="Horizontal">
+                            <Border Style="{StaticResource NavigationTileStyle}">
+                                <Path Style="{StaticResource NavigationIconStyle}" Data="{StaticResource NavIcon.Displays}"/>
+                            </Border>
+                            <TextBlock VerticalAlignment="Center" Text="多屏设置"/>
                         </StackPanel>
                     </ListBoxItem>
                     <ListBoxItem x:Name="NavGroupFooterSeparator"
@@ -325,7 +325,7 @@
                 <StackPanel Style="{StaticResource PageStackStyle}">
                     <TextBlock Style="{StaticResource PageTitleStyle}" Text="桌面方案"/>
                     <TextBlock Style="{StaticResource PageSubtitleStyle}"
-                               Text="选一套方案，一次设好冰蓝 Dock、顶部信息条和 Windows 任务栏。之后可在左侧的 Dock、顶部信息条、Windows 任务栏页里单独微调。"/>
+                               Text="选一套方案，一次设好冰蓝 Dock、顶部信息条和 Windows 任务栏。之后可在左侧的「冰蓝 Dock」「顶部信息」「任务栏设置」页里单独微调。"/>
                     <StackPanel x:Name="SchemeQuickActionsPanel" local:SettingsSearch.Exclude="True">
                         <TextBlock x:Name="SchemeQuickActionsHeading"
                                    Style="{StaticResource SectionHeaderStyle}"
@@ -1224,7 +1224,7 @@
             <ScrollViewer x:Name="DisplaysPage" Style="{StaticResource PageScrollStyle}" Visibility="Collapsed"
                           local:SettingsSearch.Keywords="多屏 双屏 主屏 副屏 屏幕 显示器 档案">
                 <StackPanel Style="{StaticResource PageStackStyle}">
-                    <TextBlock Style="{StaticResource PageTitleStyle}" Text="显示器"/>
+                    <TextBlock Style="{StaticResource PageTitleStyle}" Text="多屏设置"/>
                     <TextBlock Style="{StaticResource PageSubtitleStyle}" Text="选择屏幕，调整此屏的 Dock 和顶部信息条，或恢复离线档案。"/>
                     <Border x:Name="DisplaysMultiScreenHost" Margin="0,12,0,0" local:SettingsSearch.Exclude="True"/>
                     <TextBlock x:Name="DisplaysEmptyText" Margin="0,12,0,0" TextWrapping="Wrap"
@@ -2509,9 +2509,10 @@
             </Grid>
 
             <!-- 冰蓝总览卡 -->
-            <ScrollViewer x:Name="LauncherPage" Style="{StaticResource PageScrollStyle}" Visibility="Collapsed">
+            <ScrollViewer x:Name="LauncherPage" Style="{StaticResource PageScrollStyle}" Visibility="Collapsed"
+                          local:SettingsSearch.Keywords="冰蓝总览卡 总览卡">
                 <StackPanel Style="{StaticResource PageStackStyle}">
-                    <TextBlock Style="{StaticResource PageTitleStyle}" Text="冰蓝总览卡"/>
+                    <TextBlock Style="{StaticResource PageTitleStyle}" Text="冰蓝总览"/>
                     <TextBlock Style="{StaticResource PageSubtitleStyle}"
                                Text="快速找应用、翻常用文件夹的全局面板（按快捷键随时呼出）。也可从 Dock、顶部信息条搜索或托盘菜单打开。"/>
 
@@ -3002,7 +3003,7 @@
             <ScrollViewer x:Name="TopBarPage"
                           Style="{StaticResource PageScrollStyle}"
                           Visibility="Collapsed"
-                          local:SettingsSearch.Keywords="顶栏与底栏 顶栏底栏 顶端信息条">
+                          local:SettingsSearch.Keywords="顶栏与底栏 顶栏底栏 顶端信息条 顶部信息条">
                 <StackPanel Style="{StaticResource PageStackStyle}">
                     <Grid>
                         <Grid.ColumnDefinitions>
@@ -3010,7 +3011,7 @@
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
                         <StackPanel>
-                            <TextBlock Style="{StaticResource PageTitleStyle}" Text="顶部信息条"/>
+                            <TextBlock Style="{StaticResource PageTitleStyle}" Text="顶部信息"/>
                             <TextBlock Style="{StaticResource PageSubtitleStyle}"
                                        Text="屏幕最上方的状态栏：显示哪些模块、常驻还是智能隐藏、多高。"/>
                         </StackPanel>
@@ -3489,7 +3490,7 @@
             <ScrollViewer x:Name="TaskbarPage"
                           Style="{StaticResource PageScrollStyle}"
                           Visibility="Collapsed"
-                          local:SettingsSearch.Keywords="顶栏与底栏 顶栏底栏">
+                          local:SettingsSearch.Keywords="顶栏与底栏 顶栏底栏 Windows 任务栏">
                 <StackPanel Style="{StaticResource PageStackStyle}">
                     <Grid>
                         <Grid.ColumnDefinitions>
@@ -3497,7 +3498,7 @@
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
                         <StackPanel>
-                            <TextBlock Style="{StaticResource PageTitleStyle}" Text="Windows 任务栏"/>
+                            <TextBlock Style="{StaticResource PageTitleStyle}" Text="任务栏设置"/>
                             <TextBlock Style="{StaticResource PageSubtitleStyle}"
                                        Text="系统任务栏的外观、自动隐藏与完全隐藏。"/>
                         </StackPanel>
@@ -3725,7 +3726,7 @@
                     <TextBlock Style="{StaticResource SectionHeaderStyle}" Text="快捷键" local:SettingsSearch.Keywords="热键 组合键 速览 Peek 常用文件夹 隐藏组件 快速待办"/>
                     <local:SettingsGroup x:Name="HotkeysSettingsGroup">
                         <local:SettingsRow Header="打开或收起冰蓝总览卡"
-                                           Description="快速找应用、翻常用文件夹的全局面板；在「冰蓝总览卡」页录制或清空呼出快捷键（默认 Ctrl+Alt+F）"
+                                           Description="快速找应用、翻常用文件夹的全局面板；在「冰蓝总览」页录制或清空呼出快捷键（默认 Ctrl+Alt+F）"
                                            local:SettingsSearch.Keywords="冰蓝总览卡 总览卡 启动台 启动面板 Launcher 快捷键 搜索热键">
                             <Button Content="调整 →"
                                     AutomationProperties.Name="前往冰蓝总览卡设置快捷键"

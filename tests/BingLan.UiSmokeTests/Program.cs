@@ -1510,17 +1510,17 @@ internal static class Program
             AssertAccessibleControls(window, "设置-通用设置页");
 
             // 键盘上下键在分组导航间移动时必须跳过不可点击的分组标题（以及当前隐藏的顶部信息条）。
-            var appearanceNav = SelectNav("Appearance");
-            appearanceNav.Focus();
+            var lastMainNav = SelectNav("Displays");
+            lastMainNav.Focus();
             Pump();
             PressKey(navigation, Key.Down);
             Pump();
             Assert(navigation.SelectedItem is ListBoxItem { Tag: "General" },
-                "外观样式按 ↓ 应跳过分隔线落到通用设置");
+                "多屏设置按 ↓ 应跳过分隔线落到通用设置");
             PressKey(navigation, Key.Up);
             Pump();
-            Assert(navigation.SelectedItem is ListBoxItem { Tag: "Appearance" },
-                "通用设置按 ↑ 应跳过分隔线回到外观样式");
+            Assert(navigation.SelectedItem is ListBoxItem { Tag: "Displays" },
+                "通用设置按 ↑ 应跳过分隔线回到多屏设置");
 
             ReportDpi(window, "设置窗口");
             ReportHighContrast();
@@ -8019,7 +8019,7 @@ internal static class Program
                 "跳到搜索热键应切到冰蓝总览卡页并显示热键录制按钮");
 
             var topBarSearchHit = window.SearchSettings("电量").First();
-            Assert(topBarSearchHit.Path.StartsWith("顶部信息条", StringComparison.Ordinal),
+            Assert(topBarSearchHit.Path.StartsWith("顶部信息 ›", StringComparison.Ordinal),
                 "顶栏设置搜索结果路径应指向独立的顶部信息条页");
             window.OpenSearchResult(topBarSearchHit);
             Pump();

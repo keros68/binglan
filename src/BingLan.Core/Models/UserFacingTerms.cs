@@ -87,7 +87,7 @@ public static partial class UserFacingTerms
             BarsNavigationKey,
             LegacyTerm: "顶栏与底栏",
             DisplayText: "冰蓝 Dock / 顶部信息条 / Windows 任务栏",
-            DescriptionHint: "在左侧分别独立管理冰蓝 Dock、顶部信息条和 Windows 任务栏页",
+            DescriptionHint: "在左侧分别独立管理冰蓝 Dock、顶部信息和任务栏设置页",
             SearchSynonyms: ["顶栏与底栏", "顶栏底栏", "Dock", "任务栏", "状态栏"]),
         new(
             DesktopCardsKey,

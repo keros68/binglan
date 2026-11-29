@@ -2209,13 +2209,13 @@ public partial class SettingsWindow : Window
     private (FrameworkElement Page, string Tag, string Title)[] SearchPages =>
     [
         (SchemePage, SettingsNavigationRules.SchemePageKey, "桌面方案"),
-        (DisplaysPage, SettingsNavigationRules.DisplaysPageKey, "显示器"),
         (ComponentsPage, SettingsNavigationRules.ComponentsPageKey, "桌面卡片"),
-        (AppearancePage, SettingsNavigationRules.AppearancePageKey, "外观样式"),
         (DockPage, SettingsNavigationRules.DockPageKey, "冰蓝 Dock"),
-        (TopBarPage, SettingsNavigationRules.TopBarPageKey, "顶部信息条"),
-        (TaskbarPage, SettingsNavigationRules.TaskbarPageKey, "Windows 任务栏"),
-        (LauncherPage, SettingsNavigationRules.LauncherPageKey, "冰蓝总览卡"),
+        (TopBarPage, SettingsNavigationRules.TopBarPageKey, "顶部信息"),
+        (TaskbarPage, SettingsNavigationRules.TaskbarPageKey, "任务栏设置"),
+        (LauncherPage, SettingsNavigationRules.LauncherPageKey, "冰蓝总览"),
+        (AppearancePage, SettingsNavigationRules.AppearancePageKey, "外观样式"),
+        (DisplaysPage, SettingsNavigationRules.DisplaysPageKey, "多屏设置"),
         (GeneralPage, SettingsNavigationRules.GeneralPageKey, "通用设置")
     ];
 

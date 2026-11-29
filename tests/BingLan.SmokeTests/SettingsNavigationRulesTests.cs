@@ -10,7 +10,7 @@ internal static class SettingsNavigationRulesTests
 {
     public static void Run()
     {
-        // 1. 导航结构：首页和显示器在最上，通用设置单独放最后。
+        // 1. 导航结构：首页在最上，多屏设置在主体末尾，通用设置单独放最后。
         var groups = SettingsNavigationRules.Groups;
         Check(groups.Count == 2, $"导航分组应为 2 组，实际 {groups.Count} 组");
         Check(groups.Select(group => group.GroupKey).SequenceEqual(
@@ -19,13 +19,13 @@ internal static class SettingsNavigationRulesTests
 
         Check(groups[0].Pages.Select(page => (page.PageKey, page.Title)).SequenceEqual([
                 (SettingsNavigationRules.SchemePageKey, "桌面方案"),
-                (SettingsNavigationRules.DisplaysPageKey, "显示器"),
                 (SettingsNavigationRules.ComponentsPageKey, "桌面卡片"),
-                (SettingsNavigationRules.TopBarPageKey, "顶部信息条"),
+                (SettingsNavigationRules.TopBarPageKey, "顶部信息"),
                 (SettingsNavigationRules.DockPageKey, "冰蓝 Dock"),
-                (SettingsNavigationRules.TaskbarPageKey, "Windows 任务栏"),
-                (SettingsNavigationRules.LauncherPageKey, "冰蓝总览卡"),
-                (SettingsNavigationRules.AppearancePageKey, "外观样式")
+                (SettingsNavigationRules.TaskbarPageKey, "任务栏设置"),
+                (SettingsNavigationRules.LauncherPageKey, "冰蓝总览"),
+                (SettingsNavigationRules.AppearancePageKey, "外观样式"),
+                (SettingsNavigationRules.DisplaysPageKey, "多屏设置")
             ]),
             "主体页面清单与顺序不匹配");
         Check(groups[1].Pages.Select(page => (page.PageKey, page.Title)).SequenceEqual([
