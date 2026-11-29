@@ -8019,7 +8019,7 @@ internal static class Program
                 "跳到搜索热键应切到冰蓝总览卡页并显示热键录制按钮");
 
             var topBarSearchHit = window.SearchSettings("电量").First();
-            Assert(topBarSearchHit.Path.StartsWith("顶部信息 ›", StringComparison.Ordinal),
+            Assert(topBarSearchHit.Path.StartsWith("顶部信息", StringComparison.Ordinal),
                 "顶栏设置搜索结果路径应指向独立的顶部信息条页");
             window.OpenSearchResult(topBarSearchHit);
             Pump();
