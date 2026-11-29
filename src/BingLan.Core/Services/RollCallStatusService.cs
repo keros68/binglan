@@ -15,6 +15,59 @@ public static class RollCallStatusService
     /// <summary>Seconds without a fresh status timestamp before the companion counts as dead.</summary>
     public const int StaleAfterSeconds = 240;
 
+    /// <summary>
+    /// The fixed display order of hardware categories on the card face,
+    /// decided by the owner: the three big parts first, then board and
+    /// display, then peripherals. The first ten entries are the owner's
+    /// pinned order; the rest follow the companion spec's category table.
+    /// The status file's own order is never trusted — cards are sorted by
+    /// this table at parse time, and categories the table does not know
+    /// keep their file order after every known one.
+    /// </summary>
+    private static readonly string[] CategoryOrderTable =
+    [
+        "处理器", "内存", "显卡", "硬盘", "主板", "显示器",
+        "接收器", "鼠标", "键盘", "耳机",
+        "手柄", "音箱", "音频设备", "USB设备", "蓝牙设备",
+        "无线鼠标", "无线键盘", "无线设备"
+    ];
+
+    /// <summary>Sort key for a category: its slot in the fixed order, or
+    /// past-the-end for categories the table does not know.</summary>
+    public static int CategoryOrderIndex(string? category)
+    {
+        var index = Array.IndexOf(CategoryOrderTable, category ?? "");
+        return index >= 0 ? index : CategoryOrderTable.Length;
+    }
+
+    /// <summary>
+    /// The short label printed under a category's icon on the card face.
+    /// Every category in the companion spec is at most four full-width
+    /// characters and fits the cell at the card's caption size, so labels
+    /// are the category names themselves; shorten here — in this one
+    /// place — if a longer category ever appears.
+    /// </summary>
+    public static string CategoryLabel(string? category) => category ?? "";
+
+    /// <summary>
+    /// The categories the card face shows: the parsed (already ordered)
+    /// cards minus the ones the owner hid in settings. Hiding is display
+    /// only — the hidden categories stay in the snapshot, keep feeding
+    /// the overall lamp and keep being named in the detail layer.
+    /// </summary>
+    public static List<RollCallCardEntry> VisibleCards(
+        RollCallStatusSnapshot snapshot,
+        IReadOnlyCollection<string>? hiddenCategories)
+    {
+        if (hiddenCategories is null || hiddenCategories.Count == 0)
+        {
+            return snapshot.Cards;
+        }
+        var hidden = hiddenCategories as HashSet<string>
+            ?? new HashSet<string>(hiddenCategories, StringComparer.Ordinal);
+        return snapshot.Cards.Where(card => !hidden.Contains(card.Category)).ToList();
+    }
+
     public static RollCallStatusSnapshot? Parse(string? json)
     {
         if (string.IsNullOrWhiteSpace(json))
@@ -130,6 +183,12 @@ public static class RollCallStatusService
                     }
                 }
             }
+
+            // The face order is the app's fixed table, not the file's:
+            // sort once here so every consumer (face, settings, detail
+            // category borrowing) sees the same order. OrderBy is stable,
+            // so unknown categories keep their file order at the tail.
+            snapshot.Cards = [.. snapshot.Cards.OrderBy(card => CategoryOrderIndex(card.Category))];
 
             return snapshot;
         }

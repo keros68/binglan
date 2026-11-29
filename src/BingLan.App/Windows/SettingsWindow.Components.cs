@@ -422,7 +422,7 @@ public partial class SettingsWindow
             FileBoxWindow { IsUnclaimedDesktop: true } => "显示桌面上尚未收纳的项目，按「未归类文件」设置显示。",
             FileBoxWindow => "文件收纳盒 · 未锁定时可直接拖动空白区，删除只删映射不删原文件。",
             NoteWidgetWindow => "普通便签 · 未锁定时可直接拖动标题区，改名立即同步到桌面卡片。",
-            RollCallWidgetWindow => "硬件点名 · 跟班在后台逐件点名，卡片只显图标与状态点；明细在卡片上展开，基线在这里存。",
+            RollCallWidgetWindow => "硬件点名 · 跟班在后台逐件点名，卡片显图标、类别名与状态点；明细在卡片上展开，基线在这里存。",
             _ => "未锁定时可直接拖动空白区；修改名称后立即同步到桌面卡片。"
         };
         _loadingTitleEditor = true;
@@ -492,6 +492,105 @@ public partial class SettingsWindow
                       ? $" · 被换：{string.Join("、", snapshot.Replaced)}"
                       : "");
         RollCallSaveBaselineButton.IsEnabled = info.Deployed;
+        RefreshRollCallCategoryRows((RollCallWidgetWindow)window, snapshot);
+    }
+
+    // ------------------------------------------------------------------
+    // Face category toggles: which categories the card face shows. The
+    // rows mirror the latest snapshot's category list (already in the
+    // fixed display order) and write into the card's own state. Display
+    // only — monitoring, the overall lamp and the detail layer never
+    // consult the hidden list.
+
+    private string? _rollCallCategorySignature;
+
+    private static string RollCallCategorySignature(
+        IReadOnlyList<string> categories,
+        IReadOnlyCollection<string> hidden) =>
+        string.Join("\n", categories) + "|" + string.Join("\n", hidden);
+
+    private void RefreshRollCallCategoryRows(
+        RollCallWidgetWindow rollCall,
+        RollCallStatusSnapshot? snapshot)
+    {
+        var categories = snapshot?.Cards.Select(card => card.Category).ToList() ?? [];
+        var signature = RollCallCategorySignature(categories, rollCall.State.HiddenCategories);
+        if (signature == _rollCallCategorySignature)
+        {
+            return;
+        }
+        _rollCallCategorySignature = signature;
+
+        RollCallCategoryHost.Children.Clear();
+        if (categories.Count == 0)
+        {
+            RollCallCategoryHost.Children.Add(new TextBlock
+            {
+                Text = "还没有点名结果：跟班扫完第一轮，这里会列出本机类别。",
+                TextWrapping = TextWrapping.Wrap,
+                Style = TryFindResource("CaptionStyle") as Style
+            });
+            return;
+        }
+
+        foreach (var category in categories)
+        {
+            var label = RollCallStatusService.CategoryLabel(category);
+            var row = new Grid { Margin = new Thickness(0, 3, 0, 3) };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.Children.Add(new TextBlock
+            {
+                Text = label,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            var toggle = new CheckBox
+            {
+                IsChecked = !rollCall.State.HiddenCategories.Contains(category),
+                VerticalAlignment = VerticalAlignment.Center,
+                Tag = category
+            };
+            if (TryFindResource("ToggleSwitchStyle") is Style toggleStyle)
+            {
+                toggle.Style = toggleStyle;
+            }
+            AutomationProperties.SetName(toggle, $"卡面显示{label}");
+            toggle.Checked += RollCallCategoryToggle_Changed;
+            toggle.Unchecked += RollCallCategoryToggle_Changed;
+            Grid.SetColumn(toggle, 1);
+            row.Children.Add(toggle);
+            RollCallCategoryHost.Children.Add(row);
+        }
+    }
+
+    private void RollCallCategoryToggle_Changed(object sender, RoutedEventArgs e)
+    {
+        if (sender is not CheckBox toggle || toggle.Tag is not string category)
+        {
+            return;
+        }
+        if (_selectedComponentEntry?.Window is not RollCallWidgetWindow rollCall)
+        {
+            return;
+        }
+
+        var hidden = rollCall.State.HiddenCategories;
+        if (toggle.IsChecked == true)
+        {
+            hidden.Remove(category);
+        }
+        else if (!hidden.Contains(category))
+        {
+            hidden.Add(category);
+        }
+        rollCall.RefreshAfterExternalEdit();
+
+        // The toggle itself already shows the new state; keep the cached
+        // signature in step so the next panel refresh doesn't rebuild the
+        // rows under the owner's cursor.
+        var categories = _maintenance.RollCallStatus().Snapshot?.Cards
+            .Select(card => card.Category).ToList() ?? [];
+        _rollCallCategorySignature = RollCallCategorySignature(categories, hidden);
     }
 
     /// <summary>Called by the coordinator when a fresher companion status lands.</summary>

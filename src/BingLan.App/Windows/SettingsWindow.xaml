@@ -1574,6 +1574,19 @@
                                                TextWrapping="Wrap"
                                                Style="{StaticResource CaptionStyle}"
                                                Text=""/>
+                                    <TextBlock Style="{StaticResource CaptionStyle}"
+                                               Margin="0,12,0,0"
+                                               Text="卡面显示类别"/>
+                                    <TextBlock Margin="0,4,0,0"
+                                               TextWrapping="Wrap"
+                                               Style="{StaticResource CaptionStyle}"
+                                               Text="只管卡面显不显：关掉的类别照样点名，它缺了、被换了，总灯照样红、明细里照样点名。"/>
+                                    <ScrollViewer MaxHeight="186"
+                                                  Margin="0,4,0,0"
+                                                  VerticalScrollBarVisibility="Auto"
+                                                  HorizontalScrollBarVisibility="Disabled">
+                                        <StackPanel x:Name="RollCallCategoryHost"/>
+                                    </ScrollViewer>
                                 </StackPanel>
                             </StackPanel>
                         </Border>

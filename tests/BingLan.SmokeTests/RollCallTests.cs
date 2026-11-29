@@ -13,6 +13,7 @@ internal static class RollCallTests
         TestLightsAndStaleness();
         TestDetailRows();
         TestDetailLayout();
+        TestCategoryOrderLabelsAndVisibility();
     }
 
     private static void Check(bool condition, string message)
@@ -172,5 +173,74 @@ internal static class RollCallTests
             "no detail lines means no viewport");
         Check(RollCallDetailLayout.SnapViewportHeight([18, 18], 176) == 36,
             "two short lines fit whole");
+    }
+
+    private const string ScrambledStatusJson = """
+    {
+      "总状态": "全齐",
+      "卡片": [
+        {"类别": "蓝牙设备", "状态": "在", "应到": 1, "实到": 1, "缺件": [], "多出": []},
+        {"类别": "耳机", "状态": "在", "应到": 1, "实到": 1, "缺件": [], "多出": []},
+        {"类别": "显卡", "状态": "被换", "应到": 1, "实到": 1, "缺件": [], "多出": []},
+        {"类别": "处理器", "状态": "在", "应到": 1, "实到": 1, "缺件": [], "多出": []},
+        {"类别": "光驱", "状态": "在", "应到": 1, "实到": 1, "缺件": [], "多出": []},
+        {"类别": "内存", "状态": "缺", "应到": 2, "实到": 1, "缺件": ["内存条"], "多出": []}
+      ],
+      "明细": {"items": [], "hidden": 0, "配对": []}
+    }
+    """;
+
+    private static void TestCategoryOrderLabelsAndVisibility()
+    {
+        // The face order comes from the app's fixed table, never the file:
+        // a scrambled file parses into 处理器 → 内存 → 显卡 → … → 耳机 →
+        // 蓝牙设备, and a category the table does not know keeps its file
+        // place at the tail.
+        var snapshot = RollCallStatusService.Parse(ScrambledStatusJson)!;
+        var order = snapshot.Cards.Select(card => card.Category).ToArray();
+        Check(order is ["处理器", "内存", "显卡", "耳机", "蓝牙设备", "光驱"],
+            "cards are reordered into the fixed display order at parse time");
+        Check(RollCallStatusService.CategoryOrderIndex("处理器") == 0
+            && RollCallStatusService.CategoryOrderIndex("内存") == 1
+            && RollCallStatusService.CategoryOrderIndex("显卡") == 2
+            && RollCallStatusService.CategoryOrderIndex("硬盘") == 3
+            && RollCallStatusService.CategoryOrderIndex("主板") == 4
+            && RollCallStatusService.CategoryOrderIndex("显示器") == 5
+            && RollCallStatusService.CategoryOrderIndex("接收器") == 6
+            && RollCallStatusService.CategoryOrderIndex("鼠标") == 7
+            && RollCallStatusService.CategoryOrderIndex("键盘") == 8
+            && RollCallStatusService.CategoryOrderIndex("耳机") == 9,
+            "the owner's pinned ten lead the order table");
+        Check(RollCallStatusService.CategoryOrderIndex("手柄") == 10
+            && RollCallStatusService.CategoryOrderIndex("蓝牙设备") == 14
+            && RollCallStatusService.CategoryOrderIndex("无线设备") == 17,
+            "the remaining spec categories follow in spec order");
+        Check(RollCallStatusService.CategoryOrderIndex("光驱")
+            > RollCallStatusService.CategoryOrderIndex("无线设备"),
+            "unknown categories sort past the whole table");
+
+        // Labels are the short Chinese category names themselves.
+        Check(RollCallStatusService.CategoryLabel("处理器") == "处理器"
+            && RollCallStatusService.CategoryLabel("USB设备") == "USB设备"
+            && RollCallStatusService.CategoryLabel("蓝牙设备") == "蓝牙设备",
+            "face labels are the category names");
+
+        // Face visibility: hidden categories leave the face only; the
+        // snapshot (lamp, detail) keeps them.
+        var all = RollCallStatusService.VisibleCards(snapshot, null);
+        Check(all.Count == 6, "no hidden list shows everything");
+        var visible = RollCallStatusService.VisibleCards(snapshot, ["蓝牙设备", "光驱"]);
+        Check(visible.Select(card => card.Category).ToArray()
+            is ["处理器", "内存", "显卡", "耳机"],
+            "hidden categories leave the face, order preserved");
+        Check(snapshot.Cards.Count == 6
+            && RollCallStatusService.OverallLight(snapshot) == RollCallLight.Green,
+            "the snapshot itself is untouched by face hiding");
+        var hidingNothing = RollCallStatusService.VisibleCards(snapshot, ["不存在的类"]);
+        Check(hidingNothing.Count == 6, "hiding an absent category changes nothing");
+
+        // A fresh card state hides nothing.
+        Check(RollCallService.CreateDefaultWidget().HiddenCategories.Count == 0,
+            "default card state shows every category");
     }
 }

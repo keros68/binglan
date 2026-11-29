@@ -3149,6 +3149,8 @@ public sealed partial class WidgetCoordinator : IDisposable
     }
 
 
+    private void HideWidget(WidgetWindowBase window) => SetWidgetVisibility(window, visible: false);
+
     private void SetWidgetVisibility(WidgetWindowBase window, bool visible)
     {
         if (_isExiting || window.IsClosingOrClosed || !_windows.Contains(window)

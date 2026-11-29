@@ -10,10 +10,12 @@ using BingLan.Core.Services;
 namespace BingLan.App.Windows;
 
 /// <summary>
-/// Hardware roll-call card: one icon and one status dot per hardware
-/// category, fed by the companion process's status file. The card face
-/// carries no text beyond its title; names appear only in the expandable
-/// detail layer, where a missing or swapped part has to be called by name.
+/// Hardware roll-call card: one icon, one short category label and one
+/// status dot per hardware category, fed by the companion process's
+/// status file. Device names appear only in the expandable detail layer,
+/// where a missing or swapped part has to be called by name. Categories
+/// the owner hid in settings leave the face only — they still feed the
+/// overall lamp and the detail layer.
 /// </summary>
 public partial class RollCallWidgetWindow : WidgetWindowBase
 {
@@ -21,8 +23,12 @@ public partial class RollCallWidgetWindow : WidgetWindowBase
 
     private static readonly Brush GreenBrush = Freeze(Color.FromRgb(0x2F, 0xB3, 0x5C));
     private static readonly Brush RedBrush = Freeze(Color.FromRgb(0xE5, 0x48, 0x4D));
+    private static readonly Brush OrangeBrush = Freeze(Color.FromRgb(0xED, 0x7D, 0x31));
     private static readonly Brush YellowBrush = Freeze(Color.FromRgb(0xE8, 0xA1, 0x3A));
     private static readonly Brush GrayBrush = Freeze(Color.FromRgb(0x9A, 0xA0, 0xA6));
+
+    // One face cell (icon + label) plus its margin, on both axes.
+    private const double CellPitch = 56d;
 
     private readonly DispatcherTimer _changeTimer;
     private bool _isSyncingTitle;
@@ -136,25 +142,64 @@ public partial class RollCallWidgetWindow : WidgetWindowBase
     }
 
     /// <summary>
-    /// The category count varies per machine, so the standing height has to
-    /// fit the icon rows actually shown: grow (never shrink) the collapsed
-    /// card until no row is clipped. A deliberate user resize taller than
-    /// needed is left alone.
+    /// The visible category count varies per machine (and with the owner's
+    /// face toggles), so the standing height has to fit the rows actually
+    /// shown: grow (never shrink) the collapsed card until no row is
+    /// clipped. A deliberate user resize taller than needed is left alone;
+    /// the settings-toggle path re-fits exactly via RefreshAfterExternalEdit.
     /// </summary>
     private void FitHeightToContent()
     {
-        if (_detailExpanded || _snapshot is null || _snapshot.Cards.Count == 0)
+        if (_detailExpanded || _snapshot is null)
         {
             return;
         }
-        var innerWidth = Math.Max(48d, Width - 24d);
-        var perRow = Math.Max(1, (int)Math.Floor(innerWidth / 48d));
-        var rows = (int)Math.Ceiling(_snapshot.Cards.Count / (double)perRow);
-        var needed = 48d + 8d + rows * 46d + 10d;
-        if (Height < needed)
+        var needed = NeededFaceHeight();
+        if (needed > 0 && Height < needed)
         {
             Height = needed;
         }
+    }
+
+    /// <summary>Collapsed height that fits every visible category row, or 0
+    /// when there is nothing to lay out yet.</summary>
+    private double NeededFaceHeight()
+    {
+        if (_snapshot is null)
+        {
+            return 0;
+        }
+        var visible = RollCallStatusService.VisibleCards(_snapshot, State.HiddenCategories);
+        if (visible.Count == 0)
+        {
+            return 0;
+        }
+        var innerWidth = Math.Max(48d, Width - 24d);
+        var perRow = Math.Max(1, (int)Math.Floor(innerWidth / CellPitch));
+        var rows = (int)Math.Ceiling(visible.Count / (double)perRow);
+        return 48d + 8d + rows * CellPitch + 10d;
+    }
+
+    /// <summary>
+    /// The settings page edits State.HiddenCategories in place; this
+    /// rebuilds the face from it, re-fits the standing height exactly
+    /// (hiding categories shrinks the card — no empty holes), and persists
+    /// through the coordinator. An open detail layer is folded first: it
+    /// is a temporary peek, and its height math assumes the standing face.
+    /// </summary>
+    public void RefreshAfterExternalEdit()
+    {
+        if (_detailExpanded)
+        {
+            SetDetailExpanded(false);
+        }
+        RebuildFace();
+        var needed = NeededFaceHeight();
+        if (needed > 0)
+        {
+            Height = Math.Max(MinHeight, needed);
+        }
+        NotifyStateChanged();
     }
 
     private void RebuildFace()
@@ -185,7 +230,7 @@ public partial class RollCallWidgetWindow : WidgetWindowBase
         {
             return;
         }
-        foreach (var card in _snapshot.Cards)
+        foreach (var card in RollCallStatusService.VisibleCards(_snapshot, State.HiddenCategories))
         {
             CategoryHost.Children.Add(BuildCell(card));
         }
@@ -195,32 +240,60 @@ public partial class RollCallWidgetWindow : WidgetWindowBase
     {
         var cell = new Grid
         {
-            Width = 46,
-            Height = 46,
+            Width = 54,
+            Height = 54,
             Margin = new Thickness(1),
             ToolTip = card.Expected is { } expected
                 ? $"{card.Category}：{card.Status}（应到 {expected}、实到 {card.Present}）"
                 : $"{card.Category}：{card.Status}（实到 {card.Present}）"
         };
+        var stack = new StackPanel
+        {
+            Orientation = Orientation.Vertical,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
         var glyph = new TextBlock
         {
             Text = CategoryGlyph(card.Category),
             FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
-            FontSize = 21,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 0, 4)
+            FontSize = 20,
+            HorizontalAlignment = HorizontalAlignment.Center
         };
         glyph.SetBinding(TextBlock.ForegroundProperty, WidgetTextBinding());
-        cell.Children.Add(glyph);
+        stack.Children.Add(glyph);
+
+        // The label names the category under its icon; a missing category's
+        // label takes the alarm color (red for 缺, orange for 被换) so the
+        // red dot reads against a name, not just a glyph.
+        var label = new TextBlock
+        {
+            Text = RollCallStatusService.CategoryLabel(card.Category),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Margin = new Thickness(0, 2, 0, 0),
+            MaxWidth = 54,
+            TextTrimming = TextTrimming.CharacterEllipsis
+        };
+        label.SetResourceReference(TextBlock.FontSizeProperty, "CardFont.Caption");
+        var labelBrush = LabelBrush(card);
+        if (labelBrush is not null)
+        {
+            label.Foreground = labelBrush;
+        }
+        else
+        {
+            label.SetBinding(TextBlock.ForegroundProperty, WidgetTextBinding());
+        }
+        stack.Children.Add(label);
+        cell.Children.Add(stack);
 
         var dot = new Ellipse
         {
             Width = 10,
             Height = 10,
             HorizontalAlignment = HorizontalAlignment.Right,
-            VerticalAlignment = VerticalAlignment.Bottom,
-            Margin = new Thickness(0, 0, 5, 5),
+            VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(0, 3, 5, 0),
             Fill = LampBrush(RollCallStatusService.CardLight(card)),
             Stroke = Brushes.White,
             StrokeThickness = 1
@@ -228,6 +301,16 @@ public partial class RollCallWidgetWindow : WidgetWindowBase
         cell.Children.Add(dot);
         return cell;
     }
+
+    /// <summary>Label color by category status: alarm states are colored,
+    /// everything else keeps the card's normal text brush (null).</summary>
+    private static Brush? LabelBrush(RollCallCardEntry card) => card.Status switch
+    {
+        "缺" => RedBrush,
+        "被换" => OrangeBrush,
+        "未问到" => YellowBrush,
+        _ => null
+    };
 
     /// <summary>
     /// Category icons in the same Segoe glyph family as the peripheral
