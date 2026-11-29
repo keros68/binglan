@@ -40,8 +40,7 @@ if ($selfContained) {
         }
         "$((Get-FileHash -LiteralPath $guide -Algorithm SHA256).Hash)  使用说明.md"
     }
-    # The list is compiled into Setup: reading a text file at run time depends on the
-    # system code page, which breaks the Chinese file names on other locales.
+    # The list is compiled into Setup, so no text file is read or converted at run time.
     $manifest = @("procedure FillPackageFiles();", "begin",
         "  SetArrayLength(PackageFiles, $($packageHashes.Count));")
     $manifest += for ($i = 0; $i -lt $packageHashes.Count; $i++) {
