@@ -72,7 +72,7 @@ internal static class RollCallTests
         Check(state.RollCallWidgets[0].Title == WidgetTitleRules.DefaultRollCallTitle,
             "default card carries the roll-call title");
         Check(RollCallService.EnsureDefaultCard(state) == 0, "second ensure is a no-op");
-        Check(AppState.CurrentSchemaVersion == 68, "schema version is 68");
+        Check(AppState.CurrentSchemaVersion == 74, "schema version is 74");
     }
 
     private static void TestTitleRules()
