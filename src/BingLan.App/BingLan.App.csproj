@@ -6,6 +6,10 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <!-- AudioDeviceService walks the MMDevice collection vtable directly
+         (the collection object refuses a typed QueryInterface on current
+         Windows builds); that one service uses unmanaged function pointers. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AssemblyName>BingLan</AssemblyName>
     <StartupObject>BingLan.App.EntryPoint</StartupObject>
     <RootNamespace>BingLan.App</RootNamespace>

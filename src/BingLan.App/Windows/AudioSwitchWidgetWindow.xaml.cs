@@ -48,6 +48,15 @@ public partial class AudioSwitchWidgetWindow : WidgetWindowBase
         };
 
         AudioDeviceService.Shared.DevicesChanged += OnDevicesChanged;
+        IsVisibleChanged += (_, e) =>
+        {
+            // Belt and braces: whatever the notification channel missed
+            // while the card was away, re-reading on appearance fixes.
+            if (e.NewValue is true)
+            {
+                RefreshAudio();
+            }
+        };
     }
 
     public AudioSwitchWidgetState State { get; }
