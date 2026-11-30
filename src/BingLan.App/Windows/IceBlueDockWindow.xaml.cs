@@ -430,6 +430,7 @@ public partial class IceBlueDockWindow : Window
 
     private void HideFromApp()
     {
+        CloseActionHint();
         StopMagnification(animateReturn: false);
         _isChangingVisibilityByApp = true;
         try
@@ -1984,7 +1985,9 @@ public partial class IceBlueDockWindow : Window
 
             // If the app recreated its window handle right before the click, force a fresh
             // capture once before giving up or falling back to launch.
-            var refreshedGroup = await FindRefreshedGroupAsync(item);
+            var refreshedGroup = CanMatchRefreshedGroup(item)
+                ? await FindRefreshedGroupAsync(item)
+                : null;
             if (!IsInvocationCurrent(generation))
             {
                 return;
@@ -2107,6 +2110,23 @@ public partial class IceBlueDockWindow : Window
             }
         }
         return 0;
+    }
+
+    private static bool CanMatchRefreshedGroup(DockItem item)
+    {
+        if (item.Pinned is not null)
+        {
+            return true;
+        }
+        if (item.Group is not { } group)
+        {
+            return false;
+        }
+        if (group.Key.StartsWith("pid:", StringComparison.OrdinalIgnoreCase))
+        {
+            return uint.TryParse(group.Key.AsSpan(4), out var pid) && pid != 0;
+        }
+        return !string.IsNullOrWhiteSpace(group.Key);
     }
 
     private async Task<WindowGroup?> FindRefreshedGroupAsync(DockItem item)
@@ -3895,6 +3915,7 @@ public partial class IceBlueDockWindow : Window
     {
         if (active)
         {
+            CloseActionHint();
             _yieldReleaseTimer.Stop();
             if (_suppressedBySystemMenu)
             {
