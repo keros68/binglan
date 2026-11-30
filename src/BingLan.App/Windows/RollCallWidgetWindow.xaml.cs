@@ -429,6 +429,10 @@ public partial class RollCallWidgetWindow : WidgetWindowBase
         DetailToggle.Content = expanded ? "\uE70E" : "\uE70D";
         if (expanded)
         {
+            // Suspend the desktop-layer pin before raising: with the pin
+            // active it would rewrite the raise to HWND_BOTTOM in the
+            // window proc before it ever took effect.
+            IsDesktopLayerPinSuspended = true;
             DetailPanel.Visibility = Visibility.Visible;
             RebuildDetail();
             ApplyDetailHeight();
@@ -440,7 +444,10 @@ public partial class RollCallWidgetWindow : WidgetWindowBase
             _detailExpandedHeight = 0;
             DetailScroller.ClearValue(ScrollViewer.HeightProperty);
             DetailPanel.Visibility = Visibility.Collapsed;
+            // Leave the topmost band while the pin is still suspended (it
+            // would rewrite the demote the same way), then restore the pin.
             LeaveDetailFront();
+            IsDesktopLayerPinSuspended = false;
             // Back to the standing card's normal place in the stack. While
             // the shell has the desktop raised this is a no-op (the base
             // keeps the raised state); otherwise the card sinks back below
