@@ -46,6 +46,25 @@ public partial class FileBoxWindow
 
     private void InitializeUnclaimedFrameless()
     {
+        if (IsUnclaimedDesktop && TryFindResource("FileTileContextMenu") is ContextMenu tileMenu)
+        {
+            var reveal = new MenuItem { Header = "显示未归类边框与工具栏", Tag = "UnclaimedArea" };
+            reveal.Click += RevealUnclaimedChrome_Click;
+            var frameless = new MenuItem
+            {
+                Header = "隐藏底纹和边框（仅显示图标）",
+                Tag = "UnclaimedFrameless",
+                IsCheckable = true
+            };
+            frameless.Click += ToggleUnclaimedFrameless_Click;
+            var hide = new MenuItem { Header = "暂时隐藏未归类", Tag = "UnclaimedArea" };
+            hide.Click += TemporarilyHideButton_Click;
+            tileMenu.Items.Add(new Separator { Tag = "UnclaimedArea" });
+            tileMenu.Items.Add(reveal);
+            tileMenu.Items.Add(frameless);
+            tileMenu.Items.Add(hide);
+        }
+
         _framelessHideTimer.Tick += (_, _) =>
         {
             _framelessHideTimer.Stop();

@@ -66,10 +66,6 @@
             <MenuItem Header="移除映射" Click="RemoveMapping_Click"/>
             <Separator Tag="DeleteOriginal"/>
             <MenuItem Header="删除到回收站…" Tag="DeleteOriginal" Click="DeleteOriginal_Click"/>
-            <Separator Tag="UnclaimedArea" Visibility="Collapsed"/>
-            <MenuItem Header="显示未归类边框与工具栏" Tag="UnclaimedArea" Visibility="Collapsed" Click="RevealUnclaimedChrome_Click"/>
-            <MenuItem Header="隐藏底纹和边框（仅显示图标）" Tag="UnclaimedFrameless" IsCheckable="True" Visibility="Collapsed" Click="ToggleUnclaimedFrameless_Click"/>
-            <MenuItem Header="暂时隐藏未归类" Tag="UnclaimedArea" Visibility="Collapsed" Click="TemporarilyHideButton_Click"/>
         </ContextMenu>
 
         <!-- Acts on the whole selection; headers are filled in when the menu opens. -->
