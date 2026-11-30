@@ -440,6 +440,7 @@ public partial class RollCallWidgetWindow : WidgetWindowBase
             _detailExpandedHeight = 0;
             DetailScroller.ClearValue(ScrollViewer.HeightProperty);
             DetailPanel.Visibility = Visibility.Collapsed;
+            LeaveDetailFront();
             // Back to the standing card's normal place in the stack. While
             // the shell has the desktop raised this is a no-op (the base
             // keeps the raised state); otherwise the card sinks back below
@@ -451,18 +452,37 @@ public partial class RollCallWidgetWindow : WidgetWindowBase
     /// <summary>
     /// While the detail layer is open it must sit above the neighbouring
     /// cards — expanded downward it would otherwise slide under the notice
-    /// and note cards and its text could not be read. HWND_TOP moves the
-    /// window to the front of the Z-order band it already lives in (the
-    /// raised desktop band while the desktop is shown, the ordinary band
-    /// otherwise), so it covers sibling cards without jumping bands.
+    /// and note cards and its text could not be read. Band-local raises kept
+    /// losing to the desktop stacking machinery (surface-slot anchors on
+    /// re-render lifts, coordinator re-stacks), so the open layer promotes
+    /// the window into the topmost band for exactly as long as it is open
+    /// and drops back out on collapse — a scoped pin, not a standing one.
+    /// The coordinator calls this again after its stacking passes, whose
+    /// ordinary-band lifts would otherwise demote the window mid-pass.
     /// </summary>
-    private void BringDetailToFront()
+    internal void BringDetailToFront()
     {
         if (WindowHandle is var handle && handle != 0)
         {
             NativeMethods.SetWindowPos(
                 handle,
-                DockNativeMethods.HwndTop,
+                DockNativeMethods.HwndTopmost,
+                0,
+                0,
+                0,
+                0,
+                NativeMethods.SwpNoMove | NativeMethods.SwpNoSize | NativeMethods.SwpNoActivate);
+        }
+    }
+
+    /// <summary>Undoes <see cref="BringDetailToFront"/> when the layer closes.</summary>
+    private void LeaveDetailFront()
+    {
+        if (WindowHandle is var handle && handle != 0)
+        {
+            NativeMethods.SetWindowPos(
+                handle,
+                DockNativeMethods.HwndNoTopmost,
                 0,
                 0,
                 0,

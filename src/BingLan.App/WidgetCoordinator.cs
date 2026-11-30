@@ -1393,30 +1393,14 @@ public sealed partial class WidgetCoordinator : IDisposable
                 slot = handle;
             }
         }
-        // A roll-call card whose detail layer is open goes back to the front
-        // after the pass: the pass runs on shell events while the desktop is
-        // shown, and without this the layer sinks under the neighbouring
-        // cards again — unreadable, which is what the layer exists to avoid.
-        // The anchor cannot be the surface slot: once a card has been slammed
-        // onto the surface by a single-card lift, the slot names that card
-        // itself and the raise would be a no-op. Anchor instead on the first
-        // non-card window above the stack's top card.
-        var cardHandles = new HashSet<nint>(
-            _windows.Select(window => window.WindowHandle).Where(handle => handle != 0));
-        var topCard = _windows.FirstOrDefault(window => window.IsVisible);
+        // A roll-call card whose detail layer is open pins itself into the
+        // topmost band (see BringDetailToFront on the window). The loop above
+        // lifts every card within the ordinary band, which demotes that pin;
+        // re-assert it so the open layer ends every pass above its neighbours.
         foreach (var rollCall in _windows.OfType<RollCallWidgetWindow>()
                      .Where(window => window.IsVisible && window.IsDetailExpanded))
         {
-            if (topCard is null || ReferenceEquals(topCard, rollCall))
-            {
-                continue;
-            }
-            var anchor = NativeMethods.GetWindow(topCard.WindowHandle, NativeMethods.GwHwndPrev);
-            while (anchor != 0 && cardHandles.Contains(anchor))
-            {
-                anchor = NativeMethods.GetWindow(anchor, NativeMethods.GwHwndPrev);
-            }
-            rollCall.RaiseAboveDesktop(anchor, _desktopSurfaceWatcher.IsTopmostLayerRequired);
+            rollCall.BringDetailToFront();
         }
         return slot;
     }
