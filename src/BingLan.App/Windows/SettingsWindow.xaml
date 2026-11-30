@@ -1543,12 +1543,24 @@
                                     <TextBlock Margin="0,4,0,0"
                                                TextWrapping="Wrap"
                                                Style="{StaticResource CaptionStyle}"
-                                               Text="点卡片时在打开的设备之间轮换。关掉的设备不会被切到（比如显示器的 HDMI 声音）；名单是这台电脑现在的设备，插拔后自动更新。"/>
-                                    <ScrollViewer MaxHeight="186"
+                                               Text="卡片上两行：上面一行点一下换输出（音箱/耳机），下面一行点一下换输入（麦克风）。关掉的设备不会被切到（比如显示器的 HDMI 声音）；名单是这台电脑现在的设备，插拔后自动更新。"/>
+                                    <TextBlock Margin="0,10,0,0"
+                                               Style="{StaticResource CaptionStyle}"
+                                               Text="输出设备"/>
+                                    <ScrollViewer MaxHeight="150"
                                                   Margin="0,4,0,0"
                                                   VerticalScrollBarVisibility="Auto"
                                                   HorizontalScrollBarVisibility="Disabled">
                                         <StackPanel x:Name="AudioSwitchDeviceHost"/>
+                                    </ScrollViewer>
+                                    <TextBlock Margin="0,10,0,0"
+                                               Style="{StaticResource CaptionStyle}"
+                                               Text="输入设备"/>
+                                    <ScrollViewer MaxHeight="150"
+                                                  Margin="0,4,0,0"
+                                                  VerticalScrollBarVisibility="Auto"
+                                                  HorizontalScrollBarVisibility="Disabled">
+                                        <StackPanel x:Name="AudioSwitchInputDeviceHost"/>
                                     </ScrollViewer>
                                 </StackPanel>
                             </StackPanel>

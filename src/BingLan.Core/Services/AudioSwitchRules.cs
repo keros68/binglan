@@ -1,6 +1,6 @@
 namespace BingLan.Core.Services;
 
-/// <summary>One live sound-output endpoint, as enumerated from the system.</summary>
+/// <summary>One live audio endpoint (output or input), as enumerated from the system.</summary>
 public sealed record AudioEndpointInfo(string Id, string Name);
 
 /// <summary>Which glyph the audio-switch card shows for an endpoint.</summary>
@@ -10,15 +10,17 @@ public enum AudioEndpointIconKind
     Headphones,
     Headset,
     Monitor,
-    Bluetooth
+    Bluetooth,
+    Microphone
 }
 
 /// <summary>
 /// Pure rotation rules for the audio-switch card. The card enumerates the
-/// machine's active output endpoints live (App layer), and these rules
-/// decide where one click lands: the next endpoint in enumeration order
-/// that the owner has not excluded. Everything here is machine-agnostic —
-/// no endpoint id or name is ever baked in.
+/// machine's active endpoints live (App layer) — outputs for the top row,
+/// inputs for the bottom row — and these rules decide where one click
+/// lands: the next endpoint in enumeration order that the owner has not
+/// excluded. Everything here is machine-agnostic — no endpoint id or
+/// name is ever baked in.
 /// </summary>
 public static class AudioSwitchRules
 {
@@ -98,6 +100,33 @@ public static class AudioSwitchRules
             return AudioEndpointIconKind.Bluetooth;
         }
         return AudioEndpointIconKind.Speaker;
+    }
+
+    /// <summary>
+    /// Icon kind for a capture (input) endpoint, from its friendly name —
+    /// the input-side twin of <see cref="ClassifyIcon"/>. Anything unknown
+    /// falls back to a plain microphone, which is what most capture
+    /// endpoints are.
+    /// </summary>
+    public static AudioEndpointIconKind ClassifyInputIcon(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return AudioEndpointIconKind.Microphone;
+        }
+        if (ContainsAny(name, "Hands-Free", "Hands Free", "免提", "Eyewear", "眼镜"))
+        {
+            return AudioEndpointIconKind.Headset;
+        }
+        if (ContainsAny(name, "耳机", "Headphone", "Headset", "Earphone", "耳麦"))
+        {
+            return AudioEndpointIconKind.Headphones;
+        }
+        if (ContainsAny(name, "蓝牙", "Bluetooth"))
+        {
+            return AudioEndpointIconKind.Bluetooth;
+        }
+        return AudioEndpointIconKind.Microphone;
     }
 
     private static bool ContainsAny(string text, params string[] needles) =>

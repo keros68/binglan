@@ -5,12 +5,13 @@ using BingLan.Core.Services;
 namespace BingLan.Core.Models;
 
 /// <summary>
-/// An audio-switch card: one click cycles the computer's default sound
-/// output through the currently active devices. The card holds no device
-/// list of its own — devices are enumerated live from the system, so the
-/// same card works on any machine with any set of speakers, headsets and
-/// monitors. The only per-card device data is which endpoints the owner
-/// keeps out of the rotation.
+/// An audio-switch card with two rows: the output row cycles the
+/// computer's default playback device, the input row cycles the default
+/// recording device (microphone). The card holds no device list of its
+/// own — devices are enumerated live from the system, so the same card
+/// works on any machine with any set of speakers, headsets and
+/// microphones. The only per-card device data is which endpoints the
+/// owner keeps out of each rotation.
 /// </summary>
 public sealed class AudioSwitchWidgetState
 {
@@ -36,13 +37,21 @@ public sealed class AudioSwitchWidgetState
     }
 
     /// <summary>
-    /// Endpoint ids the owner keeps out of the click rotation (for example a
-    /// monitor's HDMI audio that should never become the default by accident).
-    /// Ids are machine-local endpoint identifiers; a stale id whose device is
-    /// gone is simply ignored. Additive JSON field — older state files simply
-    /// have none, so no schema migration is needed for the field itself.
+    /// Output (render) endpoint ids the owner keeps out of the click
+    /// rotation (for example a monitor's HDMI audio that should never
+    /// become the default by accident). Ids are machine-local endpoint
+    /// identifiers; a stale id whose device is gone is simply ignored.
+    /// Additive JSON field — older state files simply have none, so no
+    /// schema migration is needed for the field itself.
     /// </summary>
     public List<string> ExcludedDeviceIds { get; set; } = [];
+
+    /// <summary>
+    /// Input (capture) endpoint ids kept out of the microphone rotation —
+    /// the capture-side twin of <see cref="ExcludedDeviceIds"/>, and just
+    /// as additive in the state file.
+    /// </summary>
+    public List<string> ExcludedInputDeviceIds { get; set; } = [];
 
     public bool IsLocked { get; set; }
     public WidgetAppearanceState Appearance { get; set; } = new();
@@ -56,7 +65,7 @@ public sealed class AudioSwitchWidgetState
         Left = 340,
         Top = 16,
         Width = 307,
-        Height = 118
+        Height = 176
     };
 
     /// <summary>

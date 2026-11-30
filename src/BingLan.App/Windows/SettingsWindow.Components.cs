@@ -449,19 +449,29 @@ public partial class SettingsWindow
 
     // ------------------------------------------------------------------
     // Audio-switch rotation toggles: which of the machine's live output
-    // devices take part in the card's click rotation. The rows mirror the
-    // endpoints the system reports right now and write the exclusions
-    // into the card's own state; the card itself keeps no device list.
+    // and input devices take part in the card's two click rotations. The
+    // rows mirror the endpoints the system reports right now and write
+    // the exclusions into the card's own state; the card itself keeps no
+    // device list.
 
     private string? _audioSwitchDeviceSignature;
 
+    private sealed record AudioSwitchToggleTag(bool IsInput, string DeviceId);
+
     private static string AudioSwitchDeviceSignature(
-        IReadOnlyList<AudioEndpointInfo> devices,
-        string? defaultId,
-        IReadOnlyCollection<string> excluded) =>
-        string.Join("\n", devices.Select(device => device.Id + "|" + device.Name))
-        + "|" + (defaultId ?? "")
-        + "|" + string.Join("\n", excluded);
+        IReadOnlyList<AudioEndpointInfo> outputDevices,
+        string? outputDefaultId,
+        IReadOnlyCollection<string> outputExcluded,
+        IReadOnlyList<AudioEndpointInfo> inputDevices,
+        string? inputDefaultId,
+        IReadOnlyCollection<string> inputExcluded) =>
+        string.Join("\n", outputDevices.Select(device => device.Id + "|" + device.Name))
+        + "|" + (outputDefaultId ?? "")
+        + "|" + string.Join("\n", outputExcluded)
+        + "||"
+        + string.Join("\n", inputDevices.Select(device => device.Id + "|" + device.Name))
+        + "|" + (inputDefaultId ?? "")
+        + "|" + string.Join("\n", inputExcluded);
 
     private void RefreshAudioSwitchPanel(WidgetWindowBase window)
     {
@@ -472,21 +482,44 @@ public partial class SettingsWindow
         }
 
         SelectedAudioSwitchPanel.Visibility = Visibility.Visible;
-        var devices = AudioDeviceService.Shared.GetActiveDevices();
-        var defaultId = AudioDeviceService.Shared.GetDefaultDeviceId();
-        var signature = AudioSwitchDeviceSignature(devices, defaultId, audioSwitch.State.ExcludedDeviceIds);
+        var service = AudioDeviceService.Shared;
+        var outputDevices = service.GetActiveDevices(AudioDeviceService.EDataFlow.Render);
+        var outputDefaultId = service.GetDefaultDeviceId(AudioDeviceService.EDataFlow.Render);
+        var inputDevices = service.GetActiveDevices(AudioDeviceService.EDataFlow.Capture);
+        var inputDefaultId = service.GetDefaultDeviceId(AudioDeviceService.EDataFlow.Capture);
+        var signature = AudioSwitchDeviceSignature(
+            outputDevices, outputDefaultId, audioSwitch.State.ExcludedDeviceIds,
+            inputDevices, inputDefaultId, audioSwitch.State.ExcludedInputDeviceIds);
         if (signature == _audioSwitchDeviceSignature)
         {
             return;
         }
         _audioSwitchDeviceSignature = signature;
 
-        AudioSwitchDeviceHost.Children.Clear();
+        FillAudioSwitchDeviceHost(
+            AudioSwitchDeviceHost, outputDevices, outputDefaultId,
+            audioSwitch.State.ExcludedDeviceIds, isInput: false,
+            "这台电脑现在没有可用的输出设备。");
+        FillAudioSwitchDeviceHost(
+            AudioSwitchInputDeviceHost, inputDevices, inputDefaultId,
+            audioSwitch.State.ExcludedInputDeviceIds, isInput: true,
+            "这台电脑现在没有可用的输入设备。");
+    }
+
+    private void FillAudioSwitchDeviceHost(
+        StackPanel host,
+        IReadOnlyList<AudioEndpointInfo> devices,
+        string? defaultId,
+        IReadOnlyCollection<string> excluded,
+        bool isInput,
+        string emptyText)
+    {
+        host.Children.Clear();
         if (devices.Count == 0)
         {
-            AudioSwitchDeviceHost.Children.Add(new TextBlock
+            host.Children.Add(new TextBlock
             {
-                Text = "这台电脑现在没有可用的输出设备。",
+                Text = emptyText,
                 TextWrapping = TextWrapping.Wrap,
                 Style = TryFindResource("CaptionStyle") as Style
             });
@@ -507,9 +540,9 @@ public partial class SettingsWindow
             });
             var toggle = new CheckBox
             {
-                IsChecked = !audioSwitch.State.ExcludedDeviceIds.Contains(device.Id),
+                IsChecked = !excluded.Contains(device.Id),
                 VerticalAlignment = VerticalAlignment.Center,
-                Tag = device.Id
+                Tag = new AudioSwitchToggleTag(isInput, device.Id)
             };
             if (TryFindResource("ToggleSwitchStyle") is Style toggleStyle)
             {
@@ -520,13 +553,13 @@ public partial class SettingsWindow
             toggle.Unchecked += AudioSwitchDeviceToggle_Changed;
             Grid.SetColumn(toggle, 1);
             row.Children.Add(toggle);
-            AudioSwitchDeviceHost.Children.Add(row);
+            host.Children.Add(row);
         }
     }
 
     private void AudioSwitchDeviceToggle_Changed(object sender, RoutedEventArgs e)
     {
-        if (sender is not CheckBox toggle || toggle.Tag is not string deviceId)
+        if (sender is not CheckBox toggle || toggle.Tag is not AudioSwitchToggleTag tag)
         {
             return;
         }
@@ -535,24 +568,30 @@ public partial class SettingsWindow
             return;
         }
 
-        var excluded = audioSwitch.State.ExcludedDeviceIds;
+        var excluded = tag.IsInput
+            ? audioSwitch.State.ExcludedInputDeviceIds
+            : audioSwitch.State.ExcludedDeviceIds;
         if (toggle.IsChecked == true)
         {
-            excluded.Remove(deviceId);
+            excluded.Remove(tag.DeviceId);
         }
-        else if (!excluded.Contains(deviceId))
+        else if (!excluded.Contains(tag.DeviceId))
         {
-            excluded.Add(deviceId);
+            excluded.Add(tag.DeviceId);
         }
         audioSwitch.RefreshAfterExternalEdit();
 
         // The toggle itself already shows the new state; keep the cached
         // signature in step so the next panel refresh doesn't rebuild the
         // rows under the owner's cursor.
+        var service = AudioDeviceService.Shared;
         _audioSwitchDeviceSignature = AudioSwitchDeviceSignature(
-            AudioDeviceService.Shared.GetActiveDevices(),
-            AudioDeviceService.Shared.GetDefaultDeviceId(),
-            excluded);
+            service.GetActiveDevices(AudioDeviceService.EDataFlow.Render),
+            service.GetDefaultDeviceId(AudioDeviceService.EDataFlow.Render),
+            audioSwitch.State.ExcludedDeviceIds,
+            service.GetActiveDevices(AudioDeviceService.EDataFlow.Capture),
+            service.GetDefaultDeviceId(AudioDeviceService.EDataFlow.Capture),
+            audioSwitch.State.ExcludedInputDeviceIds);
     }
 
     /// <summary>Called by the coordinator when a fresher companion status lands.</summary>

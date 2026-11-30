@@ -11,6 +11,7 @@ internal static class AudioSwitchTests
         TestTitleRules();
         TestRotationAndNext();
         TestClassifyIcon();
+        TestClassifyInputIcon();
         TestStateRoundTrip();
     }
 
@@ -31,6 +32,8 @@ internal static class AudioSwitchTests
             "the seeded card starts shown and does not auto-hide");
         Check(card.ExcludedDeviceIds.Count == 0,
             "the seeded card excludes nothing");
+        Check(card.ExcludedInputDeviceIds.Count == 0,
+            "the seeded card excludes no input either");
     }
 
     private static void TestTitleRules()
@@ -100,11 +103,39 @@ internal static class AudioSwitchTests
             "an empty name falls back to speaker");
     }
 
+    private static void TestClassifyInputIcon()
+    {
+        Check(AudioSwitchRules.ClassifyInputIcon("麦克风 (Realtek(R) Audio)") == AudioEndpointIconKind.Microphone,
+            "a plain microphone classifies as a microphone");
+        Check(AudioSwitchRules.ClassifyInputIcon("Microphone (USB Audio Device)") == AudioEndpointIconKind.Microphone,
+            "english microphone names classify too");
+        Check(AudioSwitchRules.ClassifyInputIcon("Hands-Free AG Audio (HUAWEI Eyewear 2)") == AudioEndpointIconKind.Headset,
+            "a hands-free input classifies as a headset");
+        Check(AudioSwitchRules.ClassifyInputIcon("耳机麦克风 (USB)") == AudioEndpointIconKind.Headphones,
+            "a headset's input endpoint classifies as headphones");
+        Check(AudioSwitchRules.ClassifyInputIcon(null) == AudioEndpointIconKind.Microphone,
+            "a missing input name falls back to microphone");
+        Check(AudioSwitchRules.ClassifyInputIcon("") == AudioEndpointIconKind.Microphone,
+            "an empty input name falls back to microphone");
+
+        // The input row rotates through the same pure rules as the output row.
+        var mics = new[]
+        {
+            new AudioEndpointInfo("id-mic-a", "麦克风 A"),
+            new AudioEndpointInfo("id-mic-b", "麦克风 B")
+        };
+        Check(AudioSwitchRules.Next(mics, [], "id-mic-a")?.Id == "id-mic-b",
+            "one click on the input row moves to the next microphone");
+        Check(AudioSwitchRules.Next(mics, [], "id-mic-b")?.Id == "id-mic-a",
+            "the input rotation wraps around");
+    }
+
     private static void TestStateRoundTrip()
     {
         var state = new AppState();
         AudioSwitchService.EnsureDefaultCard(state);
         state.AudioSwitchWidgets[0].ExcludedDeviceIds.Add("id-monitor");
+        state.AudioSwitchWidgets[0].ExcludedInputDeviceIds.Add("id-mic-x");
         state.AudioSwitchWidgets[0].AutoHideMinutes = 30;
 
         var json = JsonSerializer.Serialize(state);
@@ -113,6 +144,8 @@ internal static class AudioSwitchTests
             "the card survives a state round-trip");
         Check(restored!.AudioSwitchWidgets[0].ExcludedDeviceIds.SequenceEqual(["id-monitor"]),
             "exclusions survive the round-trip");
+        Check(restored.AudioSwitchWidgets[0].ExcludedInputDeviceIds.SequenceEqual(["id-mic-x"]),
+            "input exclusions survive the round-trip");
         Check(restored.AudioSwitchWidgets[0].AutoHideMinutes == 30,
             "the auto-hide delay survives the round-trip");
         Check(AppState.CurrentSchemaVersion == 69,
