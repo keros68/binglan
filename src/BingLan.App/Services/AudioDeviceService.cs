@@ -4,12 +4,13 @@ using BingLan.Core.Services;
 namespace BingLan.App.Services;
 
 /// <summary>
-/// Live access to the machine's sound-output endpoints through the Windows
-/// Core Audio APIs (MMDevice) plus the policy interface that sets the
-/// default device. Nothing about any specific machine is stored: endpoints
-/// are enumerated fresh on every read, and endpoint add/remove/default
-/// changes arrive through IMMNotificationClient, so the audio-switch card
-/// never polls and never shows a device that is already gone.
+/// Live access to the machine's audio endpoints — render (output) and
+/// capture (input) alike — through the Windows Core Audio APIs (MMDevice)
+/// plus the policy interface that sets the default device. Nothing about
+/// any specific machine is stored: endpoints are enumerated fresh on
+/// every read, and endpoint add/remove/default changes arrive through
+/// IMMNotificationClient, so the audio-switch card never polls and never
+/// shows a device that is already gone.
 ///
 /// Every call fails quietly (empty list / null / false): a broken audio
 /// stack must never take the card — or the app — down with it.
@@ -33,8 +34,8 @@ public sealed class AudioDeviceService
     {
     }
 
-    /// <summary>All currently active render (output) endpoints, in system order.</summary>
-    public IReadOnlyList<AudioEndpointInfo> GetActiveDevices()
+    /// <summary>All currently active endpoints of one flow, in system order.</summary>
+    public IReadOnlyList<AudioEndpointInfo> GetActiveDevices(EDataFlow flow)
     {
         try
         {
@@ -45,7 +46,7 @@ public sealed class AudioDeviceService
             }
 
             var hr = enumerator.EnumAudioEndpoints(
-                EDataFlow.Render, DeviceState.Active, out var collection);
+                flow, DeviceState.Active, out var collection);
             if (hr < 0 || collection == IntPtr.Zero)
             {
                 return [];
@@ -99,8 +100,8 @@ public sealed class AudioDeviceService
         }
     }
 
-    /// <summary>The current default render endpoint id (multimedia role), or null.</summary>
-    public string? GetDefaultDeviceId()
+    /// <summary>The current default endpoint id of one flow (multimedia role), or null.</summary>
+    public string? GetDefaultDeviceId(EDataFlow flow)
     {
         try
         {
@@ -110,7 +111,7 @@ public sealed class AudioDeviceService
                 return null;
             }
             var hr = enumerator.GetDefaultAudioEndpoint(
-                EDataFlow.Render, ERole.Multimedia, out var device);
+                flow, ERole.Multimedia, out var device);
             if (hr < 0 || device is null)
             {
                 return null;
@@ -131,9 +132,10 @@ public sealed class AudioDeviceService
     }
 
     /// <summary>
-    /// Makes the given endpoint the default output for all three roles
+    /// Makes the given endpoint the default for all three roles
     /// (console, multimedia, communications), which is what the Windows
-    /// sound settings do when a user picks a default device.
+    /// sound settings do when a user picks a default device. Works for
+    /// capture endpoints exactly as for render endpoints.
     /// </summary>
     public bool TrySetDefault(string deviceId)
     {
@@ -409,10 +411,9 @@ public sealed class AudioDeviceService
 
         public int OnDefaultDeviceChanged(EDataFlow flow, ERole role, string? defaultDeviceId)
         {
-            if (flow == EDataFlow.Render)
-            {
-                onChange();
-            }
+            // Both flows matter: the card shows the output default on its
+            // top row and the input default on its bottom row.
+            onChange();
             return 0;
         }
 

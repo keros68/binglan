@@ -4,9 +4,9 @@
                         xmlns:local="clr-namespace:BingLan.App.Windows"
                         Title="音频切换"
                         Width="307"
-                        Height="118"
+                        Height="176"
                         MinWidth="226"
-                        MinHeight="110"
+                        MinHeight="168"
                         WindowStyle="None"
                         ResizeMode="CanResize"
                         AllowsTransparency="True"
@@ -100,45 +100,84 @@
                 </Grid>
             </Border>
 
-            <Button x:Name="SwitchButton"
-                    Grid.Row="1"
-                    Margin="10,4,10,8"
-                    Padding="10,6"
-                    HorizontalContentAlignment="Stretch"
-                    VerticalContentAlignment="Center"
-                    Background="{DynamicResource WidgetItemSurfaceBrush}"
-                    BorderThickness="0"
-                    AutomationProperties.Name="切换音频输出设备"
-                    ToolTip="切换到下一个输出设备"
-                    Click="SwitchButton_Click">
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="*"/>
-                    </Grid.ColumnDefinitions>
-                    <TextBlock x:Name="DeviceIcon"
-                               VerticalAlignment="Center"
-                               Margin="2,0,12,0"
-                               FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
-                               FontSize="26"
-                               Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
-                               Text="&#xE767;"/>
-                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                        <TextBlock x:Name="DeviceNameText"
-                                   Text="读取中…"
-                                   TextTrimming="CharacterEllipsis"
-                                   FontSize="{StaticResource CardFont.Body}"
-                                   Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"/>
-                        <TextBlock x:Name="DeviceHintText"
-                                   Text=""
-                                   Margin="0,3,0,0"
-                                   TextTrimming="CharacterEllipsis"
-                                   FontSize="{StaticResource CardFont.Caption}"
+            <StackPanel Grid.Row="1">
+                <Button x:Name="OutputButton"
+                        Margin="10,4,10,2"
+                        Padding="10,5"
+                        HorizontalContentAlignment="Stretch"
+                        VerticalContentAlignment="Center"
+                        Background="{DynamicResource WidgetItemSurfaceBrush}"
+                        BorderThickness="0"
+                        AutomationProperties.Name="切换音频输出设备"
+                        ToolTip="切换到下一个输出设备"
+                        Click="OutputButton_Click">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="OutputIcon"
+                                   VerticalAlignment="Center"
+                                   Margin="2,0,12,0"
+                                   FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                   FontSize="24"
                                    Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
-                                   Opacity="0.7"/>
-                    </StackPanel>
-                </Grid>
-            </Button>
+                                   Text="&#xE767;"/>
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                            <TextBlock x:Name="OutputNameText"
+                                       Text="读取中…"
+                                       TextTrimming="CharacterEllipsis"
+                                       FontSize="{StaticResource CardFont.Body}"
+                                       Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"/>
+                            <TextBlock x:Name="OutputHintText"
+                                       Text=""
+                                       Margin="0,3,0,0"
+                                       TextTrimming="CharacterEllipsis"
+                                       FontSize="{StaticResource CardFont.Caption}"
+                                       Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                                       Opacity="0.7"/>
+                        </StackPanel>
+                    </Grid>
+                </Button>
+                <Button x:Name="InputButton"
+                        Margin="10,2,10,8"
+                        Padding="10,5"
+                        HorizontalContentAlignment="Stretch"
+                        VerticalContentAlignment="Center"
+                        Background="{DynamicResource WidgetItemSurfaceBrush}"
+                        BorderThickness="0"
+                        AutomationProperties.Name="切换音频输入设备"
+                        ToolTip="切换到下一个输入设备（麦克风）"
+                        Click="InputButton_Click">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="InputIcon"
+                                   VerticalAlignment="Center"
+                                   Margin="2,0,12,0"
+                                   FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                   FontSize="24"
+                                   Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                                   Text="&#xE720;"/>
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                            <TextBlock x:Name="InputNameText"
+                                       Text="读取中…"
+                                       TextTrimming="CharacterEllipsis"
+                                       FontSize="{StaticResource CardFont.Body}"
+                                       Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"/>
+                            <TextBlock x:Name="InputHintText"
+                                       Text=""
+                                       Margin="0,3,0,0"
+                                       TextTrimming="CharacterEllipsis"
+                                       FontSize="{StaticResource CardFont.Caption}"
+                                       Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                                       Opacity="0.7"/>
+                        </StackPanel>
+                    </Grid>
+                </Button>
+            </StackPanel>
 
         </Grid>
         <Border x:Name="Surface"
