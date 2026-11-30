@@ -423,7 +423,7 @@ public partial class SettingsWindow
             FileBoxWindow { IsUnclaimedDesktop: true } => "显示桌面上尚未收纳的项目，按「未归类文件」设置显示。",
             FileBoxWindow => "文件收纳盒 · 未锁定时可直接拖动空白区，删除只删映射不删原文件。",
             NoteWidgetWindow => "普通便签 · 未锁定时可直接拖动标题区，改名立即同步到桌面卡片。",
-            AudioSwitchWidgetWindow => "音频切换 · 点卡片就在当前可用的输出设备之间轮换；哪些设备参与轮换在这里增减。",
+            AudioSwitchWidgetWindow => "音频切换 · 卡片两行分别轮换输出（音箱/耳机）与输入（麦克风）；哪些设备参与轮换在这里增减。",
             _ => "未锁定时可直接拖动空白区；修改名称后立即同步到桌面卡片。"
         };
         _loadingTitleEditor = true;
