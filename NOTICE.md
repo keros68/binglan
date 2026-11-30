@@ -1,6 +1,15 @@
-# 第三方内容
+# 第三方内容与组件说明
 
-冰蓝桌面的源码由 keros68 编写，按 [PolyForm Noncommercial 1.0.0](LICENSE) 授权。以下第三方内容随程序或仓库分发，各自适用原许可证，不受上述许可证约束。
+冰蓝桌面的源码由 keros68 编写，按 [PolyForm Noncommercial 1.0.0](LICENSE) 授权。以下第三方内容与系统接口随程序或仓库分发，各自适用原许可证，不受上述许可证约束。
+
+## Windows SDK 原生头文件与系统接口
+
+- 组件：Windows 10/11 SDK C++/WinRT 头文件（构建时编译为自有 `BingLan.Composition.dll` 与 `BingLan.Taskbar.Xaml.dll`）。
+- 用途：访问系统自带的 Windows Composition 为 Dock 与隐藏把手绘制实时背景模糊和圆角，在经验证版本上适配任务栏背景，并通过 Windows UI Automation 打开通知图标的原生菜单。
+- 随程序分发：仅包含项目自有原生组件 `BingLan.Composition.dll`、`BingLan.Taskbar.Xaml.dll` 和 `BingLan.TrayContextNative.dll`（静态链接 `/MT`，不分发 `Microsoft.Windows.SDK.NET.dll`、`WinRT.Runtime.dll`、WinUI 或 Win2D）。
+- 许可：Windows SDK 许可（<https://aka.ms/WinSDKLicenseURL>）。
+
+Windows Composition 由操作系统自身提供；应用不读取或上传背景像素。
 
 ## 内置字体
 
@@ -21,12 +30,6 @@
 | --- | --- | --- |
 | 省市区县名称与层级 | [mumuy/data_location](https://github.com/mumuy/data_location) | MIT |
 | 地名经纬度 | [pyecharts](https://github.com/pyecharts/pyecharts) `city_coordinates.json` | MIT |
-
-## 构建工具
-
-| 名称 | 用途 | 许可证 |
-| --- | --- | --- |
-| Microsoft.Windows.CsWin32 | `design-lab/BingLan.DesktopVisibilitySpike` 研究项目生成 Windows API 声明，只在编译时使用，不随程序发布 | MIT |
 
 ## 文档展示图背景
 

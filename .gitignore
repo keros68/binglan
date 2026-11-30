@@ -2,17 +2,17 @@
 **/obj/
 .vs/
 .idea/
-artifacts/
 *.user
-
-# Local upstream research clones and downloaded official binaries are not
-# production dependencies and may contain their own Git metadata.
+artifacts/
+browse/
 upstream/
 
-# Kept on this machine only, not published: real-desktop screenshots, design
-# targets and local tool state.
-design-lab/audit/
-design-lab/targets/
+# Local AI / editor tool state
+.aicross/
 .claude/
+.codex/
 .dispatch/
+.gemini/
+.kimi-code/
+.pi/
 .zcode/

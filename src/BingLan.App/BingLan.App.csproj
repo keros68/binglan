@@ -25,7 +25,7 @@
     <Resource Include="Assets\Brand\binglan-icon.png" />
     <Resource Include="Assets\Fonts\*.ttf" />
     <None Include="Assets\Fonts\LICENSE-*.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <None Include="../../docs/THIRD-PARTY-NOTICES.md" Link="第三方组件说明.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="../../NOTICE.md" Link="第三方组件说明.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="..\BingLan.Taskbar.Xaml\bin\Release\BingLan.Taskbar.Xaml.dll"
              Link="BingLan.Taskbar.Xaml.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="..\BingLan.Composition\bin\Release\BingLan.Composition.dll"
