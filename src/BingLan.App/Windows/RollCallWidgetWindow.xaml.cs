@@ -4,6 +4,7 @@ using System.Windows.Data;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using System.Windows.Threading;
+using BingLan.App.Interop;
 using BingLan.Core.Models;
 using BingLan.Core.Services;
 
@@ -65,6 +66,19 @@ public partial class RollCallWidgetWindow : WidgetWindowBase
                 NotifyTitleChanged();
             }
         };
+
+        // The base class drops a card behind the other windows when it
+        // loses activation; an open detail layer must not sink with it.
+        // While the layer is open the card holds the front of its Z-order
+        // band, and collapsing restores the standing behaviour (the
+        // collapse branch of SetDetailExpanded sends it back).
+        Deactivated += (_, _) =>
+        {
+            if (_detailExpanded)
+            {
+                BringDetailToFront();
+            }
+        };
     }
 
     public RollCallWidgetState State { get; }
@@ -109,6 +123,17 @@ public partial class RollCallWidgetWindow : WidgetWindowBase
         base.OnClosed(e);
     }
 
+    /// <summary>Sets the timed auto-hide delay (minutes, 0 disables) and persists it.</summary>
+    public void SetAutoHideMinutes(int minutes)
+    {
+        if (State.AutoHideMinutes == minutes)
+        {
+            return;
+        }
+        State.AutoHideMinutes = minutes;
+        NotifyStateChanged();
+    }
+
     public void CaptureState()
     {
         CopyPlacementTo(State.Placement);
@@ -138,6 +163,7 @@ public partial class RollCallWidgetWindow : WidgetWindowBase
         {
             RebuildDetail();
             ApplyDetailHeight();
+            BringDetailToFront();
         }
     }
 
@@ -400,6 +426,7 @@ public partial class RollCallWidgetWindow : WidgetWindowBase
             DetailPanel.Visibility = Visibility.Visible;
             RebuildDetail();
             ApplyDetailHeight();
+            BringDetailToFront();
         }
         else
         {
@@ -407,6 +434,34 @@ public partial class RollCallWidgetWindow : WidgetWindowBase
             _detailExpandedHeight = 0;
             DetailScroller.ClearValue(ScrollViewer.HeightProperty);
             DetailPanel.Visibility = Visibility.Collapsed;
+            // Back to the standing card's normal place in the stack. While
+            // the shell has the desktop raised this is a no-op (the base
+            // keeps the raised state); otherwise the card sinks back below
+            // ordinary windows like every other card.
+            SendToBack();
+        }
+    }
+
+    /// <summary>
+    /// While the detail layer is open it must sit above the neighbouring
+    /// cards — expanded downward it would otherwise slide under the notice
+    /// and note cards and its text could not be read. HWND_TOP moves the
+    /// window to the front of the Z-order band it already lives in (the
+    /// raised desktop band while the desktop is shown, the ordinary band
+    /// otherwise), so it covers sibling cards without jumping bands.
+    /// </summary>
+    private void BringDetailToFront()
+    {
+        if (WindowHandle is var handle && handle != 0)
+        {
+            NativeMethods.SetWindowPos(
+                handle,
+                DockNativeMethods.HwndTop,
+                0,
+                0,
+                0,
+                0,
+                NativeMethods.SwpNoMove | NativeMethods.SwpNoSize | NativeMethods.SwpNoActivate);
         }
     }
 

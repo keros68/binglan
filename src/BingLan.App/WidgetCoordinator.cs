@@ -38,6 +38,8 @@ public sealed partial class WidgetCoordinator : IDisposable
     private readonly WeatherService _weatherService;
     private readonly TopBarEnvironment _topBarEnvironment;
     private readonly RollCallCompanionHost _rollCallHost;
+    private readonly Dictionary<WidgetWindowBase, long> _autoHideShownSince = [];
+    private DispatcherTimer? _autoHideTimer;
     private readonly CityLookupService _citySearchService;
     private readonly DockHost _dock;
     private readonly TopBarHost _topBar;
@@ -3236,6 +3238,98 @@ public sealed partial class WidgetCoordinator : IDisposable
 
         UpdateSamplingMode();
         ScheduleSave();
+    }
+
+
+    // Timed auto-hide only hides the card for the rest of this session: the
+    // persisted IsHidden flag belongs to the manual toggle, so the card
+    // comes back on the next launch.
+    private void HideForAutoHide(WidgetWindowBase window)
+    {
+        switch (window)
+        {
+            case RollCallWidgetWindow rollCall:
+                // Session-only: the persisted
+                // IsHidden flag belongs to the manual toggle, so the watch
+                // post comes back on the next launch.
+                _windowsHiddenFromTray.Remove(rollCall);
+                rollCall.HideFromApp();
+                break;
+            default:
+                SetWidgetVisibility(window, visible: false);
+                return;
+        }
+
+        UpdateSamplingMode();
+        ScheduleSave();
+    }
+
+    private static int AutoHideMinutesOf(WidgetWindowBase window) => window switch
+    {
+        RollCallWidgetWindow rollCall => rollCall.State.AutoHideMinutes,
+        _ => 0
+    };
+
+    // Timed auto-hide: every appearance restarts the countdown, and the shared
+    // 15-second sweep reads the card's current delay, so changing the setting
+    // takes effect for a card that is already on the desktop.
+    private void OnWidgetVisibilityChangedForAutoHide(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (sender is not WidgetWindowBase window)
+        {
+            return;
+        }
+
+        if (e.NewValue is true)
+        {
+            if (AutoHideMinutesOf(window) > 0)
+            {
+                _autoHideShownSince[window] = Environment.TickCount64;
+                EnsureAutoHideTimer();
+            }
+        }
+        else
+        {
+            _autoHideShownSince.Remove(window);
+        }
+    }
+
+    private void EnsureAutoHideTimer()
+    {
+        if (_autoHideTimer is not null)
+        {
+            return;
+        }
+
+        _autoHideTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
+        _autoHideTimer.Tick += (_, _) => CheckAutoHideDue();
+        _autoHideTimer.Start();
+    }
+
+    private void CheckAutoHideDue()
+    {
+        if (_autoHideShownSince.Count == 0)
+        {
+            _autoHideTimer?.Stop();
+            _autoHideTimer = null;
+            return;
+        }
+
+        var now = Environment.TickCount64;
+        foreach (var (window, shownSince) in _autoHideShownSince.ToList())
+        {
+            if (window.IsClosingOrClosed || !window.IsVisible)
+            {
+                _autoHideShownSince.Remove(window);
+                continue;
+            }
+
+            if (WidgetAutoHideRules.IsDue(AutoHideMinutesOf(window), shownSince, now))
+            {
+                _autoHideShownSince.Remove(window);
+                HideForAutoHide(window);
+            }
+        }
     }
 
     private void DeleteWidget(WidgetWindowBase window)

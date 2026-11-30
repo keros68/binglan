@@ -675,6 +675,7 @@ public partial class SettingsWindow
     {
         var minutes = window switch
         {
+            RollCallWidgetWindow rollCall => rollCall.State.AutoHideMinutes,
             _ => -1
         };
         SelectedWidgetAutoHideRow.Visibility = minutes >= 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -731,6 +732,9 @@ public partial class SettingsWindow
 
         switch (window)
         {
+            case RollCallWidgetWindow rollCall:
+                rollCall.SetAutoHideMinutes(minutes);
+                break;
             default:
                 return;
         }
