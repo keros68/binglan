@@ -1384,11 +1384,6 @@ public sealed partial class WidgetCoordinator : IDisposable
     {
         // Start directly above the wallpaper, then stack the cards in their layout order.
         var slot = FindCardRaiseSlot();
-        // The slot must be captured before the loop: in the ordinary band it
-        // names the window currently sitting on the desktop surface, and the
-        // loop itself changes which window that is — re-reading it afterwards
-        // would anchor the detail raise under the bottom card instead.
-        var frontSlot = slot;
         foreach (var window in _windows.Where(window => window.IsVisible))
         {
             window.RaiseAboveDesktop(slot, _desktopSurfaceWatcher.IsTopmostLayerRequired, keepDesktopOrder: true);
@@ -1402,10 +1397,26 @@ public sealed partial class WidgetCoordinator : IDisposable
         // after the pass: the pass runs on shell events while the desktop is
         // shown, and without this the layer sinks under the neighbouring
         // cards again — unreadable, which is what the layer exists to avoid.
+        // The anchor cannot be the surface slot: once a card has been slammed
+        // onto the surface by a single-card lift, the slot names that card
+        // itself and the raise would be a no-op. Anchor instead on the first
+        // non-card window above the stack's top card.
+        var cardHandles = new HashSet<nint>(
+            _windows.Select(window => window.WindowHandle).Where(handle => handle != 0));
+        var topCard = _windows.FirstOrDefault(window => window.IsVisible);
         foreach (var rollCall in _windows.OfType<RollCallWidgetWindow>()
                      .Where(window => window.IsVisible && window.IsDetailExpanded))
         {
-            rollCall.RaiseAboveDesktop(frontSlot, _desktopSurfaceWatcher.IsTopmostLayerRequired);
+            if (topCard is null || ReferenceEquals(topCard, rollCall))
+            {
+                continue;
+            }
+            var anchor = NativeMethods.GetWindow(topCard.WindowHandle, NativeMethods.GwHwndPrev);
+            while (anchor != 0 && cardHandles.Contains(anchor))
+            {
+                anchor = NativeMethods.GetWindow(anchor, NativeMethods.GwHwndPrev);
+            }
+            rollCall.RaiseAboveDesktop(anchor, _desktopSurfaceWatcher.IsTopmostLayerRequired);
         }
         return slot;
     }
