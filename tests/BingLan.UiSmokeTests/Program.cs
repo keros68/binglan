@@ -8018,8 +8018,9 @@ internal static class Program
                 $"索引应覆盖各页设置行，实际 {index.Count} 项");
             Assert(index.All(entry => entry.Display.StartsWith(entry.Path, StringComparison.Ordinal) && entry.Display.EndsWith(entry.Name, StringComparison.Ordinal)),
                 "结果文字应为“页面 › 设置名”");
-            Assert(window.SearchSettings("未归类").Any(entry => entry.Name == "显示未归类文件"),
-                "未归类关键词应能找到显示开关");
+            Assert(window.SearchSettings("未归类").Any(entry => entry.Name == "显示未归类（未收纳）文件")
+                && window.SearchSettings("未收纳").Any(entry => entry.Name == "显示未归类（未收纳）文件"),
+                "未归类与未收纳关键词应能找到显示开关");
             Assert(window.SearchSettings("开机").Any(entry => entry.Name == "登录 Windows 时启动冰蓝桌面"), "同义词应能找到设置");
             Assert(window.SearchSettings("清爽桌面").Any(entry => entry.Name == "隐藏 Windows 桌面图标"), "旧术语“清爽桌面”应仍能搜到隐藏桌面图标");
             Assert(window.SearchSettings("分组盒").Any(entry => entry.Name == "文件收纳盒自动刷新"), "旧术语“分组盒”应仍能搜到文件收纳盒设置");
