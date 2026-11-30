@@ -26,7 +26,7 @@ internal sealed record SurfaceReport(string Source, int ProcessId, string Class,
 internal sealed record TrayReport(string Windows, int SessionId, bool Interactive, SurfaceReport[] Surfaces, int Actionable, string Limitation);
 internal sealed record TrayRead(TrayReport Report, TrayEntry[] Entries, uint ExplorerProcessId);
 internal sealed record TraySnapshot(uint ExplorerProcessId, TrayPanelEntry[] Entries, bool HasReadableOverflow = false,
-    bool HasOverflowReadError = false, string[]? UnmatchedRegisteredKeys = null);
+    bool HasOverflowReadError = false, string[]? UnmatchedRegisteredKeys = null, bool HasUnresolvedOverflowArtwork = false);
 
 internal sealed class TraySnapshotCache(Func<uint> readExplorerProcessId, Func<TraySnapshot?> readSnapshot)
 {
@@ -80,6 +80,9 @@ internal static class TrayReader
     private const int MaximumSnapshotEntries = 128;
     private const int MaximumThumbnailDimension = 64;
     private static readonly TraySnapshotCache SnapshotCache = new(ReadExplorerProcessId, ReadSnapshot);
+    private static readonly object OverflowCaptureGate = new();
+    private static Task? _overflowCaptureTask;
+    private static long _overflowCaptureGeneration;
     private static int _invoking;
 
     internal static TrayPanelEntry[]? CachedSnapshot => SnapshotCache.CachedSnapshot;
@@ -131,7 +134,8 @@ internal static class TrayReader
                 && surface.ProcessId == read.ExplorerProcessId).ToArray();
             var hasReadError = overflow.Any(surface => surface.Error is not null);
             var isReadable = BingLan.Core.TopBar.TrayOverflowBootstrapRules.IsOverflowReadable(overflow.Length > 0, hasReadError);
-            return new TraySnapshot(read.ExplorerProcessId, snapshot, isReadable, hasReadError, artworkLoad.UnmatchedRegisteredKeys);
+            return new TraySnapshot(read.ExplorerProcessId, snapshot, isReadable, hasReadError,
+                artworkLoad.UnmatchedRegisteredKeys, artworkLoad.HasUnresolvedOverflowArtwork);
         }
         catch (Exception exception) when (exception is ElementNotAvailableException or InvalidOperationException
             or COMException or ArgumentException or NotSupportedException or System.IO.IOException)
@@ -174,6 +178,90 @@ internal static class TrayReader
             PixelFormats.Pbgra32, null, pixels, stride);
         thumbnail.Freeze();
         return thumbnail;
+    }
+
+    internal static bool IsVisibleOverflowWindow(uint explorerProcessId)
+    {
+        if (explorerProcessId == 0) return false;
+        var overflow = Native.FindWindowW("TopLevelWindowForOverflowXamlIsland", null);
+        return overflow != 0 && Native.IsWindowVisible(overflow)
+            && Native.GetWindowThreadProcessId(overflow, out var pid) != 0 && pid == explorerProcessId;
+    }
+
+    internal static void InvalidateOverflowBindingCapture() =>
+        Interlocked.Increment(ref _overflowCaptureGeneration);
+
+    internal static Task StartVisibleOverflowBindingCapture(uint explorerProcessId, CancellationToken cancellationToken)
+    {
+        if (explorerProcessId == 0 || cancellationToken.IsCancellationRequested) return Task.CompletedTask;
+        lock (OverflowCaptureGate)
+        {
+            if (_overflowCaptureTask is { IsCompleted: false })
+            {
+                return _overflowCaptureTask;
+            }
+            var generation = Interlocked.Increment(ref _overflowCaptureGeneration);
+            return _overflowCaptureTask = Task.Run(() =>
+            {
+                bool IsStillValid() =>
+                    Volatile.Read(ref _overflowCaptureGeneration) == generation
+                    && !cancellationToken.IsCancellationRequested
+                    && IsVisibleOverflowWindow(explorerProcessId);
+
+                CaptureVisibleOverflowBindingsCore(explorerProcessId, IsStillValid);
+            });
+        }
+    }
+
+    private static void CaptureVisibleOverflowBindingsCore(uint explorerProcessId, Func<bool> isStillValid)
+    {
+        if (!isStillValid()) return;
+        try
+        {
+            var overflow = Native.FindWindowW("TopLevelWindowForOverflowXamlIsland", null);
+            if (overflow == 0 || !Native.IsWindowVisible(overflow)
+                || Native.GetWindowThreadProcessId(overflow, out var pid) == 0 || pid != explorerProcessId)
+            {
+                return;
+            }
+            var condition = new PropertyCondition(AutomationElement.AutomationIdProperty, "NotifyItemIcon");
+            var entries = new List<TrayEntry>();
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var rootHandle in GetAutomationRoots(overflow, explorerProcessId))
+            {
+                if (!isStillValid()) return;
+                try
+                {
+                    var root = AutomationElement.FromHandle(rootHandle);
+                    var descendants = root.FindAll(TreeScope.Descendants, condition);
+                    for (var i = 0; i < Math.Min(descendants.Count, 512); i++)
+                    {
+                        if (!isStillValid()) return;
+                        try
+                        {
+                            var element = descendants[i];
+                            var runtimeId = element.GetRuntimeId();
+                            if (runtimeId.Length is < 1 or > 64) continue;
+                            var key = string.Join(".", runtimeId);
+                            if (!seen.Add(key)) continue;
+                            var current = element.Current;
+                            if (current.ProcessId != explorerProcessId || current.AutomationId != "NotifyItemIcon"
+                                || current.ClassName is not ("SystemTray.NotifyIconView" or "SystemTray.NormalButton")) continue;
+                            var name = current.Name;
+                            if (name.Length > 4096) name = name[..4096];
+                            entries.Add(new TrayEntry(key, name, "existing-overflow", explorerProcessId, element));
+                        }
+                        catch (Exception exception) when (IsAccessibilityFailure(exception)) { }
+                    }
+                }
+                catch (Exception exception) when (IsAccessibilityFailure(exception)) { }
+            }
+            if (entries.Count > 0 && isStillValid())
+            {
+                TrayIconArtwork.CaptureVisibleOverflowBindings(entries, isStillValid);
+            }
+        }
+        catch (Exception exception) when (IsAccessibilityFailure(exception)) { }
     }
 
     internal static TrayRead Read(bool diagnostics = false)

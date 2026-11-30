@@ -1,5 +1,12 @@
 namespace BingLan.Core.TopBar;
 
+public readonly record struct TrayMatchCandidate(
+    int Index,
+    int Score,
+    bool IsLocated,
+    bool IsRunning,
+    bool PathExists);
+
 public static class TrayArtworkMatchRules
 {
     private static readonly string[] SegmentSeparators =
@@ -7,8 +14,43 @@ public static class TrayArtworkMatchRules
         " - ", " – ", " — ", ": ", "：", " | ", " · ", " (", "（", " [", "【"
     ];
 
+    private static readonly string[] CjkMetadataSuffixes =
+    [
+        "防护中心", "安全中心", "主程序", "客户端", "桌面版", "电脑版", "启动器", "64位", "32位", "PC版", "服务"
+    ];
+
+    private static readonly string[] AsciiMetadataSuffixes =
+    [
+        "for windows", "64-bit", "32-bit", "64 bit", "32 bit", "desktop", "launcher", "client", "setup", "x64", "x86", "app"
+    ];
+
+    private static readonly HashSet<string> GenericConciseLabels = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "助手", "中心", "工具", "服务", "管家", "管理", "设置", "桌面", "安全", "系统",
+        "更新", "下载", "客户端", "桌面版", "主程序", "程序", "应用", "软件", "图标", "通知", "提醒"
+    };
+
+    private static readonly HashSet<string> IgnoredWindowTitles = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Default IME", "MSCTFIME UI", "Message", "Hidden Window", "TrayIcon", "tray_icon_app",
+        "Program Manager", "OleMainThreadWndName", "CiceroUIWndFrame", "Dwm",
+        "MCI command handling window", "NVOGLDCInvisibleWindow", "BroadcastEventWindow",
+        "Task Host Window", "BluetoothNotificationAreaIconWindowClass", "SystemResourceNotifyWindow",
+        "NetDDE Agent", "DDE Server Window", "MediaContextNotificationWindow",
+        "MS_WebcheckMonitor", "HiddenFaxWindow"
+    };
+
+    private static readonly HashSet<string> MultiDocumentExecutables = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "msedge.exe", "chrome.exe", "firefox.exe", "brave.exe", "opera.exe", "vivaldi.exe", "arc.exe",
+        "360chrome.exe", "360se.exe", "qqbrowser.exe", "sogouexplorer.exe", "explorer.exe",
+        "code.exe", "devenv.exe", "notepad.exe", "notepad++.exe",
+        "winword.exe", "excel.exe", "powerpnt.exe", "wps.exe", "et.exe", "wpp.exe",
+        "cmd.exe", "powershell.exe", "pwsh.exe", "windowsterminal.exe"
+    };
+
     public static string Normalize(string value) =>
-        string.Join(' ', value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        string.Join(' ', value.Replace('\u2024', '.').Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
     public static string FirstLine(string value) =>
         value.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "";
@@ -21,6 +63,49 @@ public static class TrayArtworkMatchRules
         || application.Equals("Weixin", StringComparison.OrdinalIgnoreCase)
             ? "weixin"
             : application;
+
+    public static string? TryGetSystemGlyph(string name)
+    {
+        var trimmed = name.Trim();
+        if (trimmed.Length == 0) return "\uE71D";
+        if (trimmed is "蓝牙设备" or "Bluetooth Devices") return "\uE702";
+        if (trimmed.StartsWith("安全删除硬件", StringComparison.Ordinal)
+            || trimmed.StartsWith("Safely Remove Hardware", StringComparison.OrdinalIgnoreCase))
+            return "\uE88E";
+        if (trimmed.StartsWith("Windows 安全中心", StringComparison.OrdinalIgnoreCase)
+            || trimmed.StartsWith("Windows Security", StringComparison.OrdinalIgnoreCase))
+            return "\uE83D";
+        return null;
+    }
+
+    public static bool IsKnownSystemGlyphLabel(string name) =>
+        !string.IsNullOrWhiteSpace(name) && TryGetSystemGlyph(name) is not null;
+
+    public static bool IsMultiDocumentProcessName(string? executableName) =>
+        !string.IsNullOrWhiteSpace(executableName)
+        && MultiDocumentExecutables.Contains(executableName.Trim());
+
+    public static bool IsUsableProcessWindowTitle(string? rawTitle)
+    {
+        if (string.IsNullOrWhiteSpace(rawTitle)) return false;
+        var title = Normalize(FirstLine(rawTitle));
+        if (title.Length is < 2 or > 48) return false;
+        if (IgnoredWindowTitles.Contains(title)) return false;
+        if (title.StartsWith("GDI+ Window", StringComparison.OrdinalIgnoreCase)
+            || title.StartsWith("Qt5QWindow", StringComparison.OrdinalIgnoreCase)
+            || title.StartsWith("Qt6QWindow", StringComparison.OrdinalIgnoreCase)
+            || title.StartsWith("Chrome Legacy Window", StringComparison.OrdinalIgnoreCase)
+            || title.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+            || title.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
+            || title.StartsWith("file://", StringComparison.OrdinalIgnoreCase)
+            || title.StartsWith(@"\\", StringComparison.Ordinal))
+        {
+            return false;
+        }
+        if (title.Length >= 3 && char.IsAsciiLetter(title[0]) && title[1] == ':' && title[2] is '\\' or '/')
+            return false;
+        return true;
+    }
 
     public static string LeadingSegment(string firstLine)
     {
@@ -39,6 +124,77 @@ public static class TrayArtworkMatchRules
         && current.StartsWith(label, StringComparison.OrdinalIgnoreCase)
         && IsLabelBoundary(current[label.Length]);
 
+    public static bool MatchesSameAppLabel(string currentFirstLine, string capturedFirstLine)
+    {
+        var current = Normalize(currentFirstLine);
+        var captured = Normalize(capturedFirstLine);
+        if (current.Length == 0 || captured.Length == 0) return false;
+        if (current.Equals(captured, StringComparison.OrdinalIgnoreCase)) return true;
+        if (HasLabelPrefix(current, captured) || HasLabelPrefix(captured, current)) return true;
+
+        var currentLead = LeadingSegment(current);
+        var capturedLead = LeadingSegment(captured);
+        return currentLead.Length >= 2 && capturedLead.Length >= 2
+            && currentLead.Equals(capturedLead, StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static string StripMetadataSuffixes(string rawMetadata)
+    {
+        var text = Normalize(FirstLine(rawMetadata));
+        if (text.Length < 2) return text;
+
+        var changed = true;
+        while (changed && text.Length >= 2)
+        {
+            changed = false;
+
+            var parenTrimmed = TrimTrailingParenthesizedQualifier(text);
+            if (parenTrimmed.Length >= 2 && parenTrimmed.Length < text.Length)
+            {
+                text = parenTrimmed;
+                changed = true;
+                continue;
+            }
+
+            var versionTrimmed = TrimTrailingVersionToken(text);
+            if (versionTrimmed.Length >= 2 && versionTrimmed.Length < text.Length)
+            {
+                text = versionTrimmed;
+                changed = true;
+                continue;
+            }
+
+            foreach (var suffix in CjkMetadataSuffixes)
+            {
+                if (text.Length - suffix.Length >= 2
+                    && text.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+                {
+                    text = text[..^suffix.Length].TrimEnd(' ', '-', '–', '—', '·', '_');
+                    changed = true;
+                    break;
+                }
+            }
+            if (changed) continue;
+
+            foreach (var suffix in AsciiMetadataSuffixes)
+            {
+                if (text.Length - suffix.Length >= 3
+                    && text.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+                {
+                    var boundary = text[text.Length - suffix.Length - 1];
+                    if (char.IsWhiteSpace(boundary) || boundary is '-' or '–' or '—' or '_' or '·')
+                    {
+                        text = text[..(text.Length - suffix.Length - 1)].TrimEnd(' ', '-', '–', '—', '·', '_');
+                        changed = true;
+                        break;
+                    }
+                }
+            }
+        }
+
+        return text;
+    }
+
     public static int MatchLabel(
         string currentFull,
         string currentFirstLine,
@@ -46,7 +202,9 @@ public static class TrayArtworkMatchRules
         string registeredFirstLine,
         string applicationName,
         string? productName = null,
-        string? fileDescription = null)
+        string? fileDescription = null,
+        IReadOnlyList<string>? aliases = null,
+        IReadOnlyList<string>? windowTitles = null)
     {
         if (registeredTooltip.Length > 0 && currentFull.Equals(registeredTooltip, StringComparison.OrdinalIgnoreCase))
             return 5;
@@ -73,8 +231,22 @@ public static class TrayArtworkMatchRules
                 return 3;
         }
 
-        if (MatchesMetadata(currentFirstLine, productName) || MatchesMetadata(currentFirstLine, fileDescription))
+        if (MatchesMetadata(currentFirstLine, productName)
+            || MatchesMetadata(currentFirstLine, fileDescription)
+            || (aliases is not null && aliases.Any(alias => MatchesMetadata(currentFirstLine, alias))))
             return 2;
+
+        if (windowTitles is { Count: > 0 })
+        {
+            var windowScore = MatchWindowTitles(currentFirstLine, windowTitles);
+            if (windowScore >= 2) return 2;
+            if (windowScore == 1) return 1;
+        }
+
+        if (MatchesConciseBrandAlias(currentFirstLine, productName)
+            || MatchesConciseBrandAlias(currentFirstLine, fileDescription)
+            || (aliases is not null && aliases.Any(alias => MatchesConciseBrandAlias(currentFirstLine, alias))))
+            return 1;
 
         if (applicationName.Length < 2) return 0;
         if (Product(applicationName) == "weixin" && currentFirstLine is "微信" or "Weixin" or "WeChat")
@@ -93,10 +265,87 @@ public static class TrayArtworkMatchRules
         return 0;
     }
 
+    public static int[] SelectBestCandidateIndices(
+        IReadOnlyList<TrayMatchCandidate> candidates,
+        Func<int, bool>? pathExists = null)
+    {
+        if (candidates.Count == 0) return [];
+        var globalMax = 0;
+        for (var i = 0; i < candidates.Count; i++)
+        {
+            if (candidates[i].Score > globalMax) globalMax = candidates[i].Score;
+        }
+        if (globalMax <= 0) return [];
+
+        var liveMax = 0;
+        for (var i = 0; i < candidates.Count; i++)
+        {
+            var candidate = candidates[i];
+            if ((candidate.IsLocated || candidate.IsRunning) && candidate.Score > liveMax)
+            {
+                liveMax = candidate.Score;
+            }
+        }
+        if (liveMax > 0 && (liveMax >= 2 || globalMax < 4))
+        {
+            var locatedAtMax = candidates.Where(c => c.IsLocated && c.Score == liveMax).Select(c => c.Index).ToArray();
+            if (locatedAtMax.Length > 0) return locatedAtMax;
+            return candidates.Where(c => c.IsRunning && c.Score == liveMax).Select(c => c.Index).ToArray();
+        }
+
+        var top = candidates.Where(c => c.Score == globalMax).ToArray();
+        if (top.Length <= 1) return top.Select(c => c.Index).ToArray();
+
+        var existing = top.Where(c => c.PathExists || (pathExists?.Invoke(c.Index) ?? false)).ToArray();
+        return (existing.Length > 0 ? existing : top).Select(c => c.Index).ToArray();
+    }
+
+    private static int MatchWindowTitles(string currentFirstLine, IReadOnlyList<string> windowTitles)
+    {
+        var best = 0;
+        var currentLead = LeadingSegment(currentFirstLine);
+        for (var i = 0; i < windowTitles.Count; i++)
+        {
+            var raw = windowTitles[i];
+            if (!IsUsableProcessWindowTitle(raw)) continue;
+            var title = Normalize(FirstLine(raw));
+            var stripped = StripMetadataSuffixes(title);
+            if (currentFirstLine.Equals(title, StringComparison.OrdinalIgnoreCase)
+                || (stripped.Length >= 2 && currentFirstLine.Equals(stripped, StringComparison.OrdinalIgnoreCase)))
+            {
+                return 2;
+            }
+            if (best == 0)
+            {
+                if (HasLabelPrefix(currentFirstLine, title) || HasLabelPrefix(title, currentFirstLine))
+                {
+                    best = 1;
+                    continue;
+                }
+                var titleLead = LeadingSegment(title);
+                if (currentLead.Length >= 2 && titleLead.Length >= 2
+                    && currentLead.Equals(titleLead, StringComparison.OrdinalIgnoreCase))
+                {
+                    best = 1;
+                }
+            }
+        }
+        return best;
+    }
+
     private static bool MatchesMetadata(string currentFirstLine, string? rawMetadata)
     {
         if (string.IsNullOrWhiteSpace(rawMetadata)) return false;
         var metadata = Normalize(FirstLine(rawMetadata));
+        if (MatchesMetadataCore(currentFirstLine, metadata)) return true;
+
+        var stripped = StripMetadataSuffixes(metadata);
+        return stripped.Length >= 2 && !stripped.Equals(metadata, StringComparison.Ordinal)
+            && MatchesMetadataCore(currentFirstLine, stripped);
+    }
+
+    private static bool MatchesMetadataCore(string currentFirstLine, string metadata)
+    {
         if (metadata.Length < 2) return false;
         if (currentFirstLine.Equals(metadata, StringComparison.OrdinalIgnoreCase)) return true;
         if (HasLabelPrefix(currentFirstLine, metadata) || HasLabelPrefix(metadata, currentFirstLine)) return true;
@@ -106,6 +355,95 @@ public static class TrayArtworkMatchRules
         return currentLead.Length >= 2 && metadataLead.Length >= 2
             && currentLead.Equals(metadataLead, StringComparison.OrdinalIgnoreCase);
     }
+
+    private static bool MatchesConciseBrandAlias(string currentFirstLine, string? rawMetadata)
+    {
+        if (string.IsNullOrWhiteSpace(rawMetadata)) return false;
+        var currentLead = LeadingSegment(currentFirstLine);
+        if (currentLead.Length < 2 || !ContainsCjk(currentLead) || GenericConciseLabels.Contains(currentLead))
+            return false;
+
+        var metadata = Normalize(FirstLine(rawMetadata));
+        if (MatchesConciseBrandCore(currentLead, metadata)) return true;
+
+        var stripped = StripMetadataSuffixes(metadata);
+        return stripped.Length >= 2 && !stripped.Equals(metadata, StringComparison.Ordinal)
+            && MatchesConciseBrandCore(currentLead, stripped);
+    }
+
+    private static bool MatchesConciseBrandCore(string currentLead, string metadata)
+    {
+        var candidate = LeadingSegment(metadata);
+        var delta = candidate.Length - currentLead.Length;
+        if (delta is < 1 or > 4) return false;
+
+        if (candidate.StartsWith(currentLead, StringComparison.OrdinalIgnoreCase))
+        {
+            var last = currentLead[^1];
+            var next = candidate[currentLead.Length];
+            return !(IsAsciiAlphaNumeric(last) && IsAsciiAlphaNumeric(next));
+        }
+
+        if (candidate.EndsWith(currentLead, StringComparison.OrdinalIgnoreCase))
+        {
+            var prev = candidate[candidate.Length - currentLead.Length - 1];
+            var first = currentLead[0];
+            return !(IsAsciiAlphaNumeric(prev) && IsAsciiAlphaNumeric(first));
+        }
+
+        return false;
+    }
+
+    private static string TrimTrailingParenthesizedQualifier(string text)
+    {
+        if (text.Length < 5) return text;
+        var close = text[^1];
+        if (close is not (')' or '）')) return text;
+        var openChar = close == ')' ? '(' : '（';
+        var openIndex = text.LastIndexOf(openChar);
+        if (openIndex < 2) return text;
+        var inner = text[(openIndex + 1)..^1].Trim();
+        if (inner.Length == 0 || inner.Length > 16) return text;
+        if (inner.Equals("x64", StringComparison.OrdinalIgnoreCase)
+            || inner.Equals("x86", StringComparison.OrdinalIgnoreCase)
+            || inner.Equals("64-bit", StringComparison.OrdinalIgnoreCase)
+            || inner.Equals("32-bit", StringComparison.OrdinalIgnoreCase)
+            || inner.Equals("64 bit", StringComparison.OrdinalIgnoreCase)
+            || inner.Equals("32 bit", StringComparison.OrdinalIgnoreCase)
+            || inner.Equals("64位", StringComparison.OrdinalIgnoreCase)
+            || inner.Equals("32位", StringComparison.OrdinalIgnoreCase))
+        {
+            return text[..openIndex].TrimEnd();
+        }
+        return text;
+    }
+
+    private static string TrimTrailingVersionToken(string text)
+    {
+        var space = text.LastIndexOf(' ');
+        if (space < 2 || space >= text.Length - 1) return text;
+        var token = text[(space + 1)..];
+        var start = token[0] is 'v' or 'V' ? 1 : 0;
+        if (start >= token.Length || !char.IsAsciiDigit(token[start])) return text;
+        var hasDot = false;
+        for (var i = start; i < token.Length; i++)
+        {
+            if (token[i] == '.') hasDot = true;
+            else if (!char.IsAsciiDigit(token[i])) return text;
+        }
+        return hasDot ? text[..space].TrimEnd() : text;
+    }
+
+    private static bool ContainsCjk(string text)
+    {
+        foreach (var ch in text)
+        {
+            if (ch is >= '\u4E00' and <= '\u9FFF') return true;
+        }
+        return false;
+    }
+
+    private static bool IsAsciiAlphaNumeric(char ch) => char.IsAsciiLetterOrDigit(ch);
 
     private static bool IsLabelBoundary(char ch) =>
         char.IsWhiteSpace(ch) || ch is ':' or '：' or '-' or '–' or '—' or '|' or '·' or '(' or '（' or '[' or '【' or '/';

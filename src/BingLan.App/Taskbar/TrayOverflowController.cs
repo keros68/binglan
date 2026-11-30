@@ -220,6 +220,26 @@ internal sealed class TrayOverflowController : IDisposable
                 focus.ObserveForeground();
                 await Task.Delay(25, cancellationToken);
             }
+            if (IsVisible && focus.IsCurrentExplorer)
+            {
+                var capture = TrayReader.StartVisibleOverflowBindingCapture(_explorerProcessId, cancellationToken);
+                try
+                {
+                    var captureDeadline = Environment.TickCount64 + 250;
+                    while (!capture.IsCompleted && IsVisible && focus.IsCurrentExplorer
+                        && !cancellationToken.IsCancellationRequested
+                        && Environment.TickCount64 < captureDeadline)
+                    {
+                        focus.ObserveForeground();
+                        await Task.WhenAny(capture, Task.Delay(25, cancellationToken));
+                    }
+                }
+                finally
+                {
+                    // Discard any late writes once we stop observing or prepare to close the popup.
+                    TrayReader.InvalidateOverflowBindingCapture();
+                }
+            }
         }
         return true;
     }

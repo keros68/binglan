@@ -2456,13 +2456,14 @@ static void TestTrayOverflowBootstrap()
 
 static void TestTrayArtworkMatching()
 {
-    int Score(string current, string regTooltip, string app, string? product = null, string? desc = null)
+    int Score(string current, string regTooltip, string app, string? product = null, string? desc = null,
+        string[]? aliases = null, string[]? windowTitles = null)
     {
         var full = TrayArtworkMatchRules.Normalize(current);
         var first = TrayArtworkMatchRules.Normalize(TrayArtworkMatchRules.FirstLine(current));
         var regFull = TrayArtworkMatchRules.Normalize(regTooltip);
         var regFirst = TrayArtworkMatchRules.Normalize(TrayArtworkMatchRules.FirstLine(regTooltip));
-        return TrayArtworkMatchRules.MatchLabel(full, first, regFull, regFirst, app, product, desc);
+        return TrayArtworkMatchRules.MatchLabel(full, first, regFull, regFirst, app, product, desc, aliases, windowTitles);
     }
 
     Assert(Score("酷狗音乐 - 周杰伦 - 晴天", "酷狗音乐", "KuGou") >= 3,
@@ -2481,6 +2482,111 @@ static void TestTrayArtworkMatching()
     Assert(Score("QQ音乐", "", "QQ") == 0
         && Score("网易云音乐助手", "网易云音乐", "cloudmusic") == 0,
         "短名与中文前缀匹配必须遵守词边界，不能误匹配其他应用");
+
+    // 剥离版本/位数/客户端后缀与本地化别名匹配
+    Assert(TrayArtworkMatchRules.StripMetadataSuffixes("向日葵远程控制64位") == "向日葵远程控制"
+        && TrayArtworkMatchRules.StripMetadataSuffixes("联想电脑管家防护中心") == "联想电脑管家"
+        && TrayArtworkMatchRules.StripMetadataSuffixes("Battle.net Launcher") == "Battle.net"
+        && TrayArtworkMatchRules.StripMetadataSuffixes("Telegram Desktop") == "Telegram"
+        && TrayArtworkMatchRules.StripMetadataSuffixes("App (x64)") == "App"
+        && TrayArtworkMatchRules.StripMetadataSuffixes("Clash Verge 2.5.10") == "Clash Verge",
+        "元数据后缀剥离应去掉位数、版本与壳层修饰并保留核心产品名");
+
+    Assert(Score("战网", "", "Battle.net", product: "Battle.net", desc: "Battle\u2024net", aliases: ["暴雪战网"]) == 1,
+        "缺少初始提示的战网应能通过卸载项显示名“暴雪战网”命中简洁中文品牌匹配");
+    Assert(Score("Battle.net", "", "Battle.net", desc: "Battle\u2024net") >= 2,
+        "Unicode 单点连接符应规范化为普通点号后再匹配");
+    Assert(Score("飞书", "", "Feishu", product: "Feishu", aliases: ["飞书"]) >= 2
+        && Score("夸克", "", "quark", product: "Quark", aliases: ["夸克"]) >= 2
+        && Score("向日葵远程控制", "", "AweSun", product: "AweSun", aliases: ["向日葵远程控制64位"]) >= 2
+        && Score("向日葵", "", "AweSun", product: "AweSun", aliases: ["向日葵远程控制64位"]) == 1
+        && Score("联想电脑管家", "", "LenovoTray", product: "联想电脑管家防护中心") >= 2,
+        "MuiCache、卸载注册表与 PE 修饰后缀应能为英文可执行文件补齐中文托盘匹配");
+    Assert(Score("管家", "", "LenovoTray", product: "联想电脑管家") == 0
+        && Score("助手", "", "SomeTool", aliases: ["某应用助手"]) == 0,
+        "通用中文泛词不得触发简洁品牌子串匹配");
+    Assert(Score("微信", "", "Weixin", aliases: ["微信"]) > Score("微信", "", "WXWork", aliases: ["企业微信"]),
+        "精确中文别名得分必须高于带前缀的简洁品牌匹配");
+
+    // 实时在线图标优先于历史离线注册表项，但提权应用的精确提示仍可胜过无关弱匹配
+    var liveBeatsStale = TrayArtworkMatchRules.SelectBestCandidateIndices([
+        new TrayMatchCandidate(0, Score: 3, IsLocated: false, IsRunning: false, PathExists: false),
+        new TrayMatchCandidate(1, Score: 1, IsLocated: true, IsRunning: true, PathExists: true)
+    ]);
+    Assert(liveBeatsStale is [1], "实时在线托盘图标应优先于历史离线模糊匹配");
+
+    var liveStrongBeatsDeadExact = TrayArtworkMatchRules.SelectBestCandidateIndices([
+        new TrayMatchCandidate(0, Score: 4, IsLocated: false, IsRunning: false, PathExists: false),
+        new TrayMatchCandidate(1, Score: 2, IsLocated: true, IsRunning: true, PathExists: true)
+    ]);
+    Assert(liveStrongBeatsDeadExact is [1], "实时在线图标命中精确别名时应优先于已卸载历史记录");
+
+    var runningExactBeatsLocatedAlias = TrayArtworkMatchRules.SelectBestCandidateIndices([
+        new TrayMatchCandidate(0, Score: 2, IsLocated: true, IsRunning: true, PathExists: true),
+        new TrayMatchCandidate(1, Score: 5, IsLocated: false, IsRunning: true, PathExists: true)
+    ]);
+    Assert(runningExactBeatsLocatedAlias is [1], "运行中应用的完整提示精确匹配应胜过另一已定位应用的低分元信息匹配");
+
+    var locatedTieBreak = TrayArtworkMatchRules.SelectBestCandidateIndices([
+        new TrayMatchCandidate(0, Score: 2, IsLocated: false, IsRunning: true, PathExists: true),
+        new TrayMatchCandidate(1, Score: 2, IsLocated: true, IsRunning: true, PathExists: true)
+    ]);
+    Assert(locatedTieBreak is [1], "同分实时在线候选中，已定位注册项应优先于未定位运行项");
+
+    var elevatedExactBeatsWeakLive = TrayArtworkMatchRules.SelectBestCandidateIndices([
+        new TrayMatchCandidate(0, Score: 5, IsLocated: false, IsRunning: false, PathExists: true),
+        new TrayMatchCandidate(1, Score: 1, IsLocated: true, IsRunning: true, PathExists: true)
+    ]);
+    Assert(elevatedExactBeatsWeakLive is [0], "未枚举到进程的提权应用命中完整提示时应胜过无关弱匹配");
+
+    var probeCount = 0;
+    var liveSkippedProbe = TrayArtworkMatchRules.SelectBestCandidateIndices([
+        new TrayMatchCandidate(0, Score: 3, IsLocated: false, IsRunning: false, PathExists: false),
+        new TrayMatchCandidate(1, Score: 2, IsLocated: true, IsRunning: true, PathExists: true)
+    ], _ => { probeCount++; return true; });
+    Assert(liveSkippedProbe is [1] && probeCount == 0,
+        "在线命中时不得对离线历史候选执行同步文件存在探测");
+
+    var existingBeatsMissing = TrayArtworkMatchRules.SelectBestCandidateIndices([
+        new TrayMatchCandidate(0, Score: 4, IsLocated: false, IsRunning: false, PathExists: false),
+        new TrayMatchCandidate(1, Score: 4, IsLocated: false, IsRunning: false, PathExists: false)
+    ], index => index == 1);
+    Assert(existingBeatsMissing is [1], "离线同分候选应惰性探测本地路径并优先保留存在可执行文件的记录");
+
+    Assert(TrayArtworkMatchRules.MatchesSameAppLabel("网易云音乐 - 晴天", "网易云音乐 - 稻香")
+        && !TrayArtworkMatchRules.MatchesSameAppLabel("战网", "联想电脑管家")
+        && !TrayArtworkMatchRules.MatchesSameAppLabel("", "战网")
+        && !TrayArtworkMatchRules.MatchesSameAppLabel("战网", ""),
+        "折叠区缓存绑定应允许同应用动态后缀并拦截容器复用或空标签失配");
+
+    Assert(TrayArtworkMatchRules.IsKnownSystemGlyphLabel("蓝牙设备")
+        && TrayArtworkMatchRules.IsKnownSystemGlyphLabel("Bluetooth Devices")
+        && TrayArtworkMatchRules.IsKnownSystemGlyphLabel("安全删除硬件并弹出媒体")
+        && TrayArtworkMatchRules.IsKnownSystemGlyphLabel("Windows 安全中心 - 无需操作")
+        && !TrayArtworkMatchRules.IsKnownSystemGlyphLabel("")
+        && !TrayArtworkMatchRules.IsKnownSystemGlyphLabel("战网"),
+        "系统内建字形判定应只涵盖已知系统图标，不误伤普通应用");
+
+    // 绿色/便携软件通过隐藏主窗口标题匹配，并过滤浏览器/框架噪声标题
+    Assert(TrayArtworkMatchRules.IsMultiDocumentProcessName("msedge.exe")
+        && TrayArtworkMatchRules.IsMultiDocumentProcessName("Code.exe")
+        && !TrayArtworkMatchRules.IsMultiDocumentProcessName("Battle.net.exe")
+        && !TrayArtworkMatchRules.IsMultiDocumentProcessName("green_tool.exe"),
+        "应排除浏览器和编辑器等多文档进程，防止网页/文档标题干扰托盘匹配");
+    Assert(TrayArtworkMatchRules.IsUsableProcessWindowTitle("战网")
+        && TrayArtworkMatchRules.IsUsableProcessWindowTitle("绿色同步工具 - 就绪")
+        && !TrayArtworkMatchRules.IsUsableProcessWindowTitle("Default IME")
+        && !TrayArtworkMatchRules.IsUsableProcessWindowTitle("GDI+ Window (app)")
+        && !TrayArtworkMatchRules.IsUsableProcessWindowTitle("Qt5QWindowIcon")
+        && !TrayArtworkMatchRules.IsUsableProcessWindowTitle("https://example.com/page")
+        && !TrayArtworkMatchRules.IsUsableProcessWindowTitle(@"C:\Users\demo\file.txt")
+        && !TrayArtworkMatchRules.IsUsableProcessWindowTitle(new string('字', 50)),
+        "应过滤框架噪声窗口、网址、路径和超长文档标题");
+    Assert(Score("绿色同步工具", "", "syncd", windowTitles: ["绿色同步工具"]) == 2
+        && Score("绿色同步工具 - 同步中", "", "syncd", windowTitles: ["绿色同步工具"]) == 1
+        && Score("同步工具", "", "syncd", windowTitles: ["绿色同步工具"]) == 0
+        && Score("Default IME", "", "syncd", windowTitles: ["Default IME"]) == 0,
+        "托盘进程隐藏主窗口标题应只允许精确或带边界前缀匹配，且忽略框架噪声标题");
 }
 
 static void TestTaskbarFullHide()

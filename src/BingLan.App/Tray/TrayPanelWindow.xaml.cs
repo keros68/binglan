@@ -168,7 +168,9 @@ internal sealed partial class TrayPanelWindow : Window
             else if (snapshot?.HasOverflowReadError == true) _offerHiddenIconRetry = true;
             ShowEntries(snapshot?.Entries);
             var needsHiddenSync = snapshot is not null
-                && (!snapshot.HasReadableOverflow || snapshot.UnmatchedRegisteredKeys is { Length: > 0 });
+                && (!snapshot.HasReadableOverflow
+                    || snapshot.UnmatchedRegisteredKeys is { Length: > 0 }
+                    || (manualRetry && snapshot.HasUnresolvedOverflowArtwork));
             if (tryHiddenIcons && needsHiddenSync && LoadHiddenIconsAsync is { } load)
             {
                 if (!IsActive || _invoking)
@@ -460,18 +462,8 @@ internal sealed partial class TrayPanelWindow : Window
         }
     }
 
-    private static string? TryGetSystemGlyph(string name)
-    {
-        if (name.Length == 0) return "\uE71D";
-        if (name is "蓝牙设备" or "Bluetooth Devices") return "\uE702";
-        if (name.StartsWith("安全删除硬件", StringComparison.Ordinal)
-            || name.StartsWith("Safely Remove Hardware", StringComparison.OrdinalIgnoreCase))
-            return "\uE88E";
-        if (name.StartsWith("Windows 安全中心", StringComparison.OrdinalIgnoreCase)
-            || name.StartsWith("Windows Security", StringComparison.OrdinalIgnoreCase))
-            return "\uE83D";
-        return null;
-    }
+    private static string? TryGetSystemGlyph(string name) =>
+        BingLan.Core.TopBar.TrayArtworkMatchRules.TryGetSystemGlyph(name);
 
     private Brush? ContrastBacking(BitmapSource image)
     {

@@ -4124,7 +4124,7 @@ public sealed partial class WidgetCoordinator : IDisposable
                 _syncedTrayRegisteredKeys.Clear();
             }
             var hasNewUnmatched = TrayOverflowBootstrapRules.HasNewUnmatchedRegisteredIcons(unmatched, _syncedTrayRegisteredKeys)
-                || (manualRetry && unmatched.Length > 0);
+                || (manualRetry && (unmatched.Length > 0 || snapshot.HasUnresolvedOverflowArtwork));
             var decision = TrayOverflowBootstrapRules.Decide(explorer, snapshot.HasReadableOverflow,
                 observed.HasChevron, _hiddenTrayAttempt, manualRetry, snapshot.HasOverflowReadError,
                 taskbarHidden: _taskbarFullHide.IsActive, hasNewUnmatchedRegisteredIcons: hasNewUnmatched);
