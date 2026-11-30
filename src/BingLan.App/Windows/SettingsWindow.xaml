@@ -1351,15 +1351,13 @@
                     </Grid>
 
                     <Grid Grid.Column="2">
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="*"/>
-                        </Grid.RowDefinitions>
-
+                        <ScrollViewer x:Name="ComponentDetailsScrollViewer"
+                                      Style="{StaticResource PageScrollStyle}">
+                            <StackPanel Margin="0,0,6,8">
                         <Border x:Name="BuiltInComponentHeaderBar"
                                 Style="{StaticResource SettingsPanelStyle}"
                                 Padding="16,12"
-                                Margin="0,0,6,12"
+                                Margin="0,0,0,12"
                                 local:SettingsSearch.Scope="Builtin"
                                 local:SettingsSearch.Title="信息卡片">
                             <StackPanel>
@@ -1575,10 +1573,6 @@
                             </StackPanel>
                         </Border>
 
-                        <ScrollViewer x:Name="ComponentDetailsScrollViewer"
-                                      Grid.Row="1"
-                                      Style="{StaticResource PageScrollStyle}">
-                            <StackPanel Margin="0,0,6,8">
                                 <StackPanel x:Name="BuiltInComponentEditorPanel"
                                             local:SettingsSearch.Scope="Builtin"
                                             local:SettingsSearch.Title="信息卡片">
