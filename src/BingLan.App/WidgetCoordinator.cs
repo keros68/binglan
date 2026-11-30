@@ -1263,6 +1263,8 @@ public sealed partial class WidgetCoordinator : IDisposable
     private void Wire(WidgetWindowBase window)
     {
         window.HideRequested += HideWidget;
+        window.IsVisibleChanged += OnWidgetVisibilityChangedForAutoHide;
+        window.Closed += (_, _) => _autoHideShownSince.Remove(window);
         window.ApplyStyle(_state.Style);
         window.HeaderToolsOnHover = _state.HeaderToolsOnHover;
         // A card that appears while the desktop is shown would be covered by the
