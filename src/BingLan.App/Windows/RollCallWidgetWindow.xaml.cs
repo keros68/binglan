@@ -83,6 +83,12 @@ public partial class RollCallWidgetWindow : WidgetWindowBase
 
     public RollCallWidgetState State { get; }
 
+    /// <summary>Whether the detail layer is currently open. The coordinator
+    /// reads this when it re-stacks the cards for "show desktop": the card
+    /// with the open detail layer must end that pass at the front, or the
+    /// pass would bury the very text the owner opened it to read.</summary>
+    public bool IsDetailExpanded => _detailExpanded;
+
     protected override TextBox? TitleEditorBox => TitleEditor;
 
     public override bool ApplyWidgetTitle(string? title, IEnumerable<string>? otherSameKindTitles = null)

@@ -1374,6 +1374,15 @@ public sealed partial class WidgetCoordinator : IDisposable
                 slot = handle;
             }
         }
+        // A roll-call card whose detail layer is open goes back to the front
+        // after the pass: the pass runs on shell events while the desktop is
+        // shown, and without this the layer sinks under the neighbouring
+        // cards again — unreadable, which is what the layer exists to avoid.
+        foreach (var rollCall in _windows.OfType<RollCallWidgetWindow>()
+                     .Where(window => window.IsVisible && window.IsDetailExpanded))
+        {
+            rollCall.RaiseAboveDesktop(FindCardRaiseSlot(), _desktopSurfaceWatcher.IsTopmostLayerRequired);
+        }
         return slot;
     }
 
