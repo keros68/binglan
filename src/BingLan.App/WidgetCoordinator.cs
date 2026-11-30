@@ -1365,6 +1365,11 @@ public sealed partial class WidgetCoordinator : IDisposable
     {
         // Start directly above the wallpaper, then stack the cards in their layout order.
         var slot = FindCardRaiseSlot();
+        // The slot must be captured before the loop: in the ordinary band it
+        // names the window currently sitting on the desktop surface, and the
+        // loop itself changes which window that is — re-reading it afterwards
+        // would anchor the detail raise under the bottom card instead.
+        var frontSlot = slot;
         foreach (var window in _windows.Where(window => window.IsVisible))
         {
             window.RaiseAboveDesktop(slot, _desktopSurfaceWatcher.IsTopmostLayerRequired, keepDesktopOrder: true);
@@ -1381,7 +1386,7 @@ public sealed partial class WidgetCoordinator : IDisposable
         foreach (var rollCall in _windows.OfType<RollCallWidgetWindow>()
                      .Where(window => window.IsVisible && window.IsDetailExpanded))
         {
-            rollCall.RaiseAboveDesktop(FindCardRaiseSlot(), _desktopSurfaceWatcher.IsTopmostLayerRequired);
+            rollCall.RaiseAboveDesktop(frontSlot, _desktopSurfaceWatcher.IsTopmostLayerRequired);
         }
         return slot;
     }
