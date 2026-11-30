@@ -505,12 +505,7 @@ public static class DesktopStyleRules
         return Dock(style);
     }
 
-    /// <summary>
-    /// Whether the top bar uses a frosted backdrop under its visible tint.
-    /// </summary>
-    public static bool TopBarFrostedScrim(TopBarState? topBar, string surfaceWithAlpha) =>
-        topBar is { FrostedGlass: true } && SupportsTopBarFrostedScrim(surfaceWithAlpha);
-
+    /// <summary>Whether a top bar surface is opaque enough to use a native frosted backdrop.</summary>
     public static bool SupportsTopBarFrostedScrim(string surfaceWithAlpha) =>
         // The invisible hit-test fill stays below the native backdrop's alpha threshold.
         surfaceWithAlpha.Length == 9

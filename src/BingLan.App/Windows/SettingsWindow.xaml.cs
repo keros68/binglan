@@ -4170,7 +4170,7 @@ public partial class SettingsWindow : Window
 
     private void RefreshTopBarMaterialControls(TopBarState state)
     {
-        if (TopBarColorPreview is null || TopBarFrostedCheckBox is null)
+        if (TopBarColorPreview is null)
         {
             return;
         }
@@ -4180,30 +4180,6 @@ public partial class SettingsWindow : Window
         var preview = new System.Windows.Media.SolidColorBrush(color);
         preview.Freeze();
         TopBarColorPreview.Background = preview;
-
-        var canFrost = DesktopStyleRules.SupportsTopBarFrostedScrim(surface);
-        var wasLoading = _loadingTopBarLook;
-        _loadingTopBarLook = true;
-        TopBarFrostedCheckBox.IsChecked = canFrost && state.FrostedGlass;
-        TopBarFrostedCheckBox.IsEnabled = canFrost;
-        _loadingTopBarLook = wasLoading;
-        TopBarFrostedRow.Description = canFrost
-            ? "模糊底板背后的画面，弹层同步使用磨砂。"
-            : state.FollowCardLook && _maintenance.Style.Glass == GlassMode.Clear
-                ? "当前跟随无底板外观。"
-                : "当前不透明度过低，使用清透玻璃。";
-    }
-
-    private void TopBarFrosted_Changed(object sender, RoutedEventArgs e)
-    {
-        if (_loadingTopBarLook || _loadingTopBar || _topBarState is not { } state
-            || TopBarFrostedCheckBox is not { IsEnabled: true })
-        {
-            return;
-        }
-
-        state.FrostedGlass = TopBarFrostedCheckBox.IsChecked == true;
-        ApplyTopBarChange(state.FrostedGlass ? "顶部信息条已切换为磨砂玻璃" : "顶部信息条已切换为清透玻璃");
     }
 
     private void TopBarLook_Changed(object sender, RoutedEventArgs e)

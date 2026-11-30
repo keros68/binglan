@@ -4151,8 +4151,8 @@ public sealed partial class TopBarWindow : Window
         var highContrast = AccessibilityThemeManager.IsHighContrastEnabled || SystemParameters.HighContrast;
         var glass = DesktopStyleRules.TopBar(_style, _state);
         var surfaceBrush = FrozenBrush(glass.Surface);
-        var acrylic = ApplyAcrylicBackdrop(!IsCapsule && !highContrast
-            && DesktopStyleRules.TopBarFrostedScrim(_state, glass.Surface) ? surfaceBrush.Color : null, retryFailedAcrylic);
+        var frosted = !highContrast && DesktopStyleRules.SupportsTopBarFrostedScrim(glass.Surface);
+        var acrylic = ApplyAcrylicBackdrop(!IsCapsule && frosted ? surfaceBrush.Color : null, retryFailedAcrylic);
         _acrylicBackdrop = acrylic;
         Surface.BorderThickness = IsCapsule ? new Thickness(1) : new Thickness(0, 0, 0, 1);
         Surface.CornerRadius = IsCapsule ? new CornerRadius(20) : new CornerRadius(0);
@@ -4164,7 +4164,7 @@ public sealed partial class TopBarWindow : Window
         {
             _backdropTimer.Stop();
             ModuleHeader.Effect = CenterHost.Effect = null;
-            if (!_state.FrostedGlass)
+            if (!frosted)
             {
                 _capsuleGlass?.Dispose();
                 _capsuleGlass = null;
@@ -4173,7 +4173,7 @@ public sealed partial class TopBarWindow : Window
             {
                 Surface.SetResourceReference(Border.BackgroundProperty, "FloatingGlassSurfaceBrush");
                 Surface.SetResourceReference(Border.BorderBrushProperty, "FloatingGlassBorderBrush");
-                if (_state.FrostedGlass)
+                if (frosted)
                     _capsuleGlass = new DockGlassSurface(this, Surface, "FloatingGlassSurfaceBrush",
                         "FloatingGlassBorderBrush", "FloatingGlassCapsuleBrush");
             }

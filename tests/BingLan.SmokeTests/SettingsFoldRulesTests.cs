@@ -128,7 +128,7 @@ internal static class SettingsFoldRulesTests
             "LauncherCustomLookPanel", "LauncherColorEditor", "LauncherOpacitySlider", "LauncherCornerRadiusSlider",
             "AppearanceDockPartRow", "DockFollowLookRadio", "DockCustomLookRadio",
             "DockCustomLookPanel", "DockColorEditor", "DockOpacitySlider",
-            "TopBarFrostedCheckBox", "AppearanceTopBarPartRow", "TopBarFollowLookRadio", "TopBarCustomLookRadio",
+            "AppearanceTopBarPartRow", "TopBarFollowLookRadio", "TopBarCustomLookRadio",
             "TopBarCustomLookPanel", "TopBarColorEditor", "TopBarOpacitySlider"
         };
         foreach (var moved in movedAppearanceControls)

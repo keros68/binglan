@@ -528,24 +528,19 @@ internal static class SettingsWindowTests
                 && Require<RadioButton>(window, "TopBarCustomLookRadio").IsVisible,
                 "点击顶部信息条页去调整应跳到外观样式页的顶部信息条行");
 
-            var frosted = Require<CheckBox>(window, "TopBarFrostedCheckBox");
             var opacity = Require<Slider>(window, "TopBarOpacitySlider");
-            Assert(frosted.IsVisible, "顶部信息条行下应直接显示磨砂玻璃开关");
-            Assert(opacity.Value == 0d && !frosted.IsEnabled && frosted.IsChecked == false
-                && topBar.FrostedGlass && applies == appliesBeforeAppearance,
-                "打开设置时白色 0% 顶栏应显示清透并保留已有磨砂偏好，且不写入设置");
+            Assert(opacity.Value == 0d && applies == appliesBeforeAppearance,
+                "打开设置时白色 0% 顶栏不应写入设置");
             opacity.Value = 0.8d;
             Pump();
-            Assert(frosted.IsEnabled && frosted.IsChecked == true && topBar.FrostedGlass,
-                "提升浅色顶栏不透明度后应恢复磨砂偏好");
+            Assert(Math.Abs(topBar.SurfaceOpacity - 0.8d) < 0.001d
+                && DesktopStyleRules.SupportsTopBarFrostedScrim(DesktopStyleRules.TopBar(new DesktopStyleState(), topBar).Surface),
+                "提高顶栏不透明度后应自动启用磨砂，无需独立开关");
             opacity.Value = 0d;
             Pump();
-            Assert(!frosted.IsEnabled && frosted.IsChecked == false && topBar.FrostedGlass,
-                "选择 0% 应取消实际磨砂效果");
+            Assert(!DesktopStyleRules.SupportsTopBarFrostedScrim(DesktopStyleRules.TopBar(new DesktopStyleState(), topBar).Surface),
+                "顶栏接近全透明时应自动切换为清透");
             opacity.Value = 0.8d;
-            frosted.IsChecked = false;
-            Pump();
-            Assert(!topBar.FrostedGlass, "磨砂开关应写入状态");
 
             var customPanel = Require<FrameworkElement>(window, "TopBarCustomLookPanel");
             Require<RadioButton>(window, "TopBarFollowLookRadio").IsChecked = true;

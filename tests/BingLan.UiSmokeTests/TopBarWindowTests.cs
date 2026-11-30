@@ -763,7 +763,6 @@ internal static class TopBarWindowTests
         var state = BarState();
         state.VisibilityMode = TopBarVisibilityMode.SmartHide;
         state.FollowCardLook = false;
-        state.FrostedGlass = false;
         state.SurfaceColor = "#D8CFF0";
         state.SurfaceOpacity = 0.84d;
         using var sampler = new WindowsPerformanceSamplingService();
@@ -774,9 +773,9 @@ internal static class TopBarWindowTests
             var background = bar.Surface.Background as SolidColorBrush
                 ?? throw new InvalidOperationException("Surface.Background 应为 SolidColorBrush");
             var color = background.Color;
-            Assert(color.A > 200 && color.R == 0xD8 && color.G == 0xCF && color.B == 0xF0,
-                $"玻璃底画刷应为淡紫 84%，实际 A={color.A} #{color.R:X2}{color.G:X2}{color.B:X2}");
-            Assert(!bar.IsAcrylicSurface, "关闭磨砂时应使用普通透色底板");
+            Assert(color.A == 1 && color.R == 0xD8 && color.G == 0xCF && color.B == 0xF0,
+                $"磨砂生效时 WPF 命中底板应只保留淡紫颜色，实际 A={color.A} #{color.R:X2}{color.G:X2}{color.B:X2}");
+            Assert(bar.IsAcrylicSurface, "可见的自定义顶栏应按不透明度自动启用磨砂");
             Assert(bar.UsesDarkInk, "浅色不透明自定义顶栏应自动切换为深色文字与图标");
 
             // What actually reaches the screen: render the surface and sample the middle.
@@ -806,11 +805,16 @@ internal static class TopBarWindowTests
                 $"屏幕合成应有玻璃底色（中点 #{middle.R:X2}{middle.G:X2}{middle.B:X2}），" +
                 "分层窗口只画了文字没有底");
 
-            state.FrostedGlass = true;
-            bar.RefreshAppearance();
             var accentTint = typeof(TopBarWindow).GetField("_appliedAcrylicTint", BindingFlags.Instance | BindingFlags.NonPublic)!;
             Assert(bar.IsAcrylicSurface && bar.UsesDarkInk && accentTint.GetValue(bar) is 0xD6F0CFD8u,
-                "开启浅紫色磨砂应将对应颜色和不透明度写入亚克力底板，保留深色文字");
+                "浅紫色磨砂应将对应颜色和不透明度写入亚克力底板，保留深色文字");
+
+            state.SurfaceOpacity = 0d;
+            bar.RefreshAppearance();
+            Assert(!bar.IsAcrylicSurface, "顶栏接近全透明时应自动切换为清透底板");
+            state.SurfaceOpacity = 0.84d;
+            bar.RefreshAppearance();
+            Assert(bar.IsAcrylicSurface, "提高不透明度后应自动恢复磨砂");
 
             state.SurfaceColor = "#213A57";
             state.SurfaceOpacity = 0.8d;
@@ -863,7 +867,6 @@ internal static class TopBarWindowTests
         state.FollowCardLook = false;
         state.SurfaceColor = "#FFFFFF";
         state.SurfaceOpacity = 0d;
-        state.FrostedGlass = true;
         using var sampler = new WindowsPerformanceSamplingService();
         // Keep the window unshown so ApplyState can exercise the reservation decision
         // without registering a real AppBar or changing the desktop work area.

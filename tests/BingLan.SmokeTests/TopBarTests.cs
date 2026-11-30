@@ -50,7 +50,6 @@ public static class TopBarTests
         Assert(state.SurfaceColor == TopBarState.DefaultSurfaceColor, "默认表面色");
         Assert(!state.FollowCardLook, "默认深色菜单栏外观，不跟随卡片");
         Assert(Math.Abs(state.Height - TopBarState.DefaultHeightDip) < 0.001d, "默认高度");
-        Assert(state.FrostedGlass, "默认开启磨砂");
         foreach (var kind in TopBarRules.ModuleOrder)
         {
             // Fusion extension: the peripheral-battery module is opt-in (it needs the
@@ -84,13 +83,10 @@ public static class TopBarTests
 
     private static void TestFrostedScrimRule()
     {
-        var state = new TopBarState();
-        Assert(DesktopStyleRules.TopBarFrostedScrim(state, "#D61E1F24"), "深色表面默认应有磨砂");
-        Assert(DesktopStyleRules.TopBarFrostedScrim(state, "#D6D8CFF0"), "可见的浅色表面也应启用磨砂");
-        Assert(!DesktopStyleRules.TopBarFrostedScrim(state, "#01FFFFFF"), "近透明表面不应有磨砂");
-        state.FrostedGlass = false;
-        Assert(!DesktopStyleRules.TopBarFrostedScrim(state, "#D61E1F24"), "关闭磨砂后深色表面也不应有磨砂");
-        Assert(!DesktopStyleRules.TopBarFrostedScrim(null, "#D61E1F24"), "无状态不应有磨砂");
+        Assert(DesktopStyleRules.SupportsTopBarFrostedScrim("#D61E1F24"), "可见的深色表面应自动启用磨砂");
+        Assert(DesktopStyleRules.SupportsTopBarFrostedScrim("#D6D8CFF0"), "可见的浅色表面也应自动启用磨砂");
+        Assert(!DesktopStyleRules.SupportsTopBarFrostedScrim("#01FFFFFF"), "近透明表面应自动使用清透效果");
+        Assert(!DesktopStyleRules.SupportsTopBarFrostedScrim("#00FFFFFF"), "全透明表面不应启用磨砂");
     }
 
     private static void TestPersistenceAndMigration()

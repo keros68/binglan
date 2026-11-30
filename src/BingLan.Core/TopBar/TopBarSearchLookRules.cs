@@ -67,7 +67,7 @@ public static class TopBarSearchLookRules
         var effectiveStyle = style ?? new DesktopStyleState();
         var effectiveTopBar = topBar ?? new TopBarState();
         var barGlass = DesktopStyleRules.TopBar(effectiveStyle, effectiveTopBar);
-        var allowBackdropBlur = DesktopStyleRules.TopBarFrostedScrim(effectiveTopBar, barGlass.Surface);
+        var allowBackdropBlur = DesktopStyleRules.SupportsTopBarFrostedScrim(barGlass.Surface);
         // A popup needs a readable plate; painting one in an invisible colour would
         // show a colour the bar itself never shows.
         var glass = effectiveTopBar is { FollowCardLook: false, SurfaceOpacity: < MinimumVisibleBarOpacity }

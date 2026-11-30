@@ -261,16 +261,15 @@ public static class TopBarSearchRowTests
 
         foreach (var color in new[] { "#FFFFFF", "#00FFFF" })
         foreach (var opacity in new[] { 0d, 0.04d })
-        foreach (var frosted in new[] { false, true })
         {
             state.SurfaceColor = color;
             state.SurfaceOpacity = opacity;
-            state.FrostedGlass = frosted;
             var palette = TopBarSearchLookRules.ResolveForTopBar(style, state);
-            var global = TopBarSearchLookRules.ResolveForTopBar(style,
-                new TopBarState { FollowCardLook = true, FrostedGlass = false });
-            Assert(palette == global,
-                $"看不见底色的顶栏，弹层应使用全局外观，底色 {color}，不透明度 {opacity}，磨砂 {frosted}");
+            var globalSurface = DesktopStyleRules.Dock(style).Surface;
+            Assert(!palette.AllowBackdropBlur
+                && palette.GlassTint[3..] == globalSurface[3..]
+                && palette.FallbackSurface[3..] == globalSurface[3..],
+                $"看不见底色的顶栏，弹层应使用清透的全局配色，底色 {color}，不透明度 {opacity}");
             AssertReadablePopup(palette, $"清透 {color}");
             Assert(DesktopStyleRules.TopBar(style, state).Surface[3..] == color[1..],
                 "弹层改用全局外观不能改变常驻顶栏的颜色");
@@ -289,25 +288,20 @@ public static class TopBarSearchRowTests
         foreach (var (color, lightSurface) in new[] { ("#D8CFF0", true), ("#213A57", false) })
         {
             topBar.SurfaceColor = color;
-            foreach (var frosted in new[] { false, true })
-            {
-                topBar.FrostedGlass = frosted;
-                var palette = TopBarSearchLookRules.ResolveForTopBar(style, topBar);
-                Assert(palette.GlassTint[3..] == color[1..] && palette.FallbackSurface[3..] == color[1..],
-                    $"独立顶栏弹层应保留所选底色 {color}");
-                Assert(palette.UseDarkInk == lightSurface,
-                    $"独立顶栏弹层应按所选底色 {color} 选择文字色");
-                Assert(palette.AllowBackdropBlur == frosted,
-                    $"独立顶栏弹层应与常驻顶栏使用相同的磨砂条件，底色 {color}，磨砂 {frosted}");
-                var barSurface = DesktopStyleRules.TopBar(style, topBar).Surface;
-                Assert((frosted ? palette.GlassTint == barSurface : palette.GlassTint == palette.FallbackSurface)
-                    && ColorContrastRules.ParseHex(palette.FallbackSurface).A >= TopBarSearchLookRules.MinimumFallbackOpacity,
-                    $"原生磨砂可沿用顶栏浓度，未模糊及回退底板应遮住背景内容，底色 {color}，磨砂 {frosted}");
-            }
+            var palette = TopBarSearchLookRules.ResolveForTopBar(style, topBar);
+            Assert(palette.GlassTint[3..] == color[1..] && palette.FallbackSurface[3..] == color[1..],
+                $"独立顶栏弹层应保留所选底色 {color}");
+            Assert(palette.UseDarkInk == lightSurface,
+                $"独立顶栏弹层应按所选底色 {color} 选择文字色");
+            Assert(palette.AllowBackdropBlur,
+                $"独立顶栏弹层应与常驻顶栏一样按不透明度自动磨砂，底色 {color}");
+            var barSurface = DesktopStyleRules.TopBar(style, topBar).Surface;
+            Assert(palette.GlassTint == barSurface
+                && ColorContrastRules.ParseHex(palette.FallbackSurface).A >= TopBarSearchLookRules.MinimumFallbackOpacity,
+                $"原生磨砂可沿用顶栏浓度，回退底板应遮住背景内容，底色 {color}");
         }
 
         topBar.SurfaceOpacity = 0.1d;
-        topBar.FrostedGlass = true;
         var frostedDark = TopBarSearchLookRules.ResolveForTopBar(style, topBar);
         Assert(frostedDark.AllowBackdropBlur && !frostedDark.UseDarkInk,
             "低不透明度深色磨砂顶栏的弹层应使用独立深色底板和浅色文字");
@@ -353,7 +347,7 @@ public static class TopBarSearchRowTests
         {
             var barSurface = DesktopStyleRules.TopBar(style, topBar).Surface;
             var palette = TopBarSearchLookRules.ResolveForTopBar(style, topBar);
-            var useBlur = DesktopStyleRules.TopBarFrostedScrim(topBar, barSurface);
+            var useBlur = DesktopStyleRules.SupportsTopBarFrostedScrim(barSurface);
             Assert(palette.GlassTint[3..] == barSurface[3..] && palette.FallbackSurface[3..] == barSurface[3..],
                 $"跟随全局的顶栏弹层应与顶栏同色，材质 {style.Glass}，配色 {style.Palette}");
             Assert(palette.AllowBackdropBlur == useBlur && palette.UseDarkInk == (style.Glass != GlassMode.Dark),
@@ -421,12 +415,10 @@ public static class TopBarSearchRowTests
     {
         foreach (var color in new[] { "#FFFFFF", "#00FFFF", "#D8CFF0", "#213A57", "#1E1F24", "#777777", "#969696" })
         foreach (var opacity in new[] { 0d, 0.1d, 0.5d, 0.82d, 1d })
-        foreach (var frosted in new[] { false, true })
         {
-            var topBar = new TopBarState { FollowCardLook = false, SurfaceColor = color,
-                SurfaceOpacity = opacity, FrostedGlass = frosted };
+            var topBar = new TopBarState { FollowCardLook = false, SurfaceColor = color, SurfaceOpacity = opacity };
             var palette = TopBarSearchLookRules.ResolveForTopBar(new DesktopStyleState(), topBar);
-            AssertReadablePopup(palette, $"{color} / {opacity} / 磨砂 {frosted}");
+            AssertReadablePopup(palette, $"{color} / {opacity}");
             Assert(ColorContrastRules.ParseHex(palette.FallbackSurface).A
                 >= ColorContrastRules.ParseHex(DesktopStyleRules.TopBar(new DesktopStyleState(), topBar).Surface).A,
                 "弹层可读底板不应降低已有的不透明度");
@@ -443,17 +435,15 @@ public static class TopBarSearchRowTests
 
     private static void TestClearPopupSuppressesBackdropContent()
     {
-        foreach (var frosted in new[] { false, true })
         foreach (var opacity in new[] { 0d, 0.1d, 0.82d })
         {
-            var topBar = new TopBarState { FollowCardLook = false, SurfaceColor = "#FFFFFF",
-                SurfaceOpacity = opacity, FrostedGlass = frosted };
+            var topBar = new TopBarState { FollowCardLook = false, SurfaceColor = "#FFFFFF", SurfaceOpacity = opacity };
             var palette = TopBarSearchLookRules.ResolveForTopBar(new DesktopStyleState(), topBar);
             var surface = ColorContrastRules.ParseHex(palette.FallbackSurface);
             var overBlack = ColorContrastRules.CompositeLayers("#000000", surface);
             var overWhite = ColorContrastRules.CompositeLayers("#FFFFFF", surface);
             Assert(surface.A * 255d >= 235d && (overWhite.R - overBlack.R) * 255d <= 20d,
-                $"清透及磨砂回退的白色浮层应将底部黑白内容差异限制在 20/255 内，磨砂 {frosted}，浓度 {opacity}");
+                $"磨砂回退的白色浮层应将底部黑白内容差异限制在 20/255 内，浓度 {opacity}");
         }
     }
 
@@ -466,13 +456,11 @@ public static class TopBarSearchRowTests
             .Distinct();
         foreach (var color in colors)
         foreach (var opacity in new[] { 0.1d, 1d })
-        foreach (var frosted in new[] { false, true })
         foreach (var accent in new[] { DesktopStyleRules.DefaultAccentColor, "#000000", "#FFFFFF", "#FFFF00" })
         {
-            var topBar = new TopBarState { FollowCardLook = false, SurfaceColor = color,
-                SurfaceOpacity = opacity, FrostedGlass = frosted };
+            var topBar = new TopBarState { FollowCardLook = false, SurfaceColor = color, SurfaceOpacity = opacity };
             var palette = TopBarSearchLookRules.ResolveForTopBar(new DesktopStyleState { AccentColor = accent }, topBar);
-            AssertReadablePopup(palette, $"自定义 {color} / {opacity} / 磨砂 {frosted} / 强调色 {accent}");
+            AssertReadablePopup(palette, $"自定义 {color} / {opacity} / 强调色 {accent}");
         }
     }
 }
