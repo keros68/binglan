@@ -48,7 +48,18 @@ public partial class TopBarWindow
 
     internal nint ActiveMonitorHandle => (_appBar?.Monitor ?? _monitor)?.MonitorHandle ?? 0;
 
-    internal bool TryOpenTrayForApplication()
+    internal IReadOnlyCollection<uint> ActiveAttentionProcessIds()
+    {
+        var result = new HashSet<uint>();
+        foreach (var handle in _attention.OrderedWindows)
+        {
+            var pid = _attention.ProcessOf(handle);
+            if (pid != 0) result.Add(pid);
+        }
+        return result;
+    }
+
+    internal bool TryOpenTrayForApplication(IReadOnlySet<uint>? focusedAttentionProcessIds = null)
     {
         if (!CanShowTrayPanel || _closing || !IsVisible
             || !_modules.TryGetValue(TopBarModuleKind.TrayOverflow, out var element)
@@ -58,7 +69,11 @@ public partial class TopBarWindow
         }
         if (!HasOpenTrayPanel)
         {
-            OpenTrayPanel(anchor, loadHiddenIcons: true);
+            OpenTrayPanel(anchor, loadHiddenIcons: true, focusedAttentionProcessIds);
+        }
+        else if (focusedAttentionProcessIds is { Count: > 0 })
+        {
+            _trayPanel?.SetFocusedAttentionProcessIds(focusedAttentionProcessIds);
         }
         return HasOpenTrayPanel;
     }
@@ -121,7 +136,7 @@ public partial class TopBarWindow
         _environment.OpenTrayOverflow();
     }
 
-    private void OpenTrayPanel(Button anchor, bool loadHiddenIcons = false)
+    private void OpenTrayPanel(Button anchor, bool loadHiddenIcons = false, IReadOnlySet<uint>? focusedAttentionProcessIds = null)
     {
         if (_closing || !IsVisible || !anchor.IsLoaded || (_appBar?.Monitor ?? _monitor) is not { } monitor)
         {
@@ -139,6 +154,7 @@ public partial class TopBarWindow
         {
             Owner = this,
             LoadHiddenIconsAsync = loadHiddenIcons ? _environment.LoadHiddenTrayIconsAsync : null,
+            ReadAttentionProcessIds = _environment.ReadActiveAttentionProcessIds,
             OpenWindowsTray = () =>
             {
                 CloseTrayPanel();
@@ -146,6 +162,10 @@ public partial class TopBarWindow
             },
             WindowStartupLocation = WindowStartupLocation.Manual
         };
+        if (focusedAttentionProcessIds is { Count: > 0 })
+        {
+            panel.SetFocusedAttentionProcessIds(focusedAttentionProcessIds);
+        }
         if (!highContrast)
         {
             panel.Resources["Surface"] = FrozenBrush(look.Palette.Background);

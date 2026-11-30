@@ -361,12 +361,24 @@ public partial class IceBlueDockWindow : Window
     internal Func<nint, nint>? ResolvePanelForeground { get; init; }
     internal Func<MonitorSnapshot, int?>? ResolveTopBarReservedBottomPx { get; init; }
     internal Func<nint, bool>? TryOpenTrayForApplication { get; init; }
+    internal Func<nint, IReadOnlySet<uint>?, bool>? TryOpenTrayWithAttention { get; init; }
     internal Func<bool>? CanRevealHiddenTaskbar { get; init; }
     internal Func<bool>? IsTemporaryTaskbarRevealActive { get; init; }
     internal Func<nint, Task<bool>>? TryRevealHiddenTaskbarAsync { get; init; }
     internal bool LastCommandFailureShownInline { get; private set; }
 
     internal bool HasAttention => _attention.Count > 0;
+
+    internal IReadOnlyCollection<uint> ActiveAttentionProcessIds()
+    {
+        var pids = new HashSet<uint>();
+        foreach (var handle in _attention.MarkedWindows)
+        {
+            DockNativeMethods.GetWindowThreadProcessId(handle, out var pid);
+            if (pid != 0) pids.Add(pid);
+        }
+        return pids;
+    }
 
     internal event Action? HideRequested;
 
@@ -1939,7 +1951,7 @@ public partial class IceBlueDockWindow : Window
             var targetPin = launchTarget ?? CreateTransientRevealPin(item, latest.ExecutablePath, displayName);
             if (targetPin is not null)
             {
-                await RevealOrLaunchWithAttentionAsync(targetPin, latest, anchor, generation);
+                await RevealOrLaunchWithAttentionAsync(targetPin, latest, latestInstancePids, anchor, generation, cancellationToken);
             }
             else
             {
@@ -2135,8 +2147,10 @@ public partial class IceBlueDockWindow : Window
     private async Task RevealOrLaunchWithAttentionAsync(
         DockPinnedApp targetPin,
         AttentionEntry latest,
+        IReadOnlySet<uint> instanceProcessIds,
         UIElement? anchor,
-        int generation)
+        int generation,
+        CancellationToken cancellationToken)
     {
         if (_revealPending)
         {
@@ -2157,6 +2171,26 @@ public partial class IceBlueDockWindow : Window
             if (!IsInvocationCurrent(generation))
             {
                 return;
+            }
+            if (!result.Succeeded && result.OpenTrayRecommended)
+            {
+                var attentionPids = new HashSet<uint>(instanceProcessIds);
+                if (latest.ProcessId != 0) attentionPids.Add(latest.ProcessId);
+                if (attentionPids.Count > 0
+                    && await Tray.TrayReader.TryInvokeUniqueByProcessIdsAsync(attentionPids, cancellationToken))
+                {
+                    return;
+                }
+                if (!IsInvocationCurrent(generation))
+                {
+                    return;
+                }
+                var monitorHandle = _appBar?.Monitor?.MonitorHandle ?? 0;
+                if ((TryOpenTrayWithAttention?.Invoke(monitorHandle, attentionPids)
+                        ?? TryOpenTrayForApplication?.Invoke(monitorHandle)) == true)
+                {
+                    return;
+                }
             }
             ReportCommandResultWithAnchor(result, anchor);
         }

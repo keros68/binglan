@@ -60,6 +60,7 @@ internal sealed class DockHost : IDisposable
         return null;
     }
     internal Func<nint, bool>? TryOpenTrayForApplication { get; set; }
+    internal Func<nint, IReadOnlySet<uint>?, bool>? TryOpenTrayWithAttention { get; set; }
     internal Func<bool>? CanRevealHiddenTaskbar { get; set; }
     internal Func<bool>? IsTemporaryTaskbarRevealActive { get; set; }
     internal Func<nint, Task<bool>>? TryRevealHiddenTaskbarAsync { get; set; }
@@ -88,6 +89,16 @@ internal sealed class DockHost : IDisposable
     internal bool IsSuppressed => _suppressed;
 
     internal bool HasAttention => _windows.Values.Any(window => window.HasAttention);
+
+    internal HashSet<uint> CollectAttentionProcessIds()
+    {
+        var pids = new HashSet<uint>();
+        foreach (var window in _windows.Values.ToArray())
+        {
+            pids.UnionWith(window.ActiveAttentionProcessIds());
+        }
+        return pids;
+    }
 
     internal bool IsRunningOnMonitor(string monitorKey) => _windows.ContainsKey(monitorKey);
 
@@ -187,6 +198,7 @@ internal sealed class DockHost : IDisposable
             ResolvePanelForeground = ResolvePanelForeground,
             ResolveTopBarReservedBottomPx = ResolveTopBarReservedBottomPx,
             TryOpenTrayForApplication = TryOpenTrayForApplication,
+            TryOpenTrayWithAttention = TryOpenTrayWithAttention,
             CanRevealHiddenTaskbar = CanRevealHiddenTaskbar,
             IsTemporaryTaskbarRevealActive = IsTemporaryTaskbarRevealActive,
             TryRevealHiddenTaskbarAsync = TryRevealHiddenTaskbarAsync,

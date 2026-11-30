@@ -59,14 +59,29 @@ internal sealed class TopBarHost : IDisposable
         foreach (var window in _windows.Values.ToArray()) window.RenderPeripheralModule();
     }
 
+    internal void RefreshSystemModules()
+    {
+        foreach (var window in _windows.Values.ToArray()) window.RefreshSystemModules();
+    }
+
     internal bool HasWindow => _windows.Count > 0;
 
-    internal bool TryOpenTrayForApplication(nint monitorHandle)
+    internal bool TryOpenTrayForApplication(nint monitorHandle, IReadOnlySet<uint>? focusedAttentionProcessIds = null)
     {
         var windows = _windows.Values.ToArray();
         var preferred = windows.FirstOrDefault(window => window.ActiveMonitorHandle == monitorHandle);
-        return preferred?.TryOpenTrayForApplication() == true
-            || windows.Any(window => window != preferred && window.TryOpenTrayForApplication());
+        return preferred?.TryOpenTrayForApplication(focusedAttentionProcessIds) == true
+            || windows.Any(window => window != preferred && window.TryOpenTrayForApplication(focusedAttentionProcessIds));
+    }
+
+    internal HashSet<uint> CollectAttentionProcessIds()
+    {
+        var pids = new HashSet<uint>();
+        foreach (var window in _windows.Values.ToArray())
+        {
+            pids.UnionWith(window.ActiveAttentionProcessIds());
+        }
+        return pids;
     }
 
     internal nint ResolveTrayPanelForeground(nint current)

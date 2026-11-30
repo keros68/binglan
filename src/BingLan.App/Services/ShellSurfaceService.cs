@@ -28,6 +28,7 @@ internal static class ShellSurfaceService
     private static long _quickSettingsClosedAt;
 
     internal static Func<Task<Taskbar.TaskbarFullHideController.Reveal?>>? PrepareTaskbar { get; set; }
+    internal static Func<Task<Taskbar.TaskbarFullHideController.Reveal?>>? PrepareQuickLinkMenu { get; set; }
 
     internal static Task<Taskbar.TaskbarFullHideController.Reveal?> RevealTaskbarAsync() =>
         PrepareTaskbar?.Invoke() ?? Task.FromResult<Taskbar.TaskbarFullHideController.Reveal?>(null);
@@ -117,7 +118,9 @@ internal static class ShellSurfaceService
     }
 
     internal static Task<ShellSurfaceResult> OpenQuickLinkMenuAsync() =>
-        OpenKeyboardSurfaceAsync(ShellSurfaceNativeMethods.OpenQuickLinkMenu);
+        OpenKeyboardSurfaceAsync(
+            ShellSurfaceNativeMethods.OpenQuickLinkMenu,
+            PrepareQuickLinkMenu ?? PrepareTaskbar);
 
     internal static Task<ShellSurfaceResult> OpenTaskViewAsync() =>
         OpenKeyboardSurfaceAsync(ShellSurfaceNativeMethods.OpenTaskView);
@@ -156,13 +159,15 @@ internal static class ShellSurfaceService
         }
     }
 
-    private static async Task<ShellSurfaceResult> OpenKeyboardSurfaceAsync(Func<bool> open)
+    private static async Task<ShellSurfaceResult> OpenKeyboardSurfaceAsync(
+        Func<bool> open,
+        Func<Task<Taskbar.TaskbarFullHideController.Reveal?>>? prepareTaskbar = null)
     {
         if (Interlocked.CompareExchange(ref _openingKeyboardSurface, 1, 0) != 0) return ShellSurfaceResult.Opened;
         try
         {
             if (ShellSurfaceNativeMethods.IsForegroundElevated()) return ShellSurfaceResult.ElevatedForeground;
-            using var reveal = await RevealTaskbarAsync();
+            using var reveal = await (prepareTaskbar ?? RevealTaskbarAsync)();
             if (reveal is { Ready: false }) return ShellSurfaceResult.Failed;
             return await RunWhenModifiersReleasedAsync(open)
                 ? ShellSurfaceResult.Opened

@@ -16,6 +16,10 @@ internal sealed partial class TrayPanelWindow : Window
     private readonly CancellationTokenSource _lifetime = new();
     private readonly List<Button> _entryButtons = [];
     private TrayPanelEntry[]? _shown;
+    private HashSet<int> _highlightedIndices = [];
+    private IReadOnlySet<uint>? _focusedAttentionProcessIds;
+    private HashSet<uint> _expandedLiveAttentionProcessIds = [];
+    private bool _resolvingAttentionInstances;
     private bool _refreshing;
     private int _refreshVersion;
     private bool _loadingHiddenIcons;
@@ -31,7 +35,17 @@ internal sealed partial class TrayPanelWindow : Window
     internal bool PreferMenuAbove { get; set; }
     internal bool IsRequestingContextMenu => _requestingContextMenu;
     internal Action? OpenWindowsTray { get; init; }
+    internal Func<IReadOnlySet<uint>>? ReadAttentionProcessIds { get; init; }
     internal bool IsLoadingHiddenIcons => _loadingHiddenIcons;
+
+    internal void SetFocusedAttentionProcessIds(IReadOnlySet<uint>? processIds)
+    {
+        _focusedAttentionProcessIds = processIds;
+        if (_shown is not null)
+        {
+            ApplyAttentionHighlights(_shown);
+        }
+    }
     /// <summary>Raised when the panel stops holding itself open for a hidden-icon load.</summary>
     internal event Action? HiddenIconsLoadFinished;
     internal Func<nint, TraySnapshot, bool, CancellationToken, Task<(TrayPanelEntry[]? Entries, bool NeedsRetry)>>? LoadHiddenIconsAsync { get; init; }
@@ -61,6 +75,7 @@ internal sealed partial class TrayPanelWindow : Window
         {
             if (_anchored && IsActive && !IsKeyboardFocusWithin)
                 MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
+            _ = ExpandLiveAttentionProcessIdsAsync();
             await RefreshAsync(tryHiddenIcons: true);
         };
     }
@@ -226,10 +241,16 @@ internal sealed partial class TrayPanelWindow : Window
             UpdateStatus();
             return;
         }
+        var nextHighlights = ComputeHighlightedIndices(entries);
         if (_shown is { } shown && shown.Select(entry => entry.Identity).SequenceEqual(entries.Select(entry => entry.Identity)))
         {
             for (var i = 0; i < entries.Length; i++)
-                if (shown[i] != entries[i]) UpdateEntry(_entryButtons[i], entries[i]);
+            {
+                if (shown[i] != entries[i] || _highlightedIndices.Contains(i) != nextHighlights.Contains(i))
+                {
+                    UpdateEntry(_entryButtons[i], entries[i], nextHighlights.Contains(i));
+                }
+            }
         }
         else
         {
@@ -237,9 +258,9 @@ internal sealed partial class TrayPanelWindow : Window
             var focusedIdentity = focusedIndex >= 0 ? _shown?[focusedIndex].Identity : null;
             Entries.Children.Clear();
             _entryButtons.Clear();
-            foreach (var entry in entries)
+            for (var i = 0; i < entries.Length; i++)
             {
-                var button = CreateEntry(entry);
+                var button = CreateEntry(entries[i], nextHighlights.Contains(i));
                 _entryButtons.Add(button);
                 Entries.Children.Add(button);
             }
@@ -250,13 +271,99 @@ internal sealed partial class TrayPanelWindow : Window
             }
         }
         _shown = entries;
+        _highlightedIndices = nextHighlights;
         UpdateStatus();
     }
 
-    private Button CreateEntry(TrayPanelEntry entry)
+    private void ApplyAttentionHighlights(TrayPanelEntry[] entries)
+    {
+        var nextHighlights = ComputeHighlightedIndices(entries);
+        for (var i = 0; i < entries.Length && i < _entryButtons.Count; i++)
+        {
+            if (_highlightedIndices.Contains(i) != nextHighlights.Contains(i))
+            {
+                UpdateEntry(_entryButtons[i], entries[i], nextHighlights.Contains(i));
+            }
+        }
+        _highlightedIndices = nextHighlights;
+    }
+
+    private async Task ExpandLiveAttentionProcessIdsAsync()
+    {
+        if (_closed || _resolvingAttentionInstances || ReadAttentionProcessIds is null)
+        {
+            return;
+        }
+        var raw = ReadAttentionProcessIds.Invoke();
+        if (raw.Count == 0)
+        {
+            return;
+        }
+
+        _resolvingAttentionInstances = true;
+        try
+        {
+            var token = _lifetime.Token;
+            var seedPids = raw.ToArray();
+            var expanded = await Task.Run(() =>
+            {
+                var all = new HashSet<uint>(seedPids);
+                foreach (var pid in seedPids)
+                {
+                    if (token.IsCancellationRequested) break;
+                    if (pid == 0) continue;
+                    var resolved = Dock.WindowCommandService.ResolveInstanceProcessIds(pid);
+                    all.UnionWith(resolved);
+                }
+                return all;
+            }, token);
+            if (_closed) return;
+            _expandedLiveAttentionProcessIds = expanded;
+            if (_shown is not null)
+            {
+                ApplyAttentionHighlights(_shown);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Panel closed while resolving process hierarchy.
+        }
+        finally
+        {
+            _resolvingAttentionInstances = false;
+        }
+    }
+
+    private HashSet<int> ComputeHighlightedIndices(TrayPanelEntry[] entries)
+    {
+        var activePids = new HashSet<uint>();
+        if (_focusedAttentionProcessIds is { Count: > 0 })
+        {
+            activePids.UnionWith(_focusedAttentionProcessIds);
+        }
+        if (_expandedLiveAttentionProcessIds.Count > 0)
+        {
+            activePids.UnionWith(_expandedLiveAttentionProcessIds);
+        }
+        if (ReadAttentionProcessIds?.Invoke() is { Count: > 0 } livePids)
+        {
+            activePids.UnionWith(livePids);
+        }
+        if (activePids.Count == 0)
+        {
+            return [];
+        }
+
+        var candidates = entries
+            .Select((entry, index) => new BingLan.Core.TopBar.TrayAttentionCandidate(index, entry.OwnerProcessId, entry.ExecutablePath))
+            .ToArray();
+        return BingLan.Core.TopBar.TrayAttentionMatchRules.FindHighlightedIndices(candidates, activePids);
+    }
+
+    private Button CreateEntry(TrayPanelEntry entry, bool hasAttention)
     {
         var button = new Button();
-        UpdateEntry(button, entry);
+        UpdateEntry(button, entry, hasAttention);
         var identity = entry.Identity;
         button.Click += async (_, _) => await InvokeAsync(identity);
         button.PreviewMouseRightButtonUp += async (_, e) =>
@@ -273,13 +380,14 @@ internal sealed partial class TrayPanelWindow : Window
         return button;
     }
 
-    private void UpdateEntry(Button button, TrayPanelEntry entry)
+    private void UpdateEntry(Button button, TrayPanelEntry entry, bool hasAttention = false)
     {
         var name = entry.Name.Trim();
         var location = entry.Source == "existing-overflow" ? "折叠区" : "常显区";
         var label = name.Length == 0 ? "未命名的托盘图标" : name;
-        button.ToolTip = $"{label}\n{location}";
-        AutomationProperties.SetName(button, label);
+        button.ToolTip = hasAttention ? $"{label} · 有新消息提醒\n{location}" : $"{label}\n{location}";
+        AutomationProperties.SetName(button, hasAttention ? $"{label}（有新消息提醒）" : label);
+        UIElement visual;
         var image = entry.Thumbnail;
         if (image is null && name == "冰蓝桌面") image = (BitmapSource)FindResource("BingLanMark");
         if (image is not null)
@@ -287,14 +395,14 @@ internal sealed partial class TrayPanelWindow : Window
             var backing = ContrastBacking(image);
             var size = backing is null ? 21 : 17;
             var icon = new Image { Source = image, Width = size, Height = size, Stretch = Stretch.Uniform };
-            button.Content = backing is not null
+            visual = backing is not null
                 ? new Border { Width = 22, Height = 22, CornerRadius = new CornerRadius(6), Background = backing, Child = icon }
                 : icon;
             RenderOptions.SetBitmapScalingMode(button, BitmapScalingMode.HighQuality);
         }
         else if (TryGetSystemGlyph(name) is { } glyph)
         {
-            button.Content = new TextBlock { Text = glyph, FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 19 };
+            visual = new TextBlock { Text = glyph, FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 19 };
         }
         else
         {
@@ -303,7 +411,52 @@ internal sealed partial class TrayPanelWindow : Window
                 HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
             var tile = new Border { Width = 21, Height = 21, CornerRadius = new CornerRadius(6), Child = initial };
             tile.SetResourceReference(BackgroundProperty, "Hover");
-            button.Content = tile;
+            visual = tile;
+        }
+
+        if (hasAttention)
+        {
+            var host = new Grid { Width = 26, Height = 26 };
+            if (visual is FrameworkElement fe)
+            {
+                fe.HorizontalAlignment = HorizontalAlignment.Center;
+                fe.VerticalAlignment = VerticalAlignment.Center;
+            }
+            host.Children.Add(visual);
+            var dotFill = SystemParameters.HighContrast
+                ? SystemColors.HighlightBrush
+                : new SolidColorBrush(Color.FromRgb(0xFF, 0x9F, 0x0A));
+            if (dotFill.CanFreeze) dotFill.Freeze();
+            var dotBorder = SystemParameters.HighContrast
+                ? SystemColors.WindowBrush
+                : new SolidColorBrush(Color.FromArgb(0xD8, 0xFF, 0xFF, 0xFF));
+            if (dotBorder.CanFreeze) dotBorder.Freeze();
+            host.Children.Add(new Border
+            {
+                Width = 8,
+                Height = 8,
+                CornerRadius = new CornerRadius(4),
+                Background = dotFill,
+                BorderBrush = dotBorder,
+                BorderThickness = new Thickness(1),
+                HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(0, -1, -1, 0),
+                IsHitTestVisible = false
+            });
+            button.Content = host;
+            var ringBrush = SystemParameters.HighContrast
+                ? SystemColors.HighlightBrush
+                : new SolidColorBrush(Color.FromArgb(0xCC, 0xFF, 0x9F, 0x0A));
+            if (ringBrush.CanFreeze) ringBrush.Freeze();
+            button.BorderBrush = ringBrush;
+            button.BorderThickness = new Thickness(1.25);
+        }
+        else
+        {
+            button.Content = visual;
+            button.ClearValue(BorderBrushProperty);
+            button.ClearValue(BorderThicknessProperty);
         }
     }
 

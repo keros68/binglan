@@ -151,6 +151,18 @@ internal sealed class TaskbarFullHideWindows
         return false; // Visibility is applied asynchronously by Explorer and checked again.
     }
 
+    /// <summary>
+    /// Hides the taskbar window without disabling its input, so an owned Win+X XAML menu
+    /// stays interactive while the taskbar strip itself never pops onto the screen.
+    /// </summary>
+    internal static bool HideKeepingInput(nint window, uint pid)
+    {
+        if (!IsSameBar(window, pid)) return false;
+        if (!IsWindowVisible(window)) return true;
+        ShowWindowAsync(window, SwHide);
+        return false;
+    }
+
     internal static bool PointerOverBar(IEnumerable<nint> bars) =>
         GetCursorPos(out var point) && bars.Any(window => IsWindowVisible(window) && GetWindowRect(window, out var rect)
             && point.X >= rect.Left && point.X < rect.Right && point.Y >= rect.Top && point.Y < rect.Bottom);
@@ -173,6 +185,34 @@ internal sealed class TaskbarFullHideWindows
                 && rect.Bottom - rect.Top >= MinimumXamlMenuHeightPixels) return w;
         }
         return 0;
+    }
+
+    /// <summary>
+    /// Returns the active Win+X quick-link menu handle, or zero. Generic Explorer XAML popups
+    /// are only accepted when a quick-link menu request/session is already active and the popup
+    /// is verified as belonging to the taskbar, preventing ordinary tray/taskbar menus from being
+    /// pulled into the hidden-bar quick-link branch.
+    /// </summary>
+    internal static nint FindActiveQuickLinkPopup(nint[] bars, uint explorerPid, bool includeGenericXamlPopup)
+    {
+        if (explorerPid == 0) return 0;
+        for (nint w = NativeMethods.FindWindowExW(0, 0, QuickLinkMenuClass, null), count = 0;
+             w != 0 && count < 16;
+             w = NativeMethods.FindWindowExW(0, w, QuickLinkMenuClass, null), count++)
+        {
+            if (PidOf(w) == explorerPid && IsVisibleNonEmpty(w)) return w;
+        }
+        if (!includeGenericXamlPopup) return 0;
+        var xamlPopup = FindXamlMenuPopup(explorerPid);
+        return xamlPopup != 0 && IsTaskbarMenuWindow(xamlPopup, bars, explorerPid) ? xamlPopup : 0;
+    }
+
+    internal static bool IsQuickLinkMenuForeground(nint foreground, nint[] bars, uint explorerPid, bool includeGenericXamlPopup)
+    {
+        if (foreground == 0 || explorerPid == 0 || PidOf(foreground) != explorerPid) return false;
+        var className = ShellSurfaceNativeMethods.ClassNameOf(foreground);
+        if (className == QuickLinkMenuClass) return true;
+        return includeGenericXamlPopup && className == XamlPopupClass && IsTaskbarMenuWindow(foreground, bars, explorerPid);
     }
 
     internal static bool IsTaskbarMenuWindow(nint window, nint[] bars, uint explorerPid)

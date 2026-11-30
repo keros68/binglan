@@ -31,10 +31,11 @@ internal sealed class TaskbarFullHideController : IDisposable
     private long _foregroundAt;
     private long _minimizedAt = -1000;
     private long _revealUntil;
+    private long _quickLinkUntil;
     private long? _failureAt;
     private bool? _lastSettledShow;
-    private bool _initial, _panelSession, _readyToUse, _disposed;
-    private int _revealCount, _queued;
+    private bool _initial, _panelSession, _quickLinkSession, _readyToUse, _quickLinkInputReady, _disposed;
+    private int _revealCount, _quickLinkCount, _queued;
 
     internal TaskbarFullHideController() => _timer.Tick += (_, _) => Reconcile();
 
@@ -83,6 +84,9 @@ internal sealed class TaskbarFullHideController : IDisposable
 
             _initial = true;
             _panelSession = false;
+            _quickLinkSession = false;
+            _quickLinkInputReady = false;
+            _quickLinkUntil = 0;
             _foreground = 0;
             Interlocked.Exchange(ref _minimizedAt, -1000);
             _failureAt = null;
@@ -134,6 +138,10 @@ internal sealed class TaskbarFullHideController : IDisposable
         _readyToUse = false;
         _revealCount = 0;
         _revealUntil = 0;
+        _quickLinkCount = 0;
+        _quickLinkUntil = 0;
+        _quickLinkSession = false;
+        _quickLinkInputReady = false;
         foreach (var hook in _hooks) hook.Dispose();
         _hooks.Clear();
         ClearBarHooks();
@@ -206,6 +214,8 @@ internal sealed class TaskbarFullHideController : IDisposable
             var (primary, pid, started, bars) = _windows.Read();
             if (primary == 0)
             {
+                _readyToUse = false;
+                _quickLinkInputReady = false;
                 return; // Explorer is rebuilding; keep the journal and wait for its new primary.
             }
 
@@ -226,6 +236,73 @@ internal sealed class TaskbarFullHideController : IDisposable
             var now = Environment.TickCount64;
             var kind = ObserveForeground(now, bars, pid);
             var revealing = _revealCount > 0 || now < _revealUntil;
+            var quickLinkRequested = _quickLinkCount > 0 || now < _quickLinkUntil;
+            var allowGenericXamlQuickLink = quickLinkRequested || _quickLinkSession;
+            var quickLinkPopup = TaskbarFullHideWindows.FindActiveQuickLinkPopup(bars, pid, allowGenericXamlQuickLink);
+            var hasQuickLinkPopup = quickLinkPopup != 0;
+            var otherPanelForeground = kind == TaskbarFullHideForeground.Panel
+                && !TaskbarFullHideWindows.IsQuickLinkMenuForeground(_foreground, bars, pid, allowGenericXamlQuickLink);
+            var quickLinkContext = quickLinkRequested
+                || (hasQuickLinkPopup && !_panelSession)
+                || (_quickLinkSession && (hasQuickLinkPopup || kind == TaskbarFullHideForeground.Taskbar));
+            if (TaskbarFullHideRules.ShouldKeepTaskbarHiddenForQuickLink(
+                    quickLinkContext,
+                    revealing,
+                    otherPanelForeground))
+            {
+                if (quickLinkRequested || hasQuickLinkPopup)
+                {
+                    _initial = false;
+                    _panelSession = false;
+                    _quickLinkSession = true;
+                    var handlesQuickLink = bars.Select(window => (long)window).ToArray();
+                    if (_journal!.Shell is not { } shellQuickLink || shellQuickLink.ExplorerPid != pid
+                        || shellQuickLink.ExplorerStartedUtcTicks != started
+                        || !shellQuickLink.TaskbarHandles.AsSpan().SequenceEqual(handlesQuickLink))
+                    {
+                        var updatedQuickLink = _journal with { Shell = new TaskbarFullHideShell(pid, started, handlesQuickLink) };
+                        if (!TaskbarFullHideRecovery.Update(updatedQuickLink))
+                        {
+                            Fail("无法保存 Windows 任务栏恢复记录。");
+                            return;
+                        }
+                        _journal = updatedQuickLink;
+                    }
+
+                    var settledQuickLink = ApplyQuickLinkHidden(primary, pid, bars);
+                    _quickLinkInputReady = settledQuickLink && bars.All(bar => DockNativeMethods.IsWindowEnabled(bar));
+                    _readyToUse = false;
+                    if (settledQuickLink && _lastSettledShow != false)
+                    {
+                        _lastSettledShow = false;
+                        TaskbarEdgeGuard.InvalidateNativeTaskbarLayouts();
+                    }
+                    if (hasQuickLinkPopup && kind == TaskbarFullHideForeground.Taskbar)
+                    {
+                        RepairMenuFocusForPopup(quickLinkPopup);
+                    }
+                    TrackResult(settledQuickLink);
+                    return;
+                }
+
+                // Quick-link menu just closed while focus lingered on the hidden taskbar:
+                // hand focus back to the desktop immediately so the bar never pops up.
+                _quickLinkSession = false;
+                _quickLinkInputReady = false;
+                if (kind == TaskbarFullHideForeground.Taskbar
+                    && !ShellSurfaceNativeMethods.HasHeldModifier()
+                    && TaskbarFullHideWindows.ReadForeground() == _foreground)
+                {
+                    DockNativeMethods.SetForegroundWindow(DockNativeMethods.GetShellWindow());
+                    kind = ObserveForeground(now, bars, pid);
+                }
+            }
+            else if (_quickLinkSession)
+            {
+                _quickLinkSession = false;
+                _quickLinkInputReady = false;
+            }
+
             var taskbarMenuOpen = TaskbarFullHideWindows.HasActiveTaskbarMenu(bars, pid, _foreground, _panelSession || revealing);
             var decision = TaskbarFullHideRules.Decide(kind, _panelSession, revealing,
                 now - _foregroundAt, kind == TaskbarFullHideForeground.Taskbar && TaskbarFullHideWindows.PointerOverBar(bars),
@@ -279,9 +356,14 @@ internal sealed class TaskbarFullHideController : IDisposable
 
     private void RepairMenuFocus(uint pid)
     {
-        if (_menuFocus is { IsCompleted: false }) return;
         var popup = TaskbarFullHideWindows.FindXamlMenuPopup(pid);
-        if (popup != 0) _menuFocus = Task.Run(() => TaskbarMenuKeyboardFocus.Repair(popup));
+        if (popup != 0) RepairMenuFocusForPopup(popup);
+    }
+
+    private void RepairMenuFocusForPopup(nint popup)
+    {
+        if (_menuFocus is { IsCompleted: false } || popup == 0) return;
+        _menuFocus = Task.Run(() => TaskbarMenuKeyboardFocus.Repair(popup));
     }
 
     private void ClearBarHooks()
@@ -294,6 +376,20 @@ internal sealed class TaskbarFullHideController : IDisposable
         _barHooks.Add(BackgroundWinEventPump.Shared.Subscribe(first, last,
             e => e.ObjectId == 0 && e.ChildId == 0 && Volatile.Read(ref _observedBars).Contains(e.Window),
             _ => Queue(), processId: pid));
+
+    private bool ApplyQuickLinkHidden(nint primary, uint pid, nint[] bars)
+    {
+        if (!RestoreBarInput(bars, pid)) return false;
+        var flags = _journal!.OriginalAppBarFlags | TaskbarNativeMethods.AbsAutoHide;
+        if (!TaskbarFullHideWindows.SetFlags(primary, pid, flags)) return false;
+        EdgeBlockingChanged?.Invoke(true);
+        var settled = true;
+        foreach (var bar in bars)
+        {
+            settled &= TaskbarFullHideWindows.HideKeepingInput(bar, pid);
+        }
+        return settled;
+    }
 
     private bool Apply(nint primary, uint pid, nint[] bars, bool show)
     {
@@ -354,6 +450,46 @@ internal sealed class TaskbarFullHideController : IDisposable
     {
         Stop();
         Failed?.Invoke(reason);
+    }
+
+    /// <summary>
+    /// Enables taskbar input for Win+X without revealing the taskbar window itself so
+    /// right-clicking Start never flashes or pops the native taskbar onto the screen.
+    /// </summary>
+    internal async Task<Reveal?> PrepareQuickLinkMenuAsync()
+    {
+        if (!IsActive) return NeedsRestore ? new(null, ready: false) : null;
+        var run = _journal!.RunId;
+        _quickLinkCount++;
+        try
+        {
+            var deadline = Environment.TickCount64 + 300;
+            do
+            {
+                Reconcile();
+                // If an explicit reveal already made the taskbar interactive, accept it instead
+                // of timing out while waiting for the hidden-bar quick-link branch.
+                if (_quickLinkInputReady || _readyToUse) return new(() => EndQuickLinkMenu(run), ready: true);
+                if (!IsActive || _journal?.RunId != run) break;
+                await Task.Delay(35);
+            }
+            while (Environment.TickCount64 < deadline);
+        }
+        catch
+        {
+            EndQuickLinkMenu(run);
+            throw;
+        }
+        EndQuickLinkMenu(run);
+        return new(null, ready: false);
+    }
+
+    private void EndQuickLinkMenu(Guid run)
+    {
+        if (!IsActive || _journal?.RunId != run) return;
+        _quickLinkCount = Math.Max(0, _quickLinkCount - 1);
+        _quickLinkUntil = Environment.TickCount64 + RevealGraceMs;
+        Queue();
     }
 
     internal async Task<Reveal?> RevealAsync()

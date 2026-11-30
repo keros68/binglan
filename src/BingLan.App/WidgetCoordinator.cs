@@ -48,6 +48,7 @@ public sealed partial class WidgetCoordinator : IDisposable
     private Task<(uint Pid, bool? HasChevron, long? Start)>? _hiddenTrayProbe;
     private readonly TaskbarAdapter _taskbar;
     private readonly TaskbarFullHideController _taskbarFullHide = new();
+    private readonly ScheduledShutdownService _scheduledShutdown = new();
     private readonly SemaphoreSlim _taskbarModeGate = new(1, 1);
     private readonly bool _interactiveQa;
     private bool _taskbarSettingsReady;
@@ -177,6 +178,7 @@ public sealed partial class WidgetCoordinator : IDisposable
         _taskbarFullHide.EdgeBlockingChanged += _cornerReveal.SetFullHideBlocking;
         _taskbarFullHide.SwitchRevealChanged += () => _dock.RefreshForegroundStates();
         ShellSurfaceService.PrepareTaskbar = _taskbarFullHide.RevealAsync;
+        ShellSurfaceService.PrepareQuickLinkMenu = _taskbarFullHide.PrepareQuickLinkMenuAsync;
         _taskbar.AutoHideTakenOver += () =>
         {
             _state.Taskbar.Mode = TaskbarMode.SystemDefault;
@@ -200,9 +202,15 @@ public sealed partial class WidgetCoordinator : IDisposable
         _dock.ResolvePanelForeground = current => ResolveLauncherForeground(_topBar.ResolveTrayPanelForeground(current));
         _topBar.ExplorerNotified += _cornerReveal.ScheduleZOrderCheck;
         _topBar.ReadScreenPreferences = ReadScreenSurfacePreferences;
+        _scheduledShutdown.Changed += () =>
+            System.Windows.Application.Current?.Dispatcher.BeginInvoke(() =>
+            {
+                if (!_isExiting) _topBar.RefreshSystemModules();
+            });
         _dock.ResolveTopBarReservedBottomPx = _topBar.GetReservedBottomForMonitor;
         _topBar.ResolveBottomDockTop = _dock.GetBottomDockTopForMonitor;
-        _dock.TryOpenTrayForApplication = TryOpenTrayForApplication;
+        _dock.TryOpenTrayForApplication = monitor => TryOpenTrayForApplication(monitor);
+        _dock.TryOpenTrayWithAttention = TryOpenTrayForApplication;
         _dock.CanRevealHiddenTaskbar = () => _taskbarFullHide.IsActive;
         _dock.IsTemporaryTaskbarRevealActive = () => _taskbarFullHide.IsTemporarySwitchRevealActive;
         _dock.TryRevealHiddenTaskbarAsync = monitor => _taskbarFullHide.RevealTemporarilyForSwitchAsync(monitor);
@@ -2948,6 +2956,7 @@ public sealed partial class WidgetCoordinator : IDisposable
         _topBar.ShellRecovered -= RetryInitialTaskbarRecovery;
         _topBar.AvailabilityChanged -= SyncTaskbarWithTopBar;
         ShellSurfaceService.PrepareTaskbar = null;
+        ShellSurfaceService.PrepareQuickLinkMenu = null;
         _taskbarFullHide.Dispose();
         _taskbar.Dispose();
     }
@@ -4066,7 +4075,7 @@ public sealed partial class WidgetCoordinator : IDisposable
         }
     }
 
-    private bool TryOpenTrayForApplication(nint monitorHandle)
+    private bool TryOpenTrayForApplication(nint monitorHandle, IReadOnlySet<uint>? focusedAttentionProcessIds = null)
     {
         if (_exitRequested || _isExiting)
         {
@@ -4075,7 +4084,7 @@ public sealed partial class WidgetCoordinator : IDisposable
 
         try
         {
-            return _topBar.TryOpenTrayForApplication(monitorHandle);
+            return _topBar.TryOpenTrayForApplication(monitorHandle, focusedAttentionProcessIds);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
@@ -4600,6 +4609,22 @@ public sealed partial class WidgetCoordinator : IDisposable
             }
         }
 
+        public DateTimeOffset? ReadScheduledShutdownUtc() =>
+            owner._scheduledShutdown.GetTargetUtc();
+
+        public Task<ScheduledShutdownResult> ScheduleShutdownAsync(int minutes) =>
+            owner._scheduledShutdown.ScheduleAsync(minutes);
+
+        public Task<ScheduledShutdownResult> CancelScheduledShutdownAsync() =>
+            owner._scheduledShutdown.CancelAsync();
+
+        public IReadOnlySet<uint> ReadActiveAttentionProcessIds()
+        {
+            var pids = owner._topBar.CollectAttentionProcessIds();
+            pids.UnionWith(owner._dock.CollectAttentionProcessIds());
+            return pids;
+        }
+
         private readonly SemaphoreSlim _audioWriteGate = new(1, 1);
         private readonly SemaphoreSlim _powerWriteGate = new(1, 1);
         private readonly SemaphoreSlim _brightnessWriteGate = new(1, 1);
@@ -4947,9 +4972,19 @@ public sealed partial class WidgetCoordinator : IDisposable
             var result = await WindowCommandService.RevealOrLaunchAsync(pinned, preferredProcessId: processId);
             if (!result.Succeeded && !owner._isExiting)
             {
-                if (result.OpenTrayRecommended && owner.TryOpenTrayForApplication(monitorHandle))
+                if (result.OpenTrayRecommended)
                 {
-                    return;
+                    var attentionPids = new HashSet<uint>(instancePids);
+                    if (processId != 0) attentionPids.Add(processId);
+                    if (attentionPids.Count > 0
+                        && await Tray.TrayReader.TryInvokeUniqueByProcessIdsAsync(attentionPids))
+                    {
+                        return;
+                    }
+                    if (!owner._isExiting && owner.TryOpenTrayForApplication(monitorHandle, attentionPids))
+                    {
+                        return;
+                    }
                 }
                 if (!string.IsNullOrWhiteSpace(result.Message))
                 {

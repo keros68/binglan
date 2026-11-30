@@ -2539,6 +2539,11 @@ static void TestTaskbarFullHide()
         && !TaskbarFullHideRules.CanChangeVisibility(false, true)
         && TaskbarFullHideRules.CanChangeVisibility(true, true)
         && TaskbarFullHideRules.CanChangeVisibility(false, false), "显隐前必须确认对应输入状态");
+    Assert(TaskbarFullHideRules.ShouldKeepTaskbarHiddenForQuickLink(quickLinkActive: true, explicitReveal: false, otherPanelForeground: false)
+        && !TaskbarFullHideRules.ShouldKeepTaskbarHiddenForQuickLink(quickLinkActive: false, explicitReveal: false, otherPanelForeground: false)
+        && !TaskbarFullHideRules.ShouldKeepTaskbarHiddenForQuickLink(quickLinkActive: true, explicitReveal: true, otherPanelForeground: false)
+        && !TaskbarFullHideRules.ShouldKeepTaskbarHiddenForQuickLink(quickLinkActive: true, explicitReveal: false, otherPanelForeground: true),
+        "Win+X 快捷菜单期间应保持任务栏隐藏，仅在显式临时显示或其他系统面板接管时让出");
 
     var journal = new TaskbarFullHideJournal(TaskbarFullHideJournal.CurrentSchemaVersion, Guid.NewGuid(),
         42, DateTime.UtcNow.Ticks, 3);

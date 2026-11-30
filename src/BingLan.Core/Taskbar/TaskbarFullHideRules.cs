@@ -49,6 +49,16 @@ public static class TaskbarFullHideRules
         initial || sinceMinimizeMs is >= 0 and <= 450 || (sessionEnded && !modifierHeld);
 
     public static bool CanChangeVisibility(bool show, bool inputEnabled) => show == inputEnabled;
+
+    /// <summary>
+    /// Win+X quick-link menu only needs taskbar input enabled so its owned XAML popup can
+    /// take focus; keeping the taskbar window hidden avoids popping the native bar into view.
+    /// </summary>
+    public static bool ShouldKeepTaskbarHiddenForQuickLink(
+        bool quickLinkActive,
+        bool explicitReveal,
+        bool otherPanelForeground) =>
+        quickLinkActive && !explicitReveal && !otherPanelForeground;
 }
 
 // The recovery state describes the user's original setting across Explorer restarts.

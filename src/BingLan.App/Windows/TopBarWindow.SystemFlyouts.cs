@@ -35,6 +35,10 @@ public partial class TopBarWindow
 
     private Popup? _volumeFlyout;
     private Popup? _batteryFlyout;
+    private DispatcherTimer? _shutdownCountdownTimer;
+    private Action<string?, bool, bool>? _renderBatteryShutdownSection;
+    private bool _batteryShutdownBusy;
+    private int _customShutdownMinutes = ScheduledShutdownRules.DefaultCustomMinutes;
     private Popup? _networkFlyout;
     private int _volumeFlyoutGeneration;
     private int _batteryFlyoutGeneration;
@@ -105,10 +109,21 @@ public partial class TopBarWindow
 
     private void CloseBatteryFlyout()
     {
+        StopShutdownCountdownTimer();
+        _renderBatteryShutdownSection = null;
         _batteryFlyoutGeneration++;
         _batteryFlyout?.SetCurrentValue(Popup.IsOpenProperty, false);
         _batteryFlyout = null;
         UpdateForegroundTimerInterval();
+    }
+
+    private void StopShutdownCountdownTimer()
+    {
+        if (_shutdownCountdownTimer is not null)
+        {
+            _shutdownCountdownTimer.Stop();
+            _shutdownCountdownTimer = null;
+        }
     }
 
     private void CloseNetworkFlyout()
@@ -996,12 +1011,14 @@ public partial class TopBarWindow
         var completedSync = task.IsCompletedSuccessfully;
         card.Child = completedSync
             ? BuildBatteryFlyoutContent(task.Result, card, highContrast, look, generation)
-            : BuildBatteryFlyoutLoadingContent(highContrast, look.Palette);
+            : BuildBatteryFlyoutLoadingContent(highContrast, look);
 
         var flyout = CreateSystemFlyoutPopup(button, card, look, 286, closed =>
         {
             if (ReferenceEquals(_batteryFlyout, closed))
             {
+                StopShutdownCountdownTimer();
+                _renderBatteryShutdownSection = null;
                 _batteryFlyout = null;
             }
         });
@@ -1281,21 +1298,27 @@ public partial class TopBarWindow
             root.Children.Add(brightRow);
         }
 
-        AddBatteryFlyoutActions(root, highContrast, flyoutPalette);
+        AddBatteryFlyoutActions(root, highContrast, flyoutPalette, accentHex, generation);
         return root;
     }
 
-    private FrameworkElement BuildBatteryFlyoutLoadingContent(bool highContrast, TopBarFlyoutPalette flyoutPalette)
+    private FrameworkElement BuildBatteryFlyoutLoadingContent(bool highContrast, SystemFlyoutLook look)
     {
         var root = new StackPanel();
-        root.Children.Add(BuildFlyoutLoadingContent("电池与电源", highContrast, flyoutPalette));
-        AddBatteryFlyoutActions(root, highContrast, flyoutPalette);
+        root.Children.Add(BuildFlyoutLoadingContent("电池与电源", highContrast, look.Palette));
+        AddBatteryFlyoutActions(root, highContrast, look.Palette, look.AccentHex, _batteryFlyoutGeneration);
         return root;
     }
 
-    private void AddBatteryFlyoutActions(Panel root, bool highContrast, TopBarFlyoutPalette flyoutPalette)
+    private void AddBatteryFlyoutActions(
+        Panel root,
+        bool highContrast,
+        TopBarFlyoutPalette flyoutPalette,
+        string accentHex,
+        int generation)
     {
         var inkBrush = highContrast ? SystemColors.WindowTextBrush : FrozenBrush(flyoutPalette.Foreground);
+        AddScheduledShutdownSection(root, highContrast, flyoutPalette, inkBrush, accentHex, generation);
         root.Children.Add(CreateFlyoutDivider(highContrast, flyoutPalette));
         root.Children.Add(CreateFlyoutFooterButton(
             "关机或重启…",
@@ -1319,6 +1342,321 @@ public partial class TopBarWindow
                 CloseBatteryFlyout();
                 _environment.OpenSystemSettings("ms-settings:powersleep");
             }));
+    }
+
+    private void AddScheduledShutdownSection(
+        Panel root,
+        bool highContrast,
+        TopBarFlyoutPalette flyoutPalette,
+        Brush inkBrush,
+        string accentHex,
+        int generation)
+    {
+        root.Children.Add(CreateFlyoutDivider(highContrast, flyoutPalette));
+        var container = new StackPanel { Margin = new Thickness(4, 2, 4, 4) };
+        root.Children.Add(container);
+
+        void RenderSection(string? errorText = null, bool busy = false, bool offerCancelExisting = false)
+        {
+            StopShutdownCountdownTimer();
+            container.Children.Clear();
+
+            var mutedOpacity = highContrast ? 1.0 : 0.72;
+            container.Children.Add(new TextBlock
+            {
+                Text = "定时关机",
+                Foreground = inkBrush,
+                Opacity = mutedOpacity,
+                FontSize = 11,
+                FontWeight = FontWeights.Medium,
+                Margin = new Thickness(0, 0, 0, 6)
+            });
+
+            async Task RunShutdownOperationAsync(Func<Task<ScheduledShutdownResult>> operation)
+            {
+                if (_batteryShutdownBusy) return;
+                _batteryShutdownBusy = true;
+                _renderBatteryShutdownSection?.Invoke(null, true, false);
+                ScheduledShutdownResult result;
+                try
+                {
+                    result = await operation();
+                }
+                catch (Exception)
+                {
+                    result = new ScheduledShutdownResult(false, "定时关机操作失败，请稍后重试。");
+                }
+                finally
+                {
+                    _batteryShutdownBusy = false;
+                }
+                if (_closing || generation != _batteryFlyoutGeneration || _batteryFlyout?.IsOpen != true) return;
+                RenderSystemModules();
+                _renderBatteryShutdownSection?.Invoke(
+                    result.Succeeded ? null : result.Error,
+                    false,
+                    !result.Succeeded && result.ExistingSystemSchedule);
+            }
+
+            var scheduledUtc = _environment.ReadScheduledShutdownUtc();
+            if (scheduledUtc is { } targetUtc && targetUtc > DateTimeOffset.UtcNow)
+            {
+                var statusText = new TextBlock
+                {
+                    Foreground = inkBrush,
+                    FontSize = 12,
+                    FontWeight = FontWeights.SemiBold,
+                    TextWrapping = TextWrapping.Wrap
+                };
+                void UpdateCountdownText()
+                {
+                    var nowUtc = DateTimeOffset.UtcNow;
+                    if (targetUtc <= nowUtc)
+                    {
+                        _renderBatteryShutdownSection?.Invoke(null, _batteryShutdownBusy, false);
+                        return;
+                    }
+                    var remaining = ScheduledShutdownRules.FormatRemaining(targetUtc, nowUtc);
+                    var clock = ScheduledShutdownRules.FormatTargetClock(targetUtc.ToLocalTime(), DateTimeOffset.Now);
+                    statusText.Text = $"剩余 {remaining} · {clock}";
+                }
+                UpdateCountdownText();
+
+                var banner = new Border
+                {
+                    CornerRadius = new CornerRadius(7),
+                    Padding = new Thickness(10, 7, 10, 7),
+                    Margin = new Thickness(0, 0, 0, 6),
+                    Background = highContrast ? SystemColors.ControlBrush : FrozenBrush(flyoutPalette.BadgeBackground),
+                    Child = statusText
+                };
+                container.Children.Add(banner);
+
+                var cancelButton = CreateShutdownPillButton(
+                    busy ? "正在取消…" : "取消定时关机",
+                    "取消已设定的定时关机",
+                    highContrast,
+                    flyoutPalette,
+                    inkBrush,
+                    accentHex,
+                    emphasized: true,
+                    enabled: !busy,
+                    () => _ = RunShutdownOperationAsync(() => _environment.CancelScheduledShutdownAsync()));
+                cancelButton.HorizontalAlignment = System.Windows.HorizontalAlignment.Stretch;
+                container.Children.Add(cancelButton);
+
+                _shutdownCountdownTimer = new DispatcherTimer(
+                    TimeSpan.FromSeconds(1),
+                    DispatcherPriority.Background,
+                    (_, _) =>
+                    {
+                        if (_closing || generation != _batteryFlyoutGeneration || _batteryFlyout?.IsOpen != true)
+                        {
+                            StopShutdownCountdownTimer();
+                            return;
+                        }
+                        UpdateCountdownText();
+                    },
+                    Dispatcher);
+                _shutdownCountdownTimer.Start();
+            }
+            else
+            {
+                var presetsGrid = new UniformGrid { Columns = ScheduledShutdownRules.PresetMinutes.Length, Margin = new Thickness(0, 0, 0, 6) };
+                foreach (var minutes in ScheduledShutdownRules.PresetMinutes)
+                {
+                    var capturedMinutes = minutes;
+                    var presetButton = CreateShutdownPillButton(
+                        ScheduledShutdownRules.FormatPresetLabel(capturedMinutes),
+                        $"设定 {ScheduledShutdownRules.FormatDurationMinutes(capturedMinutes)} 后关机",
+                        highContrast,
+                        flyoutPalette,
+                        inkBrush,
+                        accentHex,
+                        emphasized: false,
+                        enabled: !busy,
+                        () => _ = RunShutdownOperationAsync(() => _environment.ScheduleShutdownAsync(capturedMinutes)));
+                    presetButton.Margin = new Thickness(2, 0, 2, 0);
+                    presetsGrid.Children.Add(presetButton);
+                }
+                container.Children.Add(presetsGrid);
+
+                var customRow = new Grid();
+                customRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                customRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                customRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                customRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+                var customLabel = new TextBlock
+                {
+                    Text = $"自定义 {ScheduledShutdownRules.FormatDurationMinutes(_customShutdownMinutes)}",
+                    Foreground = inkBrush,
+                    Opacity = mutedOpacity,
+                    FontSize = 11.5,
+                    HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                void UpdateCustomLabel() =>
+                    customLabel.Text = $"自定义 {ScheduledShutdownRules.FormatDurationMinutes(_customShutdownMinutes)}";
+
+                var minusBtn = CreateShutdownPillButton(
+                    "−",
+                    "减少 15 分钟",
+                    highContrast,
+                    flyoutPalette,
+                    inkBrush,
+                    accentHex,
+                    emphasized: false,
+                    enabled: !busy,
+                    () =>
+                    {
+                        _customShutdownMinutes = ScheduledShutdownRules.AdjustCustomMinutes(
+                            _customShutdownMinutes, -ScheduledShutdownRules.CustomStepMinutes);
+                        UpdateCustomLabel();
+                    });
+                minusBtn.MinWidth = 28;
+                Grid.SetColumn(minusBtn, 0);
+
+                Grid.SetColumn(customLabel, 1);
+
+                var plusBtn = CreateShutdownPillButton(
+                    "+",
+                    "增加 15 分钟",
+                    highContrast,
+                    flyoutPalette,
+                    inkBrush,
+                    accentHex,
+                    emphasized: false,
+                    enabled: !busy,
+                    () =>
+                    {
+                        _customShutdownMinutes = ScheduledShutdownRules.AdjustCustomMinutes(
+                            _customShutdownMinutes, ScheduledShutdownRules.CustomStepMinutes);
+                        UpdateCustomLabel();
+                    });
+                plusBtn.MinWidth = 28;
+                plusBtn.Margin = new Thickness(0, 0, 6, 0);
+                Grid.SetColumn(plusBtn, 2);
+
+                var startBtn = CreateShutdownPillButton(
+                    busy ? "设定中…" : "开始",
+                    "按自定义时长开始定时关机",
+                    highContrast,
+                    flyoutPalette,
+                    inkBrush,
+                    accentHex,
+                    emphasized: true,
+                    enabled: !busy,
+                    () =>
+                    {
+                        var targetMinutes = _customShutdownMinutes;
+                        _ = RunShutdownOperationAsync(() => _environment.ScheduleShutdownAsync(targetMinutes));
+                    });
+                startBtn.MinWidth = 48;
+                Grid.SetColumn(startBtn, 3);
+
+                customRow.Children.Add(minusBtn);
+                customRow.Children.Add(customLabel);
+                customRow.Children.Add(plusBtn);
+                customRow.Children.Add(startBtn);
+                container.Children.Add(customRow);
+            }
+
+            if (!string.IsNullOrWhiteSpace(errorText))
+            {
+                container.Children.Add(new TextBlock
+                {
+                    Text = errorText,
+                    Foreground = highContrast ? SystemColors.WindowTextBrush : FreezeColorBrush(Color.FromRgb(0xF5, 0x9E, 0x0B)),
+                    FontSize = 11,
+                    Margin = new Thickness(0, 6, 0, 0),
+                    TextWrapping = TextWrapping.Wrap
+                });
+                if (offerCancelExisting)
+                {
+                    var cancelExistingButton = CreateShutdownPillButton(
+                        busy ? "正在取消…" : "取消现有系统关机计划",
+                        "取消 Windows 当前已安排的关机或重启计划",
+                        highContrast,
+                        flyoutPalette,
+                        inkBrush,
+                        accentHex,
+                        emphasized: false,
+                        enabled: !busy,
+                        () => _ = RunShutdownOperationAsync(() => _environment.CancelScheduledShutdownAsync()));
+                    cancelExistingButton.HorizontalAlignment = System.Windows.HorizontalAlignment.Stretch;
+                    cancelExistingButton.Margin = new Thickness(0, 6, 0, 0);
+                    container.Children.Add(cancelExistingButton);
+                }
+            }
+        }
+
+        _renderBatteryShutdownSection = RenderSection;
+        RenderSection(busy: _batteryShutdownBusy);
+    }
+
+    private static SolidColorBrush FreezeColorBrush(Color color)
+    {
+        var brush = new SolidColorBrush(color);
+        brush.Freeze();
+        return brush;
+    }
+
+    private static Button CreateShutdownPillButton(
+        string text,
+        string automationName,
+        bool highContrast,
+        TopBarFlyoutPalette flyoutPalette,
+        Brush inkBrush,
+        string accentHex,
+        bool emphasized,
+        bool enabled,
+        Action onClick)
+    {
+        var accent = ParseColorOrDefault(accentHex, Color.FromRgb(0x1E, 0xA9, 0xFF));
+        var normalBg = highContrast
+            ? (emphasized ? SystemColors.HighlightBrush : SystemColors.ControlBrush)
+            : emphasized
+                ? FreezeColorBrush(Color.FromArgb(0xD8, accent.R, accent.G, accent.B))
+                : FrozenBrush(flyoutPalette.BadgeBackground);
+        var hoverBg = highContrast
+            ? SystemColors.HighlightBrush
+            : emphasized
+                ? FreezeColorBrush(accent)
+                : FrozenBrush(flyoutPalette.HoverRowBackground);
+        var fg = highContrast
+            ? (emphasized ? SystemColors.HighlightTextBrush : SystemColors.ControlTextBrush)
+            : emphasized
+                ? Brushes.White
+                : inkBrush;
+
+        var borderFactory = new FrameworkElementFactory(typeof(Border));
+        borderFactory.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(Control.BackgroundProperty));
+        borderFactory.SetValue(Border.CornerRadiusProperty, new CornerRadius(6));
+        borderFactory.SetValue(Border.PaddingProperty, new Thickness(6, 5, 6, 5));
+        var presenter = new FrameworkElementFactory(typeof(ContentPresenter));
+        presenter.SetValue(FrameworkElement.HorizontalAlignmentProperty, System.Windows.HorizontalAlignment.Center);
+        presenter.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
+        borderFactory.AppendChild(presenter);
+
+        var button = new Button
+        {
+            Content = text,
+            Background = normalBg,
+            Foreground = fg,
+            FontSize = 11.5,
+            FontWeight = emphasized ? FontWeights.SemiBold : FontWeights.Medium,
+            BorderThickness = new Thickness(0),
+            Cursor = Cursors.Hand,
+            IsEnabled = enabled,
+            Opacity = enabled ? 1.0 : 0.6,
+            Template = new ControlTemplate(typeof(Button)) { VisualTree = borderFactory }
+        };
+        AutomationProperties.SetName(button, automationName);
+        button.MouseEnter += (_, _) => { if (button.IsEnabled) button.Background = hoverBg; };
+        button.MouseLeave += (_, _) => button.Background = normalBg;
+        button.Click += (_, _) => onClick();
+        return button;
     }
 
     // ---------------------------------------------------------------- 网络与 Wi-Fi 浮层

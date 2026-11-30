@@ -87,6 +87,18 @@ internal interface ITopBarEnvironment
     /// <summary>Opens Windows' shutdown/restart selection dialog without confirming an action.</summary>
     void OpenShutdownDialog() { }
 
+    DateTimeOffset? ReadScheduledShutdownUtc() => null;
+
+    Task<ScheduledShutdownResult> ScheduleShutdownAsync(int minutes) =>
+        Task.FromResult(new ScheduledShutdownResult(false, "定时关机暂不可用。"));
+
+    Task<ScheduledShutdownResult> CancelScheduledShutdownAsync() =>
+        Task.FromResult(new ScheduledShutdownResult(false, "定时关机暂不可用。"));
+
+    IReadOnlySet<uint> ReadActiveAttentionProcessIds() => EmptyAttentionProcessIds;
+
+    private static readonly HashSet<uint> EmptyAttentionProcessIds = [];
+
     Task<TopBarAudioSnapshot> ReadAudioSnapshotAsync() => Task.FromResult(TopBarAudioSnapshot.Unavailable);
 
     Task<bool> SetMasterVolumeAsync(int percent) => Task.FromResult(false);
@@ -3640,6 +3652,11 @@ public sealed partial class TopBarWindow : Window
         }
     }
 
+    internal void RefreshSystemModules()
+    {
+        if (!_closing) RenderSystemModules();
+    }
+
     private void RenderSystemModules()
     {
         if (_facts is not { } facts)
@@ -3652,6 +3669,14 @@ public sealed partial class TopBarWindow : Window
             var (percent, status) = facts.Battery;
             var label = TopBarModuleRules.FormatBatteryLabel(percent, TopBarRules.EffectiveBatteryStyle(_state));
             var tooltip = TopBarModuleRules.FormatBatteryTooltip(percent, status);
+            if (ScheduledShutdownRules.FormatBatteryTooltipSummary(
+                    _environment.ReadScheduledShutdownUtc(),
+                    DateTimeOffset.UtcNow) is { } shutdownSummary)
+            {
+                tooltip = string.IsNullOrWhiteSpace(tooltip)
+                    ? shutdownSummary
+                    : $"{tooltip}\n{shutdownSummary}";
+            }
             ApplyIconTextModule(TopBarModuleKind.Battery, battery, label, tooltip);
             if (ModuleIcon(TopBarModuleKind.Battery) is { } batteryIcon)
             {

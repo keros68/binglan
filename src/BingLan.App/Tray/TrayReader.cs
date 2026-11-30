@@ -12,7 +12,14 @@ internal sealed record TrayEntry(string Key, string Name, string Source, uint Ex
 {
     internal TrayIdentity Identity => new(ExplorerProcessId, Key);
 }
-internal sealed record TrayPanelEntry(TrayIdentity Identity, string Name, string Source, BitmapSource? Thumbnail, TrayActivationOwner? ActivationOwner = null);
+internal sealed record TrayPanelEntry(
+    TrayIdentity Identity,
+    string Name,
+    string Source,
+    BitmapSource? Thumbnail,
+    TrayActivationOwner? ActivationOwner = null,
+    uint OwnerProcessId = 0,
+    string? ExecutablePath = null);
 internal sealed record ProbeNode(string Name, string Id, string Class, string Type, bool Offscreen, bool Enabled, string[] Patterns);
 internal sealed record ChildReport(string Handle, string Class, bool Visible, string[] RawFirstChildren, int? AccessibleChildren, string? Error);
 internal sealed record SurfaceReport(string Source, int ProcessId, string Class, ProbeNode[] Nodes, ChildReport[] Windows, string? Error);
@@ -106,7 +113,19 @@ internal static class TrayReader
                     var oldThumbnail = previous?.GetValueOrDefault(entry.Identity)?.Thumbnail;
                     thumbnail = CreateThumbnail(image, oldThumbnail);
                 }
-                snapshot[i] = new TrayPanelEntry(entry.Identity, artwork?.Name ?? entry.Name, entry.Source, thumbnail, artwork?.ActivationOwner);
+                var ownerPid = artwork?.OwnerProcessId ?? 0;
+                if (ownerPid == 0 && entry.Registration is { ProcessId: > 0 } reg)
+                {
+                    ownerPid = reg.ProcessId;
+                }
+                snapshot[i] = new TrayPanelEntry(
+                    entry.Identity,
+                    artwork?.Name ?? entry.Name,
+                    entry.Source,
+                    thumbnail,
+                    artwork?.ActivationOwner,
+                    ownerPid,
+                    artwork?.ExecutablePath);
             }
             var overflow = read.Report.Surfaces.Where(surface => surface.Source == "existing-overflow"
                 && surface.ProcessId == read.ExplorerProcessId).ToArray();
@@ -296,6 +315,91 @@ internal static class TrayReader
             error = exception.Message;
         }
         return new ChildReport($"0x{window:X}", Native.ClassName(window), Native.IsWindowVisible(window), children.ToArray(), accessibleCount, error);
+    }
+
+    /// <summary>
+    /// Attempts to directly click the unique tray icon belonging to <paramref name="targetProcessIds"/>
+    /// (for example a specific flashing account in dual WeChat) without opening the tray picker.
+    /// Re-verifies live process ownership right before invoking, retries once with taskbar reveal
+    /// when full-hide leaves the button unavailable, and returns <see langword="false"/> on
+    /// ambiguity, cancellation, or timeout so callers cleanly fall back to the tray panel.
+    /// </summary>
+    internal static async Task<bool> TryInvokeUniqueByProcessIdsAsync(
+        IReadOnlySet<uint> targetProcessIds,
+        CancellationToken token = default)
+    {
+        if (targetProcessIds.Count == 0 || token.IsCancellationRequested)
+        {
+            return false;
+        }
+
+        try
+        {
+            var snapshot = await ReadSnapshotAsync().WaitAsync(TimeSpan.FromSeconds(2), token);
+            if (snapshot is not { Entries.Length: > 0 } || token.IsCancellationRequested)
+            {
+                return false;
+            }
+
+            var candidates = snapshot.Entries
+                .Select((entry, index) => new BingLan.Core.TopBar.TrayAttentionCandidate(index, entry.OwnerProcessId, entry.ExecutablePath))
+                .ToArray();
+            var targetIndex = BingLan.Core.TopBar.TrayAttentionMatchRules.FindUniqueTargetIndex(candidates, targetProcessIds);
+            if (targetIndex < 0)
+            {
+                return false;
+            }
+
+            var matched = snapshot.Entries[targetIndex];
+            var verified = await Task.Run(() =>
+            {
+                if (token.IsCancellationRequested || !IsCurrentExplorer(matched.Identity.ExplorerProcessId))
+                {
+                    return false;
+                }
+                var live = SelectSnapshotEntries(Read());
+                var fresh = live?.FirstOrDefault(candidate => candidate.Identity == matched.Identity);
+                return fresh is not null && TrayIconArtwork.VerifyEntryBelongsToProcesses(fresh, targetProcessIds);
+            }, token).WaitAsync(TimeSpan.FromSeconds(2), token);
+            if (!verified || token.IsCancellationRequested)
+            {
+                return false;
+            }
+
+            var result = await InvokeAsync(
+                matched.Identity,
+                contextMenu: false,
+                token,
+                TrayPanelWindow.ActivateTrayAppAsync,
+                matched).WaitAsync(TimeSpan.FromSeconds(3), token);
+            if (result == "invoked")
+            {
+                return true;
+            }
+
+            if (!token.IsCancellationRequested && result is ("element-unavailable" or "invoke-unavailable"))
+            {
+                // Run on the caller's UI Dispatcher so TaskbarFullHideController stays thread-safe.
+                using var reveal = await Services.ShellSurfaceService.RevealTaskbarAsync();
+                if (token.IsCancellationRequested || reveal is not { Ready: true })
+                {
+                    return false;
+                }
+                result = await InvokeAsync(
+                    matched.Identity,
+                    contextMenu: false,
+                    token,
+                    TrayPanelWindow.ActivateTrayAppAsync,
+                    matched).WaitAsync(TimeSpan.FromSeconds(3), token);
+                return result == "invoked";
+            }
+
+            return false;
+        }
+        catch (Exception exception) when (exception is OperationCanceledException or TimeoutException)
+        {
+            return false;
+        }
     }
 
     internal static Task<string> InvokeAsync(

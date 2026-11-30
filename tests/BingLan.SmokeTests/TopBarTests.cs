@@ -33,6 +33,8 @@ public static class TopBarTests
         TestThemeTopBarFields();
         TestModuleOrderAndMigration();
         TestAdaptiveInkAndBackdropRules();
+        TestScheduledShutdownRules();
+        TestTrayAttentionMatchRules();
     }
 
     private static void TestDefaultsAndNormalize()
@@ -1354,6 +1356,78 @@ public static class TopBarTests
             "鼠标仍在弹层或锚点按钮内时不应自动收起");
         Assert(!TopBarControlRules.ShouldAutoCloseFlyoutOnLeave(1000, 5000, pointerInsideFlyoutOrAnchor: false, interactionBusy: true),
             "正在拖动滑条或扫描连接网络时不应自动收起");
+    }
+
+    private static void TestScheduledShutdownRules()
+    {
+        Assert(ScheduledShutdownRules.ClampMinutes(0) == 1
+            && ScheduledShutdownRules.ClampMinutes(9999) == 1440
+            && ScheduledShutdownRules.AdjustCustomMinutes(15, -15) == 1
+            && ScheduledShutdownRules.AdjustCustomMinutes(45, 15) == 60,
+            "定时关机分钟数应按 1..1440 钳制与步进");
+        Assert(ScheduledShutdownRules.ToSeconds(30) == 1800, "30 分钟应换算为 1800 秒");
+        Assert(ScheduledShutdownRules.FormatPresetLabel(30) == "30分"
+            && ScheduledShutdownRules.FormatPresetLabel(60) == "1小时"
+            && ScheduledShutdownRules.FormatDurationMinutes(90) == "1 小时 30 分",
+            "预设与自定义时长文案应清晰可读");
+
+        var nowUtc = new DateTimeOffset(2026, 11, 30, 10, 0, 0, TimeSpan.Zero);
+        Assert(ScheduledShutdownRules.FormatRemaining(nowUtc.AddMinutes(30), nowUtc) == "30 分 00 秒",
+            "一小时内倒计时应精确到秒");
+        Assert(ScheduledShutdownRules.FormatRemaining(nowUtc.AddMinutes(90), nowUtc) == "1 小时 30 分",
+            "超过一小时应显示小时与分钟");
+        Assert(ScheduledShutdownRules.FormatRemaining(nowUtc.AddSeconds(-1), nowUtc) == "即将关机",
+            "已到时应提示即将关机");
+
+        var nowLocal = new DateTimeOffset(2026, 11, 30, 23, 30, 0, TimeSpan.FromHours(8));
+        Assert(ScheduledShutdownRules.FormatTargetClock(nowLocal.AddMinutes(15), nowLocal) == "预计 23:45"
+            && ScheduledShutdownRules.FormatTargetClock(nowLocal.AddMinutes(60), nowLocal) == "预计 明天 00:30",
+            "跨日定时关机应标明明天");
+        Assert(ScheduledShutdownRules.FormatBatteryTooltipSummary(null, nowUtc) is null
+            && ScheduledShutdownRules.FormatBatteryTooltipSummary(nowUtc.AddSeconds(-5), nowUtc) is null
+            && ScheduledShutdownRules.FormatBatteryTooltipSummary(nowUtc.AddMinutes(30), nowUtc, TimeZoneInfo.Utc) is { } summary
+            && summary.Contains("定时关机：", StringComparison.Ordinal)
+            && summary.Contains("10:30", StringComparison.Ordinal),
+            "电量悬停摘要应只在存在有效定时关机时显示");
+    }
+
+    private static void TestTrayAttentionMatchRules()
+    {
+        const string wechatExe = @"C:\Program Files\Tencent\Weixin\Weixin.exe";
+        const string qqExe = @"C:\Program Files\Tencent\QQ\QQ.exe";
+        TrayAttentionCandidate[] dualWeChat =
+        [
+            new(0, 1001, wechatExe),
+            new(1, 2002, wechatExe),
+            new(2, 3003, qqExe)
+        ];
+
+        // 账号 2（PID 2002）收到消息时，应唯一命中索引 1，既能直接点击也能精确高亮。
+        Assert(TrayAttentionMatchRules.FindUniqueTargetIndex(dualWeChat, new HashSet<uint> { 2002, 2099 }) == 1,
+            "双开微信唯一匹配到闪烁进程时应返回精确图标索引");
+        Assert(TrayAttentionMatchRules.FindUniqueTargetIndex(dualWeChat, new HashSet<uint> { 1001, 2002 }) == -1,
+            "多个托盘图标同时命中目标进程集合时应判定歧义不盲点");
+
+        var highlighted = TrayAttentionMatchRules.FindHighlightedIndices(
+            dualWeChat,
+            new HashSet<uint> { 2002 },
+            new HashSet<string>(StringComparer.OrdinalIgnoreCase) { wechatExe });
+        Assert(highlighted.Count == 1 && highlighted.Contains(1),
+            "托盘高亮应只标亮正在闪烁的微信账号 2，不得误标账号 1");
+
+        // 若双开微信都未能解析 PID，则不得按路径盲目把两个图标都标亮。
+        TrayAttentionCandidate[] unresolvedDual =
+        [
+            new(0, 0, wechatExe),
+            new(1, 0, wechatExe),
+            new(2, 0, qqExe)
+        ];
+        var unresolvedHighlights = TrayAttentionMatchRules.FindHighlightedIndices(
+            unresolvedDual,
+            new HashSet<uint> { 2002 },
+            new HashSet<string>(StringComparer.OrdinalIgnoreCase) { wechatExe, qqExe });
+        Assert(!unresolvedHighlights.Contains(0) && !unresolvedHighlights.Contains(1) && unresolvedHighlights.Contains(2),
+            "未解析 PID 时多图标应用不盲标，单图标应用可按路径回退标亮");
     }
 
     [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
