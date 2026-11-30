@@ -25,6 +25,25 @@
             <StackPanel Orientation="Vertical"/>
         </ItemsPanelTemplate>
 
+        <!-- 无底纹纯图标态下的图标文字投影，确保在亮色和花哨壁纸上保持可读。 -->
+        <DropShadowEffect x:Key="FramelessIconTextShadow"
+                          BlurRadius="3"
+                          ShadowDepth="1"
+                          Direction="270"
+                          Opacity="0.88"
+                          Color="#FF000000"/>
+
+        <Style x:Key="FramelessIconNameTextStyle" TargetType="TextBlock">
+            <Setter Property="Foreground"
+                    Value="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsFramelessVisual, RelativeSource={RelativeSource AncestorType={x:Type local:FileBoxWindow}}}" Value="True">
+                    <Setter Property="Foreground" Value="#FFFFFFFF"/>
+                    <Setter Property="Effect" Value="{StaticResource FramelessIconTextShadow}"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
         <!-- Shared by every tile; the menu targets whichever tile right-clicked it, and a
              right click inside a multi-selection swaps in the batch menu instead. -->
         <ContextMenu x:Key="FileTileContextMenu"
@@ -47,6 +66,10 @@
             <MenuItem Header="移除映射" Click="RemoveMapping_Click"/>
             <Separator Tag="DeleteOriginal"/>
             <MenuItem Header="删除到回收站…" Tag="DeleteOriginal" Click="DeleteOriginal_Click"/>
+            <Separator Tag="UnclaimedArea" Visibility="Collapsed"/>
+            <MenuItem Header="显示未归类边框与工具栏" Tag="UnclaimedArea" Visibility="Collapsed" Click="RevealUnclaimedChrome_Click"/>
+            <MenuItem Header="隐藏底纹和边框（仅显示图标）" Tag="UnclaimedFrameless" IsCheckable="True" Visibility="Collapsed" Click="ToggleUnclaimedFrameless_Click"/>
+            <MenuItem Header="暂时隐藏未归类" Tag="UnclaimedArea" Visibility="Collapsed" Click="TemporarilyHideButton_Click"/>
         </ContextMenu>
 
         <!-- Acts on the whole selection; headers are filled in when the menu opens. -->
@@ -176,6 +199,9 @@
                             <ContentPresenter/>
                         </Border>
                         <ControlTemplate.Triggers>
+                            <DataTrigger Binding="{Binding IsFramelessVisual, RelativeSource={RelativeSource AncestorType={x:Type local:FileBoxWindow}}}" Value="True">
+                                <Setter TargetName="TileSurface" Property="Background" Value="#01FFFFFF"/>
+                            </DataTrigger>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="TileSurface" Property="Background" Value="{DynamicResource CardInteractiveHoverBrush}"/>
                             </Trigger>
@@ -211,7 +237,7 @@
                            Stretch="Uniform"/>
                     <StackPanel Grid.Row="1" Margin="1,2,1,0">
                         <TextBlock HorizontalAlignment="Center"
-                                   Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                                   Style="{StaticResource FramelessIconNameTextStyle}"
                                    FontSize="{StaticResource CardFont.Body}"
                                    TextAlignment="Center"
                                    TextTrimming="CharacterEllipsis"
@@ -278,6 +304,9 @@
                             <ContentPresenter VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
+                            <DataTrigger Binding="{Binding IsFramelessVisual, RelativeSource={RelativeSource AncestorType={x:Type local:FileBoxWindow}}}" Value="True">
+                                <Setter TargetName="RowSurface" Property="Background" Value="#01FFFFFF"/>
+                            </DataTrigger>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="RowSurface" Property="Background" Value="{DynamicResource CardInteractiveHoverBrush}"/>
                             </Trigger>
@@ -319,7 +348,7 @@
                                    Margin="8,0,0,0"
                                    Visibility="Collapsed"/>
                         <TextBlock VerticalAlignment="Center"
-                                   Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                                   Style="{StaticResource FramelessIconNameTextStyle}"
                                    FontSize="{StaticResource CardFont.Body}"
                                    TextTrimming="CharacterEllipsis"
                                    Text="{Binding Name}">
@@ -377,8 +406,18 @@
                 CornerRadius="{Binding SurfaceCornerRadius, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
                 Visibility="Collapsed"/>
         <Grid x:Name="BodySurface"
-              Background="{Binding WidgetBackgroundBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
               ClipToBounds="True">
+            <Grid.Style>
+                <Style TargetType="Grid">
+                    <Setter Property="Background"
+                            Value="{Binding WidgetBackgroundBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"/>
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding IsFramelessVisual, RelativeSource={RelativeSource AncestorType={x:Type local:FileBoxWindow}}}" Value="True">
+                            <Setter Property="Background" Value="Transparent"/>
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </Grid.Style>
             <Grid.RenderTransform>
                 <TranslateTransform x:Name="EdgeDockSlideTransform"/>
             </Grid.RenderTransform>
@@ -414,6 +453,18 @@
                     VerticalAlignment="Top"
                     Background="Transparent"
                     CornerRadius="{Binding HeaderCornerRadius, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}">
+                <Border.Style>
+                    <Style TargetType="Border">
+                        <Setter Property="Opacity" Value="1"/>
+                        <Setter Property="IsHitTestVisible" Value="True"/>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsFramelessVisual, RelativeSource={RelativeSource AncestorType={x:Type local:FileBoxWindow}}}" Value="True">
+                                <Setter Property="Opacity" Value="0"/>
+                                <Setter Property="IsHitTestVisible" Value="False"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
                 <Grid>
                     <Grid Margin="16,0,12,0">
                         <Grid.ColumnDefinitions>
@@ -585,10 +636,19 @@
                     <RowDefinition Height="44"/>
                 </Grid.RowDefinitions>
             <Grid>
-                <ScrollViewer Margin="14,6,6,2"
-                              Style="{StaticResource CardScrollViewerStyle}"
-                              VerticalScrollBarVisibility="Auto"
+                <ScrollViewer x:Name="FileListScrollViewer"
+                              Margin="14,6,6,2"
                               HorizontalScrollBarVisibility="Disabled">
+                    <ScrollViewer.Style>
+                        <Style TargetType="ScrollViewer" BasedOn="{StaticResource CardScrollViewerStyle}">
+                            <Setter Property="VerticalScrollBarVisibility" Value="Auto"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsFramelessVisual, RelativeSource={RelativeSource AncestorType={x:Type local:FileBoxWindow}}}" Value="True">
+                                    <Setter Property="VerticalScrollBarVisibility" Value="Hidden"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </ScrollViewer.Style>
                     <ItemsControl x:Name="FileList"
                                   Focusable="False"
                                   IsTabStop="False"/>
@@ -625,7 +685,19 @@
                 </Canvas>
             </Grid>
 
-            <Grid Grid.Row="1" Margin="17,0,17,7">
+            <Grid x:Name="FooterBar" Grid.Row="1" Margin="17,0,17,7">
+                <Grid.Style>
+                    <Style TargetType="Grid">
+                        <Setter Property="Opacity" Value="1"/>
+                        <Setter Property="IsHitTestVisible" Value="True"/>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsFramelessVisual, RelativeSource={RelativeSource AncestorType={x:Type local:FileBoxWindow}}}" Value="True">
+                                <Setter Property="Opacity" Value="0"/>
+                                <Setter Property="IsHitTestVisible" Value="False"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Grid.Style>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
@@ -682,7 +754,18 @@
                     BorderBrush="{Binding WidgetBorderBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
                     BorderThickness="{Binding WidgetBorderThickness, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
                     CornerRadius="{Binding SurfaceCornerRadius, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
-                    IsHitTestVisible="False"/>
+                    IsHitTestVisible="False">
+                <Border.Style>
+                    <Style TargetType="Border">
+                        <Setter Property="Visibility" Value="Visible"/>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsFramelessVisual, RelativeSource={RelativeSource AncestorType={x:Type local:FileBoxWindow}}}" Value="True">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
+            </Border>
         </Grid>
     </Grid>
 </local:WidgetWindowBase>

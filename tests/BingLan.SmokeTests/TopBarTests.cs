@@ -35,6 +35,7 @@ public static class TopBarTests
         TestAdaptiveInkAndBackdropRules();
         TestScheduledShutdownRules();
         TestTrayAttentionMatchRules();
+        TestTrayAccessibleFilterRules();
     }
 
     private static void TestDefaultsAndNormalize()
@@ -1428,6 +1429,45 @@ public static class TopBarTests
             new HashSet<string>(StringComparer.OrdinalIgnoreCase) { wechatExe, qqExe });
         Assert(!unresolvedHighlights.Contains(0) && !unresolvedHighlights.Contains(1) && unresolvedHighlights.Contains(2),
             "未解析 PID 时多图标应用不盲标，单图标应用可按路径回退标亮");
+    }
+
+    private static void TestTrayAccessibleFilterRules()
+    {
+        Assert(TrayAccessibleFilterRules.IsOverflowChevronName("显示隐藏的图标")
+            && TrayAccessibleFilterRules.IsOverflowChevronName("Show hidden icons")
+            && TrayAccessibleFilterRules.IsOverflowChevronName("  show hidden icons ")
+            && TrayAccessibleFilterRules.IsOverflowChevronName("Notification Chevron")
+            && !TrayAccessibleFilterRules.IsOverflowChevronName("QQ")
+            && !TrayAccessibleFilterRules.IsOverflowChevronName("蓝牙设备")
+            && !TrayAccessibleFilterRules.IsOverflowChevronName(""),
+            "折叠箭头名称判定应准确拦截中英文折叠按钮并放行普通应用");
+
+        var chevron = new TrayIconBounds(1500, 1032, 24, 48);
+        var pinnedA = new TrayIconBounds(1524, 1032, 32, 48);
+        var pinnedB = new TrayIconBounds(1556, 1032, 32, 48);
+        var items = new (string Id, TrayIconBounds Bounds)[]
+        {
+            ("overflow-qq", chevron),
+            ("overflow-bt", new TrayIconBounds(1501, 1032, 24, 48)),
+            ("pinned-huorong-usb", pinnedA),
+            ("pinned-huorong-main", pinnedB),
+            ("empty-bounds", new TrayIconBounds(0, 0, 0, 0))
+        };
+
+        var filteredWithoutChevron = TrayAccessibleFilterRules.FilterExclusiveTaskbarCandidates(
+            items, item => item.Bounds, chevronBounds: null);
+        Assert(filteredWithoutChevron.Select(item => item.Id).SequenceEqual(["pinned-huorong-usb", "pinned-huorong-main"]),
+            "未提供折叠箭头坐标时，共享同一矩形的多个折叠区图标应整簇排除，且保留相邻的同应用双常显图标");
+
+        var singleOverflow = new (string Id, TrayIconBounds Bounds)[]
+        {
+            ("overflow-only-one", new TrayIconBounds(1500, 1033, 24, 48)),
+            ("pinned-main", pinnedA)
+        };
+        var filteredWithChevron = TrayAccessibleFilterRules.FilterExclusiveTaskbarCandidates(
+            singleOverflow, item => item.Bounds, chevronBounds: chevron);
+        Assert(filteredWithChevron.Select(item => item.Id).SequenceEqual(["pinned-main"]),
+            "仅有单个折叠区图标时，命中已知折叠箭头矩形应被排除，避免点击弹出原生托盘");
     }
 
     [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]

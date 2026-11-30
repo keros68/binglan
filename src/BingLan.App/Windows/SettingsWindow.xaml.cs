@@ -2815,12 +2815,10 @@ public partial class SettingsWindow : Window
         _loadingFileBoxAutomation = true;
         try
         {
-            var forced = _maintenance.IsCleanDesktopEnabled();
-            FileBoxAutomationCheckBox.IsChecked = forced || _maintenance.IsFileBoxAutomationEnabled();
-            FileBoxAutomationCheckBox.IsEnabled = !forced;
-            FileBoxAutomationRow.Description = forced
-                ? "隐藏桌面图标时自动开启"
-                : "自动收纳新的桌面项目，只记路径不搬原文件；对所有文件收纳盒生效";
+            FileBoxAutomationCheckBox.IsChecked = _maintenance.IsFileBoxAutomationEnabled();
+            FileBoxAutomationCheckBox.IsEnabled = true;
+            FileBoxAutomationRow.Description =
+                "自动收纳符合规则的新桌面项目，只记路径不搬原文件；关闭时新项目留在桌面或「未归类」区";
             FileBoxDeleteOriginalsCheckBox.IsChecked = _maintenance.IsFileBoxDeleteOriginalsEnabled();
             HeaderToolsOnHoverCheckBox.IsChecked = _maintenance.IsHeaderToolsOnHover();
         }
@@ -2832,7 +2830,7 @@ public partial class SettingsWindow : Window
 
     private void FileBoxAutomationCheckBox_Changed(object sender, RoutedEventArgs e)
     {
-        if (_loadingFileBoxAutomation || _maintenance.IsCleanDesktopEnabled())
+        if (_loadingFileBoxAutomation)
         {
             return;
         }

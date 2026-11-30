@@ -13,6 +13,9 @@ public static class UnclaimedDesktopRules
         ClearDismissed(state);
     }
 
+    public static void SetFrameless(AppState state, bool frameless) =>
+        state.UnclaimedDesktopFrameless = frameless;
+
     public static void ClearDismissed(AppState state) => state.UnclaimedDesktopDismissedPaths.Clear();
 
     public static List<string> NormalizePaths(IEnumerable<string>? paths) =>
@@ -44,8 +47,58 @@ public static class UnclaimedDesktopRules
         state.CleanDesktopEnabled && state.UnclaimedDesktopEnabled
         && view is { Items.Count: > 0 } && !ShouldShowWindow(state, view);
 
-    public static bool IsAutomationEffective(AppState state) =>
+    /// <summary>
+    /// Whether filesystem watching should run to keep the unclaimed-desktop area in sync
+    /// and clear mappings whose originals were deleted.
+    /// </summary>
+    public static bool ShouldWatchMappings(AppState state) =>
         state.FileBoxAutomationEnabled || state.CleanDesktopEnabled;
+
+    /// <summary>
+    /// Whether newly appearing desktop items are automatically routed into existing ordinary
+    /// boxes. Decoupled from <see cref="AppState.CleanDesktopEnabled"/> so new items land in
+    /// the unclaimed-desktop area until the user moves or organises them, unless auto-refresh
+    /// is explicitly enabled.
+    /// </summary>
+    public static bool ShouldAutoCollectIntoOrdinaryBoxes(AppState state) =>
+        state.FileBoxAutomationEnabled;
+
+    public static bool IsAutomationEffective(AppState state) =>
+        ShouldWatchMappings(state);
+
+    /// <summary>
+    /// Whether the unclaimed-desktop box should hide its card chrome (background, border,
+    /// header and footer) while idle and display only its icons directly on the wallpaper.
+    /// </summary>
+    public static bool ShouldUseFramelessIdleVisual(
+        bool isUnclaimedDesktop,
+        bool framelessEnabled,
+        bool isHideWhenIdleEnabled,
+        bool isEdgeDocked,
+        bool isCollapsed,
+        bool isHighContrast,
+        bool isChromeRevealed,
+        bool isInteractionActive,
+        bool isDraggingOrResizing,
+        bool isWidgetSelected,
+        bool isKeyboardFocusWithin,
+        bool isPeekRevealed,
+        bool isSettingsRevealed)
+    {
+        if (!isUnclaimedDesktop || !framelessEnabled || isHideWhenIdleEnabled
+            || isEdgeDocked || isCollapsed || isHighContrast)
+        {
+            return false;
+        }
+
+        return !isChromeRevealed
+            && !isInteractionActive
+            && !isDraggingOrResizing
+            && !isWidgetSelected
+            && !isKeyboardFocusWithin
+            && !isPeekRevealed
+            && !isSettingsRevealed;
+    }
 
     public static void Normalize(IEnumerable<FileBoxState> boxes)
     {

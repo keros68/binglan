@@ -13,8 +13,25 @@ public sealed partial class WidgetCoordinator
     private FileBoxState? UnclaimedDesktopBox =>
         _state.FileBoxes.FirstOrDefault(box => box.IsUnclaimedDesktop);
 
-    private (bool Enabled, bool TemporarilyHidden) ReadUnclaimedDesktopSettings() =>
-        (_state.UnclaimedDesktopEnabled, UnclaimedDesktopRules.IsTemporarilyHidden(_state, UnclaimedDesktopBox));
+    private (bool Enabled, bool Frameless, bool TemporarilyHidden) ReadUnclaimedDesktopSettings() =>
+        (_state.UnclaimedDesktopEnabled, _state.UnclaimedDesktopFrameless,
+            UnclaimedDesktopRules.IsTemporarilyHidden(_state, UnclaimedDesktopBox));
+
+    private void SetUnclaimedDesktopFrameless(bool frameless)
+    {
+        if (frameless == _state.UnclaimedDesktopFrameless)
+        {
+            return;
+        }
+
+        UnclaimedDesktopRules.SetFrameless(_state, frameless);
+        if (_windows.OfType<FileBoxWindow>().FirstOrDefault(box => box.IsUnclaimedDesktop) is { } window)
+        {
+            window.SetUnclaimedFramelessEnabled(frameless);
+        }
+        _settingsWindow?.RefreshUnclaimedDesktopSettings();
+        ScheduleSave();
+    }
 
     private void SetUnclaimedDesktopEnabled(bool enabled)
     {
@@ -138,8 +155,13 @@ public sealed partial class WidgetCoordinator
         }
         else if (!window.IsVisible)
         {
+            window.SetUnclaimedFramelessEnabled(_state.UnclaimedDesktopFrameless);
             ShowRootWindow(window);
             _edgeDock.ApplyAll();
+        }
+        else
+        {
+            window.SetUnclaimedFramelessEnabled(_state.UnclaimedDesktopFrameless);
         }
         if (_unclaimedHighlightPaths.Count > 0)
         {

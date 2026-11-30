@@ -116,12 +116,59 @@ internal static class UnclaimedDesktopTests
         Refresh();
 
         var state = new AppState { CleanDesktopEnabled = true, FileBoxes = [view, ordinary] };
-        Assert(UnclaimedDesktopRules.IsAutomationEffective(state) && !state.FileBoxAutomationEnabled,
-            "隐藏图标时应使用有效开关，不应改写已保存的自动刷新开关");
+        Assert(UnclaimedDesktopRules.ShouldWatchMappings(state)
+            && UnclaimedDesktopRules.IsAutomationEffective(state)
+            && !UnclaimedDesktopRules.ShouldAutoCollectIntoOrdinaryBoxes(state)
+            && !state.FileBoxAutomationEnabled,
+            "隐藏图标时应继续监听桌面刷新未归类，但不强制开启自动收纳到普通盒");
         state.CleanDesktopEnabled = false;
-        Assert(!UnclaimedDesktopRules.IsAutomationEffective(state), "关闭隐藏图标后应恢复原开关");
+        Assert(!UnclaimedDesktopRules.ShouldWatchMappings(state)
+            && !UnclaimedDesktopRules.ShouldAutoCollectIntoOrdinaryBoxes(state),
+            "关闭隐藏图标后应停止监听并保持原开关");
         state.FileBoxAutomationEnabled = true;
-        Assert(UnclaimedDesktopRules.IsAutomationEffective(state), "原开关开启时应继续刷新");
+        Assert(UnclaimedDesktopRules.ShouldWatchMappings(state)
+            && UnclaimedDesktopRules.ShouldAutoCollectIntoOrdinaryBoxes(state),
+            "显式开启自动刷新后应监听并自动收纳到普通盒");
+
+        Assert(UnclaimedDesktopRules.ShouldUseFramelessIdleVisual(
+            isUnclaimedDesktop: true, framelessEnabled: true, isHideWhenIdleEnabled: false,
+            isEdgeDocked: false, isCollapsed: false, isHighContrast: false,
+            isChromeRevealed: false, isInteractionActive: false, isDraggingOrResizing: false,
+            isWidgetSelected: false, isKeyboardFocusWithin: false, isPeekRevealed: false,
+            isSettingsRevealed: false),
+            "未归类开启无底纹且空闲时应进入纯图标透明态");
+        Assert(!UnclaimedDesktopRules.ShouldUseFramelessIdleVisual(
+            isUnclaimedDesktop: false, framelessEnabled: true, isHideWhenIdleEnabled: false,
+            isEdgeDocked: false, isCollapsed: false, isHighContrast: false,
+            isChromeRevealed: false, isInteractionActive: false, isDraggingOrResizing: false,
+            isWidgetSelected: false, isKeyboardFocusWithin: false, isPeekRevealed: false,
+            isSettingsRevealed: false),
+            "普通收纳盒不应进入未归类无底纹纯图标态");
+        Assert(!UnclaimedDesktopRules.ShouldUseFramelessIdleVisual(
+            isUnclaimedDesktop: true, framelessEnabled: true, isHideWhenIdleEnabled: false,
+            isEdgeDocked: false, isCollapsed: false, isHighContrast: false,
+            isChromeRevealed: true, isInteractionActive: false, isDraggingOrResizing: false,
+            isWidgetSelected: false, isKeyboardFocusWithin: false, isPeekRevealed: false,
+            isSettingsRevealed: false)
+            && !UnclaimedDesktopRules.ShouldUseFramelessIdleVisual(
+                isUnclaimedDesktop: true, framelessEnabled: true, isHideWhenIdleEnabled: false,
+                isEdgeDocked: false, isCollapsed: false, isHighContrast: false,
+                isChromeRevealed: false, isInteractionActive: true, isDraggingOrResizing: false,
+                isWidgetSelected: false, isKeyboardFocusWithin: false, isPeekRevealed: false,
+                isSettingsRevealed: false)
+            && !UnclaimedDesktopRules.ShouldUseFramelessIdleVisual(
+                isUnclaimedDesktop: true, framelessEnabled: true, isHideWhenIdleEnabled: false,
+                isEdgeDocked: false, isCollapsed: false, isHighContrast: true,
+                isChromeRevealed: false, isInteractionActive: false, isDraggingOrResizing: false,
+                isWidgetSelected: false, isKeyboardFocusWithin: false, isPeekRevealed: false,
+                isSettingsRevealed: false)
+            && !UnclaimedDesktopRules.ShouldUseFramelessIdleVisual(
+                isUnclaimedDesktop: true, framelessEnabled: true, isHideWhenIdleEnabled: true,
+                isEdgeDocked: false, isCollapsed: false, isHighContrast: false,
+                isChromeRevealed: false, isInteractionActive: false, isDraggingOrResizing: false,
+                isWidgetSelected: false, isKeyboardFocusWithin: false, isPeekRevealed: false,
+                isSettingsRevealed: false),
+            "显形、交互、高对比度或整盒隐藏时应退出无底纹纯图标态");
         view.CollectExtensions = [".txt"];
         view.DesktopCategory = DesktopGroupCategory.Files;
         var distribution = FileMappingService.Distribute([keep], boxes);
@@ -204,8 +251,8 @@ internal static class UnclaimedDesktopTests
         FileMappingService.AddPrepared(view, [original]);
         var originalMapping = view.Items.Single().Id;
 
-        Assert(new AppState() is { UnclaimedDesktopEnabled: true, UnclaimedDesktopDismissedPaths.Count: 0 },
-            "新状态默认显示未归类文件");
+        Assert(new AppState() is { UnclaimedDesktopEnabled: true, UnclaimedDesktopFrameless: true, UnclaimedDesktopDismissedPaths.Count: 0 },
+            "新状态默认显示未归类文件且启用无底纹纯图标模式");
         var legacy = new AppState
         {
             SchemaVersion = 72, CleanDesktopEnabled = true, FileBoxes = [view],
@@ -283,8 +330,13 @@ internal static class UnclaimedDesktopTests
             {"SchemaVersion":73,"UnclaimedDesktopMode":2,"unclaimedDesktopTargetBoxId":null,"FutureSetting":1}
             """);
         var preview = store.Load();
-        Assert(preview.UnclaimedDesktopEnabled && preview.ExtensionData?.Keys.SequenceEqual(["FutureSetting"]) == true,
-            "旧预览字段应清除，缺少新字段采用默认值并保留其他扩展字段");
+        Assert(preview.UnclaimedDesktopEnabled && preview.UnclaimedDesktopFrameless
+            && preview.ExtensionData?.Keys.SequenceEqual(["FutureSetting"]) == true,
+            "旧预览字段应清除，版本 73 迁移应默认开启无底纹模式并保留其他扩展字段");
+
+        UnclaimedDesktopRules.SetFrameless(preview, false);
+        store.Save(preview);
+        Assert(!store.Load().UnclaimedDesktopFrameless, "关闭无底纹模式后重启应保留设置");
     }
 
     private static void TestOneBoxPerFile(string root)
@@ -307,6 +359,32 @@ internal static class UnclaimedDesktopTests
         var elsewhere = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { loose };
         Assert(FileMappingService.Distribute([loose], [category], elsewhere).ByBox.Count == 0,
             "其他屏幕盒子里的项目也不再分配");
+
+        var desktopFolder = Directory.CreateDirectory(Path.Combine(desktop, "work-folder")).FullName;
+        var folderCategory = new FileBoxState { Title = "文件夹", DesktopCategory = DesktopGroupCategory.Folders };
+        mine.Items.Add(new FileMappingState { Path = desktopFolder + Path.DirectorySeparatorChar, Order = mine.Items.Count });
+        var folderOrganised = FileMappingService.Distribute([desktopFolder], [folderCategory, mine, view]);
+        Assert(folderOrganised.ByBox.Count == 0 && folderOrganised.Unclaimed.Count == 0,
+            "带末尾分隔符的已收纳文件夹路径在自动整理时不应重复映射");
+
+        folderCategory.Items.Add(new FileMappingState { Path = desktopFolder, Order = 0 });
+        var folderDuplicates = FileMappingService.FindDuplicates([folderCategory, mine, view]);
+        Assert(folderDuplicates.Count == 1
+            && FileMappingService.RemoveDuplicates(folderDuplicates) == 1
+            && folderCategory.Items.Count == 0
+            && mine.Items.Any(item => item.Path == desktopFolder + Path.DirectorySeparatorChar),
+            "带与不带末尾分隔符的重复文件夹映射应可被检出并成功清理");
+        mine.Items.RemoveAll(item => item.Path.StartsWith(desktopFolder, StringComparison.OrdinalIgnoreCase));
+
+        var plainSibling = Path.Combine(desktop, "item");
+        var ideographicSpaceSibling = Path.Combine(desktop, "item\u3000");
+        File.WriteAllText(plainSibling, "plain");
+        File.WriteAllText(ideographicSpaceSibling, "space");
+        var spaceBox = new FileBoxState { Title = "空白字符保护" };
+        Assert(FileMappingService.AddExisting(spaceBox, [ideographicSpaceSibling]) == 1
+            && spaceBox.Items.Single().Path == ideographicSpaceSibling
+            && FileMappingService.NormalizePath(ideographicSpaceSibling) == ideographicSpaceSibling,
+            "路径规范化不得裁剪文件名末尾合法的空白字符（如全角空格 U+3000）");
 
         // Adding by hand moves the item and keeps its custom name.
         mine.Items.Single().Title = "我的名称";

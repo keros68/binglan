@@ -71,20 +71,25 @@ public static class FileMappingService
     {
         ArgumentNullException.ThrowIfNull(paths);
         claimed ??= ClaimedPaths(boxes);
-        return Distribute(ClassifyDesktopEntries(paths.Where(path => !claimed.Contains(path))), boxes,
+        return Distribute(ClassifyDesktopEntries(paths.Where(path => !claimed.Contains(NormalizePath(path)))), boxes,
             automaticCandidates: null);
     }
+
+    public static string NormalizePath(string path) =>
+        string.IsNullOrEmpty(path) || IsShellEntry(path)
+            ? path
+            : Path.TrimEndingDirectorySeparator(path);
 
     /// <summary>Paths held by any box. The unclaimed-items view does not count.</summary>
     public static HashSet<string> ClaimedPaths(IEnumerable<FileBoxState> boxes) =>
         boxes.Where(box => !box.IsUnclaimedDesktop).SelectMany(box => box.Items)
-            .Select(item => item.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            .Select(item => NormalizePath(item.Path)).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
     public static IReadOnlyList<string> WithoutPathsClaimedByOtherBoxes(IEnumerable<FileBoxState> boxes,
         FileBoxState target, IReadOnlyList<string> paths)
     {
         var claimed = ClaimedPaths(boxes.Where(box => box.Id != target.Id));
-        return paths.Where(path => !claimed.Contains(path)).ToArray();
+        return paths.Where(path => !claimed.Contains(NormalizePath(path))).ToArray();
     }
 
     /// <summary>
@@ -94,18 +99,22 @@ public static class FileMappingService
     public static IReadOnlyList<FileBoxState> ReleaseFromOtherBoxes(IEnumerable<FileBoxState> boxes,
         FileBoxState target, IReadOnlyList<FileMappingState> added)
     {
-        var incoming = added.ToDictionary(item => item.Path, StringComparer.OrdinalIgnoreCase);
+        var incoming = new Dictionary<string, FileMappingState>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in added)
+        {
+            incoming.TryAdd(NormalizePath(item.Path), item);
+        }
         var released = new List<FileBoxState>();
         foreach (var box in boxes.Where(box => !box.IsUnclaimedDesktop && box.Id != target.Id).ToList())
         {
-            var leaving = box.Items.Where(item => incoming.ContainsKey(item.Path)).ToList();
+            var leaving = box.Items.Where(item => incoming.ContainsKey(NormalizePath(item.Path))).ToList();
             if (leaving.Count == 0)
             {
                 continue;
             }
             foreach (var item in leaving)
             {
-                var arrival = incoming[item.Path];
+                var arrival = incoming[NormalizePath(item.Path)];
                 if (string.IsNullOrWhiteSpace(arrival.Title))
                 {
                     arrival.Title = item.Title;
@@ -132,7 +141,7 @@ public static class FileMappingService
 
         return boxes.Where(box => !box.IsUnclaimedDesktop)
             .SelectMany(box => box.Items.Select(item => (Box: box, Item: item)))
-            .GroupBy(entry => entry.Item.Path, StringComparer.OrdinalIgnoreCase)
+            .GroupBy(entry => NormalizePath(entry.Item.Path), StringComparer.OrdinalIgnoreCase)
             .Select(group => group.DistinctBy(entry => entry.Box.Id).OrderBy(entry => Rank(entry.Box)).ToList())
             .Where(copies => copies.Count > 1)
             .Select(copies => new DuplicateMapping(
@@ -147,18 +156,19 @@ public static class FileMappingService
         var removed = 0;
         foreach (var duplicate in duplicates)
         {
+            var target = NormalizePath(duplicate.Path);
             // The kept copy may have been removed while the list was open.
-            if (duplicate.Keep.Items.All(item => !StringComparer.OrdinalIgnoreCase.Equals(item.Path, duplicate.Path)))
+            if (duplicate.Keep.Items.All(item => !StringComparer.OrdinalIgnoreCase.Equals(NormalizePath(item.Path), target)))
             {
                 continue;
             }
             foreach (var box in duplicate.Others)
             {
                 var count = box.Items.RemoveAll(
-                    item => StringComparer.OrdinalIgnoreCase.Equals(item.Path, duplicate.Path));
+                    item => StringComparer.OrdinalIgnoreCase.Equals(NormalizePath(item.Path), target));
                 if (count > 0)
                 {
-                    ExcludeAutoCollection(box, duplicate.Path);
+                    ExcludeAutoCollection(box, target);
                     Normalize(box);
                     removed += count;
                 }
@@ -473,7 +483,7 @@ public static class FileMappingService
 
     private static int AddPaths(FileBoxState box, IEnumerable<string> paths, bool checkExistence, bool explicitImport = true)
     {
-        var known = box.Items.Select(x => x.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var known = box.Items.Select(x => NormalizePath(x.Path)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var added = 0;
         foreach (var rawPath in paths)
         {
@@ -489,6 +499,7 @@ public static class FileMappingService
                     continue;
                 }
             }
+            path = NormalizePath(path);
             if (known.Contains(path) || (checkExistence && !File.Exists(path) && !Directory.Exists(path)))
             {
                 continue;

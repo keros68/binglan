@@ -15,6 +15,7 @@ public partial class FileBoxWindow
     private bool _isPeekRevealed;
     private bool _isSettingsRevealed;
     private bool _isMergeHighlightVisible;
+    private CardShadow _effectiveCardShadow = CardShadow.None;
 
     internal bool IsIdleHiddenVisual => _isIdleHiddenVisual;
 
@@ -34,6 +35,7 @@ public partial class FileBoxWindow
 
     protected override void ApplyEffectiveCardShadow(CardShadow shadow)
     {
+        _effectiveCardShadow = shadow;
         if (BodySurface is null)
         {
             return;
@@ -41,7 +43,7 @@ public partial class FileBoxWindow
 
         // Route the card shadow onto BodySurface rather than the window root so fading BodySurface
         // to opacity 0 while idle leaves no lingering shadow halo over the #01FFFFFF hit surface.
-        BodySurface.Effect = AccessibilityThemeManager.IsHighContrastEnabled
+        BodySurface.Effect = AccessibilityThemeManager.IsHighContrastEnabled || IsFramelessVisual
             ? null
             : CreateCardShadowEffect(shadow);
     }
@@ -70,6 +72,7 @@ public partial class FileBoxWindow
         State.HideWhenIdle = enabled;
         SyncGroupSharedProperties();
         ApplyHoverRevealVisual(animate: IsLoaded);
+        RefreshFramelessVisualState();
         NotifyStateChanged();
     }
 
@@ -113,6 +116,7 @@ public partial class FileBoxWindow
 
     internal void RefreshHoverRevealState()
     {
+        RefreshFramelessVisualState();
         if (BodySurface is null || IdleHitSurface is null)
         {
             return;

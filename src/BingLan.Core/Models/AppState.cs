@@ -5,7 +5,7 @@ namespace BingLan.Core.Models;
 
 public sealed class AppState
 {
-    public const int CurrentSchemaVersion = 73;
+    public const int CurrentSchemaVersion = 74;
 
     public int SchemaVersion { get; set; } = CurrentSchemaVersion;
 
@@ -50,6 +50,14 @@ public sealed class AppState
     public bool CleanDesktopEnabled { get; set; }
 
     public bool UnclaimedDesktopEnabled { get; set; } = true;
+
+    /// <summary>
+    /// Whether the unclaimed-desktop view hides its card chrome (background, border, header
+    /// and footer) while idle so unclaimed items sit directly on the wallpaper like native
+    /// desktop icons, revealing the frame only during management interactions.
+    /// Machine-local setting, never exported into themes.
+    /// </summary>
+    public bool UnclaimedDesktopFrameless { get; set; } = true;
 
     public List<string> UnclaimedDesktopDismissedPaths { get; set; } = [];
 

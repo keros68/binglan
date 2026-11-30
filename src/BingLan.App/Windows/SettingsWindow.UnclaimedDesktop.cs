@@ -12,13 +12,16 @@ public partial class SettingsWindow
         DuplicateMappingsRow.Visibility = duplicates > 0 ? Visibility.Visible : Visibility.Collapsed;
         DuplicateMappingsRow.Description = $"{duplicates} 个文件同时在多个收纳盒里";
 
-        var (enabled, temporarilyHidden) = _maintenance.ReadUnclaimedDesktopSettings();
+        var (enabled, frameless, temporarilyHidden) = _maintenance.ReadUnclaimedDesktopSettings();
         var cleanDesktop = _maintenance.IsCleanDesktopEnabled();
         _loadingUnclaimedDesktop = true;
         try
         {
             UnclaimedDesktopRow.IsEnabled = cleanDesktop;
             UnclaimedDesktopCheckBox.IsChecked = enabled;
+            UnclaimedDesktopFramelessCheckBox.IsChecked = frameless;
+            UnclaimedDesktopFramelessCheckBox.Visibility = cleanDesktop && enabled
+                ? Visibility.Visible : Visibility.Collapsed;
             UnclaimedDesktopHiddenHint.Visibility = cleanDesktop && !enabled
                 ? Visibility.Visible : Visibility.Collapsed;
             UnclaimedDesktopShowNowButton.Visibility = temporarilyHidden
@@ -35,6 +38,14 @@ public partial class SettingsWindow
         if (!_loadingUnclaimedDesktop)
         {
             _maintenance.SetUnclaimedDesktopEnabled(UnclaimedDesktopCheckBox.IsChecked == true);
+        }
+    }
+
+    private void UnclaimedDesktopFramelessCheckBox_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!_loadingUnclaimedDesktop)
+        {
+            _maintenance.SetUnclaimedDesktopFrameless(UnclaimedDesktopFramelessCheckBox.IsChecked == true);
         }
     }
 

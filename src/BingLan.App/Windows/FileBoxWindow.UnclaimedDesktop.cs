@@ -1,12 +1,20 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
+using BingLan.App.Services;
 using BingLan.Core.Models;
+using BingLan.Core.Services;
 
 namespace BingLan.App.Windows;
 
 public partial class FileBoxWindow
 {
+    public static readonly DependencyProperty IsFramelessVisualProperty = DependencyProperty.Register(
+        nameof(IsFramelessVisual),
+        typeof(bool),
+        typeof(FileBoxWindow),
+        new PropertyMetadata(false));
+
     private const string TemporaryHideHint = "暂时隐藏，有新文件时再出现";
     private DispatcherTimer? _emptyCloseTimer;
     private DispatcherTimer? _unclaimedHighlightTimer;
@@ -16,10 +24,162 @@ public partial class FileBoxWindow
     private long? _unclaimedVisibleSince;
     private readonly Dictionary<string, long?> _unclaimedHighlights = new(StringComparer.OrdinalIgnoreCase);
 
+    private bool _unclaimedFramelessEnabled;
+    private bool _isFramelessChromeRevealed;
+    private bool _keyboardNavigationActive;
+    private readonly DispatcherTimer _framelessHideTimer = new()
+    {
+        Interval = TimeSpan.FromMilliseconds(600)
+    };
+
+    internal bool IsFramelessVisual
+    {
+        get => (bool)GetValue(IsFramelessVisualProperty);
+        private set => SetValue(IsFramelessVisualProperty, value);
+    }
+
     internal event Action<FileBoxWindow>? TemporarilyHideRequested;
     internal event Action? StopShowingRequested;
+    internal event Action<bool>? FramelessModeToggled;
 
     internal bool IsWaitingToCloseEmpty => _emptyCloseTimer?.IsEnabled == true;
+
+    private void InitializeUnclaimedFrameless()
+    {
+        _framelessHideTimer.Tick += (_, _) =>
+        {
+            _framelessHideTimer.Stop();
+            if (_isFramelessChromeRevealed && !IsMouseOver && !IsCursorInsideWindow())
+            {
+                _isFramelessChromeRevealed = false;
+                RefreshFramelessVisualState();
+            }
+        };
+        PreviewKeyDown += (_, _) =>
+        {
+            if (IsUnclaimedDesktop && !_keyboardNavigationActive)
+            {
+                _keyboardNavigationActive = true;
+                RefreshFramelessVisualState();
+            }
+        };
+        PreviewMouseDown += (_, _) =>
+        {
+            if (_keyboardNavigationActive)
+            {
+                _keyboardNavigationActive = false;
+                RefreshFramelessVisualState();
+            }
+        };
+        IsKeyboardFocusWithinChanged += (_, _) =>
+        {
+            if (!IsKeyboardFocusWithin)
+            {
+                _keyboardNavigationActive = false;
+            }
+            RefreshFramelessVisualState();
+        };
+        RefreshFramelessVisualState();
+    }
+
+    private void DisposeUnclaimedFrameless()
+    {
+        _framelessHideTimer.Stop();
+    }
+
+    internal void SetUnclaimedFramelessEnabled(bool enabled)
+    {
+        if (_unclaimedFramelessEnabled == enabled)
+        {
+            RefreshFramelessVisualState();
+            return;
+        }
+
+        _unclaimedFramelessEnabled = enabled;
+        if (!enabled)
+        {
+            _isFramelessChromeRevealed = false;
+            _framelessHideTimer.Stop();
+        }
+        RefreshFramelessVisualState();
+    }
+
+    internal void RevealUnclaimedChrome()
+    {
+        if (!IsUnclaimedDesktop || !_unclaimedFramelessEnabled)
+        {
+            return;
+        }
+
+        _framelessHideTimer.Stop();
+        _isFramelessChromeRevealed = true;
+        RefreshFramelessVisualState();
+    }
+
+    private void RevealUnclaimedChrome_Click(object sender, RoutedEventArgs e) =>
+        RevealUnclaimedChrome();
+
+    private void ToggleUnclaimedFrameless_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuItem menuItem)
+        {
+            FramelessModeToggled?.Invoke(menuItem.IsChecked);
+        }
+    }
+
+    internal void RefreshFramelessVisualState()
+    {
+        if (BodySurface is null)
+        {
+            return;
+        }
+
+        var interactionActive = _modalDialogDepth > 0
+            || _isTileOrFileDragActive
+            || _externalDragOver
+            || _isMergeHighlightVisible
+            || HasOpenChromeContextMenu();
+
+        var framelessIdle = UnclaimedDesktopRules.ShouldUseFramelessIdleVisual(
+            IsUnclaimedDesktop,
+            _unclaimedFramelessEnabled,
+            State.HideWhenIdle,
+            IsEdgeDocked,
+            State.IsCollapsed,
+            AccessibilityThemeManager.IsHighContrastEnabled,
+            _isFramelessChromeRevealed,
+            interactionActive,
+            IsDraggingOrResizing,
+            IsWidgetSelected,
+            IsKeyboardFocusWithin && _keyboardNavigationActive,
+            _isPeekRevealed,
+            _isSettingsRevealed);
+
+        if (IsFramelessVisual != framelessIdle)
+        {
+            IsFramelessVisual = framelessIdle;
+            ApplyEffectiveCardShadow(_effectiveCardShadow);
+        }
+
+        var pointerInside = IsMouseOver || IsCursorInsideWindow();
+        var pinnedByState = interactionActive
+            || IsDraggingOrResizing
+            || IsWidgetSelected
+            || (IsKeyboardFocusWithin && _keyboardNavigationActive)
+            || _isPeekRevealed
+            || _isSettingsRevealed;
+        if (_isFramelessChromeRevealed && !pointerInside && !pinnedByState)
+        {
+            if (!_framelessHideTimer.IsEnabled)
+            {
+                _framelessHideTimer.Start();
+            }
+        }
+        else
+        {
+            _framelessHideTimer.Stop();
+        }
+    }
 
     private void TemporarilyHideButton_Click(object sender, RoutedEventArgs e) =>
         TemporarilyHideRequested?.Invoke(this);
@@ -28,6 +188,12 @@ public partial class FileBoxWindow
     // always added and only shown when the menu opens on the unclaimed view.
     private void AddUnclaimedDesktopMenuItems(ContextMenu menu)
     {
+        var frameless = new MenuItem
+        {
+            Header = "隐藏底纹和边框（仅显示图标）",
+            IsCheckable = true
+        };
+        frameless.Click += (_, _) => FramelessModeToggled?.Invoke(frameless.IsChecked);
         var hide = new MenuItem { Header = "暂时隐藏", ToolTip = TemporaryHideHint };
         hide.Click += (_, _) => TemporarilyHideRequested?.Invoke(this);
         var stopShowing = new MenuItem { Header = "不再显示…" };
@@ -40,7 +206,7 @@ public partial class FileBoxWindow
                 StopShowingRequested?.Invoke();
             }
         };
-        Control[] entries = [new Separator(), hide, stopShowing];
+        Control[] entries = [new Separator(), frameless, hide, stopShowing];
         foreach (var entry in entries)
         {
             entry.Visibility = Visibility.Collapsed;
@@ -52,6 +218,11 @@ public partial class FileBoxWindow
             foreach (var entry in entries)
             {
                 entry.Visibility = visibility;
+            }
+            if (IsUnclaimedDesktop)
+            {
+                frameless.IsChecked = _unclaimedFramelessEnabled;
+                frameless.IsEnabled = !IsEdgeDocked && !State.HideWhenIdle;
             }
         };
     }

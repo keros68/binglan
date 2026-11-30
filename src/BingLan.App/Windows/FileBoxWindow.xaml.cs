@@ -105,6 +105,7 @@ public partial class FileBoxWindow : WidgetWindowBase
         }
         RefreshPinOpenButton();
         InitializeHoverReveal();
+        InitializeUnclaimedFrameless();
         _autoCollapseTimer.Tick += (_, _) => OnAutoCollapseTimerTick();
         _dragExpandTimer.Tick += (_, _) => OnDragExpandTimerTick();
         _hoverExpandTimer.Tick += (_, _) => OnHoverExpandTimerTick();
@@ -339,7 +340,15 @@ public partial class FileBoxWindow : WidgetWindowBase
                 ? point.X >= 0d && point.X <= strip
                 : point.X >= width - strip && point.X <= width;
         }
-        return base.IsHitTestPointInside(point);
+        if (!base.IsHitTestPointInside(point))
+        {
+            return false;
+        }
+        if (IsFramelessVisual)
+        {
+            return IsInsideFileTileButton(InputHitTest(point) as DependencyObject);
+        }
+        return true;
     }
 
     internal void EnterEdgeDockedHiddenVisual(FileBoxEdgeDockSide side, BingLan.Core.Dock.PixelRect tabBounds)
@@ -594,6 +603,7 @@ public partial class FileBoxWindow : WidgetWindowBase
         _hoverExpandTimer.Stop();
         CancelEmptyClose();
         _unclaimedHighlightTimer?.Stop();
+        DisposeUnclaimedFrameless();
         DisposeHoverReveal();
         DisposeGroups();
         _closeCts.Cancel();
@@ -1420,8 +1430,30 @@ public partial class FileBoxWindow : WidgetWindowBase
         {
             element.Visibility = deleteVisibility;
         }
+        foreach (var element in menu.Items.OfType<FrameworkElement>()
+                     .Where(element => Equals(element.Tag, "UnclaimedArea")))
+        {
+            if (element is System.Windows.Controls.MenuItem revealItem
+                && Equals(revealItem.Header, "显示未归类边框与工具栏"))
+            {
+                revealItem.Visibility = IsUnclaimedDesktop && IsFramelessVisual
+                    ? Visibility.Visible
+                    : Visibility.Collapsed;
+            }
+            else
+            {
+                element.Visibility = IsUnclaimedDesktop ? Visibility.Visible : Visibility.Collapsed;
+            }
+        }
         foreach (var item in menu.Items.OfType<System.Windows.Controls.MenuItem>())
         {
+            if (Equals(item.Tag, "UnclaimedFrameless"))
+            {
+                item.Visibility = IsUnclaimedDesktop ? Visibility.Visible : Visibility.Collapsed;
+                item.IsChecked = _unclaimedFramelessEnabled;
+                item.IsEnabled = !IsEdgeDocked && !State.HideWhenIdle;
+                continue;
+            }
             if (Equals(item.Header, "打开所在位置"))
             {
                 item.Visibility = locationVisibility;
@@ -2268,7 +2300,7 @@ public partial class FileBoxWindow : WidgetWindowBase
     {
         try
         {
-            return Path.GetFullPath(path);
+            return FileMappingService.NormalizePath(Path.GetFullPath(path));
         }
         catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
         {
@@ -2306,8 +2338,8 @@ public partial class FileBoxWindow : WidgetWindowBase
         }
 
         var knownPaths = (targetTab.Id == State.Id
-                ? _items.Select(tile => tile.Path)
-                : targetTab.Items.Select(item => item.Path))
+                ? _items.Select(tile => FileMappingService.NormalizePath(tile.Path))
+                : targetTab.Items.Select(item => FileMappingService.NormalizePath(item.Path)))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         var normalized = paths.Select(TryGetFullPath).ToArray();
         var candidates = normalized
@@ -2722,12 +2754,15 @@ public partial class FileBoxWindow : WidgetWindowBase
     }
 
     private bool HasOpenContextMenu() =>
-        ContextMenu is { IsOpen: true }
-        || AddButton.ContextMenu is { IsOpen: true }
-        || SortButton.ContextMenu is { IsOpen: true }
+        HasOpenChromeContextMenu()
         || TryFindResource("FileTileContextMenu") is System.Windows.Controls.ContextMenu { IsOpen: true }
         || TryFindResource("FileTileBatchContextMenu") is System.Windows.Controls.ContextMenu { IsOpen: true }
         || TryFindResource("FileBoxTabContextMenu") is System.Windows.Controls.ContextMenu { IsOpen: true };
+
+    private bool HasOpenChromeContextMenu() =>
+        ContextMenu is { IsOpen: true }
+        || AddButton.ContextMenu is { IsOpen: true }
+        || SortButton.ContextMenu is { IsOpen: true };
 
     private T RunModalInteraction<T>(Func<T> action)
     {

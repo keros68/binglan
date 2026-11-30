@@ -1868,6 +1868,7 @@ public sealed partial class WidgetCoordinator : IDisposable
                 IsCleanDesktopEnabled = () => _state.CleanDesktopEnabled,
                 ReadUnclaimedDesktopSettings = ReadUnclaimedDesktopSettings,
                 SetUnclaimedDesktopEnabled = SetUnclaimedDesktopEnabled,
+                SetUnclaimedDesktopFrameless = SetUnclaimedDesktopFrameless,
                 ShowUnclaimedDesktopNow = ShowUnclaimedDesktopNow,
                 FindDuplicateMappings = FindDuplicateMappings,
                 RemoveDuplicateMappings = RemoveDuplicateMappings,
@@ -3696,7 +3697,7 @@ public sealed partial class WidgetCoordinator : IDisposable
     /// </summary>
     private void SetFileBoxAutomation(bool enabled)
     {
-        if (_state.CleanDesktopEnabled || _state.FileBoxAutomationEnabled == enabled)
+        if (_state.FileBoxAutomationEnabled == enabled)
         {
             return;
         }
@@ -3744,7 +3745,7 @@ public sealed partial class WidgetCoordinator : IDisposable
         {
             _mappingWatcher.RequestSweep();
         }
-        if (prepared.Entries.Count == 0)
+        if (prepared.Entries.Count == 0 || !UnclaimedDesktopRules.ShouldAutoCollectIntoOrdinaryBoxes(_state))
         {
             return prepared.TemporarilyHiddenPaths;
         }

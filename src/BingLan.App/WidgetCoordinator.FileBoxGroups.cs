@@ -52,6 +52,8 @@ public sealed partial class WidgetCoordinator
         window.DragMoveFinished += OnFileBoxDragMoveFinished;
         if (window.IsUnclaimedDesktop)
         {
+            window.SetUnclaimedFramelessEnabled(_state.UnclaimedDesktopFrameless);
+            window.FramelessModeToggled += SetUnclaimedDesktopFrameless;
             window.TemporarilyHideRequested += TemporarilyHideUnclaimedDesktop;
             window.StopShowingRequested += () => SetUnclaimedDesktopEnabled(false);
         }

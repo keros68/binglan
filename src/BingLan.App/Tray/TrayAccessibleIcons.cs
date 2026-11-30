@@ -2,6 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 using System.Windows;
 using Accessibility;
+using BingLan.Core.TopBar;
 using Microsoft.Win32.SafeHandles;
 
 namespace BingLan.App.Tray;
@@ -33,9 +34,13 @@ internal static class TrayAccessibleIcons
                 failed = true;
                 return [];
             }
-            var candidates = registered.Where(icon => frame.Contains(Center(icon.Bounds)))
+            var inFrame = registered.Where(icon => frame.Contains(Center(icon.Bounds))).ToArray();
+            if (inFrame.Length == 0) return [];
+            var chevronBounds = ToIconBounds(Taskbar.TrayOverflowController.TryReadChevronBounds(explorerPid));
+            var candidates = TrayAccessibleFilterRules.FilterExclusiveTaskbarCandidates(
+                    inFrame, icon => ToIconBounds(icon.Bounds), chevronBounds)
                 .OrderBy(icon => icon.Bounds.Top).ThenBy(icon => icon.Bounds.Left).Take(128).ToArray();
-            // No registered taskbar tiles means this fallback has no applicable source.
+            // No exclusive registered taskbar tiles means this fallback has no applicable source.
             if (candidates.Length == 0) return [];
             if (!TryOpenClient(tray, explorerPid, out var client, out _))
             {
@@ -47,7 +52,8 @@ internal static class TrayAccessibleIcons
             {
                 return ReadCandidates(candidates, icon =>
                 {
-                    if (HitButton(client, icon.Bounds, allowUnavailable) is not { } button) return null;
+                    if (HitButton(client, icon.Bounds, allowUnavailable, chevronBounds, out var hitChevron) is not { } button)
+                        return hitChevron ? SkipEntry : null;
                     try
                     {
                         var name = button.get_accName(Self) ?? "";
@@ -67,6 +73,8 @@ internal static class TrayAccessibleIcons
         finally { if (dpi != 0) TrayIconArtwork.SetThreadDpiAwarenessContext(dpi); }
     }
 
+    private static readonly TrayEntry SkipEntry = new("", "", "", 0, null);
+
     internal static TrayEntry[] ReadCandidates(IReadOnlyList<TrayRegisteredIcon> candidates,
         Func<TrayRegisteredIcon, TrayEntry?> read, out bool failed)
     {
@@ -76,7 +84,9 @@ internal static class TrayAccessibleIcons
         {
             try
             {
-                if (read(icon) is { } entry) entries.Add(entry);
+                var entry = read(icon);
+                if (ReferenceEquals(entry, SkipEntry)) continue;
+                if (entry is not null) entries.Add(entry);
                 else failed = true;
             }
             catch (Exception exception) when (IsRecoverableAccessibilityFailure(exception)) { failed = true; }
@@ -91,12 +101,20 @@ internal static class TrayAccessibleIcons
         {
             if (cancellation.IsCancellationRequested || (registration.Owner != 0
                 && (Native.GetWindowThreadProcessId(registration.Owner, out var ownerPid) == 0 || ownerPid != registration.ProcessId))
-                || TrayIconArtwork.ReadRegisteredBounds(registration.Owner, registration.IconId, registration.IconGuid) is not { } bounds
-                || !TryOpenClient(Native.FindWindowW("Shell_TrayWnd", null), explorerPid, out var client, out var input))
+                || TrayIconArtwork.ReadRegisteredBounds(registration.Owner, registration.IconId, registration.IconGuid) is not { } bounds)
+                return "element-unavailable";
+            var chevronBounds = ToIconBounds(Taskbar.TrayOverflowController.TryReadChevronBounds(explorerPid));
+            if (chevronBounds is { HasArea: true } chevron
+                && TrayAccessibleFilterRules.MatchesSameSlot(ToIconBounds(bounds), chevron))
+            {
+                return "element-unavailable";
+            }
+            if (!TryOpenClient(Native.FindWindowW("Shell_TrayWnd", null), explorerPid, out var client, out var input))
                 return "element-unavailable";
             try
             {
-                if (HitButton(client, bounds) is not { } button) return "element-unavailable";
+                if (HitButton(client, bounds, allowUnavailable: false, chevronBounds, out _) is not { } button)
+                    return "element-unavailable";
                 try
                 {
                     cancellation.ThrowIfCancellationRequested();
@@ -146,8 +164,20 @@ internal static class TrayAccessibleIcons
         return true;
     }
 
-    private static IAccessible? HitButton(IAccessible client, Rect registered, bool allowUnavailable = false)
+    private static IAccessible? HitButton(
+        IAccessible client,
+        Rect registered,
+        bool allowUnavailable,
+        TrayIconBounds? chevronBounds,
+        out bool hitChevron)
     {
+        hitChevron = false;
+        if (chevronBounds is { HasArea: true } chevron
+            && TrayAccessibleFilterRules.MatchesSameSlot(ToIconBounds(registered), chevron))
+        {
+            hitChevron = true;
+            return null;
+        }
         var center = Center(registered);
         object? hit = null;
         try
@@ -163,6 +193,12 @@ internal static class TrayAccessibleIcons
                         && (allowUnavailable || (node.get_accState(Self) is int state && (state & Unavailable) == 0))
                         && !string.IsNullOrEmpty(node.get_accDefaultAction(Self)))
                     {
+                        var buttonName = node.get_accName(Self);
+                        if (TrayAccessibleFilterRules.IsOverflowChevronName(buttonName))
+                        {
+                            hitChevron = true;
+                            return null;
+                        }
                         hit = null;
                         return node;
                     }
@@ -177,6 +213,12 @@ internal static class TrayAccessibleIcons
         catch (Exception exception) when (IsRecoverableAccessibilityFailure(exception)) { return null; }
         finally { if (hit is not null && Marshal.IsComObject(hit)) Marshal.ReleaseComObject(hit); }
     }
+
+    private static TrayIconBounds ToIconBounds(Rect rect) =>
+        rect.IsEmpty ? default : new TrayIconBounds(rect.Left, rect.Top, rect.Width, rect.Height);
+
+    private static TrayIconBounds? ToIconBounds(Rect? rect) =>
+        rect is { IsEmpty: false } value ? ToIconBounds(value) : null;
 
     private static Point Center(Rect bounds) => new(bounds.Left + bounds.Width / 2, bounds.Top + bounds.Height / 2);
 

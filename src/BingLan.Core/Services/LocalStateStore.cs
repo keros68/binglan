@@ -1379,6 +1379,10 @@ public sealed class LocalStateStore
             state.UnclaimedDesktopEnabled = true;
             state.UnclaimedDesktopDismissedPaths = [];
         }
+        if (state.SchemaVersion < 74)
+        {
+            state.UnclaimedDesktopFrameless = true;
+        }
         state.UnclaimedDesktopDismissedPaths = UnclaimedDesktopRules.NormalizePaths(
             state.UnclaimedDesktopDismissedPaths);
         if (state.ExtensionData is { } extensionData)

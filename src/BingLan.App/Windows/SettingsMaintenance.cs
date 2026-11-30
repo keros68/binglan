@@ -172,9 +172,11 @@ public sealed class SettingsMaintenance
     public Action ApplyGlass { get; init; } = () => { };
     public Func<bool> IsCleanDesktopEnabled { get; init; } = () => false;
 
-    public Func<(bool Enabled, bool TemporarilyHidden)> ReadUnclaimedDesktopSettings { get; init; } = () => (true, false);
+    public Func<(bool Enabled, bool Frameless, bool TemporarilyHidden)> ReadUnclaimedDesktopSettings { get; init; } = () => (true, true, false);
 
     public Action<bool> SetUnclaimedDesktopEnabled { get; init; } = _ => { };
+
+    public Action<bool> SetUnclaimedDesktopFrameless { get; init; } = _ => { };
 
     public Action ShowUnclaimedDesktopNow { get; init; } = () => { };
 

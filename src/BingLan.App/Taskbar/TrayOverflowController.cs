@@ -458,6 +458,22 @@ internal sealed class TrayOverflowController : IDisposable
         return button is not null ? true : hasChevron;
     }
 
+    internal static System.Windows.Rect? TryReadChevronBounds(uint explorerProcessId)
+    {
+        if (explorerProcessId == 0) return null;
+        var button = FindChevron(explorerProcessId, useFocusedElement: false, remembered: null, out _, out _, probe: false);
+        if (button is null) return null;
+        try
+        {
+            var bounds = button.Current.BoundingRectangle;
+            return bounds.IsEmpty || bounds.Width <= 0 || bounds.Height <= 0 ? null : bounds;
+        }
+        catch (Exception exception) when (IsUiaFailure(exception))
+        {
+            return null;
+        }
+    }
+
     private static AutomationElement? FindChevron(
         uint explorerProcessId, bool useFocusedElement, int[]? remembered, out string match, out bool? hasChevron,
         bool probe = false)

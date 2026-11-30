@@ -521,7 +521,7 @@
                         </local:SettingsRow>
                         <local:SettingsRow x:Name="UnclaimedDesktopRow"
                                            Header="显示未归类文件"
-                                           local:SettingsSearch.Keywords="未归类 暂时隐藏 现在显示">
+                                           local:SettingsSearch.Keywords="未归类 暂时隐藏 现在显示 无底纹 透明 桌面图标">
                             <StackPanel MaxWidth="300">
                                 <CheckBox x:Name="UnclaimedDesktopCheckBox"
                                           HorizontalAlignment="Right"
@@ -529,6 +529,13 @@
                                           Style="{StaticResource ToggleSwitchStyle}"
                                           Checked="UnclaimedDesktopCheckBox_Changed"
                                           Unchecked="UnclaimedDesktopCheckBox_Changed"/>
+                                <CheckBox x:Name="UnclaimedDesktopFramelessCheckBox"
+                                          Margin="0,8,0,0"
+                                          HorizontalAlignment="Right"
+                                          Content="隐藏底纹和边框（仅显示图标）"
+                                          AutomationProperties.Name="未归类文件隐藏底纹和边框"
+                                          Checked="UnclaimedDesktopFramelessCheckBox_Changed"
+                                          Unchecked="UnclaimedDesktopFramelessCheckBox_Changed"/>
                                 <TextBlock x:Name="UnclaimedDesktopHiddenHint" Margin="0,6,0,0"
                                            Style="{StaticResource CaptionStyle}" TextWrapping="Wrap"
                                            Visibility="Collapsed"
@@ -2429,7 +2436,7 @@
                                             </StackPanel>
                                             <local:SettingsRow x:Name="FileBoxAutomationRow"
                                                                Header="文件收纳盒自动刷新"
-                                                               Description="自动收纳新的桌面项目，只记路径不搬原文件；对所有文件收纳盒生效"
+                                                               Description="自动收纳符合规则的新桌面项目，只记路径不搬原文件；关闭时新项目留在桌面或「未归类」区"
                                                                local:SettingsSearch.Keywords="桌面分组盒 分组盒 文件盒 文件收纳盒 围栏 Fences 分组盒自动刷新 收纳 刷新">
                                                 <CheckBox x:Name="FileBoxAutomationCheckBox"
                                                           AutomationProperties.Name="文件收纳盒自动刷新"
