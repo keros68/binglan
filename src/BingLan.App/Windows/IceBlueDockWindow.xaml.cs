@@ -365,6 +365,7 @@ public partial class IceBlueDockWindow : Window
     internal Func<bool>? CanRevealHiddenTaskbar { get; init; }
     internal Func<bool>? IsTemporaryTaskbarRevealActive { get; init; }
     internal Func<nint, Task<bool>>? TryRevealHiddenTaskbarAsync { get; init; }
+    internal ElevatedWindowHelperClient? ElevatedHelper { get; init; }
     internal bool LastCommandFailureShownInline { get; private set; }
 
     internal bool HasAttention => _attention.Count > 0;
@@ -1936,7 +1937,9 @@ public partial class IceBlueDockWindow : Window
                     instanceWindows,
                     exactWindow,
                     displayName,
-                    cancellationToken);
+                    cancellationToken,
+                    elevatedHelper: ElevatedHelper,
+                    allowElevatedWindowControl: _state.AllowElevatedWindowControl);
                 if (!IsInvocationCurrent(generation))
                 {
                     return;
@@ -1972,7 +1975,9 @@ public partial class IceBlueDockWindow : Window
                 _toggleCooldown,
                 displayName,
                 preferredMinimizedHandle: ResolvePreferredMinimizedHandle(item.Group),
-                cancellationToken: cancellationToken);
+                cancellationToken: cancellationToken,
+                elevatedHelper: ElevatedHelper,
+                allowElevatedWindowControl: _state.AllowElevatedWindowControl);
             if (!IsInvocationCurrent(generation))
             {
                 return;
@@ -1999,7 +2004,9 @@ public partial class IceBlueDockWindow : Window
                     _toggleCooldown,
                     displayName,
                     preferredMinimizedHandle: ResolvePreferredMinimizedHandle(refreshedGroup),
-                    cancellationToken: cancellationToken);
+                    cancellationToken: cancellationToken,
+                    elevatedHelper: ElevatedHelper,
+                    allowElevatedWindowControl: _state.AllowElevatedWindowControl);
                 RefreshWindows();
                 if (!IsInvocationCurrent(generation))
                 {
@@ -2249,7 +2256,9 @@ public partial class IceBlueDockWindow : Window
         var result = await WindowCommandService.FocusAsync(
             window,
             DockNativeMethods.IsIconic(window.Handle),
-            displayName);
+            displayName,
+            elevatedHelper: ElevatedHelper,
+            allowElevatedWindowControl: _state.AllowElevatedWindowControl);
         if (result.NoLiveWindows)
         {
             RefreshWindows();
@@ -2793,14 +2802,43 @@ public partial class IceBlueDockWindow : Window
     {
         if (!result.Succeeded && !string.IsNullOrWhiteSpace(result.Message))
         {
+            var offerElevatedButton = result.OfferEnableElevatedControl
+                && ElevatedHelper is not null
+                && !Environment.IsPrivilegedProcess
+                && result.BlockedWindowHandle != 0
+                && result.BlockedOperation != ElevatedWindowOperation.None;
             var offerTaskbarButton = result.OfferTaskbarReveal
                 && CanRevealHiddenTaskbar?.Invoke() == true
                 && TryRevealHiddenTaskbarAsync is not null;
+
+            string? primaryLabel = null;
+            Action? primaryAction = null;
+            string? secondaryLabel = null;
+            Action? secondaryAction = null;
+
+            if (offerElevatedButton)
+            {
+                primaryLabel = ElevatedWindowControlRules.ActionButtonLabel(_state.AllowElevatedWindowControl);
+                primaryAction = () => _ = EnableAndRetryElevatedControlAsync(result, anchor);
+                if (offerTaskbarButton)
+                {
+                    secondaryLabel = "临时显示原生任务栏";
+                    secondaryAction = () => _ = RevealHiddenTaskbarFromHintAsync();
+                }
+            }
+            else if (offerTaskbarButton)
+            {
+                primaryLabel = "临时显示原生任务栏";
+                primaryAction = () => _ = RevealHiddenTaskbarFromHintAsync();
+            }
+
             LastCommandFailureShownInline = ShowActionHint(
                 result.Message,
                 anchor,
-                offerTaskbarButton ? "临时显示原生任务栏" : null,
-                offerTaskbarButton ? () => _ = RevealHiddenTaskbarFromHintAsync() : null);
+                primaryLabel,
+                primaryAction,
+                secondaryLabel,
+                secondaryAction);
             try
             {
                 CommandFailed?.Invoke(result.Message);
@@ -2838,11 +2876,59 @@ public partial class IceBlueDockWindow : Window
         }
     }
 
+    private async Task EnableAndRetryElevatedControlAsync(WindowCommandResult blocked, UIElement? anchor)
+    {
+        if (_closing || ElevatedHelper is null)
+        {
+            return;
+        }
+
+        var (retryResult, authorized) = await WindowCommandService.RetryBlockedWithElevatedHelperAsync(
+            ElevatedHelper,
+            blocked.BlockedWindowHandle,
+            blocked.BlockedWindowProcessId,
+            blocked.BlockedDisplayName,
+            blocked.BlockedOperation,
+            _toggleCooldown);
+        if (_closing)
+        {
+            return;
+        }
+
+        if (authorized && !_state.AllowElevatedWindowControl)
+        {
+            _state.AllowElevatedWindowControl = true;
+            DockStateChanged?.Invoke();
+        }
+
+        if (retryResult.Succeeded)
+        {
+            RefreshWindows();
+            return;
+        }
+
+        if (retryResult.NoLiveWindows)
+        {
+            RefreshWindows();
+            return;
+        }
+
+        // If the user explicitly cancelled UAC, keep quiet rather than popping the same hint again immediately.
+        if (ElevatedHelper.UacDeclinedThisSession && retryResult.OfferEnableElevatedControl)
+        {
+            return;
+        }
+
+        ReportWithAnchor(retryResult, anchor);
+    }
+
     private bool ShowActionHint(
         string message,
         UIElement? anchor,
         string? actionLabel = null,
-        Action? action = null)
+        Action? action = null,
+        string? secondaryActionLabel = null,
+        Action? secondaryAction = null)
     {
         if (_closing || !IsVisible)
         {
@@ -2860,7 +2946,9 @@ public partial class IceBlueDockWindow : Window
             darkSurface,
             message,
             actionLabel,
-            action);
+            action,
+            secondaryActionLabel: secondaryActionLabel,
+            secondaryAction: secondaryAction);
         hint.Opened += (_, _) =>
         {
             _hintOpen = true;

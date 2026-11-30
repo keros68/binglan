@@ -16,7 +16,12 @@ internal sealed record WindowCommandResult(
     bool NoLiveWindows = false,
     bool OpenTrayRecommended = false,
     bool OfferTaskbarReveal = false,
-    WindowElevationStatus BlockedByElevation = WindowElevationStatus.Normal)
+    WindowElevationStatus BlockedByElevation = WindowElevationStatus.Normal,
+    bool OfferEnableElevatedControl = false,
+    nint BlockedWindowHandle = 0,
+    uint BlockedWindowProcessId = 0,
+    string BlockedDisplayName = "",
+    ElevatedWindowOperation BlockedOperation = ElevatedWindowOperation.None)
 {
     internal static WindowCommandResult TrayRevealFailed(string displayName) =>
         new(false, TrayAppRevealRules.FormatTrayHotkeyHint(displayName), OpenTrayRecommended: true);
@@ -35,7 +40,9 @@ internal static class WindowCommandService
         DockToggleCooldown cooldown,
         string? displayName = null,
         nint preferredMinimizedHandle = 0,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        ElevatedWindowHelperClient? elevatedHelper = null,
+        bool allowElevatedWindowControl = false)
     {
         var name = string.IsNullOrWhiteSpace(displayName) ? group.DisplayName : displayName;
         if (group.Windows.Count == 0)
@@ -76,10 +83,8 @@ internal static class WindowCommandService
             var minimizeAccepted = DockNativeMethods.ShowWindowAsync(handle, DockNativeMethods.SwMinimize);
             if (!minimizeAccepted)
             {
-                return new WindowCommandResult(
-                    false,
-                    WindowActivationRules.FormatMinimizeBlockedMessage(name, elevation),
-                    BlockedByElevation: elevation);
+                return await HandleMinimizeBlockedAsync(
+                    handle, name, elevation, cooldown, elevatedHelper, allowElevatedWindowControl, cancellationToken);
             }
             if (elevation != WindowElevationStatus.Normal)
             {
@@ -93,10 +98,8 @@ internal static class WindowCommandService
                 }
                 if (DockNativeMethods.IsWindow(handle) && !DockNativeMethods.IsIconic(handle))
                 {
-                    return new WindowCommandResult(
-                        false,
-                        WindowActivationRules.FormatMinimizeBlockedMessage(name, elevation),
-                        BlockedByElevation: elevation);
+                    return await HandleMinimizeBlockedAsync(
+                        handle, name, elevation, cooldown, elevatedHelper, allowElevatedWindowControl, cancellationToken);
                 }
             }
             cooldown.MarkMinimized(handle);
@@ -107,14 +110,22 @@ internal static class WindowCommandService
         {
             cooldown.Clear(restored.Handle);
         }
-        return await FocusAsync(target, action == DockClickAction.RestoreAndActivate, name, cancellationToken: cancellationToken);
+        return await FocusAsync(
+            target,
+            action == DockClickAction.RestoreAndActivate,
+            name,
+            cancellationToken: cancellationToken,
+            elevatedHelper: elevatedHelper,
+            allowElevatedWindowControl: allowElevatedWindowControl);
     }
 
     internal static Task<WindowCommandResult> FocusAttentionAsync(
         IReadOnlyList<TrackedWindow> instanceWindows,
         nint attentionWindow,
         string displayName,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        ElevatedWindowHelperClient? elevatedHelper = null,
+        bool allowElevatedWindowControl = false)
     {
         var live = FilterLiveCandidates(instanceWindows);
         var selected = WindowActivationRules.SelectActivationTarget(
@@ -126,7 +137,9 @@ internal static class WindowCommandService
                 live.First(entry => entry.Window.Handle == selected.Handle).Window,
                 selected.IsMinimized,
                 displayName,
-                cancellationToken: cancellationToken);
+                cancellationToken: cancellationToken,
+                elevatedHelper: elevatedHelper,
+                allowElevatedWindowControl: allowElevatedWindowControl);
     }
 
     internal static async Task<WindowCommandResult> FocusAsync(
@@ -134,7 +147,9 @@ internal static class WindowCommandService
         bool restore,
         string? displayName = null,
         bool flashOnFailure = true,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        ElevatedWindowHelperClient? elevatedHelper = null,
+        bool allowElevatedWindowControl = false)
     {
         var name = string.IsNullOrWhiteSpace(displayName) ? target.Title : displayName;
         var handle = target.Handle;
@@ -157,7 +172,9 @@ internal static class WindowCommandService
                 var targetElevation = ShellSurfaceNativeMethods.GetWindowElevationStatus(handle);
                 if (targetElevation != WindowElevationStatus.Normal)
                 {
-                    return BuildFocusFailureResult(handle, name, flashOnFailure, stillMinimized: true);
+                    return await HandleFocusBlockedAsync(
+                        handle, name, flashOnFailure, stillMinimized: true,
+                        elevatedHelper, allowElevatedWindowControl, cancellationToken);
                 }
             }
         }
@@ -255,8 +272,214 @@ internal static class WindowCommandService
             return new WindowCommandResult(false, string.Empty);
         }
 
-        return BuildFocusFailureResult(handle, name, flashOnFailure, stillMinimized: DockNativeMethods.IsIconic(handle));
+        return await HandleFocusBlockedAsync(
+            handle, name, flashOnFailure, stillMinimized: DockNativeMethods.IsIconic(handle),
+            elevatedHelper, allowElevatedWindowControl, cancellationToken);
     }
+
+    internal static async Task<(WindowCommandResult Result, bool Authorized)> RetryBlockedWithElevatedHelperAsync(
+        ElevatedWindowHelperClient elevatedHelper,
+        nint handle,
+        uint expectedPid,
+        string displayName,
+        ElevatedWindowOperation operation,
+        DockToggleCooldown? cooldown = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (handle == 0 || !DockNativeMethods.IsWindow(handle))
+        {
+            return (new WindowCommandResult(false, "窗口已关闭", NoLiveWindows: true), false);
+        }
+
+        if (expectedPid == 0)
+        {
+            DockNativeMethods.GetWindowThreadProcessId(handle, out expectedPid);
+        }
+        if (expectedPid == 0)
+        {
+            return (new WindowCommandResult(false, "窗口已关闭", NoLiveWindows: true), false);
+        }
+
+        var startStatus = await elevatedHelper.EnsureStartedAsync(allowPromptWhenDeclined: true, cancellationToken);
+        if (startStatus != ElevatedHelperStartStatus.Started)
+        {
+            return (BuildHelperStartFailureResult(startStatus, handle, expectedPid, displayName, operation), false);
+        }
+
+        var call = await elevatedHelper.ExecuteAsync(operation, handle, expectedPid, cancellationToken);
+        if (call.Succeeded)
+        {
+            if (operation == ElevatedWindowOperation.Minimize)
+            {
+                cooldown?.MarkMinimized(handle);
+                return (new WindowCommandResult(true, $"已最小化 {displayName}"), true);
+            }
+            return (new WindowCommandResult(true, $"已切换到 {displayName}"), true);
+        }
+
+        return (BuildHelperExecutionFailureResult(call, displayName, operation), true);
+    }
+
+    private static async Task<WindowCommandResult> HandleMinimizeBlockedAsync(
+        nint handle,
+        string name,
+        WindowElevationStatus elevation,
+        DockToggleCooldown cooldown,
+        ElevatedWindowHelperClient? elevatedHelper,
+        bool allowElevatedWindowControl,
+        CancellationToken cancellationToken)
+    {
+        DockNativeMethods.GetWindowThreadProcessId(handle, out var targetPid);
+        var decision = ElevatedWindowControlRules.DecideWhenBlocked(
+            Environment.IsPrivilegedProcess,
+            allowElevatedWindowControl,
+            elevatedHelper?.IsRunning == true,
+            elevatedHelper?.UacDeclinedThisSession == true,
+            elevation,
+            ElevatedWindowOperation.Minimize);
+
+        if (elevatedHelper is not null && targetPid != 0
+            && decision is ElevatedHelperDecision.UseRunningHelper or ElevatedHelperDecision.PromptUacAndUseHelper)
+        {
+            var startStatus = decision == ElevatedHelperDecision.UseRunningHelper
+                ? ElevatedHelperStartStatus.Started
+                : await elevatedHelper.EnsureStartedAsync(allowPromptWhenDeclined: false, cancellationToken);
+
+            if (startStatus == ElevatedHelperStartStatus.Started)
+            {
+                var call = await elevatedHelper.ExecuteAsync(
+                    ElevatedWindowOperation.Minimize, handle, targetPid, cancellationToken);
+                if (call.Succeeded)
+                {
+                    cooldown.MarkMinimized(handle);
+                    return new WindowCommandResult(true, $"已最小化 {name}");
+                }
+                return BuildHelperExecutionFailureResult(call, name, ElevatedWindowOperation.Minimize);
+            }
+
+            if (startStatus is ElevatedHelperStartStatus.HelperMissing or ElevatedHelperStartStatus.Failed)
+            {
+                return BuildHelperStartFailureResult(
+                    startStatus, handle, targetPid, name, ElevatedWindowOperation.Minimize);
+            }
+        }
+
+        return new WindowCommandResult(
+            false,
+            WindowActivationRules.FormatMinimizeBlockedMessage(name, elevation),
+            BlockedByElevation: elevation,
+            OfferEnableElevatedControl: elevatedHelper is not null && targetPid != 0 && decision != ElevatedHelperDecision.None,
+            BlockedWindowHandle: handle,
+            BlockedWindowProcessId: targetPid,
+            BlockedDisplayName: name,
+            BlockedOperation: ElevatedWindowOperation.Minimize);
+    }
+
+    private static async Task<WindowCommandResult> HandleFocusBlockedAsync(
+        nint handle,
+        string name,
+        bool flashOnFailure,
+        bool stillMinimized,
+        ElevatedWindowHelperClient? elevatedHelper,
+        bool allowElevatedWindowControl,
+        CancellationToken cancellationToken)
+    {
+        var fallback = BuildFocusFailureResult(handle, name, flashOnFailure, stillMinimized);
+        DockNativeMethods.GetWindowThreadProcessId(handle, out var targetPid);
+        var targetElevation = ShellSurfaceNativeMethods.GetWindowElevationStatus(ResolvePopupOrSelf(handle));
+        var decision = ElevatedWindowControlRules.DecideWhenBlocked(
+            Environment.IsPrivilegedProcess,
+            allowElevatedWindowControl,
+            elevatedHelper?.IsRunning == true,
+            elevatedHelper?.UacDeclinedThisSession == true,
+            targetElevation,
+            ElevatedWindowOperation.RestoreAndFocus);
+
+        if (elevatedHelper is not null && targetPid != 0
+            && decision is ElevatedHelperDecision.UseRunningHelper or ElevatedHelperDecision.PromptUacAndUseHelper)
+        {
+            var startStatus = decision == ElevatedHelperDecision.UseRunningHelper
+                ? ElevatedHelperStartStatus.Started
+                : await elevatedHelper.EnsureStartedAsync(allowPromptWhenDeclined: false, cancellationToken);
+
+            if (startStatus == ElevatedHelperStartStatus.Started)
+            {
+                var call = await elevatedHelper.ExecuteAsync(
+                    ElevatedWindowOperation.RestoreAndFocus, handle, targetPid, cancellationToken);
+                if (call.Succeeded)
+                {
+                    return new WindowCommandResult(true, $"已切换到 {name}");
+                }
+                return BuildHelperExecutionFailureResult(call, name, ElevatedWindowOperation.RestoreAndFocus);
+            }
+
+            if (startStatus is ElevatedHelperStartStatus.HelperMissing or ElevatedHelperStartStatus.Failed)
+            {
+                return BuildHelperStartFailureResult(
+                    startStatus, handle, targetPid, name, ElevatedWindowOperation.RestoreAndFocus);
+            }
+        }
+
+        return fallback with
+        {
+            OfferEnableElevatedControl = elevatedHelper is not null && targetPid != 0 && decision != ElevatedHelperDecision.None,
+            BlockedWindowHandle = handle,
+            BlockedWindowProcessId = targetPid,
+            BlockedDisplayName = name,
+            BlockedOperation = ElevatedWindowOperation.RestoreAndFocus
+        };
+    }
+
+    private static WindowCommandResult BuildHelperStartFailureResult(
+        ElevatedHelperStartStatus status,
+        nint handle,
+        uint targetPid,
+        string displayName,
+        ElevatedWindowOperation operation) =>
+        status switch
+        {
+            ElevatedHelperStartStatus.UserCancelled or ElevatedHelperStartStatus.DeclinedThisSession =>
+                new WindowCommandResult(
+                    false,
+                    operation == ElevatedWindowOperation.Minimize
+                        ? WindowActivationRules.FormatMinimizeBlockedMessage(displayName, WindowElevationStatus.Elevated)
+                        : WindowActivationRules.FormatSwitchBlockedMessage(
+                            displayName,
+                            WindowElevationStatus.Elevated,
+                            WindowElevationStatus.Normal,
+                            stillMinimized: DockNativeMethods.IsIconic(handle)),
+                    OfferTaskbarReveal: operation == ElevatedWindowOperation.RestoreAndFocus,
+                    BlockedByElevation: WindowElevationStatus.Elevated,
+                    OfferEnableElevatedControl: true,
+                    BlockedWindowHandle: handle,
+                    BlockedWindowProcessId: targetPid,
+                    BlockedDisplayName: displayName,
+                    BlockedOperation: operation),
+            ElevatedHelperStartStatus.HelperMissing =>
+                new WindowCommandResult(
+                    false,
+                    ElevatedWindowControlRules.HelperMissingMessage,
+                    OfferTaskbarReveal: operation == ElevatedWindowOperation.RestoreAndFocus,
+                    BlockedByElevation: WindowElevationStatus.Elevated),
+            _ =>
+                new WindowCommandResult(
+                    false,
+                    ElevatedWindowControlRules.HelperStartFailedMessage,
+                    OfferTaskbarReveal: operation == ElevatedWindowOperation.RestoreAndFocus,
+                    BlockedByElevation: WindowElevationStatus.Elevated)
+        };
+
+    private static WindowCommandResult BuildHelperExecutionFailureResult(
+        ElevatedHelperCallResult call,
+        string displayName,
+        ElevatedWindowOperation operation) =>
+        new(
+            false,
+            call.CommunicationFailed
+                ? ElevatedWindowControlRules.HelperStartFailedMessage
+                : ElevatedWindowControlRules.FormatHelperStillBlockedMessage(displayName, operation),
+            OfferTaskbarReveal: operation == ElevatedWindowOperation.RestoreAndFocus,
+            BlockedByElevation: WindowElevationStatus.Elevated);
 
     /// <summary>
     /// Restores and brings a running window forward during drag hover without flashing

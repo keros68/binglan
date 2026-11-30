@@ -7,6 +7,14 @@ namespace BingLan.App.Services;
 
 internal static class LauncherSupplementalNormalizer
 {
+    private static readonly HashSet<string> SyntheticStartMenuShortcutNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "File Explorer",
+        "文件资源管理器",
+        "Control Panel",
+        "控制面板"
+    };
+
     private const int MaxItems = 256;
 
     internal static List<LauncherPanelEntry> Normalize(
@@ -70,6 +78,20 @@ internal static class LauncherSupplementalNormalizer
                     pin,
                     IconSource: iconSource));
                 continue;
+            }
+
+            if (extension.Equals(".lnk", StringComparison.OrdinalIgnoreCase) && IsUnderStartMenuRoot(path, roots))
+            {
+                if (SyntheticStartMenuShortcutNames.Contains(stem))
+                {
+                    continue;
+                }
+
+                var shortcutTarget = DockShortcuts.TryResolveShortcutTarget(path);
+                if (!string.IsNullOrWhiteSpace(shortcutTarget) && Directory.Exists(shortcutTarget))
+                {
+                    continue;
+                }
             }
 
             normalized.Add(entry);

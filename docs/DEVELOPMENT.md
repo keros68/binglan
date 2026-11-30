@@ -21,7 +21,7 @@
 ## 技术与架构边界
 
 - **运行环境**：由 [global.json](../global.json) 固定 .NET 10 SDK，目标框架 `net10.0-windows`；不依赖 WinForms 或 `Microsoft.Windows.SDK.NET.Ref` 托管投影。最低支持 Windows 10 2004（Build 19041），Windows 11 原生特性（Mica、Composition 毛玻璃、XAML 任务栏适配）在不支持的系统或高对比度模式下自动回退。
-- **单宿主与共享服务**：桌面模块共用单一进程与托盘图标，天气、性能、窗口追踪与持久化由共享服务集中管理，避免每个窗口独立轮询；仅在启用「完全隐藏原生任务栏」时运行无界面的 `BingLan.TaskbarGuard.exe` 守护进程，用于在宿主异常退出后恢复原生任务栏。
+- **单宿主与共享服务**：桌面模块共用单一进程与托盘图标，天气、性能、窗口追踪与持久化由共享服务集中管理，避免每个窗口独立轮询；仅在启用「完全隐藏原生任务栏」时运行无界面的 `BingLan.TaskbarGuard.exe` 守护进程用于在宿主异常退出后恢复原生任务栏，以及在用户手动启用「允许 Dock 控制管理员窗口」并确认一次 UAC 后按需运行轻量原生 `BingLan.ElevatedWindowHelper.exe`（仅处理顶层窗口还原/聚焦/最小化白名单，无启动项、随主进程退出）。
 - **持久化与迁移**：用户状态保存在 `%LOCALAPPDATA%\BingLanWidgets\widgets.json`，通过 `SchemaVersion` 向前迁移，使用临时文件原子替换并保留 `.bak` 与自动备份。主题导出自动剥离称呼、城市、待办、文件路径与本机偏好。
 - **隐私与安全约束**：
   - 核心功能不需要管理员权限；
@@ -36,7 +36,7 @@
 
 - .NET 10 SDK
 - PowerShell 7（`pwsh`）
-- Visual Studio 2022 C++ x64 生成工具与 Windows SDK（用于编译 `BingLan.Composition`、`BingLan.Taskbar.Xaml` 和 `BingLan.TrayContextNative`）
+- Visual Studio 2022 C++ x64 生成工具与 Windows SDK（用于编译 `BingLan.Composition`、`BingLan.Taskbar.Xaml`、`BingLan.TrayContextNative` 和 `BingLan.ElevatedWindowHelper`）
 - Inno Setup 6（仅打安装包时需要）
 
 构建整个解决方案：
@@ -83,7 +83,7 @@ GitHub Actions 工作流说明：
 ## 打包与发布
 
 ```powershell
-pwsh -NoProfile -File .\installer\build.ps1 -Version 0.8.4
+pwsh -NoProfile -File .\installer\build.ps1 -Version 0.8.5
 ```
 
 完整打包选项（含轻量框架依赖便携包）、安装卸载行为与第三方依赖详见 [安装包说明](INSTALLER.md) 与 [NOTICE](../NOTICE.md)。

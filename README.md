@@ -49,7 +49,7 @@
 
 ## 快速开始
 
-稳定版：[v0.8.4](https://github.com/keros68/binglan/releases/tag/v0.8.4) · [安装版](https://github.com/keros68/binglan/releases/download/v0.8.4/BingLan-Setup-0.8.4.exe) · [免安装版](https://github.com/keros68/binglan/releases/download/v0.8.4/BingLan-0.8.4-portable.zip)。
+稳定版：[v0.8.5](https://github.com/keros68/binglan/releases/tag/v0.8.5) · [安装版](https://github.com/keros68/binglan/releases/download/v0.8.5/BingLan-Setup-0.8.5.exe) · [免安装版](https://github.com/keros68/binglan/releases/download/v0.8.5/BingLan-0.8.5-portable.zip)。
 
 1. 打开 [Releases](https://github.com/keros68/binglan/releases/latest)，下载 `BingLan-Setup-*.exe`（安装版）或 `BingLan-*-portable.zip`（免安装版）。
 2. 安装版运行安装包，按当前用户安装，不需要管理员权限；免安装版解压到任意文件夹后运行其中的 `BingLan.exe`。两者均自带 .NET 运行时，尚未加入代码签名，首次运行需按 Windows 提示手动放行。
@@ -73,7 +73,7 @@
 ```powershell
 dotnet build .\BingLan.slnx -c Release
 dotnet run --project .\tests\BingLan.SmokeTests\BingLan.SmokeTests.csproj -c Release
-pwsh -NoProfile -File .\installer\build.ps1 -Version 0.8.4
+pwsh -NoProfile -File .\installer\build.ps1 -Version 0.8.5
 ```
 
 完整测试命令、技术方案和当前实现见[开发说明](docs/DEVELOPMENT.md)。打包说明包含[自包含安装包和轻量便携包](docs/INSTALLER.md)。

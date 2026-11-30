@@ -1658,13 +1658,18 @@ internal static class TopBarWindowTests
                 return entry.PointToScreen(new Point(0, 0)).X;
             }
 
+            var perfButton = ButtonByName(bar, "性能模块");
             sampler.Emit(new PerformanceSnapshot(12, 34, 0, 0, DateTimeOffset.Now));
             var idleX = EntryX();
+            var idlePerfWidth = perfButton.ActualWidth;
             sampler.Emit(new PerformanceSnapshot(
                 12, 34, 1023.9d * 1024 * 1024, 1023.9d * 1024 * 1024, DateTimeOffset.Now));
             var busyX = EntryX();
-            Assert(TextOf(ButtonByName(bar, "性能模块")).Contains("MB/s"),
+            var busyPerfWidth = perfButton.ActualWidth;
+            Assert(TextOf(perfButton).Contains("MB/s"),
                 "第二次采样应已把网速渲染为 MB/s");
+            Assert(busyPerfWidth - idlePerfWidth >= 40d,
+                $"性能模块闲时应按实际内容紧凑布局，不应保留峰值网速的大块空白：闲时 {idlePerfWidth:0.#}，峰值 {busyPerfWidth:0.#}");
             Assert(Math.Abs(busyX - idleX) < 0.5,
                 $"网速数字变宽不应移动居中的搜索入口：{idleX} → {busyX}");
         }

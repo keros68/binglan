@@ -235,6 +235,7 @@ public sealed partial class TopBarWindow : Window
         sampledBackdrop: null,
         previousUseDarkInk: null);
     private readonly Dictionary<TopBarModuleKind, FrameworkElement> _modules = [];
+    private double _performanceReservedTextWidth;
     private TopBarAppBarController? _appBar;
     private PerformanceSnapshot? _lastSnapshot;
     private TopBarSystemFacts? _facts;
@@ -1025,6 +1026,7 @@ public sealed partial class TopBarWindow : Window
         _peripheralSignature = null;
         CenterHost.Children.Clear();
         _modules.Clear();
+        _performanceReservedTextWidth = 0d;
         _searchButton = null;
         CloseTodoFlyout(animate: false);
         CloseClockFlyout();
@@ -1252,14 +1254,15 @@ public sealed partial class TopBarWindow : Window
                 TopBarPerformanceStyle.Compact => 200,
                 _ => 360
             };
-            // The upload/download digits change width every second; reserving the widest
-            // steady-state readout keeps the module from resizing, which would shuffle
-            // the centred search box left and right once per tick.
-            text.MinWidth = perfStyle switch
+            // Tabular numerals prevent per-digit micro-jitter while keeping the module tightly
+            // sized to its current readout (no empty trailing tail). Worst-case width headroom
+            // is reserved only in UpdateSearchHostWidth so the centered search box stays put.
+            System.Windows.Documents.Typography.SetNumeralAlignment(text, FontNumeralAlignment.Tabular);
+            _performanceReservedTextWidth = perfStyle switch
             {
-                TopBarPerformanceStyle.CpuOnly => Math.Min(96d, MeasureTextWidth("CPU 100%")),
-                TopBarPerformanceStyle.Compact => Math.Min(200d, MeasureTextWidth("CPU 100%  ↓1023.9 MB/s")),
-                _ => Math.Min(360d, MeasureTextWidth("CPU 100%  内存 100%  ↑1023.9 MB/s ↓1023.9 MB/s"))
+                TopBarPerformanceStyle.CpuOnly => Math.Min(96d, MeasureTextWidth("CPU 888%")),
+                TopBarPerformanceStyle.Compact => Math.Min(200d, MeasureTextWidth("CPU 888%  ↓8888.8 MB/s")),
+                _ => Math.Min(360d, MeasureTextWidth("CPU 888%  内存 888%  ↑8888.8 MB/s ↓8888.8 MB/s"))
             };
         }
 
@@ -3258,8 +3261,8 @@ public sealed partial class TopBarWindow : Window
 
         var width = TopBarSearchRules.ComputeCenteredEntryWidth(
             Surface.ActualWidth,
-            LeftModules.ActualWidth,
-            RightModules.ActualWidth);
+            EffectiveSideWidthForCenteredSearch(LeftModules),
+            EffectiveSideWidthForCenteredSearch(RightModules));
         if (width <= 0d)
         {
             button.Visibility = Visibility.Collapsed;
@@ -3268,6 +3271,23 @@ public sealed partial class TopBarWindow : Window
 
         button.Visibility = Visibility.Visible;
         button.Width = width;
+    }
+
+    private double EffectiveSideWidthForCenteredSearch(StackPanel side)
+    {
+        if (_performanceReservedTextWidth <= 0d
+            || !_modules.TryGetValue(TopBarModuleKind.Performance, out var perfElement)
+            || !ReferenceEquals(perfElement.Parent, side)
+            || perfElement.Visibility != Visibility.Visible
+            || ModuleText(TopBarModuleKind.Performance) is not { ActualWidth: > 0d } perfText)
+        {
+            return side.ActualWidth;
+        }
+
+        return TopBarSearchRules.ComputeReservedSideWidth(
+            side.ActualWidth,
+            perfText.ActualWidth,
+            _performanceReservedTextWidth);
     }
 
     internal void TriggerSearch()

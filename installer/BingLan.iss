@@ -2,7 +2,7 @@
 ; installer\obj\publish and passes the version with /DAppVersion=x.y.z.
 
 #ifndef AppVersion
-  #define AppVersion "0.8.4"
+  #define AppVersion "0.8.5"
 #endif
 
 [Setup]
@@ -247,18 +247,41 @@ begin
   SignalProductionExit();
   RunPowerShell(
     '$p = ' + PowerShellLiteral(ExePath) + '; ' +
+    '$helperPath = Join-Path (Split-Path -Parent $p) ''BingLan.ElevatedWindowHelper.exe''; ' +
     '$graceLoops = ' + IntToStr(GraceLoops) + '; ' +
     'for ($i = 0; $i -lt $graceLoops; $i++) { ' +
     '  $r = @(Get-Process -Name BingLan -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $p }); ' +
-    '  if ($r.Count -eq 0) { exit 0 } ' +
+    '  if ($r.Count -eq 0) { break } ' +
     '  Start-Sleep -Milliseconds 250 ' +
     '} ' +
     'for ($i = 0; $i -lt 48; $i++) { ' +
     '  $r = @(Get-Process -Name BingLan -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $p }); ' +
-    '  if ($r.Count -eq 0) { exit 0 } ' +
+    '  if ($r.Count -eq 0) { break } ' +
     '  $r | Stop-Process -Force -ErrorAction SilentlyContinue; ' +
     '  Start-Sleep -Milliseconds 250 ' +
-    '}');
+    '} ' +
+    '$sid = [System.Diagnostics.Process]::GetCurrentProcess().SessionId; ' +
+    'Add-Type -Namespace BingLanSetup -Name ProcQuery -MemberDefinition ''' +
+    '[System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError=true)] public static extern System.IntPtr OpenProcess(uint access, bool inherit, int pid); ' +
+    '[System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet=System.Runtime.InteropServices.CharSet.Unicode, SetLastError=true)] public static extern bool QueryFullProcessImageNameW(System.IntPtr h, uint flags, System.Text.StringBuilder buf, ref uint size); ' +
+    '[System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError=true)] public static extern bool CloseHandle(System.IntPtr h);''; ' +
+    'function Get-ProcImagePath([int]$pid) { ' +
+    '  $h = [BingLanSetup.ProcQuery]::OpenProcess(0x1000, $false, $pid); ' +
+    '  if ($h -eq [System.IntPtr]::Zero) { return $null } ' +
+    '  try { $sb = New-Object System.Text.StringBuilder 1024; [uint32]$sz = $sb.Capacity; ' +
+    '    if ([BingLanSetup.ProcQuery]::QueryFullProcessImageNameW($h, 0, $sb, [ref]$sz)) { return $sb.ToString() } return $null ' +
+    '  } finally { [void][BingLanSetup.ProcQuery]::CloseHandle($h) } ' +
+    '}; ' +
+    'for ($i = 0; $i -lt 20; $i++) { ' +
+    '  $h = @(Get-Process -Name BingLan.ElevatedWindowHelper -ErrorAction SilentlyContinue | Where-Object { ' +
+    '    if ($_.SessionId -ne $sid) { return $false } ' +
+    '    $img = Get-ProcImagePath $_.Id; ' +
+    '    return ([string]::IsNullOrEmpty($img) -or $img -ieq $helperPath) ' +
+    '  }); ' +
+    '  if ($h.Count -eq 0) { exit 0 } ' +
+    '  Start-Sleep -Milliseconds 250 ' +
+    '}; ' +
+    'exit 1');
 end;
 
 // Stops another production BingLan copy running under the current user from a different path

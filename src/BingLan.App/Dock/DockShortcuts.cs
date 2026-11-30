@@ -404,11 +404,11 @@ internal static class DockShortcuts
             link.GetWorkingDirectory(workDirBuilder, workDirBuilder.Capacity);
 
             return new ResolvedShortcut(
-                Environment.ExpandEnvironmentVariables(targetPath),
+                ExpandShortPath(Environment.ExpandEnvironmentVariables(targetPath)),
                 // Arguments stay verbatim: they belong to the target program and may
                 // contain text that looks like a variable (cmd's %CD%, format strings).
                 argsBuilder.ToString().Trim(),
-                Environment.ExpandEnvironmentVariables(workDirBuilder.ToString()).Trim(),
+                ExpandShortPath(Environment.ExpandEnvironmentVariables(workDirBuilder.ToString()).Trim()),
                 readIcon ? ReadShortcutIconLocation(link) : null);
         }
         catch (Exception exception) when (exception is COMException or IOException or UnauthorizedAccessException or InvalidCastException)
@@ -422,6 +422,33 @@ internal static class DockShortcuts
                 Marshal.FinalReleaseComObject(comObject);
             }
         }
+    }
+
+    private static string ExpandShortPath(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || !path.Contains('~'))
+        {
+            return path;
+        }
+
+        var buffer = new StringBuilder(PathBufferChars);
+        var length = DockNativeMethods.GetLongPathNameW(path, buffer, (uint)buffer.Capacity);
+        if (length == 0)
+        {
+            return path;
+        }
+
+        if (length >= buffer.Capacity)
+        {
+            buffer = new StringBuilder((int)length + 1);
+            length = DockNativeMethods.GetLongPathNameW(path, buffer, (uint)buffer.Capacity);
+            if (length == 0 || length >= buffer.Capacity)
+            {
+                return path;
+            }
+        }
+
+        return buffer.ToString();
     }
 
     private static (string Path, int Index)? ReadShortcutIconLocation(IShellLinkW link)

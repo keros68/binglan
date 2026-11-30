@@ -483,6 +483,12 @@ internal static class DockNativeMethods
         StringBuilder executableName,
         ref uint size);
 
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    internal static extern uint GetLongPathNameW(
+        string shortPath,
+        StringBuilder longPath,
+        uint bufferLength);
+
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
     internal static extern int GetApplicationUserModelId(
         nint process,

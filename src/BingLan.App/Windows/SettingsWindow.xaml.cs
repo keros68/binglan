@@ -3472,6 +3472,7 @@ public partial class SettingsWindow : Window
             DockTaskViewButtonCheckBox.IsChecked = _dockState.ShowTaskViewButton;
             DockQuickSettingsButtonCheckBox.IsChecked = _dockState.ShowQuickSettingsButton;
             DockShowRunningPinsSeparatelyCheckBox.IsChecked = _dockState.ShowRunningPinsSeparately;
+            DockAllowElevatedWindowControlCheckBox.IsChecked = _dockState.AllowElevatedWindowControl;
             DockBottomGapSlider.Value = _dockState.BottomGapDip;
             DockBottomGapText.Text = $"{_dockState.BottomGapDip:0} DIP";
 
@@ -3594,7 +3595,7 @@ public partial class SettingsWindow : Window
             || DockAutoHideAlwaysCheckBox is null || DockRevealOnAttentionCheckBox is null
             || DockBounceOnAttentionCheckBox is null || DockShowRunningPinsSeparatelyCheckBox is null
             || DockBackgroundMaximizeRow is null || DockBackgroundMaximizeCheckBox is null
-            || DockQuickSettingsButtonCheckBox is null)
+            || DockQuickSettingsButtonCheckBox is null || DockAllowElevatedWindowControlCheckBox is null)
         {
             return;
         }
@@ -3647,6 +3648,7 @@ public partial class SettingsWindow : Window
         _dockState.ShowTaskViewButton = DockTaskViewButtonCheckBox.IsChecked == true;
         _dockState.ShowQuickSettingsButton = DockQuickSettingsButtonCheckBox.IsChecked == true;
         _dockState.ShowRunningPinsSeparately = DockShowRunningPinsSeparatelyCheckBox.IsChecked == true;
+        _dockState.AllowElevatedWindowControl = DockAllowElevatedWindowControlCheckBox.IsChecked == true;
         if (ReferenceEquals(sender, DockMonitorComboBox)
             && DockMonitorComboBox.SelectedItem is ComboBoxItem { Tag: SurfaceMonitorChoice choice })
         {

@@ -337,6 +337,16 @@ internal static class UnclaimedDesktopTests
         UnclaimedDesktopRules.SetFrameless(preview, false);
         store.Save(preview);
         Assert(!store.Load().UnclaimedDesktopFrameless, "关闭无底纹模式后重启应保留设置");
+
+        File.WriteAllText(store.StatePath, """
+            {"SchemaVersion":74,"CleanDesktopEnabled":true,"UnclaimedDesktopEnabled":false,"UnclaimedDesktopFrameless":false,"UnclaimedDesktopDismissedPaths":["C:\\demo\\a.txt"]}
+            """);
+        var upgradedFromV74 = store.Load();
+        Assert(upgradedFromV74.SchemaVersion == AppState.CurrentSchemaVersion
+            && upgradedFromV74.UnclaimedDesktopEnabled
+            && upgradedFromV74.UnclaimedDesktopFrameless
+            && upgradedFromV74.UnclaimedDesktopDismissedPaths.Count == 0,
+            "版本 74 升级至新版应默认开启未归类与无底纹纯图标模式并清空历史隐藏列表");
     }
 
     private static void TestOneBoxPerFile(string root)

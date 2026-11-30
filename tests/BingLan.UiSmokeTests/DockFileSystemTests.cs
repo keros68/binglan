@@ -180,8 +180,16 @@ internal static class DockFileSystemTests
             var executable = Environment.ProcessPath!;
             var appShortcut = Path.Combine(startMenu, "App.lnk");
             var uninstallShortcut = Path.Combine(startMenu, "Uninstall App.lnk");
+            var explorerShortcut = Path.Combine(startMenu, "File Explorer.lnk");
+            var folderShortcut = Path.Combine(startMenu, "FolderLink.lnk");
+            var batchScript = Path.Combine(directory, "Tool.bat");
+            File.WriteAllText(batchScript, "@echo off");
+            var batchShortcut = Path.Combine(startMenu, "BatchTool.lnk");
             CreateShortcut(appShortcut, executable, "", "");
             CreateShortcut(uninstallShortcut, executable, "", "");
+            CreateShortcut(explorerShortcut, groupFolder, "", "");
+            CreateShortcut(folderShortcut, groupFolder, "", "");
+            CreateShortcut(batchShortcut, batchScript, "", "");
             var plainFile = Path.Combine(directory, "Plain.txt");
             File.WriteAllText(plainFile, "plain");
 
@@ -190,17 +198,23 @@ internal static class DockFileSystemTests
                 new LauncherPanelEntry(new TopBarSearchCandidate(TopBarSearchItemKind.Folder, "GroupFolder", "GroupFolder", groupFolder), "Windows 索引"),
                 new LauncherPanelEntry(new TopBarSearchCandidate(TopBarSearchItemKind.File, "App.lnk", "App.lnk", appShortcut), "Windows 索引"),
                 new LauncherPanelEntry(new TopBarSearchCandidate(TopBarSearchItemKind.File, "Uninstall App.lnk", "Uninstall App.lnk", uninstallShortcut), "Windows 索引"),
+                new LauncherPanelEntry(new TopBarSearchCandidate(TopBarSearchItemKind.File, "File Explorer.lnk", "File Explorer.lnk", explorerShortcut), "Windows 索引"),
+                new LauncherPanelEntry(new TopBarSearchCandidate(TopBarSearchItemKind.File, "FolderLink.lnk", "FolderLink.lnk", folderShortcut), "Windows 索引"),
+                new LauncherPanelEntry(new TopBarSearchCandidate(TopBarSearchItemKind.File, "BatchTool.lnk", "BatchTool.lnk", batchShortcut), "Windows 索引"),
                 new LauncherPanelEntry(new TopBarSearchCandidate(TopBarSearchItemKind.File, "Plain.txt", "Plain.txt", plainFile), "Windows 索引")
             };
 
             var normalized = LauncherSupplementalNormalizer.Normalize(input, [startMenu]);
-            Assert(normalized.Count == 2, $"应只保留应用与普通文件 2 项，实际 {normalized.Count} 项");
+            Assert(normalized.Count == 3, $"应保留应用、可执行批处理快捷方式与普通文件 3 项，实际 {normalized.Count} 项");
             Assert(normalized[0].Candidate.Kind == TopBarSearchItemKind.App
                 && string.Equals(normalized[0].Pinned?.ExecutablePath, executable, StringComparison.OrdinalIgnoreCase)
                 && string.Equals(normalized[0].IconSource, appShortcut, StringComparison.OrdinalIgnoreCase),
                 "补充快捷方式应归一为应用入口并保留 lnk 图标来源");
             Assert(normalized[1].Candidate.Kind == TopBarSearchItemKind.File
-                && string.Equals(normalized[1].Candidate.Path, plainFile, StringComparison.OrdinalIgnoreCase),
+                && string.Equals(normalized[1].Candidate.Path, batchShortcut, StringComparison.OrdinalIgnoreCase),
+                "开始菜单下可运行的非 exe 快捷方式（如批处理）应保留");
+            Assert(normalized[2].Candidate.Kind == TopBarSearchItemKind.File
+                && string.Equals(normalized[2].Candidate.Path, plainFile, StringComparison.OrdinalIgnoreCase),
                 "普通文件应原样保留");
         }
         finally

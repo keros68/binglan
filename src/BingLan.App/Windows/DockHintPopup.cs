@@ -46,7 +46,9 @@ internal sealed class NonActivatingHintPopup
         string message,
         string? actionLabel = null,
         Action? action = null,
-        TimeSpan? autoCloseAfter = null)
+        TimeSpan? autoCloseAfter = null,
+        string? secondaryActionLabel = null,
+        Action? secondaryAction = null)
     {
         var highContrast = AccessibilityThemeManager.IsHighContrastEnabled || SystemParameters.HighContrast;
         Brush surfaceBrush;
@@ -55,6 +57,9 @@ internal sealed class NonActivatingHintPopup
         Brush actionFill;
         Brush actionHover;
         Brush actionText;
+        Brush secondaryFill;
+        Brush secondaryHover;
+        Brush secondaryText;
         if (highContrast)
         {
             surfaceBrush = SystemColors.MenuBrush;
@@ -63,6 +68,9 @@ internal sealed class NonActivatingHintPopup
             actionFill = SystemColors.HighlightBrush;
             actionHover = SystemColors.HighlightBrush;
             actionText = SystemColors.HighlightTextBrush;
+            secondaryFill = SystemColors.ControlBrush;
+            secondaryHover = SystemColors.ControlBrush;
+            secondaryText = SystemColors.ControlTextBrush;
         }
         else if (darkSurface)
         {
@@ -72,6 +80,9 @@ internal sealed class NonActivatingHintPopup
             actionFill = FrozenBrush(Color.FromRgb(0x3B, 0x82, 0xD6));
             actionHover = FrozenBrush(Color.FromRgb(0x4F, 0x95, 0xE8));
             actionText = FrozenBrush(Color.FromRgb(0xFF, 0xFF, 0xFF));
+            secondaryFill = FrozenBrush(Color.FromRgb(0x2E, 0x3D, 0x52));
+            secondaryHover = FrozenBrush(Color.FromRgb(0x3A, 0x4D, 0x66));
+            secondaryText = FrozenBrush(Color.FromRgb(0xE4, 0xEE, 0xFA));
         }
         else
         {
@@ -81,6 +92,9 @@ internal sealed class NonActivatingHintPopup
             actionFill = FrozenBrush(Color.FromRgb(0x28, 0x74, 0xCE));
             actionHover = FrozenBrush(Color.FromRgb(0x1F, 0x64, 0xB8));
             actionText = FrozenBrush(Color.FromRgb(0xFF, 0xFF, 0xFF));
+            secondaryFill = FrozenBrush(Color.FromRgb(0xE1, 0xEB, 0xF7));
+            secondaryHover = FrozenBrush(Color.FromRgb(0xD2, 0xE1, 0xF2));
+            secondaryText = FrozenBrush(Color.FromRgb(0x1E, 0x33, 0x4A));
         }
 
         var content = new StackPanel { Orientation = Orientation.Vertical };
@@ -94,14 +108,52 @@ internal sealed class NonActivatingHintPopup
             TextWrapping = TextWrapping.Wrap
         });
 
-        var hasAction = !string.IsNullOrWhiteSpace(actionLabel) && action is not null;
-        if (hasAction)
+        var hasPrimaryAction = !string.IsNullOrWhiteSpace(actionLabel) && action is not null;
+        var hasSecondaryAction = !string.IsNullOrWhiteSpace(secondaryActionLabel) && secondaryAction is not null;
+        var hasAction = hasPrimaryAction || hasSecondaryAction;
+        if (hasPrimaryAction && hasSecondaryAction)
+        {
+            var actionsPanel = new WrapPanel
+            {
+                Orientation = Orientation.Horizontal,
+                MaxWidth = 286,
+                Margin = new Thickness(0, 8, 0, 0)
+            };
+            var primaryButton = BuildActionButton(actionLabel!, actionFill, actionHover, actionText);
+            primaryButton.Margin = new Thickness(0, 0, 8, 4);
+            primaryButton.Click += (_, _) =>
+            {
+                Close();
+                action!();
+            };
+            var secondaryButton = BuildActionButton(secondaryActionLabel!, secondaryFill, secondaryHover, secondaryText);
+            secondaryButton.Margin = new Thickness(0, 0, 0, 4);
+            secondaryButton.Click += (_, _) =>
+            {
+                Close();
+                secondaryAction!();
+            };
+            actionsPanel.Children.Add(primaryButton);
+            actionsPanel.Children.Add(secondaryButton);
+            content.Children.Add(actionsPanel);
+        }
+        else if (hasPrimaryAction)
         {
             var actionButton = BuildActionButton(actionLabel!, actionFill, actionHover, actionText);
             actionButton.Click += (_, _) =>
             {
                 Close();
                 action!();
+            };
+            content.Children.Add(actionButton);
+        }
+        else if (hasSecondaryAction)
+        {
+            var actionButton = BuildActionButton(secondaryActionLabel!, actionFill, actionHover, actionText);
+            actionButton.Click += (_, _) =>
+            {
+                Close();
+                secondaryAction!();
             };
             content.Children.Add(actionButton);
         }

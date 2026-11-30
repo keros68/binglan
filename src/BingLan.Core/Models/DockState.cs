@@ -98,6 +98,13 @@ public sealed class DockState
     public bool ShowRunningPinsSeparately { get; set; }
 
     /// <summary>
+    /// Whether the Dock may start an on-demand elevated helper process (after user UAC
+    /// consent) to restore, focus, or minimize administrator windows blocked by UIPI.
+    /// Machine-local preference; never exported in shared themes. Off by default.
+    /// </summary>
+    public bool AllowElevatedWindowControl { get; set; }
+
+    /// <summary>
     /// Apps whose running windows the dock leaves out, for windows that keep themselves
     /// off the Windows taskbar in ways the dock cannot detect.
     /// </summary>

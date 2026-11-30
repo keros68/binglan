@@ -661,7 +661,10 @@ public partial class LauncherPanelWindow : Window
                 IdentityOf)
             .Select(group =>
             {
-                var primary = group.FirstOrDefault(entry => !entry.IsSavedFallback && entry.Pinned is not null)
+                var primary = (group.Count > 1
+                        ? group.FirstOrDefault(entry => !entry.IsSavedFallback && entry.Pinned is not null && IsExistingLauncherEntry(entry))
+                        : null)
+                    ?? group.FirstOrDefault(entry => !entry.IsSavedFallback && entry.Pinned is not null)
                     ?? group.FirstOrDefault(entry => !entry.IsSavedFallback && entry.Source != "最近使用")
                     ?? group.FirstOrDefault(entry => !entry.IsSavedFallback)
                     ?? group[0];
@@ -725,6 +728,28 @@ public partial class LauncherPanelWindow : Window
     internal static LauncherIdentityInput IdentityOf(LauncherPanelEntry entry) =>
         new(entry.Pinned?.ExecutablePath, entry.Pinned?.AppUserModelId, entry.Pinned?.TargetPath,
             entry.Candidate.Path, entry.Pinned?.Arguments, entry.Candidate.DisplayName);
+
+    private static bool IsExistingLauncherEntry(LauncherPanelEntry entry)
+    {
+        if (entry.Pinned is not { } pin)
+        {
+            return true;
+        }
+
+        if (!string.IsNullOrWhiteSpace(pin.ExecutablePath))
+        {
+            return File.Exists(pin.ExecutablePath);
+        }
+
+        if (!string.IsNullOrWhiteSpace(pin.TargetPath))
+        {
+            return FileMappingService.IsShellEntry(pin.TargetPath)
+                || File.Exists(pin.TargetPath)
+                || Directory.Exists(pin.TargetPath);
+        }
+
+        return !string.IsNullOrWhiteSpace(pin.AppUserModelId);
+    }
 
     private static bool MatchesFilter(LauncherPanelEntry entry, PanelFilter filter) =>
         filter is PanelFilter.All or PanelFilter.Groups

@@ -55,6 +55,18 @@ public static class TopBarSearchTests
             "对称净空小于最小宽度时应返回 0 以便临时隐藏入口而非压盖模块");
         Assert(TopBarSearchRules.ComputeCenteredEntryWidth(0, 0, 0) == TopBarSearchRules.DefaultCenteredEntryWidth,
             "尚未完成布局时应保持默认宽度");
+
+        // Dynamic performance readout should keep centered search clear-room constant without inflating the module button.
+        var idleSide = TopBarSearchRules.ComputeReservedSideWidth(actualSideWidth: 320d, actualModuleTextWidth: 185d, reservedModuleTextWidth: 290d);
+        var busySide = TopBarSearchRules.ComputeReservedSideWidth(actualSideWidth: 415d, actualModuleTextWidth: 280d, reservedModuleTextWidth: 290d);
+        Assert(Math.Abs(idleSide - busySide) < 0.01d && Math.Abs(idleSide - 425d) < 0.01d,
+            $"性能文本宽度变化时居中搜索预留侧宽应恒定：{idleSide} vs {busySide}");
+        var idleSearch = TopBarSearchRules.ComputeCenteredEntryWidth(1024d, idleSide, 360d);
+        var busySearch = TopBarSearchRules.ComputeCenteredEntryWidth(1024d, busySide, 360d);
+        Assert(Math.Abs(idleSearch - busySearch) < 0.01d && idleSearch > 0d,
+            $"网速在闲时与峰值间切换不应改变居中搜索入口宽度：{idleSearch} vs {busySearch}");
+        Assert(Math.Abs(TopBarSearchRules.ComputeReservedSideWidth(460d, 310d, 290d) - 460d) < 0.01d,
+            "实际文本宽于预留值时应按实际侧宽计算，避免搜索入口压盖模块");
     }
 
     private static void TestPinyinInitials()

@@ -96,6 +96,7 @@ Run("微信双开提醒：跨实例托盘闪烁、辅助进程归属、最近闪
 Run("微信辅助进程按父进程创建时间和最近的主程序归属", TestWeChatHelperProcessIdentity);
 Run("微信共享热键区分已退出进程与未能读取身份的运行进程", TestRunningHotkeyCandidateSnapshot);
 Run("Dock 结束应用：同目录托盘宿主/子进程/启动器联动清理与系统/多应用安全边界", TestDockQuitProcessTreeAndSafety);
+Run("Dock 管理员窗口按需辅助规则：决策状态机、管道校验、Schema v75 迁移与主题隔离", TestElevatedWindowControlRulesAndPersistence);
 
 if (failures.Count > 0)
 {
@@ -3223,6 +3224,101 @@ static void TestProcessElevationWarningRules()
         && !string.IsNullOrWhiteSpace(ProcessElevationWarningRules.CompatibilityHint)
         && !string.IsNullOrWhiteSpace(ProcessElevationWarningRules.RestartStillElevatedMessage),
         "管理员模式告警说明与兼容设置指引不得为空");
+}
+
+static void TestElevatedWindowControlRulesAndPersistence()
+{
+    // 1. Decision state machine
+    AssertEqual(
+        ElevatedHelperDecision.None,
+        ElevatedWindowControlRules.DecideWhenBlocked(
+            currentProcessElevated: true, settingEnabled: true, helperRunning: false,
+            uacDeclinedThisSession: false, WindowElevationStatus.Elevated, ElevatedWindowOperation.RestoreAndFocus),
+        "主进程本身已提权时不得再拉起提权辅助进程");
+
+    AssertEqual(
+        ElevatedHelperDecision.None,
+        ElevatedWindowControlRules.DecideWhenBlocked(
+            currentProcessElevated: false, settingEnabled: true, helperRunning: false,
+            uacDeclinedThisSession: false, WindowElevationStatus.Normal, ElevatedWindowOperation.RestoreAndFocus),
+        "非权限拦截不得触发提权辅助进程");
+
+    AssertEqual(
+        ElevatedHelperDecision.UseRunningHelper,
+        ElevatedWindowControlRules.DecideWhenBlocked(
+            currentProcessElevated: false, settingEnabled: true, helperRunning: true,
+            uacDeclinedThisSession: false, WindowElevationStatus.Elevated, ElevatedWindowOperation.RestoreAndFocus),
+        "辅助进程已在运行时应直接复用而不重复弹 UAC");
+
+    AssertEqual(
+        ElevatedHelperDecision.OfferEnableActionInHint,
+        ElevatedWindowControlRules.DecideWhenBlocked(
+            currentProcessElevated: false, settingEnabled: false, helperRunning: true,
+            uacDeclinedThisSession: false, WindowElevationStatus.Elevated, ElevatedWindowOperation.RestoreAndFocus),
+        "关闭开关后即使辅助进程尚未完全退出也不得继续复用");
+
+    AssertEqual(
+        ElevatedHelperDecision.PromptUacAndUseHelper,
+        ElevatedWindowControlRules.DecideWhenBlocked(
+            currentProcessElevated: false, settingEnabled: true, helperRunning: false,
+            uacDeclinedThisSession: false, WindowElevationStatus.Elevated, ElevatedWindowOperation.Minimize),
+        "已开启开关且本会话未拒绝 UAC 时应按需发起一次 UAC");
+
+    AssertEqual(
+        ElevatedHelperDecision.OfferEnableActionInHint,
+        ElevatedWindowControlRules.DecideWhenBlocked(
+            currentProcessElevated: false, settingEnabled: true, helperRunning: false,
+            uacDeclinedThisSession: true, WindowElevationStatus.Elevated, ElevatedWindowOperation.RestoreAndFocus),
+        "本会话已拒绝 UAC 后不得自动重复弹窗，应退回气泡动作按钮");
+
+    AssertEqual(
+        ElevatedHelperDecision.OfferEnableActionInHint,
+        ElevatedWindowControlRules.DecideWhenBlocked(
+            currentProcessElevated: false, settingEnabled: false, helperRunning: false,
+            uacDeclinedThisSession: false, WindowElevationStatus.Unknown, ElevatedWindowOperation.RestoreAndFocus),
+        "开关关闭且遇到未知/高权限拦截时应在气泡提供启用入口");
+
+    AssertEqual(
+        ElevatedWindowControlRules.EnableButtonLabel,
+        ElevatedWindowControlRules.ActionButtonLabel(settingEnabled: false),
+        "未开启开关时按钮文案应为开启入口");
+    AssertEqual(
+        ElevatedWindowControlRules.RetryAuthorizeButtonLabel,
+        ElevatedWindowControlRules.ActionButtonLabel(settingEnabled: true),
+        "已开启开关但取消 UAC 后按钮文案应为重新授权");
+
+    // 2. Pipe name validation
+    var pipe = ElevatedWindowControlRules.BuildPipeName(12345, Guid.Parse("0123456789abcdef0123456789abcdef"));
+    Assert(ElevatedWindowControlRules.IsValidPipeName(pipe), "生成的命名管道名必须通过校验");
+    Assert(!ElevatedWindowControlRules.IsValidPipeName("other.pipe"), "前缀不符的管道名应拒绝");
+    Assert(!ElevatedWindowControlRules.IsValidPipeName($"{ElevatedWindowControlRules.PipeNamePrefix}..\\evil"), "含路径穿越字符的管道名应拒绝");
+    Assert(!ElevatedWindowControlRules.IsValidPipeName(ElevatedWindowControlRules.PipeNamePrefix), "缺少实例后缀的管道名应拒绝");
+
+    // 3. Schema v74 -> v75 migration, persistence, and theme isolation
+    var tempDir = Path.Combine(Path.GetTempPath(), $"BingLanElevatedRuleTest_{Guid.NewGuid():N}");
+    Directory.CreateDirectory(tempDir);
+    try
+    {
+        var store = new LocalStateStore(tempDir);
+        File.WriteAllText(store.StatePath, """{"SchemaVersion":74,"Dock":{"IsEnabled":true}}""");
+        var migrated = store.Load();
+        AssertEqual(AppState.CurrentSchemaVersion, migrated.SchemaVersion, "v74 配置应迁移到当前 Schema 版本");
+        Assert(!migrated.Dock.AllowElevatedWindowControl, "旧配置迁移后管理员窗口辅助默认关闭");
+
+        migrated.Dock.AllowElevatedWindowControl = true;
+        store.Save(migrated);
+        var reloaded = store.Load();
+        Assert(reloaded.Dock.AllowElevatedWindowControl, "开启状态应正确持久化保存");
+
+        var package = ThemeRules.Export(reloaded, "权限隔离测试主题", new ThemeArea(0, 0, 1920, 1040), new Version(0, 8, 5));
+        var exportedJson = System.Text.Json.JsonSerializer.Serialize(package);
+        Assert(!exportedJson.Contains("AllowElevatedWindowControl", StringComparison.OrdinalIgnoreCase),
+            "主题导出包不得包含 AllowElevatedWindowControl 本机偏好");
+    }
+    finally
+    {
+        try { Directory.Delete(tempDir, recursive: true); } catch { }
+    }
 }
 
 static void TestMenuDismissState()

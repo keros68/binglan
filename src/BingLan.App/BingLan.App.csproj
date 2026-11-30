@@ -15,6 +15,7 @@
     <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
     <TieredPGO>false</TieredPGO>
     <TrayContextNativeOutput>$(BaseIntermediateOutputPath)tray-context/$(Configuration)/$(RuntimeIdentifier)</TrayContextNativeOutput>
+    <ElevatedWindowHelperOutput>$(BaseIntermediateOutputPath)elevated-window-helper/$(Configuration)/$(RuntimeIdentifier)</ElevatedWindowHelperOutput>
   </PropertyGroup>
   <ItemGroup>
     <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="5" />
@@ -32,6 +33,8 @@
              Link="BingLan.Composition.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="$(TrayContextNativeOutput)/BingLan.TrayContextNative.dll"
              Link="BingLan.TrayContextNative.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(ElevatedWindowHelperOutput)/BingLan.ElevatedWindowHelper.exe"
+             Link="BingLan.ElevatedWindowHelper.exe" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <Target Name="BuildTaskbarXaml" BeforeTargets="PrepareForBuild"
           Inputs="..\BingLan.Taskbar.Xaml\TaskbarXaml.cpp;..\BingLan.Taskbar.Xaml\build.ps1"
@@ -49,6 +52,28 @@
           Outputs="$(TrayContextNativeOutput)/BingLan.TrayContextNative.dll">
     <Exec Command="pwsh -NoProfile -File &quot;$(MSBuildProjectDirectory)/Tray/native/build.ps1&quot; -OutputDirectory &quot;$(TrayContextNativeOutput)&quot;"
           WorkingDirectory="$(MSBuildProjectDirectory)" />
+  </Target>
+  <Target Name="BuildElevatedWindowHelper" BeforeTargets="PrepareForBuild"
+          Condition="'$(DesignTimeBuild)' != 'true'"
+          Inputs="Dock/native/ElevatedWindowHelper.cpp;Dock/native/build.ps1"
+          Outputs="$(ElevatedWindowHelperOutput)/BingLan.ElevatedWindowHelper.exe;$(ElevatedWindowHelperOutput)/BingLan.ElevatedWindowHelper.sha256">
+    <Exec Command="pwsh -NoProfile -File &quot;$(MSBuildProjectDirectory)/Dock/native/build.ps1&quot; -OutputDirectory &quot;$(ElevatedWindowHelperOutput)&quot;"
+          WorkingDirectory="$(MSBuildProjectDirectory)" />
+  </Target>
+  <Target Name="GenerateElevatedWindowHelperMetadata" BeforeTargets="CoreCompile" DependsOnTargets="BuildElevatedWindowHelper"
+          Condition="'$(DesignTimeBuild)' != 'true'">
+    <ReadLinesFromFile File="$(ElevatedWindowHelperOutput)/BingLan.ElevatedWindowHelper.sha256">
+      <Output TaskParameter="Lines" PropertyName="ElevatedWindowHelperSha256" />
+    </ReadLinesFromFile>
+    <PropertyGroup>
+      <_ElevatedHelperMetadataFile>$(IntermediateOutputPath)ElevatedWindowHelperMetadata.g.cs</_ElevatedHelperMetadataFile>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(_ElevatedHelperMetadataFile)" Overwrite="true" WriteOnlyWhenDifferent="true"
+                      Lines="namespace BingLan.App.Dock%3B%0Ainternal static class ElevatedWindowHelperMetadata%0A{%0A    internal const string ExpectedSha256 = &quot;$(ElevatedWindowHelperSha256)&quot;%3B%0A}" />
+    <ItemGroup>
+      <Compile Include="$(_ElevatedHelperMetadataFile)" />
+      <FileWrites Include="$(_ElevatedHelperMetadataFile)" />
+    </ItemGroup>
   </Target>
   <!-- A second apphost name shares the managed application and runtime files. -->
   <Target Name="CopyTaskbarGuardToOutput" AfterTargets="CopyFilesToOutputDirectory"

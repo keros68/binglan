@@ -2997,6 +2997,16 @@
                                                       Checked="DockSetting_Changed"
                                                       Unchecked="DockSetting_Changed"/>
                                         </local:SettingsRow>
+                                        <local:SettingsRow x:Name="DockAllowElevatedWindowControlRow"
+                                                           Header="允许 Dock 控制管理员窗口"
+                                                           Description="默认关闭。开启后，点击管理员权限运行的窗口时按需启动轻量辅助程序（每次重启电脑后首次使用需确认一次 UAC），用于还原、切换和最小化；主程序仍保持普通权限"
+                                                           local:SettingsSearch.Keywords="管理员 权限 UAC 还原 切换 最小化 提权 助手">
+                                            <CheckBox x:Name="DockAllowElevatedWindowControlCheckBox"
+                                                      AutomationProperties.Name="允许 Dock 控制管理员窗口"
+                                                      Style="{StaticResource ToggleSwitchStyle}"
+                                                      Checked="DockSetting_Changed"
+                                                      Unchecked="DockSetting_Changed"/>
+                                        </local:SettingsRow>
                                     </StackPanel>
                                     <local:SettingsRow Header="不在 Dock 中显示的应用"
                                                        Description="在 Dock 中右键正在运行的应用，选择“不在 Dock 中显示此应用”。适合悬浮条、小工具这类不在任务栏显示的窗口"

@@ -1383,6 +1383,13 @@ public sealed class LocalStateStore
         {
             state.UnclaimedDesktopFrameless = true;
         }
+        if (state.SchemaVersion < 75)
+        {
+            state.Dock.AllowElevatedWindowControl = false;
+            state.UnclaimedDesktopEnabled = true;
+            state.UnclaimedDesktopFrameless = true;
+            state.UnclaimedDesktopDismissedPaths = [];
+        }
         state.UnclaimedDesktopDismissedPaths = UnclaimedDesktopRules.NormalizePaths(
             state.UnclaimedDesktopDismissedPaths);
         if (state.ExtensionData is { } extensionData)

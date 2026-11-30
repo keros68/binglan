@@ -59,6 +59,24 @@ public static class TopBarSearchRules
         return symmetricRoom < minWidth ? 0d : Math.Min(preferredWidth, symmetricRoom);
     }
 
+    /// <summary>
+    /// Reserves headroom for a dynamic-width module (such as network throughput) when
+    /// computing the centered search entry's clear room, without adding blank padding to
+    /// the module itself.
+    /// </summary>
+    public static double ComputeReservedSideWidth(
+        double actualSideWidth,
+        double actualModuleTextWidth,
+        double reservedModuleTextWidth)
+    {
+        var side = Math.Max(0d, actualSideWidth);
+        if (reservedModuleTextWidth <= 0d || actualModuleTextWidth <= 0d)
+        {
+            return side;
+        }
+        return side + Math.Max(0d, reservedModuleTextWidth - actualModuleTextWidth);
+    }
+
     // Win32 RegisterHotKey modifier flags; the letters are what the settings file stores.
     public const uint ModifierAlt = 0x0001;
     public const uint ModifierControl = 0x0002;

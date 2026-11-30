@@ -487,7 +487,7 @@ public partial class LauncherPanelWindow
             AddSection(overviewItems, "最近使用", recent);
         }
 
-        var remaining = _rows.Where(row => !recentKeys.Contains(row.Entry.Key) && !IsRecentOnly(row)).ToList();
+        var remaining = _rows.Where(row => !row.Keys.Any(recentKeys.Contains) && !IsRecentOnly(row)).ToList();
         if (overviewItems.Count > 0)
         {
             AddSection(overviewItems, "已收录文件与文件夹", remaining);

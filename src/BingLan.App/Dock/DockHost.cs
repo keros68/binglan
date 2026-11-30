@@ -17,6 +17,8 @@ internal sealed class DockHost : IDisposable
     private readonly Action<string> _notify;
     private readonly Dictionary<string, IceBlueDockWindow> _windows = new(StringComparer.OrdinalIgnoreCase);
     private readonly DockRuntime _runtime = new();
+    private readonly ElevatedWindowHelperClient _elevatedHelper = new();
+    private bool _lastAllowElevatedWindowControl;
     private bool _suppressed;
 
     internal DockHost(
@@ -31,6 +33,7 @@ internal sealed class DockHost : IDisposable
         _stateChanged = stateChanged;
         _openSettings = openSettings;
         _notify = notify;
+        _lastAllowElevatedWindowControl = state.AllowElevatedWindowControl;
     }
 
     internal event Action? ShellRecovered;
@@ -117,6 +120,7 @@ internal sealed class DockHost : IDisposable
 
     internal void Apply()
     {
+        SyncElevatedHelperPolicy();
         if (_suppressed)
         {
             Close();
@@ -166,7 +170,26 @@ internal sealed class DockHost : IDisposable
         }
     }
 
-    public void Dispose() => Close();
+    public void Dispose()
+    {
+        Close();
+        _elevatedHelper.Dispose();
+    }
+
+    private void SyncElevatedHelperPolicy()
+    {
+        var enabled = _state.AllowElevatedWindowControl;
+        if (!enabled)
+        {
+            _elevatedHelper.Stop();
+            _elevatedHelper.ResetSessionDecline();
+        }
+        else if (!_lastAllowElevatedWindowControl)
+        {
+            _elevatedHelper.ResetSessionDecline();
+        }
+        _lastAllowElevatedWindowControl = enabled;
+    }
 
     /// <summary>Pins the apps pinned to the Windows taskbar. Returns how many were added.</summary>
     internal int ImportTaskbarPins()
@@ -202,6 +225,7 @@ internal sealed class DockHost : IDisposable
             CanRevealHiddenTaskbar = CanRevealHiddenTaskbar,
             IsTemporaryTaskbarRevealActive = IsTemporaryTaskbarRevealActive,
             TryRevealHiddenTaskbarAsync = TryRevealHiddenTaskbarAsync,
+            ElevatedHelper = _elevatedHelper,
             LauncherEnabled = IsLauncherEnabled()
         };
         if (LauncherRequested is not null)

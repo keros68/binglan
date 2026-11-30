@@ -13,6 +13,7 @@ internal static class LauncherIdentityTests
         TestPreferDisplayName();
         TestArgumentCaseAndEmptyFallback();
         TestStripBenignArguments();
+        TestWin11LaunchOriginAumidSquirrelAndBridgeDeduplication();
         TestFindLaunchVariantFamilies();
         TestReadabilityMatrix();
         TestAppearancePreservesIceBlueStyle();
@@ -100,6 +101,88 @@ internal static class LauncherIdentityTests
         Check(LauncherIdentityRules.StripBenignArguments("--profile-directory=\"Profile 1\" --source-shortcut-location=start-menu")
             == "--profile-directory=\"Profile 1\"",
             "剥离无害来源参数时应保留带空格引号的配置文件参数");
+        Check(LauncherIdentityRules.StripBenignArguments("--launch-from=startmenu --brand-quark") == "--brand-quark",
+            "应剥离 --launch-from 来源参数并保留业务参数");
+        Check(LauncherIdentityRules.StripBenignArguments("/from:startmenu /product:4 /show") == "/product:4 /show",
+            "应剥离 /from:startmenu 来源参数并保留其余参数");
+        Check(LauncherIdentityRules.StripBenignArguments("/from desktop /mode=fast") == "/mode=fast",
+            "应剥离双段式 /from desktop 来源参数");
+        Check(LauncherIdentityRules.StripBenignArguments("/from:2024 --source=https://example.com")
+            == "/from:2024 --source=https://example.com",
+            "非快捷方式来源值的 /from 与 --source 不得误删");
+        Check(LauncherIdentityRules.StripBenignArguments("/c run.bat /from:desktop", @"C:\Windows\System32\cmd.exe")
+            == "/c run.bat /from:desktop",
+            "命令壳/脚本包装器的参数不得当作启动来源统计参数剥离");
+    }
+
+    private static void TestWin11LaunchOriginAumidSquirrelAndBridgeDeduplication()
+    {
+        // 0. Two distinct non-empty launch variants must never collapse even if each has a matching no-arg entry.
+        var chromeExe = @"C:\Program Files\Google\Chrome\Application\chrome.exe";
+        var profileGroups = LauncherIdentityRules.Group(
+        [
+            new LauncherIdentityInput(chromeExe, null, null, chromeExe, "--profile-directory=\"Work\"", "Work"),
+            new LauncherIdentityInput(chromeExe, null, null, chromeExe, "--profile-directory=\"Home\"", "Home"),
+            new LauncherIdentityInput(chromeExe, null, null, chromeExe, null, "Work"),
+            new LauncherIdentityInput(chromeExe, null, null, chromeExe, null, "Home")
+        ], item => item);
+        Check(profileGroups.Count == 2 && profileGroups[0].Count == 2 && profileGroups[1].Count == 2,
+            $"不同非空参数的同程序变体即使各有同名无参项也不得跨变体合并，实际 {profileGroups.Count} 组");
+        // 1. Launch-origin tracking arguments (Quark / WinMaster style) across Start Menu and Desktop.
+        var quarkExe = @"D:\App\Quark\quark.exe";
+        var quarkGroups = LauncherIdentityRules.Group(
+        [
+            new LauncherIdentityInput(quarkExe, null, null, quarkExe, "--launch-from=startmenu --brand-quark", "夸克"),
+            new LauncherIdentityInput(quarkExe, null, null, quarkExe, "--launch-from=desktopicon --brand-quark", "夸克")
+        ], item => item);
+        Check(quarkGroups.Count == 1 && quarkGroups[0].Count == 2,
+            $"仅启动来源参数不同的同应用快捷方式应合并为 1 项，实际 {quarkGroups.Count} 项");
+
+        var winMasterExe = @"C:\Program Files (x86)\winmaster\wmtray.exe";
+        var winMasterGroups = LauncherIdentityRules.Group(
+        [
+            new LauncherIdentityInput(winMasterExe, null, null, winMasterExe, "/from:startmenu /product:4 /show", "Windows优化大师"),
+            new LauncherIdentityInput(winMasterExe, null, null, winMasterExe, "/from:shortcut /product:4 /show", "Windows 优化大师"),
+            new LauncherIdentityInput(winMasterExe, null, null, winMasterExe, null, "Windows 优化大师")
+        ], item => item);
+        Check(winMasterGroups.Count == 1 && winMasterGroups[0].Count == 3,
+            $"仅空格与来源参数不同的同应用快捷方式及无参 Dock 项应合并为 1 项，实际 {winMasterGroups.Count} 项");
+
+        // 2. AUMID case-insensitivity and merging AUMID-only Dock pin with exe+AUMID entry.
+        var terminalExe = @"C:\Program Files\WindowsApps\Microsoft.WindowsTerminal_1.22\WindowsTerminal.exe";
+        var aumidGroups = LauncherIdentityRules.Group(
+        [
+            new LauncherIdentityInput(null, "Microsoft.WindowsTerminal_8wekyb3d8bbwe!App", null, "shell:AppsFolder\\Microsoft.WindowsTerminal_8wekyb3d8bbwe!App", null, "终端"),
+            new LauncherIdentityInput(null, "microsoft.windowsterminal_8wekyb3d8bbwe!app", null, "shell:AppsFolder\\microsoft.windowsterminal_8wekyb3d8bbwe!app", null, "Windows Terminal"),
+            new LauncherIdentityInput(terminalExe, "Microsoft.WindowsTerminal_8wekyb3d8bbwe!App", null, terminalExe, null, "终端")
+        ], item => item);
+        Check(aumidGroups.Count == 1 && aumidGroups[0].Count == 3,
+            $"大小写不同的 AUMID 及同时含 exe+AUMID 的同应用项应合并为 1 项，实际 {aumidGroups.Count} 项");
+
+        // 3. Squirrel / Electron Update.exe --processStart vs app-<version>\App.exe.
+        var updateExe = @"C:\Users\demo\AppData\Local\Discord\Update.exe";
+        var versionedExe = @"C:\Users\demo\AppData\Local\Discord\app-1.0.9165\Discord.exe";
+        var nextVersionExe = @"C:\Users\demo\AppData\Local\Discord\app-1.0.9166\Discord.exe";
+        var squirrelGroups = LauncherIdentityRules.Group(
+        [
+            new LauncherIdentityInput(updateExe, null, null, updateExe, "--processStart Discord.exe", "Discord"),
+            new LauncherIdentityInput(versionedExe, null, null, versionedExe, null, "Discord"),
+            new LauncherIdentityInput(nextVersionExe, null, null, nextVersionExe, null, "Discord"),
+            new LauncherIdentityInput(updateExe, null, null, updateExe, "--processStart Discord.exe --process-start-args=\"--multi-instance\"", "Discord 多开")
+        ], item => item);
+        Check(squirrelGroups.Count == 2 && squirrelGroups[0].Count == 3 && squirrelGroups[1].Count == 1,
+            $"Squirrel Update.exe 与同目录版本化 exe 应合并为 1 项，带额外启动参数的变体应独立保留，实际 {squirrelGroups.Count} 项");
+
+        // 4. Order-independent bridge merging when an empty-arg entry links an exe-name Dock pin and a flagged shortcut.
+        var appExe = @"D:\App\Foo\foo.exe";
+        var bridgeGroups = LauncherIdentityRules.Group(
+        [
+            new LauncherIdentityInput(appExe, null, null, appExe, "--brand-foo", "福应用"),
+            new LauncherIdentityInput(appExe, null, null, appExe, null, "foo"),
+            new LauncherIdentityInput(appExe, null, null, appExe, null, "福应用")
+        ], item => item);
+        Check(bridgeGroups.Count == 1 && bridgeGroups[0].Count == 3,
+            $"三项可传递关联的同应用入口无论先后顺序都应合并为 1 项，实际 {bridgeGroups.Count} 项");
     }
 
     private static void TestFindLaunchVariantFamilies()
