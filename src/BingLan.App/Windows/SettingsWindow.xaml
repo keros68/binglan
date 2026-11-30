@@ -520,8 +520,9 @@
                             </StackPanel>
                         </local:SettingsRow>
                         <local:SettingsRow x:Name="UnclaimedDesktopRow"
-                                           Header="显示未归类文件"
-                                           local:SettingsSearch.Keywords="未归类 暂时隐藏 现在显示 无底纹 透明 桌面图标">
+                                           Header="显示未归类（未收纳）文件"
+                                           Description="隐藏桌面图标后，尚未放入文件收纳盒的桌面项目会显示在这里"
+                                           local:SettingsSearch.Keywords="未归类 未收纳 暂时隐藏 现在显示 无底纹 透明 桌面图标 共存">
                             <StackPanel MaxWidth="300">
                                 <CheckBox x:Name="UnclaimedDesktopCheckBox"
                                           HorizontalAlignment="Right"
@@ -529,13 +530,6 @@
                                           Style="{StaticResource ToggleSwitchStyle}"
                                           Checked="UnclaimedDesktopCheckBox_Changed"
                                           Unchecked="UnclaimedDesktopCheckBox_Changed"/>
-                                <CheckBox x:Name="UnclaimedDesktopFramelessCheckBox"
-                                          Margin="0,8,0,0"
-                                          HorizontalAlignment="Right"
-                                          Content="隐藏底纹和边框（仅显示图标）"
-                                          AutomationProperties.Name="未归类文件隐藏底纹和边框"
-                                          Checked="UnclaimedDesktopFramelessCheckBox_Changed"
-                                          Unchecked="UnclaimedDesktopFramelessCheckBox_Changed"/>
                                 <TextBlock x:Name="UnclaimedDesktopHiddenHint" Margin="0,6,0,0"
                                            Style="{StaticResource CaptionStyle}" TextWrapping="Wrap"
                                            Visibility="Collapsed"
@@ -544,6 +538,17 @@
                                         HorizontalAlignment="Left" Content="现在显示" Visibility="Collapsed"
                                         Click="UnclaimedDesktopShowNow_Click"/>
                             </StackPanel>
+                        </local:SettingsRow>
+                        <local:SettingsRow x:Name="UnclaimedDesktopFramelessRow"
+                                           Style="{StaticResource NestedSettingsRowStyle}"
+                                           Header="仅显示未收纳图标（隐藏底纹和边框）"
+                                           Description="开启隐藏桌面图标后默认启用：未收纳文件直接显示在壁纸上，空白处点击穿透给原生桌面；拖拽或右键图标可显示边框并整理"
+                                           local:SettingsSearch.Keywords="未归类 未收纳 无底纹 透明 透明板块 仅显示图标 桌面图标 共存">
+                            <CheckBox x:Name="UnclaimedDesktopFramelessCheckBox"
+                                      AutomationProperties.Name="未归类文件隐藏底纹和边框"
+                                      Style="{StaticResource ToggleSwitchStyle}"
+                                      Checked="UnclaimedDesktopFramelessCheckBox_Changed"
+                                      Unchecked="UnclaimedDesktopFramelessCheckBox_Changed"/>
                         </local:SettingsRow>
                         <local:SettingsRow x:Name="DuplicateMappingsRow"
                                            Header="重复项"
@@ -2452,6 +2457,27 @@
                                                           Style="{StaticResource ToggleSwitchStyle}"
                                                           Checked="FileBoxDeleteOriginalsCheckBox_Changed"
                                                           Unchecked="FileBoxDeleteOriginalsCheckBox_Changed"/>
+                                            </local:SettingsRow>
+                                            <local:SettingsRow x:Name="FileBoxUnclaimedRow"
+                                                               Header="显示未归类（未收纳）文件"
+                                                               Description="开启「隐藏 Windows 桌面图标」后默认显示尚未放进收纳盒的桌面项目"
+                                                               local:SettingsSearch.Keywords="未归类 未收纳 桌面图标 文件收纳盒 透明板块">
+                                                <CheckBox x:Name="FileBoxUnclaimedCheckBox"
+                                                          AutomationProperties.Name="文件收纳盒页显示未归类文件"
+                                                          Style="{StaticResource ToggleSwitchStyle}"
+                                                          Checked="FileBoxUnclaimedCheckBox_Changed"
+                                                          Unchecked="FileBoxUnclaimedCheckBox_Changed"/>
+                                            </local:SettingsRow>
+                                            <local:SettingsRow x:Name="FileBoxUnclaimedFramelessRow"
+                                                               Style="{StaticResource NestedSettingsRowStyle}"
+                                                               Header="仅显示未收纳图标（隐藏底纹和边框）"
+                                                               Description="默认开启：未收纳文件直接显示在壁纸上，拖拽或右键图标可显示边框并整理"
+                                                               local:SettingsSearch.Keywords="未归类 未收纳 无底纹 透明 透明板块 仅显示图标">
+                                                <CheckBox x:Name="FileBoxUnclaimedFramelessCheckBox"
+                                                          AutomationProperties.Name="文件收纳盒页未归类文件隐藏底纹和边框"
+                                                          Style="{StaticResource ToggleSwitchStyle}"
+                                                          Checked="FileBoxUnclaimedFramelessCheckBox_Changed"
+                                                          Unchecked="FileBoxUnclaimedFramelessCheckBox_Changed"/>
                                             </local:SettingsRow>
                                         </StackPanel>
                                     </StackPanel>

@@ -1218,6 +1218,8 @@ public partial class FileBoxWindow : WidgetWindowBase
         return false;
     }
 
+    private string? _lastSelectionStatusText;
+
     /// <summary>
     /// Applies the selection semantics of a pointer press: a plain press selects one item,
     /// Ctrl toggles one item, Shift selects the range from the anchor. Split from the mouse
@@ -1271,6 +1273,7 @@ public partial class FileBoxWindow : WidgetWindowBase
             _selectionAnchor = id;
         }
         SyncSelectionVisuals();
+        UpdateSelectionSourceStatus();
     }
 
     /// <summary>The selected tiles in display order; ids of removed tiles never appear.</summary>
@@ -1286,6 +1289,7 @@ public partial class FileBoxWindow : WidgetWindowBase
         _selectedIds.Clear();
         _selectionAnchor = null;
         SyncSelectionVisuals();
+        UpdateSelectionSourceStatus();
     }
 
     /// <summary>Drops selection ids that no longer match a live tile, e.g. after sweeping.</summary>
@@ -1301,6 +1305,43 @@ public partial class FileBoxWindow : WidgetWindowBase
         {
             _selectionAnchor = null;
         }
+        UpdateSelectionSourceStatus();
+    }
+
+    private void UpdateSelectionSourceStatus()
+    {
+        if (StatusText is null)
+        {
+            return;
+        }
+
+        var selected = SelectedTiles();
+        if (selected.Count == 1)
+        {
+            var tile = selected[0];
+            if (!tile.IsMissing && !string.IsNullOrEmpty(tile.SourceLabel))
+            {
+                var text = $"来源：{tile.SourceLabel}";
+                StatusText.Text = text;
+                StatusText.ToolTip = tile.Path;
+                _lastSelectionStatusText = text;
+            }
+            return;
+        }
+        if (selected.Count > 1)
+        {
+            var text = $"已选中 {selected.Count} 项";
+            StatusText.Text = text;
+            StatusText.ToolTip = null;
+            _lastSelectionStatusText = text;
+            return;
+        }
+        if (_lastSelectionStatusText is not null && StatusText.Text == _lastSelectionStatusText)
+        {
+            StatusText.Text = string.Empty;
+            StatusText.ToolTip = null;
+        }
+        _lastSelectionStatusText = null;
     }
 
     private void SyncSelectionVisuals()
@@ -2457,7 +2498,12 @@ public partial class FileBoxWindow : WidgetWindowBase
         return totalRemoved;
     }
 
-    internal void SetOperationStatus(string message) => StatusText.Text = message;
+    internal void SetOperationStatus(string message)
+    {
+        _lastSelectionStatusText = null;
+        StatusText.ToolTip = null;
+        StatusText.Text = message;
+    }
 
     internal async Task<string> AddMappingsWithStatusAsync(
         IEnumerable<string> paths, Func<string, ImageSource?>? iconLoader = null) =>
@@ -2967,6 +3013,7 @@ public partial class FileBoxWindow : WidgetWindowBase
             Mapping = mapping;
             Path = mapping.Path;
             IsShellEntry = FileMappingService.IsShellEntry(mapping.Path);
+            SourceLabel = FileMappingService.FormatSourceLocation(mapping.Path);
             _name = FileMappingService.GetDisplayName(mapping);
             _icon = icon;
         }
@@ -2976,6 +3023,7 @@ public partial class FileBoxWindow : WidgetWindowBase
         public FileMappingState Mapping { get; }
         public string Path { get; }
         public bool IsShellEntry { get; }
+        public string SourceLabel { get; }
 
         private string _name;
         public string Name => _name;

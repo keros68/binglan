@@ -467,9 +467,10 @@ internal static class TrayReader
 
             if (!token.IsCancellationRequested && result is ("element-unavailable" or "invoke-unavailable"))
             {
-                // Run on the caller's UI Dispatcher so TaskbarFullHideController stays thread-safe.
-                using var reveal = await Services.ShellSurfaceService.RevealTaskbarAsync();
-                if (token.IsCancellationRequested || reveal is not { Ready: true })
+                // Enable taskbar input without revealing the fully hidden taskbar window so
+                // waking a tray-resident app from Dock/TopBar never pops the native taskbar.
+                using var hiddenInput = await Services.ShellSurfaceService.PrepareHiddenTaskbarInputAsync();
+                if (token.IsCancellationRequested || hiddenInput is not { Ready: true })
                 {
                     return false;
                 }

@@ -82,6 +82,8 @@ internal static class SettingsFoldRulesTests
             ("FileBoxCollectPanel", SettingsFoldRules.SelectedWidgetMoreFold),
             ("FileBoxAutomationCheckBox", SettingsFoldRules.SelectedWidgetMoreFold),
             ("FileBoxDeleteOriginalsCheckBox", SettingsFoldRules.SelectedWidgetMoreFold),
+            ("FileBoxUnclaimedCheckBox", SettingsFoldRules.SelectedWidgetMoreFold),
+            ("FileBoxUnclaimedFramelessCheckBox", SettingsFoldRules.SelectedWidgetMoreFold),
             ("LauncherFavoriteModeComboBox", SettingsFoldRules.LauncherMoreFold),
             ("DockPinnedList", SettingsFoldRules.DockPinnedFold),
             ("DockStartMenuButtonCheckBox", SettingsFoldRules.DockAdvancedFold),

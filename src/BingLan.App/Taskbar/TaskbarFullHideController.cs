@@ -32,10 +32,11 @@ internal sealed class TaskbarFullHideController : IDisposable
     private long _minimizedAt = -1000;
     private long _revealUntil;
     private long _quickLinkUntil;
+    private long _hiddenInputUntil;
     private long? _failureAt;
     private bool? _lastSettledShow;
-    private bool _initial, _panelSession, _quickLinkSession, _readyToUse, _quickLinkInputReady, _disposed;
-    private int _revealCount, _quickLinkCount, _queued;
+    private bool _initial, _panelSession, _quickLinkSession, _hiddenInputSession, _readyToUse, _quickLinkInputReady, _hiddenInputReady, _disposed;
+    private int _revealCount, _quickLinkCount, _hiddenInputCount, _queued;
 
     internal TaskbarFullHideController() => _timer.Tick += (_, _) => Reconcile();
 
@@ -85,8 +86,11 @@ internal sealed class TaskbarFullHideController : IDisposable
             _initial = true;
             _panelSession = false;
             _quickLinkSession = false;
+            _hiddenInputSession = false;
             _quickLinkInputReady = false;
+            _hiddenInputReady = false;
             _quickLinkUntil = 0;
+            _hiddenInputUntil = 0;
             _foreground = 0;
             Interlocked.Exchange(ref _minimizedAt, -1000);
             _failureAt = null;
@@ -142,6 +146,10 @@ internal sealed class TaskbarFullHideController : IDisposable
         _quickLinkUntil = 0;
         _quickLinkSession = false;
         _quickLinkInputReady = false;
+        _hiddenInputCount = 0;
+        _hiddenInputUntil = 0;
+        _hiddenInputSession = false;
+        _hiddenInputReady = false;
         foreach (var hook in _hooks) hook.Dispose();
         _hooks.Clear();
         ClearBarHooks();
@@ -301,6 +309,61 @@ internal sealed class TaskbarFullHideController : IDisposable
             {
                 _quickLinkSession = false;
                 _quickLinkInputReady = false;
+            }
+
+            var hiddenInputRequested = _hiddenInputCount > 0 || now < _hiddenInputUntil;
+            var silentInputContext = hiddenInputRequested
+                || (_hiddenInputSession && kind == TaskbarFullHideForeground.Taskbar);
+            if (TaskbarFullHideRules.ShouldKeepTaskbarHiddenForSilentInput(
+                    silentInputContext,
+                    revealing,
+                    _panelSession,
+                    kind == TaskbarFullHideForeground.Panel))
+            {
+                if (hiddenInputRequested)
+                {
+                    _initial = false;
+                    _hiddenInputSession = true;
+                    var handlesSilent = bars.Select(window => (long)window).ToArray();
+                    if (_journal!.Shell is not { } shellSilent || shellSilent.ExplorerPid != pid
+                        || shellSilent.ExplorerStartedUtcTicks != started
+                        || !shellSilent.TaskbarHandles.AsSpan().SequenceEqual(handlesSilent))
+                    {
+                        var updatedSilent = _journal with { Shell = new TaskbarFullHideShell(pid, started, handlesSilent) };
+                        if (!TaskbarFullHideRecovery.Update(updatedSilent))
+                        {
+                            Fail("无法保存 Windows 任务栏恢复记录。");
+                            return;
+                        }
+                        _journal = updatedSilent;
+                    }
+
+                    var settledSilent = ApplyQuickLinkHidden(primary, pid, bars);
+                    _hiddenInputReady = settledSilent && bars.All(bar => DockNativeMethods.IsWindowEnabled(bar));
+                    _readyToUse = false;
+                    if (settledSilent && _lastSettledShow != false)
+                    {
+                        _lastSettledShow = false;
+                        TaskbarEdgeGuard.InvalidateNativeTaskbarLayouts();
+                    }
+                    TrackResult(settledSilent);
+                    return;
+                }
+
+                _hiddenInputSession = false;
+                _hiddenInputReady = false;
+                if (kind == TaskbarFullHideForeground.Taskbar
+                    && !ShellSurfaceNativeMethods.HasHeldModifier()
+                    && TaskbarFullHideWindows.ReadForeground() == _foreground)
+                {
+                    DockNativeMethods.SetForegroundWindow(DockNativeMethods.GetShellWindow());
+                    kind = ObserveForeground(now, bars, pid);
+                }
+            }
+            else if (_hiddenInputSession)
+            {
+                _hiddenInputSession = false;
+                _hiddenInputReady = false;
             }
 
             var taskbarMenuOpen = TaskbarFullHideWindows.HasActiveTaskbarMenu(bars, pid, _foreground, _panelSession || revealing);
@@ -489,6 +552,46 @@ internal sealed class TaskbarFullHideController : IDisposable
         if (!IsActive || _journal?.RunId != run) return;
         _quickLinkCount = Math.Max(0, _quickLinkCount - 1);
         _quickLinkUntil = Environment.TickCount64 + RevealGraceMs;
+        Queue();
+    }
+
+    /// <summary>
+    /// Temporarily enables taskbar input without showing the fully hidden taskbar window so
+    /// tray-icon UIA invocations (such as waking QQ/WeChat from Dock or the BingLan tray panel)
+    /// do not pop the native Windows taskbar into view.
+    /// </summary>
+    internal async Task<Reveal?> PrepareHiddenInputAsync()
+    {
+        if (!IsActive) return NeedsRestore ? new(null, ready: false) : null;
+        var run = _journal!.RunId;
+        _hiddenInputCount++;
+        try
+        {
+            var deadline = Environment.TickCount64 + 300;
+            do
+            {
+                Reconcile();
+                if (_hiddenInputReady || _quickLinkInputReady || _readyToUse)
+                    return new(() => EndHiddenInput(run), ready: true);
+                if (!IsActive || _journal?.RunId != run) break;
+                await Task.Delay(35);
+            }
+            while (Environment.TickCount64 < deadline);
+        }
+        catch
+        {
+            EndHiddenInput(run);
+            throw;
+        }
+        EndHiddenInput(run);
+        return new(null, ready: false);
+    }
+
+    private void EndHiddenInput(Guid run)
+    {
+        if (!IsActive || _journal?.RunId != run) return;
+        _hiddenInputCount = Math.Max(0, _hiddenInputCount - 1);
+        _hiddenInputUntil = Environment.TickCount64 + 200;
         Queue();
     }
 

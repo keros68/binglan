@@ -386,6 +386,17 @@ internal static class UnclaimedDesktopTests
             && FileMappingService.NormalizePath(ideographicSpaceSibling) == ideographicSpaceSibling,
             "路径规范化不得裁剪文件名末尾合法的空白字符（如全角空格 U+3000）");
 
+        var commonDesktop = @"C:\Users\Public\Desktop";
+        var downloads = @"C:\Users\Alice\Downloads";
+        var userDesktop = @"C:\Users\Alice\Desktop";
+        Assert(FileMappingService.FormatSourceLocation(@"C:\Users\Alice\Desktop\报告.docx", userDesktop, commonDesktop, downloads) == "桌面"
+            && FileMappingService.FormatSourceLocation(@"C:\Users\Public\Desktop\微信.lnk", userDesktop, commonDesktop, downloads) == "公共桌面"
+            && FileMappingService.FormatSourceLocation(@"C:\Users\Alice\Downloads\安装包.exe", userDesktop, commonDesktop, downloads) == "下载"
+            && FileMappingService.FormatSourceLocation(@"C:\Users\Alice\Desktop\项目\计划.pdf", userDesktop, commonDesktop, downloads) == @"桌面\项目"
+            && FileMappingService.FormatSourceLocation(@"D:\工作\合同\草稿.docx", userDesktop, commonDesktop, downloads) == @"D:\工作\合同"
+            && FileMappingService.FormatSourceLocation("shell:RecycleBinFolder", userDesktop, commonDesktop, downloads) == "系统位置",
+            "映射来源位置格式化应将已知系统位置简写，并保留其他目录父路径");
+
         // Adding by hand moves the item and keeps its custom name.
         mine.Items.Single().Title = "我的名称";
         var other = new FileBoxState { Title = "另一个" };

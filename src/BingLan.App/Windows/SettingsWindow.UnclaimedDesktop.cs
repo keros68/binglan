@@ -14,18 +14,28 @@ public partial class SettingsWindow
 
         var (enabled, frameless, temporarilyHidden) = _maintenance.ReadUnclaimedDesktopSettings();
         var cleanDesktop = _maintenance.IsCleanDesktopEnabled();
+        var showFramelessRow = cleanDesktop && enabled ? Visibility.Visible : Visibility.Collapsed;
         _loadingUnclaimedDesktop = true;
         try
         {
             UnclaimedDesktopRow.IsEnabled = cleanDesktop;
             UnclaimedDesktopCheckBox.IsChecked = enabled;
+            UnclaimedDesktopFramelessRow.Visibility = showFramelessRow;
+            UnclaimedDesktopFramelessRow.IsEnabled = cleanDesktop && enabled;
             UnclaimedDesktopFramelessCheckBox.IsChecked = frameless;
-            UnclaimedDesktopFramelessCheckBox.Visibility = cleanDesktop && enabled
-                ? Visibility.Visible : Visibility.Collapsed;
             UnclaimedDesktopHiddenHint.Visibility = cleanDesktop && !enabled
                 ? Visibility.Visible : Visibility.Collapsed;
             UnclaimedDesktopShowNowButton.Visibility = temporarilyHidden
                 ? Visibility.Visible : Visibility.Collapsed;
+
+            FileBoxUnclaimedRow.IsEnabled = cleanDesktop;
+            FileBoxUnclaimedRow.Description = cleanDesktop
+                ? "尚未放入普通文件收纳盒的桌面项目会显示在未归类区"
+                : "需先在「桌面方案」页开启「隐藏 Windows 桌面图标」后生效";
+            FileBoxUnclaimedCheckBox.IsChecked = enabled;
+            FileBoxUnclaimedFramelessRow.Visibility = showFramelessRow;
+            FileBoxUnclaimedFramelessRow.IsEnabled = cleanDesktop && enabled;
+            FileBoxUnclaimedFramelessCheckBox.IsChecked = frameless;
         }
         finally
         {
@@ -46,6 +56,22 @@ public partial class SettingsWindow
         if (!_loadingUnclaimedDesktop)
         {
             _maintenance.SetUnclaimedDesktopFrameless(UnclaimedDesktopFramelessCheckBox.IsChecked == true);
+        }
+    }
+
+    private void FileBoxUnclaimedCheckBox_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!_loadingUnclaimedDesktop)
+        {
+            _maintenance.SetUnclaimedDesktopEnabled(FileBoxUnclaimedCheckBox.IsChecked == true);
+        }
+    }
+
+    private void FileBoxUnclaimedFramelessCheckBox_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!_loadingUnclaimedDesktop)
+        {
+            _maintenance.SetUnclaimedDesktopFrameless(FileBoxUnclaimedFramelessCheckBox.IsChecked == true);
         }
     }
 

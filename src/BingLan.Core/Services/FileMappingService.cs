@@ -929,4 +929,101 @@ public static class FileMappingService
             ? DesktopGroupCategory.Applications
             : DesktopGroupCategory.Files;
     }
+
+    private static readonly (string Path, string Label)[] DefaultKnownSourceRoots = BuildDefaultKnownSourceRoots();
+
+    private static (string Path, string Label)[] BuildDefaultKnownSourceRoots()
+    {
+        var roots = new List<(string Path, string Label)>();
+        void Add(string? folder, string label)
+        {
+            if (string.IsNullOrWhiteSpace(folder)) return;
+            var normalized = NormalizePath(folder);
+            if (!string.IsNullOrEmpty(normalized))
+            {
+                roots.Add((normalized, label));
+            }
+        }
+
+        Add(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "桌面");
+        Add(Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory), "公共桌面");
+        var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        if (!string.IsNullOrWhiteSpace(userProfile))
+        {
+            Add(Path.Combine(userProfile, "Downloads"), "下载");
+        }
+        Add(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "文档");
+        Add(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "图片");
+        // Match deeper roots before shallower ones (e.g. Desktop under UserProfile).
+        return roots.OrderByDescending(entry => entry.Path.Length).ToArray();
+    }
+
+    /// <summary>
+    /// Formats a concise human-readable source directory label for a mapped entry
+    /// (e.g. "桌面", "公共桌面", "下载", or the parent folder path).
+    /// </summary>
+    public static string FormatSourceLocation(string path) =>
+        FormatSourceLocation(path, DefaultKnownSourceRoots);
+
+    public static string FormatSourceLocation(
+        string path,
+        string? userDesktop = null,
+        string? commonDesktop = null,
+        string? downloads = null,
+        string? documents = null,
+        string? pictures = null)
+    {
+        var roots = new List<(string Path, string Label)>();
+        void Add(string? folder, string label)
+        {
+            if (string.IsNullOrWhiteSpace(folder)) return;
+            var normalized = NormalizePath(folder);
+            if (!string.IsNullOrEmpty(normalized))
+            {
+                roots.Add((normalized, label));
+            }
+        }
+        Add(userDesktop, "桌面");
+        Add(commonDesktop, "公共桌面");
+        Add(downloads, "下载");
+        Add(documents, "文档");
+        Add(pictures, "图片");
+        return FormatSourceLocation(path, roots.OrderByDescending(entry => entry.Path.Length).ToArray());
+    }
+
+    private static string FormatSourceLocation(string path, IReadOnlyList<(string Path, string Label)> knownRoots)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return string.Empty;
+        }
+        if (IsShellEntry(path))
+        {
+            return "系统位置";
+        }
+
+        var normalized = NormalizePath(path);
+        var parent = Path.GetDirectoryName(normalized);
+        if (string.IsNullOrEmpty(parent))
+        {
+            return normalized;
+        }
+        parent = NormalizePath(parent);
+
+        foreach (var (rootPath, label) in knownRoots)
+        {
+            if (parent.Equals(rootPath, StringComparison.OrdinalIgnoreCase))
+            {
+                return label;
+            }
+            if (parent.Length > rootPath.Length
+                && parent.StartsWith(rootPath, StringComparison.OrdinalIgnoreCase)
+                && (parent[rootPath.Length] == Path.DirectorySeparatorChar
+                    || parent[rootPath.Length] == Path.AltDirectorySeparatorChar))
+            {
+                return label + parent[rootPath.Length..];
+            }
+        }
+        return parent;
+    }
 }

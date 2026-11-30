@@ -59,6 +59,18 @@ public static class TaskbarFullHideRules
         bool explicitReveal,
         bool otherPanelForeground) =>
         quickLinkActive && !explicitReveal && !otherPanelForeground;
+
+    /// <summary>
+    /// Silent tray-icon invocation only needs taskbar input enabled while keeping the fully
+    /// hidden native taskbar off screen. An explicit reveal, active panel session, or another
+    /// system panel taking foreground takes precedence.
+    /// </summary>
+    public static bool ShouldKeepTaskbarHiddenForSilentInput(
+        bool silentInputActive,
+        bool explicitReveal,
+        bool panelSession,
+        bool otherPanelForeground) =>
+        silentInputActive && !explicitReveal && !panelSession && !otherPanelForeground;
 }
 
 // The recovery state describes the user's original setting across Explorer restarts.

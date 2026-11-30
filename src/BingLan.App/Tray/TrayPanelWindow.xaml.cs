@@ -510,13 +510,23 @@ internal sealed partial class TrayPanelWindow : Window
                 TrayReader.InvokeAsync(identity, contextMenu, _lifetime.Token, _activateApp, displayedEntry, anchor);
 
             result = await InvokeIconAsync();
-            // A missing element or pattern has done no work. Retry once with Explorer's bar visible.
+            // A missing element or pattern has done no work. First retry with taskbar input
+            // enabled silently (keeping a fully hidden taskbar off screen); only reveal the
+            // taskbar window if the silent retry still cannot invoke the item.
             if (!_closed && result is ("element-unavailable" or "invoke-unavailable"))
             {
-                using var reveal = await Services.ShellSurfaceService.RevealTaskbarAsync();
-                if (_closed) return;
-                if (reveal is { Ready: true }) result = await InvokeIconAsync();
-                else if (reveal is { Ready: false }) result = "taskbar-unavailable";
+                using (var hiddenInput = await Services.ShellSurfaceService.PrepareHiddenTaskbarInputAsync())
+                {
+                    if (_closed) return;
+                    if (hiddenInput is { Ready: true }) result = await InvokeIconAsync();
+                }
+                if (!_closed && result is ("element-unavailable" or "invoke-unavailable"))
+                {
+                    using var reveal = await Services.ShellSurfaceService.RevealTaskbarAsync();
+                    if (_closed) return;
+                    if (reveal is { Ready: true }) result = await InvokeIconAsync();
+                    else if (reveal is { Ready: false }) result = "taskbar-unavailable";
+                }
             }
             if (_closed) return;
             if (_anchored && result is ("invoked" or "context-opened"))

@@ -343,6 +343,15 @@
                                    VerticalAlignment="Center"
                                    Margin="8,0,0,0"
                                    Visibility="Collapsed"/>
+                        <TextBlock x:Name="RowSourceLabel"
+                                   DockPanel.Dock="Right"
+                                   MaxWidth="136"
+                                   Foreground="{Binding WidgetSecondaryTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                                   FontSize="{StaticResource CardFont.Caption}"
+                                   Text="{Binding SourceLabel}"
+                                   TextTrimming="CharacterEllipsis"
+                                   VerticalAlignment="Center"
+                                   Margin="8,0,0,0"/>
                         <TextBlock VerticalAlignment="Center"
                                    Style="{StaticResource FramelessIconNameTextStyle}"
                                    FontSize="{StaticResource CardFont.Body}"
@@ -363,9 +372,16 @@
                 </Grid>
             </Button>
             <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding SourceLabel}" Value="">
+                    <Setter TargetName="RowSourceLabel" Property="Visibility" Value="Collapsed"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsFramelessVisual, RelativeSource={RelativeSource AncestorType={x:Type local:FileBoxWindow}}}" Value="True">
+                    <Setter TargetName="RowSourceLabel" Property="Visibility" Value="Collapsed"/>
+                </DataTrigger>
                 <DataTrigger Binding="{Binding IsMissing}" Value="True">
                     <Setter TargetName="RowIcon" Property="Opacity" Value="0.4"/>
                     <Setter TargetName="RowInvalidLabel" Property="Visibility" Value="Visible"/>
+                    <Setter TargetName="RowSourceLabel" Property="Visibility" Value="Collapsed"/>
                 </DataTrigger>
                 <DataTrigger Binding="{Binding IsNewUnclaimedItem}" Value="True">
                     <Setter TargetName="SelectionHighlight" Property="Visibility" Value="Visible"/>

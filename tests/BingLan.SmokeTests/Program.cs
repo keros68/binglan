@@ -2650,6 +2650,12 @@ static void TestTaskbarFullHide()
         && !TaskbarFullHideRules.ShouldKeepTaskbarHiddenForQuickLink(quickLinkActive: true, explicitReveal: true, otherPanelForeground: false)
         && !TaskbarFullHideRules.ShouldKeepTaskbarHiddenForQuickLink(quickLinkActive: true, explicitReveal: false, otherPanelForeground: true),
         "Win+X 快捷菜单期间应保持任务栏隐藏，仅在显式临时显示或其他系统面板接管时让出");
+    Assert(TaskbarFullHideRules.ShouldKeepTaskbarHiddenForSilentInput(silentInputActive: true, explicitReveal: false, panelSession: false, otherPanelForeground: false)
+        && !TaskbarFullHideRules.ShouldKeepTaskbarHiddenForSilentInput(silentInputActive: false, explicitReveal: false, panelSession: false, otherPanelForeground: false)
+        && !TaskbarFullHideRules.ShouldKeepTaskbarHiddenForSilentInput(silentInputActive: true, explicitReveal: true, panelSession: false, otherPanelForeground: false)
+        && !TaskbarFullHideRules.ShouldKeepTaskbarHiddenForSilentInput(silentInputActive: true, explicitReveal: false, panelSession: true, otherPanelForeground: false)
+        && !TaskbarFullHideRules.ShouldKeepTaskbarHiddenForSilentInput(silentInputActive: true, explicitReveal: false, panelSession: false, otherPanelForeground: true),
+        "静默点击托盘图标期间应仅启用输入并保持任务栏隐藏，显式显示或系统面板会话时让出");
 
     var journal = new TaskbarFullHideJournal(TaskbarFullHideJournal.CurrentSchemaVersion, Guid.NewGuid(),
         42, DateTime.UtcNow.Ticks, 3);

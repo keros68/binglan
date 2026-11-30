@@ -179,6 +179,7 @@ public sealed partial class WidgetCoordinator : IDisposable
         _taskbarFullHide.SwitchRevealChanged += () => _dock.RefreshForegroundStates();
         ShellSurfaceService.PrepareTaskbar = _taskbarFullHide.RevealAsync;
         ShellSurfaceService.PrepareQuickLinkMenu = _taskbarFullHide.PrepareQuickLinkMenuAsync;
+        ShellSurfaceService.PrepareHiddenTaskbarInput = _taskbarFullHide.PrepareHiddenInputAsync;
         _taskbar.AutoHideTakenOver += () =>
         {
             _state.Taskbar.Mode = TaskbarMode.SystemDefault;

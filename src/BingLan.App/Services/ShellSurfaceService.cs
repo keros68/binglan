@@ -29,9 +29,13 @@ internal static class ShellSurfaceService
 
     internal static Func<Task<Taskbar.TaskbarFullHideController.Reveal?>>? PrepareTaskbar { get; set; }
     internal static Func<Task<Taskbar.TaskbarFullHideController.Reveal?>>? PrepareQuickLinkMenu { get; set; }
+    internal static Func<Task<Taskbar.TaskbarFullHideController.Reveal?>>? PrepareHiddenTaskbarInput { get; set; }
 
     internal static Task<Taskbar.TaskbarFullHideController.Reveal?> RevealTaskbarAsync() =>
         PrepareTaskbar?.Invoke() ?? Task.FromResult<Taskbar.TaskbarFullHideController.Reveal?>(null);
+
+    internal static Task<Taskbar.TaskbarFullHideController.Reveal?> PrepareHiddenTaskbarInputAsync() =>
+        PrepareHiddenTaskbarInput?.Invoke() ?? Task.FromResult<Taskbar.TaskbarFullHideController.Reveal?>(null);
 
     /// <summary>
     /// Minimizes every window to show the desktop, or brings them back, the same as the

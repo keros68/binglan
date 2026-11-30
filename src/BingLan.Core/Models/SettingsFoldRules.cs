@@ -126,6 +126,10 @@ public static class SettingsFoldRules
         ["FileBoxDesktopHintPanel"] = SelectedWidgetMoreFold,
         ["FileBoxAutomationCheckBox"] = SelectedWidgetMoreFold,
         ["FileBoxDeleteOriginalsCheckBox"] = SelectedWidgetMoreFold,
+        ["FileBoxUnclaimedRow"] = SelectedWidgetMoreFold,
+        ["FileBoxUnclaimedCheckBox"] = SelectedWidgetMoreFold,
+        ["FileBoxUnclaimedFramelessRow"] = SelectedWidgetMoreFold,
+        ["FileBoxUnclaimedFramelessCheckBox"] = SelectedWidgetMoreFold,
 
         // ComponentsPage (Widget/FileBox) -> SelectedWidgetOwnLookFold
         ["SelectedWidgetFollowSharedLookRow"] = SelectedWidgetOwnLookFold,
