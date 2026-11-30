@@ -53,6 +53,11 @@ public sealed class RollCallPairedDevice
     public bool ReceiverAlive { get; set; }
     public bool PairedAnswering { get; set; }
     public string PairedName { get; set; } = "";
+    /// <summary>Display-ready name composed by the companion (「显示名」:
+    /// receiver generation name + paired device short name, e.g.
+    /// 「GPW 1代接收器的鼠标」). Wording lives in the engine on purpose —
+    /// the UI must never compose a name from the raw receiver pid.</summary>
+    public string DisplayName { get; set; } = "";
     public string PairedSerial { get; set; } = "";
     public int? BatteryPercent { get; set; }
 }

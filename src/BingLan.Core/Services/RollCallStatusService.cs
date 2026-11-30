@@ -188,6 +188,7 @@ public static class RollCallStatusService
                             ReceiverAlive = GetBool(entry, "receiver_alive") ?? false,
                             PairedAnswering = GetBool(entry, "paired_answering") ?? false,
                             PairedName = GetString(entry, "paired_name") ?? "",
+                            DisplayName = GetString(entry, "显示名") ?? "",
                             PairedSerial = GetString(entry, "paired_serial") ?? "",
                             BatteryPercent = GetInt(entry, "battery_pct")
                         });
@@ -286,6 +287,29 @@ public static class RollCallStatusService
             });
         }
         return rows;
+    }
+
+    /// <summary>
+    /// One paired-device line for the detail layer. The device name comes
+    /// from the companion (paired_name when it answered, its composed
+    /// 显示名 otherwise) — never composed here from the raw receiver pid.
+    /// The not-answering wording is owner-approved verbatim (2026-11-30):
+    /// state the wireless link plainly, with the owner's own reason hints.
+    /// </summary>
+    public static string PairedDetailText(RollCallPairedDevice paired)
+    {
+        var name = !string.IsNullOrWhiteSpace(paired.PairedName)
+            ? paired.PairedName
+            : !string.IsNullOrWhiteSpace(paired.DisplayName)
+                ? paired.DisplayName
+                : $"{paired.ReceiverPid} 接收器的配对设备";
+        if (paired.PairedAnswering)
+        {
+            return paired.BatteryPercent is { } pct
+                ? $"配对：{name} · 电量 {pct}%"
+                : $"配对：{name}";
+        }
+        return $"配对：{name} · 无线未连接（休眠/没电/不在场）";
     }
 
     private static string ElementString(JsonElement element) =>

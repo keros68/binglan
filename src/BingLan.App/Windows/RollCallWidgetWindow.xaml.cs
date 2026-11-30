@@ -597,16 +597,8 @@ public partial class RollCallWidgetWindow : WidgetWindowBase
         }
         foreach (var paired in snap.Paired)
         {
-            var name = string.IsNullOrWhiteSpace(paired.PairedName)
-                ? $"{paired.ReceiverPid} 接收器的配对设备"
-                : paired.PairedName;
-            var text = paired.PairedAnswering
-                ? paired.BatteryPercent is { } pct
-                    ? $"配对：{name} · 电量 {pct}%"
-                    : $"配对：{name}"
-                : $"配对：{name} · 没问到（睡了/不在场/没电）";
             DetailHost.Children.Add(DetailLine(
-                text,
+                RollCallStatusService.PairedDetailText(paired),
                 paired.PairedAnswering ? GreenBrush : YellowBrush));
         }
         if (snap.GpuDirectName is { } direct)

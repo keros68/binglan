@@ -13,6 +13,7 @@ internal static class RollCallTests
         TestLightsAndStaleness();
         TestDetailRows();
         TestDetailRowsExtra();
+        TestPairedDetailText();
         TestDetailLayout();
         TestCategoryOrderLabelsAndVisibility();
         TestIconArt();
@@ -99,7 +100,7 @@ internal static class RollCallTests
       "被换": [],
       "多出": [],
       "配对问题": [],
-      "配对提醒": ["C539 接收器的 G Pro 没问到"],
+      "配对提醒": ["GPW 1代接收器在，配对的G Pro 鼠标无线未连接"],
       "真身核对": {"ledger": "华硕 RTX 5070 Ti", "direct": "GTX 1070 Ti",
                    "consistent": false, "vs_baseline": true},
       "查询降级": [],
@@ -114,7 +115,8 @@ internal static class RollCallTests
                   ["内存", "ADATA 16GB（A2槽）", "RAM1", "SN 123"]],
         "hidden": 9,
         "配对": [{"pid": "C539", "receiver_alive": true, "paired_answering": false,
-                  "paired_name": "", "paired_serial": "", "battery_pct": null}]
+                  "paired_name": "", "显示名": "GPW 1代接收器的鼠标",
+                  "paired_serial": "", "battery_pct": null}]
       }
     }
     """;
@@ -140,6 +142,40 @@ internal static class RollCallTests
         Check(snapshot.Paired.Count == 1 && snapshot.Paired[0].ReceiverAlive
             && !snapshot.Paired[0].PairedAnswering && snapshot.Paired[0].BatteryPercent is null,
             "paired layer parsed");
+        Check(snapshot.Paired[0].DisplayName == "GPW 1代接收器的鼠标",
+            "paired display name parsed from companion field");
+    }
+
+    private static void TestPairedDetailText()
+    {
+        // Owner-approved verbatim (2026-11-30): the not-answering line uses
+        // the companion-composed display name (generation name + short name),
+        // never the raw pid, and ends with the owner's own reason hints.
+        var snapshot = RollCallStatusService.Parse(FullStatusJson)!;
+        Check(RollCallStatusService.PairedDetailText(snapshot.Paired[0])
+                == "配对：GPW 1代接收器的鼠标 · 无线未连接（休眠/没电/不在场）",
+            "paired quiet line is the approved verbatim text");
+        var answering = new RollCallPairedDevice
+        {
+            ReceiverPid = "C539",
+            ReceiverAlive = true,
+            PairedAnswering = true,
+            PairedName = "G Pro Wireless Gaming Mouse",
+            BatteryPercent = 80
+        };
+        Check(RollCallStatusService.PairedDetailText(answering)
+                == "配对：G Pro Wireless Gaming Mouse · 电量 80%",
+            "paired answering line keeps its own name and battery");
+        answering.BatteryPercent = null;
+        Check(RollCallStatusService.PairedDetailText(answering)
+                == "配对：G Pro Wireless Gaming Mouse",
+            "paired answering line without battery reading");
+        // A pre-gen9 status file has no 显示名: fall back to the composed
+        // legacy name, but the approved suffix already applies.
+        var legacy = new RollCallPairedDevice { ReceiverPid = "C539" };
+        Check(RollCallStatusService.PairedDetailText(legacy)
+                == "配对：C539 接收器的配对设备 · 无线未连接（休眠/没电/不在场）",
+            "legacy status file falls back without the old wording");
     }
 
     private static void TestParseToleratesGarbage()
