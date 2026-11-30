@@ -1275,7 +1275,7 @@ public sealed partial class WidgetCoordinator : IDisposable
             {
                 if (_desktopSurfaceWatcher.IsDesktopShown)
                 {
-                    PlaceCardAboveShellDesktop(window);
+                    RaiseWindowForDesktopShown(window);
                 }
                 else
                 {
@@ -1287,14 +1287,14 @@ public sealed partial class WidgetCoordinator : IDisposable
         {
             if (_desktopSurfaceWatcher.IsDesktopShown && window.IsVisible)
             {
-                PlaceCardAboveShellDesktop(window);
+                RaiseWindowForDesktopShown(window);
             }
         };
         window.ShellRecovered += recovered =>
         {
             if (_desktopSurfaceWatcher.IsDesktopShown && recovered.IsVisible)
             {
-                PlaceCardAboveShellDesktop(recovered);
+                RaiseWindowForDesktopShown(recovered);
             }
             _desktopSurfaceWatcher.ScheduleCheck();
         };
@@ -1359,6 +1359,25 @@ public sealed partial class WidgetCoordinator : IDisposable
         WidgetWindowBase.ReturnBelowOrdinaryWindows(_windows);
         _topBar.SetDesktopShown(false, 0, topmost: false);
         SyncUnclaimedDesktopWindow();
+    }
+
+    /// <summary>
+    /// Lifts one card over the raised desktop surface. While a roll-call
+    /// detail layer is open, a single-card lift anchors on the window sitting
+    /// on the surface — the bottom of the card stack — and would bury the
+    /// open layer under its neighbours; worse, the lift runs on every render,
+    /// so the layer could never stay readable. Run the full stacking pass
+    /// instead: it ends with the expanded card at the front.
+    /// </summary>
+    private void RaiseWindowForDesktopShown(WidgetWindowBase window)
+    {
+        if (_windows.OfType<RollCallWidgetWindow>()
+                .Any(card => card.IsVisible && card.IsDetailExpanded))
+        {
+            RaiseCardsAboveDesktop();
+            return;
+        }
+        window.RaiseAboveDesktop(FindCardRaiseSlot(), _desktopSurfaceWatcher.IsTopmostLayerRequired);
     }
 
     private nint RaiseCardsAboveDesktop()
