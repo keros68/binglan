@@ -564,6 +564,7 @@ public sealed class LocalStateStore
             TopBar = topBar,
             InformationWidgets = [new InformationWidgetState()],
             TodoWidgets = [TodoService.CreateDefaultWidget()],
+            AudioSwitchWidgets = [AudioSwitchService.CreateDefaultWidget()],
             FileBoxes = [new FileBoxState()]
         };
     }
