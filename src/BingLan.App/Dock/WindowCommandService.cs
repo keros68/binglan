@@ -21,10 +21,15 @@ internal sealed record WindowCommandResult(
     nint BlockedWindowHandle = 0,
     uint BlockedWindowProcessId = 0,
     string BlockedDisplayName = "",
-    ElevatedWindowOperation BlockedOperation = ElevatedWindowOperation.None)
+    ElevatedWindowOperation BlockedOperation = ElevatedWindowOperation.None,
+    IReadOnlySet<uint>? DirectTrayProcessIds = null)
 {
-    internal static WindowCommandResult TrayRevealFailed(string displayName) =>
-        new(false, TrayAppRevealRules.FormatTrayHotkeyHint(displayName), OpenTrayRecommended: true);
+    internal static WindowCommandResult TrayRevealFailed(
+        string displayName,
+        IReadOnlySet<uint>? directTrayProcessIds = null) =>
+        new(false, TrayAppRevealRules.FormatTrayHotkeyHint(displayName),
+            OpenTrayRecommended: true,
+            DirectTrayProcessIds: directTrayProcessIds);
 }
 
 internal static class WindowCommandService
@@ -732,6 +737,11 @@ internal static class WindowCommandService
         var canSendHotkey = rootCount == 1 && !ambiguousHotkeyOwner && hotkey is not null && IsHotkeyRegistered(hotkey);
         var decision = TrayAppRevealRules.DecideWhenHidden(
             rootCount, canSendHotkey, targetPid != 0, preferredInstanceExited, ambiguousHotkeyOwner);
+        var directTrayCandidates = instancePids is { Count: > 0 } ? instancePids : processIds;
+        var directTrayProcessIds = TrayAppRevealRules.AllowsDirectTrayInvoke(
+            decision, directTrayCandidates.Count, ambiguousHotkeyOwner)
+            ? directTrayCandidates
+            : null;
         switch (decision)
         {
             case TrayRevealAction.NotifyTrayInstanceChoiceRequired:
@@ -743,7 +753,7 @@ internal static class WindowCommandService
                     TrayAppRevealRules.FormatMultiInstanceTrayHint(app.DisplayName),
                     OpenTrayRecommended: true);
             case TrayRevealAction.NotifyHotkeyUnavailable:
-                return WindowCommandResult.TrayRevealFailed(app.DisplayName);
+                return WindowCommandResult.TrayRevealFailed(app.DisplayName, directTrayProcessIds);
             case TrayRevealAction.NotifyTargetUnavailable:
                 return new WindowCommandResult(false, $"{app.DisplayName} 的提醒窗口已关闭", NoLiveWindows: true);
             case TrayRevealAction.LaunchNewProcess:
@@ -756,7 +766,7 @@ internal static class WindowCommandService
 
         if (hotkey is null || !ShellSurfaceNativeMethods.SendChord(ModifierKeysOf(hotkey), (ushort)hotkey.VirtualKey))
         {
-            return WindowCommandResult.TrayRevealFailed(app.DisplayName);
+            return WindowCommandResult.TrayRevealFailed(app.DisplayName, directTrayProcessIds);
         }
 
         var deadline = Environment.TickCount64 + (long)TrayAppRevealRules.RevealTimeout.TotalMilliseconds;
@@ -769,7 +779,7 @@ internal static class WindowCommandService
             }
         }
 
-        return WindowCommandResult.TrayRevealFailed(app.DisplayName);
+        return WindowCommandResult.TrayRevealFailed(app.DisplayName, directTrayProcessIds);
     }
 
     private static Task<WindowCommandResult> FocusRevealedHandleAsync(

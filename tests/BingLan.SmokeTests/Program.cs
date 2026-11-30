@@ -2587,6 +2587,40 @@ static void TestTrayArtworkMatching()
         && Score("同步工具", "", "syncd", windowTitles: ["绿色同步工具"]) == 0
         && Score("Default IME", "", "syncd", windowTitles: ["Default IME"]) == 0,
         "托盘进程隐藏主窗口标题应只允许精确或带边界前缀匹配，且忽略框架噪声标题");
+
+    // 冰蓝与 QQ 托盘图标应绕过 Windows 11 注册表陈旧/未登录态的 IconSnapshot，改用当前品牌图标或目标 exe 图标资源。
+    const string installedBingLan = @"C:\Users\demo\AppData\Local\Programs\BingLan\BingLan.exe";
+    const string previewBingLan = @"C:\Users\demo\AppData\Local\BingLan-Preview\abc\BingLan.exe";
+    const string qqExe = @"D:\App\QQ\QQ.exe";
+    const string weixinExe = @"D:\App\Weixin\Weixin.exe";
+    Assert(TrayArtworkMatchRules.IsBingLanExecutablePath(installedBingLan)
+        && TrayArtworkMatchRules.IsBingLanExecutablePath(previewBingLan)
+        && !TrayArtworkMatchRules.IsBingLanExecutablePath(qqExe)
+        && !TrayArtworkMatchRules.IsBingLanExecutablePath(""),
+        "IsBingLanExecutablePath 应仅识别 BingLan.exe");
+    Assert(TrayArtworkMatchRules.PrefersExecutableResourceArtwork(installedBingLan)
+        && TrayArtworkMatchRules.PrefersExecutableResourceArtwork(qqExe)
+        && TrayArtworkMatchRules.PrefersExecutableResourceArtwork(@"D:\App\QQ\QQNT.exe")
+        && !TrayArtworkMatchRules.PrefersExecutableResourceArtwork(weixinExe)
+        && !TrayArtworkMatchRules.PrefersExecutableResourceArtwork(""),
+        "仅应对 BingLan 与 QQ/QQNT 绕过陈旧注册表快照，不误伤微信等其他应用");
+    Assert(TrayArtworkMatchRules.ResolveLiveArtworkPreference(1234, 1234, installedBingLan, [weixinExe])
+        == LiveTrayArtworkPreference.CurrentAppBrand,
+        "命中当前进程 PID 时应直接使用当前应用品牌图标");
+    Assert(TrayArtworkMatchRules.ResolveLiveArtworkPreference(0, 1234, installedBingLan, [installedBingLan])
+        == LiveTrayArtworkPreference.CurrentAppBrand,
+        "折叠区仅按提示匹配到当前安装路径的 BingLan.exe 时应直接使用当前应用品牌图标");
+    Assert(TrayArtworkMatchRules.ResolveLiveArtworkPreference(5678, 1234, previewBingLan, [installedBingLan])
+        == LiveTrayArtworkPreference.ExecutableResource,
+        "预览版读取正式版 BingLan.exe 托盘项时应优先读取目标 exe 的实时图标资源而非陈旧快照");
+    Assert(TrayArtworkMatchRules.ResolveLiveArtworkPreference(9001, 1234, installedBingLan, [qqExe])
+        == LiveTrayArtworkPreference.ExecutableResource,
+        "QQ 应绕过启动未登录时的黑白注册表快照，改读 QQ.exe 的彩色图标资源");
+    Assert(TrayArtworkMatchRules.ResolveLiveArtworkPreference(5678, 1234, installedBingLan, [weixinExe])
+        == LiveTrayArtworkPreference.DefaultSnapshot
+        && TrayArtworkMatchRules.ResolveLiveArtworkPreference(0, 1234, installedBingLan, [installedBingLan, weixinExe])
+        == LiveTrayArtworkPreference.DefaultSnapshot,
+        "其他第三方应用或混合候选不得绕过系统托盘快照");
 }
 
 static void TestTaskbarFullHide()

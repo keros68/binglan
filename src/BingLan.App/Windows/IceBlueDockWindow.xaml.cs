@@ -2051,6 +2051,16 @@ public partial class IceBlueDockWindow : Window
             {
                 return;
             }
+            if (!revealResult.Succeeded && revealResult.OpenTrayRecommended
+                && revealResult.DirectTrayProcessIds is { Count: > 0 } directTrayPids
+                && await Tray.TrayReader.TryInvokeUniqueByProcessIdsAsync(directTrayPids, cancellationToken))
+            {
+                return;
+            }
+            if (!IsInvocationCurrent(generation))
+            {
+                return;
+            }
             ReportCommandResultWithAnchor(revealResult, anchor);
         }
         finally

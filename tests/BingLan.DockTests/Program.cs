@@ -1025,6 +1025,22 @@ static void TestTrayAppRevealRules()
     AssertEqual(TrayRevealAction.NotifyHotkeyUnavailable, TrayAppRevealRules.DecideWhenHidden(1, hotkeyRegistered: false), "单实例但热键失效不应回退弹新登录窗");
     AssertEqual(TrayRevealAction.NotifyMultiInstanceInTray, TrayAppRevealRules.DecideWhenHidden(2, hotkeyRegistered: true), "多实例驻留托盘不得盲发全局热键");
 
+    // 单实例且身份明确时允许直接点击对应托盘图标（避免每次点 QQ 都弹出托盘面板）；多实例或身份不明禁止自动点击。
+    Assert(TrayAppRevealRules.AllowsDirectTrayInvoke(TrayRevealAction.NotifyHotkeyUnavailable, verifiedProcessCount: 4, ambiguousOwner: false),
+        "单实例 QQ 等无默认全局热键的驻留应用应允许先按 PID 直接唤起托盘图标");
+    Assert(TrayAppRevealRules.AllowsDirectTrayInvoke(TrayRevealAction.SendGlobalHotkey, verifiedProcessCount: 2, ambiguousOwner: false),
+        "单实例热键超时或失败时应允许回退按 PID 直接唤起托盘图标");
+    Assert(!TrayAppRevealRules.AllowsDirectTrayInvoke(TrayRevealAction.NotifyMultiInstanceInTray, verifiedProcessCount: 4, ambiguousOwner: false),
+        "多实例双开不得自动点击托盘图标，必须由用户选择");
+    Assert(!TrayAppRevealRules.AllowsDirectTrayInvoke(TrayRevealAction.NotifyTrayInstanceChoiceRequired, verifiedProcessCount: 2, ambiguousOwner: true),
+        "身份不明时不得自动点击托盘图标");
+    Assert(!TrayAppRevealRules.AllowsDirectTrayInvoke(TrayRevealAction.NotifyHotkeyUnavailable, verifiedProcessCount: 0, ambiguousOwner: false),
+        "没有已校验 PID 时不得自动点击托盘图标");
+    Assert(!TrayAppRevealRules.AllowsDirectTrayInvoke(TrayRevealAction.NotifyHotkeyUnavailable, verifiedProcessCount: 2, ambiguousOwner: true),
+        "归属存在歧义时不得自动点击托盘图标");
+    Assert(!TrayAppRevealRules.AllowsDirectTrayInvoke(TrayRevealAction.LaunchNewProcess, verifiedProcessCount: 1, ambiguousOwner: false),
+        "启动新进程分支不应走直接托盘点击");
+
     // 同应用启动冷却：防止慢机器连点开出多个进程。
     long now = 10_000;
     var cooldown = new DockLaunchCooldown(() => now);

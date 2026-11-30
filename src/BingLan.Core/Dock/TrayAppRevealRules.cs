@@ -423,6 +423,19 @@ public static class TrayAppRevealRules
             : TrayRevealAction.NotifyHotkeyUnavailable;
     }
 
+    /// <summary>
+    /// Returns whether a failed or unavailable hotkey reveal for a single verified tray-resident
+    /// instance can safely attempt a direct PID-verified tray icon click before falling back to
+    /// opening the tray panel. Multi-instance or ambiguous targets must never auto-invoke.
+    /// </summary>
+    public static bool AllowsDirectTrayInvoke(
+        TrayRevealAction decision,
+        int verifiedProcessCount,
+        bool ambiguousOwner) =>
+        !ambiguousOwner
+        && verifiedProcessCount > 0
+        && decision is TrayRevealAction.NotifyHotkeyUnavailable or TrayRevealAction.SendGlobalHotkey;
+
     public static string FormatMultiInstanceTrayHint(string displayName) =>
         $"检测到多个 {displayName} 驻留托盘，请从系统托盘点对应图标";
 

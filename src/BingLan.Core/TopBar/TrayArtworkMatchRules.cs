@@ -7,6 +7,13 @@ public readonly record struct TrayMatchCandidate(
     bool IsRunning,
     bool PathExists);
 
+public enum LiveTrayArtworkPreference
+{
+    DefaultSnapshot,
+    CurrentAppBrand,
+    ExecutableResource
+}
+
 public static class TrayArtworkMatchRules
 {
     private static readonly string[] SegmentSeparators =
@@ -80,6 +87,60 @@ public static class TrayArtworkMatchRules
 
     public static bool IsKnownSystemGlyphLabel(string name) =>
         !string.IsNullOrWhiteSpace(name) && TryGetSystemGlyph(name) is not null;
+
+    public static bool IsBingLanExecutablePath(string? executablePath) =>
+        !string.IsNullOrWhiteSpace(executablePath)
+        && Path.GetFileName(executablePath.Trim()).Equals("BingLan.exe", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Apps whose Windows 11 NotifyIconSettings IconSnapshot commonly freezes a stale pre-login
+    /// or pre-upgrade icon (for example QQ's gray offline penguin at startup, or BingLan's older
+    /// brand icon at the same install path) instead of neutral current artwork.
+    /// </summary>
+    public static bool PrefersExecutableResourceArtwork(string? executablePath)
+    {
+        if (string.IsNullOrWhiteSpace(executablePath)) return false;
+        var fileName = Path.GetFileName(executablePath.Trim());
+        return fileName.Equals("BingLan.exe", StringComparison.OrdinalIgnoreCase)
+            || fileName.Equals("QQ.exe", StringComparison.OrdinalIgnoreCase)
+            || fileName.Equals("QQNT.exe", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Decides whether a matched tray icon should bypass Windows Registry's cached IconSnapshot
+    /// (which Windows 11 rarely refreshes after in-place upgrades or post-login icon swaps) in
+    /// favor of BingLan's live brand artwork or the executable's embedded PE icon resource.
+    /// </summary>
+    public static LiveTrayArtworkPreference ResolveLiveArtworkPreference(
+        uint resolvedProcessId,
+        uint currentProcessId,
+        string? currentProcessPath,
+        IReadOnlyList<string> candidatePaths)
+    {
+        ArgumentNullException.ThrowIfNull(candidatePaths);
+        if (resolvedProcessId != 0 && currentProcessId != 0 && resolvedProcessId == currentProcessId)
+        {
+            return LiveTrayArtworkPreference.CurrentAppBrand;
+        }
+
+        var nonEmpty = candidatePaths
+            .Where(path => !string.IsNullOrWhiteSpace(path))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        if (nonEmpty.Length == 0 || !nonEmpty.All(PrefersExecutableResourceArtwork))
+        {
+            return LiveTrayArtworkPreference.DefaultSnapshot;
+        }
+
+        if (nonEmpty.All(IsBingLanExecutablePath)
+            && !string.IsNullOrWhiteSpace(currentProcessPath)
+            && nonEmpty.Any(path => string.Equals(path, currentProcessPath, StringComparison.OrdinalIgnoreCase)))
+        {
+            return LiveTrayArtworkPreference.CurrentAppBrand;
+        }
+
+        return LiveTrayArtworkPreference.ExecutableResource;
+    }
 
     public static bool IsMultiDocumentProcessName(string? executableName) =>
         !string.IsNullOrWhiteSpace(executableName)

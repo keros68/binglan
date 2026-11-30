@@ -40,6 +40,7 @@ internal static class TrayIconArtwork
     private static readonly object OverflowBindingGate = new();
     private static uint _overflowBindingExplorerPid;
     private static readonly Dictionary<string, CachedOverflowBinding> OverflowBindings = new(StringComparer.Ordinal);
+    private static BitmapSource? _ownBrandArtwork;
     private sealed record CachedOverflowBinding(
         string RegistrationKey,
         nint Owner,
@@ -177,9 +178,13 @@ internal static class TrayIconArtwork
                     ? titles : null;
             }
 
-            BitmapSource? ResolveImageFromSnapshots(IReadOnlyList<Snapshot> candidates)
+            BitmapSource? ResolveImageFromSnapshots(IReadOnlyList<Snapshot> candidates, uint resolvedPid = 0)
             {
                 if (candidates.Count == 0) return null;
+                if (ResolveLiveExecutableArtwork(resolvedPid, candidates.Select(snapshot => snapshot.Path).ToArray()) is { } liveArtwork)
+                {
+                    return liveArtwork;
+                }
                 var loaded = candidates.Select(snapshot => (Snapshot: snapshot, Png: ReadPng(snapshot))).ToArray();
                 var withBytes = loaded.Where(item => item.Png.Bytes.Length > 0).ToArray();
                 if (withBytes.Length > 0
@@ -326,7 +331,7 @@ internal static class TrayIconArtwork
                             result[entry.Key] = new Artwork(entry.Name, CreateOneDriveArtwork(), owner, resolvedPid, resolvedExecutable);
                             continue;
                         }
-                        if (ResolveImageFromSnapshots(directMatches.Select(item => item.Icon).ToArray()) is { } directImage)
+                        if (ResolveImageFromSnapshots(directMatches.Select(item => item.Icon).ToArray(), resolvedPid) is { } directImage)
                         {
                             result[entry.Key] = new Artwork(entry.Name, directImage, owner, resolvedPid, resolvedExecutable);
                             continue;
@@ -430,7 +435,7 @@ internal static class TrayIconArtwork
                         matchedRegistrationKeys.Add(live.RegistrationKey);
                 }
 
-                if (ResolveImageFromSnapshots(best) is { } image)
+                if (ResolveImageFromSnapshots(best, resolvedPid) is { } image)
                 {
                     var pathFallback = resolvedExecutable ?? best.Select(snapshot => snapshot.Path).FirstOrDefault(path => path.Length > 0);
                     result[entry.Key] = new Artwork(entry.Name, image, owner, resolvedPid, pathFallback);
@@ -1070,14 +1075,16 @@ internal static class TrayIconArtwork
         catch (Exception ex) when (IsReadFailure(ex) || ex is System.ComponentModel.Win32Exception) { }
         if (string.IsNullOrWhiteSpace(displayName)) displayName = icon.Application;
         if (displayName.Equals("Feishu", StringComparison.OrdinalIgnoreCase)) displayName = "飞书";
-        var bytes = readPng(icon).Bytes;
-        var image = IsOneDriveAccountName(icon.Application) ? CreateOneDriveArtwork()
-            : (bytes.Length > 0 ? Decode(bytes) : null) ?? ExtractApplicationIcon(icon.Path);
         var owner = matchingLocations is [var match] && match.Owner != 0 && match.ProcessId != 0
             && icon.Uid is { } uid && icon.Tooltip.Length == 0
             && icon.Application.Equals("Feishu", StringComparison.OrdinalIgnoreCase)
             ? new TrayActivationOwner(match.Owner, match.ProcessId, uid, icon.Path) : null;
         var resolvedPid = owner?.ProcessId ?? (matchingLocations is [var onlyMatch] ? onlyMatch.ProcessId : 0u);
+        var bytes = readPng(icon).Bytes;
+        var image = IsOneDriveAccountName(icon.Application) ? CreateOneDriveArtwork()
+            : ResolveLiveExecutableArtwork(resolvedPid, [icon.Path])
+              ?? (bytes.Length > 0 ? Decode(bytes) : null)
+              ?? ExtractApplicationIcon(icon.Path);
         return new Artwork(displayName, image, owner, resolvedPid, string.IsNullOrWhiteSpace(icon.Path) ? null : icon.Path);
     }
 
@@ -1189,6 +1196,102 @@ internal static class TrayIconArtwork
         return result;
     }
 
+    private static BitmapSource? ResolveLiveExecutableArtwork(uint resolvedProcessId, IReadOnlyList<string> candidatePaths)
+    {
+        var preference = TrayArtworkMatchRules.ResolveLiveArtworkPreference(
+            resolvedProcessId,
+            unchecked((uint)Environment.ProcessId),
+            Environment.ProcessPath,
+            candidatePaths);
+        switch (preference)
+        {
+            case LiveTrayArtworkPreference.CurrentAppBrand:
+                return LoadOwnBrandArtwork();
+            case LiveTrayArtworkPreference.ExecutableResource:
+                var distinctPaths = candidatePaths
+                    .Where(path => !string.IsNullOrWhiteSpace(path))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToArray();
+                foreach (var path in distinctPaths)
+                {
+                    if (ExtractExecutableResourceIcon(path) is { } extracted)
+                    {
+                        return extracted;
+                    }
+                }
+                return distinctPaths.Length > 0 && distinctPaths.All(TrayArtworkMatchRules.IsBingLanExecutablePath)
+                    ? LoadOwnBrandArtwork()
+                    : null;
+            default:
+                return null;
+        }
+    }
+
+    private static BitmapSource? LoadOwnBrandArtwork()
+    {
+        var cached = Volatile.Read(ref _ownBrandArtwork);
+        if (cached is not null) return cached;
+        try
+        {
+            if (Application.Current is not null)
+            {
+                var resource = Application.GetResourceStream(
+                    new Uri("pack://application:,,,/BingLan;component/Assets/Brand/BingLan.ico", UriKind.Absolute));
+                if (resource is not null)
+                {
+                    using var stream = resource.Stream;
+                    var decoder = new IconBitmapDecoder(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+                    var frame = decoder.Frames
+                        .Where(item => item.PixelWidth is > 0 and <= MaximumDimension
+                            && item.PixelHeight is > 0 and <= MaximumDimension)
+                        .OrderBy(item => item.PixelWidth >= 64 ? item.PixelWidth - 64 : (64 - item.PixelWidth) * 4)
+                        .ThenByDescending(item => item.PixelWidth)
+                        .FirstOrDefault();
+                    if (frame is not null)
+                    {
+                        var converted = new FormatConvertedBitmap(frame, PixelFormats.Pbgra32, null, 0);
+                        var stride = converted.PixelWidth * 4;
+                        var pixels = new byte[stride * converted.PixelHeight];
+                        converted.CopyPixels(pixels, stride, 0);
+                        var bitmap = BitmapSource.Create(converted.PixelWidth, converted.PixelHeight, 96, 96,
+                            PixelFormats.Pbgra32, null, pixels, stride);
+                        bitmap.Freeze();
+                        Volatile.Write(ref _ownBrandArtwork, bitmap);
+                        return bitmap;
+                    }
+                }
+            }
+        }
+        catch (Exception exception) when (IsReadFailure(exception) || exception is UriFormatException)
+        {
+        }
+
+        if (Environment.ProcessPath is { Length: > 0 } currentPath
+            && ExtractExecutableResourceIcon(currentPath) is { } extracted)
+        {
+            Volatile.Write(ref _ownBrandArtwork, extracted);
+            return extracted;
+        }
+        return null;
+    }
+
+    private static BitmapSource? ExtractExecutableResourceIcon(string path)
+    {
+        if (!TrayLocalAliases.IsLocalFilePath(path) || !File.Exists(path)) return null;
+        var large = new nint[1];
+        try
+        {
+            if (ExtractIconExW(path, 0, large, null, 1) == 0 || large[0] == 0) return null;
+            var image = Imaging.CreateBitmapSourceFromHIcon(large[0], System.Windows.Int32Rect.Empty,
+                BitmapSizeOptions.FromWidthAndHeight(32, 32));
+            if (!image.CanFreeze) return null;
+            image.Freeze();
+            return image;
+        }
+        catch (Exception exception) when (IsReadFailure(exception)) { return null; }
+        finally { if (large[0] != 0) DestroyIcon(large[0]); }
+    }
+
     private static BitmapSource? ExtractApplicationIcon(string path)
     {
         // Packaged app executable resources commonly expose only a generic icon.
@@ -1248,6 +1351,8 @@ internal static class TrayIconArtwork
     private static extern int SHGetKnownFolderPath(ref Guid folder, uint flags, nint token, out nint path);
     [DllImport("shell32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
     private static extern nint SHGetFileInfoW(string path, uint attributes, ref ShellFileInfo info, uint size, uint flags);
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern uint ExtractIconExW(string fileName, int iconIndex, nint[]? largeIcons, nint[]? smallIcons, uint iconCount);
     [DllImport("user32.dll", ExactSpelling = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool DestroyIcon(nint icon);
