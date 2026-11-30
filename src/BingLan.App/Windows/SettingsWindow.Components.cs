@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
+using BingLan.App.Services;
 using BingLan.Core.Models;
 using BingLan.Core.Services;
 using KeyEventArgs = System.Windows.Input.KeyEventArgs;
@@ -254,7 +255,7 @@ public partial class SettingsWindow
     private void SyncObservedWidgetTitles(IEnumerable<WidgetWindowBase> windows)
     {
         var current = windows
-            .Where(window => window is TodoWidgetWindow or NoteWidgetWindow or FileBoxWindow)
+            .Where(window => window is TodoWidgetWindow or NoteWidgetWindow or FileBoxWindow or AudioSwitchWidgetWindow)
             .ToHashSet();
 
         foreach (var stale in _observedTitleWindows.Where(window => !current.Contains(window)).ToList())
@@ -341,7 +342,7 @@ public partial class SettingsWindow
     }
 
     internal static bool CanRenameEntry(DesktopComponentSettingsEntry? entry) =>
-        entry?.Window is TodoWidgetWindow or NoteWidgetWindow or FileBoxWindow;
+        entry?.Window is TodoWidgetWindow or NoteWidgetWindow or FileBoxWindow or AudioSwitchWidgetWindow;
 
     private IEnumerable<string> CollectOtherSameKindTitles(WidgetWindowBase target) => target switch
     {
@@ -351,6 +352,10 @@ public partial class SettingsWindow
             .Select(other => other.State.Title),
         NoteWidgetWindow => _widgetProvider()
             .OfType<NoteWidgetWindow>()
+            .Where(other => !ReferenceEquals(other, target))
+            .Select(other => other.State.Title),
+        AudioSwitchWidgetWindow => _widgetProvider()
+            .OfType<AudioSwitchWidgetWindow>()
             .Where(other => !ReferenceEquals(other, target))
             .Select(other => other.State.Title),
         FileBoxWindow fileBox => _widgetProvider()
@@ -365,6 +370,7 @@ public partial class SettingsWindow
     {
         FileBoxWindow box => !box.State.IsHidden && box.IsVisible,
         NoteWidgetWindow note => !note.State.IsHidden && note.IsVisible,
+        AudioSwitchWidgetWindow audioSwitch => !audioSwitch.State.IsHidden && audioSwitch.IsVisible,
         _ => window.IsVisible
     };
 
@@ -417,6 +423,7 @@ public partial class SettingsWindow
             FileBoxWindow { IsUnclaimedDesktop: true } => "显示桌面上尚未收纳的项目，按「未归类文件」设置显示。",
             FileBoxWindow => "文件收纳盒 · 未锁定时可直接拖动空白区，删除只删映射不删原文件。",
             NoteWidgetWindow => "普通便签 · 未锁定时可直接拖动标题区，改名立即同步到桌面卡片。",
+            AudioSwitchWidgetWindow => "音频切换 · 点卡片就在当前可用的输出设备之间轮换；哪些设备参与轮换在这里增减。",
             _ => "未锁定时可直接拖动空白区；修改名称后立即同步到桌面卡片。"
         };
         _loadingTitleEditor = true;
@@ -436,6 +443,205 @@ public partial class SettingsWindow
         ToolTipService.SetShowOnDisabled(DeleteWidgetButton, true);
         SelectedWidgetVisibleCheckBox.IsChecked = IsWidgetShown(window);
         SelectedWidgetLockedCheckBox.IsChecked = window.IsWidgetLocked;
+        RefreshAutoHideRow(window);
+        RefreshAudioSwitchPanel(window);
+    }
+
+    // ------------------------------------------------------------------
+    // Audio-switch rotation toggles: which of the machine's live output
+    // devices take part in the card's click rotation. The rows mirror the
+    // endpoints the system reports right now and write the exclusions
+    // into the card's own state; the card itself keeps no device list.
+
+    private string? _audioSwitchDeviceSignature;
+
+    private static string AudioSwitchDeviceSignature(
+        IReadOnlyList<AudioEndpointInfo> devices,
+        string? defaultId,
+        IReadOnlyCollection<string> excluded) =>
+        string.Join("\n", devices.Select(device => device.Id + "|" + device.Name))
+        + "|" + (defaultId ?? "")
+        + "|" + string.Join("\n", excluded);
+
+    private void RefreshAudioSwitchPanel(WidgetWindowBase window)
+    {
+        if (window is not AudioSwitchWidgetWindow audioSwitch)
+        {
+            SelectedAudioSwitchPanel.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        SelectedAudioSwitchPanel.Visibility = Visibility.Visible;
+        var devices = AudioDeviceService.Shared.GetActiveDevices();
+        var defaultId = AudioDeviceService.Shared.GetDefaultDeviceId();
+        var signature = AudioSwitchDeviceSignature(devices, defaultId, audioSwitch.State.ExcludedDeviceIds);
+        if (signature == _audioSwitchDeviceSignature)
+        {
+            return;
+        }
+        _audioSwitchDeviceSignature = signature;
+
+        AudioSwitchDeviceHost.Children.Clear();
+        if (devices.Count == 0)
+        {
+            AudioSwitchDeviceHost.Children.Add(new TextBlock
+            {
+                Text = "这台电脑现在没有可用的输出设备。",
+                TextWrapping = TextWrapping.Wrap,
+                Style = TryFindResource("CaptionStyle") as Style
+            });
+            return;
+        }
+
+        foreach (var device in devices)
+        {
+            var isDefault = string.Equals(device.Id, defaultId, StringComparison.Ordinal);
+            var row = new Grid { Margin = new Thickness(0, 3, 0, 3) };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.Children.Add(new TextBlock
+            {
+                Text = isDefault ? $"{device.Name}（当前）" : device.Name,
+                VerticalAlignment = VerticalAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            });
+            var toggle = new CheckBox
+            {
+                IsChecked = !audioSwitch.State.ExcludedDeviceIds.Contains(device.Id),
+                VerticalAlignment = VerticalAlignment.Center,
+                Tag = device.Id
+            };
+            if (TryFindResource("ToggleSwitchStyle") is Style toggleStyle)
+            {
+                toggle.Style = toggleStyle;
+            }
+            AutomationProperties.SetName(toggle, $"轮换包含{device.Name}");
+            toggle.Checked += AudioSwitchDeviceToggle_Changed;
+            toggle.Unchecked += AudioSwitchDeviceToggle_Changed;
+            Grid.SetColumn(toggle, 1);
+            row.Children.Add(toggle);
+            AudioSwitchDeviceHost.Children.Add(row);
+        }
+    }
+
+    private void AudioSwitchDeviceToggle_Changed(object sender, RoutedEventArgs e)
+    {
+        if (sender is not CheckBox toggle || toggle.Tag is not string deviceId)
+        {
+            return;
+        }
+        if (_selectedComponentEntry?.Window is not AudioSwitchWidgetWindow audioSwitch)
+        {
+            return;
+        }
+
+        var excluded = audioSwitch.State.ExcludedDeviceIds;
+        if (toggle.IsChecked == true)
+        {
+            excluded.Remove(deviceId);
+        }
+        else if (!excluded.Contains(deviceId))
+        {
+            excluded.Add(deviceId);
+        }
+        audioSwitch.RefreshAfterExternalEdit();
+
+        // The toggle itself already shows the new state; keep the cached
+        // signature in step so the next panel refresh doesn't rebuild the
+        // rows under the owner's cursor.
+        _audioSwitchDeviceSignature = AudioSwitchDeviceSignature(
+            AudioDeviceService.Shared.GetActiveDevices(),
+            AudioDeviceService.Shared.GetDefaultDeviceId(),
+            excluded);
+    }
+
+    /// <summary>Called by the coordinator when a fresher companion status lands.</summary>
+
+
+
+    private bool _loadingAutoHide;
+
+    private static readonly (int Minutes, string Label)[] AutoHideChoices =
+    [
+        (0, "不自动隐藏"),
+        (30, "30 分钟"),
+        (60, "1 小时"),
+        (120, "2 小时"),
+        (180, "3 小时"),
+        (300, "5 小时")
+    ];
+
+    private void RefreshAutoHideRow(WidgetWindowBase window)
+    {
+        var minutes = window switch
+        {
+            AudioSwitchWidgetWindow audioSwitch => audioSwitch.State.AutoHideMinutes,
+            _ => -1
+        };
+        SelectedWidgetAutoHideRow.Visibility = minutes >= 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (minutes < 0)
+        {
+            return;
+        }
+
+        _loadingAutoHide = true;
+        try
+        {
+            SelectedWidgetAutoHideComboBox.Items.Clear();
+            var selectedIndex = 0;
+            for (var i = 0; i < AutoHideChoices.Length; i++)
+            {
+                SelectedWidgetAutoHideComboBox.Items.Add(new ComboBoxItem
+                {
+                    Content = AutoHideChoices[i].Label,
+                    Tag = AutoHideChoices[i].Minutes
+                });
+                if (AutoHideChoices[i].Minutes == minutes)
+                {
+                    selectedIndex = i;
+                }
+            }
+            if (AutoHideChoices.All(choice => choice.Minutes != minutes))
+            {
+                SelectedWidgetAutoHideComboBox.Items.Add(new ComboBoxItem
+                {
+                    Content = $"{minutes} 分钟",
+                    Tag = minutes
+                });
+                selectedIndex = SelectedWidgetAutoHideComboBox.Items.Count - 1;
+            }
+            SelectedWidgetAutoHideComboBox.SelectedIndex = selectedIndex;
+        }
+        finally
+        {
+            _loadingAutoHide = false;
+        }
+    }
+
+    private void SelectedWidgetAutoHideComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loadingAutoHide || _selectedComponentEntry?.Window is not { } window)
+        {
+            return;
+        }
+
+        if (SelectedWidgetAutoHideComboBox.SelectedItem is not ComboBoxItem { Tag: int minutes })
+        {
+            return;
+        }
+
+        switch (window)
+        {
+            case AudioSwitchWidgetWindow audioSwitch:
+                audioSwitch.SetAutoHideMinutes(minutes);
+                break;
+            default:
+                return;
+        }
+
+        ComponentSettingsStatusText.Text = minutes > 0
+            ? $"“{GetWidgetName(window)}”将在显示 {AutoHideChoices.FirstOrDefault(c => c.Minutes == minutes).Label ?? $"{minutes} 分钟"}后自动隐藏"
+            : $"“{GetWidgetName(window)}”已关闭自动隐藏";
     }
 
     private void CommitPendingTitleEdits()
@@ -636,6 +842,9 @@ public partial class SettingsWindow
                 case NoteWidgetWindow note:
                     note.State.IsHidden = !visible;
                     break;
+                case AudioSwitchWidgetWindow audioSwitch:
+                    audioSwitch.State.IsHidden = !visible;
+                    break;
             }
             if (visible)
             {
@@ -705,7 +914,7 @@ public partial class SettingsWindow
         {
             editor = SelectedComponentTitleEditor;
         }
-        else if (_selectedComponentEntry is { Kind: null, Window: NoteWidgetWindow or FileBoxWindow }
+        else if (_selectedComponentEntry is { Kind: null, Window: NoteWidgetWindow or FileBoxWindow or AudioSwitchWidgetWindow }
             && SelectedWidgetHeaderBar.Visibility == Visibility.Visible)
         {
             editor = SelectedWidgetTitleEditor;

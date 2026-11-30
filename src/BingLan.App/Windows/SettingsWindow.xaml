@@ -1518,6 +1518,39 @@
                                             Visibility="Collapsed"
                                             local:SettingsSearch.Exclude="True"/>
                                 </WrapPanel>
+                                <Grid x:Name="SelectedWidgetAutoHideRow" Margin="0,10,0,0" Visibility="Collapsed">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Margin="0,0,10,0"
+                                               VerticalAlignment="Center"
+                                               Style="{StaticResource CaptionStyle}"
+                                               Text="自动隐藏"/>
+                                    <ComboBox x:Name="SelectedWidgetAutoHideComboBox"
+                                              Grid.Column="1"
+                                              MinWidth="160"
+                                              MaxWidth="220"
+                                              HorizontalAlignment="Left"
+                                              AutomationProperties.Name="自动隐藏时长"
+                                              local:SettingsSearch.EntryName="自动隐藏"
+                                              local:SettingsSearch.Keywords="自动隐藏 定时 关闭 消失"
+                                              SelectionChanged="SelectedWidgetAutoHideComboBox_SelectionChanged"/>
+                                </Grid>
+                                <StackPanel x:Name="SelectedAudioSwitchPanel" Margin="0,12,0,0" Visibility="Collapsed">
+                                    <TextBlock Style="{StaticResource CaptionStyle}"
+                                               Text="轮换名单"/>
+                                    <TextBlock Margin="0,4,0,0"
+                                               TextWrapping="Wrap"
+                                               Style="{StaticResource CaptionStyle}"
+                                               Text="点卡片时在打开的设备之间轮换。关掉的设备不会被切到（比如显示器的 HDMI 声音）；名单是这台电脑现在的设备，插拔后自动更新。"/>
+                                    <ScrollViewer MaxHeight="186"
+                                                  Margin="0,4,0,0"
+                                                  VerticalScrollBarVisibility="Auto"
+                                                  HorizontalScrollBarVisibility="Disabled">
+                                        <StackPanel x:Name="AudioSwitchDeviceHost"/>
+                                    </ScrollViewer>
+                                </StackPanel>
                             </StackPanel>
                         </Border>
 

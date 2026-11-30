@@ -4794,6 +4794,7 @@ public partial class SettingsWindow : Window
         var typeName = window switch
         {
             NoteWidgetWindow => "普通便签",
+            AudioSwitchWidgetWindow => "音频切换",
             FileBoxWindow { IsGrouped: true } => "组合收纳盒",
             FileBoxWindow => "文件收纳盒",
             _ => "桌面卡片"
@@ -4831,6 +4832,7 @@ public partial class SettingsWindow : Window
     {
         TodoWidgetWindow todo => todo.State.Title,
         NoteWidgetWindow note => note.State.Title,
+        AudioSwitchWidgetWindow audioSwitch => audioSwitch.State.Title,
         FileBoxWindow box => box.State.Title,
         InformationWidgetWindow { ComponentKind: { } kind } =>
             DesktopExperienceRules.GetComponentName(kind),
