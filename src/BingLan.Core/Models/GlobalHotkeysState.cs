@@ -12,7 +12,8 @@ public enum GlobalHotkeyKind
     ToggleWidgets = 2,
     QuickTodo = 3,
     ToggleDesktopIcons = 4,
-    LauncherFiles = 5
+    LauncherFiles = 5,
+    ToggleGameMode = 6
 }
 
 public enum GlobalHotkeyConflictSource
@@ -49,6 +50,7 @@ public sealed class GlobalHotkeysState
     public string QuickTodo { get; set; } = string.Empty;
     public string ToggleDesktopIcons { get; set; } = string.Empty;
     public string LauncherFiles { get; set; } = string.Empty;
+    public string ToggleGameMode { get; set; } = string.Empty;
 
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? ExtensionData { get; set; }
@@ -59,6 +61,9 @@ public static class GlobalHotkeyRules
     public static IReadOnlyList<GlobalHotkeyKind> AllKinds { get; } =
         Enum.GetValues<GlobalHotkeyKind>();
 
+    public static bool IsExemptFromSuspension(GlobalHotkeyKind kind) =>
+        kind == GlobalHotkeyKind.ToggleGameMode;
+
     public static string DisplayName(GlobalHotkeyKind kind) => kind switch
     {
         GlobalHotkeyKind.Launcher => "打开或收起冰蓝总览卡",
@@ -67,6 +72,7 @@ public static class GlobalHotkeyRules
         GlobalHotkeyKind.QuickTodo => "快速新建一条待办",
         GlobalHotkeyKind.ToggleDesktopIcons => "临时切回原生桌面图标",
         GlobalHotkeyKind.LauncherFiles => "打开常用文件夹",
+        GlobalHotkeyKind.ToggleGameMode => "开关免打扰（游戏模式）",
         _ => "快捷键"
     };
 
@@ -81,6 +87,7 @@ public static class GlobalHotkeyRules
             GlobalHotkeyKind.QuickTodo => state.QuickTodo,
             GlobalHotkeyKind.ToggleDesktopIcons => state.ToggleDesktopIcons,
             GlobalHotkeyKind.LauncherFiles => state.LauncherFiles,
+            GlobalHotkeyKind.ToggleGameMode => state.ToggleGameMode,
             _ => string.Empty
         };
     }
@@ -112,6 +119,9 @@ public static class GlobalHotkeyRules
                 break;
             case GlobalHotkeyKind.LauncherFiles:
                 state.LauncherFiles = normalized;
+                break;
+            case GlobalHotkeyKind.ToggleGameMode:
+                state.ToggleGameMode = normalized;
                 break;
         }
     }
@@ -187,6 +197,7 @@ public static class GlobalHotkeyRules
         state.QuickTodo = Coerce(state.QuickTodo, string.Empty, allowEmpty: true);
         state.ToggleDesktopIcons = Coerce(state.ToggleDesktopIcons, string.Empty, allowEmpty: true);
         state.LauncherFiles = Coerce(state.LauncherFiles, string.Empty, allowEmpty: true);
+        state.ToggleGameMode = Coerce(state.ToggleGameMode, string.Empty, allowEmpty: true);
 
         // Two internal slots must never register the same combination; earlier slots win.
         var claimed = new HashSet<TopBarHotkeyBinding>();

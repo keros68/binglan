@@ -210,6 +210,7 @@ public partial class SettingsWindow : Window
         LoadDesktopMode();
         LoadPrivacySettings();
         LoadUpdateSettings();
+        RefreshGameMode();
         RefreshCleanDesktopSettings();
         LoadFileBoxAutomation();
         LoadGlobalHotkeys();
@@ -4503,6 +4504,35 @@ public partial class SettingsWindow : Window
 
     private void NavUpdateBadge_Click(object sender, RoutedEventArgs e) =>
         SelectNavigationPage(SettingsNavigationRules.GeneralPageKey);
+
+    private bool _loadingGameMode;
+
+    internal void RefreshGameMode()
+    {
+        if (GameModeCheckBox is null)
+        {
+            return;
+        }
+        _loadingGameMode = true;
+        try
+        {
+            GameModeCheckBox.IsChecked = _maintenance.IsGameModeActive();
+        }
+        finally
+        {
+            _loadingGameMode = false;
+        }
+    }
+
+    private void GameModeCheckBox_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loadingGameMode)
+        {
+            return;
+        }
+        _maintenance.SetGameMode(GameModeCheckBox.IsChecked == true);
+        RefreshGameMode();
+    }
 
     private void AutoCheckUpdates_Changed(object sender, RoutedEventArgs e)
     {

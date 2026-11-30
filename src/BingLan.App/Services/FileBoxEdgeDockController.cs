@@ -27,6 +27,7 @@ internal sealed class FileBoxEdgeDockController : IDisposable
     private EdgeDockMonitor[] _cachedMonitors = [];
     private PixelRect[] _cachedBounds = [];
     private string _cachedLayoutKey = string.Empty;
+    private bool _suspended;
     private bool _disposed;
 
     private readonly record struct EdgeDockMonitorEntry(EdgeDockMonitor Monitor, nint MonitorHandle);
@@ -226,9 +227,27 @@ internal sealed class FileBoxEdgeDockController : IDisposable
         return true;
     }
 
+    internal void SetSuspended(bool suspended)
+    {
+        if (_disposed || _suspended == suspended)
+        {
+            return;
+        }
+        _suspended = suspended;
+        if (suspended)
+        {
+            CollapseAllExpanded();
+            _timer.Stop();
+        }
+        else
+        {
+            ApplyAll();
+        }
+    }
+
     internal void RevealImmediatelyForDrag(FileBoxWindow box)
     {
-        if (_disposed || !box.IsEdgeDocked || box.IsEdgeDockExpanded || box.IsEdgeDockSuspended || _peek.IsActive)
+        if (_disposed || _suspended || !box.IsEdgeDocked || box.IsEdgeDockExpanded || box.IsEdgeDockSuspended || _peek.IsActive)
         {
             return;
         }
@@ -310,7 +329,7 @@ internal sealed class FileBoxEdgeDockController : IDisposable
 
     internal void SyncTimerState()
     {
-        if (_disposed)
+        if (_disposed || _suspended)
         {
             _timer.Stop();
             return;
@@ -341,8 +360,9 @@ internal sealed class FileBoxEdgeDockController : IDisposable
 
     private void Tick()
     {
-        if (_disposed)
+        if (_disposed || _suspended)
         {
+            _timer.Stop();
             return;
         }
 
@@ -793,8 +813,20 @@ internal sealed class FileBoxEdgeDockController : IDisposable
     private static bool IsTrueFullScreenOnMonitor(EdgeDockMonitorEntry target) =>
         IsTrueFullScreenOnMonitor(DockNativeMethods.GetForegroundWindow(), target);
 
-    private static bool IsTrueFullScreenOnMonitor(nint foreground, EdgeDockMonitorEntry target) =>
-        foreground != 0
-        && target.MonitorHandle != 0
-        && FullScreenWatcher.IsFullScreen(foreground, target.MonitorHandle, excludeMaximized: true);
+    private static bool IsTrueFullScreenOnMonitor(nint foreground, EdgeDockMonitorEntry target)
+    {
+        if (target.MonitorHandle == 0)
+        {
+            return false;
+        }
+        if (foreground != 0 && FullScreenWatcher.IsFullScreen(foreground, target.MonitorHandle, excludeMaximized: true))
+        {
+            return true;
+        }
+        var foregroundMonitor = foreground != 0
+            ? DockNativeMethods.MonitorFromWindow(foreground, DockNativeMethods.MonitorDefaultToNearest)
+            : 0;
+        return foregroundMonitor != target.MonitorHandle
+            && FullScreenWatcher.HasUnobstructedFullScreenOnMonitor(target.MonitorHandle);
+    }
 }

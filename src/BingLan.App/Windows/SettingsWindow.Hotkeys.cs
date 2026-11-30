@@ -19,6 +19,7 @@ public partial class SettingsWindow
         RefreshGlobalHotkeyRow(GlobalHotkeyKind.ToggleWidgets);
         RefreshGlobalHotkeyRow(GlobalHotkeyKind.QuickTodo);
         RefreshGlobalHotkeyRow(GlobalHotkeyKind.ToggleDesktopIcons);
+        RefreshGlobalHotkeyRow(GlobalHotkeyKind.ToggleGameMode);
         LoadTopBarSearchHotkey();
     }
 
@@ -29,6 +30,7 @@ public partial class SettingsWindow
         GlobalHotkeyKind.ToggleWidgets => (ToggleWidgetsHotkeyButton, ToggleWidgetsHotkeyHint),
         GlobalHotkeyKind.QuickTodo => (QuickTodoHotkeyButton, QuickTodoHotkeyHint),
         GlobalHotkeyKind.ToggleDesktopIcons => (ToggleDesktopIconsHotkeyButton, ToggleDesktopIconsHotkeyHint),
+        GlobalHotkeyKind.ToggleGameMode => (ToggleGameModeHotkeyButton, ToggleGameModeHotkeyHint),
         _ => (TopBarSearchHotkeyButton, TopBarSearchHotkeyHint)
     };
 

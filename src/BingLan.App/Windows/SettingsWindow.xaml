@@ -3792,6 +3792,49 @@
                         </StackPanel>
                     </Border>
 
+                    <TextBlock Style="{StaticResource SectionHeaderStyle}"
+                               Text="免打扰与游戏"
+                               local:SettingsSearch.Keywords="游戏模式 免打扰 全屏 窗口化 演示"/>
+                    <local:SettingsGroup>
+                        <local:SettingsRow Header="免打扰（游戏模式）"
+                                           Description="全屏游戏会自动退避并暂停快捷键；玩窗口化游戏或演示时可手动开启，临时收起顶栏、Dock 与贴边盒，重启后自动恢复"
+                                           local:SettingsSearch.Keywords="游戏模式 免打扰 全屏 游戏 窗口化 演示 暂停 快捷键">
+                            <CheckBox x:Name="GameModeCheckBox"
+                                      AutomationProperties.Name="免打扰（游戏模式）"
+                                      Style="{StaticResource ToggleSwitchStyle}"
+                                      Checked="GameModeCheckBox_Changed"
+                                      Unchecked="GameModeCheckBox_Changed"/>
+                        </local:SettingsRow>
+                        <local:SettingsRow Header="开关免打扰（游戏模式）快捷键"
+                                           Description="默认不设；开启免打扰后会暂停其余冰蓝快捷键，只保留此快捷键方便一键切回"
+                                           local:SettingsSearch.Keywords="游戏模式 免打扰 快捷键 热键 组合键 开关">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock x:Name="ToggleGameModeHotkeyHint"
+                                           MaxWidth="160"
+                                           VerticalAlignment="Center"
+                                           Margin="0,0,8,0"
+                                           Foreground="{DynamicResource IceMutedInkBrush}"
+                                           FontSize="11"
+                                           TextWrapping="Wrap"/>
+                                <Button x:Name="ToggleGameModeHotkeyButton"
+                                        Tag="ToggleGameMode"
+                                        MinWidth="140"
+                                        Padding="14,5"
+                                        FontFamily="{StaticResource UiFont}"
+                                        AutomationProperties.Name="开关免打扰（游戏模式）快捷键"
+                                        Click="GlobalHotkey_Click"
+                                        PreviewKeyDown="GlobalHotkey_PreviewKeyDown"
+                                        LostKeyboardFocus="GlobalHotkey_LostKeyboardFocus"/>
+                                <Button Tag="ToggleGameMode"
+                                        Margin="6,0,0,0"
+                                        Padding="10,5"
+                                        Content="清空"
+                                        AutomationProperties.Name="清空免打扰快捷键"
+                                        Click="GlobalHotkeyClear_Click"/>
+                            </StackPanel>
+                        </local:SettingsRow>
+                    </local:SettingsGroup>
+
                     <TextBlock Style="{StaticResource SectionHeaderStyle}" Text="快捷键" local:SettingsSearch.Keywords="热键 组合键 速览 Peek 常用文件夹 隐藏组件 快速待办"/>
                     <local:SettingsGroup x:Name="HotkeysSettingsGroup">
                         <local:SettingsRow Header="打开或收起冰蓝总览卡"

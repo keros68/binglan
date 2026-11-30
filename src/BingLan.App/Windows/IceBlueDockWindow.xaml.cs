@@ -3850,7 +3850,16 @@ public partial class IceBlueDockWindow : Window
             && !foregroundOwnProcess
             && foregroundWindow != 0
             && FullScreenWatcher.IsTrueFullScreenContext(foregroundWindow, monitor.MonitorHandle);
-        var trueFullScreen = DockVacateRules.IsEffectiveFullScreen(directTrueFullScreen, backingFullScreen);
+        var foregroundMonitor = foregroundWindow != 0
+            ? DockNativeMethods.MonitorFromWindow(foregroundWindow, DockNativeMethods.MonitorDefaultToNearest)
+            : 0;
+        var unobstructedMonitorFullScreen = !directTrueFullScreen
+            && !backingFullScreen
+            && foregroundMonitor != monitor.MonitorHandle
+            && FullScreenWatcher.HasUnobstructedFullScreenOnMonitor(monitor.MonitorHandle);
+        var trueFullScreen = DockVacateRules.IsEffectiveFullScreen(
+            directTrueFullScreen,
+            backingFullScreen || unobstructedMonitorFullScreen);
         _trueFullScreenForeground = trueFullScreen;
         var effectiveMaximizedOnDockMonitor = maximizedOnDockMonitor || backingMaximizedOnDockMonitor;
         var checkedMonitorForMaximized = !effectiveMaximizedOnDockMonitor

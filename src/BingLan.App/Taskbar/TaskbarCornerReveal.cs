@@ -5,6 +5,7 @@ using BingLan.App.Dock;
 using BingLan.App.Interop;
 using BingLan.Core.Dock;
 using BingLan.Core.Models;
+using BingLan.Core.Services;
 using BingLan.Core.Taskbar;
 using Color = System.Windows.Media.Color;
 using SolidColorBrush = System.Windows.Media.SolidColorBrush;
@@ -43,6 +44,8 @@ internal sealed class TaskbarCornerReveal : IDisposable
     private long _lastRaise;
     private TaskbarEdgeRevealMode _mode = TaskbarEdgeRevealMode.AnyEdge;
     private bool _suspended;
+    private bool _manualSuspended;
+    private HashSet<nint> _fullScreenMonitors = [];
     private bool _blockFullHideEdge;
     private bool _raising;
     private bool _settleForceRaise;
@@ -117,15 +120,36 @@ internal sealed class TaskbarCornerReveal : IDisposable
     internal event Action? Raised;
 
     /// <summary>A truly full-screen app is in front: the strips step aside until it leaves.</summary>
-    internal void SetSuspended(bool suspended)
+    internal void SetSuspended(bool suspended) => SetFullScreenState(suspended, fullScreenMonitors: null);
+
+    /// <summary>Manual do-not-disturb / game mode suspends ordinary edge strips independently of full-screen detection.</summary>
+    internal void SetManualSuspended(bool suspended)
     {
-        if (_suspended == suspended)
+        if (_manualSuspended == suspended)
         {
             return;
         }
-        _suspended = suspended;
+        _manualSuspended = suspended;
         Update();
         if (!suspended && _strips.Count > 0)
+        {
+            Raise();
+        }
+    }
+
+    internal void SetFullScreenState(bool fullScreenInFront, IReadOnlySet<nint>? fullScreenMonitors)
+    {
+        var nextMonitors = fullScreenMonitors is null
+            ? new HashSet<nint>()
+            : new HashSet<nint>(fullScreenMonitors);
+        if (_suspended == fullScreenInFront && _fullScreenMonitors.SetEquals(nextMonitors))
+        {
+            return;
+        }
+        _suspended = fullScreenInFront;
+        _fullScreenMonitors = nextMonitors;
+        Update();
+        if (!fullScreenInFront && !_manualSuspended && _strips.Count > 0)
         {
             Raise();
         }
@@ -135,12 +159,23 @@ internal sealed class TaskbarCornerReveal : IDisposable
     {
         var wanted = new Dictionary<string, PixelRect>(StringComparer.OrdinalIgnoreCase);
         var mode = EffectiveMode;
-        if (mode != TaskbarEdgeRevealMode.AnyEdge && (!_suspended || _blockFullHideEdge))
+        if (mode != TaskbarEdgeRevealMode.AnyEdge)
         {
             var autoHideOn = TaskbarAdapter.IsWindowsAutoHideOn();
             var taskbarRects = ReadTaskbarRects(includeHidden: _blockFullHideEdge);
             foreach (var monitor in MonitorCatalog.GetAll())
             {
+                var monitorHasFullScreen = _fullScreenMonitors.Count > 0
+                    ? _fullScreenMonitors.Contains(monitor.MonitorHandle)
+                    : _suspended;
+                if (FullScreenAvoidanceRules.ShouldSuppressCornerRevealOnMonitor(
+                        _manualSuspended,
+                        monitorHasFullScreen,
+                        _blockFullHideEdge))
+                {
+                    continue;
+                }
+
                 var matchingTaskbar = FindMatchingBottomTaskbar(taskbarRects, monitor.Bounds);
                 var hasBottomAutoHide = TaskbarEdgeGuard.HasBottomAutoHideBar(monitor.Bounds)
                     || (autoHideOn && matchingTaskbar.HasValue);

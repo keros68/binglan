@@ -1,4 +1,5 @@
 using System.Text.Json;
+using BingLan.Core.Dock;
 using BingLan.Core.Models;
 using BingLan.Core.Services;
 using BingLan.Core.Themes;
@@ -11,6 +12,7 @@ internal static class QuickAccessAndHotkeysTests
     public static void Run()
     {
         TestGlobalHotkeyRulesAndDeduplication();
+        TestFullScreenAvoidanceRules();
         TestSchemaV56MigrationAndRoundTrip();
         TestPinnedFoldersAndOpenCounts();
         TestSearchFrequencyBoost();
@@ -26,14 +28,26 @@ internal static class QuickAccessAndHotkeysTests
             && (int)GlobalHotkeyKind.ToggleWidgets == 2
             && (int)GlobalHotkeyKind.QuickTodo == 3
             && (int)GlobalHotkeyKind.ToggleDesktopIcons == 4
-            && (int)GlobalHotkeyKind.LauncherFiles == 5,
-            "新增 LauncherFiles 必须追加在末尾且不改变 0–4 编号");
+            && (int)GlobalHotkeyKind.LauncherFiles == 5
+            && (int)GlobalHotkeyKind.ToggleGameMode == 6,
+            "新增快捷键必须追加在末尾且不改变 0–5 编号");
         Assert(state.Launcher == "Ctrl+Alt+F", "默认总览卡热键为 Ctrl+Alt+F");
         Assert(state.PeekFileBoxes == "Ctrl+Alt+Space", "默认速览分组盒热键为 Ctrl+Alt+Space");
         Assert(state.ToggleWidgets == string.Empty
             && state.QuickTodo == string.Empty
             && state.ToggleDesktopIcons == string.Empty
-            && state.LauncherFiles == string.Empty, "其余热键（含常用文件夹）默认留空");
+            && state.LauncherFiles == string.Empty
+            && state.ToggleGameMode == string.Empty, "其余热键（含常用文件夹与免打扰开关）默认留空");
+        Assert(GlobalHotkeyRules.IsExemptFromSuspension(GlobalHotkeyKind.ToggleGameMode)
+            && !GlobalHotkeyRules.IsExemptFromSuspension(GlobalHotkeyKind.Launcher)
+            && !GlobalHotkeyRules.IsExemptFromSuspension(GlobalHotkeyKind.PeekFileBoxes)
+            && !GlobalHotkeyRules.IsExemptFromSuspension(GlobalHotkeyKind.ToggleWidgets)
+            && !GlobalHotkeyRules.IsExemptFromSuspension(GlobalHotkeyKind.QuickTodo)
+            && !GlobalHotkeyRules.IsExemptFromSuspension(GlobalHotkeyKind.ToggleDesktopIcons)
+            && !GlobalHotkeyRules.IsExemptFromSuspension(GlobalHotkeyKind.LauncherFiles),
+            "免打扰或全屏暂停业务热键时仅豁免开关免打扰热键");
+        Assert(GlobalHotkeyRules.DisplayName(GlobalHotkeyKind.ToggleGameMode) == "开关免打扰（游戏模式）",
+            "开关免打扰热键显示名应清晰可读");
 
         // Invalid text on LauncherFiles normalizes back to empty string.
         state.LauncherFiles = "NotAValidKey";
@@ -80,14 +94,70 @@ internal static class QuickAccessAndHotkeysTests
         GlobalHotkeyRules.Normalize(state);
         Assert(state.Launcher == string.Empty, "显式清空热键在规范化后应保持为空");
 
-        // Machine-local hotkeys (including LauncherFiles) must never leak into exported themes.
+        // Machine-local hotkeys (including LauncherFiles and ToggleGameMode) must never leak into exported themes.
         var exportState = new AppState();
         GlobalHotkeyRules.Set(exportState.Hotkeys, GlobalHotkeyKind.LauncherFiles, "Ctrl+Alt+D");
+        GlobalHotkeyRules.Set(exportState.Hotkeys, GlobalHotkeyKind.ToggleGameMode, "Ctrl+Alt+G");
         var exported = ThemeRules.Export(exportState, "热键隔离主题", new ThemeArea(0, 0, 1920, 1040), new Version(0, 3, 0));
         var exportedJson = JsonSerializer.Serialize(exported);
         Assert(!exportedJson.Contains("LauncherFiles", StringComparison.OrdinalIgnoreCase)
-            && !exportedJson.Contains("Ctrl+Alt+D", StringComparison.OrdinalIgnoreCase),
-            "主题导出不得包含 LauncherFiles 等本机快捷键");
+            && !exportedJson.Contains("Ctrl+Alt+D", StringComparison.OrdinalIgnoreCase)
+            && !exportedJson.Contains("ToggleGameMode", StringComparison.OrdinalIgnoreCase)
+            && !exportedJson.Contains("Ctrl+Alt+G", StringComparison.OrdinalIgnoreCase),
+            "主题导出不得包含 LauncherFiles、ToggleGameMode 等本机快捷键");
+    }
+
+    private static void TestFullScreenAvoidanceRules()
+    {
+        Assert(!FullScreenAvoidanceRules.ShouldSuspendBusinessHotkeys(false, false),
+            "普通桌面不应暂停业务热键");
+        Assert(FullScreenAvoidanceRules.ShouldSuspendBusinessHotkeys(true, false),
+            "手动开启免打扰时应暂停业务热键");
+        Assert(FullScreenAvoidanceRules.ShouldSuspendBusinessHotkeys(false, true),
+            "真全屏游戏在前台时应自动暂停业务热键");
+
+        Assert(!FullScreenAvoidanceRules.ShouldSuppressCornerRevealOnMonitor(false, false, false),
+            "普通桌面且无全屏时保留底边防误触条");
+        Assert(FullScreenAvoidanceRules.ShouldSuppressCornerRevealOnMonitor(true, false, false),
+            "手动免打扰时应撤除普通自动隐藏底边防误触条");
+        Assert(FullScreenAvoidanceRules.ShouldSuppressCornerRevealOnMonitor(false, true, false),
+            "某显示器存在可见真全屏时应撤除该屏底边防误触条");
+        Assert(!FullScreenAvoidanceRules.ShouldSuppressCornerRevealOnMonitor(true, true, true),
+            "完全隐藏任务栏接管底边期间不得绕过防唤出拦截");
+
+        Assert(!FullScreenAvoidanceRules.ShouldDeferDisplayLayoutChange(false, false, topologyChanged: false),
+            "普通桌面改分辨率或缩放应正常恢复布局");
+        Assert(FullScreenAvoidanceRules.ShouldDeferDisplayLayoutChange(false, true, topologyChanged: false),
+            "真全屏游戏切换分辨率时应延后桌面卡片重排与保存");
+        Assert(FullScreenAvoidanceRules.ShouldDeferDisplayLayoutChange(true, false, topologyChanged: false),
+            "免打扰模式期间仅分辨率变化应延后桌面卡片重排");
+        Assert(!FullScreenAvoidanceRules.ShouldDeferDisplayLayoutChange(true, true, topologyChanged: true),
+            "显示器真实插拔导致拓扑变化时不得延后恢复");
+
+        Assert(FullScreenAvoidanceRules.ShouldDeferTaskbarRestoreOnGameMode(true, true, true),
+            "全屏游戏进行中通过热键开启免打扰时应延后恢复完全隐藏的原生任务栏");
+        Assert(!FullScreenAvoidanceRules.ShouldDeferTaskbarRestoreOnGameMode(true, true, false),
+            "非全屏状态手动开启免打扰应立即先恢复原生任务栏");
+        Assert(!FullScreenAvoidanceRules.ShouldDeferTaskbarRestoreOnGameMode(true, false, true),
+            "未启用任务栏完全隐藏时无需延后恢复");
+
+        var keyA = FullScreenAvoidanceRules.BuildDisplayTopologyKey([@"\\.\DISPLAY2", @"\\.\display1"]);
+        var keyB = FullScreenAvoidanceRules.BuildDisplayTopologyKey([@"\\.\DISPLAY1", @"\\.\DISPLAY2", @"\\.\DISPLAY1"]);
+        var keyC = FullScreenAvoidanceRules.BuildDisplayTopologyKey([@"\\.\DISPLAY1"]);
+        Assert(keyA == keyB && keyA != keyC, "显示器拓扑指纹应忽略顺序和大小写，并能区分真实拔插屏");
+
+        var monitor = new PixelRect(0, 0, 1920, 1080);
+        var tinyCornerPopup = new PixelRect(1620, 880, 1900, 1060); // ~2.4% of monitor
+        var crossMonitorBigWindow = new PixelRect(-400, 0, 1100, 1000); // >50% overlap on monitor
+        var outsideWindow = new PixelRect(1920, 0, 3840, 1080);
+        Assert(!FullScreenAvoidanceRules.IsSignificantMonitorObstruction(tinyCornerPopup, monitor, isForegroundWindow: false),
+            "后台小角窗不应误判为遮挡全屏游戏");
+        Assert(FullScreenAvoidanceRules.IsSignificantMonitorObstruction(tinyCornerPopup, monitor, isForegroundWindow: true),
+            "前台普通窗口落在游戏屏上应视为有效遮挡");
+        Assert(FullScreenAvoidanceRules.IsSignificantMonitorObstruction(crossMonitorBigWindow, monitor, isForegroundWindow: false),
+            "跨屏大窗口遮住游戏屏四分之一以上应视为遮挡");
+        Assert(!FullScreenAvoidanceRules.IsSignificantMonitorObstruction(outsideWindow, monitor, isForegroundWindow: true),
+            "与该屏无交集的窗口不算遮挡");
     }
 
     private static void TestSchemaV56MigrationAndRoundTrip()
@@ -133,9 +203,12 @@ internal static class QuickAccessAndHotkeysTests
                 "缺少 LauncherFiles 字段的旧状态载入后该项缺省为空，且不改写其余快捷键");
 
             GlobalHotkeyRules.Set(fromLegacyV56.Hotkeys, GlobalHotkeyKind.LauncherFiles, "Ctrl+Alt+E");
+            GlobalHotkeyRules.Set(fromLegacyV56.Hotkeys, GlobalHotkeyKind.ToggleGameMode, "Ctrl+Alt+G");
             store.Save(fromLegacyV56);
             var roundTripped = store.Load();
-            Assert(roundTripped.Hotkeys.LauncherFiles == "Ctrl+Alt+E", "常用文件夹快捷键应完整持久化往返");
+            Assert(roundTripped.Hotkeys.LauncherFiles == "Ctrl+Alt+E"
+                && roundTripped.Hotkeys.ToggleGameMode == "Ctrl+Alt+G",
+                "常用文件夹与开关免打扰快捷键应完整持久化往返");
         }
         finally
         {

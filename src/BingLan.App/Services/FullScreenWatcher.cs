@@ -1,8 +1,10 @@
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows.Threading;
+using BingLan.App.Dock;
 using BingLan.App.Interop;
 using BingLan.Core.Dock;
+using BingLan.Core.Services;
 using BingLan.Core.Taskbar;
 
 namespace BingLan.App.Services;
@@ -14,11 +16,21 @@ namespace BingLan.App.Services;
 internal sealed class FullScreenWatcher : IDisposable
 {
     private static readonly TimeSpan CheckInterval = TimeSpan.FromSeconds(2);
+    private const long SharedMonitorScanCacheMs = 150;
+    private static readonly object SharedScanLock = new();
+    private static long s_sharedScanTick;
+    private static HashSet<nint> s_sharedVisibleMonitors = [];
+
+    private readonly Dispatcher _dispatcher = Dispatcher.CurrentDispatcher;
     private readonly DispatcherTimer _timer;
+    private readonly HashSet<nint> _visibleFullScreenMonitors = [];
+    private BackgroundWinEventPump.WinEventSubscription? _foregroundHook;
+    private int _checkQueued;
+    private bool _disposed;
 
     internal FullScreenWatcher()
     {
-        _timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = CheckInterval };
+        _timer = new DispatcherTimer(DispatcherPriority.Background, _dispatcher) { Interval = CheckInterval };
         _timer.Tick += (_, _) => Check();
     }
 
@@ -58,19 +70,62 @@ internal sealed class FullScreenWatcher : IDisposable
         monitorHandle != 0 && TrueFullScreenMonitorHandle == monitorHandle;
 
     internal bool IsGameLikeFullScreenOnMonitor(nint monitorHandle) =>
-        monitorHandle != 0 && GameLikeFullScreenMonitorHandle == monitorHandle;
+        monitorHandle != 0
+        && (GameLikeFullScreenMonitorHandle == monitorHandle || _visibleFullScreenMonitors.Contains(monitorHandle));
+
+    internal IReadOnlySet<nint> VisibleFullScreenMonitors => _visibleFullScreenMonitors;
 
     internal event Action? Changed;
 
     internal void Start()
     {
+        if (_disposed)
+        {
+            return;
+        }
+        _foregroundHook ??= BackgroundWinEventPump.Shared.Subscribe(
+            DockNativeMethods.EventSystemForeground,
+            DockNativeMethods.EventSystemForeground,
+            static e => e.Window != 0 && e.ChildId == 0,
+            _ => ScheduleImmediateCheck(),
+            flags: DockNativeMethods.WineventOutOfContext);
         Check();
         _timer.Start();
     }
 
-    public void Dispose() => _timer.Stop();
+    public void Dispose()
+    {
+        _disposed = true;
+        _timer.Stop();
+        _foregroundHook?.Dispose();
+        _foregroundHook = null;
+    }
 
-    private void Check()
+    internal void RefreshNow()
+    {
+        if (!_disposed)
+        {
+            Check(forceScanRefresh: true);
+        }
+    }
+
+    private void ScheduleImmediateCheck()
+    {
+        if (_disposed || _dispatcher.HasShutdownStarted || Interlocked.Exchange(ref _checkQueued, 1) != 0)
+        {
+            return;
+        }
+        _ = _dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+        {
+            Interlocked.Exchange(ref _checkQueued, 0);
+            if (!_disposed)
+            {
+                Check(forceScanRefresh: true);
+            }
+        });
+    }
+
+    private void Check(bool forceScanRefresh = false)
     {
         var foreground = DockNativeMethods.GetForegroundWindow();
         var directFullScreen = TryGetFullScreenMonitor(foreground, out var fullScreenMonitor);
@@ -86,12 +141,18 @@ internal sealed class FullScreenWatcher : IDisposable
         var nextFullScreenMonitor = fullScreen ? resolvedMonitor : 0;
         var nextTrueMonitor = trueFullScreen ? resolvedMonitor : 0;
         var nextGameLikeMonitor = gameLikeFullScreen ? resolvedMonitor : 0;
+        var nextVisibleMonitors = CollectVisibleFullScreenMonitors(
+            foreground,
+            nextGameLikeMonitor,
+            forceScanRefresh);
+        var visibleMonitorsChanged = !_visibleFullScreenMonitors.SetEquals(nextVisibleMonitors);
         if (fullScreen == IsFullScreenInFront
             && trueFullScreen == IsTrueFullScreenInFront
             && gameLikeFullScreen == IsGameLikeFullScreenInFront
             && nextFullScreenMonitor == FullScreenMonitorHandle
             && nextTrueMonitor == TrueFullScreenMonitorHandle
-            && nextGameLikeMonitor == GameLikeFullScreenMonitorHandle)
+            && nextGameLikeMonitor == GameLikeFullScreenMonitorHandle
+            && !visibleMonitorsChanged)
         {
             return;
         }
@@ -102,7 +163,200 @@ internal sealed class FullScreenWatcher : IDisposable
         FullScreenMonitorHandle = nextFullScreenMonitor;
         TrueFullScreenMonitorHandle = nextTrueMonitor;
         GameLikeFullScreenMonitorHandle = nextGameLikeMonitor;
+        _visibleFullScreenMonitors.Clear();
+        _visibleFullScreenMonitors.UnionWith(nextVisibleMonitors);
         Changed?.Invoke();
+    }
+
+    private static HashSet<nint> CollectVisibleFullScreenMonitors(
+        nint foreground,
+        nint foregroundGameLikeMonitor,
+        bool forceRefresh)
+    {
+        var result = new HashSet<nint>();
+        if (foregroundGameLikeMonitor != 0)
+        {
+            result.Add(foregroundGameLikeMonitor);
+        }
+
+        var monitors = MonitorCatalog.GetAll();
+        if (monitors.Count == 0 || (monitors.Count == 1 && foregroundGameLikeMonitor != 0))
+        {
+            UpdateSharedMonitorScanCache(result);
+            return result;
+        }
+
+        var scanned = GetOrScanVisibleFullScreenMonitors(monitors, foreground, forceRefresh);
+        result.UnionWith(scanned);
+        return result;
+    }
+
+    /// <summary>
+    /// Returns true when an unobstructed game-like full-screen surface currently sits at the
+    /// top of <paramref name="monitorHandle"/> (shared across Dock, TopBar, edge-docked file
+    /// boxes and taskbar edge strips with a short TTL cache so callers do not repeat
+    /// <c>EnumWindows</c> on the UI thread).
+    /// </summary>
+    internal static bool HasUnobstructedFullScreenOnMonitor(nint monitorHandle)
+    {
+        if (monitorHandle == 0)
+        {
+            return false;
+        }
+
+        var now = Environment.TickCount64;
+        lock (SharedScanLock)
+        {
+            if (s_sharedScanTick != 0 && unchecked(now - s_sharedScanTick) < SharedMonitorScanCacheMs)
+            {
+                return s_sharedVisibleMonitors.Contains(monitorHandle);
+            }
+        }
+
+        var monitors = MonitorCatalog.GetAll();
+        var foreground = DockNativeMethods.GetForegroundWindow();
+        return GetOrScanVisibleFullScreenMonitors(monitors, foreground, forceRefresh: false)
+            .Contains(monitorHandle);
+    }
+
+    private static void UpdateSharedMonitorScanCache(HashSet<nint> visibleMonitors)
+    {
+        lock (SharedScanLock)
+        {
+            s_sharedVisibleMonitors = [.. visibleMonitors];
+            s_sharedScanTick = Environment.TickCount64;
+        }
+    }
+
+    private static HashSet<nint> GetOrScanVisibleFullScreenMonitors(
+        IReadOnlyList<MonitorSnapshot> monitors,
+        nint foreground,
+        bool forceRefresh)
+    {
+        var now = Environment.TickCount64;
+        if (!forceRefresh)
+        {
+            lock (SharedScanLock)
+            {
+                if (s_sharedScanTick != 0 && unchecked(now - s_sharedScanTick) < SharedMonitorScanCacheMs)
+                {
+                    return [.. s_sharedVisibleMonitors];
+                }
+            }
+        }
+
+        var result = new HashSet<nint>();
+        if (monitors.Count == 0)
+        {
+            UpdateSharedMonitorScanCache(result);
+            return result;
+        }
+
+        // Track remaining undecided monitors in one single top-to-bottom Z-order pass.
+        var undecided = new List<MonitorSnapshot>(monitors.Count);
+        for (var i = 0; i < monitors.Count; i++)
+        {
+            if (monitors[i].MonitorHandle != 0 && monitors[i].Bounds.HasArea)
+            {
+                undecided.Add(monitors[i]);
+            }
+        }
+
+        var ownPid = (uint)Environment.ProcessId;
+        var classBuffer = new StringBuilder(64);
+        var visited = 0;
+
+        NativeMethods.EnumWindows((hwnd, _) =>
+        {
+            if (undecided.Count == 0 || ++visited > 256)
+            {
+                return false;
+            }
+            if (hwnd == 0
+                || !DockNativeMethods.IsWindowVisible(hwnd)
+                || DockNativeMethods.IsIconic(hwnd)
+                || NativeMethods.IsWindowCloaked(hwnd))
+            {
+                return true;
+            }
+
+            DockNativeMethods.GetWindowThreadProcessId(hwnd, out var pid);
+            if (pid == 0 || pid == ownPid)
+            {
+                return true;
+            }
+
+            var exStyle = NativeMethods.GetExStyleOf(hwnd);
+            if ((exStyle & (NativeMethods.WsExToolWindow | NativeMethods.WsExTransparent)) != 0)
+            {
+                return true;
+            }
+
+            classBuffer.Clear();
+            DockNativeMethods.GetClassNameW(hwnd, classBuffer, classBuffer.Capacity);
+            var className = classBuffer.ToString();
+            if (ShellSurfaceWindows.IsShellSurface(className)
+                || DesktopSurfaceWatcher.IsDesktopViewWindow(hwnd, className))
+            {
+                return true;
+            }
+
+            if (DockNativeMethods.DwmGetWindowAttribute(
+                    hwnd,
+                    DockNativeMethods.DwmwaExtendedFrameBounds,
+                    out DockNativeMethods.NativeRect nativeBounds,
+                    Marshal.SizeOf<DockNativeMethods.NativeRect>()) != 0
+                && !DockNativeMethods.GetWindowRect(hwnd, out nativeBounds))
+            {
+                return true;
+            }
+
+            var windowBounds = new PixelRect(nativeBounds.Left, nativeBounds.Top, nativeBounds.Right, nativeBounds.Bottom);
+            if (!windowBounds.HasArea)
+            {
+                return true;
+            }
+
+            var isZoomed = DockNativeMethods.IsZoomed(hwnd);
+            var isForeground = hwnd == foreground;
+            bool? gameLikeChrome = null;
+            bool? isTransient = null;
+
+            for (var i = undecided.Count - 1; i >= 0; i--)
+            {
+                var monitor = undecided[i];
+                if (!windowBounds.Intersects(monitor.Bounds))
+                {
+                    continue;
+                }
+
+                if (!isZoomed && DockVacateRules.CoversMonitor(windowBounds, monitor.Bounds))
+                {
+                    gameLikeChrome ??= IsGameLikeFullScreenChrome(hwnd);
+                    if (gameLikeChrome.Value)
+                    {
+                        result.Add(monitor.MonitorHandle);
+                        undecided.RemoveAt(i);
+                        continue;
+                    }
+                }
+
+                isTransient ??= IsTransientWindow(hwnd, className);
+                if (!isTransient.Value
+                    && FullScreenAvoidanceRules.IsSignificantMonitorObstruction(
+                        windowBounds,
+                        monitor.Bounds,
+                        isForeground))
+                {
+                    undecided.RemoveAt(i);
+                }
+            }
+
+            return undecided.Count > 0;
+        }, 0);
+
+        UpdateSharedMonitorScanCache(result);
+        return result;
     }
 
     internal static bool IsGameLikeFullScreen(nint window, nint targetMonitor = 0) =>

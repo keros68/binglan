@@ -1,4 +1,5 @@
 using System.Windows.Interop;
+using System.Windows.Threading;
 using BingLan.App.Interop;
 using BingLan.Core.Models;
 using BingLan.Core.TopBar;
@@ -12,14 +13,18 @@ namespace BingLan.App.Services;
 internal sealed class GlobalHotkeyHost : IDisposable
 {
     private const int BaseHotkeyId = 0x5E41;
+    private const int MaxRecoveryRetryCount = 3;
+    private static readonly TimeSpan RecoveryRetryInterval = TimeSpan.FromMilliseconds(500);
     private static readonly nint HwndMessage = new(-3);
 
     private readonly HwndSource _source;
+    private readonly DispatcherTimer _retryTimer;
     private readonly Dictionary<GlobalHotkeyKind, string> _registered = [];
     private GlobalHotkeysState? _lastState;
     private bool _lastLauncherEnabled;
     private bool _lastCleanDesktopEnabled;
     private bool _lastSuspendAll;
+    private int _remainingRecoveryRetries;
     private bool _disposed;
 
     internal GlobalHotkeyHost()
@@ -33,6 +38,11 @@ internal sealed class GlobalHotkeyHost : IDisposable
         };
         _source = new HwndSource(parameters);
         _source.AddHook(WndProc);
+        _retryTimer = new DispatcherTimer(DispatcherPriority.Background)
+        {
+            Interval = RecoveryRetryInterval
+        };
+        _retryTimer.Tick += OnRetryTimerTick;
     }
 
     internal event Action<GlobalHotkeyKind>? HotkeyPressed;
@@ -59,16 +69,34 @@ internal sealed class GlobalHotkeyHost : IDisposable
         _lastCleanDesktopEnabled = cleanDesktopEnabled;
         _lastSuspendAll = suspendAll;
 
+        var anyFailed = false;
         foreach (var kind in GlobalHotkeyRules.AllKinds)
         {
-            var enabled = !suspendAll && kind switch
+            var enabled = (!suspendAll || GlobalHotkeyRules.IsExemptFromSuspension(kind)) && kind switch
             {
                 GlobalHotkeyKind.Launcher or GlobalHotkeyKind.LauncherFiles => launcherEnabled,
                 GlobalHotkeyKind.ToggleDesktopIcons => cleanDesktopEnabled,
                 _ => true
             };
             var wanted = enabled ? GlobalHotkeyRules.Get(state, kind) : string.Empty;
-            SyncSingle(kind, wanted);
+            if (!SyncSingle(kind, wanted))
+            {
+                anyFailed = true;
+            }
+        }
+
+        if (anyFailed)
+        {
+            _remainingRecoveryRetries = MaxRecoveryRetryCount;
+            if (!_retryTimer.IsEnabled)
+            {
+                _retryTimer.Start();
+            }
+        }
+        else
+        {
+            _remainingRecoveryRetries = 0;
+            _retryTimer.Stop();
         }
     }
 
@@ -115,7 +143,8 @@ internal sealed class GlobalHotkeyHost : IDisposable
         {
             Sync(_lastState, _lastLauncherEnabled, _lastCleanDesktopEnabled, _lastSuspendAll);
         }
-        else if (!_lastSuspendAll && wasRegistered && !string.IsNullOrEmpty(previousText))
+        else if ((!_lastSuspendAll || GlobalHotkeyRules.IsExemptFromSuspension(kind))
+            && wasRegistered && !string.IsNullOrEmpty(previousText))
         {
             SyncSingle(kind, previousText);
         }
@@ -132,6 +161,8 @@ internal sealed class GlobalHotkeyHost : IDisposable
             return;
         }
         _disposed = true;
+        _retryTimer.Stop();
+        _retryTimer.Tick -= OnRetryTimerTick;
         foreach (var kind in _registered.Keys.ToArray())
         {
             UnregisterSingle(kind);
@@ -140,22 +171,55 @@ internal sealed class GlobalHotkeyHost : IDisposable
         _source.Dispose();
     }
 
-    private void SyncSingle(GlobalHotkeyKind kind, string wanted)
+    private void OnRetryTimerTick(object? sender, EventArgs e)
+    {
+        if (_disposed || _source.Handle == 0 || _lastState is null || _remainingRecoveryRetries <= 0)
+        {
+            _remainingRecoveryRetries = 0;
+            _retryTimer.Stop();
+            return;
+        }
+
+        _remainingRecoveryRetries--;
+        var anyFailed = false;
+        foreach (var kind in GlobalHotkeyRules.AllKinds)
+        {
+            var enabled = (!_lastSuspendAll || GlobalHotkeyRules.IsExemptFromSuspension(kind)) && kind switch
+            {
+                GlobalHotkeyKind.Launcher or GlobalHotkeyKind.LauncherFiles => _lastLauncherEnabled,
+                GlobalHotkeyKind.ToggleDesktopIcons => _lastCleanDesktopEnabled,
+                _ => true
+            };
+            var wanted = enabled ? GlobalHotkeyRules.Get(_lastState, kind) : string.Empty;
+            if (!string.IsNullOrWhiteSpace(wanted) && !_registered.ContainsKey(kind) && !SyncSingle(kind, wanted))
+            {
+                anyFailed = true;
+            }
+        }
+
+        if (!anyFailed || _remainingRecoveryRetries <= 0)
+        {
+            _remainingRecoveryRetries = 0;
+            _retryTimer.Stop();
+        }
+    }
+
+    private bool SyncSingle(GlobalHotkeyKind kind, string wanted)
     {
         if (string.IsNullOrWhiteSpace(wanted))
         {
             UnregisterSingle(kind);
-            return;
+            return true;
         }
         if (_registered.TryGetValue(kind, out var existing)
             && string.Equals(existing, wanted, StringComparison.OrdinalIgnoreCase))
         {
-            return;
+            return true;
         }
         UnregisterSingle(kind);
         if (TopBarSearchRules.ParseHotkey(wanted) is not { } binding)
         {
-            return;
+            return true;
         }
         if (TopBarNativeMethods.RegisterHotKey(
                 _source.Handle,
@@ -164,7 +228,9 @@ internal sealed class GlobalHotkeyHost : IDisposable
                 binding.VirtualKey))
         {
             _registered[kind] = TopBarSearchRules.FormatHotkey(binding);
+            return true;
         }
+        return false;
     }
 
     private void UnregisterSingle(GlobalHotkeyKind kind)
@@ -183,8 +249,13 @@ internal sealed class GlobalHotkeyHost : IDisposable
             var offset = id - BaseHotkeyId;
             if (offset >= 0 && offset < GlobalHotkeyRules.AllKinds.Count)
             {
+                var kind = (GlobalHotkeyKind)offset;
                 handled = true;
-                HotkeyPressed?.Invoke((GlobalHotkeyKind)offset);
+                // Ignore stale WM_HOTKEY messages that were already queued when the chord was unregistered.
+                if (_registered.ContainsKey(kind))
+                {
+                    HotkeyPressed?.Invoke(kind);
+                }
             }
         }
         return 0;
