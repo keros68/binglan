@@ -46,42 +46,51 @@ public sealed class AudioDeviceService
 
             var hr = enumerator.EnumAudioEndpoints(
                 EDataFlow.Render, DeviceState.Active, out var collection);
-            if (hr < 0 || collection is null)
+            if (hr < 0 || collection == IntPtr.Zero)
             {
                 return [];
             }
 
             try
             {
-                if (collection.GetCount(out var count) < 0)
+                if (CollectionGetCount(collection, out var count) < 0)
                 {
                     return [];
                 }
                 var devices = new List<AudioEndpointInfo>((int)count);
                 for (uint i = 0; i < count; i++)
                 {
-                    if (collection.Item(i, out var device) < 0 || device is null)
+                    if (CollectionItem(collection, i, out var devicePointer) < 0
+                        || devicePointer == IntPtr.Zero)
                     {
                         continue;
                     }
                     try
                     {
-                        if (device.GetId(out var id) < 0 || string.IsNullOrEmpty(id))
+                        var device = (IMMDevice)Marshal.GetObjectForIUnknown(devicePointer);
+                        try
                         {
-                            continue;
+                            if (device.GetId(out var id) < 0 || string.IsNullOrEmpty(id))
+                            {
+                                continue;
+                            }
+                            devices.Add(new AudioEndpointInfo(id, ReadFriendlyName(device, id)));
                         }
-                        devices.Add(new AudioEndpointInfo(id, ReadFriendlyName(device, id)));
+                        finally
+                        {
+                            Marshal.ReleaseComObject(device);
+                        }
                     }
                     finally
                     {
-                        Marshal.ReleaseComObject(device);
+                        Marshal.Release(devicePointer);
                     }
                 }
                 return devices;
             }
             finally
             {
-                Marshal.ReleaseComObject(collection);
+                Marshal.Release(collection);
             }
         }
         catch
@@ -160,17 +169,28 @@ public sealed class AudioDeviceService
             try
             {
                 _enumerator = (IMMDeviceEnumerator)new MMDeviceEnumeratorCom();
-                _notificationClient = new NotificationClient(() =>
-                    DevicesChanged?.Invoke(this, EventArgs.Empty));
-                _enumerator.RegisterEndpointNotificationCallback(_notificationClient);
-                return _enumerator;
             }
             catch
             {
                 _enumerator = null;
-                _notificationClient = null;
                 return null;
             }
+
+            // Live refresh is a bonus on top of enumeration: if registering
+            // the callback fails, the card still lists and switches devices
+            // (it re-reads them on every click and appearance) instead of
+            // going blank.
+            try
+            {
+                _notificationClient = new NotificationClient(() =>
+                    DevicesChanged?.Invoke(this, EventArgs.Empty));
+                _enumerator.RegisterEndpointNotificationCallback(_notificationClient);
+            }
+            catch
+            {
+                _notificationClient = null;
+            }
+            return _enumerator;
         }
     }
 
@@ -218,18 +238,42 @@ public sealed class AudioDeviceService
     [DllImport("ole32.dll")]
     private static extern int PropVariantClear(ref PropVariant variant);
 
+    // The collection object returned by EnumAudioEndpoints is alive and
+    // well, but on current Windows builds it refuses a QueryInterface for
+    // the documented IMMDeviceCollection IID (E_NOINTERFACE), which makes
+    // the typed stub throw InvalidCastException before any call lands.
+    // Its vtable is the standard one, though — GetCount is slot 3 and
+    // Item slot 4, right behind IUnknown — so walk it directly. Verified
+    // against the raw vtable on a live machine (count and item ids read
+    // back correctly) before adopting this route.
+    private static unsafe int CollectionGetCount(IntPtr collection, out uint count)
+    {
+        var vtable = Marshal.ReadIntPtr(collection);
+        var getCount = (delegate* unmanaged[Stdcall]<IntPtr, out uint, int>)
+            Marshal.ReadIntPtr(vtable, 3 * IntPtr.Size);
+        return getCount(collection, out count);
+    }
+
+    private static unsafe int CollectionItem(IntPtr collection, uint index, out IntPtr device)
+    {
+        var vtable = Marshal.ReadIntPtr(collection);
+        var item = (delegate* unmanaged[Stdcall]<IntPtr, uint, out IntPtr, int>)
+            Marshal.ReadIntPtr(vtable, 4 * IntPtr.Size);
+        return item(collection, index, out device);
+    }
+
     // ------------------------------------------------------------------
     // Core Audio COM declarations (MMDevice + policy config). These are
     // the long-stable interfaces every Windows audio tool builds on;
     // IPolicyConfig itself is undocumented but unchanged since Vista.
 
-    private enum EDataFlow
+    public enum EDataFlow
     {
         Render = 0,
         Capture = 1
     }
 
-    private enum ERole
+    public enum ERole
     {
         Console = 0,
         Multimedia = 1,
@@ -263,8 +307,10 @@ public sealed class AudioDeviceService
     [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     private interface IMMDeviceEnumerator
     {
+        // The collection comes back as a raw pointer on purpose: see
+        // CollectionGetCount for why the typed collection cannot be used.
         [PreserveSig]
-        int EnumAudioEndpoints(EDataFlow flow, uint stateMask, out IMMDeviceCollection devices);
+        int EnumAudioEndpoints(EDataFlow flow, uint stateMask, out IntPtr devices);
 
         [PreserveSig]
         int GetDefaultAudioEndpoint(EDataFlow flow, ERole role, out IMMDevice device);
@@ -277,18 +323,6 @@ public sealed class AudioDeviceService
 
         [PreserveSig]
         int UnregisterEndpointNotificationCallback(IMMNotificationClient client);
-    }
-
-    [ComImport]
-    [Guid("0BD7A1BE-7A1A-44DB-8397-C0A5390B7B5E")]
-    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IMMDeviceCollection
-    {
-        [PreserveSig]
-        int GetCount(out uint count);
-
-        [PreserveSig]
-        int Item(uint index, out IMMDevice device);
     }
 
     [ComImport]
@@ -330,10 +364,12 @@ public sealed class AudioDeviceService
         int Commit();
     }
 
+    // Public on purpose: the runtime can only hand a COM-callable wrapper
+    // for the callback to Windows when the interface is public.
     [ComImport]
     [Guid("7991EEC9-7E89-4D85-8390-6C703CEC60C0")]
     [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IMMNotificationClient
+    public interface IMMNotificationClient
     {
         [PreserveSig]
         int OnDeviceStateChanged([MarshalAs(UnmanagedType.LPWStr)] string deviceId, uint newState);
@@ -428,7 +464,7 @@ public sealed class AudioDeviceService
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct PropertyKey
+    public struct PropertyKey
     {
         public Guid FormatId;
         public uint PropertyId;
