@@ -22,6 +22,16 @@ public sealed record RollCallSettingsInfo(
 /// counts as dead) and takes the companion down when the app exits.
 /// After three relaunches that still produce no fresh status it stops
 /// trying; the settings page then shows the failure instead of nagging.
+///
+/// Counting note: the companion is a PyInstaller --onefile exe, so one
+/// live instance always shows as TWO OS processes in Task Manager — a
+/// small bootloader parent plus the worker child that runs the Python
+/// code (same exe path, child parented on the parent). Two processes is
+/// the healthy shape, not a double launch; never "fix" it by counting
+/// processes. A real second instance is impossible by construction: the
+/// worker holds the named mutex <see cref="SingletonMutexName"/> from its
+/// first line, and a second worker that cannot take it exits at once
+/// without scanning or touching any file.
 /// </summary>
 public sealed class RollCallCompanionHost : IDisposable
 {
@@ -30,6 +40,14 @@ public sealed class RollCallCompanionHost : IDisposable
     public const string StatusFileName = "点名状态.json";
     public const string CommandFileName = "点名指令.txt";
     public const string SaveBaselineCommandText = "save_baseline";
+
+    /// <summary>
+    /// The companion worker's single-instance mutex. Must match
+    /// <c>SINGLETON_MUTEX_NAME</c> in the companion's companion.py.
+    /// <c>Local\</c> follows this app's own single-instance gate; the
+    /// companion only ever runs in this logon session.
+    /// </summary>
+    public const string SingletonMutexName = @"Local\BingLan.RollCallCompanion";
 
     private const int MaxConsecutiveRelaunches = 3;
 
@@ -133,6 +151,16 @@ public sealed class RollCallCompanionHost : IDisposable
 
     private void Launch()
     {
+        // Re-check right before starting: the watchdog's staleness test
+        // and this launch are two separate moments, and a companion that
+        // appeared in between (slow first scan landing, an adopted
+        // orphan, a restart racing us) must not get a second instance
+        // next to it. Even if this check still misses, the companion's
+        // own single-instance mutex makes the extra worker exit at once.
+        if (IsCompanionRunning())
+        {
+            return;
+        }
         try
         {
             Process.Start(new ProcessStartInfo(ExePath)
@@ -224,33 +252,61 @@ public sealed class RollCallCompanionHost : IDisposable
         _watchdogTimer.Stop();
         // The companion leaves with the app: it only exists to feed this
         // app's card, and a leftover scanner would outlive its reader.
+        // Kill() only asks for termination, so wait (bounded) until the
+        // processes are actually gone: an immediate restart must see a
+        // clean slate instead of adopting a dying instance and then
+        // racing it with a fresh launch.
         var processName = Path.GetFileNameWithoutExtension(CompanionExeName);
+        var killed = new List<Process>();
         try
         {
             foreach (var candidate in Process.GetProcessesByName(processName))
             {
-                using (candidate)
+                try
                 {
-                    try
+                    if (string.Equals(
+                            candidate.MainModule?.FileName,
+                            ExePath,
+                            StringComparison.OrdinalIgnoreCase))
                     {
-                        if (string.Equals(
-                                candidate.MainModule?.FileName,
-                                ExePath,
-                                StringComparison.OrdinalIgnoreCase))
-                        {
-                            candidate.Kill();
-                        }
+                        candidate.Kill();
+                        killed.Add(candidate);
                     }
-                    catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException)
+                    else
                     {
-                        // Already gone or not ours to stop; exit continues.
+                        candidate.Dispose();
                     }
+                }
+                catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException)
+                {
+                    // Already gone or not ours to stop; exit continues.
+                    candidate.Dispose();
                 }
             }
         }
         catch (InvalidOperationException)
         {
             // Process enumeration itself failed; nothing more to take down.
+        }
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(2);
+        foreach (var process in killed)
+        {
+            using (process)
+            {
+                var remaining = deadline - DateTime.UtcNow;
+                if (remaining <= TimeSpan.Zero)
+                {
+                    break;
+                }
+                try
+                {
+                    process.WaitForExit((int)remaining.TotalMilliseconds);
+                }
+                catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
+                {
+                    // Already gone; exit continues.
+                }
+            }
         }
     }
 }
