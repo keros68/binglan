@@ -116,6 +116,16 @@ public sealed class SettingsMaintenance
     /// <summary>Shows or hides a standalone widget (note or file box) without deleting it.</summary>
     public Action<WidgetWindowBase, bool>? SetWidgetVisibility { get; init; }
 
+    /// <summary>Current state of the hardware roll-call companion (deployed / running / last scan).</summary>
+    public Func<BingLan.App.Services.RollCallSettingsInfo> RollCallStatus { get; init; } =
+        () => new BingLan.App.Services.RollCallSettingsInfo(false, false, false, null);
+
+    /// <summary>Asks the roll-call companion to store the current scan as its baseline; false when it cannot take the command.</summary>
+    public Func<bool> SaveRollCallBaseline { get; init; } = () => false;
+
+    /// <summary>Expands the roll-call card's detail layer and brings the card forward.</summary>
+    public Action<WidgetWindowBase> ShowRollCallDetail { get; init; } = _ => { };
+
     /// <summary>Toggles left/right outer screen edge docking for a file box.</summary>
     public Func<FileBoxWindow, bool, bool>? ToggleFileBoxEdgeDock { get; init; }
 

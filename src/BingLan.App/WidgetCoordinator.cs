@@ -37,6 +37,7 @@ public sealed partial class WidgetCoordinator : IDisposable
     private readonly WindowsPerformanceSamplingService _performanceSampler;
     private readonly WeatherService _weatherService;
     private readonly TopBarEnvironment _topBarEnvironment;
+    private readonly RollCallCompanionHost _rollCallHost;
     private readonly CityLookupService _citySearchService;
     private readonly DockHost _dock;
     private readonly TopBarHost _topBar;
@@ -128,6 +129,8 @@ public sealed partial class WidgetCoordinator : IDisposable
         _lastAppliedStyle = _state.Style.Clone();
         _performanceSampler = new WindowsPerformanceSamplingService();
         _weatherService = new WeatherService();
+        _rollCallHost = new RollCallCompanionHost();
+        _rollCallHost.StatusChanged += PushRollCallStatus;
         _citySearchService = new CityLookupService();
         _mappingWatcher = new FileMappingWatchService(SweepGoneFileMappings, ImportNewDesktopEntries);
         _saveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
@@ -323,6 +326,12 @@ public sealed partial class WidgetCoordinator : IDisposable
             {
                 ShowNote(note);
             }
+            foreach (var rollCall in _state.RollCallWidgets
+                         .Where(rollCall => ScreenProfileAccessor.IsPrimary(rollCall.ScreenKey)))
+            {
+                ShowRollCall(rollCall);
+            }
+            _rollCallHost.Start();
             foreach (var group in FileBoxGroupRules.PartitionIntoHosts(
                          ScreenProfileAccessor.FilterPrimaryFileBoxes(_state.FileBoxes)
                              .Where(box => !box.IsUnclaimedDesktop).ToList()))
@@ -1068,6 +1077,7 @@ public sealed partial class WidgetCoordinator : IDisposable
         _topBar.Dispose();
         _trayOverflow?.Dispose();
         _performanceSampler.Dispose();
+        _rollCallHost.Dispose();
     }
 
     private bool IsPrimaryTodo(TodoWidgetState state) =>
@@ -1183,6 +1193,39 @@ public sealed partial class WidgetCoordinator : IDisposable
         }
     }
 
+
+    private void ShowRollCall(RollCallWidgetState state)
+    {
+        SanitizePlacement(state.Placement);
+        var window = new RollCallWidgetWindow(state)
+        {
+            ShowInTaskbar = false
+        };
+        window.SameKindOtherTitles = () => _state.RollCallWidgets
+            .Where(other => other.Id != state.Id)
+            .Select(other => other.Title);
+        Wire(window);
+        _windows.Add(window);
+        window.UpdateStatus(
+            _rollCallHost.Latest,
+            _rollCallHost.IsDeployed,
+            _rollCallHost.Describe().Running);
+        if (!state.IsHidden)
+        {
+            window.Show();
+        }
+    }
+
+    private void PushRollCallStatus()
+    {
+        var info = _rollCallHost.Describe();
+        foreach (var window in _windows.OfType<RollCallWidgetWindow>())
+        {
+            window.UpdateStatus(info.Snapshot, info.Deployed, info.Running);
+        }
+        _settingsWindow?.RefreshRollCallPanelIfVisible();
+    }
+
     private InformationWidgetWindow CreateInformationWindow(
         InformationWidgetState state,
         DesktopComponentKind componentKind)
@@ -1217,6 +1260,7 @@ public sealed partial class WidgetCoordinator : IDisposable
 
     private void Wire(WidgetWindowBase window)
     {
+        window.HideRequested += HideWidget;
         window.ApplyStyle(_state.Style);
         window.HeaderToolsOnHover = _state.HeaderToolsOnHover;
         // A card that appears while the desktop is shown would be covered by the
@@ -1433,6 +1477,9 @@ public sealed partial class WidgetCoordinator : IDisposable
                 break;
             case NoteWidgetWindow note:
                 note.CaptureState();
+                break;
+            case RollCallWidgetWindow rollCall:
+                rollCall.CaptureState();
                 break;
             case InformationWidgetWindow information:
                 information.CaptureState();
@@ -1851,6 +1898,20 @@ public sealed partial class WidgetCoordinator : IDisposable
                     ScheduleSave();
                 },
                 SetWidgetVisibility = SetWidgetVisibility,
+                RollCallStatus = () => _rollCallHost.Describe(),
+                SaveRollCallBaseline = () => _rollCallHost.WriteSaveBaselineCommand(),
+                ShowRollCallDetail = window =>
+                {
+                    if (window is RollCallWidgetWindow rollCall)
+                    {
+                        rollCall.SetDetailExpanded(true);
+                        if (!rollCall.IsVisible)
+                        {
+                            SetWidgetVisibility(rollCall, visible: true);
+                        }
+                        rollCall.Activate();
+                    }
+                },
                 ToggleFileBoxEdgeDock = (box, enabled) => _edgeDock.ToggleEdgeDock(box, enabled),
                 MergeFileBoxes = MergeFileBoxes,
                 DetachFileBoxTab = DetachFileBoxTab,
@@ -2690,7 +2751,7 @@ public sealed partial class WidgetCoordinator : IDisposable
 
         var openWindowAppearances = new HashSet<WidgetAppearanceState>(ReferenceEqualityComparer.Instance);
         var openNotes = new HashSet<NoteWidgetState>(ReferenceEqualityComparer.Instance);
-        foreach (var window in _windows.Where(window => window is TodoWidgetWindow or FileBoxWindow or NoteWidgetWindow))
+        foreach (var window in _windows.Where(window => window is TodoWidgetWindow or FileBoxWindow or NoteWidgetWindow or RollCallWidgetWindow))
         {
             openWindowAppearances.Add(window.WidgetAppearance);
             if (window is FileBoxWindow openFileBox)
@@ -2731,6 +2792,13 @@ public sealed partial class WidgetCoordinator : IDisposable
             if (!openWindowAppearances.Contains(boxState.Appearance))
             {
                 DesktopStyleRules.ApplySharedCardLook(boxState.Appearance, _lastAppliedStyle, style);
+            }
+        }
+        foreach (var rollCallState in _state.RollCallWidgets)
+        {
+            if (!openWindowAppearances.Contains(rollCallState.Appearance))
+            {
+                DesktopStyleRules.ApplySharedCardLook(rollCallState.Appearance, _lastAppliedStyle, style);
             }
         }
         foreach (var noteState in _state.NoteWidgets)
@@ -3050,6 +3118,7 @@ public sealed partial class WidgetCoordinator : IDisposable
         var (placement, defaultLeft, defaultTop) = window switch
         {
             NoteWidgetWindow note => (note.State.Placement, 232d, 148d),
+            RollCallWidgetWindow rollCall => (rollCall.State.Placement, 16d, 476d),
             FileBoxWindow box => (box.State.Placement, 432d, 92d),
             TodoWidgetWindow todoWindow => (todoWindow.State.Placement, 92d, 92d),
             _ => (null, 0d, 0d)
@@ -3147,6 +3216,18 @@ public sealed partial class WidgetCoordinator : IDisposable
                     note.HideFromApp();
                 }
                 break;
+            case RollCallWidgetWindow rollCall:
+                rollCall.State.IsHidden = !visible;
+                _windowsHiddenFromTray.Remove(rollCall);
+                if (visible)
+                {
+                    rollCall.Show();
+                }
+                else
+                {
+                    rollCall.HideFromApp();
+                }
+                break;
             default:
                 return;
         }
@@ -3165,6 +3246,7 @@ public sealed partial class WidgetCoordinator : IDisposable
         var message = window switch
         {
             NoteWidgetWindow => "将删除此便签及其中的文字。继续吗？",
+            RollCallWidgetWindow => "将删除此点名卡（跟班芯子与基线文件保留在 companion 文件夹里）。继续吗？",
             InformationWidgetWindow { ComponentKind: { } kind } =>
                 $"将从桌面隐藏“{DesktopExperienceRules.GetComponentName(kind)}”。继续吗？",
             QuickPlacesWindow => "将从桌面隐藏“快捷入口”。继续吗？",
@@ -3227,6 +3309,9 @@ public sealed partial class WidgetCoordinator : IDisposable
                 break;
             case NoteWidgetWindow note:
                 _state.NoteWidgets.RemoveAll(x => x.Id == note.State.Id);
+                break;
+            case RollCallWidgetWindow rollCall:
+                _state.RollCallWidgets.RemoveAll(x => x.Id == rollCall.State.Id);
                 break;
             case QuickPlacesWindow:
                 _state.DesktopExperience.GetComponent(DesktopComponentKind.QuickLaunch).IsVisible = false;

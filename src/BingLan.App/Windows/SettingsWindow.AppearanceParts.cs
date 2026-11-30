@@ -195,7 +195,7 @@ public partial class SettingsWindow
         }
 
         foreach (var widget in _widgetProvider()
-                     .Where(w => w is FileBoxWindow or NoteWidgetWindow
+                     .Where(w => w is FileBoxWindow or NoteWidgetWindow or RollCallWidgetWindow
                          && !DesktopStyleRules.FollowsSharedCardLook(w.WidgetAppearance, _maintenance.Style))
                      .ToList())
         {
@@ -243,7 +243,7 @@ public partial class SettingsWindow
         }
 
         count += _widgetProvider()
-            .Count(w => w is FileBoxWindow or NoteWidgetWindow
+            .Count(w => w is FileBoxWindow or NoteWidgetWindow or RollCallWidgetWindow
                 && !DesktopStyleRules.FollowsSharedCardLook(w.WidgetAppearance, _maintenance.Style));
 
         return count;
@@ -282,7 +282,7 @@ public partial class SettingsWindow
         }
 
         var widget = _widgetProvider()
-            .FirstOrDefault(candidate => candidate is FileBoxWindow or NoteWidgetWindow
+            .FirstOrDefault(candidate => candidate is FileBoxWindow or NoteWidgetWindow or RollCallWidgetWindow
                 && !DesktopStyleRules.FollowsSharedCardLook(candidate.WidgetAppearance, _maintenance.Style));
         return widget is not null ? (null, null, null, widget) : null;
     }

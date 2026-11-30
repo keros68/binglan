@@ -1,0 +1,475 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Data;
+using System.Windows.Media;
+using System.Windows.Shapes;
+using System.Windows.Threading;
+using BingLan.Core.Models;
+using BingLan.Core.Services;
+
+namespace BingLan.App.Windows;
+
+/// <summary>
+/// Hardware roll-call card: one icon and one status dot per hardware
+/// category, fed by the companion process's status file. The card face
+/// carries no text beyond its title; names appear only in the expandable
+/// detail layer, where a missing or swapped part has to be called by name.
+/// </summary>
+public partial class RollCallWidgetWindow : WidgetWindowBase
+{
+    private const double DetailHeight = 196d;
+
+    private static readonly Brush GreenBrush = Freeze(Color.FromRgb(0x2F, 0xB3, 0x5C));
+    private static readonly Brush RedBrush = Freeze(Color.FromRgb(0xE5, 0x48, 0x4D));
+    private static readonly Brush YellowBrush = Freeze(Color.FromRgb(0xE8, 0xA1, 0x3A));
+    private static readonly Brush GrayBrush = Freeze(Color.FromRgb(0x9A, 0xA0, 0xA6));
+
+    private readonly DispatcherTimer _changeTimer;
+    private bool _isSyncingTitle;
+    private bool _detailExpanded;
+    private RollCallStatusSnapshot? _snapshot;
+    private bool _companionDeployed = true;
+    private bool _companionRunning;
+
+    public RollCallWidgetWindow(RollCallWidgetState state)
+    {
+        State = state;
+        InitializeComponent();
+        DataContext = state;
+        ApplyAppearance(state.Appearance);
+        ApplyPlacement(state.Placement, state.IsLocked);
+        WidgetCornerRadius = state.CornerRadius;
+
+        TitleEditor.Text = state.Title;
+        RebuildFace();
+
+        _changeTimer = new DispatcherTimer
+        {
+            Interval = TimeSpan.FromMilliseconds(400)
+        };
+        _changeTimer.Tick += (_, _) =>
+        {
+            _changeTimer.Stop();
+            var previousTitle = State.Title;
+            RollCallService.CommitTitle(State, TitleEditor.Text, SameKindOtherTitles?.Invoke());
+            SyncTitleEditor();
+            NotifyStateChanged();
+            if (!string.Equals(previousTitle, State.Title, StringComparison.Ordinal))
+            {
+                NotifyTitleChanged();
+            }
+        };
+    }
+
+    public RollCallWidgetState State { get; }
+
+    protected override TextBox? TitleEditorBox => TitleEditor;
+
+    public override bool ApplyWidgetTitle(string? title, IEnumerable<string>? otherSameKindTitles = null)
+    {
+        var committed = WidgetTitleRules.CommitUniqueTitle(
+            title,
+            EditableWidgetTitleKind.RollCall,
+            otherSameKindTitles ?? SameKindOtherTitles?.Invoke());
+        var changed = !string.Equals(State.Title, committed, StringComparison.Ordinal);
+        State.Title = committed;
+        SyncTitleEditor();
+        if (changed)
+        {
+            NotifyStateChanged();
+            NotifyTitleChanged();
+        }
+        return changed;
+    }
+
+    protected override void CommitTitleEdit()
+    {
+        var previousTitle = State.Title;
+        _changeTimer.Stop();
+        RollCallService.CommitTitle(State, TitleEditor.Text, SameKindOtherTitles?.Invoke());
+        SyncTitleEditor();
+        NotifyStateChanged();
+        if (!string.Equals(previousTitle, State.Title, StringComparison.Ordinal))
+        {
+            NotifyTitleChanged();
+        }
+    }
+
+    protected override void OnLockChanged(bool locked) => State.IsLocked = locked;
+
+    protected override void OnClosed(EventArgs e)
+    {
+        _changeTimer.Stop();
+        base.OnClosed(e);
+    }
+
+    public void CaptureState()
+    {
+        CopyPlacementTo(State.Placement);
+        if (_detailExpanded)
+        {
+            // The saved placement describes the collapsed card; the detail
+            // layer is a temporary peek, not the card's standing size.
+            State.Placement.Height = Math.Max(MinHeight, State.Placement.Height - DetailHeight);
+        }
+        State.CornerRadius = WidgetCornerRadius;
+    }
+
+    // ------------------------------------------------------------------
+    // Status feed (pushed by the coordinator from the companion host)
+
+    public void UpdateStatus(
+        RollCallStatusSnapshot? snapshot,
+        bool companionDeployed,
+        bool companionRunning)
+    {
+        _snapshot = snapshot;
+        _companionDeployed = companionDeployed;
+        _companionRunning = companionRunning;
+        RebuildFace();
+        FitHeightToContent();
+        if (_detailExpanded)
+        {
+            RebuildDetail();
+        }
+    }
+
+    /// <summary>
+    /// The category count varies per machine, so the standing height has to
+    /// fit the icon rows actually shown: grow (never shrink) the collapsed
+    /// card until no row is clipped. A deliberate user resize taller than
+    /// needed is left alone.
+    /// </summary>
+    private void FitHeightToContent()
+    {
+        if (_detailExpanded || _snapshot is null || _snapshot.Cards.Count == 0)
+        {
+            return;
+        }
+        var innerWidth = Math.Max(48d, Width - 24d);
+        var perRow = Math.Max(1, (int)Math.Floor(innerWidth / 48d));
+        var rows = (int)Math.Ceiling(_snapshot.Cards.Count / (double)perRow);
+        var needed = 48d + 8d + rows * 46d + 10d;
+        if (Height < needed)
+        {
+            Height = needed;
+        }
+    }
+
+    private void RebuildFace()
+    {
+        var light = RollCallStatusService.OverallLight(_snapshot);
+        TotalLamp.Fill = LampBrush(light);
+        TotalLampToolTip.Content = _snapshot switch
+        {
+            null when !_companionDeployed => "跟班芯子未部署",
+            null => "还没有点名结果",
+            { } snap => $"点名总状态：{snap.Overall}（{snap.ScanTimeText}）"
+        };
+        if (light == RollCallLight.Red)
+        {
+            TitleAccentTag.Background = RedBrush;
+        }
+        else
+        {
+            TitleAccentTag.ClearValue(Border.BackgroundProperty);
+            TitleAccentTag.SetBinding(Border.BackgroundProperty, new Binding(nameof(WidgetHeaderBrush))
+            {
+                RelativeSource = new RelativeSource(RelativeSourceMode.FindAncestor, typeof(WidgetWindowBase), 1)
+            });
+        }
+
+        CategoryHost.Children.Clear();
+        if (_snapshot is null)
+        {
+            return;
+        }
+        foreach (var card in _snapshot.Cards)
+        {
+            CategoryHost.Children.Add(BuildCell(card));
+        }
+    }
+
+    private Grid BuildCell(RollCallCardEntry card)
+    {
+        var cell = new Grid
+        {
+            Width = 46,
+            Height = 46,
+            Margin = new Thickness(1),
+            ToolTip = card.Expected is { } expected
+                ? $"{card.Category}：{card.Status}（应到 {expected}、实到 {card.Present}）"
+                : $"{card.Category}：{card.Status}（实到 {card.Present}）"
+        };
+        var glyph = new TextBlock
+        {
+            Text = CategoryGlyph(card.Category),
+            FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
+            FontSize = 21,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 0, 4)
+        };
+        glyph.SetBinding(TextBlock.ForegroundProperty, WidgetTextBinding());
+        cell.Children.Add(glyph);
+
+        var dot = new Ellipse
+        {
+            Width = 10,
+            Height = 10,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Bottom,
+            Margin = new Thickness(0, 0, 5, 5),
+            Fill = LampBrush(RollCallStatusService.CardLight(card)),
+            Stroke = Brushes.White,
+            StrokeThickness = 1
+        };
+        cell.Children.Add(dot);
+        return cell;
+    }
+
+    /// <summary>
+    /// Category icons in the same Segoe glyph family as the peripheral
+    /// battery module (mouse E962, headset E95B, keyboard E765, gamepad
+    /// E7FC); categories without a device glyph of their own fall back to
+    /// the generic device glyph E737.
+    /// </summary>
+    internal static string CategoryGlyph(string category) => category switch
+    {
+        "处理器" => "\uE9D9",
+        "内存" => "\uE950",
+        "显卡" => "\uE7F4",
+        "硬盘" => "\uE977",
+        "主板" => "\uE737",
+        "显示器" => "\uE7F8",
+        "接收器" => "\uE701",
+        "鼠标" or "无线鼠标" => "\uE962",
+        "键盘" or "无线键盘" => "\uE765",
+        "手柄" => "\uE7FC",
+        "耳机" => "\uE7F6",
+        "音箱" or "音频设备" => "\uE767",
+        "USB设备" => "\uE88E",
+        "蓝牙设备" or "无线设备" => "\uE702",
+        _ => "\uE737"
+    };
+
+    private static Brush LampBrush(RollCallLight light) => light switch
+    {
+        RollCallLight.Green => GreenBrush,
+        RollCallLight.Red => RedBrush,
+        RollCallLight.Yellow => YellowBrush,
+        _ => GrayBrush
+    };
+
+    private static Brush Freeze(Color color)
+    {
+        var brush = new SolidColorBrush(color);
+        brush.Freeze();
+        return brush;
+    }
+
+    private Binding WidgetTextBinding() => new()
+    {
+        Path = new PropertyPath(nameof(WidgetTextBrush)),
+        RelativeSource = new RelativeSource(RelativeSourceMode.FindAncestor, typeof(WidgetWindowBase), 1)
+    };
+
+    // ------------------------------------------------------------------
+    // Detail layer: the only place names are written out.
+
+    public void SetDetailExpanded(bool expanded)
+    {
+        if (_detailExpanded == expanded)
+        {
+            if (expanded)
+            {
+                RebuildDetail();
+            }
+            return;
+        }
+        _detailExpanded = expanded;
+        DetailPanel.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
+        DetailToggle.Content = expanded ? "\uE70E" : "\uE70D";
+        Height = Math.Max(MinHeight, Height + (expanded ? DetailHeight : -DetailHeight));
+        if (expanded)
+        {
+            RebuildDetail();
+        }
+    }
+
+    private void DetailToggle_Click(object sender, RoutedEventArgs e) =>
+        SetDetailExpanded(!_detailExpanded);
+
+    private void RebuildDetail()
+    {
+        DetailHost.Children.Clear();
+        if (_snapshot is null)
+        {
+            DetailHost.Children.Add(DetailLine(
+                _companionDeployed
+                    ? "等待跟班首次扫描…"
+                    : "跟班芯子未部署：安装目录的 companion 文件夹里没有「硬件点名-芯.exe」。",
+                GrayBrush));
+            return;
+        }
+
+        var snap = _snapshot;
+        foreach (var name in snap.Missing)
+        {
+            DetailHost.Children.Add(DetailLine($"缺件：{name}", RedBrush));
+        }
+        foreach (var name in snap.Replaced)
+        {
+            DetailHost.Children.Add(DetailLine($"被换：{name}", RedBrush));
+        }
+        foreach (var problem in snap.PairProblems)
+        {
+            DetailHost.Children.Add(DetailLine(problem, RedBrush));
+        }
+        foreach (var notice in snap.PairNotices)
+        {
+            DetailHost.Children.Add(DetailLine(notice, YellowBrush));
+        }
+        if (snap.ScanFailure is { } failure)
+        {
+            DetailHost.Children.Add(DetailLine($"本轮扫描失败：{failure}", YellowBrush));
+        }
+
+        foreach (var row in RollCallStatusService.BuildDetailRows(snap))
+        {
+            if (row.Status != "在")
+            {
+                continue; // Missing / swapped rows already headline above.
+            }
+            DetailHost.Children.Add(ItemLine(row));
+        }
+        foreach (var paired in snap.Paired)
+        {
+            var name = string.IsNullOrWhiteSpace(paired.PairedName)
+                ? $"{paired.ReceiverPid} 接收器的配对设备"
+                : paired.PairedName;
+            var text = paired.PairedAnswering
+                ? paired.BatteryPercent is { } pct
+                    ? $"配对：{name} · 电量 {pct}%"
+                    : $"配对：{name}"
+                : $"配对：{name} · 没问到（睡了/不在场/没电）";
+            DetailHost.Children.Add(DetailLine(
+                text,
+                paired.PairedAnswering ? GreenBrush : YellowBrush));
+        }
+        if (snap.GpuDirectName is { } direct)
+        {
+            var verdict = snap.GpuConsistent switch
+            {
+                true => "一致",
+                false => "不一致",
+                _ => "无法自动判定"
+            };
+            DetailHost.Children.Add(DetailLine(
+                $"显卡真身核对：账面「{snap.GpuLedgerName}」 vs 直读「{direct}」 · {verdict}",
+                snap.GpuConsistent == false ? RedBrush : GreenBrush));
+        }
+
+        var footer = snap.HasBaseline
+            ? $"扫描 {snap.ScanTimeText} · 应到 {snap.Expected} / 实到 {snap.Present} · 另有 {snap.HiddenCount} 个板载/集线器节点按规则不显示"
+            : $"扫描 {snap.ScanTimeText} · 还没有基线（在设置里「存为基线」）· 本轮实扫 {snap.Scanned} 件";
+        DetailHost.Children.Add(DetailLine(footer, GrayBrush));
+    }
+
+    private Grid DetailLine(string text, Brush lamp)
+    {
+        var grid = new Grid { Margin = new Thickness(2, 2, 2, 2) };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.Children.Add(new Ellipse
+        {
+            Width = 7,
+            Height = 7,
+            VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(0, 5, 6, 0),
+            Fill = lamp
+        });
+        var line = new TextBlock
+        {
+            Text = text,
+            FontSize = 12,
+            TextWrapping = TextWrapping.Wrap
+        };
+        line.SetBinding(TextBlock.ForegroundProperty, WidgetTextBinding());
+        Grid.SetColumn(line, 1);
+        grid.Children.Add(line);
+        return grid;
+    }
+
+    private Grid ItemLine(RollCallDetailRow row)
+    {
+        var grid = new Grid { Margin = new Thickness(2, 1, 2, 1) };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var dot = new Ellipse
+        {
+            Width = 7,
+            Height = 7,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 6, 0),
+            Fill = GreenBrush
+        };
+        grid.Children.Add(dot);
+        var name = new TextBlock
+        {
+            Text = string.IsNullOrWhiteSpace(row.Category) ? row.Name : $"{row.Category} · {row.Name}",
+            FontSize = 12,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        name.SetBinding(TextBlock.ForegroundProperty, WidgetTextBinding());
+        Grid.SetColumn(name, 1);
+        grid.Children.Add(name);
+        if (!string.IsNullOrWhiteSpace(row.Code))
+        {
+            var code = new TextBlock
+            {
+                Text = row.Code,
+                FontSize = 11,
+                Opacity = 0.75,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(8, 0, 0, 0)
+            };
+            code.SetBinding(TextBlock.ForegroundProperty, WidgetTextBinding());
+            Grid.SetColumn(code, 2);
+            grid.Children.Add(code);
+        }
+        return grid;
+    }
+
+    // ------------------------------------------------------------------
+
+    private void HideButton_Click(object sender, RoutedEventArgs e) => RequestHide();
+
+    private void TitleEditor_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (IsLoaded && !_isSyncingTitle)
+        {
+            _changeTimer.Stop();
+            _changeTimer.Start();
+        }
+    }
+
+    private void SyncTitleEditor()
+    {
+        if (string.Equals(TitleEditor.Text, State.Title, StringComparison.Ordinal))
+        {
+            return;
+        }
+        _isSyncingTitle = true;
+        try
+        {
+            TitleEditor.Text = State.Title;
+        }
+        finally
+        {
+            _isSyncingTitle = false;
+        }
+    }
+}

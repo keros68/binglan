@@ -254,7 +254,7 @@ public partial class SettingsWindow
     private void SyncObservedWidgetTitles(IEnumerable<WidgetWindowBase> windows)
     {
         var current = windows
-            .Where(window => window is TodoWidgetWindow or NoteWidgetWindow or FileBoxWindow)
+            .Where(window => window is TodoWidgetWindow or NoteWidgetWindow or FileBoxWindow or RollCallWidgetWindow)
             .ToHashSet();
 
         foreach (var stale in _observedTitleWindows.Where(window => !current.Contains(window)).ToList())
@@ -341,7 +341,7 @@ public partial class SettingsWindow
     }
 
     internal static bool CanRenameEntry(DesktopComponentSettingsEntry? entry) =>
-        entry?.Window is TodoWidgetWindow or NoteWidgetWindow or FileBoxWindow;
+        entry?.Window is TodoWidgetWindow or NoteWidgetWindow or FileBoxWindow or RollCallWidgetWindow;
 
     private IEnumerable<string> CollectOtherSameKindTitles(WidgetWindowBase target) => target switch
     {
@@ -351,6 +351,10 @@ public partial class SettingsWindow
             .Select(other => other.State.Title),
         NoteWidgetWindow => _widgetProvider()
             .OfType<NoteWidgetWindow>()
+            .Where(other => !ReferenceEquals(other, target))
+            .Select(other => other.State.Title),
+        RollCallWidgetWindow => _widgetProvider()
+            .OfType<RollCallWidgetWindow>()
             .Where(other => !ReferenceEquals(other, target))
             .Select(other => other.State.Title),
         FileBoxWindow fileBox => _widgetProvider()
@@ -365,6 +369,7 @@ public partial class SettingsWindow
     {
         FileBoxWindow box => !box.State.IsHidden && box.IsVisible,
         NoteWidgetWindow note => !note.State.IsHidden && note.IsVisible,
+        RollCallWidgetWindow rollCall => !rollCall.State.IsHidden && rollCall.IsVisible,
         _ => window.IsVisible
     };
 
@@ -417,6 +422,7 @@ public partial class SettingsWindow
             FileBoxWindow { IsUnclaimedDesktop: true } => "显示桌面上尚未收纳的项目，按「未归类文件」设置显示。",
             FileBoxWindow => "文件收纳盒 · 未锁定时可直接拖动空白区，删除只删映射不删原文件。",
             NoteWidgetWindow => "普通便签 · 未锁定时可直接拖动标题区，改名立即同步到桌面卡片。",
+            RollCallWidgetWindow => "硬件点名 · 跟班在后台逐件点名，卡片只显图标与状态点；明细在卡片上展开，基线在这里存。",
             _ => "未锁定时可直接拖动空白区；修改名称后立即同步到桌面卡片。"
         };
         _loadingTitleEditor = true;
@@ -436,6 +442,203 @@ public partial class SettingsWindow
         ToolTipService.SetShowOnDisabled(DeleteWidgetButton, true);
         SelectedWidgetVisibleCheckBox.IsChecked = IsWidgetShown(window);
         SelectedWidgetLockedCheckBox.IsChecked = window.IsWidgetLocked;
+        RefreshAutoHideRow(window);
+        RefreshRollCallPanel(window);
+    }
+
+
+
+
+    // ------------------------------------------------------------------
+    // Hardware roll-call panel: companion state, baseline, detail entry.
+    // The panel only talks to the companion through SettingsMaintenance —
+    // a command file out, the status file back; nothing here scans.
+
+    private DispatcherTimer? _rollCallConfirmTimer;
+    private DateTime _rollCallCommandSentAt;
+
+    private void RefreshRollCallPanel(WidgetWindowBase window)
+    {
+        if (window is not RollCallWidgetWindow)
+        {
+            SelectedRollCallPanel.Visibility = Visibility.Collapsed;
+            _rollCallConfirmTimer?.Stop();
+            return;
+        }
+
+        SelectedRollCallPanel.Visibility = Visibility.Visible;
+        var info = _maintenance.RollCallStatus();
+        var snapshot = info.Snapshot;
+        RollCallCompanionText.Text = !info.Deployed
+            ? "未部署：安装目录的 companion 文件夹里没有「硬件点名-芯.exe」，点名卡暂无数据。"
+            : info.RestartExhausted
+                ? "跟班已停摆：连续重拉 3 次都没恢复。重启冰蓝会再试。"
+                : info.Running
+                    ? snapshot is null
+                        ? "运行中 · 等待首轮扫描"
+                        : $"运行中 · 最近扫描 {snapshot.ScanTimeText}"
+                    : "未在运行 · 看守发现状态过期会自动拉起";
+        RollCallBaselineText.Text = snapshot is null
+            ? "—"
+            : !snapshot.HasBaseline
+                ? snapshot.BaselineState == "corrupt"
+                    ? "基线文件已损坏，请重新存一次基线。"
+                    : "还没有基线：确认本机硬件齐全后，点下面「存为基线」。"
+                : $"已存基线 {snapshot.BaselineCount} 件 · 本轮应到 {snapshot.Expected} / 实到 {snapshot.Present}"
+                  + (snapshot.Missing.Count > 0
+                      ? $" · 缺：{string.Join("、", snapshot.Missing)}"
+                      : "")
+                  + (snapshot.Replaced.Count > 0
+                      ? $" · 被换：{string.Join("、", snapshot.Replaced)}"
+                      : "");
+        RollCallSaveBaselineButton.IsEnabled = info.Deployed;
+    }
+
+    /// <summary>Called by the coordinator when a fresher companion status lands.</summary>
+    internal void RefreshRollCallPanelIfVisible()
+    {
+        if (_isClosed || _selectedComponentEntry?.Window is not RollCallWidgetWindow window)
+        {
+            return;
+        }
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.BeginInvoke(() => RefreshRollCallPanelIfVisible());
+            return;
+        }
+        RefreshRollCallPanel(window);
+    }
+
+    private void RollCallSaveBaseline_Click(object sender, RoutedEventArgs e)
+    {
+        if (_selectedComponentEntry?.Window is not RollCallWidgetWindow)
+        {
+            return;
+        }
+
+        _rollCallCommandSentAt = DateTime.Now;
+        if (!_maintenance.SaveRollCallBaseline())
+        {
+            RollCallActionStatusText.Text = "指令没写出去：跟班未部署，或 companion 文件夹不可写。";
+            return;
+        }
+
+        RollCallActionStatusText.Text = "已发出存基线指令，等跟班下一轮扫描时执行并确认…";
+        _rollCallConfirmTimer?.Stop();
+        _rollCallConfirmTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+        var ticks = 0;
+        _rollCallConfirmTimer.Tick += (_, _) =>
+        {
+            ticks++;
+            var snapshot = _maintenance.RollCallStatus().Snapshot;
+            if (snapshot?.LastCommand == "save_baseline"
+                && DateTime.TryParse(snapshot.LastCommandTime, out var doneAt)
+                && doneAt >= _rollCallCommandSentAt.AddSeconds(-2))
+            {
+                _rollCallConfirmTimer?.Stop();
+                RollCallActionStatusText.Text = snapshot.LastCommandResult ?? "基线已存。";
+                if (_selectedComponentEntry?.Window is { } window)
+                {
+                    RefreshRollCallPanel(window);
+                }
+            }
+            else if (ticks >= 75)
+            {
+                _rollCallConfirmTimer?.Stop();
+                RollCallActionStatusText.Text =
+                    "还没等到跟班确认；指令留在 companion 文件夹里，跟班恢复运行后会执行。";
+            }
+        };
+        _rollCallConfirmTimer.Start();
+    }
+
+    private void RollCallDetail_Click(object sender, RoutedEventArgs e)
+    {
+        if (_selectedComponentEntry?.Window is { } window)
+        {
+            _maintenance.ShowRollCallDetail(window);
+        }
+    }
+
+    private bool _loadingAutoHide;
+
+    private static readonly (int Minutes, string Label)[] AutoHideChoices =
+    [
+        (0, "不自动隐藏"),
+        (30, "30 分钟"),
+        (60, "1 小时"),
+        (120, "2 小时"),
+        (180, "3 小时"),
+        (300, "5 小时")
+    ];
+
+    private void RefreshAutoHideRow(WidgetWindowBase window)
+    {
+        var minutes = window switch
+        {
+            _ => -1
+        };
+        SelectedWidgetAutoHideRow.Visibility = minutes >= 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (minutes < 0)
+        {
+            return;
+        }
+
+        _loadingAutoHide = true;
+        try
+        {
+            SelectedWidgetAutoHideComboBox.Items.Clear();
+            var selectedIndex = 0;
+            for (var i = 0; i < AutoHideChoices.Length; i++)
+            {
+                SelectedWidgetAutoHideComboBox.Items.Add(new ComboBoxItem
+                {
+                    Content = AutoHideChoices[i].Label,
+                    Tag = AutoHideChoices[i].Minutes
+                });
+                if (AutoHideChoices[i].Minutes == minutes)
+                {
+                    selectedIndex = i;
+                }
+            }
+            if (AutoHideChoices.All(choice => choice.Minutes != minutes))
+            {
+                SelectedWidgetAutoHideComboBox.Items.Add(new ComboBoxItem
+                {
+                    Content = $"{minutes} 分钟",
+                    Tag = minutes
+                });
+                selectedIndex = SelectedWidgetAutoHideComboBox.Items.Count - 1;
+            }
+            SelectedWidgetAutoHideComboBox.SelectedIndex = selectedIndex;
+        }
+        finally
+        {
+            _loadingAutoHide = false;
+        }
+    }
+
+    private void SelectedWidgetAutoHideComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loadingAutoHide || _selectedComponentEntry?.Window is not { } window)
+        {
+            return;
+        }
+
+        if (SelectedWidgetAutoHideComboBox.SelectedItem is not ComboBoxItem { Tag: int minutes })
+        {
+            return;
+        }
+
+        switch (window)
+        {
+            default:
+                return;
+        }
+
+        ComponentSettingsStatusText.Text = minutes > 0
+            ? $"“{GetWidgetName(window)}”将在显示 {AutoHideChoices.FirstOrDefault(c => c.Minutes == minutes).Label ?? $"{minutes} 分钟"}后自动隐藏"
+            : $"“{GetWidgetName(window)}”已关闭自动隐藏";
     }
 
     private void CommitPendingTitleEdits()
@@ -636,6 +839,9 @@ public partial class SettingsWindow
                 case NoteWidgetWindow note:
                     note.State.IsHidden = !visible;
                     break;
+                case RollCallWidgetWindow rollCall:
+                    rollCall.State.IsHidden = !visible;
+                    break;
             }
             if (visible)
             {
@@ -705,7 +911,7 @@ public partial class SettingsWindow
         {
             editor = SelectedComponentTitleEditor;
         }
-        else if (_selectedComponentEntry is { Kind: null, Window: NoteWidgetWindow or FileBoxWindow }
+        else if (_selectedComponentEntry is { Kind: null, Window: NoteWidgetWindow or FileBoxWindow or RollCallWidgetWindow }
             && SelectedWidgetHeaderBar.Visibility == Visibility.Visible)
         {
             editor = SelectedWidgetTitleEditor;

@@ -5,7 +5,7 @@ namespace BingLan.Core.Models;
 
 public sealed class AppState
 {
-    public const int CurrentSchemaVersion = 73;
+    public const int CurrentSchemaVersion = 74;
 
     public int SchemaVersion { get; set; } = CurrentSchemaVersion;
 
@@ -18,6 +18,7 @@ public sealed class AppState
 
     public List<TodoWidgetState> TodoWidgets { get; set; } = [];
     public List<NoteWidgetState> NoteWidgets { get; set; } = [];
+    public List<RollCallWidgetState> RollCallWidgets { get; set; } = [];
     public List<InformationWidgetState> InformationWidgets { get; set; } = [];
     public List<FileBoxState> FileBoxes { get; set; } = [];
     public DesktopExperienceState DesktopExperience { get; set; } =

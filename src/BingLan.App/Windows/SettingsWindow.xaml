@@ -1518,6 +1518,63 @@
                                             Visibility="Collapsed"
                                             local:SettingsSearch.Exclude="True"/>
                                 </WrapPanel>
+                                <Grid x:Name="SelectedWidgetAutoHideRow" Margin="0,10,0,0" Visibility="Collapsed">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Margin="0,0,10,0"
+                                               VerticalAlignment="Center"
+                                               Style="{StaticResource CaptionStyle}"
+                                               Text="自动隐藏"/>
+                                    <ComboBox x:Name="SelectedWidgetAutoHideComboBox"
+                                              Grid.Column="1"
+                                              MinWidth="160"
+                                              MaxWidth="220"
+                                              HorizontalAlignment="Left"
+                                              AutomationProperties.Name="自动隐藏时长"
+                                              local:SettingsSearch.EntryName="自动隐藏"
+                                              local:SettingsSearch.Keywords="自动隐藏 定时 关闭 消失"
+                                              SelectionChanged="SelectedWidgetAutoHideComboBox_SelectionChanged"/>
+                                </Grid>
+                                <StackPanel x:Name="SelectedRollCallPanel" Margin="0,12,0,0" Visibility="Collapsed">
+                                    <TextBlock Style="{StaticResource CaptionStyle}"
+                                               Text="跟班状态"/>
+                                    <TextBlock x:Name="RollCallCompanionText"
+                                               Margin="0,4,0,0"
+                                               TextWrapping="Wrap"
+                                               Text="—"/>
+                                    <TextBlock Style="{StaticResource CaptionStyle}"
+                                               Margin="0,10,0,0"
+                                               Text="基线"/>
+                                    <TextBlock x:Name="RollCallBaselineText"
+                                               Margin="0,4,0,0"
+                                               TextWrapping="Wrap"
+                                               Text="—"/>
+                                    <WrapPanel Margin="0,10,0,0">
+                                        <Button x:Name="RollCallSaveBaselineButton"
+                                                Margin="0,4,8,0"
+                                                Padding="10,4"
+                                                Content="存为基线"
+                                                AutomationProperties.Name="把当前扫描存为点名基线"
+                                                local:SettingsSearch.EntryName="存为基线"
+                                                local:SettingsSearch.Keywords="点名 基线 存 基准 硬件"
+                                                Click="RollCallSaveBaseline_Click"/>
+                                        <Button x:Name="RollCallDetailButton"
+                                                Margin="0,4,0,0"
+                                                Padding="10,4"
+                                                Content="查看明细"
+                                                AutomationProperties.Name="在点名卡上展开明细"
+                                                local:SettingsSearch.EntryName="查看点名明细"
+                                                local:SettingsSearch.Keywords="点名 明细 缺件 硬件"
+                                                Click="RollCallDetail_Click"/>
+                                    </WrapPanel>
+                                    <TextBlock x:Name="RollCallActionStatusText"
+                                               Margin="0,6,0,0"
+                                               TextWrapping="Wrap"
+                                               Style="{StaticResource CaptionStyle}"
+                                               Text=""/>
+                                </StackPanel>
                             </StackPanel>
                         </Border>
 
