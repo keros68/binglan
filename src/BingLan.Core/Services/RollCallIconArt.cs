@@ -28,7 +28,12 @@ public static class RollCallIconArt
             ["硬盘"] = ("hard-drive", "M10 16h.01 M2.212 11.577a2 2 0 0 0-.212.896V18a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-5.527a2 2 0 0 0-.212-.896L18.55 5.11A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z M21.946 12.013H2.054 M6 16h.01"),
             ["主板"] = ("circuit-board", "M5,3 L19,3 A2,2 0 0 1 21,5 L21,19 A2,2 0 0 1 19,21 L5,21 A2,2 0 0 1 3,19 L3,5 A2,2 0 0 1 5,3 Z M11 9h4a2 2 0 0 0 2-2V3 M7,9 A2,2 0 1 1 11,9 A2,2 0 1 1 7,9 M7 21v-4a2 2 0 0 1 2-2h4 M13,15 A2,2 0 1 1 17,15 A2,2 0 1 1 13,15"),
             ["显示器"] = ("monitor", "M4,3 L20,3 A2,2 0 0 1 22,5 L22,15 A2,2 0 0 1 20,17 L4,17 A2,2 0 0 1 2,15 L2,5 A2,2 0 0 1 4,3 Z M8,21 L16,21 M12,17 L12,21"),
-            ["接收器"] = ("router", "M4,14 L20,14 A2,2 0 0 1 22,16 L22,20 A2,2 0 0 1 20,22 L4,22 A2,2 0 0 1 2,20 L2,16 A2,2 0 0 1 4,14 Z M6.01 18H6 M10.01 18H10 M15 10v4 M17.84 7.17a4 4 0 0 0-5.66 0 M20.66 4.34a8 8 0 0 0-11.31 0"),
+            // Custom-drawn in the same Lucide stroke style (owner picked
+            // variant A on 2026-11-30): a USB receiver dongle — plug with
+            // two contact squares on top, rounded stick body, signal arcs
+            // at the upper right. Lucide has no USB-dongle artwork; the
+            // old "router" outline did not read as the real device.
+            ["接收器"] = ("usb-dongle-custom", "M4 8.6 V3 a1 1 0 0 1 1-1 h6 a1 1 0 0 1 1 1 v5.6 M6 4.5 V3.5 h1 v1 Z M9 4.5 V3.5 h1 v1 Z M5.5 8 h5 a2.5 2.5 0 0 1 2.5 2.5 v8 a2.5 2.5 0 0 1-2.5 2.5 h-5 A2.5 2.5 0 0 1 3 18.5 v-8 A2.5 2.5 0 0 1 5.5 8 Z M8 17.5 h.01 M13.1 4.4 A3.5 3.5 0 0 1 15 7 M14.4 1.7 A6.5 6.5 0 0 1 18 6.8"),
             ["鼠标"] = ("mouse", "M12,2 L12,2 A7,7 0 0 1 19,9 L19,15 A7,7 0 0 1 12,22 L12,22 A7,7 0 0 1 5,15 L5,9 A7,7 0 0 1 12,2 Z M12 6v4"),
             ["无线鼠标"] = ("mouse", "M12,2 L12,2 A7,7 0 0 1 19,9 L19,15 A7,7 0 0 1 12,22 L12,22 A7,7 0 0 1 5,15 L5,9 A7,7 0 0 1 12,2 Z M12 6v4"),
             ["键盘"] = ("keyboard", "M10 8h.01 M12 12h.01 M14 8h.01 M16 12h.01 M18 8h.01 M6 8h.01 M7 16h10 M8 12h.01 M4,4 L20,4 A2,2 0 0 1 22,6 L22,18 A2,2 0 0 1 20,20 L4,20 A2,2 0 0 1 2,18 L2,6 A2,2 0 0 1 4,4 Z"),
