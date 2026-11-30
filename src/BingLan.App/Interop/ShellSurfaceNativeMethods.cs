@@ -1,7 +1,10 @@
-using System.Runtime.InteropServices;
-using System.Diagnostics;
 using System.ComponentModel;
+using System.Diagnostics;
+using System.IO;
+using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Text;
+using BingLan.Core.Dock;
 
 namespace BingLan.App.Interop;
 
@@ -235,34 +238,93 @@ internal static class ShellSurfaceNativeMethods
     /// levels. An elevated BingLan is not affected.
     /// </summary>
     internal static bool IsForegroundElevated() =>
-        IsWindowElevated(DockNativeMethods.GetForegroundWindow());
+        GetForegroundElevationStatus() != WindowElevationStatus.Normal;
+
+    internal static WindowElevationStatus GetForegroundElevationStatus() =>
+        GetWindowElevationStatus(DockNativeMethods.GetForegroundWindow());
 
     internal static bool IsTaskbarElevated()
     {
         var tray = TaskbarNativeMethods.FindWindowW("Shell_TrayWnd", null);
-        return tray != 0 && IsWindowElevated(tray);
+        return tray != 0 && GetWindowElevationStatus(tray) != WindowElevationStatus.Normal;
     }
 
-    internal static bool IsWindowElevated(nint window)
+    internal static bool IsWindowElevated(nint window) =>
+        GetWindowElevationStatus(window) != WindowElevationStatus.Normal;
+
+    internal static WindowElevationStatus GetWindowElevationStatus(nint window)
     {
-        if (Environment.IsPrivilegedProcess || window == 0) return false;
+        if (Environment.IsPrivilegedProcess || window == 0)
+        {
+            return WindowElevationStatus.Normal;
+        }
+
         DockNativeMethods.GetWindowThreadProcessId(window, out var processId);
-        if (processId == 0 || processId == (uint)Environment.ProcessId) return false;
+        if (processId == 0 || processId == (uint)Environment.ProcessId)
+        {
+            return WindowElevationStatus.Normal;
+        }
+
+        return QueryProcessElevationStatus(processId);
+    }
+
+    /// <summary>
+    /// Reads whether the desktop shell (Explorer) itself is elevated, independent of
+    /// whether BingLan is currently elevated (used to avoid false warnings when UAC is off).
+    /// Returns <see cref="WindowElevationStatus.Unknown"/> when Explorer cannot be queried.
+    /// </summary>
+    internal static WindowElevationStatus GetExplorerElevationStatus()
+    {
+        var shellWindow = DockNativeMethods.GetShellWindow();
+        if (shellWindow == 0)
+        {
+            shellWindow = TaskbarNativeMethods.FindWindowW("Shell_TrayWnd", null);
+        }
+        if (shellWindow == 0)
+        {
+            return WindowElevationStatus.Unknown;
+        }
+
+        DockNativeMethods.GetWindowThreadProcessId(shellWindow, out var processId);
+        if (processId == 0)
+        {
+            return WindowElevationStatus.Unknown;
+        }
+
+        return QueryProcessElevationStatus(processId);
+    }
+
+    internal static bool IsExplorerElevated() =>
+        GetExplorerElevationStatus() == WindowElevationStatus.Elevated;
+
+    private static WindowElevationStatus QueryProcessElevationStatus(uint processId)
+    {
         var process = DockNativeMethods.OpenProcess(DockNativeMethods.ProcessQueryLimitedInformation, false, processId);
         if (process == 0)
         {
-            return Marshal.GetLastWin32Error() == ErrorAccessDenied;
+            return Marshal.GetLastWin32Error() == ErrorAccessDenied
+                ? WindowElevationStatus.Unknown
+                : WindowElevationStatus.Normal;
         }
         try
         {
             if (!OpenProcessToken(process, TokenQuery, out var token))
             {
-                // The token of a higher-integrity process may refuse the query itself.
-                return Marshal.GetLastWin32Error() == ErrorAccessDenied;
+                // Protected or higher-integrity processes may refuse token queries;
+                // report Unknown rather than claiming administrator privileges outright.
+                return Marshal.GetLastWin32Error() == ErrorAccessDenied
+                    ? WindowElevationStatus.Unknown
+                    : WindowElevationStatus.Normal;
             }
             try
             {
-                return GetTokenInformation(token, TokenElevationClass, out var elevated, sizeof(int), out _) && elevated != 0;
+                if (!GetTokenInformation(token, TokenElevationClass, out var elevated, sizeof(int), out _))
+                {
+                    return WindowElevationStatus.Unknown;
+                }
+                return elevated != 0
+                    ? WindowElevationStatus.Elevated
+                    : WindowElevationStatus.Normal;
             }
             finally
             {
@@ -273,6 +335,205 @@ internal static class ShellSurfaceNativeMethods
         {
             DockNativeMethods.CloseHandle(process);
         }
+    }
+
+    /// <summary>
+    /// Runs <see cref="TryLaunchUnelevatedViaExplorer"/> on a dedicated STA thread with a bounded
+    /// timeout so a busy Explorer never stalls the WPF UI thread.
+    /// </summary>
+    internal static async Task<bool> TryLaunchUnelevatedViaExplorerAsync(
+        string executablePath,
+        string? arguments = null,
+        int timeoutMs = 5000)
+    {
+        var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                completion.TrySetResult(TryLaunchUnelevatedViaExplorer(executablePath, arguments));
+            }
+            catch
+            {
+                completion.TrySetResult(false);
+            }
+        })
+        {
+            IsBackground = true,
+            Name = "BingLan.UnelevatedShellLaunch"
+        };
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+
+        var finished = await Task.WhenAny(completion.Task, Task.Delay(timeoutMs));
+        return ReferenceEquals(finished, completion.Task) && await completion.Task;
+    }
+
+    /// <summary>
+    /// Asks the non-elevated desktop Explorer shell to start <paramref name="executablePath"/>
+    /// via <c>IShellWindows</c> → <c>IShellBrowser</c> → <c>IShellView</c> → <c>IShellDispatch2.ShellExecute</c>.
+    /// </summary>
+    internal static bool TryLaunchUnelevatedViaExplorer(string executablePath, string? arguments = null)
+    {
+        if (string.IsNullOrWhiteSpace(executablePath))
+        {
+            return false;
+        }
+
+        object? shellWindows = null;
+        object? desktopDispatch = null;
+        object? shellBrowser = null;
+        object? shellView = null;
+        object? backgroundDispatch = null;
+        object? shellApplication = null;
+        try
+        {
+            var shellWindowsType = Type.GetTypeFromCLSID(new Guid("9BA05972-F6A8-11CF-A442-00A0C90A8F39"));
+            if (shellWindowsType is null)
+            {
+                return false;
+            }
+
+            shellWindows = Activator.CreateInstance(shellWindowsType);
+            if (shellWindows is null)
+            {
+                return false;
+            }
+
+            const int swcDesktop = 0x08;
+            const int swfoNeedDispatch = 0x01;
+            const int csidlDesktop = 0x0000;
+            var findArgs = new object?[] { csidlDesktop, null, swcDesktop, 0, swfoNeedDispatch };
+            var findModifiers = new[] { new ParameterModifier(5) };
+            findModifiers[0][0] = true;
+            findModifiers[0][1] = true;
+            findModifiers[0][3] = true;
+            desktopDispatch = shellWindowsType.InvokeMember(
+                "FindWindowSW",
+                BindingFlags.InvokeMethod,
+                binder: null,
+                target: shellWindows,
+                args: findArgs,
+                modifiers: findModifiers,
+                culture: null,
+                namedParameters: null);
+            if (desktopDispatch is not IComServiceProvider serviceProvider)
+            {
+                return false;
+            }
+
+            var topLevelBrowser = new Guid("4C96BE40-915C-11CF-99D3-00AA004AE837");
+            var shellBrowserIid = typeof(IComShellBrowser).GUID;
+            if (serviceProvider.QueryService(ref topLevelBrowser, ref shellBrowserIid, out shellBrowser) != 0
+                || shellBrowser is not IComShellBrowser browser)
+            {
+                return false;
+            }
+
+            if (browser.QueryActiveShellView(out shellView) != 0 || shellView is not IComShellView view)
+            {
+                return false;
+            }
+
+            const uint svgioBackground = 0x00000000;
+            var dispatchIid = new Guid("00020400-0000-0000-C000-000000000046");
+            if (view.GetItemObject(svgioBackground, ref dispatchIid, out backgroundDispatch) != 0
+                || backgroundDispatch is null)
+            {
+                return false;
+            }
+
+            shellApplication = backgroundDispatch.GetType().InvokeMember(
+                "Application",
+                BindingFlags.GetProperty,
+                binder: null,
+                target: backgroundDispatch,
+                args: null);
+            if (shellApplication is null)
+            {
+                return false;
+            }
+
+            var workingDirectory = Path.GetDirectoryName(executablePath) ?? string.Empty;
+            shellApplication.GetType().InvokeMember(
+                "ShellExecute",
+                BindingFlags.InvokeMethod,
+                binder: null,
+                target: shellApplication,
+                args: [executablePath, arguments ?? string.Empty, workingDirectory, "open", 1]);
+            return true;
+        }
+        catch (Exception exception) when (exception is COMException or InvalidCastException or TargetInvocationException or UnauthorizedAccessException or MissingMethodException)
+        {
+            Debug.WriteLine($"经资源管理器以普通权限启动失败：{exception}");
+            return false;
+        }
+        finally
+        {
+            ReleaseCom(shellApplication);
+            ReleaseCom(backgroundDispatch);
+            ReleaseCom(shellView);
+            ReleaseCom(shellBrowser);
+            ReleaseCom(desktopDispatch);
+            ReleaseCom(shellWindows);
+        }
+    }
+
+    private static void ReleaseCom(object? instance)
+    {
+        if (instance is not null && Marshal.IsComObject(instance))
+        {
+            Marshal.ReleaseComObject(instance);
+        }
+    }
+
+    [ComImport]
+    [Guid("6D5140C1-7436-11CE-8034-00AA006009FA")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IComServiceProvider
+    {
+        [PreserveSig]
+        int QueryService(ref Guid guidService, ref Guid riid, [MarshalAs(UnmanagedType.IUnknown)] out object? ppvObject);
+    }
+
+    [ComImport]
+    [Guid("000214E2-0000-0000-C000-000000000046")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IComShellBrowser
+    {
+        [PreserveSig] int GetWindow(out nint phwnd);
+        [PreserveSig] int ContextSensitiveHelp(bool fEnterMode);
+        [PreserveSig] int InsertMenusSB(nint hmenuShared, nint lpMenuWidths);
+        [PreserveSig] int SetMenuSB(nint hmenuShared, nint holemenuRes, nint hwndActiveObject);
+        [PreserveSig] int RemoveMenusSB(nint hmenuShared);
+        [PreserveSig] int SetStatusTextSB([MarshalAs(UnmanagedType.LPWStr)] string pszStatusText);
+        [PreserveSig] int EnableModelessSB(bool fEnable);
+        [PreserveSig] int TranslateAcceleratorSB(nint lpmsg, ushort wID);
+        [PreserveSig] int BrowseObject(nint pidl, uint wFlags);
+        [PreserveSig] int GetViewStateStream(uint grfMode, out nint ppStrm);
+        [PreserveSig] int GetControlWindow(uint id, out nint lphwnd);
+        [PreserveSig] int SendControlMsg(uint id, uint uMsg, nint wParam, nint lParam, out nint pret);
+        [PreserveSig] int QueryActiveShellView([MarshalAs(UnmanagedType.IUnknown)] out object? ppshv);
+    }
+
+    [ComImport]
+    [Guid("000214E3-0000-0000-C000-000000000046")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IComShellView
+    {
+        [PreserveSig] int GetWindow(out nint phwnd);
+        [PreserveSig] int ContextSensitiveHelp(bool fEnterMode);
+        [PreserveSig] int TranslateAccelerator(nint lpmsg);
+        [PreserveSig] int EnableModeless(bool fEnable);
+        [PreserveSig] int UIActivate(uint uState);
+        [PreserveSig] int Refresh();
+        [PreserveSig] int CreateViewWindow(nint psvPrevious, nint pfs, nint psb, nint prcView, out nint phWnd);
+        [PreserveSig] int DestroyViewWindow();
+        [PreserveSig] int GetCurrentInfo(nint lpfs);
+        [PreserveSig] int AddPropertySheetPages(uint dwReserved, nint pfn, nint lparam);
+        [PreserveSig] int SaveViewState();
+        [PreserveSig] int SelectItem(nint pidlItem, uint uFlags);
+        [PreserveSig] int GetItemObject(uint uItem, ref Guid riid, [MarshalAs(UnmanagedType.IUnknown)] out object? ppv);
     }
 
     internal static string ClassNameOf(nint window)

@@ -11,12 +11,15 @@ public partial class App : System.Windows.Application
     private const string InteractiveQaInstanceName = "Local\\BingLan.Desktop.InteractiveQa";
     internal const string PreviewMarkerFileName = "BingLan.preview";
     public const string WaitForPreviousInstanceSwitch = "--wait-for-previous";
+    public const string UnelevatedHandoffSwitchPrefix = "--unelevated-handoff=";
+    public const string WaitForPreviousPidSwitchPrefix = "--wait-pid=";
     /// <summary>
     /// Asks the running instance to save and exit the same way as the tray's Exit, then
     /// starts in its place: switching builds without quitting by hand or ending a process.
     /// </summary>
     public const string ReplaceInstanceSwitch = "--replace";
     private static readonly TimeSpan PreviousInstanceTimeout = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan HandoffWaitMaxTimeout = TimeSpan.FromSeconds(45);
 
     private WidgetCoordinator? _coordinator;
     private SingleInstanceGate? _singleInstanceGate;
@@ -74,6 +77,12 @@ public partial class App : System.Windows.Application
             var instanceName = interactiveQa
                 ? InteractiveQaInstanceName
                 : ProductionInstanceName;
+            if (TryHandleUnelevatedHandoffReport(e.Args, dataDirectory))
+            {
+                Shutdown();
+                return;
+            }
+            var waitForPreviousPid = ParseWaitPidArgument(e.Args);
             var replace = e.Args.Contains(ReplaceInstanceSwitch, StringComparer.OrdinalIgnoreCase);
             if (replace)
             {
@@ -81,7 +90,8 @@ public partial class App : System.Windows.Application
             }
             if (!TryAcquireInstance(
                     instanceName,
-                    replace || e.Args.Contains(WaitForPreviousInstanceSwitch, StringComparer.OrdinalIgnoreCase)))
+                    replace || e.Args.Contains(WaitForPreviousInstanceSwitch, StringComparer.OrdinalIgnoreCase),
+                    waitForPreviousPid))
             {
                 Shutdown();
                 return;
@@ -143,20 +153,90 @@ public partial class App : System.Windows.Application
 
     // After a restore the new instance starts while the old one is still saving and
     // exiting, so it waits briefly for the single-instance gate instead of quitting.
-    private bool TryAcquireInstance(string instanceName, bool waitForPrevious)
+    private bool TryAcquireInstance(string instanceName, bool waitForPrevious, int? waitForPreviousPid = null)
     {
-        var deadline = DateTime.UtcNow + (waitForPrevious ? PreviousInstanceTimeout : TimeSpan.Zero);
+        var baseDeadline = DateTime.UtcNow + (waitForPrevious ? PreviousInstanceTimeout : TimeSpan.Zero);
+        var maxDeadline = DateTime.UtcNow + (waitForPreviousPid.HasValue ? HandoffWaitMaxTimeout : PreviousInstanceTimeout);
         while (true)
         {
             if (SingleInstanceGate.TryAcquire(instanceName, out _singleInstanceGate))
             {
                 return true;
             }
-            if (DateTime.UtcNow >= deadline)
+            var now = DateTime.UtcNow;
+            if (now >= baseDeadline)
             {
-                return false;
+                if (!waitForPreviousPid.HasValue || now >= maxDeadline || !IsProcessAlive(waitForPreviousPid.Value))
+                {
+                    return false;
+                }
             }
             Thread.Sleep(200);
+        }
+    }
+
+    private static bool TryHandleUnelevatedHandoffReport(string[] args, string? dataDirectory)
+    {
+        var handoffArg = args.FirstOrDefault(arg =>
+            arg.StartsWith(UnelevatedHandoffSwitchPrefix, StringComparison.OrdinalIgnoreCase));
+        if (handoffArg is null)
+        {
+            return false;
+        }
+
+        var path = handoffArg[UnelevatedHandoffSwitchPrefix.Length..].Trim().Trim('"');
+        if (!string.IsNullOrWhiteSpace(path))
+        {
+            try
+            {
+                var expectedDirectory = Path.GetFullPath(new Core.Services.LocalStateStore(dataDirectory).DataDirectory);
+                var fullPath = Path.GetFullPath(path);
+                var fileName = Path.GetFileName(fullPath);
+                if (string.Equals(Path.GetDirectoryName(fullPath), expectedDirectory, StringComparison.OrdinalIgnoreCase)
+                    && fileName.StartsWith("handoff-", StringComparison.OrdinalIgnoreCase)
+                    && fileName.EndsWith(".status", StringComparison.OrdinalIgnoreCase))
+                {
+                    var status = Environment.IsPrivilegedProcess ? "elevated" : "normal";
+                    File.WriteAllText(fullPath, status);
+                }
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                System.Diagnostics.Debug.WriteLine($"写入降权重启握手状态失败：{exception}");
+            }
+        }
+
+        // If compatibility flags forced the replacement process to stay elevated, exit right
+        // away so the original instance stays alive and guides the user to clear the flag.
+        return Environment.IsPrivilegedProcess;
+    }
+
+    private static int? ParseWaitPidArgument(string[] args)
+    {
+        var arg = args.FirstOrDefault(item =>
+            item.StartsWith(WaitForPreviousPidSwitchPrefix, StringComparison.OrdinalIgnoreCase));
+        return arg is not null
+            && int.TryParse(arg[WaitForPreviousPidSwitchPrefix.Length..], out var pid)
+            && pid > 0
+                ? pid
+                : null;
+    }
+
+    private static bool IsProcessAlive(int pid)
+    {
+        try
+        {
+            using var process = System.Diagnostics.Process.GetProcessById(pid);
+            return !process.HasExited;
+        }
+        catch (Exception exception) when (exception is ArgumentException or InvalidOperationException)
+        {
+            return false;
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            // Higher-integrity parent process may refuse full access while still exiting.
+            return true;
         }
     }
 

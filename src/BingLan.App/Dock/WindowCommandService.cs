@@ -14,7 +14,9 @@ internal sealed record WindowCommandResult(
     bool Succeeded,
     string Message,
     bool NoLiveWindows = false,
-    bool OpenTrayRecommended = false)
+    bool OpenTrayRecommended = false,
+    bool OfferTaskbarReveal = false,
+    WindowElevationStatus BlockedByElevation = WindowElevationStatus.Normal)
 {
     internal static WindowCommandResult TrayRevealFailed(string displayName) =>
         new(false, TrayAppRevealRules.FormatTrayHotkeyHint(displayName), OpenTrayRecommended: true);
@@ -22,16 +24,18 @@ internal sealed record WindowCommandResult(
 
 internal static class WindowCommandService
 {
-    private const int ForegroundConfirmationPasses = 3;
-    private const int ForegroundConfirmationDelayMs = 40;
-    private const int ForegroundRequestLifetimeMs = 200;
+    private const int ForegroundConfirmationPasses = 6;
+    private const int ForegroundConfirmationDelayMs = 50;
+    private const int ForegroundRequestLifetimeMs = 360;
     private const uint GwEnabledPopup = 6;
     private const int ErrorNoMoreFiles = 18;
 
     internal static async Task<WindowCommandResult> ToggleAsync(
         WindowGroup group,
         DockToggleCooldown cooldown,
-        string? displayName = null)
+        string? displayName = null,
+        nint preferredMinimizedHandle = 0,
+        CancellationToken cancellationToken = default)
     {
         var name = string.IsNullOrWhiteSpace(displayName) ? group.DisplayName : displayName;
         if (group.Windows.Count == 0)
@@ -53,7 +57,8 @@ internal static class WindowCommandService
                 .FirstOrDefault(window => WindowActivationRules.IsWindowOrOwnedPopup(
                     window.Handle, foreground, ReadWindowOwner));
         var selected = WindowActivationRules.SelectActivationTarget(
-            live.Select(entry => entry.Candidate).ToArray())!;
+            live.Select(entry => entry.Candidate).ToArray(),
+            preferredMinimizedHandle: preferredMinimizedHandle)!;
         var target = live.First(entry => entry.Window.Handle == selected.Handle).Window;
 
         // A minimized foreground is either stale (the pointer has not moved on yet) or
@@ -67,14 +72,32 @@ internal static class WindowCommandService
         if (action == DockClickAction.MinimizeForeground)
         {
             var handle = foregroundInGroup!.Handle;
-            if (!DockNativeMethods.ShowWindowAsync(handle, DockNativeMethods.SwMinimize))
+            var elevation = ShellSurfaceNativeMethods.GetWindowElevationStatus(handle);
+            var minimizeAccepted = DockNativeMethods.ShowWindowAsync(handle, DockNativeMethods.SwMinimize);
+            if (!minimizeAccepted)
             {
-                var reason = ShellSurfaceNativeMethods.IsWindowElevated(handle)
-                    ? $"{name} 以管理员权限运行，Dock 无法最小化它。"
-                    : $"Dock 无法最小化 {name}。";
                 return new WindowCommandResult(
                     false,
-                    $"{reason}请使用该窗口的最小化按钮。");
+                    WindowActivationRules.FormatMinimizeBlockedMessage(name, elevation),
+                    BlockedByElevation: elevation);
+            }
+            if (elevation != WindowElevationStatus.Normal)
+            {
+                try
+                {
+                    await Task.Delay(60, cancellationToken);
+                }
+                catch (OperationCanceledException)
+                {
+                    return new WindowCommandResult(false, string.Empty);
+                }
+                if (DockNativeMethods.IsWindow(handle) && !DockNativeMethods.IsIconic(handle))
+                {
+                    return new WindowCommandResult(
+                        false,
+                        WindowActivationRules.FormatMinimizeBlockedMessage(name, elevation),
+                        BlockedByElevation: elevation);
+                }
             }
             cooldown.MarkMinimized(handle);
             return new WindowCommandResult(true, $"已最小化 {name}");
@@ -84,13 +107,14 @@ internal static class WindowCommandService
         {
             cooldown.Clear(restored.Handle);
         }
-        return await FocusAsync(target, action == DockClickAction.RestoreAndActivate, name);
+        return await FocusAsync(target, action == DockClickAction.RestoreAndActivate, name, cancellationToken: cancellationToken);
     }
 
     internal static Task<WindowCommandResult> FocusAttentionAsync(
         IReadOnlyList<TrackedWindow> instanceWindows,
         nint attentionWindow,
-        string displayName)
+        string displayName,
+        CancellationToken cancellationToken = default)
     {
         var live = FilterLiveCandidates(instanceWindows);
         var selected = WindowActivationRules.SelectActivationTarget(
@@ -98,14 +122,19 @@ internal static class WindowCommandService
             handle => handle == attentionWindow ? 2 : 0);
         return selected is null
             ? Task.FromResult(new WindowCommandResult(false, "窗口已关闭", NoLiveWindows: true))
-            : FocusAsync(live.First(entry => entry.Window.Handle == selected.Handle).Window, selected.IsMinimized, displayName);
+            : FocusAsync(
+                live.First(entry => entry.Window.Handle == selected.Handle).Window,
+                selected.IsMinimized,
+                displayName,
+                cancellationToken: cancellationToken);
     }
 
     internal static async Task<WindowCommandResult> FocusAsync(
         TrackedWindow target,
         bool restore,
         string? displayName = null,
-        bool flashOnFailure = true)
+        bool flashOnFailure = true,
+        CancellationToken cancellationToken = default)
     {
         var name = string.IsNullOrWhiteSpace(displayName) ? target.Title : displayName;
         var handle = target.Handle;
@@ -114,18 +143,35 @@ internal static class WindowCommandService
             return new WindowCommandResult(false, "窗口已关闭", NoLiveWindows: true);
         }
 
+        var targetRoot = GetRootOwnerOrSelf(handle);
         var originalForeground = GetRootOwnerOrSelf(DockNativeMethods.GetForegroundWindow());
         var inputTick = ShellSurfaceNativeMethods.GetLastInputTick();
         var deadline = Environment.TickCount64 + ForegroundRequestLifetimeMs;
-        if (restore)
+        var needsRestore = restore || DockNativeMethods.IsIconic(handle);
+        var restoreAccepted = true;
+        if (needsRestore)
         {
-            DockNativeMethods.ShowWindowAsync(handle, DockNativeMethods.SwRestore);
+            restoreAccepted = DockNativeMethods.ShowWindowAsync(handle, DockNativeMethods.SwRestore);
+            if (!restoreAccepted)
+            {
+                var targetElevation = ShellSurfaceNativeMethods.GetWindowElevationStatus(handle);
+                if (targetElevation != WindowElevationStatus.Normal)
+                {
+                    return BuildFocusFailureResult(handle, name, flashOnFailure, stillMinimized: true);
+                }
+            }
         }
 
         var activationTarget = ResolvePopupOrSelf(handle);
         var requestAccepted = DockNativeMethods.SetForegroundWindow(activationTarget);
+        var allowRetryForeground = true;
         for (var pass = 0; pass <= ForegroundConfirmationPasses; pass++)
         {
+            if (cancellationToken.IsCancellationRequested)
+            {
+                return new WindowCommandResult(false, string.Empty);
+            }
+
             if (!IsLiveFocusWindow(target))
             {
                 return new WindowCommandResult(false, "窗口已关闭", NoLiveWindows: true);
@@ -139,30 +185,77 @@ internal static class WindowCommandService
                 return new WindowCommandResult(true, $"已切换到 {name}");
             }
 
-            if (pass > 0 && (Environment.TickCount64 > deadline
-                || !WindowActivationRules.CanRetryForegroundRequest(
-                    originalForeground, foregroundRoot, inputTick, ShellSurfaceNativeMethods.GetLastInputTick())))
+            var userSwitchedElsewhere = foregroundRoot != 0
+                && foregroundRoot != originalForeground
+                && foregroundRoot != targetRoot;
+            if (pass > 0 && userSwitchedElsewhere && !minimized)
             {
                 return new WindowCommandResult(false, string.Empty);
             }
-            if (!requestAccepted && (ShellSurfaceNativeMethods.IsWindowElevated(activationTarget)
-                    || ShellSurfaceNativeMethods.IsForegroundElevated()))
+
+            if (pass > 0 && !WindowActivationRules.CanRetryForegroundRequest(
+                    originalForeground, foregroundRoot, inputTick, ShellSurfaceNativeMethods.GetLastInputTick(), targetRoot))
+            {
+                // Stop retrying focus once the user moves the pointer or interacts elsewhere,
+                // but keep observing whether the window finishes restoring so blocked restores
+                // still report actionable feedback instead of failing silently.
+                allowRetryForeground = false;
+            }
+
+            if (!requestAccepted && (ShellSurfaceNativeMethods.GetWindowElevationStatus(activationTarget) != WindowElevationStatus.Normal
+                    || ShellSurfaceNativeMethods.GetForegroundElevationStatus() != WindowElevationStatus.Normal))
+            {
+                // If an async restore was accepted for a still-minimized window, stop contesting
+                // foreground focus but keep observing until the deadline so busy windows are not
+                // misreported as failed after a single 50 ms tick.
+                if (minimized && restoreAccepted)
+                {
+                    allowRetryForeground = false;
+                }
+                else
+                {
+                    break;
+                }
+            }
+
+            if (Environment.TickCount64 > deadline)
             {
                 break;
             }
-            if (pass is > 0 and < ForegroundConfirmationPasses && !minimized)
+
+            if (allowRetryForeground && pass is > 0 and < ForegroundConfirmationPasses)
             {
-                activationTarget = ResolvePopupOrSelf(handle);
-                requestAccepted = DockNativeMethods.SetForegroundWindow(activationTarget);
+                if (minimized && pass == 1 && !restoreAccepted)
+                {
+                    restoreAccepted = DockNativeMethods.ShowWindowAsync(handle, DockNativeMethods.SwRestore);
+                }
+                if (!minimized)
+                {
+                    activationTarget = ResolvePopupOrSelf(handle);
+                    requestAccepted = DockNativeMethods.SetForegroundWindow(activationTarget);
+                }
             }
+
             if (pass < ForegroundConfirmationPasses)
             {
-                // A cross-thread foreground request completes when the target processes it.
-                await Task.Delay(ForegroundConfirmationDelayMs);
+                // A cross-thread restore/foreground request completes when the target processes it.
+                try
+                {
+                    await Task.Delay(ForegroundConfirmationDelayMs, cancellationToken);
+                }
+                catch (OperationCanceledException)
+                {
+                    return new WindowCommandResult(false, string.Empty);
+                }
             }
         }
 
-        return BuildFocusFailureResult(handle, name, flashOnFailure);
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return new WindowCommandResult(false, string.Empty);
+        }
+
+        return BuildFocusFailureResult(handle, name, flashOnFailure, stillMinimized: DockNativeMethods.IsIconic(handle));
     }
 
     /// <summary>
@@ -783,11 +876,17 @@ internal static class WindowCommandService
         return currentProcessId != 0 && (window.ProcessId == 0 || window.ProcessId == currentProcessId);
     }
 
-    private static WindowCommandResult BuildFocusFailureResult(nint targetHandle, string name, bool flashOnFailure)
+    private static WindowCommandResult BuildFocusFailureResult(
+        nint targetHandle,
+        string name,
+        bool flashOnFailure,
+        bool stillMinimized = false)
     {
-        var targetElevated = ShellSurfaceNativeMethods.IsWindowElevated(ResolvePopupOrSelf(targetHandle));
-        var foregroundElevated = !targetElevated && ShellSurfaceNativeMethods.IsForegroundElevated();
-        if (flashOnFailure && !targetElevated)
+        var targetElevation = ShellSurfaceNativeMethods.GetWindowElevationStatus(ResolvePopupOrSelf(targetHandle));
+        var foregroundElevation = targetElevation == WindowElevationStatus.Normal
+            ? ShellSurfaceNativeMethods.GetForegroundElevationStatus()
+            : WindowElevationStatus.Normal;
+        if (flashOnFailure && targetElevation == WindowElevationStatus.Normal)
         {
             var info = new DockNativeMethods.FlashWindowInfo
             {
@@ -799,9 +898,17 @@ internal static class WindowCommandService
             };
             DockNativeMethods.FlashWindowEx(ref info);
         }
+        var offerTaskbarReveal = stillMinimized
+            || targetElevation != WindowElevationStatus.Normal
+            || foregroundElevation != WindowElevationStatus.Normal;
+        var blockedBy = targetElevation != WindowElevationStatus.Normal
+            ? targetElevation
+            : foregroundElevation;
         return new WindowCommandResult(
             false,
-            WindowActivationRules.FormatSwitchBlockedMessage(name, targetElevated, foregroundElevated));
+            WindowActivationRules.FormatSwitchBlockedMessage(name, targetElevation, foregroundElevation, stillMinimized),
+            OfferTaskbarReveal: offerTaskbarReveal,
+            BlockedByElevation: blockedBy);
     }
 
     /// <summary>

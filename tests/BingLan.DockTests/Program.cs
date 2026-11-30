@@ -84,6 +84,10 @@ Run("Dock 顶层窗口过滤规则：排除零尺寸、穿透阴影与无标题�
 Run("Dock 激活目标选择：WPS 最小化主窗优先于未最小化的禁用辅助窗", TestSelectActivationTarget);
 Run("Dock 只在没有新输入或前台切换时重试激活", TestForegroundRequestRetry);
 Run("Dock 权限隔离提示文案：区分目标提权、前台提权与常规拦截", TestActivationBlockedMessages);
+Run("Dock 代表窗口解析：隐藏或工具窗弹窗不得连带丢弃主窗口", TestRepresentativeWindowResolution);
+Run("Dock 选窗优先级：有标题最小化主窗优先于无标题辅助窗，且尊重最近最小化记录", TestSelectActivationTargetMinimizedTitleOverUntitledHelper);
+Run("Dock 权限三态提示与最小化受阻文案：区分已提权与权限未知", TestElevationThreeStateAndMinimizeMessages);
+Run("自身管理员模式告警规则：仅在资源管理器普通权限时提醒，UAC 关闭不误报", TestProcessElevationWarningRules);
 Run("免激活右键菜单防闪退与外部点击收起状态机", TestMenuDismissState);
 Run("智能隐藏瞬态右键菜单/弹窗宿主重叠与最大化合并规则", TestTransientPopupSmartHideRules);
 Run("Dock 按任务栏和托盘的实际遮挡让位", TestSystemSurfaceYieldAndEdgeInference);
@@ -3081,6 +3085,144 @@ static void TestActivationBlockedMessages()
         "无法打开 Windows 开始菜单，请稍后重试。",
         WindowActivationRules.FormatStartMenuBlockedMessage(taskbarElevated: false, foregroundElevated: false),
         "常规开始菜单失败应保留既有提示");
+}
+
+static void TestRepresentativeWindowResolution()
+{
+    // 主窗口的 GetLastActivePopup 指向隐藏弹窗：弹窗不合格时必须回落到主窗口，不得两者一起落选。
+    const nint mainWindow = 100;
+    const nint hiddenPopup = 101;
+    AssertEqual(
+        mainWindow,
+        WindowActivationRules.ResolveRepresentativeWindow(
+            mainWindow,
+            handle => handle == mainWindow ? hiddenPopup : handle,
+            handle => handle == mainWindow),
+        "隐藏弹窗不应顶替并丢弃主窗口");
+
+    // GetLastActivePopup 指向可见但被样式过滤（如 WS_EX_TOOLWINDOW）的弹窗：同样回落到主窗口。
+    const nint toolPopup = 102;
+    AssertEqual(
+        mainWindow,
+        WindowActivationRules.ResolveRepresentativeWindow(
+            mainWindow,
+            handle => handle == mainWindow ? toolPopup : handle,
+            handle => handle == mainWindow),
+        "被过滤的工具弹窗不应顶替主窗口");
+
+    // 真实可见且合格的模态对话框仍应作为代表窗口。
+    const nint modalDialog = 103;
+    AssertEqual(
+        modalDialog,
+        WindowActivationRules.ResolveRepresentativeWindow(
+            mainWindow,
+            handle => handle == mainWindow ? modalDialog : handle,
+            handle => handle is mainWindow or modalDialog),
+        "合格的可见模态对话框应继续作为代表窗口");
+
+    // 隐藏 RootOwner 拥有真实可见主窗口时，应解析到该主窗口。
+    const nint hiddenOwner = 200;
+    const nint ownedMain = 201;
+    AssertEqual(
+        ownedMain,
+        WindowActivationRules.ResolveRepresentativeWindow(
+            hiddenOwner,
+            handle => handle == hiddenOwner ? ownedMain : handle,
+            handle => handle == ownedMain),
+        "隐藏根所有者应解析到其可见主窗口");
+
+    // 隐藏根所有者 H 同时拥有可见主窗 M 与被过滤的工具窗 T：GetLastActivePopup(H) 指向 T 时，
+    // 算法必须从同根所有者的合格候选中选出 M，避免 M 被一起漏掉。
+    const nint hiddenRoot = 300;
+    const nint ownedMainWindow = 301;
+    const nint ownedToolPopup = 302;
+    AssertEqual(
+        ownedMainWindow,
+        WindowActivationRules.ResolveRepresentativeWindow(
+            hiddenRoot,
+            handle => handle == hiddenRoot ? ownedToolPopup : handle,
+            handle => handle == ownedMainWindow,
+            fallbackEligibleInRootOwner: [ownedMainWindow]),
+        "隐藏根所有者的最近弹窗为工具窗时，应回落到同根下唯一可见主窗口");
+
+    // 弹窗链形成环路时必须安全终止。
+    AssertEqual(
+        mainWindow,
+        WindowActivationRules.ResolveRepresentativeWindow(
+            mainWindow,
+            handle => handle == mainWindow ? hiddenPopup : mainWindow,
+            handle => handle == mainWindow),
+        "环形弹窗链不得死循环且应回落到主窗口");
+}
+
+static void TestSelectActivationTargetMinimizedTitleOverUntitledHelper()
+{
+    var untitledHelper = new WindowCandidateInfo(10, IsMinimized: false, IsEnabled: true, HasEnabledPopup: false, HasTitle: false);
+    var minimizedMain = new WindowCandidateInfo(20, IsMinimized: true, IsEnabled: true, HasEnabledPopup: false, HasTitle: true);
+    var picked = WindowActivationRules.SelectActivationTarget(
+        [untitledHelper, minimizedMain],
+        preferredMinimizedHandle: minimizedMain.Handle);
+    AssertEqual(minimizedMain, picked, "刚被最小化的有标题主窗口应优先于无标题未最小化辅助窗");
+
+    var minimizedEarlier = new WindowCandidateInfo(21, IsMinimized: true, IsEnabled: true, HasEnabledPopup: false, HasTitle: true);
+    var minimizedRecent = new WindowCandidateInfo(22, IsMinimized: true, IsEnabled: true, HasEnabledPopup: false, HasTitle: true);
+    var preferred = WindowActivationRules.SelectActivationTarget(
+        [minimizedEarlier, minimizedRecent],
+        preferredMinimizedHandle: minimizedRecent.Handle);
+    AssertEqual(minimizedRecent, preferred, "多个有标题最小化主窗时应优先还原最近最小化的窗口");
+
+    var visibleMain = new WindowCandidateInfo(30, IsMinimized: false, IsEnabled: true, HasEnabledPopup: false, HasTitle: true);
+    var multiWindow = WindowActivationRules.SelectActivationTarget(
+        [minimizedRecent, visibleMain],
+        preferredMinimizedHandle: minimizedRecent.Handle);
+    AssertEqual(visibleMain, multiWindow, "同组已有未最小化的有标题主窗口时仍优先切到可见主窗口");
+}
+
+static void TestElevationThreeStateAndMinimizeMessages()
+{
+    var elevatedMinimized = WindowActivationRules.FormatSwitchBlockedMessage(
+        "穿越火线",
+        WindowElevationStatus.Elevated,
+        WindowElevationStatus.Normal,
+        stillMinimized: true);
+    Assert(elevatedMinimized.Contains("管理员", StringComparison.Ordinal) && elevatedMinimized.Contains("Alt+Tab", StringComparison.Ordinal),
+        "最小化管理员窗口受阻时应给出管理员说明与切换指引");
+
+    var unknownMinimized = WindowActivationRules.FormatSwitchBlockedMessage(
+        "WeGame",
+        WindowElevationStatus.Unknown,
+        WindowElevationStatus.Normal,
+        stillMinimized: true);
+    Assert(unknownMinimized.Contains("无法读取", StringComparison.Ordinal) && unknownMinimized.Contains("WeGame", StringComparison.Ordinal),
+        "权限查询被拒时应提示权限未知而非断言一定为管理员");
+
+    var unknownMinimize = WindowActivationRules.FormatMinimizeBlockedMessage("WeGame", WindowElevationStatus.Unknown);
+    Assert(unknownMinimize.Contains("无法读取", StringComparison.Ordinal) && unknownMinimize.Contains("最小化", StringComparison.Ordinal),
+        "最小化受阻且权限未知时应准确提示");
+
+    Assert(
+        WindowActivationRules.CanRetryForegroundRequest(1, 5, 100, 100, targetRoot: 5),
+        "前台切换到了目标根窗口自身时不应误判为用户切走");
+}
+
+static void TestProcessElevationWarningRules()
+{
+    Assert(ProcessElevationWarningRules.ShouldWarnElevatedHost(currentProcessElevated: true, explorerElevated: false),
+        "冰蓝提权且资源管理器为普通权限时应提醒");
+    Assert(!ProcessElevationWarningRules.ShouldWarnElevatedHost(currentProcessElevated: true, explorerElevated: true),
+        "UAC 关闭导致资源管理器本身也提权时不得误报");
+    Assert(!ProcessElevationWarningRules.ShouldWarnElevatedHost(currentProcessElevated: false, explorerElevated: false),
+        "普通权限运行时不应告警");
+    Assert(ProcessElevationWarningRules.ShouldWarnElevatedHost(currentProcessElevated: true, explorerElevation: WindowElevationStatus.Normal),
+        "仅当明确读到资源管理器为普通权限时才告警");
+    Assert(!ProcessElevationWarningRules.ShouldWarnElevatedHost(currentProcessElevated: true, explorerElevation: WindowElevationStatus.Unknown),
+        "无法读取资源管理器权限时不得误报");
+    Assert(!ProcessElevationWarningRules.ShouldWarnElevatedHost(currentProcessElevated: true, explorerElevation: WindowElevationStatus.Elevated),
+        "资源管理器同样提权时不得告警");
+    Assert(!string.IsNullOrWhiteSpace(ProcessElevationWarningRules.BannerDescription)
+        && !string.IsNullOrWhiteSpace(ProcessElevationWarningRules.CompatibilityHint)
+        && !string.IsNullOrWhiteSpace(ProcessElevationWarningRules.RestartStillElevatedMessage),
+        "管理员模式告警说明与兼容设置指引不得为空");
 }
 
 static void TestMenuDismissState()

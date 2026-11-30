@@ -24,11 +24,49 @@ internal sealed class WindowCatalog
 
         lock (_cacheGate)
         {
+            var eligibleCandidates = new List<(nint Window, bool AppWindow, nint RootOwner)>();
+            var eligibleByRootOwner = new Dictionary<nint, List<nint>>();
             DockNativeMethods.EnumWindows((window, _) =>
             {
-                if (!ShouldInclude(window, shell))
+                if (!IsEligibleTopLevelCandidate(window, shell, out var appWindow))
                 {
                     return true;
+                }
+
+                var rootOwner = appWindow ? 0 : DockNativeMethods.GetAncestor(window, DockNativeMethods.GaRootOwner);
+                eligibleCandidates.Add((window, appWindow, rootOwner));
+                if (!appWindow && rootOwner != 0)
+                {
+                    if (!eligibleByRootOwner.TryGetValue(rootOwner, out var list))
+                    {
+                        list = [];
+                        eligibleByRootOwner.Add(rootOwner, list);
+                    }
+                    list.Add(window);
+                }
+                return true;
+            }, 0);
+
+            var eligibleSet = new HashSet<nint>(eligibleCandidates.Select(entry => entry.Window));
+            var representativeCache = new Dictionary<nint, nint>();
+            foreach (var (window, appWindow, rootOwner) in eligibleCandidates)
+            {
+                if (!appWindow && rootOwner != 0)
+                {
+                    if (!representativeCache.TryGetValue(rootOwner, out var representative))
+                    {
+                        eligibleByRootOwner.TryGetValue(rootOwner, out var sameRootCandidates);
+                        representative = WindowActivationRules.ResolveRepresentativeWindow(
+                            rootOwner,
+                            DockNativeMethods.GetLastActivePopup,
+                            candidate => eligibleSet.Contains(candidate),
+                            sameRootCandidates);
+                        representativeCache.Add(rootOwner, representative);
+                    }
+                    if (window != representative)
+                    {
+                        continue;
+                    }
                 }
 
                 // The app's own cards, dock and guides are tool windows and already left out;
@@ -36,7 +74,7 @@ internal sealed class WindowCatalog
                 DockNativeMethods.GetWindowThreadProcessId(window, out var processId);
                 if (processId == 0)
                 {
-                    return true;
+                    continue;
                 }
 
                 seenWindows.Add(window);
@@ -56,8 +94,7 @@ internal sealed class WindowCatalog
                     window == foreground
                         || GetRootOwnerOrSelf(window) == foregroundRootOwner,
                     DockNativeMethods.IsIconic(window)));
-                return true;
-            }, 0);
+            }
 
             if (_windowAumidCache.Count > seenWindows.Count)
             {
@@ -149,6 +186,33 @@ internal sealed class WindowCatalog
 
     internal static bool ShouldInclude(nint window, nint shell)
     {
+        if (!IsEligibleTopLevelCandidate(window, shell, out var appWindow))
+        {
+            return false;
+        }
+
+        if (appWindow)
+        {
+            return true;
+        }
+
+        var rootOwner = DockNativeMethods.GetAncestor(window, DockNativeMethods.GaRootOwner);
+        if (rootOwner == 0)
+        {
+            return true;
+        }
+
+        var representative = WindowActivationRules.ResolveRepresentativeWindow(
+            rootOwner,
+            DockNativeMethods.GetLastActivePopup,
+            candidate => candidate == window || IsEligibleTopLevelCandidate(candidate, shell, out _));
+
+        return window == representative;
+    }
+
+    private static bool IsEligibleTopLevelCandidate(nint window, nint shell, out bool appWindow)
+    {
+        appWindow = false;
         if (window == 0
             || window == shell
             || !DockNativeMethods.IsWindowVisible(window))
@@ -157,7 +221,7 @@ internal sealed class WindowCatalog
         }
 
         var extendedStyle = (long)NativeMethods.GetWindowLongPtr(window, NativeMethods.GwlExStyle);
-        var appWindow = (extendedStyle & NativeMethods.WsExAppWindow) != 0;
+        appWindow = (extendedStyle & NativeMethods.WsExAppWindow) != 0;
         var isToolWindow = (extendedStyle & NativeMethods.WsExToolWindow) != 0;
         var isNoActivate = (extendedStyle & DockNativeMethods.WsExNoActivate) != 0;
         var isCloaked = DockNativeMethods.DwmGetWindowAttribute(
@@ -192,48 +256,17 @@ internal sealed class WindowCatalog
             }
         }
 
-        if (!WindowActivationRules.ShouldIncludeTopLevelWindow(
-                appWindow,
-                isToolWindow,
-                isNoActivate,
-                isCloaked,
-                isMinimized,
-                isLayeredClickThrough,
-                isDisabled,
-                hasTitle,
-                width,
-                height))
-        {
-            return false;
-        }
-
-        if (appWindow)
-        {
-            return true;
-        }
-
-        var rootOwner = DockNativeMethods.GetAncestor(window, DockNativeMethods.GaRootOwner);
-        if (rootOwner == 0)
-        {
-            return true;
-        }
-
-        var representative = rootOwner;
-        while (true)
-        {
-            var popup = DockNativeMethods.GetLastActivePopup(representative);
-            if (popup == representative)
-            {
-                break;
-            }
-            representative = popup;
-            if (DockNativeMethods.IsWindowVisible(representative))
-            {
-                break;
-            }
-        }
-
-        return window == representative;
+        return WindowActivationRules.ShouldIncludeTopLevelWindow(
+            appWindow,
+            isToolWindow,
+            isNoActivate,
+            isCloaked,
+            isMinimized,
+            isLayeredClickThrough,
+            isDisabled,
+            hasTitle,
+            width,
+            height);
     }
 
     private static string GetTitle(nint window)

@@ -62,6 +62,7 @@ public sealed partial class WidgetCoordinator : IDisposable
     private readonly DockIconStore _iconStore;
     private readonly AppUpdater _updater;
     private TrayMenuItem? _updateMenuItem;
+    private TrayMenuItem? _elevatedModeMenuItem;
     private TrayMenuItem? _launcherMenuItem;
     private TrayMenuItem? _peekMenuItem;
     private Action? _balloonClicked;
@@ -93,6 +94,8 @@ public sealed partial class WidgetCoordinator : IDisposable
     private Task<Exception?>? _deferredSave;
     private readonly string[] _launchArguments;
     private readonly bool _showOnboarding;
+    private bool _isHostUnexpectedlyElevated;
+    private bool _restartingUnelevated;
     private AppState _state;
     private DesktopStyleState _lastAppliedStyle;
     private SettingsWindow? _settingsWindow;
@@ -114,6 +117,7 @@ public sealed partial class WidgetCoordinator : IDisposable
     {
         _showOnboarding = showOnboarding;
         _interactiveQa = interactiveQa;
+        _isHostUnexpectedlyElevated = EvaluateHostUnexpectedlyElevated();
         _launchArguments = interactiveQa ? ["--interactive-qa"] : [];
         _startup = new StartupRegistration(
             Environment.ProcessPath ?? string.Empty,
@@ -171,6 +175,7 @@ public sealed partial class WidgetCoordinator : IDisposable
         _taskbarFullHide.Failed += OnTaskbarFullHideFailed;
         _taskbarFullHide.Restored += () => _ = ApplyTaskbarModeAsync();
         _taskbarFullHide.EdgeBlockingChanged += _cornerReveal.SetFullHideBlocking;
+        _taskbarFullHide.SwitchRevealChanged += () => _dock.RefreshForegroundStates();
         ShellSurfaceService.PrepareTaskbar = _taskbarFullHide.RevealAsync;
         _taskbar.AutoHideTakenOver += () =>
         {
@@ -198,6 +203,9 @@ public sealed partial class WidgetCoordinator : IDisposable
         _dock.ResolveTopBarReservedBottomPx = _topBar.GetReservedBottomForMonitor;
         _topBar.ResolveBottomDockTop = _dock.GetBottomDockTopForMonitor;
         _dock.TryOpenTrayForApplication = TryOpenTrayForApplication;
+        _dock.CanRevealHiddenTaskbar = () => _taskbarFullHide.IsActive;
+        _dock.IsTemporaryTaskbarRevealActive = () => _taskbarFullHide.IsTemporarySwitchRevealActive;
+        _dock.TryRevealHiddenTaskbarAsync = monitor => _taskbarFullHide.RevealTemporarilyForSwitchAsync(monitor);
         StartupLog.Open(_store.DataDirectory);
         UiDiagnostics.Start(
             Dispatcher.CurrentDispatcher,
@@ -410,6 +418,15 @@ public sealed partial class WidgetCoordinator : IDisposable
             }
         }
         ScheduleSave();
+        if (_isHostUnexpectedlyElevated && !_interactiveQa)
+        {
+            _balloonClicked = () => OpenSettings("General");
+            _trayIcon.ShowBalloonTip(
+                6000,
+                ProcessElevationWarningRules.StartupBalloonTitle,
+                ProcessElevationWarningRules.StartupBalloonMessage,
+                TrayTipKind.Warning);
+        }
         _updater.Start();
         ScheduleIdleMemoryTrim(StartupMemoryTrimDelay);
     }
@@ -1803,6 +1820,8 @@ public sealed partial class WidgetCoordinator : IDisposable
                 CanChangeStartup = _startup.CanModify,
                 IsStartupEnabled = _startup.IsEnabled,
                 SetStartupEnabled = _startup.SetEnabled,
+                IsHostUnexpectedlyElevated = RefreshHostUnexpectedlyElevated,
+                RestartUnelevatedAsync = RestartUnelevatedAsync,
                 PrimaryTodoId = () => ScreenProfileAccessor.GetPrimaryTodoId(_state, screenKey: null),
                 DataDirectory = _store.DataDirectory,
                 OpenDataDirectory = OpenDataDirectory,
@@ -3419,6 +3438,121 @@ public sealed partial class WidgetCoordinator : IDisposable
         Exit();
     }
 
+    private static bool EvaluateHostUnexpectedlyElevated() =>
+        ProcessElevationWarningRules.ShouldWarnElevatedHost(
+            Environment.IsPrivilegedProcess,
+            ShellSurfaceNativeMethods.GetExplorerElevationStatus());
+
+    private bool RefreshHostUnexpectedlyElevated()
+    {
+        _isHostUnexpectedlyElevated = EvaluateHostUnexpectedlyElevated();
+        if (_elevatedModeMenuItem is not null)
+        {
+            _elevatedModeMenuItem.Visible = _isHostUnexpectedlyElevated;
+        }
+        return _isHostUnexpectedlyElevated;
+    }
+
+    private async Task<string?> RestartUnelevatedAsync()
+    {
+        if (_restartingUnelevated || _isExiting)
+        {
+            return null;
+        }
+        var executable = Environment.ProcessPath;
+        if (string.IsNullOrWhiteSpace(executable))
+        {
+            return ProcessElevationWarningRules.RestartFailedMessage;
+        }
+
+        _restartingUnelevated = true;
+        string? handoffPath = null;
+        try
+        {
+            if (!TrySaveNow())
+            {
+                return ProcessElevationWarningRules.RestartSaveFailedMessage;
+            }
+
+            Directory.CreateDirectory(_store.DataDirectory);
+            handoffPath = Path.Combine(_store.DataDirectory, $"handoff-{Guid.NewGuid():N}.status");
+            var args = _launchArguments
+                .Append(App.WaitForPreviousInstanceSwitch)
+                .Append($"{App.WaitForPreviousPidSwitchPrefix}{Environment.ProcessId}")
+                .Append($"{App.UnelevatedHandoffSwitchPrefix}{handoffPath}")
+                .Select(arg => arg.Contains(' ') ? $"\"{arg}\"" : arg);
+            var arguments = string.Join(" ", args);
+
+            var launched = await ShellSurfaceNativeMethods.TryLaunchUnelevatedViaExplorerAsync(
+                executable,
+                arguments,
+                timeoutMs: 5000);
+            if (!launched)
+            {
+                return ProcessElevationWarningRules.RestartFailedMessage;
+            }
+
+            var handoffStatus = await WaitForHandoffStatusAsync(handoffPath, timeoutMs: 5000);
+            if (string.Equals(handoffStatus, "normal", StringComparison.OrdinalIgnoreCase))
+            {
+                Exit();
+                return null;
+            }
+            if (string.Equals(handoffStatus, "elevated", StringComparison.OrdinalIgnoreCase))
+            {
+                return ProcessElevationWarningRules.RestartStillElevatedMessage;
+            }
+            return ProcessElevationWarningRules.RestartUnconfirmedMessage;
+        }
+        finally
+        {
+            if (handoffPath is not null)
+            {
+                try
+                {
+                    if (File.Exists(handoffPath))
+                    {
+                        File.Delete(handoffPath);
+                    }
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    Debug.WriteLine($"清理降权重启握手文件失败：{exception}");
+                }
+            }
+            _restartingUnelevated = false;
+        }
+    }
+
+    private static async Task<string?> WaitForHandoffStatusAsync(string handoffPath, int timeoutMs)
+    {
+        var deadline = Environment.TickCount64 + timeoutMs;
+        while (true)
+        {
+            if (File.Exists(handoffPath))
+            {
+                try
+                {
+                    var text = File.ReadAllText(handoffPath).Trim();
+                    if (!string.IsNullOrEmpty(text))
+                    {
+                        return text;
+                    }
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    // File may still be flushing; retry briefly.
+                }
+            }
+
+            if (Environment.TickCount64 >= deadline)
+            {
+                return null;
+            }
+            await Task.Delay(80);
+        }
+    }
+
     private void OpenDataDirectory()
     {
         Directory.CreateDirectory(_store.DataDirectory);
@@ -3888,21 +4022,26 @@ public sealed partial class WidgetCoordinator : IDisposable
         UpdateLegacyRootNotice(allowAutoShow: false);
     }
 
-    private void SaveNow()
+    private void SaveNow() => _ = TrySaveNow();
+
+    private bool TrySaveNow()
     {
         _saveTimer.Stop();
         _deferredSave = null;
         CaptureAll();
+        var saved = false;
         try
         {
             _store.Save(_state);
             _saveFailureShown = false;
+            saved = true;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException)
         {
             ReportSaveFailure(exception);
         }
         UpdateLegacyRootNotice(allowAutoShow: false);
+        return saved;
     }
 
     private void ReportSaveFailure(Exception exception)
@@ -4099,6 +4238,8 @@ public sealed partial class WidgetCoordinator : IDisposable
         var trayIcon = new TrayIconHost(_trayBaseText);
         _legacyRootNoticeMenuItem = trayIcon.AddItem("原桌面卡片未显示…", OpenLegacyRootNoticeFromTray);
         _legacyRootNoticeMenuItem.Visible = false;
+        _elevatedModeMenuItem = trayIcon.AddItem("当前为管理员模式 · 切回普通权限…", () => OpenSettings("General"));
+        _elevatedModeMenuItem.Visible = _isHostUnexpectedlyElevated;
         _launcherMenuItem = trayIcon.AddItem("打开冰蓝总览卡", ToggleLauncherPanel);
         _launcherMenuItem.Visible = _state.LauncherEnabled && !_gameModeActive;
         _peekMenuItem = trayIcon.AddItem("临时浮起文件收纳盒", TogglePeekFileBoxes);

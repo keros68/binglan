@@ -3652,6 +3652,37 @@
                     <TextBlock Style="{StaticResource PageSubtitleStyle}"
                                Text="开机启动、检查更新、全局快捷键、备份与数据管理。"/>
 
+                    <Border x:Name="ElevatedProcessCard"
+                            Margin="0,8,0,8"
+                            Style="{StaticResource SettingsPanelStyle}"
+                            BorderBrush="{DynamicResource IceActionBrush}"
+                            Visibility="Collapsed">
+                        <StackPanel>
+                            <TextBlock x:Name="ElevatedProcessTitleText"
+                                       FontSize="15"
+                                       FontWeight="SemiBold"/>
+                            <TextBlock x:Name="ElevatedProcessBodyText"
+                                       Margin="0,6,0,0"
+                                       Style="{StaticResource CaptionStyle}"
+                                       TextWrapping="Wrap"/>
+                            <TextBlock x:Name="ElevatedProcessCompatHintText"
+                                       Margin="0,6,0,0"
+                                       Style="{StaticResource CaptionStyle}"
+                                       TextWrapping="Wrap"/>
+                            <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                <Button x:Name="RestartUnelevatedButton"
+                                        Content="以普通权限重启"
+                                        Click="RestartUnelevated_Click"/>
+                                <TextBlock x:Name="RestartUnelevatedStatusText"
+                                           Margin="12,0,0,0"
+                                           VerticalAlignment="Center"
+                                           Style="{StaticResource CaptionStyle}"
+                                           TextWrapping="Wrap"
+                                           Visibility="Collapsed"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
                     <TextBlock Style="{StaticResource SectionHeaderStyle}" Text="启动与更新"/>
                     <local:SettingsGroup>
                         <local:SettingsRow Header="登录 Windows 时启动冰蓝桌面" local:SettingsSearch.Keywords="开机启动 自启 开机">

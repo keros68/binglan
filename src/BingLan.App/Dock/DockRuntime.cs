@@ -77,6 +77,15 @@ internal sealed class DockRuntime
         }
     }
 
+    internal Task<IReadOnlyList<TrackedWindow>> CaptureFreshAsync()
+    {
+        lock (_gate)
+        {
+            _snapshotTick = Environment.TickCount64;
+            return _snapshot = Task.Run(_catalog.Capture);
+        }
+    }
+
     // All Dock windows share the same pins and dispatcher. Their window updates use the
     // latest completed match immediately; native process enumeration never holds up activation.
     internal IReadOnlySet<DockBackgroundPinMatch> GetBackgroundPins(IReadOnlyList<DockPinnedApp> pins)

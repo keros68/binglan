@@ -60,6 +60,9 @@ internal sealed class DockHost : IDisposable
         return null;
     }
     internal Func<nint, bool>? TryOpenTrayForApplication { get; set; }
+    internal Func<bool>? CanRevealHiddenTaskbar { get; set; }
+    internal Func<bool>? IsTemporaryTaskbarRevealActive { get; set; }
+    internal Func<nint, Task<bool>>? TryRevealHiddenTaskbarAsync { get; set; }
     internal Func<bool> IsLauncherEnabled { get; set; } = () => true;
     internal Func<IReadOnlyDictionary<string, ScreenSurfacePreferences>?>? ReadScreenPreferences { get; set; }
     internal Func<string, ScreenSurfacePreferences?>? GetOrCreateScreenPreferences { get; set; }
@@ -75,6 +78,11 @@ internal sealed class DockHost : IDisposable
     internal void RefreshAdaptiveAppearance()
     {
         foreach (var window in _windows.Values.ToArray()) window.RefreshAdaptiveAppearance();
+    }
+
+    internal void RefreshForegroundStates()
+    {
+        foreach (var window in _windows.Values.ToArray()) window.RefreshForegroundState();
     }
 
     internal bool IsSuppressed => _suppressed;
@@ -179,6 +187,9 @@ internal sealed class DockHost : IDisposable
             ResolvePanelForeground = ResolvePanelForeground,
             ResolveTopBarReservedBottomPx = ResolveTopBarReservedBottomPx,
             TryOpenTrayForApplication = TryOpenTrayForApplication,
+            CanRevealHiddenTaskbar = CanRevealHiddenTaskbar,
+            IsTemporaryTaskbarRevealActive = IsTemporaryTaskbarRevealActive,
+            TryRevealHiddenTaskbarAsync = TryRevealHiddenTaskbarAsync,
             LauncherEnabled = IsLauncherEnabled()
         };
         if (LauncherRequested is not null)
@@ -188,7 +199,13 @@ internal sealed class DockHost : IDisposable
         window.DockStateChanged += _stateChanged;
         window.SharedItemsChanged += RefreshSharedItems;
         window.SettingsRequested += _openSettings;
-        window.CommandFailed += _notify;
+        window.CommandFailed += message =>
+        {
+            if (!window.LastCommandFailureShownInline)
+            {
+                _notify(message);
+            }
+        };
         window.ShellRecovered += () => ShellRecovered?.Invoke();
         window.ExplorerNotified += () => ExplorerNotified?.Invoke();
         window.ShowDesktopTriggered += () => ShowDesktopTriggered?.Invoke();

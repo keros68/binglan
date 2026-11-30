@@ -12,16 +12,26 @@ internal sealed class SingleInstanceGate : IDisposable
 
     public static bool TryAcquire(string name, out SingleInstanceGate? gate)
     {
-        var mutex = new Mutex(initiallyOwned: true, name, out var createdNew);
-        if (!createdNew)
+        try
         {
-            mutex.Dispose();
+            var mutex = new Mutex(initiallyOwned: true, name, out var createdNew);
+            if (!createdNew)
+            {
+                mutex.Dispose();
+                gate = null;
+                return false;
+            }
+
+            gate = new SingleInstanceGate(mutex);
+            return true;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            // Another instance running at a higher integrity level currently holds the mutex.
+            // Treat it as occupied so "--wait-for-previous" can retry until it exits.
             gate = null;
             return false;
         }
-
-        gate = new SingleInstanceGate(mutex);
-        return true;
     }
 
     public void Dispose()

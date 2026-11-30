@@ -2451,6 +2451,40 @@ public partial class SettingsWindow : Window
         }
         DataDirectoryText.Text = _maintenance.DataDirectory;
         UninstallRow.Visibility = _maintenance.CanUninstall ? Visibility.Visible : Visibility.Collapsed;
+        if (_maintenance.IsHostUnexpectedlyElevated())
+        {
+            ElevatedProcessTitleText.Text = ProcessElevationWarningRules.BannerTitle;
+            ElevatedProcessBodyText.Text = ProcessElevationWarningRules.BannerDescription;
+            ElevatedProcessCompatHintText.Text = ProcessElevationWarningRules.CompatibilityHint;
+            ElevatedProcessCard.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            ElevatedProcessCard.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private async void RestartUnelevated_Click(object sender, RoutedEventArgs e)
+    {
+        RestartUnelevatedButton.IsEnabled = false;
+        RestartUnelevatedStatusText.Text = "正在保存设置并以普通权限启动新实例…";
+        RestartUnelevatedStatusText.Visibility = Visibility.Visible;
+        try
+        {
+            var failureMessage = await _maintenance.RestartUnelevatedAsync();
+            if (!string.IsNullOrWhiteSpace(failureMessage))
+            {
+                RestartUnelevatedButton.IsEnabled = true;
+                RestartUnelevatedStatusText.Text = failureMessage;
+                RestartUnelevatedStatusText.Visibility = Visibility.Visible;
+            }
+        }
+        catch (Exception)
+        {
+            RestartUnelevatedButton.IsEnabled = true;
+            RestartUnelevatedStatusText.Text = ProcessElevationWarningRules.RestartFailedMessage;
+            RestartUnelevatedStatusText.Visibility = Visibility.Visible;
+        }
     }
 
     private void StartupCheckBox_Changed(object sender, RoutedEventArgs e)

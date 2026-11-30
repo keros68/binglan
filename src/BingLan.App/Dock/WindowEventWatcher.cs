@@ -38,6 +38,9 @@ internal sealed class WindowEventWatcher : IDisposable
     /// <summary>Raised on the next input turn after the foreground window changes, without the snapshot debounce.</summary>
     internal event Action? ForegroundChanged;
 
+    /// <summary>Raised when a top-level window starts minimizing, carrying its handle.</summary>
+    internal event Action<nint>? WindowMinimized;
+
     internal int Start()
     {
         Hook(DockNativeMethods.EventSystemForeground, DockNativeMethods.EventSystemForeground, isObjectRange: false);
@@ -91,6 +94,15 @@ internal sealed class WindowEventWatcher : IDisposable
             return;
         }
         UiDiagnostics.Hit(UiActivity.WindowEvent);
+
+        if (message.EventType == DockNativeMethods.EventSystemMinimizeStart && message.Window != 0)
+        {
+            var minimizedWindow = message.Window;
+            _dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+            {
+                if (Volatile.Read(ref _disposed) == 0) WindowMinimized?.Invoke(minimizedWindow);
+            });
+        }
 
         if (message.EventType == DockNativeMethods.EventSystemForeground
             && Interlocked.CompareExchange(ref _foregroundQueued, 1, 0) == 0)

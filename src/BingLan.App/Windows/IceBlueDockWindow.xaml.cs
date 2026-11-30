@@ -76,6 +76,7 @@ public partial class IceBlueDockWindow : Window
     private bool _refreshQueued;
     private int _sharedItemsVersion;
     private bool _menuOpen;
+    private bool _hintOpen;
     private bool _revealPending;
     private bool _suppressedBySystemMenu;
     private bool _hiddenBySmartHide;
@@ -90,7 +91,11 @@ public partial class IceBlueDockWindow : Window
     private readonly DockGlassSurface _glass;
     private bool _trueFullScreenForeground;
     private nint _lastApplicationForeground;
+    private readonly Dictionary<uint, nint> _lastMinimizedByPid = [];
+    private int _invokeGeneration;
+    private CancellationTokenSource? _invokeCts;
     private NonActivatingPopupMenu? _openMenu;
+    private NonActivatingHintPopup? _openHint;
     private DateTimeOffset _lastReservationAttempt;
     private readonly DockAttention _attention = new();
     private readonly DockToggleCooldown _toggleCooldown;
@@ -221,6 +226,13 @@ public partial class IceBlueDockWindow : Window
         {
             if (!_closing) UpdateForForeground();
         };
+        _watcher.WindowMinimized += handle =>
+        {
+            if (!_closing && handle != 0)
+            {
+                RecordMinimizedWindow(handle);
+            }
+        };
         // The poll cannot catch the maximize click itself; the accessibility event
         // can, so the reservation release and the collapse start on the same beat as
         // the window's own maximize animation.
@@ -349,6 +361,10 @@ public partial class IceBlueDockWindow : Window
     internal Func<nint, nint>? ResolvePanelForeground { get; init; }
     internal Func<MonitorSnapshot, int?>? ResolveTopBarReservedBottomPx { get; init; }
     internal Func<nint, bool>? TryOpenTrayForApplication { get; init; }
+    internal Func<bool>? CanRevealHiddenTaskbar { get; init; }
+    internal Func<bool>? IsTemporaryTaskbarRevealActive { get; init; }
+    internal Func<nint, Task<bool>>? TryRevealHiddenTaskbarAsync { get; init; }
+    internal bool LastCommandFailureShownInline { get; private set; }
 
     internal bool HasAttention => _attention.Count > 0;
 
@@ -823,11 +839,13 @@ public partial class IceBlueDockWindow : Window
     private void OnClosing(object? sender, CancelEventArgs e)
     {
         _closing = true;
+        InvalidatePendingInvocations();
         if (_openMenu is { } menu)
         {
             menu.IsOpen = false;
             _openMenu = null;
         }
+        CloseActionHint();
         EndExternalDrag();
         _glass.Dispose();
         _morph.Snap();
@@ -1390,7 +1408,7 @@ public partial class IceBlueDockWindow : Window
             }
             else
             {
-                Invoke(current);
+                InvokeFromButton(current, button);
             }
         };
         button.MouseUp += (_, eventArgs) =>
@@ -1845,8 +1863,14 @@ public partial class IceBlueDockWindow : Window
         return brush;
     }
 
-    private async void Invoke(DockItem item)
+    private async void Invoke(DockItem item) => await InvokeCoreAsync(item, anchor: null);
+
+    private async void InvokeFromButton(DockItem item, UIElement anchor) => await InvokeCoreAsync(item, anchor);
+
+    private async Task InvokeCoreAsync(DockItem item, UIElement? anchor)
     {
+        var (generation, cancellationToken) = BeginInvocation();
+        CloseActionHint();
         var displayName = DisplayNameOf(item);
         var launchTarget = item.LaunchTarget;
         var attentionEntries = _attention.EntriesFor(item);
@@ -1876,6 +1900,10 @@ public partial class IceBlueDockWindow : Window
             {
                 latestInstancePids = await Task.Run(() =>
                     WindowCommandService.ResolveInstanceProcessIds(latest.ProcessId, latest.ExecutablePath));
+                if (!IsInvocationCurrent(generation))
+                {
+                    return;
+                }
             }
             else
             {
@@ -1891,10 +1919,18 @@ public partial class IceBlueDockWindow : Window
             if (instanceWindows.Length > 0)
             {
                 var exactWindow = instanceWindows.Any(MatchesAttentionWindow) ? latest.Window : 0;
-                var result = await WindowCommandService.FocusAttentionAsync(instanceWindows, exactWindow, displayName);
+                var result = await WindowCommandService.FocusAttentionAsync(
+                    instanceWindows,
+                    exactWindow,
+                    displayName,
+                    cancellationToken);
+                if (!IsInvocationCurrent(generation))
+                {
+                    return;
+                }
                 if (!result.NoLiveWindows)
                 {
-                    Report(result);
+                    ReportWithAnchor(result, anchor);
                     return;
                 }
                 RefreshWindows();
@@ -1903,7 +1939,7 @@ public partial class IceBlueDockWindow : Window
             var targetPin = launchTarget ?? CreateTransientRevealPin(item, latest.ExecutablePath, displayName);
             if (targetPin is not null)
             {
-                await RevealOrLaunchWithAttentionAsync(targetPin, latest);
+                await RevealOrLaunchWithAttentionAsync(targetPin, latest, anchor, generation);
             }
             else
             {
@@ -1911,7 +1947,7 @@ public partial class IceBlueDockWindow : Window
                 {
                     RefreshAttentionBadges();
                 }
-                Report(new WindowCommandResult(false, $"未找到 {displayName} 提醒对应的窗口"));
+                ReportWithAnchor(new WindowCommandResult(false, $"未找到 {displayName} 提醒对应的窗口"), anchor);
             }
             return;
         }
@@ -1921,19 +1957,54 @@ public partial class IceBlueDockWindow : Window
             var result = await WindowCommandService.ToggleAsync(
                 item.Group,
                 _toggleCooldown,
-                displayName);
+                displayName,
+                preferredMinimizedHandle: ResolvePreferredMinimizedHandle(item.Group),
+                cancellationToken: cancellationToken);
+            if (!IsInvocationCurrent(generation))
+            {
+                return;
+            }
             if (!result.NoLiveWindows)
             {
-                Report(result);
+                ReportWithAnchor(result, anchor);
                 return;
             }
 
-            RefreshWindows();
+            // If the app recreated its window handle right before the click, force a fresh
+            // capture once before giving up or falling back to launch.
+            var refreshedGroup = await FindRefreshedGroupAsync(item);
+            if (!IsInvocationCurrent(generation))
+            {
+                return;
+            }
+            if (refreshedGroup is not null)
+            {
+                var retryResult = await WindowCommandService.ToggleAsync(
+                    refreshedGroup,
+                    _toggleCooldown,
+                    displayName,
+                    preferredMinimizedHandle: ResolvePreferredMinimizedHandle(refreshedGroup),
+                    cancellationToken: cancellationToken);
+                RefreshWindows();
+                if (!IsInvocationCurrent(generation))
+                {
+                    return;
+                }
+                if (!retryResult.NoLiveWindows)
+                {
+                    ReportWithAnchor(retryResult, anchor);
+                    return;
+                }
+            }
+            else
+            {
+                RefreshWindows();
+            }
         }
 
         if (discardedExpiredAttention)
         {
-            Report(new WindowCommandResult(false, $"未找到 {displayName} 提醒对应的窗口"));
+            ReportWithAnchor(new WindowCommandResult(false, $"未找到 {displayName} 提醒对应的窗口"), anchor);
             return;
         }
         if (launchTarget is null)
@@ -1951,14 +2022,104 @@ public partial class IceBlueDockWindow : Window
         _revealPending = true;
         try
         {
-            ReportCommandResult(await WindowCommandService.RevealOrLaunchAsync(
+            var revealResult = await WindowCommandService.RevealOrLaunchAsync(
                 launchTarget,
-                launchCooldown: _launchCooldown));
+                launchCooldown: _launchCooldown);
+            if (!IsInvocationCurrent(generation))
+            {
+                return;
+            }
+            ReportCommandResultWithAnchor(revealResult, anchor);
         }
         finally
         {
             _revealPending = false;
         }
+    }
+
+    private (int Generation, CancellationToken Token) BeginInvocation()
+    {
+        var generation = ++_invokeGeneration;
+        _invokeCts?.Cancel();
+        _invokeCts?.Dispose();
+        _invokeCts = new CancellationTokenSource();
+        return (generation, _invokeCts.Token);
+    }
+
+    private void InvalidatePendingInvocations()
+    {
+        _invokeGeneration++;
+        _invokeCts?.Cancel();
+        _invokeCts?.Dispose();
+        _invokeCts = null;
+    }
+
+    private bool IsInvocationCurrent(int generation) =>
+        !_closing && generation == _invokeGeneration;
+
+    private void RecordMinimizedWindow(nint handle)
+    {
+        DockNativeMethods.GetWindowThreadProcessId(handle, out var pid);
+        if (pid == 0)
+        {
+            return;
+        }
+        if (_lastMinimizedByPid.Count >= 64 && !_lastMinimizedByPid.ContainsKey(pid))
+        {
+            foreach (var stalePid in _lastMinimizedByPid
+                         .Where(pair => !DockNativeMethods.IsWindow(pair.Value) || !DockNativeMethods.IsIconic(pair.Value))
+                         .Select(pair => pair.Key)
+                         .ToArray())
+            {
+                _lastMinimizedByPid.Remove(stalePid);
+            }
+            if (_lastMinimizedByPid.Count >= 64)
+            {
+                _lastMinimizedByPid.Remove(_lastMinimizedByPid.Keys.First());
+            }
+        }
+        _lastMinimizedByPid[pid] = handle;
+    }
+
+    private nint ResolvePreferredMinimizedHandle(WindowGroup group)
+    {
+        foreach (var window in group.Windows)
+        {
+            if (window.ProcessId != 0
+                && _lastMinimizedByPid.TryGetValue(window.ProcessId, out var handle)
+                && handle == window.Handle
+                && DockNativeMethods.IsWindow(handle)
+                && DockNativeMethods.IsIconic(handle))
+            {
+                return handle;
+            }
+        }
+        return 0;
+    }
+
+    private async Task<WindowGroup?> FindRefreshedGroupAsync(DockItem item)
+    {
+        var snapshot = await _runtime.CaptureFreshAsync();
+        if (_closing)
+        {
+            return null;
+        }
+
+        var groups = WindowGrouping.Group(snapshot);
+        if (item.Group is { } original)
+        {
+            var byKey = groups.FirstOrDefault(group =>
+                string.Equals(group.Key, original.Key, StringComparison.OrdinalIgnoreCase));
+            if (byKey is not null)
+            {
+                return byKey;
+            }
+        }
+        if (item.Pinned is { } pinned)
+        {
+            return groups.FirstOrDefault(group => DockPinRules.Matches(pinned, group));
+        }
+        return null;
     }
 
     private static bool IsAttentionWindowAlive(AttentionEntry entry)
@@ -1973,7 +2134,9 @@ public partial class IceBlueDockWindow : Window
 
     private async Task RevealOrLaunchWithAttentionAsync(
         DockPinnedApp targetPin,
-        AttentionEntry latest)
+        AttentionEntry latest,
+        UIElement? anchor,
+        int generation)
     {
         if (_revealPending)
         {
@@ -1991,7 +2154,11 @@ public partial class IceBlueDockWindow : Window
             {
                 RefreshAttentionBadges();
             }
-            ReportCommandResult(result);
+            if (!IsInvocationCurrent(generation))
+            {
+                return;
+            }
+            ReportCommandResultWithAnchor(result, anchor);
         }
         finally
         {
@@ -2566,23 +2733,112 @@ public partial class IceBlueDockWindow : Window
         }
     }
 
-    private void Report(WindowCommandResult result)
+    private void Report(WindowCommandResult result) => ReportWithAnchor(result, anchor: null);
+
+    private void ReportWithAnchor(WindowCommandResult result, UIElement? anchor)
     {
         if (!result.Succeeded && !string.IsNullOrWhiteSpace(result.Message))
         {
-            CommandFailed?.Invoke(result.Message);
+            var offerTaskbarButton = result.OfferTaskbarReveal
+                && CanRevealHiddenTaskbar?.Invoke() == true
+                && TryRevealHiddenTaskbarAsync is not null;
+            LastCommandFailureShownInline = ShowActionHint(
+                result.Message,
+                anchor,
+                offerTaskbarButton ? "临时显示原生任务栏" : null,
+                offerTaskbarButton ? () => _ = RevealHiddenTaskbarFromHintAsync() : null);
+            try
+            {
+                CommandFailed?.Invoke(result.Message);
+            }
+            finally
+            {
+                LastCommandFailureShownInline = false;
+            }
         }
     }
 
-    private void ReportCommandResult(WindowCommandResult result)
+    private void ReportCommandResult(WindowCommandResult result) => ReportCommandResultWithAnchor(result, anchor: null);
+
+    private void ReportCommandResultWithAnchor(WindowCommandResult result, UIElement? anchor)
     {
         if (!result.Succeeded && result.OpenTrayRecommended
             && TryOpenTrayForApplication?.Invoke(_appBar?.Monitor?.MonitorHandle ?? 0) == true)
         {
             return;
         }
-        Report(result);
+        ReportWithAnchor(result, anchor);
     }
+
+    private async Task RevealHiddenTaskbarFromHintAsync()
+    {
+        if (_closing || TryRevealHiddenTaskbarAsync is null)
+        {
+            return;
+        }
+        var monitorHandle = _appBar?.Monitor?.MonitorHandle ?? 0;
+        if (!await TryRevealHiddenTaskbarAsync(monitorHandle))
+        {
+            LastCommandFailureShownInline = false;
+            CommandFailed?.Invoke("未能临时显示原生任务栏，请按 Alt+Tab 切换窗口。");
+        }
+    }
+
+    private bool ShowActionHint(
+        string message,
+        UIElement? anchor,
+        string? actionLabel = null,
+        Action? action = null)
+    {
+        if (_closing || !IsVisible)
+        {
+            return false;
+        }
+
+        CloseActionHint();
+        var placementTarget = anchor is FrameworkElement { IsLoaded: true } loadedAnchor
+            ? loadedAnchor
+            : (UIElement)DockSurface;
+        var darkSurface = IsDarkDockSurface();
+        var hint = new NonActivatingHintPopup(
+            placementTarget,
+            InwardMenuPlacement(CurrentEdge),
+            darkSurface,
+            message,
+            actionLabel,
+            action);
+        hint.Opened += (_, _) =>
+        {
+            _hintOpen = true;
+            _openHint = hint;
+        };
+        hint.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_openHint, hint))
+            {
+                _hintOpen = false;
+                _openHint = null;
+            }
+        };
+        hint.Open();
+        return true;
+    }
+
+    private void CloseActionHint()
+    {
+        if (_openHint is { } hint)
+        {
+            hint.Close();
+            _openHint = null;
+            _hintOpen = false;
+        }
+    }
+
+    private bool IsDarkDockSurface() =>
+        _lastAdaptiveDarkInk is { } adaptiveDarkInk
+            ? !adaptiveDarkInk
+            : TryFindResource("DockSurfaceBrush") is SolidColorBrush brush
+                && (0.2126d * brush.Color.R + 0.7152d * brush.Color.G + 0.0722d * brush.Color.B) / 255d <= 0.6d;
 
     private void OpenItemMenu(DockItem item, string name, UIElement? anchor = null)
     {
@@ -2749,14 +3005,13 @@ public partial class IceBlueDockWindow : Window
         UIElement? placementTarget = null,
         PlacementMode placement = PlacementMode.Mouse)
     {
+        InvalidatePendingInvocations();
+        CloseActionHint();
         if (_openMenu is { IsOpen: true } existing)
         {
             existing.IsOpen = false;
         }
-        var darkSurface = _lastAdaptiveDarkInk is { } adaptiveDarkInk
-            ? !adaptiveDarkInk
-            : TryFindResource("DockSurfaceBrush") is SolidColorBrush brush
-                && (0.2126d * brush.Color.R + 0.7152d * brush.Color.G + 0.0722d * brush.Color.B) / 255d <= 0.6d;
+        var darkSurface = IsDarkDockSurface();
         var menu = new NonActivatingPopupMenu(placementTarget ?? DockSurface, placement, darkSurface);
         menu.Opened += (_, _) =>
         {
@@ -3336,6 +3591,14 @@ public partial class IceBlueDockWindow : Window
         }
     }
 
+    internal void RefreshForegroundState()
+    {
+        if (!_closing)
+        {
+            UpdateForForeground();
+        }
+    }
+
     private void UpdateForForeground() => UpdateForForegroundWindow(DockNativeMethods.GetForegroundWindow());
 
     private void UpdateForForegroundWindow(nint activeWindow)
@@ -3364,9 +3627,12 @@ public partial class IceBlueDockWindow : Window
         // Explorer can briefly take focus while invoking a tray icon. For local
         // shell surfaces, only yield for a real overlap with this dock.
         var isSystemSurface = ShellSurfaceNativeMethods.TryGetSystemMenu(activeWindow, out var surfaceKind, out var surfaceBounds);
-        var shouldYield = isSystemSurface
-            && DockVacateRules.ShouldYieldToSystemSurface(surfaceKind, surfaceBounds, monitor.Bounds, bounds)
-            && (surfaceKind != SystemSurfaceKind.Taskbar || TaskbarCoversDock());
+        var temporaryTaskbarReveal = IsTemporaryTaskbarRevealActive?.Invoke() == true
+            && (edge == DockEdge.Bottom || TaskbarCoversDock());
+        var shouldYield = temporaryTaskbarReveal
+            || (isSystemSurface
+                && DockVacateRules.ShouldYieldToSystemSurface(surfaceKind, surfaceBounds, monitor.Bounds, bounds)
+                && (surfaceKind != SystemSurfaceKind.Taskbar || TaskbarCoversDock()));
         if (YieldToSystemMenu(shouldYield)) return;
         var useLastApplication = isSystemSurface && surfaceKind is SystemSurfaceKind.Taskbar or SystemSurfaceKind.TaskbarPopup;
         var candidateForeground = useLastApplication && DockNativeMethods.IsWindowVisible(_lastApplicationForeground)
@@ -3553,7 +3819,7 @@ public partial class IceBlueDockWindow : Window
                     revealDepth,
                     edge),
             PointerOverDock: pointerOverDock,
-            InteractionActive: _menuOpen || _dragging || _externalDragActive
+            InteractionActive: _menuOpen || _hintOpen || _dragging || _externalDragActive
                 || now < _attentionRevealUntil || now < _handleRevealUntil,
             OverlapIsMaximizedWindow: effectiveOverlapMaximized);
         if (_trueFullScreenForeground && _morph.IsCollapsing)
@@ -3721,6 +3987,7 @@ public partial class IceBlueDockWindow : Window
     // widened) placement; the completion restores the strip placement and hides.
     private void BeginSmartHide()
     {
+        CloseActionHint();
         StopMagnification(animateReturn: false);
         if (!MorphEnabled
             || _trueFullScreenForeground

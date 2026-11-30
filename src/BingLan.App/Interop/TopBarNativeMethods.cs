@@ -110,6 +110,14 @@ internal static class TopBarNativeMethods
     /// <summary>Whether the key or mouse button is physically held down right now.</summary>
     internal static bool IsKeyCurrentlyDown(int key) => (GetAsyncKeyState(key) & 0x8000) != 0;
 
+    /// <summary>Reads both current-down (high bit) and pressed-since-last-poll (low bit) in one Win32 call.</summary>
+    internal static void ReadKeyState(int key, out bool currentlyDown, out bool pressedSinceLastCheck)
+    {
+        var state = GetAsyncKeyState(key);
+        currentlyDown = (state & 0x8000) != 0;
+        pressedSinceLastCheck = (state & 0x1) != 0;
+    }
+
     /// <summary>
     /// Reads and discards the "pressed since the last call" latch. The click that opens
     /// the to-do flyout would otherwise look, one poll later, like a fresh click outside

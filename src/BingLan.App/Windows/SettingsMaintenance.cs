@@ -94,6 +94,8 @@ public sealed class SettingsMaintenance
     public bool CanChangeStartup { get; init; }
     public Func<bool> IsStartupEnabled { get; init; } = () => false;
     public Action<bool> SetStartupEnabled { get; init; } = _ => { };
+    public Func<bool> IsHostUnexpectedlyElevated { get; init; } = () => false;
+    public Func<Task<string?>> RestartUnelevatedAsync { get; init; } = () => Task.FromResult<string?>(null);
     public Func<Guid?> PrimaryTodoId { get; init; } = () => null;
     public string DataDirectory { get; init; } = string.Empty;
     public Action OpenDataDirectory { get; init; } = () => { };

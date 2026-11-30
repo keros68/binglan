@@ -25,6 +25,7 @@ internal sealed class TaskbarFullHideController : IDisposable
     private TaskbarFullHideJournal? _journal;
     private Process? _guard;
     private Task<bool>? _stopTask;
+    private CancellationTokenSource? _switchRevealCts;
     private (uint Pid, long Start) _explorer;
     private nint _foreground;
     private long _foregroundAt;
@@ -40,9 +41,11 @@ internal sealed class TaskbarFullHideController : IDisposable
     internal bool IsActive { get; private set; }
     internal bool NeedsRestore => _journal is not null;
     internal bool IsRestoring => _stopTask is { IsCompleted: false };
+    internal bool IsTemporarySwitchRevealActive => _switchRevealCts is not null;
     internal event Action<string>? Failed;
     internal event Action? Restored;
     internal event Action<bool>? EdgeBlockingChanged;
+    internal event Action? SwitchRevealChanged;
 
     internal async Task<bool> StartAsync(Func<bool> mayStart)
     {
@@ -379,6 +382,141 @@ internal sealed class TaskbarFullHideController : IDisposable
         return new(null, ready: false);
     }
 
+    internal async Task<bool> RevealTemporarilyForSwitchAsync(nint monitorHandle = 0, int maxHoldMs = 7500)
+    {
+        if (!IsActive || _disposed)
+        {
+            return false;
+        }
+
+        var reveal = await RevealAsync();
+        if (reveal is not { Ready: true })
+        {
+            reveal?.Dispose();
+            return false;
+        }
+
+        var targetBar = ResolveTargetBar(monitorHandle);
+        if (targetBar == 0)
+        {
+            reveal.Dispose();
+            return false;
+        }
+
+        // Full-hide keeps ABS_AUTOHIDE enabled, so making the window visible alone can leave
+        // it collapsed at the edge; bringing the taskbar forward expands its clickable strip.
+        DockNativeMethods.SetForegroundWindow(targetBar);
+        var expanded = await WaitForExpandedTaskbarAsync(targetBar, timeoutMs: 400);
+        if (!expanded)
+        {
+            reveal.Dispose();
+            return false;
+        }
+
+        _switchRevealCts?.Cancel();
+        _switchRevealCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        _switchRevealCts = cts;
+        SwitchRevealChanged?.Invoke();
+        var initialForeground = TaskbarFullHideWindows.ReadForeground();
+        _ = HoldSwitchRevealAsync(reveal, initialForeground, maxHoldMs, cts);
+        return true;
+    }
+
+    private nint ResolveTargetBar(nint monitorHandle)
+    {
+        var desktop = _windows.Read();
+        if (monitorHandle != 0)
+        {
+            foreach (var bar in desktop.Bars)
+            {
+                if (DockNativeMethods.MonitorFromWindow(bar, DockNativeMethods.MonitorDefaultToNearest) == monitorHandle)
+                {
+                    return bar;
+                }
+            }
+        }
+        return desktop.Primary != 0 ? desktop.Primary : desktop.Bars.FirstOrDefault();
+    }
+
+    private static async Task<bool> WaitForExpandedTaskbarAsync(nint bar, int timeoutMs)
+    {
+        var deadline = Environment.TickCount64 + timeoutMs;
+        while (true)
+        {
+            if (DockNativeMethods.IsWindowVisible(bar)
+                && DockNativeMethods.GetWindowRect(bar, out var rect)
+                && rect.Right - rect.Left > 12
+                && rect.Bottom - rect.Top > 12)
+            {
+                return true;
+            }
+            if (Environment.TickCount64 >= deadline)
+            {
+                return false;
+            }
+            await Task.Delay(40);
+        }
+    }
+
+    private async Task HoldSwitchRevealAsync(
+        Reveal reveal,
+        nint initialForeground,
+        int maxHoldMs,
+        CancellationTokenSource cts)
+    {
+        try
+        {
+            var token = cts.Token;
+            var deadline = Environment.TickCount64 + maxHoldMs;
+            var pointerGraceDeadline = deadline + 2500;
+            while (!token.IsCancellationRequested && !_disposed && IsActive)
+            {
+                await Task.Delay(150, token);
+                var currentForeground = TaskbarFullHideWindows.ReadForeground();
+                if (currentForeground != 0 && currentForeground != initialForeground)
+                {
+                    var kind = TaskbarFullHideRules.Classify(
+                        ShellSurfaceNativeMethods.ClassNameOf(currentForeground),
+                        ShellSurfaceNativeMethods.ProcessNameOf(currentForeground));
+                    if (kind == TaskbarFullHideForeground.Ordinary)
+                    {
+                        break;
+                    }
+                }
+
+                var now = Environment.TickCount64;
+                if (now >= deadline)
+                {
+                    var bars = Volatile.Read(ref _observedBars).ToArray();
+                    if (now >= pointerGraceDeadline || bars.Length == 0 || !TaskbarFullHideWindows.PointerOverBar(bars))
+                    {
+                        break;
+                    }
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Replaced by a newer reveal request or shutdown.
+        }
+        finally
+        {
+            reveal.Dispose();
+            var cleared = false;
+            if (ReferenceEquals(_switchRevealCts, cts))
+            {
+                _switchRevealCts = null;
+                cleared = true;
+            }
+            cts.Dispose();
+            if (cleared && !_disposed)
+            {
+                SwitchRevealChanged?.Invoke();
+            }
+        }
+    }
+
     private void EndReveal(Guid run)
     {
         if (!IsActive || _journal?.RunId != run) return;
@@ -396,6 +534,9 @@ internal sealed class TaskbarFullHideController : IDisposable
     public void Dispose()
     {
         _disposed = true;
+        _switchRevealCts?.Cancel();
+        _switchRevealCts?.Dispose();
+        _switchRevealCts = null;
         _timer.Stop();
         Stop(recoveryAttempts: 6);
         _guard?.Dispose();
