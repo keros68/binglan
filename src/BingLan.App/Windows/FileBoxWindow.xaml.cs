@@ -475,6 +475,80 @@ public partial class FileBoxWindow : WidgetWindowBase
         RefreshHoverRevealState();
     }
 
+    /// <summary>展开态盒身背景的最低不透明度：展开看内容时垫实底保证可读，折叠时不干预。</summary>
+    private const double ExpandedBackdropMinimumOpacity = 0.88d;
+
+    /// <summary>
+    /// 展开时给盒身垫一层实底（背景色不透明度至少 0.88），避免壁纸细节透过薄底干扰阅读；
+    /// 折叠时隐藏垫层，盒子外观完全按用户外观设置呈现。
+    /// </summary>
+    private void RefreshExpandedBackdrop()
+    {
+        if (ExpandedBackdrop is null)
+        {
+            return;
+        }
+
+        if (State is null || State.IsCollapsed)
+        {
+            ExpandedBackdrop.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        var color = (Color)ColorConverter.ConvertFromString(WidgetAppearance.BackgroundColor)!;
+        var opacity = Math.Max(WidgetAppearance.BackgroundOpacity, ExpandedBackdropMinimumOpacity);
+        color.A = (byte)Math.Round(Math.Clamp(opacity, 0d, 1d) * byte.MaxValue);
+        var brush = new SolidColorBrush(color);
+        brush.Freeze();
+        ExpandedBackdrop.Background = brush;
+        ExpandedBackdrop.Visibility = Visibility.Visible;
+    }
+
+    /// <summary>
+    /// Pins the expanded box into the topmost band for as long as it stays
+    /// expanded. Collapsed siblings are covered
+    /// by a full-window idle hit surface and the coordinator stacks boxes in
+    /// layout order, so an expanded box that overlaps the boxes beneath it
+    /// otherwise loses every click in the overlap to a covered box's hit
+    /// surface (its tiles cannot be clicked and the covered box keeps
+    /// revealing itself). The coordinator re-asserts this pin after every
+    /// stacking pass while the box stays expanded.
+    /// </summary>
+    internal void BringDetailToFront()
+    {
+        if (WindowHandle is var handle && handle != 0)
+        {
+            BingLan.App.Interop.NativeMethods.SetWindowPos(
+                handle,
+                BingLan.App.Interop.DockNativeMethods.HwndTopmost,
+                0,
+                0,
+                0,
+                0,
+                BingLan.App.Interop.NativeMethods.SwpNoMove
+                | BingLan.App.Interop.NativeMethods.SwpNoSize
+                | BingLan.App.Interop.NativeMethods.SwpNoActivate);
+        }
+    }
+
+    /// <summary>Undoes <see cref="BringDetailToFront"/> when the box collapses.</summary>
+    private void LeaveDetailFront()
+    {
+        if (WindowHandle is var handle && handle != 0)
+        {
+            BingLan.App.Interop.NativeMethods.SetWindowPos(
+                handle,
+                BingLan.App.Interop.DockNativeMethods.HwndNoTopmost,
+                0,
+                0,
+                0,
+                0,
+                BingLan.App.Interop.NativeMethods.SwpNoMove
+                | BingLan.App.Interop.NativeMethods.SwpNoSize
+                | BingLan.App.Interop.NativeMethods.SwpNoActivate);
+        }
+    }
+
     internal void UpdateEdgeDockPosition(BingLan.Core.Dock.PixelRect bounds)
     {
         if (WindowHandle is var handle && handle != 0 && bounds.HasArea)
@@ -590,6 +664,38 @@ public partial class FileBoxWindow : WidgetWindowBase
             return false;
         }
         return pt.X >= rect.Left && pt.X <= rect.Right && pt.Y >= rect.Top && pt.Y <= rect.Bottom;
+    }
+
+    /// <summary>
+    /// True when the cursor geometrically sits inside an expanded sibling box's window.
+    /// An expanded box floats over the boxes stacked beneath it; a covered box must not
+    /// hover-reveal while the pointer is inside the expanded box's rectangle, even where
+    /// the expanded box's own surface is too translucent to win hit testing there.
+    /// </summary>
+    internal bool IsPointerInsideExpandedSibling()
+    {
+        foreach (var sibling in OtherBoxes())
+        {
+            if (ReferenceEquals(sibling, this)
+                || !sibling.IsLoaded
+                || sibling.State is null
+                || sibling.State.IsCollapsed
+                || sibling.IsEdgeDocked)
+            {
+                continue;
+            }
+
+            var handle = sibling.WindowHandle;
+            if (handle != 0
+                && DockNativeMethods.GetCursorPos(out var pt)
+                && DockNativeMethods.GetWindowRect(handle, out var rect)
+                && pt.X >= rect.Left && pt.X <= rect.Right && pt.Y >= rect.Top && pt.Y <= rect.Bottom)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     internal void TriggerAutoCollapseTickForTesting() => OnAutoCollapseTimerTick();

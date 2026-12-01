@@ -1616,9 +1616,18 @@ public class WidgetWindowBase : Window
     /// it below every ordinary window instead of lifting it over them. Only "show
     /// desktop" raises it, because the raised desktop surface would cover it otherwise.
     /// </summary>
+    /// <summary>
+    /// While true, <see cref="KeepOnDesktopLayer"/> leaves this window's
+    /// z-order alone. A window that deliberately raises a layer above its
+    /// neighbours needs this: with the pin active, the window proc rewrites
+    /// any raise to HWND_BOTTOM before it ever takes effect. The window
+    /// restores the pin when the layer closes.
+    /// </summary>
+    protected bool IsDesktopLayerPinSuspended { get; set; }
+
     private void KeepOnDesktopLayer(nint lParam)
     {
-        if (_raisedAboveDesktop && !_keepRaisedDesktopOrder)
+        if ((_raisedAboveDesktop && !_keepRaisedDesktopOrder) || IsDesktopLayerPinSuspended)
         {
             return;
         }

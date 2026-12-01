@@ -1527,6 +1527,16 @@ public sealed partial class WidgetCoordinator : IDisposable
                 slot = handle;
             }
         }
+        // An expanded file box pins itself into the topmost band so the
+        // boxes it overlaps cannot steal its tiles' clicks (see
+        // BringDetailToFront on the window). The loop above lifts every
+        // card within the ordinary band, which demotes that pin; re-assert
+        // it so an expanded box ends every pass above its neighbours.
+        foreach (var box in _windows.OfType<FileBoxWindow>()
+                     .Where(window => window.IsVisible && window.State is { IsCollapsed: false }))
+        {
+            box.BringDetailToFront();
+        }
         return slot;
     }
 

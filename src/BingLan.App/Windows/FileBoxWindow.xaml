@@ -433,6 +433,10 @@
             <Grid.RenderTransform>
                 <TranslateTransform x:Name="EdgeDockSlideTransform"/>
             </Grid.RenderTransform>
+            <!-- 展开态实底垫层：折叠时隐藏（保持清透），展开看内容时垫实底保证可读。 -->
+            <Border x:Name="ExpandedBackdrop"
+                    Visibility="Collapsed"
+                    Background="Transparent"/>
             <Grid x:Name="BodyContentHost">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"/>

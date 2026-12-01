@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Media.Animation;
 using BingLan.App.Services;
 using BingLan.Core.Models;
@@ -59,6 +59,7 @@ public partial class FileBoxWindow
         base.OnAppearanceRefreshed();
         SyncGroupSharedProperties();
         RefreshHoverRevealState();
+        RefreshExpandedBackdrop();
     }
 
     public void SetHideWhenIdle(bool enabled)

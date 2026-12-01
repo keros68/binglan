@@ -89,7 +89,22 @@ public partial class FileBoxWindow
         {
             _suppressHoverExpandUntilLeave = false;
         }
+        if (!collapsed)
+        {
+            // Suspend the desktop-layer pin before raising: with the pin
+            // active it would rewrite the raise to HWND_BOTTOM in the
+            // window proc before it ever took effect.
+            IsDesktopLayerPinSuspended = true;
+        }
+        else
+        {
+            // Leave the topmost band while the pin is still suspended (it
+            // would rewrite the demote the same way), then restore the pin.
+            LeaveDetailFront();
+            IsDesktopLayerPinSuspended = false;
+        }
         State.IsCollapsed = collapsed;
+        RefreshExpandedBackdrop();
         RefreshExpansionLayout();
         AddButton.Visibility = collapsed || IsUnclaimedDesktop ? Visibility.Collapsed : Visibility.Visible;
         SortButton.Visibility = collapsed ? Visibility.Collapsed : Visibility.Visible;
@@ -179,6 +194,14 @@ public partial class FileBoxWindow
         RefreshHoverExpandTimer();
         RefreshHoverRevealState();
         RefreshUnclaimedHighlights();
+        if (!collapsed)
+        {
+            BringDetailToFront();
+        }
+        else
+        {
+            SendToBack();
+        }
     }
 
     private PixelRect? CurrentExpansionBounds() =>
