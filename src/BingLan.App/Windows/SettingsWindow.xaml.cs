@@ -4589,9 +4589,24 @@ public partial class SettingsWindow : Window
     private void OpenReleasePage_Click(object sender, RoutedEventArgs e) =>
         _maintenance.Updater?.OpenReleasePage();
 
+    private void OpenWebsite_Click(object sender, RoutedEventArgs e) =>
+        OpenExternalUrl("https://binglan.win");
+
     private void OpenRepository_Click(object sender, RoutedEventArgs e) =>
-        System.Diagnostics.Process.Start(
-            new System.Diagnostics.ProcessStartInfo("https://github.com/keros68/binglan") { UseShellExecute = true })?.Dispose();
+        OpenExternalUrl("https://github.com/keros68/binglan");
+
+    private static void OpenExternalUrl(string url)
+    {
+        try
+        {
+            System.Diagnostics.Process.Start(
+                new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true })?.Dispose();
+        }
+        catch (Exception exception) when (exception is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            Services.StartupLog.Write($"打开外部链接失败（{url}）：{exception.Message}");
+        }
+    }
 
     private void ApplyDockChange(string status)
     {

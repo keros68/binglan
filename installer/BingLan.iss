@@ -2,7 +2,7 @@
 ; installer\obj\publish and passes the version with /DAppVersion=x.y.z.
 
 #ifndef AppVersion
-  #define AppVersion "0.8.6"
+  #define AppVersion "0.9.0"
 #endif
 
 [Setup]
@@ -11,6 +11,9 @@ AppName=冰蓝桌面
 AppVersion={#AppVersion}
 AppVerName=冰蓝桌面 {#AppVersion}
 AppPublisher=BingLan
+AppPublisherURL=https://binglan.win
+AppSupportURL=https://github.com/keros68/binglan/issues
+AppUpdatesURL=https://binglan.win
 DefaultDirName={localappdata}\Programs\BingLan
 DisableDirPage=auto
 DisableProgramGroupPage=yes

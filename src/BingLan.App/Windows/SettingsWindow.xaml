@@ -3751,7 +3751,7 @@
                             </StackPanel>
                         </local:SettingsRow>
                         <local:SettingsRow Header="每天自动检查更新"
-                                           Description="只向 GitHub 查询最新版本号；发现新版本时提示">
+                                           Description="优先从官网镜像（dl.binglan.win）查询最新版本号，不可用时回退 GitHub；发现新版本时提示">
                             <CheckBox x:Name="AutoCheckUpdatesCheckBox"
                                       AutomationProperties.Name="每天自动检查更新"
                                       Style="{StaticResource ToggleSwitchStyle}"
@@ -4046,7 +4046,7 @@
                                                Text="· 只有搜索天气城市和刷新天气时联网，发送搜索关键词或所选城市坐标；不使用 IP、GPS 或 Wi-Fi 定位。"/>
                                     <TextBlock Margin="0,4,0,0"
                                                Style="{StaticResource CaptionStyle}"
-                                               Text="· 检查更新时只向 GitHub 查询最新版本号。"/>
+                                               Text="· 检查更新时仅向官网镜像（dl.binglan.win）或 GitHub 查询最新版本号，不发送个人数据。"/>
                                     <TextBlock Margin="0,4,0,0"
                                                Style="{StaticResource CaptionStyle}"
                                                Text="· 不收集使用数据，不上传待办、文件路径、应用列表或窗口标题。"/>
@@ -4057,8 +4057,16 @@
                                 </StackPanel>
                             </Border>
 
+                            <local:SettingsRow Header="官方网站"
+                                               Description="binglan.win，查看功能介绍与最新下载"
+                                               local:SettingsSearch.Keywords="官网 主页 网站 下载 binglan.win">
+                                <Button Content="打开官网"
+                                        AutomationProperties.Name="打开冰蓝桌面官方网站"
+                                        Click="OpenWebsite_Click"/>
+                            </local:SettingsRow>
                             <local:SettingsRow Header="作者 keros68"
-                                               Description="github.com/keros68/binglan，欢迎提交 PR">
+                                               Description="github.com/keros68/binglan，欢迎提交 PR"
+                                               local:SettingsSearch.Keywords="仓库 GitHub 源码 关于">
                                 <Button Content="打开仓库"
                                         AutomationProperties.Name="打开项目仓库页面"
                                         Click="OpenRepository_Click"/>

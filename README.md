@@ -6,7 +6,7 @@
 
 # 冰蓝桌面
 
-[English](README_en.md) · [下载](https://github.com/keros68/binglan/releases/latest) · [快速开始](#快速开始) · [使用说明](docs/USER-GUIDE.md) · [开发说明](docs/DEVELOPMENT.md) · [许可证](#许可证)
+[官网](https://binglan.win) · [English](README_en.md) · [下载](https://binglan.win) · [快速开始](#快速开始) · [使用说明](docs/USER-GUIDE.md) · [开发说明](docs/DEVELOPMENT.md) · [许可证](#许可证)
 
 **在一个应用里管理 Windows 11 桌面上的信息卡片、待办、文件分组、Dock 和任务栏。**
 
@@ -49,9 +49,9 @@
 
 ## 快速开始
 
-稳定版：[v0.8.6](https://github.com/keros68/binglan/releases/tag/v0.8.6) · [安装版](https://github.com/keros68/binglan/releases/download/v0.8.6/BingLan-Setup-0.8.6.exe) · [免安装版](https://github.com/keros68/binglan/releases/download/v0.8.6/BingLan-0.8.6-portable.zip)。
+稳定版：[v0.9.0](https://github.com/keros68/binglan/releases/tag/v0.9.0) · [官网下载](https://binglan.win) · [安装版](https://github.com/keros68/binglan/releases/download/v0.9.0/BingLan-Setup-0.9.0.exe) · [免安装版](https://github.com/keros68/binglan/releases/download/v0.9.0/BingLan-0.9.0-portable.zip)。
 
-1. 打开 [Releases](https://github.com/keros68/binglan/releases/latest)，下载 `BingLan-Setup-*.exe`（安装版）或 `BingLan-*-portable.zip`（免安装版）。
+1. 打开[官网](https://binglan.win)或 [GitHub Releases](https://github.com/keros68/binglan/releases/latest)，下载 `BingLan-Setup-*.exe`（安装版）或 `BingLan-*-portable.zip`（免安装版）。
 2. 安装版运行安装包，按当前用户安装，不需要管理员权限；免安装版解压到任意文件夹后运行其中的 `BingLan.exe`。两者均自带 .NET 运行时，尚未加入代码签名，首次运行需按 Windows 提示手动放行。
 3. 免安装版更新时重新下载 zip 覆盖，不要使用应用内“下载并安装”（它安装的是安装版）；与已安装版本不要同时运行。
 4. 首次启动后按引导选择布局和常用应用。之后可从托盘图标或卡片右键菜单打开设置中心。
@@ -63,7 +63,7 @@
 
 - 不采集遥测；待办、便签、文件路径、应用列表和窗口标题只保存在本机 `%LOCALAPPDATA%\BingLanWidgets`。
 - 天气城市由用户手动搜索选择。先查内置离线城市库，本地无匹配时才向 Open-Meteo 提交搜索词，失败或无结果时再查 OpenStreetMap Nominatim。Open-Meteo 预报只使用所选地点的坐标。冰蓝不使用 IP 或设备位置定位。[城市数据来源与许可](docs/CITY-DATA.md#在线搜索数据)
-- 每天自动检查一次新版本（可在设置“通用设置”页关闭），只向 GitHub 查询版本号；发现新版本只提示，由你决定是否下载安装。
+- 每天自动检查一次新版本（可在设置“通用设置”页关闭），优先向官网镜像（`dl.binglan.win`）查询最新版本号，不可用时自动回退 GitHub，不发送个人数据；发现新版本只提示，由你决定是否下载安装。
 - 文件收纳盒的添加、排序和移除只改变映射，不移动、重命名或删除原文件。
 
 ## 从源码构建
@@ -73,14 +73,14 @@
 ```powershell
 dotnet build .\BingLan.slnx -c Release
 dotnet run --project .\tests\BingLan.SmokeTests\BingLan.SmokeTests.csproj -c Release
-pwsh -NoProfile -File .\installer\build.ps1 -Version 0.8.6
+pwsh -NoProfile -File .\installer\build.ps1 -Version 0.9.0
 ```
 
 完整测试命令、技术方案和当前实现见[开发说明](docs/DEVELOPMENT.md)。打包说明包含[自包含安装包和轻量便携包](docs/INSTALLER.md)。
 
 ## 作者与参与
 
-作者 keros68，仓库地址 <https://github.com/keros68/binglan>，欢迎提交 PR。设置中心“通用设置”页“更多选项”中的“打开仓库”可直接打开该页面。
+作者 keros68，官方网站 <https://binglan.win>，仓库地址 <https://github.com/keros68/binglan>，欢迎提交 PR。设置中心“通用设置”页“更多选项”中的“打开官网”和“打开仓库”可直接访问。
 
 ## 许可证
 

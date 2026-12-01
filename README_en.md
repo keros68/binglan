@@ -6,7 +6,7 @@
 
 # BingLan Desktop
 
-[简体中文](README.md) · [Download](https://github.com/keros68/binglan/releases/latest) · [Get started](#get-started) · [User guide (Chinese)](docs/USER-GUIDE.md) · [Development (Chinese)](docs/DEVELOPMENT.md) · [License](#license)
+[Website](https://binglan.win) · [简体中文](README.md) · [Download](https://binglan.win) · [Get started](#get-started) · [User guide (Chinese)](docs/USER-GUIDE.md) · [Development (Chinese)](docs/DEVELOPMENT.md) · [License](#license)
 
 **Manage desktop info cards, to-dos, file groups, a dock, and the taskbar on Windows 11 from one app.**
 
@@ -50,9 +50,9 @@ The interface is in Simplified Chinese.
 
 ## Get started
 
-Stable version: [v0.8.4](https://github.com/keros68/binglan/releases/tag/v0.8.4) · [Installer](https://github.com/keros68/binglan/releases/download/v0.8.4/BingLan-Setup-0.8.4.exe) · [Portable](https://github.com/keros68/binglan/releases/download/v0.8.4/BingLan-0.8.4-portable.zip).
+Stable version: [v0.9.0](https://github.com/keros68/binglan/releases/tag/v0.9.0) · [Website](https://binglan.win) · [Installer](https://github.com/keros68/binglan/releases/download/v0.9.0/BingLan-Setup-0.9.0.exe) · [Portable](https://github.com/keros68/binglan/releases/download/v0.9.0/BingLan-0.9.0-portable.zip).
 
-1. Open [Releases](https://github.com/keros68/binglan/releases/latest) and download `BingLan-Setup-*.exe` (installer) or `BingLan-*-portable.zip` (portable).
+1. Open [binglan.win](https://binglan.win) or [GitHub Releases](https://github.com/keros68/binglan/releases/latest) and download `BingLan-Setup-*.exe` (installer) or `BingLan-*-portable.zip` (portable).
 2. Installer: run it — it installs for the current user and needs no administrator rights. Portable: unzip anywhere and run `BingLan.exe` inside. Both include the .NET runtime and are not code-signed yet, so Windows asks for confirmation on first run.
 3. Portable: to update, download the new zip and overwrite — don't use the in-app update (it installs the setup version); don't run the portable and installed copies at the same time.
 4. On first launch, pick a layout and your common apps. Settings open from the tray icon or any card's right-click menu.
@@ -64,7 +64,7 @@ Requires Windows 11 x64. Windows 10 version 2004 or later also works. The taskba
 
 - No telemetry. To-dos, notes, file paths, app lists, and window titles stay on this computer under `%LOCALAPPDATA%\BingLanWidgets`.
 - Choose a weather city by submitting a search. If the bundled offline list has no match, BingLan sends the search term to Open-Meteo and tries OpenStreetMap Nominatim if the first search fails or finds nothing. Open-Meteo forecasts use only the coordinates of the selected city. BingLan does not use your IP address or device location to determine where you are. [City data sources and licenses](docs/CITY-DATA.md#在线搜索数据)
-- Once a day the app asks GitHub for the latest version number (can be turned off under Settings → 通用). A new version is only announced; you decide whether to download and install it.
+- Once a day the app checks the release mirror (`dl.binglan.win`, falling back to GitHub Releases) for the latest version number without sending personal data (can be turned off under Settings → 通用设置). A new version is only announced; you decide whether to download and install it.
 - Adding, sorting, or removing items in a file group changes only the mapping. Original files are never moved, renamed, or deleted.
 
 ## Build from source
@@ -74,7 +74,7 @@ Requires the .NET 10 SDK and PowerShell 7. Building the installer also needs Inn
 ```powershell
 dotnet build .\BingLan.slnx -c Release
 dotnet run --project .\tests\BingLan.SmokeTests\BingLan.SmokeTests.csproj -c Release
-pwsh -NoProfile -File .\installer\build.ps1 -Version 0.8.4
+pwsh -NoProfile -File .\installer\build.ps1 -Version 0.9.0
 ```
 
 Full test commands, the technical design, and the current implementation are in the [development notes (Chinese)](docs/DEVELOPMENT.md); installer details are in [docs/INSTALLER.md](docs/INSTALLER.md).

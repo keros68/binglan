@@ -2,7 +2,7 @@
   const MIRROR_MANIFEST_URL = "https://dl.binglan.win/latest.json";
   const MIRROR_RELEASES_BASE = "https://dl.binglan.win/releases/";
   const GITHUB_RELEASES_BASE = "https://github.com/keros68/binglan/releases/";
-  const FALLBACK_VERSION = "0.8.6";
+  const GITHUB_LATEST_URL = `${GITHUB_RELEASES_BASE}latest`;
 
   const RM = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const FINE = window.matchMedia("(hover: hover) and (pointer: fine)").matches;
@@ -51,12 +51,11 @@
   }
 
   function applyStaticFallback() {
-    const tag = `v${FALLBACK_VERSION}`;
     applyReleaseData({
-      tag,
-      installerUrl: `${GITHUB_RELEASES_BASE}download/${tag}/BingLan-Setup-${FALLBACK_VERSION}.exe`,
-      portableUrl: `${GITHUB_RELEASES_BASE}download/${tag}/BingLan-${FALLBACK_VERSION}-portable.zip`,
-      pageUrl: `${GITHUB_RELEASES_BASE}tag/${tag}`,
+      tag: "",
+      installerUrl: GITHUB_LATEST_URL,
+      portableUrl: GITHUB_LATEST_URL,
+      pageUrl: GITHUB_LATEST_URL,
       installerSize: 0,
       notes: ""
     });
