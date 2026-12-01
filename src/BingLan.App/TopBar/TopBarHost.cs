@@ -27,7 +27,9 @@ internal sealed class TopBarHost : IDisposable
     private bool _disposed;
     private bool _desktopShown;
     private bool _desktopTopmost;
-    private bool _suppressed;
+    // 顶栏可能同时被多个原因要求隐藏（免打扰/游戏模式、显示桌面图标等），
+    // 用原因集合代替单一布尔，避免两方互相覆盖导致顶栏该回来时不回来。
+    private readonly HashSet<string> _suppressReasons = new(StringComparer.Ordinal);
 
     internal TopBarHost(
         TopBarState state,
@@ -128,22 +130,35 @@ internal sealed class TopBarHost : IDisposable
         foreach (var window in _windows.Values.ToArray()) window.SetDesktopShown(shown, cardSlot, topmost);
     }
 
-    internal bool IsSuppressed => _suppressed;
+    internal bool IsSuppressed => _suppressReasons.Count > 0;
 
-    internal void SetSuppressed(bool suppressed)
+    internal bool IsSuppressedBy(string reason) =>
+        !string.IsNullOrEmpty(reason) && _suppressReasons.Contains(reason);
+
+    /// <summary>
+    /// 按原因请求隐藏或恢复顶栏。多个原因同时成立时顶栏保持隐藏，
+    /// 只有全部原因解除后才恢复，避免两处逻辑互相覆盖。
+    /// </summary>
+    internal void SetSuppressed(string reason, bool suppressed)
     {
-        if (_suppressed == suppressed)
+        if (string.IsNullOrEmpty(reason))
         {
             return;
         }
-        _suppressed = suppressed;
+
+        var changed = suppressed ? _suppressReasons.Add(reason) : _suppressReasons.Remove(reason);
+        if (!changed)
+        {
+            return;
+        }
+
         Apply();
     }
 
     internal void Apply()
     {
         if (_disposed || _applying) return;
-        if (_suppressed)
+        if (_suppressReasons.Count > 0)
         {
             Close();
             AvailabilityChanged?.Invoke();

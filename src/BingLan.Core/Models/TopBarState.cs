@@ -150,6 +150,12 @@ public sealed class TopBarState
 
     public bool IsEnabled { get; set; }
 
+    /// <summary>
+    /// 显示 Windows 桌面图标时让顶栏让位（清爽桌面隐藏图标时顶栏照常显示）。
+    /// 默认开启：桌面图标可见说明用户正在桌面上操作，顶栏此时会挡住它们。
+    /// </summary>
+    public bool HideWhenDesktopIconsVisible { get; set; } = true;
+
     /// <summary>Bar height in DIPs; clamped by <see cref="TopBarRules.Normalize"/>.</summary>
     public double Height { get; set; } = DefaultHeightDip;
 

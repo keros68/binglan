@@ -21,6 +21,10 @@ namespace BingLan.App;
 
 public sealed partial class WidgetCoordinator : IDisposable
 {
+    // 顶栏被要求隐藏的原因：免打扰/游戏模式，以及“显示桌面图标时隐藏顶栏”。
+    private const string TopBarSuppressGameMode = "gameMode";
+    private const string TopBarSuppressDesktopIcons = "desktopIcons";
+
     private static readonly DesktopComponentKind[] InformationComponentKinds =
     [
         DesktopComponentKind.TimeDate,
@@ -407,6 +411,7 @@ public sealed partial class WidgetCoordinator : IDisposable
             return;
         }
 
+        RunShellStep("顶栏随桌面图标联动", () => _ = SyncTopBarDesktopIconsAsync());
         RunShellStep("桌面空白双击监听", () => _ = SyncDesktopDoubleClickWatcher());
         _settingsWindow?.RefreshCleanDesktopSettings();
 
@@ -1093,12 +1098,12 @@ public sealed partial class WidgetCoordinator : IDisposable
             }
             else
             {
-                _topBar.SetSuppressed(true);
+                _topBar.SetSuppressed(TopBarSuppressGameMode, true);
             }
         }
         else
         {
-            _topBar.SetSuppressed(false);
+            _topBar.SetSuppressed(TopBarSuppressGameMode, false);
             _dock.SetSuppressed(false);
             SyncTaskbarWithTopBar();
             if (_pendingDisplayLayoutSync && !_fullScreenWatcher.IsGameLikeFullScreenInFront)
@@ -1146,9 +1151,9 @@ public sealed partial class WidgetCoordinator : IDisposable
             return;
         }
 
-        if (!HasPendingTaskbarFullHideRestore() && !_topBar.IsSuppressed)
+        if (!HasPendingTaskbarFullHideRestore() && !_topBar.IsSuppressedBy(TopBarSuppressGameMode))
         {
-            _topBar.SetSuppressed(true);
+            _topBar.SetSuppressed(TopBarSuppressGameMode, true);
             RefreshInformationCardVisibility();
             UpdateSamplingMode();
         }
@@ -2609,6 +2614,7 @@ public sealed partial class WidgetCoordinator : IDisposable
                 _temporaryNativeDesktopActive = true;
                 _widgetsHiddenByNativeToggle = hidWidgets;
                 _nativeToggleVersion = _desktopToggleVersion;
+                await SyncTopBarDesktopIconsAsync();
             }
             else
             {
@@ -2619,6 +2625,7 @@ public sealed partial class WidgetCoordinator : IDisposable
                 }
                 _temporaryNativeDesktopActive = false;
                 RestoreWidgetsHiddenByNativeToggle();
+                await SyncTopBarDesktopIconsAsync();
             }
         }
         finally
@@ -2772,6 +2779,42 @@ public sealed partial class WidgetCoordinator : IDisposable
                 : string.Empty;
 
     /// <summary>
+    /// 让顶栏跟随桌面图标：显示 Windows 桌面图标时顶栏让位，图标被清爽桌面隐藏时顶栏回来。
+    /// 每次都重新读一次系统里的真实图标状态，避免状态标记与实际不一致时卡住。
+    /// </summary>
+    private async Task SyncTopBarDesktopIconsAsync()
+    {
+        if (_isExiting || _exitRequested || _sessionEndedHandled)
+        {
+            return;
+        }
+
+        if (!_state.TopBar.HideWhenDesktopIconsVisible)
+        {
+            _topBar.SetSuppressed(TopBarSuppressDesktopIcons, false);
+            return;
+        }
+
+        bool iconsHidden;
+        try
+        {
+            iconsHidden = await _cleanDesktop.AreIconsHiddenNowAsync();
+        }
+        catch (Exception exception)
+        {
+            Debug.WriteLine($"读取桌面图标显示状态失败：{exception.Message}");
+            return;
+        }
+
+        if (_isExiting || _exitRequested || _sessionEndedHandled)
+        {
+            return;
+        }
+
+        _topBar.SetSuppressed(TopBarSuppressDesktopIcons, !iconsHidden);
+    }
+
+    /// <summary>
     /// Whether the desktop icons are hidden while clean desktop is off — the orphaned
     /// leftover of a lost checkpoint, which the settings page offers to restore.
     /// </summary>
@@ -2800,6 +2843,7 @@ public sealed partial class WidgetCoordinator : IDisposable
             _cleanDesktopRecovered = restored
                 && CleanDesktopAdapter.IsOriginalStateKnown(CleanDesktopCheckpointPath(_store.DataDirectory));
             _ = SyncDesktopDoubleClickWatcher();
+            await SyncTopBarDesktopIconsAsync();
             return restored ? "桌面图标已恢复" : "仍未能恢复，可稍后再试";
         }
         finally
@@ -2834,7 +2878,9 @@ public sealed partial class WidgetCoordinator : IDisposable
                 SetCleanDesktopPreference(false);
                 SyncGlobalHotkeys();
                 ScheduleSave();
-                return await _cleanDesktop.DisableAsync()
+                var iconsRestored = await _cleanDesktop.DisableAsync();
+                await SyncTopBarDesktopIconsAsync();
+                return iconsRestored
                     ? "桌面图标已恢复"
                     : "桌面图标未能恢复，可点“重新恢复”再试";
             }
@@ -2858,6 +2904,7 @@ public sealed partial class WidgetCoordinator : IDisposable
             // a known history, so the original state is known again from here on.
             _cleanDesktopRecovered |= problem.Length == 0;
             _ = SyncDesktopDoubleClickWatcher();
+            await SyncTopBarDesktopIconsAsync();
             ScheduleSave();
             return problem.Length == 0
                 ? "桌面图标已隐藏，可从快捷入口打开此电脑、回收站、下载和桌面"
