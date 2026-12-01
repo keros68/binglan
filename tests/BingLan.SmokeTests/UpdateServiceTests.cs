@@ -877,6 +877,179 @@ internal static class UpdateServiceTests
         }
     }
 
+    internal static void TestMirrorManifestAndDownloadFallback()
+    {
+        var expectedSha = Sha256Hex(InstallerBytes).ToLowerInvariant();
+        var mirrorJson = JsonSerializer.Serialize(new Dictionary<string, object?>
+        {
+            ["schema_version"] = 1,
+            ["tag_name"] = "v0.8.6",
+            ["html_url"] = "https://github.com/keros68/binglan/releases/tag/v0.8.6",
+            ["draft"] = false,
+            ["prerelease"] = false,
+            ["body"] = "来自 R2 镜像的更新说明",
+            ["assets"] = new[]
+            {
+                new Dictionary<string, object?>
+                {
+                    ["name"] = "BingLan-Setup-0.8.6.exe",
+                    ["size"] = InstallerBytes.Length,
+                    ["digest"] = $"sha256:{expectedSha}",
+                    ["browser_download_url"] = "https://dl.binglan.win/releases/v0.8.6/BingLan-Setup-0.8.6.exe",
+                    ["fallback_download_url"] = "https://github.com/keros68/binglan/releases/download/v0.8.6/BingLan-Setup-0.8.6.exe"
+                }
+            }
+        });
+
+        // 1. 镜像清单可用时优先命中，零次访问 GitHub，并正确解析镜像主链与 GitHub 回退链
+        var githubCalls = 0;
+        var mirrorHitHandler = new StubHandler(request =>
+        {
+            var uri = request.RequestUri!;
+            if (uri.AbsoluteUri == UpdateService.MirrorLatestManifestEndpoint)
+            {
+                return Json(mirrorJson);
+            }
+            githubCalls++;
+            return new HttpResponseMessage(HttpStatusCode.InternalServerError);
+        });
+        var fromMirror = new UpdateService(new Version(0, 8, 5), mirrorHitHandler)
+            .CheckAsync().GetAwaiter().GetResult();
+        Check(fromMirror is { Status: UpdateCheckStatus.Available, Release: { Installer: not null } }
+            && fromMirror.Release!.Version == new Version(0, 8, 6)
+            && fromMirror.Release.Notes == "来自 R2 镜像的更新说明"
+            && fromMirror.Release.PageUrl == new Uri("https://github.com/keros68/binglan/releases/tag/v0.8.6")
+            && fromMirror.Release.Installer!.DownloadUrl == new Uri("https://dl.binglan.win/releases/v0.8.6/BingLan-Setup-0.8.6.exe")
+            && fromMirror.Release.Installer.FallbackDownloadUrl == new Uri("https://github.com/keros68/binglan/releases/download/v0.8.6/BingLan-Setup-0.8.6.exe")
+            && githubCalls == 0,
+            "镜像清单命中新版本时直接返回且零次请求 GitHub");
+
+        var mirrorUpToDate = new UpdateService(new Version(0, 8, 6), mirrorHitHandler)
+            .CheckAsync().GetAwaiter().GetResult();
+        Check(mirrorUpToDate.Status == UpdateCheckStatus.UpToDate && githubCalls == 0,
+            "镜像清单版本不高于本机时直接判定最新且零次请求 GitHub");
+
+        // 2. 镜像返回未知 schema_version、超时或服务错误时，无缝回退 GitHub 链路
+        var invalidSchemaJson = mirrorJson.Replace("\"schema_version\":1", "\"schema_version\":99");
+        var schemaFallbackHandler = new StubHandler(request =>
+        {
+            var uri = request.RequestUri!;
+            if (uri.AbsoluteUri == UpdateService.MirrorLatestManifestEndpoint)
+            {
+                return Json(invalidSchemaJson);
+            }
+            if (request.Method == HttpMethod.Head && uri.AbsoluteUri == UpdateService.LatestReleasePageEndpoint)
+            {
+                var redirect = new HttpResponseMessage(HttpStatusCode.Found);
+                redirect.Headers.Location = new Uri("https://github.com/keros68/binglan/releases/tag/v0.8.6");
+                return redirect;
+            }
+            if (uri.AbsoluteUri == "https://api.github.com/repos/keros68/binglan/releases/tags/v0.8.6")
+            {
+                return Json(ReleaseJson("v0.8.6", assetName: "BingLan-Setup-0.8.6.exe",
+                    downloadUrl: "https://github.com/keros68/binglan/releases/download/v0.8.6/BingLan-Setup-0.8.6.exe"));
+            }
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
+        var schemaFallbackResult = new UpdateService(new Version(0, 8, 5), schemaFallbackHandler)
+            .CheckAsync().GetAwaiter().GetResult();
+        Check(schemaFallbackResult is { Status: UpdateCheckStatus.Available, Release.Version.Build: 6 },
+            "镜像 schema_version 不兼容时应自动回退 GitHub 发现新版本");
+
+        var stallingMirrorHandler = new AsyncStubHandler(async (request, ct) =>
+        {
+            var uri = request.RequestUri!;
+            if (uri.AbsoluteUri == UpdateService.MirrorLatestManifestEndpoint)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(5), ct);
+                return Json(mirrorJson);
+            }
+            if (request.Method == HttpMethod.Head && uri.AbsoluteUri == UpdateService.LatestReleasePageEndpoint)
+            {
+                var redirect = new HttpResponseMessage(HttpStatusCode.Found);
+                redirect.Headers.Location = new Uri("https://github.com/keros68/binglan/releases/tag/v0.8.6");
+                return redirect;
+            }
+            if (uri.AbsoluteUri == "https://api.github.com/repos/keros68/binglan/releases/tags/v0.8.6")
+            {
+                return Json(ReleaseJson("v0.8.6", assetName: "BingLan-Setup-0.8.6.exe",
+                    downloadUrl: "https://github.com/keros68/binglan/releases/download/v0.8.6/BingLan-Setup-0.8.6.exe"));
+            }
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
+        var timeoutFallbackResult = new UpdateService(new Version(0, 8, 5), stallingMirrorHandler, TimeSpan.FromMilliseconds(900))
+            .CheckAsync().GetAwaiter().GetResult();
+        Check(timeoutFallbackResult is { Status: UpdateCheckStatus.Available, Release.Version.Build: 6 },
+            "镜像清单子超时不耗尽总预算，应自动回退 GitHub 成功检查更新");
+
+        // 3. 下载优先走 dl.binglan.win；主源 502 或校验失败时自动回退 GitHub 并校验；不可信重定向仍硬拒绝
+        var directory = Path.Combine(Path.GetTempPath(), $"BingLan-mirror-{Guid.NewGuid():N}");
+        try
+        {
+            var asset = fromMirror.Release!.Installer!;
+            var mirrorDownloadCalls = 0;
+            var githubDownloadCalls = 0;
+
+            var directMirrorService = new UpdateService(new Version(0, 8, 5), new StubHandler(request =>
+            {
+                if (request.RequestUri!.Host.Equals(UpdateService.MirrorHost, StringComparison.OrdinalIgnoreCase))
+                {
+                    mirrorDownloadCalls++;
+                    return Bytes(InstallerBytes);
+                }
+                githubDownloadCalls++;
+                return new HttpResponseMessage(HttpStatusCode.NotFound);
+            }));
+            var directPath = directMirrorService.DownloadAsync(asset, directory).GetAwaiter().GetResult();
+            Check(File.ReadAllBytes(directPath).SequenceEqual(InstallerBytes)
+                && mirrorDownloadCalls == 1 && githubDownloadCalls == 0,
+                "镜像下载成功时不访问 GitHub 且通过 SHA-256 校验");
+
+            mirrorDownloadCalls = 0;
+            githubDownloadCalls = 0;
+            var fallbackService = new UpdateService(new Version(0, 8, 5), new StubHandler(request =>
+            {
+                if (request.RequestUri!.Host.Equals(UpdateService.MirrorHost, StringComparison.OrdinalIgnoreCase))
+                {
+                    mirrorDownloadCalls++;
+                    return new HttpResponseMessage(HttpStatusCode.BadGateway);
+                }
+                if (request.RequestUri.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase))
+                {
+                    githubDownloadCalls++;
+                    return Bytes(InstallerBytes);
+                }
+                return new HttpResponseMessage(HttpStatusCode.NotFound);
+            }));
+            var fallbackPath = fallbackService.DownloadAsync(asset, directory).GetAwaiter().GetResult();
+            Check(File.ReadAllBytes(fallbackPath).SequenceEqual(InstallerBytes)
+                && mirrorDownloadCalls == 1 && githubDownloadCalls == 1,
+                "镜像下载 502 时应自动回退 GitHub 下载并通过 SHA-256 校验");
+
+            githubDownloadCalls = 0;
+            var evilRedirectService = new UpdateService(new Version(0, 8, 5), new StubHandler(request =>
+            {
+                if (request.RequestUri!.Host.Equals(UpdateService.MirrorHost, StringComparison.OrdinalIgnoreCase))
+                {
+                    var redirect = new HttpResponseMessage(HttpStatusCode.Found);
+                    redirect.Headers.Location = new Uri("https://evil.example.com/BingLan-Setup-0.8.6.exe");
+                    return redirect;
+                }
+                githubDownloadCalls++;
+                return Bytes(InstallerBytes);
+            }));
+            ExpectFailure(() => evilRedirectService.DownloadAsync(asset, directory), "下载地址不受信任");
+            Check(githubDownloadCalls == 0, "镜像遭遇不可信重定向时必须硬拒绝而非静默回退");
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, true);
+            }
+        }
+    }
+
     internal static void TestStateMigration()
     {
         var temp = Path.Combine(Path.GetTempPath(), $"BingLan-update-state-{Guid.NewGuid():N}");

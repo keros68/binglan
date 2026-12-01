@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>冰蓝桌面 — Windows 11 轻量桌面伴侣</title>
+  <meta name="description" content="冰蓝桌面基于 .NET 10 与 WPF，在一个轻量应用里统一管理 Windows 11 桌面信息、待办周历、文件收纳盒、Dock、顶部信息条与任务栏外观。">
+  <meta name="theme-color" content="#080e16">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="冰蓝桌面 — Windows 11 轻量桌面伴侣">
+  <meta property="og:description" content="在一个轻量应用里统一管理 Windows 11 桌面信息、待办周历、文件收纳盒、冰蓝 Dock、顶部信息条与任务栏外观。">
+  <meta property="og:url" content="https://binglan.win/">
+  <meta property="og:image" content="https://binglan.win/assets/desktop-poster.jpg">
+  <link rel="icon" href="assets/favicon.ico" sizes="any">
+  <link rel="apple-touch-icon" href="assets/icon.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="grain-layer" aria-hidden="true"></div>
+
+  <header class="nav-bar" id="nav-bar">
+    <div class="shell nav-inner">
+      <a class="brand" href="#top">
+        <span class="brand-icon-wrap">
+          <img src="assets/icon.png" alt="" width="42" height="42" class="brand-icon">
+        </span>
+        <span class="brand-text">
+          <span class="brand-name">冰蓝桌面</span>
+          <span class="brand-sub">BingLan</span>
+        </span>
+      </a>
+      <nav class="nav-links" aria-label="主导航">
+        <a href="#capabilities">核心能力</a>
+        <a href="#boundaries">本地边界</a>
+        <a href="https://github.com/keros68/binglan/blob/main/docs/USER-GUIDE.md" target="_blank" rel="noopener noreferrer">使用说明</a>
+        <a href="https://github.com/keros68/binglan" target="_blank" rel="noopener noreferrer">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- 全幅薄磨砂海岸融图 Hero：左文案下载 + 右纯净无壳实拍切换，零右侧空洞 -->
+    <section class="hero">
+      <div class="hero-media" aria-hidden="true">
+        <img src="assets/hero-bg.jpg" alt="">
+      </div>
+      <div class="hero-scrim" aria-hidden="true"></div>
+
+      <div class="shell hero-grid">
+        <div class="hero-copy">
+          <div class="hero-copy-top">
+            <p class="hero-kicker">
+              <span data-release-version>v0.8.6</span>
+              <span>·</span>
+              <span>Windows 11 x64</span>
+              <span>·</span>
+              <span>.NET 10 原生</span>
+            </p>
+            <h1 class="hero-title">把 Windows 11 桌面<br>收进一个轻量应用</h1>
+            <p class="hero-desc">
+              桌面信息、待办与农历周历、文件收纳盒、冰蓝 Dock、顶部信息条与任务栏外观，共用一个主进程与设置中心。无需管理员权限，退出恢复系统原状。
+            </p>
+            <div class="hero-cta">
+              <a class="btn btn-primary" data-download-installer href="https://github.com/keros68/binglan/releases/latest">
+                <span>下载安装版</span>
+                <span class="btn-size" data-installer-size></span>
+              </a>
+              <a class="btn btn-secondary" data-download-portable href="https://github.com/keros68/binglan/releases/latest">
+                <span>免安装便携版</span>
+              </a>
+              <button type="button" class="hero-link" id="open-notes-btn" hidden>更新说明</button>
+              <a class="hero-link" data-release-page href="https://github.com/keros68/binglan/releases/latest" target="_blank" rel="noopener noreferrer">全部版本 ↗</a>
+            </div>
+          </div>
+
+          <div class="spectrum-stage">
+            <div class="spectrum-head">
+              <span>内置实时音频频谱</span>
+              <span class="spectrum-hint">移动鼠标感受焦点响应</span>
+            </div>
+            <div class="spectrum-canvas-wrap">
+              <canvas id="spectrum-canvas" aria-label="冰蓝实时音频频谱交互演示"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          class="showcase-frame"
+          id="study-trigger"
+          data-lightbox-type="video"
+          data-lightbox-src="assets/desktop-demo.mp4"
+          data-lightbox-poster="assets/desktop-poster.jpg"
+          data-lightbox-alt="冰蓝桌面实时实拍演示：顶部信息条、半透明文件分组与待办、时钟天气监控、桌面实时音频频谱与冰蓝 Dock"
+          aria-label="放大查看高清实拍演示"
+        >
+          <video
+            id="study-video"
+            src="assets/desktop-demo.mp4"
+            poster="assets/desktop-poster.jpg"
+            autoplay
+            muted
+            loop
+            playsinline
+            preload="metadata"
+            aria-label="冰蓝桌面实时实拍演示：顶部信息条、半透明文件分组与待办、时钟天气监控、桌面实时音频频谱与冰蓝 Dock"
+          ></video>
+          <img id="study-img" src="assets/desktop-poster.jpg" alt="冰蓝桌面完整实拍：顶部信息条、半透明文件分组与待办、时钟天气监控、桌面实时音频频谱与冰蓝 Dock" hidden>
+        </button>
+
+        <div class="showcase-bar">
+          <div class="study-controls" role="tablist" aria-label="切换产品实拍">
+            <button type="button" class="study-tab is-active" role="tab" aria-selected="true" data-study="desktop">完整桌面</button>
+            <button type="button" class="study-tab" role="tab" aria-selected="false" data-study="materials">三种材质</button>
+            <button type="button" class="study-tab" role="tab" aria-selected="false" data-study="settings">设置中心</button>
+          </div>
+          <button type="button" class="showcase-zoom" id="showcase-zoom-btn">查看大图 ↗</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 第二区：左右严格顶齐、底齐（左 6 行能力清单，右 实时频谱 + 2x2 本地边界） -->
+    <section class="shell work-band" id="capabilities">
+      <div class="work-grid">
+        <div class="spec-column">
+          <h2 class="band-title">共用一个进程，按需开关每个模块</h2>
+          <ul class="capability-rows">
+            <li>
+              <h3>顶部信息条与总览卡</h3>
+              <p>三档密度预设与自有音量、电量、网络控制浮层，<code>Ctrl+Alt+F</code> 跨应用与常用文件夹即时检索。</p>
+            </li>
+            <li>
+              <h3>冰蓝 Dock 与任务栏</h3>
+              <p>原生 Windows Composition 玻璃背板，支持微信与 QQ 后台消息提醒；任务栏可设透明、模糊或搭配顶栏隐藏。</p>
+            </li>
+            <li>
+              <h3>文件收纳盒</h3>
+              <p>支持多盒叠合标签、贴边隐藏、全透明移入显示与 <code>Ctrl+Alt+Space</code> 临时浮起拖出，只记路径不改原文件。</p>
+            </li>
+            <li>
+              <h3>桌面信息与音频频谱</h3>
+              <p>四套时钟排版、天气、CPU / RAM / 网络和实时音频频谱独立可调，固定在桌面层，Win+D 后仍保持可见。</p>
+            </li>
+            <li>
+              <h3>待办、周历与便签</h3>
+              <p>今日任务与 1–5 周农历日历共用数据，支持截止提醒、倒数日、行程、关联文件与未完成跨天保留。</p>
+            </li>
+            <li>
+              <h3>多显示器与统一设置</h3>
+              <p>副屏可一键复制主屏布局并独立保存档案，全部开关、材质与全局热键收拢于支持 <code>Ctrl+F</code> 的设置中心。</p>
+            </li>
+          </ul>
+        </div>
+
+        <div class="side-column" id="boundaries">
+          <h2 class="band-title">本地运行，边界清晰</h2>
+          <ul class="boundary-rows">
+            <li>
+              <h3>不采集遥测</h3>
+              <p>待办、文件路径与窗口标题只存在本机 <code>%LOCALAPPDATA%\BingLanWidgets</code>，不上传个人数据。</p>
+            </li>
+            <li>
+              <h3>手动选城市</h3>
+              <p>天气先查内置离线城市库，无匹配时才按输入词搜索，不通过 IP、GPS 或 Wi-Fi 推断位置。</p>
+            </li>
+            <li>
+              <h3>只记路径映射</h3>
+              <p>文件收纳盒的添加、排序与移除不移动原文件；删除原文件默认关闭且每次确认。</p>
+            </li>
+            <li>
+              <h3>退出即恢复</h3>
+              <p>不替换 Windows Shell，不修改磁盘上的系统文件，任务栏外观与隐藏桌面图标随时可关闭恢复。</p>
+            </li>
+          </ul>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="shell footer">
+    <span>冰蓝桌面 · binglan.win · © 2026 keros68 · PolyForm Noncommercial 1.0.0（个人非商用免费）· 自带 .NET 运行时，兼容 Win10 2004+</span>
+    <div class="footer-links">
+      <a href="https://github.com/keros68/binglan" target="_blank" rel="noopener noreferrer">GitHub</a>
+      <a href="https://github.com/keros68/binglan/blob/main/docs/USER-GUIDE.md" target="_blank" rel="noopener noreferrer">使用说明</a>
+      <a href="https://github.com/keros68/binglan/issues" target="_blank" rel="noopener noreferrer">问题反馈</a>
+      <a href="https://github.com/keros68/binglan/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">许可证</a>
+    </div>
+  </footer>
+
+  <div class="modal" id="lightbox" role="dialog" aria-modal="true" aria-label="高清实拍预览" hidden>
+    <button type="button" class="modal-close" id="lightbox-close" aria-label="关闭预览">×</button>
+    <img id="lightbox-img" src="" alt="" hidden>
+    <video id="lightbox-video" src="" poster="assets/desktop-poster.jpg" autoplay muted loop playsinline controls hidden></video>
+  </div>
+
+  <div class="modal" id="notes-modal" role="dialog" aria-modal="true" aria-label="更新说明" hidden>
+    <div class="notes-dialog">
+      <div class="notes-dialog-head">
+        <h3>更新说明 <span data-release-version>v0.8.6</span></h3>
+        <button type="button" class="notes-close" id="notes-close" aria-label="关闭">×</button>
+      </div>
+      <div class="notes-dialog-body" id="release-notes-body"></div>
+      <div class="notes-dialog-foot">
+        <a data-release-page href="https://github.com/keros68/binglan/releases/latest" target="_blank" rel="noopener noreferrer">在 GitHub 查看完整发布页 ↗</a>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js" defer></script>
+</body>
+</html>

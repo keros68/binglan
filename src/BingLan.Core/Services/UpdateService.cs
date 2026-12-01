@@ -8,8 +8,13 @@ using System.Text.Json;
 
 namespace BingLan.Core.Services;
 
-/// <summary>The installer attached to a release, with the checksum GitHub publishes for it.</summary>
-public sealed record UpdateAsset(string Name, Uri DownloadUrl, long Size, string Sha256);
+/// <summary>The installer attached to a release, with the checksum published for it.</summary>
+public sealed record UpdateAsset(
+    string Name,
+    Uri DownloadUrl,
+    long Size,
+    string Sha256,
+    Uri? FallbackDownloadUrl = null);
 
 /// <summary>
 /// A published release. <see cref="Installer"/> is null when the release has no installer
@@ -32,9 +37,11 @@ public sealed record UpdateCheckResult(
 
 public sealed class UpdateDownloadException(string message) : Exception(message);
 
-// GitHub Releases 客户端：只查询最新版本信息，不发送任何个人数据。
+// 更新客户端：优先从自有镜像（dl.binglan.win）检查与下载，不可用时自动回退 GitHub Releases；不发送任何个人数据。
 public sealed class UpdateService
 {
+    public const string MirrorHost = "dl.binglan.win";
+    public const string MirrorLatestManifestEndpoint = "https://dl.binglan.win/latest.json";
     public const string LatestReleaseEndpoint = "https://api.github.com/repos/keros68/binglan/releases/latest";
     public const string LatestReleasePageEndpoint = "https://github.com/keros68/binglan/releases/latest";
     public const string ReleaseByTagEndpointPrefix = "https://api.github.com/repos/keros68/binglan/releases/tags/";
@@ -45,18 +52,22 @@ public sealed class UpdateService
     public const long MaximumInstallerBytes = 200L * 1024 * 1024;
 
     private static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan MaxMirrorTimeout = TimeSpan.FromSeconds(4);
     private static readonly TimeSpan MaxTagApiTimeout = TimeSpan.FromSeconds(5);
     public static readonly TimeSpan DefaultRateLimitCooldown = TimeSpan.FromMinutes(15);
     private static readonly TimeSpan DefaultPooledConnectionLifetime = TimeSpan.FromMinutes(15);
     private const long MaxValidUnixTimeSeconds = 253402300799L;
     private const int MaxTrustedRedirects = 5;
+    private const int SupportedMirrorManifestSchemaVersion = 1;
     private const string InstallerPrefix = "BingLan-Setup-";
     private const string ChecksumsFileName = "SHA256SUMS.txt";
     private const int MaxChecksumsBytes = 64 * 1024;
+    private const int MaxManifestBytes = 256 * 1024;
     private const int MaxErrorBodyBytes = 4 * 1024;
     private const string FallbackReleaseNotes = "当前无法从 GitHub 接口获取更新说明，可前往发布页查看完整更新内容。";
     private static readonly string[] TrustedDownloadHosts =
     [
+        MirrorHost,
         "github.com",
         "release-assets.githubusercontent.com",
         "objects.githubusercontent.com",
@@ -264,11 +275,34 @@ public sealed class UpdateService
     public static string? FormatAvailableBadgeText(UpdateRelease? available) =>
         available is null ? null : $"有新版本 {Normalize(available.Version).ToString(3)}";
 
-    public static UpdateRelease? ParseRelease(string json)
+    public static UpdateRelease? ParseMirrorRelease(string json)
     {
         using var document = JsonDocument.Parse(json);
         var root = document.RootElement;
-        if (ReadBool(root, "draft") || ReadBool(root, "prerelease")
+        if (root.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+        if (root.TryGetProperty("schema_version", out var schemaElement)
+            && (schemaElement.ValueKind != JsonValueKind.Number
+                || !schemaElement.TryGetInt32(out var schemaVersion)
+                || schemaVersion != SupportedMirrorManifestSchemaVersion))
+        {
+            return null;
+        }
+        return ParseReleaseElement(root);
+    }
+
+    public static UpdateRelease? ParseRelease(string json)
+    {
+        using var document = JsonDocument.Parse(json);
+        return ParseReleaseElement(document.RootElement);
+    }
+
+    private static UpdateRelease? ParseReleaseElement(JsonElement root)
+    {
+        if (root.ValueKind != JsonValueKind.Object
+            || ReadBool(root, "draft") || ReadBool(root, "prerelease")
             || ParseVersion(ReadString(root, "tag_name")) is not { } version
             || !Uri.TryCreate(ReadString(root, "html_url"), UriKind.Absolute, out var page)
             || !IsTrustedReleasePageUri(page))
@@ -293,6 +327,11 @@ public sealed class UpdateService
         timeout.CancelAfter(CheckTimeout);
         try
         {
+            if (await TryCheckViaMirrorAsync(cancellationToken, timeout.Token).ConfigureAwait(false) is { } mirrorResult)
+            {
+                return mirrorResult;
+            }
+
             var discovery = await TryDiscoverLatestReleaseAsync(cancellationToken, timeout.Token).ConfigureAwait(false);
             if (discovery.HardFailure is { } hardFailure)
             {
@@ -332,12 +371,53 @@ public sealed class UpdateService
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(asset);
+        if (!IsTrustedDownloadUri(asset.DownloadUrl))
+        {
+            throw new UpdateDownloadException("下载地址不受信任");
+        }
+
+        try
+        {
+            return await DownloadFromUriAsync(asset.DownloadUrl, asset, directory, progress, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (UntrustedDownloadRedirectException)
+        {
+            throw new UpdateDownloadException("下载地址不受信任");
+        }
+        catch (UpdateDownloadException) when (!cancellationToken.IsCancellationRequested
+            && asset.FallbackDownloadUrl is { } fallbackUrl
+            && IsTrustedDownloadUri(fallbackUrl)
+            && fallbackUrl != asset.DownloadUrl)
+        {
+            progress?.Report(0);
+            try
+            {
+                return await DownloadFromUriAsync(fallbackUrl, asset, directory, progress, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            catch (UntrustedDownloadRedirectException)
+            {
+                throw new UpdateDownloadException("下载地址不受信任");
+            }
+        }
+    }
+
+    private sealed class UntrustedDownloadRedirectException : Exception;
+
+    private async Task<string> DownloadFromUriAsync(
+        Uri downloadUri,
+        UpdateAsset asset,
+        string directory,
+        IProgress<double>? progress,
+        CancellationToken cancellationToken)
+    {
         string? path = null;
         try
         {
-            if (!IsTrustedDownloadUri(asset.DownloadUrl))
+            if (!IsTrustedDownloadUri(downloadUri))
             {
-                throw new UpdateDownloadException("下载地址不受信任");
+                throw new UntrustedDownloadRedirectException();
             }
 
             Directory.CreateDirectory(directory);
@@ -345,11 +425,11 @@ public sealed class UpdateService
 
             var (trustedResponse, untrustedRedirect) = await SendWithTrustedRedirectsAsync(
                 HttpMethod.Get,
-                asset.DownloadUrl,
+                downloadUri,
                 cancellationToken).ConfigureAwait(false);
             if (untrustedRedirect)
             {
-                throw new UpdateDownloadException("下载地址不受信任");
+                throw new UntrustedDownloadRedirectException();
             }
             if (trustedResponse is null)
             {
@@ -430,6 +510,7 @@ public sealed class UpdateService
             }
             throw exception switch
             {
+                UntrustedDownloadRedirectException => exception,
                 UpdateDownloadException => exception,
                 OperationCanceledException => new UpdateDownloadException("下载已取消或超时"),
                 HttpRequestException httpException => new UpdateDownloadException(
@@ -438,6 +519,71 @@ public sealed class UpdateService
                 IOException or UnauthorizedAccessException => new UpdateDownloadException("无法保存下载的文件"),
                 _ => exception
             };
+        }
+    }
+
+    private async Task<UpdateCheckResult?> TryCheckViaMirrorAsync(
+        CancellationToken callerToken,
+        CancellationToken timeoutToken)
+    {
+        var mirrorBudget = TimeSpan.FromTicks(Math.Min(MaxMirrorTimeout.Ticks, Math.Max(1, CheckTimeout.Ticks / 3)));
+        using var mirrorTimeout = CancellationTokenSource.CreateLinkedTokenSource(timeoutToken);
+        mirrorTimeout.CancelAfter(mirrorBudget);
+        var mirrorToken = mirrorTimeout.Token;
+        var requestUri = new Uri(MirrorLatestManifestEndpoint);
+
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, requestUri);
+            request.Headers.CacheControl = new CacheControlHeaderValue { NoCache = true };
+            using var response = await _noRedirectClient
+                .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, mirrorToken)
+                .ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode)
+            {
+                return null;
+            }
+
+            var finalUri = response.RequestMessage?.RequestUri ?? requestUri;
+            if (!IsTrustedDownloadUri(finalUri)
+                || response.Content.Headers.ContentLength is > MaxManifestBytes)
+            {
+                return null;
+            }
+
+            var json = await ReadBoundedStringAsync(response.Content, MaxManifestBytes + 1, mirrorToken)
+                .ConfigureAwait(false);
+            if (string.IsNullOrWhiteSpace(json) || Encoding.UTF8.GetByteCount(json) > MaxManifestBytes)
+            {
+                return null;
+            }
+
+            var release = ParseMirrorRelease(json);
+            if (release is null)
+            {
+                return null;
+            }
+
+            if (release.Version <= CurrentVersion)
+            {
+                return new UpdateCheckResult(UpdateCheckStatus.UpToDate, null, null);
+            }
+
+            // 镜像清单仅在携带可验证安装包时直接生效，缺失时回退 GitHub 获取完整信息。
+            return release.Installer is not null
+                ? new UpdateCheckResult(UpdateCheckStatus.Available, release, null)
+                : null;
+        }
+        catch (OperationCanceledException) when (callerToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception) when (exception is OperationCanceledException
+            or HttpRequestException
+            or IOException
+            or JsonException)
+        {
+            return null;
         }
     }
 
@@ -1056,9 +1202,20 @@ public sealed class UpdateService
         }
 
         var sha256 = digest["sha256:".Length..];
-        return sha256.Length == 64 && sha256.All(Uri.IsHexDigit)
-            ? new UpdateAsset(name, url, size, sha256)
-            : null;
+        if (sha256.Length != 64 || !sha256.All(Uri.IsHexDigit))
+        {
+            return null;
+        }
+
+        Uri? fallbackUrl = null;
+        if (Uri.TryCreate(ReadString(asset, "fallback_download_url"), UriKind.Absolute, out var parsedFallback)
+            && IsTrustedDownloadUri(parsedFallback)
+            && parsedFallback != url)
+        {
+            fallbackUrl = parsedFallback;
+        }
+
+        return new UpdateAsset(name, url, size, sha256, fallbackUrl);
     }
 
     private static string? ReadString(JsonElement element, string property) =>

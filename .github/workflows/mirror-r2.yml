@@ -1,0 +1,235 @@
+# 镜像同步：GitHub 正式发布（或修改发布说明）后，将安装包、免安装版、SHA256SUMS.txt
+# 与 latest.json 同步到 Cloudflare R2（https://dl.binglan.win），供客户端优先直连检查与下载更新。
+# 仅同步已正式发布（非草稿、非预发布）的版本；也可手动触发补同步当前最新或指定标签。
+name: 同步发布到 R2
+
+on:
+  release:
+    types: [published, edited]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 指定已发布标签（留空则同步最新正式版，例如 v0.8.6）
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: binglan-mirror-r2
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      R2_BUCKET: binglan-releases
+      R2_PUBLIC_BASE: https://dl.binglan.win
+      R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      AWS_DEFAULT_REGION: auto
+      AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+      AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: 检查 R2 配置与目标发行版
+        id: meta
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_TAG: ${{ github.event.release.tag_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+
+          if [[ -z "${R2_ENDPOINT:-}" || -z "${AWS_ACCESS_KEY_ID:-}" || -z "${AWS_SECRET_ACCESS_KEY:-}" ]]; then
+            echo "::error::缺少 R2_ENDPOINT / R2_ACCESS_KEY_ID / R2_SECRET_ACCESS_KEY Secret 配置。"
+            exit 1
+          fi
+
+          REPO="${GITHUB_REPOSITORY}"
+          if [[ "${EVENT_NAME}" == "release" ]]; then
+            TARGET_TAG="${EVENT_TAG}"
+            gh api "repos/${REPO}/releases/tags/${TARGET_TAG}" > release.json
+          elif [[ -n "${INPUT_TAG}" ]]; then
+            TARGET_TAG="${INPUT_TAG}"
+            gh api "repos/${REPO}/releases/tags/${TARGET_TAG}" > release.json
+          else
+            gh api "repos/${REPO}/releases/latest" > release.json
+            TARGET_TAG="$(jq -r '.tag_name' release.json)"
+          fi
+
+          IS_DRAFT="$(jq -r '.draft' release.json)"
+          IS_PRERELEASE="$(jq -r '.prerelease' release.json)"
+          if [[ "${IS_DRAFT}" == "true" || "${IS_PRERELEASE}" == "true" ]]; then
+            echo "跳过草稿或预发布版本：${TARGET_TAG}"
+            echo "should_sync=false" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+
+          if [[ ! "${TARGET_TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::标签格式无效：${TARGET_TAG}（预期 v主版本.次版本.修订版本）"
+            exit 1
+          fi
+
+          VERSION="${TARGET_TAG#v}"
+          LATEST_TAG="$(gh api "repos/${REPO}/releases/latest" --jq '.tag_name')"
+          IS_LATEST="false"
+          if [[ "${TARGET_TAG}" == "${LATEST_TAG}" ]]; then
+            IS_LATEST="true"
+          fi
+
+          echo "should_sync=true" >> "${GITHUB_OUTPUT}"
+          echo "tag=${TARGET_TAG}" >> "${GITHUB_OUTPUT}"
+          echo "version=${VERSION}" >> "${GITHUB_OUTPUT}"
+          echo "is_latest=${IS_LATEST}" >> "${GITHUB_OUTPUT}"
+          echo "目标版本：${TARGET_TAG}（当前最新正式版：${LATEST_TAG}，更新 latest.json：${IS_LATEST}）"
+
+      - name: 下载并校验 GitHub Release 产物
+        if: steps.meta.outputs.should_sync == 'true'
+        shell: bash
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+
+          INSTALLER="BingLan-Setup-${VERSION}.exe"
+          PORTABLE="BingLan-${VERSION}-portable.zip"
+          CHECKSUMS="SHA256SUMS.txt"
+
+          gh release download "${TAG}" --repo "${GITHUB_REPOSITORY}" --dir dist \
+            --pattern "${INSTALLER}" --pattern "${CHECKSUMS}"
+
+          if jq -e --arg name "${PORTABLE}" '.assets[] | select(.name == $name)' release.json >/dev/null; then
+            gh release download "${TAG}" --repo "${GITHUB_REPOSITORY}" --dir dist --pattern "${PORTABLE}"
+          fi
+
+          # 去除可能存在的 UTF-8 BOM 与 CRLF，再按文件名严格核验 SHA-256
+          sed -e '1s/^\xEF\xBB\xBF//' -e 's/\r$//' "dist/${CHECKSUMS}" > dist/checksums.clean
+
+          verify_sha() {
+            local file="$1"
+            local expected
+            expected="$(awk -v target="${file}" '
+              /^[[:space:]]*#/ || NF < 2 { next }
+              {
+                name = $2
+                sub(/^\*/, "", name)
+                if (tolower(name) == tolower(target)) {
+                  print tolower($1)
+                  exit
+                }
+              }' dist/checksums.clean)"
+            if [[ -z "${expected}" || ! "${expected}" =~ ^[0-9a-f]{64}$ ]]; then
+              echo "::error::${CHECKSUMS} 中未找到 ${file} 的合法 SHA-256。"
+              exit 1
+            fi
+            local actual
+            actual="$(sha256sum "dist/${file}" | awk '{print tolower($1)}')"
+            if [[ "${actual}" != "${expected}" ]]; then
+              echo "::error::${file} 校验失败（期望 ${expected}，实际 ${actual}）。"
+              exit 1
+            fi
+            echo "${actual}"
+          }
+
+          INSTALLER_SHA="$(verify_sha "${INSTALLER}")"
+          if [[ -f "dist/${PORTABLE}" ]]; then
+            verify_sha "${PORTABLE}" >/dev/null
+          fi
+
+          INSTALLER_SIZE="$(stat -c%s "dist/${INSTALLER}")"
+          HTML_URL="$(jq -r '.html_url' release.json)"
+          BODY="$(jq -r '.body // ""' release.json)"
+
+          jq -n \
+            --arg tag "${TAG}" \
+            --arg html_url "${HTML_URL}" \
+            --arg body "${BODY}" \
+            --arg name "${INSTALLER}" \
+            --argjson size "${INSTALLER_SIZE}" \
+            --arg digest "sha256:${INSTALLER_SHA}" \
+            --arg mirror_url "${R2_PUBLIC_BASE}/releases/${TAG}/${INSTALLER}" \
+            --arg fallback_url "https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/${INSTALLER}" \
+            '{
+              schema_version: 1,
+              tag_name: $tag,
+              html_url: $html_url,
+              draft: false,
+              prerelease: false,
+              body: $body,
+              assets: [
+                {
+                  name: $name,
+                  size: $size,
+                  digest: $digest,
+                  browser_download_url: $mirror_url,
+                  fallback_download_url: $fallback_url
+                }
+              ]
+            }' > dist/latest.json
+
+      - name: 上传产物与清单到 Cloudflare R2
+        if: steps.meta.outputs.should_sync == 'true'
+        shell: bash
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          IS_LATEST: ${{ steps.meta.outputs.is_latest }}
+        run: |
+          set -euo pipefail
+
+          INSTALLER="BingLan-Setup-${VERSION}.exe"
+          PORTABLE="BingLan-${VERSION}-portable.zip"
+          CHECKSUMS="SHA256SUMS.txt"
+          PREFIX="s3://${R2_BUCKET}/releases/${TAG}"
+
+          # 先上传版本产物，全部就绪后再更新 latest.json，避免出现清单先行但安装包 404 的窗口
+          aws s3 cp "dist/${INSTALLER}" "${PREFIX}/${INSTALLER}" \
+            --endpoint-url "${R2_ENDPOINT}" \
+            --content-type "application/vnd.microsoft.portable-executable" \
+            --cache-control "public, max-age=31536000, immutable"
+
+          if [[ -f "dist/${PORTABLE}" ]]; then
+            aws s3 cp "dist/${PORTABLE}" "${PREFIX}/${PORTABLE}" \
+              --endpoint-url "${R2_ENDPOINT}" \
+              --content-type "application/zip" \
+              --cache-control "public, max-age=31536000, immutable"
+          fi
+
+          aws s3 cp "dist/${CHECKSUMS}" "${PREFIX}/${CHECKSUMS}" \
+            --endpoint-url "${R2_ENDPOINT}" \
+            --content-type "text/plain; charset=utf-8" \
+            --cache-control "public, max-age=31536000, immutable"
+
+          if [[ "${IS_LATEST}" == "true" ]]; then
+            aws s3 cp "dist/latest.json" "s3://${R2_BUCKET}/latest.json" \
+              --endpoint-url "${R2_ENDPOINT}" \
+              --content-type "application/json; charset=utf-8" \
+              --cache-control "no-cache, max-age=60"
+          fi
+
+      - name: 验证公开直链可达
+        if: steps.meta.outputs.should_sync == 'true'
+        shell: bash
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          IS_LATEST: ${{ steps.meta.outputs.is_latest }}
+        run: |
+          set -euo pipefail
+          INSTALLER_URL="${R2_PUBLIC_BASE}/releases/${TAG}/BingLan-Setup-${VERSION}.exe"
+          curl -fsSI --retry 3 --retry-delay 2 "${INSTALLER_URL}" | head -n 5
+
+          if [[ "${IS_LATEST}" == "true" ]]; then
+            MANIFEST_TAG="$(curl -fsS --retry 3 --retry-delay 2 -H "Cache-Control: no-cache" "${R2_PUBLIC_BASE}/latest.json" | jq -r '.tag_name')"
+            if [[ "${MANIFEST_TAG}" != "${TAG}" ]]; then
+              echo "::error::latest.json 标签核对失败：期望 ${TAG}，实际 ${MANIFEST_TAG}"
+              exit 1
+            fi
+            echo "已验证 ${R2_PUBLIC_BASE}/latest.json -> ${MANIFEST_TAG}"
+          fi
