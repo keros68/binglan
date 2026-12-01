@@ -50,6 +50,9 @@ internal static class TopBarSystemInfo
     internal static bool SetDefaultOutputDevice(string deviceId) =>
         AudioEndpointVolumeInterop.SetDefaultOutputDevice(deviceId);
 
+    internal static bool SetDefaultInputDevice(string deviceId) =>
+        AudioEndpointVolumeInterop.SetDefaultInputDevice(deviceId);
+
     internal static bool SetAudioSessionVolume(string? deviceId, uint processId, int percent) =>
         AudioEndpointVolumeInterop.SetSessionVolume(deviceId, processId, TopBarControlRules.ClampPercent(percent) / 100f);
 

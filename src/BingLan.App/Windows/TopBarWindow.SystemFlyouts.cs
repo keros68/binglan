@@ -29,6 +29,7 @@ public partial class TopBarWindow
 {
     private const string GlyphSpeaker = "\uE767";
     private const string GlyphHeadphone = "\uE7F6";
+    private const string GlyphMicrophone = "\uE720";
     private const string GlyphBrightness = "\uE706";
     private const string GlyphLock = "\uE72E";
     private const string GlyphRefresh = "\uE72C";
@@ -41,6 +42,7 @@ public partial class TopBarWindow
     private int _customShutdownMinutes = ScheduledShutdownRules.DefaultCustomMinutes;
     private Popup? _networkFlyout;
     private int _volumeFlyoutGeneration;
+    private int _volumeFlyoutSnapshotVersion;
     private int _batteryFlyoutGeneration;
     private int _networkFlyoutGeneration;
     private int _networkActionGeneration;
@@ -362,6 +364,7 @@ public partial class TopBarWindow
         var look = ResolveSystemFlyoutLook(highContrast);
         var card = CreateSystemFlyoutCard(highContrast, look, width: 292);
         var generation = ++_volumeFlyoutGeneration;
+        var snapshotVersion = ++_volumeFlyoutSnapshotVersion;
 
         var task = _environment.ReadAudioSnapshotAsync();
         var completedSync = task.IsCompletedSuccessfully;
@@ -388,7 +391,10 @@ public partial class TopBarWindow
         try
         {
             var snapshot = await task;
-            if (_closing || generation != _volumeFlyoutGeneration || !ReferenceEquals(_volumeFlyout, flyout))
+            if (_closing
+                || generation != _volumeFlyoutGeneration
+                || snapshotVersion != _volumeFlyoutSnapshotVersion
+                || !ReferenceEquals(_volumeFlyout, flyout))
             {
                 return;
             }
@@ -397,7 +403,10 @@ public partial class TopBarWindow
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             StartupLog.WriteCrash("TopBarVolumeFlyout", ex);
-            if (!_closing && generation == _volumeFlyoutGeneration && ReferenceEquals(_volumeFlyout, flyout))
+            if (!_closing
+                && generation == _volumeFlyoutGeneration
+                && snapshotVersion == _volumeFlyoutSnapshotVersion
+                && ReferenceEquals(_volumeFlyout, flyout))
             {
                 card.Child = BuildVolumeFlyoutContent(TopBarAudioSnapshot.Unavailable, card, highContrast, look, generation);
             }
@@ -416,6 +425,7 @@ public partial class TopBarWindow
         var accentHex = look.AccentHex;
         var mutedOpacity = highContrast ? 1.0 : 0.72;
         var root = new StackPanel();
+        var body = new StackPanel();
 
         // Header
         var header = new DockPanel { Margin = new Thickness(4, 0, 4, 8) };
@@ -440,9 +450,12 @@ public partial class TopBarWindow
         });
         root.Children.Add(header);
 
+        var isMuted = snapshot.MasterMuted;
+        var currentPercent = snapshot.MasterPercent;
+
         if (!snapshot.Available)
         {
-            root.Children.Add(new TextBlock
+            body.Children.Add(new TextBlock
             {
                 Text = "未检测到可用的音频输出设备",
                 Foreground = inkBrush,
@@ -453,8 +466,6 @@ public partial class TopBarWindow
         }
         else
         {
-            var isMuted = snapshot.MasterMuted;
-            var currentPercent = snapshot.MasterPercent;
 
             var masterRow = new Grid { Margin = new Thickness(2, 0, 2, 8) };
             masterRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -502,10 +513,17 @@ public partial class TopBarWindow
                 if (_closing) return;
                 if (writeId != _masterMuteWriteVersion) return;
                 RefreshSystemFacts();
-                if (!applied && generation == _volumeFlyoutGeneration && _volumeFlyout?.IsOpen == true)
+                if (!applied
+                    && generation == _volumeFlyoutGeneration
+                    && _volumeFlyout?.IsOpen == true)
                 {
+                    var snapshotVersion = ++_volumeFlyoutSnapshotVersion;
                     var refreshed = await _environment.ReadAudioSnapshotAsync();
-                    if (!_closing && writeId == _masterMuteWriteVersion && generation == _volumeFlyoutGeneration && _volumeFlyout?.IsOpen == true)
+                    if (!_closing
+                        && writeId == _masterMuteWriteVersion
+                        && generation == _volumeFlyoutGeneration
+                        && snapshotVersion == _volumeFlyoutSnapshotVersion
+                        && _volumeFlyout?.IsOpen == true)
                     {
                         card.Child = BuildVolumeFlyoutContent(refreshed, card, highContrast, look, generation);
                     }
@@ -534,109 +552,146 @@ public partial class TopBarWindow
                     }
                 }, TaskScheduler.Default);
             };
-            root.Children.Add(masterRow);
+            body.Children.Add(masterRow);
+        }
 
-            // Output devices
-            if (snapshot.Devices.Count > 0)
+        void AddAudioDeviceSection(
+            string sectionTitle,
+            IReadOnlyList<TopBarAudioDevice> devices,
+            bool isInput)
+        {
+            if (devices.Count == 0)
             {
-                root.Children.Add(CreateFlyoutDivider(highContrast, flyoutPalette));
-                root.Children.Add(CreateFlyoutSectionLabel("输出设备", inkBrush, mutedOpacity));
+                return;
+            }
 
-                var deviceList = new StackPanel();
-                foreach (var device in snapshot.Devices)
+            body.Children.Add(CreateFlyoutDivider(highContrast, flyoutPalette));
+            body.Children.Add(CreateFlyoutSectionLabel(sectionTitle, inkBrush, mutedOpacity));
+
+            var deviceList = new StackPanel();
+            foreach (var device in devices)
+            {
+                var captured = device;
+                var rowGrid = new Grid();
+                rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(22) });
+                rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(18) });
+
+                var rowInk = highContrast && device.IsDefault ? SystemColors.HighlightTextBrush : inkBrush;
+                var icon = new TextBlock
                 {
-                    var captured = device;
-                    var rowGrid = new Grid();
-                    rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(22) });
-                    rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                    rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(18) });
+                    Text = isInput
+                        ? GlyphMicrophone
+                        : LooksLikeHeadphone(device.Name) ? GlyphHeadphone : GlyphSpeaker,
+                    FontFamily = StatusIconFont,
+                    FontSize = 13,
+                    Foreground = rowInk,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                Grid.SetColumn(icon, 0);
+                rowGrid.Children.Add(icon);
 
-                    var rowInk = highContrast && device.IsDefault ? SystemColors.HighlightTextBrush : inkBrush;
-                    var icon = new TextBlock
+                var label = new TextBlock
+                {
+                    Text = device.Name,
+                    Foreground = rowInk,
+                    FontSize = 12,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(4, 0, 6, 0)
+                };
+                Grid.SetColumn(label, 1);
+                rowGrid.Children.Add(label);
+
+                if (device.IsDefault)
+                {
+                    var check = new TextBlock
                     {
-                        Text = LooksLikeHeadphone(device.Name) ? GlyphHeadphone : GlyphSpeaker,
+                        Text = "\uE73E",
                         FontFamily = StatusIconFont,
-                        FontSize = 13,
+                        FontSize = 11,
                         Foreground = rowInk,
+                        HorizontalAlignment = HorizontalAlignment.Right,
                         VerticalAlignment = VerticalAlignment.Center
                     };
-                    Grid.SetColumn(icon, 0);
-                    rowGrid.Children.Add(icon);
+                    Grid.SetColumn(check, 2);
+                    rowGrid.Children.Add(check);
+                }
 
-                    var label = new TextBlock
+                var deviceButton = CreateInputMethodActionButton(
+                    highContrast,
+                    isActive: device.IsDefault,
+                    flyoutPalette,
+                    rowGrid,
+                    automationName: isInput ? $"切换输入设备 {device.Name}" : $"切换输出设备 {device.Name}");
+                deviceButton.Click += async (_, _) =>
+                {
+                    if (captured.IsDefault) return;
+                    var snapshotVersion = ++_volumeFlyoutSnapshotVersion;
+                    var volumeWriteAtClick = _masterVolumeWriteVersion;
+                    var muteWriteAtClick = _masterMuteWriteVersion;
+                    _ = isInput
+                        ? await _environment.SetDefaultInputDeviceAsync(captured.Id)
+                        : await _environment.SetDefaultOutputDeviceAsync(captured.Id);
+                    if (_closing
+                        || generation != _volumeFlyoutGeneration
+                        || snapshotVersion != _volumeFlyoutSnapshotVersion)
                     {
-                        Text = device.Name,
-                        Foreground = rowInk,
-                        FontSize = 12,
-                        TextTrimming = TextTrimming.CharacterEllipsis,
-                        VerticalAlignment = VerticalAlignment.Center,
-                        Margin = new Thickness(4, 0, 6, 0)
-                    };
-                    Grid.SetColumn(label, 1);
-                    rowGrid.Children.Add(label);
-
-                    if (device.IsDefault)
-                    {
-                        var check = new TextBlock
-                        {
-                            Text = "\uE73E",
-                            FontFamily = StatusIconFont,
-                            FontSize = 11,
-                            Foreground = rowInk,
-                            HorizontalAlignment = HorizontalAlignment.Right,
-                            VerticalAlignment = VerticalAlignment.Center
-                        };
-                        Grid.SetColumn(check, 2);
-                        rowGrid.Children.Add(check);
+                        return;
                     }
-
-                    var deviceButton = CreateInputMethodActionButton(
-                        highContrast,
-                        isActive: device.IsDefault,
-                        flyoutPalette,
-                        rowGrid,
-                        automationName: $"切换输出设备 {device.Name}");
-                    deviceButton.Click += async (_, _) =>
+                    RefreshSystemFacts();
+                    var refreshed = await _environment.ReadAudioSnapshotAsync();
+                    if (!_closing
+                        && generation == _volumeFlyoutGeneration
+                        && snapshotVersion == _volumeFlyoutSnapshotVersion
+                        && _volumeFlyout?.IsOpen == true)
                     {
-                        if (captured.IsDefault) return;
-                        var switched = await _environment.SetDefaultOutputDeviceAsync(captured.Id);
-                        if (!switched || _closing || generation != _volumeFlyoutGeneration) return;
-                        RefreshSystemFacts();
-                        var refreshed = await _environment.ReadAudioSnapshotAsync();
-                        if (!_closing && generation == _volumeFlyoutGeneration && _volumeFlyout?.IsOpen == true)
+                        if (refreshed.Available
+                            && (volumeWriteAtClick != _masterVolumeWriteVersion
+                                || muteWriteAtClick != _masterMuteWriteVersion))
                         {
-                            card.Child = BuildVolumeFlyoutContent(refreshed, card, highContrast, look, generation);
+                            refreshed = refreshed with
+                            {
+                                MasterPercent = currentPercent,
+                                MasterMuted = isMuted
+                            };
                         }
-                    };
-                    deviceList.Children.Add(deviceButton);
-                }
-
-                if (snapshot.Devices.Count > 4)
-                {
-                    root.Children.Add(CreateFlyoutScrollViewer(deviceList, maxHeight: 148, inkBrush, highContrast));
-                }
-                else
-                {
-                    root.Children.Add(deviceList);
-                }
+                        card.Child = BuildVolumeFlyoutContent(refreshed, card, highContrast, look, generation);
+                    }
+                };
+                deviceList.Children.Add(deviceButton);
             }
 
-            // Per-app audio sessions
-            if (snapshot.Sessions.Count > 0)
-            {
-                root.Children.Add(CreateFlyoutDivider(highContrast, flyoutPalette));
-                root.Children.Add(CreateFlyoutSectionLabel("应用音量", inkBrush, mutedOpacity));
-
-                var sessionPanel = new StackPanel { Margin = new Thickness(0, 0, 8, 2) };
-                foreach (var session in snapshot.Sessions)
-                {
-                    sessionPanel.Children.Add(CreateAudioSessionRow(
-                        snapshot.DefaultDeviceId, session, highContrast, flyoutPalette, inkBrush, accentHex, mutedOpacity));
-                }
-
-                root.Children.Add(CreateFlyoutScrollViewer(sessionPanel, maxHeight: 176, inkBrush, highContrast));
-            }
+            body.Children.Add(deviceList);
         }
+
+        // Output & input devices (input switching remains available even when no playback endpoint exists)
+        if (snapshot.Available)
+        {
+            AddAudioDeviceSection("输出设备", snapshot.Devices, isInput: false);
+        }
+        if (snapshot.InputDevices is { Count: > 0 } inputDevices)
+        {
+            AddAudioDeviceSection("输入设备", inputDevices, isInput: true);
+        }
+
+        // Per-app audio sessions
+        if (snapshot.Available && snapshot.Sessions.Count > 0)
+        {
+            body.Children.Add(CreateFlyoutDivider(highContrast, flyoutPalette));
+            body.Children.Add(CreateFlyoutSectionLabel("应用音量", inkBrush, mutedOpacity));
+
+            var sessionPanel = new StackPanel { Margin = new Thickness(0, 0, 8, 2) };
+            foreach (var session in snapshot.Sessions)
+            {
+                sessionPanel.Children.Add(CreateAudioSessionRow(
+                    snapshot.DefaultDeviceId, session, highContrast, flyoutPalette, inkBrush, accentHex, mutedOpacity));
+            }
+
+            body.Children.Add(sessionPanel);
+        }
+
+        root.Children.Add(CreateFlyoutScrollViewer(body, ResolveVolumeFlyoutBodyMaxHeight(), inkBrush, highContrast));
 
         root.Children.Add(CreateFlyoutDivider(highContrast, flyoutPalette));
         root.Children.Add(CreateFlyoutFooterButton(
@@ -651,6 +706,36 @@ public partial class TopBarWindow
                 _environment.OpenSystemSettings("ms-settings:sound");
             }));
         return root;
+    }
+
+    private double ResolveVolumeFlyoutBodyMaxHeight()
+    {
+        var monitor = _appBar?.Monitor ?? _monitor;
+        var scaleY = VisualTreeHelper.GetDpi(this).DpiScaleY;
+        if (scaleY <= 0d)
+        {
+            scaleY = 1d;
+        }
+
+        double availableHeightDip;
+        if (monitor is not null)
+        {
+            var workArea = DockAppBarController.GetLiveWorkingArea(monitor);
+            if (!workArea.HasArea)
+            {
+                workArea = monitor.Bounds;
+            }
+            availableHeightDip = workArea.Height / scaleY;
+        }
+        else
+        {
+            availableHeightDip = SystemParameters.WorkArea.Height;
+        }
+
+        // Reserve room for the top bar, flyout header/footer chrome and screen breathing margin
+        // without forcing a minimum taller than the short-screen budget.
+        var budget = Math.Max(48d, availableHeightDip - 148d);
+        return Math.Min(560d, budget);
     }
 
     private FrameworkElement CreateAudioSessionRow(

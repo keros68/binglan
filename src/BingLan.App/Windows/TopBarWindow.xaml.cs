@@ -107,6 +107,8 @@ internal interface ITopBarEnvironment
 
     Task<bool> SetDefaultOutputDeviceAsync(string deviceId) => Task.FromResult(false);
 
+    Task<bool> SetDefaultInputDeviceAsync(string deviceId) => Task.FromResult(false);
+
     Task<bool> SetAudioSessionVolumeAsync(string? deviceId, uint processId, int percent) => Task.FromResult(false);
 
     Task<bool> SetAudioSessionMuteAsync(string? deviceId, uint processId, bool muted) => Task.FromResult(false);
