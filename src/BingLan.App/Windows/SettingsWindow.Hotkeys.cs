@@ -19,6 +19,7 @@ public partial class SettingsWindow
         RefreshGlobalHotkeyRow(GlobalHotkeyKind.ToggleWidgets);
         RefreshGlobalHotkeyRow(GlobalHotkeyKind.QuickTodo);
         RefreshGlobalHotkeyRow(GlobalHotkeyKind.ToggleDesktopIcons);
+        RefreshGlobalHotkeyRow(GlobalHotkeyKind.ClipboardHistory);
         RefreshGlobalHotkeyRow(GlobalHotkeyKind.ToggleGameMode);
         LoadTopBarSearchHotkey();
     }
@@ -30,21 +31,57 @@ public partial class SettingsWindow
         GlobalHotkeyKind.ToggleWidgets => (ToggleWidgetsHotkeyButton, ToggleWidgetsHotkeyHint),
         GlobalHotkeyKind.QuickTodo => (QuickTodoHotkeyButton, QuickTodoHotkeyHint),
         GlobalHotkeyKind.ToggleDesktopIcons => (ToggleDesktopIconsHotkeyButton, ToggleDesktopIconsHotkeyHint),
+        GlobalHotkeyKind.ClipboardHistory => (ClipboardHistoryHotkeyButton, ClipboardHistoryHotkeyHint),
         GlobalHotkeyKind.ToggleGameMode => (ToggleGameModeHotkeyButton, ToggleGameModeHotkeyHint),
         _ => (TopBarSearchHotkeyButton, TopBarSearchHotkeyHint)
     };
 
+    /// <summary>
+    /// Every control set bound to one hotkey kind. Most kinds live
+    /// on exactly one row (the 快捷键 page), but the clipboard
+    /// summon hotkey is mirrored into the 剪贴板 settings group —
+    /// the owner looked for it there — so its kind resolves to two
+    /// sets that must always show the same value.
+    /// </summary>
+    private IReadOnlyList<(Button? Button, TextBlock? Hint)> ResolveGlobalHotkeyControlSets(
+        GlobalHotkeyKind kind)
+    {
+        var primary = ResolveGlobalHotkeyControls(kind);
+        return kind == GlobalHotkeyKind.ClipboardHistory
+            ? [primary, (ClipboardHistoryHotkeyButtonClip, ClipboardHistoryHotkeyHintClip)]
+            : [primary];
+    }
+
+    /// <summary>The control set a click / key press came from, so recording feedback lands next to the button actually in use.</summary>
+    private (Button? Button, TextBlock? Hint) FindGlobalHotkeySet(GlobalHotkeyKind kind, object? sender)
+    {
+        var sets = ResolveGlobalHotkeyControlSets(kind);
+        if (sender is Button clicked)
+        {
+            foreach (var set in sets)
+            {
+                if (ReferenceEquals(set.Button, clicked))
+                {
+                    return set;
+                }
+            }
+        }
+        return sets[0];
+    }
+
     private void RefreshGlobalHotkeyRow(GlobalHotkeyKind kind)
     {
-        var (button, hint) = ResolveGlobalHotkeyControls(kind);
-        if (button is null) return;
-        if (hint is not null) hint.Text = string.Empty;
         var text = GlobalHotkeyRules.Get(_maintenance.Hotkeys, kind);
-        button.Content = string.IsNullOrWhiteSpace(text)
-            ? "未设置"
-            : TopBarSearchRules.ParseHotkey(text) is { } binding
-                ? TopBarSearchRules.FormatHotkey(binding)
-                : text;
+        foreach (var (button, hint) in ResolveGlobalHotkeyControlSets(kind))
+        {
+            if (button is null) continue;
+            if (hint is not null) hint.Text = string.Empty;
+            button.Content = string.IsNullOrWhiteSpace(text)
+                ? "未设置"
+                : TopBarSearchRules.ParseHotkey(text) is { } binding
+                    ? TopBarSearchRules.FormatHotkey(binding)
+                    : text;
+        }
     }
 
     private void GlobalHotkey_Click(object sender, RoutedEventArgs e)
@@ -64,7 +101,7 @@ public partial class SettingsWindow
             StopGlobalHotkeyRecording(previous);
         }
         _recordingGlobalHotkey = kind;
-        var (_, hint) = ResolveGlobalHotkeyControls(kind);
+        var (_, hint) = FindGlobalHotkeySet(kind, sender);
         if (hint is not null) hint.Text = string.Empty;
         button.Content = "按下组合键…";
         button.Focus();
@@ -89,7 +126,7 @@ public partial class SettingsWindow
             return;
         }
 
-        var (_, hint) = ResolveGlobalHotkeyControls(kind);
+        var (_, hint) = FindGlobalHotkeySet(kind, sender);
         if (HotkeyToken(key) is not { } token)
         {
             if (hint is not null) hint.Text = "这个键不能作为热键主键";

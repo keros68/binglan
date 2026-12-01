@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -254,7 +254,7 @@ public partial class SettingsWindow
     private void SyncObservedWidgetTitles(IEnumerable<WidgetWindowBase> windows)
     {
         var current = windows
-            .Where(window => window is TodoWidgetWindow or NoteWidgetWindow or FileBoxWindow)
+            .Where(window => window is TodoWidgetWindow or NoteWidgetWindow or FileBoxWindow or ClipboardWidgetWindow)
             .ToHashSet();
 
         foreach (var stale in _observedTitleWindows.Where(window => !current.Contains(window)).ToList())
@@ -341,7 +341,7 @@ public partial class SettingsWindow
     }
 
     internal static bool CanRenameEntry(DesktopComponentSettingsEntry? entry) =>
-        entry?.Window is TodoWidgetWindow or NoteWidgetWindow or FileBoxWindow;
+        entry?.Window is TodoWidgetWindow or NoteWidgetWindow or FileBoxWindow or ClipboardWidgetWindow;
 
     private IEnumerable<string> CollectOtherSameKindTitles(WidgetWindowBase target) => target switch
     {
@@ -351,6 +351,10 @@ public partial class SettingsWindow
             .Select(other => other.State.Title),
         NoteWidgetWindow => _widgetProvider()
             .OfType<NoteWidgetWindow>()
+            .Where(other => !ReferenceEquals(other, target))
+            .Select(other => other.State.Title),
+        ClipboardWidgetWindow => _widgetProvider()
+            .OfType<ClipboardWidgetWindow>()
             .Where(other => !ReferenceEquals(other, target))
             .Select(other => other.State.Title),
         FileBoxWindow fileBox => _widgetProvider()
@@ -365,6 +369,7 @@ public partial class SettingsWindow
     {
         FileBoxWindow box => !box.State.IsHidden && box.IsVisible,
         NoteWidgetWindow note => !note.State.IsHidden && note.IsVisible,
+        ClipboardWidgetWindow clipboard => !clipboard.State.IsHidden && clipboard.IsVisible,
         _ => window.IsVisible
     };
 
@@ -417,6 +422,7 @@ public partial class SettingsWindow
             FileBoxWindow { IsUnclaimedDesktop: true } => "显示桌面上尚未收纳的项目，按「未归类文件」设置显示。",
             FileBoxWindow => "文件收纳盒 · 未锁定时可直接拖动空白区，删除只删映射不删原文件。",
             NoteWidgetWindow => "普通便签 · 未锁定时可直接拖动标题区，改名立即同步到桌面卡片。",
+            ClipboardWidgetWindow => "剪贴板历史 · 卡片显示最近 5 条、展开可搜索全部，点一条直接粘贴到刚才使用的窗口；记录与持久化在通用设置里。",
             _ => "未锁定时可直接拖动空白区；修改名称后立即同步到桌面卡片。"
         };
         _loadingTitleEditor = true;
@@ -436,6 +442,109 @@ public partial class SettingsWindow
         ToolTipService.SetShowOnDisabled(DeleteWidgetButton, true);
         SelectedWidgetVisibleCheckBox.IsChecked = IsWidgetShown(window);
         SelectedWidgetLockedCheckBox.IsChecked = window.IsWidgetLocked;
+        RefreshAutoHideRow(window);
+        RefreshClipboardPanel(window);
+    }
+
+    private void RefreshClipboardPanel(WidgetWindowBase window)
+    {
+        if (window is not ClipboardWidgetWindow)
+        {
+            SelectedClipboardPanel.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        SelectedClipboardPanel.Visibility = Visibility.Visible;
+        var settings = _maintenance.ClipboardHistory;
+        ClipboardCardSummaryText.Text =
+            $"记录：{(settings.Enabled ? "开" : "关")} · 最多保留 {settings.MaxEntries} 条 · "
+            + $"持久化：{(settings.PersistHistory ? "开（重启后还在）" : "关（退出即清）")}";
+    }
+
+
+    private bool _loadingAutoHide;
+
+    private static readonly (int Minutes, string Label)[] AutoHideChoices =
+    [
+        (0, "不自动隐藏"),
+        (30, "30 分钟"),
+        (60, "1 小时"),
+        (120, "2 小时"),
+        (180, "3 小时"),
+        (300, "5 小时")
+    ];
+
+    private void RefreshAutoHideRow(WidgetWindowBase window)
+    {
+        var minutes = window switch
+        {
+            ClipboardWidgetWindow clipboard => clipboard.State.AutoHideMinutes,
+            _ => -1
+        };
+        SelectedWidgetAutoHideRow.Visibility = minutes >= 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (minutes < 0)
+        {
+            return;
+        }
+
+        _loadingAutoHide = true;
+        try
+        {
+            SelectedWidgetAutoHideComboBox.Items.Clear();
+            var selectedIndex = 0;
+            for (var i = 0; i < AutoHideChoices.Length; i++)
+            {
+                SelectedWidgetAutoHideComboBox.Items.Add(new ComboBoxItem
+                {
+                    Content = AutoHideChoices[i].Label,
+                    Tag = AutoHideChoices[i].Minutes
+                });
+                if (AutoHideChoices[i].Minutes == minutes)
+                {
+                    selectedIndex = i;
+                }
+            }
+            if (AutoHideChoices.All(choice => choice.Minutes != minutes))
+            {
+                SelectedWidgetAutoHideComboBox.Items.Add(new ComboBoxItem
+                {
+                    Content = $"{minutes} 分钟",
+                    Tag = minutes
+                });
+                selectedIndex = SelectedWidgetAutoHideComboBox.Items.Count - 1;
+            }
+            SelectedWidgetAutoHideComboBox.SelectedIndex = selectedIndex;
+        }
+        finally
+        {
+            _loadingAutoHide = false;
+        }
+    }
+
+    private void SelectedWidgetAutoHideComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loadingAutoHide || _selectedComponentEntry?.Window is not { } window)
+        {
+            return;
+        }
+
+        if (SelectedWidgetAutoHideComboBox.SelectedItem is not ComboBoxItem { Tag: int minutes })
+        {
+            return;
+        }
+
+        switch (window)
+        {
+            case ClipboardWidgetWindow clipboard:
+                clipboard.SetAutoHideMinutes(minutes);
+                break;
+            default:
+                return;
+        }
+
+        ComponentSettingsStatusText.Text = minutes > 0
+            ? $"“{GetWidgetName(window)}”将在显示 {AutoHideChoices.FirstOrDefault(c => c.Minutes == minutes).Label ?? $"{minutes} 分钟"}后自动隐藏"
+            : $"“{GetWidgetName(window)}”已关闭自动隐藏";
     }
 
     private void CommitPendingTitleEdits()
