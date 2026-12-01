@@ -3,6 +3,14 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
+    <!-- WinForms is referenced for exactly one class: System.Windows.Forms.DataObject,
+         the payload shell for clipboard drag-out (see Windows/ClipboardDragData.cs).
+         No WinForms UI machinery is used. The SDK would also add System.Windows.Forms
+         and System.Drawing to the implicit global usings, which collide with WPF type
+         names (Application, Color, Point, DataObject, ...) across the whole project;
+         both are removed below so every existing file compiles exactly as before and
+         WinForms types are always named fully qualified at the few use sites. -->
+    <UseWindowsForms>true</UseWindowsForms>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
@@ -17,6 +25,10 @@
     <TrayContextNativeOutput>$(BaseIntermediateOutputPath)tray-context/$(Configuration)/$(RuntimeIdentifier)</TrayContextNativeOutput>
     <ElevatedWindowHelperOutput>$(BaseIntermediateOutputPath)elevated-window-helper/$(Configuration)/$(RuntimeIdentifier)</ElevatedWindowHelperOutput>
   </PropertyGroup>
+  <ItemGroup>
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
   <ItemGroup>
     <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="5" />
     <ProjectReference Include="../BingLan.Core/BingLan.Core.csproj" />

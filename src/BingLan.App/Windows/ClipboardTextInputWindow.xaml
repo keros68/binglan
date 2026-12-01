@@ -1,0 +1,71 @@
+<Window x:Class="BingLan.App.Windows.ClipboardTextInputWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="输入"
+        Width="320"
+        SizeToContent="Height"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner"
+        FontFamily="{StaticResource UiFont}"
+        Foreground="#FFFFFF">
+    <Border Background="#FF16202C"
+            BorderBrush="#55FFFFFF"
+            BorderThickness="1"
+            CornerRadius="12">
+        <StackPanel Margin="16,12,16,14">
+            <Grid MouseLeftButtonDown="Header_MouseLeftButtonDown">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Name="TitleText"
+                           VerticalAlignment="Center"
+                           FontSize="{StaticResource CardFont.Body}"
+                           FontWeight="SemiBold"/>
+                <Button Grid.Column="1"
+                        Width="28"
+                        Height="28"
+                        Content="✕"
+                        Background="Transparent"
+                        Foreground="#FFFFFF"
+                        BorderThickness="0"
+                        Click="CancelButton_Click"/>
+            </Grid>
+            <TextBox x:Name="InputBox"
+                     Margin="0,10,0,0"
+                     Padding="8,6"
+                     Background="#FF2A3646"
+                     Foreground="#FFFFFF"
+                     CaretBrush="#FFFFFF"
+                     BorderBrush="#55FFFFFF"
+                     FontSize="{StaticResource CardFont.Body}"
+                     KeyDown="InputBox_KeyDown"/>
+            <TextBlock x:Name="ErrorText"
+                       Margin="0,6,0,0"
+                       Foreground="#FF9A9A"
+                       FontSize="{StaticResource CardFont.Caption}"
+                       TextWrapping="Wrap"
+                       Visibility="Collapsed"/>
+            <StackPanel Margin="0,12,0,0"
+                        Orientation="Horizontal"
+                        HorizontalAlignment="Right">
+                <Button Content="取消"
+                        Padding="14,5"
+                        Margin="0,0,8,0"
+                        Background="Transparent"
+                        Foreground="#FFFFFF"
+                        BorderBrush="#55FFFFFF"
+                        Click="CancelButton_Click"/>
+                <Button Content="确定"
+                        Padding="14,5"
+                        Background="#FF26436B"
+                        Foreground="#FFFFFF"
+                        BorderThickness="0"
+                        Click="OkButton_Click"/>
+            </StackPanel>
+        </StackPanel>
+    </Border>
+</Window>

@@ -470,6 +470,7 @@ public class WidgetWindowBase : Window
     public event Action<WidgetWindowBase>? WidgetChanged;
     public event Action<WidgetWindowBase>? TitleChanged;
     public event Action<WidgetWindowBase>? Selected;
+    public event Action<WidgetWindowBase>? HideRequested;
     public event Action? OrganizeDesktopRequested;
     public event Action<WidgetWindowBase>? OpenAppSettingsRequested;
     public event Action<WidgetWindowBase>? DeleteRequested;
@@ -1219,6 +1220,8 @@ public class WidgetWindowBase : Window
 
     protected void RequestAppSettings() => OpenAppSettingsRequested?.Invoke(this);
 
+    protected void RequestHide() => HideRequested?.Invoke(this);
+
     internal bool IsDraggingOrResizing => _drag is not null;
 
     protected virtual void OnLockChanged(bool locked)
@@ -1616,9 +1619,18 @@ public class WidgetWindowBase : Window
     /// it below every ordinary window instead of lifting it over them. Only "show
     /// desktop" raises it, because the raised desktop surface would cover it otherwise.
     /// </summary>
+    /// <summary>
+    /// While true, <see cref="KeepOnDesktopLayer"/> leaves this window's
+    /// z-order alone. A window that deliberately raises a layer above its
+    /// neighbours needs this: with the pin active, the window proc rewrites
+    /// any raise to HWND_BOTTOM before it ever takes effect. The window
+    /// restores the pin when the layer closes.
+    /// </summary>
+    protected bool IsDesktopLayerPinSuspended { get; set; }
+
     private void KeepOnDesktopLayer(nint lParam)
     {
-        if (_raisedAboveDesktop && !_keepRaisedDesktopOrder)
+        if ((_raisedAboveDesktop && !_keepRaisedDesktopOrder) || IsDesktopLayerPinSuspended)
         {
             return;
         }
