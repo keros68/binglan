@@ -84,7 +84,7 @@ GitHub Actions 工作流说明：
 ## 打包与发布
 
 ```powershell
-pwsh -NoProfile -File .\installer\build.ps1 -Version 0.9.0
+pwsh -NoProfile -File .\installer\build.ps1 -Version 0.9.1
 ```
 
 完整打包选项（含轻量框架依赖便携包）、安装卸载行为与第三方依赖详见 [安装包说明](INSTALLER.md) 与 [NOTICE](../NOTICE.md)。
