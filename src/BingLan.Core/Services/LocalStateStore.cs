@@ -1,4 +1,4 @@
-using System.Runtime.ExceptionServices;
+﻿using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using BingLan.Core.Dock;
@@ -44,9 +44,92 @@ public sealed class LocalStateStore
 
     public string DataDirectory { get; }
     public string StatePath => Path.Combine(DataDirectory, "widgets.json");
+
+    /// <summary>
+    /// Persisted clipboard history (only when the owner turns persistence
+    /// on; see <see cref="ClipboardHistoryRules.PrivacyNotice"/>). Image
+    /// originals live as PNG files in the clipboard-images folder under
+    /// the same directory; the history entries only carry their names.
+    /// </summary>
+    public string ClipboardHistoryPath => Path.Combine(DataDirectory, "clipboard-history.json");
     public string BackupDirectory => Path.Combine(DataDirectory, "Backups");
     public string PendingRestorePath => Path.Combine(DataDirectory, "widgets.restore.json");
     public bool RequiresReloadBeforeSaving => _loadedFromUnavailableState;
+
+    /// <summary>
+    /// Reads the persisted clipboard history. Returns an empty list when
+    /// persistence is off, the file is missing, or it cannot be parsed —
+    /// a broken history file must never block startup. Entries are
+    /// trimmed to the owner's cap and de-duplicated on the way in.
+    /// </summary>
+    public List<ClipboardHistoryEntry> LoadClipboardHistory(ClipboardHistorySettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        if (!settings.PersistHistory)
+        {
+            return [];
+        }
+        List<ClipboardHistoryEntry>? entries;
+        try
+        {
+            var bytes = File.ReadAllBytes(ClipboardHistoryPath);
+            entries = JsonSerializer.Deserialize<List<ClipboardHistoryEntry>>(bytes, JsonOptions);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return [];
+        }
+        if (entries is null)
+        {
+            return [];
+        }
+        ClipboardHistoryRules.Trim(entries, settings.MaxEntries);
+        return entries;
+    }
+
+    /// <summary>
+    /// Writes the persisted clipboard history (only when the owner turned
+    /// persistence on). Text entries are stored in full; image entries
+    /// carry their thumbnail plus the file name of the original PNG in
+    /// the clipboard-images folder; file entries carry only paths.
+    /// </summary>
+    public void SaveClipboardHistory(IReadOnlyList<ClipboardHistoryEntry> entries, ClipboardHistorySettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(entries);
+        ArgumentNullException.ThrowIfNull(settings);
+        if (!settings.PersistHistory)
+        {
+            return;
+        }
+        var snapshot = entries.ToList();
+        ClipboardHistoryRules.Trim(snapshot, settings.MaxEntries);
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(snapshot, JsonOptions);
+        var temporaryPath = ClipboardHistoryPath + ".tmp";
+        Directory.CreateDirectory(DataDirectory);
+        File.WriteAllBytes(temporaryPath, bytes);
+        File.Move(temporaryPath, ClipboardHistoryPath, true);
+    }
+
+    /// <summary>
+    /// Removes the persisted history file, e.g. when the owner turns
+    /// persistence off. Returns false when there was nothing to delete.
+    /// </summary>
+    public bool DeleteClipboardHistory()
+    {
+        try
+        {
+            if (!File.Exists(ClipboardHistoryPath))
+            {
+                return false;
+            }
+            File.Delete(ClipboardHistoryPath);
+            return true;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
 
     public AppState Load()
     {
@@ -564,6 +647,7 @@ public sealed class LocalStateStore
             TopBar = topBar,
             InformationWidgets = [new InformationWidgetState()],
             TodoWidgets = [TodoService.CreateDefaultWidget()],
+            ClipboardWidgets = [ClipboardWidgetService.CreateDefaultWidget()],
             FileBoxes = [new FileBoxState()]
         };
     }
@@ -666,6 +750,7 @@ public sealed class LocalStateStore
         // A hand-edited file can hold null lists; every step below expects lists.
         state.TodoWidgets ??= [];
         state.NoteWidgets ??= [];
+        state.ClipboardWidgets ??= [];
         state.InformationWidgets ??= [];
         state.FileBoxes ??= [];
         ValidateWidgetState(state);
@@ -1393,6 +1478,18 @@ public sealed class LocalStateStore
         if (state.SchemaVersion < 76)
         {
             state.Dock.HoverWindowPreview = true;
+        }
+        if (state.SchemaVersion < 77)
+        {
+            // Schema 77: The clipboard-history card arrives: installs gain
+            // their single standing card, and the history preferences are
+            // normalized (history itself lives in clipboard-history.json,
+            // only kept when the owner turns persistence on).
+            state.ClipboardWidgets ??= [];
+            ClipboardWidgetService.EnsureDefaultCard(state);
+            state.ClipboardHistory ??= new();
+            ClipboardHistoryRules.NormalizeSettings(state.ClipboardHistory);
+            state.SchemaVersion = 77;
         }
         state.UnclaimedDesktopDismissedPaths = UnclaimedDesktopRules.NormalizePaths(
             state.UnclaimedDesktopDismissedPaths);

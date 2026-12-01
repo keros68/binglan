@@ -13,7 +13,8 @@ public enum GlobalHotkeyKind
     QuickTodo = 3,
     ToggleDesktopIcons = 4,
     LauncherFiles = 5,
-    ToggleGameMode = 6
+    ToggleGameMode = 6,
+    ClipboardHistory = 7
 }
 
 public enum GlobalHotkeyConflictSource
@@ -43,6 +44,7 @@ public sealed class GlobalHotkeysState
 {
     public const string DefaultLauncherHotkey = TopBarState.DefaultSearchHotkey;
     public const string DefaultPeekFileBoxesHotkey = "Ctrl+Alt+Space";
+    public const string DefaultClipboardHistoryHotkey = "Alt+C";
 
     public string Launcher { get; set; } = DefaultLauncherHotkey;
     public string PeekFileBoxes { get; set; } = DefaultPeekFileBoxesHotkey;
@@ -50,6 +52,7 @@ public sealed class GlobalHotkeysState
     public string QuickTodo { get; set; } = string.Empty;
     public string ToggleDesktopIcons { get; set; } = string.Empty;
     public string LauncherFiles { get; set; } = string.Empty;
+    public string ClipboardHistory { get; set; } = DefaultClipboardHistoryHotkey;
     public string ToggleGameMode { get; set; } = string.Empty;
 
     [JsonExtensionData]
@@ -72,6 +75,7 @@ public static class GlobalHotkeyRules
         GlobalHotkeyKind.QuickTodo => "快速新建一条待办",
         GlobalHotkeyKind.ToggleDesktopIcons => "临时切回原生桌面图标",
         GlobalHotkeyKind.LauncherFiles => "打开常用文件夹",
+        GlobalHotkeyKind.ClipboardHistory => "打开剪贴板历史",
         GlobalHotkeyKind.ToggleGameMode => "开关免打扰（游戏模式）",
         _ => "快捷键"
     };
@@ -87,6 +91,7 @@ public static class GlobalHotkeyRules
             GlobalHotkeyKind.QuickTodo => state.QuickTodo,
             GlobalHotkeyKind.ToggleDesktopIcons => state.ToggleDesktopIcons,
             GlobalHotkeyKind.LauncherFiles => state.LauncherFiles,
+            GlobalHotkeyKind.ClipboardHistory => state.ClipboardHistory,
             GlobalHotkeyKind.ToggleGameMode => state.ToggleGameMode,
             _ => string.Empty
         };
@@ -119,6 +124,9 @@ public static class GlobalHotkeyRules
                 break;
             case GlobalHotkeyKind.LauncherFiles:
                 state.LauncherFiles = normalized;
+                break;
+            case GlobalHotkeyKind.ClipboardHistory:
+                state.ClipboardHistory = normalized;
                 break;
             case GlobalHotkeyKind.ToggleGameMode:
                 state.ToggleGameMode = normalized;
@@ -197,6 +205,7 @@ public static class GlobalHotkeyRules
         state.QuickTodo = Coerce(state.QuickTodo, string.Empty, allowEmpty: true);
         state.ToggleDesktopIcons = Coerce(state.ToggleDesktopIcons, string.Empty, allowEmpty: true);
         state.LauncherFiles = Coerce(state.LauncherFiles, string.Empty, allowEmpty: true);
+        state.ClipboardHistory = Coerce(state.ClipboardHistory, GlobalHotkeysState.DefaultClipboardHistoryHotkey, allowEmpty: true);
         state.ToggleGameMode = Coerce(state.ToggleGameMode, string.Empty, allowEmpty: true);
 
         // Two internal slots must never register the same combination; earlier slots win.
