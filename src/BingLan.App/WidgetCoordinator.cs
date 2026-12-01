@@ -4757,7 +4757,8 @@ public sealed partial class WidgetCoordinator : IDisposable
     private sealed class TopBarEnvironment(WidgetCoordinator owner) : ITopBarEnvironment
     {
         private volatile bool _weatherInFlight;
-        private string? _batteryHubPath;
+        // 外设电量的数据来源：配置好的 BatteryHub 可执行文件路径，或 MyFinder 电量缓存目录。
+        private string? _batterySourceKey;
         private PeripheralBatteryService? _peripheralBattery;
         private Task? _peripheralRefresh;
         private CancellationTokenSource? _peripheralCancellation;
@@ -4827,26 +4828,34 @@ public sealed partial class WidgetCoordinator : IDisposable
         public void UpdatePeripheralBatterySource()
         {
             var settings = owner._state.TopBar;
-            var path = !owner._isExiting && !owner._sessionEndedHandled && !owner._gameModeActive
-                && owner._topBar.HasWindow && TopBarRules.IsModuleOn(settings.Modules, TopBarModuleKind.PeripheralBattery)
-                ? BatteryHubCli.GetConfiguredPath(settings.BatteryHubExecutablePath)
+            var active = !owner._isExiting && !owner._sessionEndedHandled && !owner._gameModeActive
+                && owner._topBar.HasWindow && TopBarRules.IsModuleOn(settings.Modules, TopBarModuleKind.PeripheralBattery);
+            // BatteryHub 优先；没配置时退回本机 MyFinder 的电量缓存，两者都没有就视为未配置。
+            var batteryHubPath = active ? BatteryHubCli.GetConfiguredPath(settings.BatteryHubExecutablePath) : null;
+            var myFinderDirectory = active && batteryHubPath is null
+                ? MyFinderBatteryCli.GetCacheDirectory()
                 : null;
-            if (string.Equals(path, _batteryHubPath, StringComparison.OrdinalIgnoreCase))
+            var sourceKey = batteryHubPath ?? myFinderDirectory;
+            if (string.Equals(sourceKey, _batterySourceKey, StringComparison.OrdinalIgnoreCase))
             {
                 return;
             }
 
             StopPeripheralBattery();
-            if (path is not null)
+            if (sourceKey is null)
             {
-                _batteryHubPath = path;
-                _peripheralBattery = new PeripheralBatteryService(token => BatteryHubCli.ReadAsync(path, token));
+                return;
             }
+
+            _batterySourceKey = sourceKey;
+            _peripheralBattery = batteryHubPath is not null
+                ? new PeripheralBatteryService(token => BatteryHubCli.ReadAsync(batteryHubPath, token))
+                : new PeripheralBatteryService(token => MyFinderBatteryCli.ReadAsync(myFinderDirectory!, token));
         }
 
         public void StopPeripheralBattery()
         {
-            _batteryHubPath = null;
+            _batterySourceKey = null;
             _peripheralBattery = null;
             _peripheralCancellation?.Cancel();
         }
