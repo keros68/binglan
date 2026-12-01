@@ -2,17 +2,29 @@ using System.Runtime.InteropServices;
 using System.Windows.Automation;
 using System.Windows.Threading;
 using BingLan.App.Interop;
+using BingLan.App.Services;
 using BingLan.App.Tray;
+using BingLan.Core.Dock;
 using BingLan.Core.TopBar;
 
 namespace BingLan.App.Taskbar;
+
+internal readonly record struct TrayOverflowAnchor(
+    PixelRect AnchorRect,
+    PixelRect WorkArea,
+    int GapPixels,
+    int MarginPixels,
+    bool PreferAbove,
+    bool AlignRight);
 
 /// <summary>Opens the Windows-owned overflow panel on demand without persistent hooks or polling.</summary>
 internal sealed class TrayOverflowController : IDisposable
 {
     private const uint GaRoot = 2;
+    private const uint EventObjectLocationChange = 0x800B;
     private const int ClaimWindowMs = 2000;
     private const int BootstrapClaimWindowMs = 8000;
+    private const int CrossMonitorReclampDelayMs = 120;
     private const string PanelClass = "TopLevelWindowForOverflowXamlIsland";
     private static readonly TimeSpan UiaWait = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan SessionPollInterval = TimeSpan.FromMilliseconds(200);
@@ -21,18 +33,37 @@ internal sealed class TrayOverflowController : IDisposable
     private readonly int _slowUiaMs;
     private readonly Action<string> _log;
     private DispatcherTimer? _sessionTimer;
+    private CancellationTokenSource? _reclampCts;
+    private TaskbarFullHideController.Reveal? _lateAnchoredLease;
+    private PendingAnchoredIntent? _pendingAnchoredIntent;
     private Task<string>? _uiaCall;
+    private uint _uiaCallExplorerPid;
     private Task? _lateBootstrapCleanup;
+    private uint _bootstrapExplorerPid;
     private bool _bootstrapping;
     // The button matched while opening; focus is inside the panel when closing it.
     private int[]? _chevronRuntimeId;
     private uint _explorerProcessId;
+    private long? _explorerStartTicks;
     private nint _previousForeground;
+    private nint _anchoredPanelHandle;
     private long _claimUntilTick;
+    private uint _claimExplorerPid;
     private int _opening;
     private bool _ownsPanel;
+    private bool _ownsAnchoredPanel;
     private bool _stopping;
     private bool _disposed;
+
+    private sealed record PendingAnchoredIntent(TrayOverflowAnchor Anchor, uint ExplorerPid, long ExplorerStartTicks);
+
+    private sealed class UiaCallState
+    {
+        internal const int Searching = 0;
+        internal const int Committed = 1;
+        internal const int Abandoned = 2;
+        internal int Phase = Searching;
+    }
 
     /// <param name="slowUiaMs">Test-only delay before each UIA toggle, to exercise late cancellation and hangs.</param>
     internal TrayOverflowController(int slowUiaMs = 0, Action<string>? log = null)
@@ -41,60 +72,136 @@ internal sealed class TrayOverflowController : IDisposable
         _log = log ?? (message => System.Diagnostics.Debug.WriteLine(message));
     }
 
-    internal static bool IsSupported => OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000);
+    internal static bool IsSupported => OperatingSystem.IsWindowsVersionAtLeast(10, 0, TrayOverflowPlacementRules.MinimumSupportedBuild);
 
-    internal static bool IsVisible
+    internal static bool IsVisible => FindVisiblePanelWindow() != 0;
+
+    internal static nint FindVisiblePanelWindow(uint expectedExplorerPid = 0)
     {
-        get
+        var explorerPid = expectedExplorerPid != 0 ? expectedExplorerPid : TrayReader.ReadExplorerProcessId();
+        for (nint window = NativeMethods.FindWindowExW(0, 0, PanelClass, null), count = 0;
+             window != 0 && count < 8;
+             window = NativeMethods.FindWindowExW(0, window, PanelClass, null), count++)
         {
-            var window = TaskbarNativeMethods.FindWindowW(PanelClass, null);
-            return window != 0 && DockNativeMethods.IsWindowVisible(window);
+            if (!DockNativeMethods.IsWindowVisible(window) || NativeMethods.IsWindowCloaked(window))
+                continue;
+            if (explorerPid != 0 && TaskbarFullHideWindows.PidOf(window) != explorerPid)
+                continue;
+            if (DockNativeMethods.GetWindowRect(window, out var rect) && rect.Right > rect.Left && rect.Bottom > rect.Top)
+                return window;
         }
+        return 0;
     }
 
     internal bool IsStopping => _stopping;
-    internal bool IsBootstrapping => _bootstrapping || _lateBootstrapCleanup is { IsCompleted: false };
+    internal bool IsOpening => Volatile.Read(ref _opening) != 0;
+    internal bool IsBootstrapping
+    {
+        get
+        {
+            if (_bootstrapping) return true;
+            if (_lateBootstrapCleanup is not { IsCompleted: false }) return false;
+            var currentPid = TrayReader.ReadExplorerProcessId();
+            return _bootstrapExplorerPid == 0 || currentPid == 0 || _bootstrapExplorerPid == currentPid;
+        }
+    }
 
     /// <summary>True while the panel on screen was opened by this controller.</summary>
-    internal bool OwnsPanel => _ownsPanel && IsVisible;
+    internal bool OwnsPanel => _ownsPanel && IsVisible
+        && (_explorerProcessId == 0 || TrayReader.ReadExplorerProcessId() == _explorerProcessId);
 
-    /// <summary>True while a UIA toggle call has been issued and not yet returned.</summary>
-    internal bool IsInvoking => _uiaCall is { IsCompleted: false };
+    /// <summary>True while a committed UIA toggle call for the current Explorer has not yet returned.</summary>
+    internal bool IsInvoking
+    {
+        get
+        {
+            if (_uiaCall is not { IsCompleted: false }) return false;
+            var currentPid = TrayReader.ReadExplorerProcessId();
+            return _uiaCallExplorerPid == 0 || currentPid == 0 || _uiaCallExplorerPid == currentPid;
+        }
+    }
+
+    private bool ClaimMatchesCurrentExplorer()
+    {
+        var claimPid = Volatile.Read(ref _claimExplorerPid);
+        var currentPid = TrayReader.ReadExplorerProcessId();
+        return claimPid != 0 && currentPid != 0 && claimPid == currentPid;
+    }
+
+    internal bool HasPendingClaim =>
+        IsInvoking || (Environment.TickCount64 <= Interlocked.Read(ref _claimUntilTick) && ClaimMatchesCurrentExplorer());
 
     internal Task<string> OpenAsync(bool invokeButton = true) =>
-        OpenAsync(invokeButton, 0, 0, null, CancellationToken.None);
+        OpenAsync(invokeButton, 0, 0, null, CancellationToken.None, anchor: null);
+
+    internal Task<string> OpenAnchoredAsync(TrayOverflowAnchor anchor, CancellationToken cancellationToken = default) =>
+        OpenAsync(invokeButton: true, panel: 0, explorerProcessId: 0, onAttempt: null, cancellationToken, anchor: anchor);
 
     internal async Task<(bool Closed, bool NoChevron)> BootstrapAsync(
         nint panel, uint explorerProcessId, Action onAttempt, CancellationToken cancellationToken)
     {
         if (_disposed || _stopping || _opening != 0 || IsBootstrapping || IsInvoking) return (false, false);
-        var result = await OpenAsync(true, panel, explorerProcessId, onAttempt, cancellationToken);
+        var result = await OpenAsync(true, panel, explorerProcessId, onAttempt, cancellationToken, anchor: null);
         if (_lateBootstrapCleanup is { } cleanup) await cleanup.WaitAsync(cancellationToken);
         return (!IsVisible, result == "no-chevron");
     }
 
     private async Task<string> OpenAsync(bool invokeButton, nint panel, uint explorerProcessId, Action? onAttempt,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, TrayOverflowAnchor? anchor)
     {
         if (_disposed || _stopping) return "disposed";
-        if (IsInvoking) return "pending";
+        if (HasPendingClaim) return "pending";
         if (IsBootstrapping || Interlocked.CompareExchange(ref _opening, 1, 0) != 0) return "busy";
         _bootstrapping = panel != 0;
         var bootstrap = _bootstrapping;
-        if (bootstrap) _lateBootstrapCleanup = null;
+        var anchored = anchor is not null && !bootstrap;
+        if (bootstrap)
+        {
+            _bootstrapExplorerPid = explorerProcessId;
+            _lateBootstrapCleanup = null;
+        }
+        CancelPendingReclamp();
         var opened = false;
         var inputSent = false;
         Task<string>? pendingOpen = null;
         using var operation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token, cancellationToken);
         var token = operation.Token;
         TaskbarFullHideController.Reveal? reveal = null;
+        Task<BackgroundWinEventPump.WinEventSubscription>? relocateHookTask = null;
+        var relocateHookDisposed = 0;
         BootstrapFocus? focus = null;
+        var movedByHook = 0;
+        var hookMoveLock = new object();
+        PixelRect movedOuter = default;
+        PixelRect movedExpectedVisible = default;
+        long? explorerStartTicks = null;
+        ReleaseLateAnchoredLease();
+        _pendingAnchoredIntent = null;
+
+        void DetachRelocateHookAsync()
+        {
+            Volatile.Write(ref relocateHookDisposed, 1);
+            var pendingHook = relocateHookTask;
+            relocateHookTask = null;
+            if (pendingHook is null) return;
+            _ = pendingHook.ContinueWith(
+                static task =>
+                {
+                    if (task.IsCompletedSuccessfully) task.Result.Dispose();
+                },
+                CancellationToken.None,
+                TaskContinuationOptions.RunContinuationsAsynchronously,
+                TaskScheduler.Default);
+        }
+
         try
         {
             if (!IsSupported) return "unsupported-build";
             if (IsVisible) return "already-open";
             if (bootstrap && DockNativeMethods.GetForegroundWindow() != panel) return "focus-changed";
-            reveal = await Services.ShellSurfaceService.RevealTaskbarAsync();
+            reveal = anchored
+                ? await ShellSurfaceService.PrepareNativeTrayOverflowAsync()
+                : await ShellSurfaceService.RevealTaskbarAsync();
             if (reveal is { Ready: false }) return "taskbar-unavailable";
             token.ThrowIfCancellationRequested();
             if (IsVisible) return "already-open";
@@ -103,31 +210,103 @@ internal sealed class TrayOverflowController : IDisposable
             TrackExplorerInstance(tray);
             if (bootstrap && (_explorerProcessId != explorerProcessId || DockNativeMethods.GetForegroundWindow() != panel))
                 return "focus-changed";
+            if (anchored)
+            {
+                explorerStartTicks = _explorerStartTicks;
+                if (_explorerProcessId == 0 || explorerStartTicks is null) return "taskbar-missing";
+            }
 
             _sessionTimer?.Stop();
             _ownsPanel = false;
+            _ownsAnchoredPanel = anchored;
+            _anchoredPanelHandle = 0;
             Interlocked.Exchange(ref _claimUntilTick, 0);
             _previousForeground = DockNativeMethods.GetForegroundWindow();
             if (bootstrap) focus = new BootstrapFocus(panel, tray, explorerProcessId,
                 () => _dispatcher.BeginInvoke(DispatcherPriority.Send, onAttempt!));
+
+            if (anchored)
+            {
+                var expectedPid = _explorerProcessId;
+                var targetAnchor = anchor!.Value;
+                _pendingAnchoredIntent = new PendingAnchoredIntent(targetAnchor, expectedPid, explorerStartTicks!.Value);
+                _ = DockNativeMethods.AllowSetForegroundWindow(expectedPid);
+                relocateHookTask = Task.Run(() => BackgroundWinEventPump.Shared.Subscribe(
+                    TaskbarNativeMethods.EventObjectShow,
+                    TaskbarNativeMethods.EventObjectUncloaked,
+                    e => Volatile.Read(ref relocateHookDisposed) == 0
+                        && e.Window != 0
+                        && e.ObjectId == DockNativeMethods.ObjidWindow
+                        && e.ChildId == 0
+                        && (e.EventType == TaskbarNativeMethods.EventObjectShow
+                            || e.EventType == TaskbarNativeMethods.EventObjectUncloaked
+                            || e.EventType == EventObjectLocationChange),
+                    e =>
+                    {
+                        if (Volatile.Read(ref relocateHookDisposed) != 0 || Volatile.Read(ref movedByHook) != 0) return;
+                        if (ShellSurfaceNativeMethods.ClassNameOf(e.Window) != PanelClass) return;
+                        if (TaskbarFullHideWindows.PidOf(e.Window) != expectedPid) return;
+                        if (!DockNativeMethods.IsWindowVisible(e.Window) || NativeMethods.IsWindowCloaked(e.Window)) return;
+                        if (!TryReadValidOuterRect(e.Window, out _)) return;
+                        if (Interlocked.CompareExchange(ref movedByHook, 1, 0) != 0) return;
+                        if (TryRelocateWindow(e.Window, targetAnchor, out var outerRect, out var expectedVis))
+                        {
+                            lock (hookMoveLock)
+                            {
+                                movedOuter = outerRect;
+                                movedExpectedVisible = expectedVis;
+                            }
+                            _log($"OVERFLOW relocated-on-event event=0x{e.EventType:X} hwnd=0x{e.Window:X}");
+                        }
+                        else
+                        {
+                            Volatile.Write(ref movedByHook, 0);
+                        }
+                    },
+                    processId: expectedPid));
+                await Task.WhenAny(relocateHookTask, Task.Delay(120, token));
+            }
+
             if (invokeButton)
             {
-                var direct = await SetPanelVisibilityAsync(false, token, useFocusedElement: false, focus, revealTaskbar: false);
+                var direct = await SetPanelVisibilityAsync(
+                    false, token, useFocusedElement: false, focus, revealTaskbar: false, probeIfMissing: bootstrap || anchored);
                 if (direct == "pending") pendingOpen = _uiaCall;
+                if (direct is "no-chevron" or "search-timeout") return direct;
                 if (direct is not ("missing" or "unavailable"))
                 {
                     opened = await ObserveOpenAsync(direct, focus, 800, token);
+                    if (opened && anchored)
+                    {
+                        DetachRelocateHookAsync();
+                        var anchoredOutcome = await CompleteAnchoredOpenAsync(
+                            Volatile.Read(ref movedByHook) != 0,
+                            hookMoveLock,
+                            movedOuter,
+                            movedExpectedVisible,
+                            anchor!.Value,
+                            explorerStartTicks!.Value,
+                            token);
+                        if (anchoredOutcome == "relocate-failed")
+                        {
+                            opened = false;
+                            return "relocate-failed";
+                        }
+                        return "opened";
+                    }
+                    if (!opened && anchored && HasPendingClaim)
+                    {
+                        return "pending";
+                    }
                     return opened ? "opened" : OpenFailure(direct);
-                }
-                if (bootstrap && direct == "missing"
-                    && await Task.Run(() => HasOverflowChevron(explorerProcessId), token) == false)
-                {
-                    return "no-chevron";
                 }
             }
 
             token.ThrowIfCancellationRequested();
-            if (focus is not null && !focus.CanOpen(useFocusedElement: false)) return "focus-changed";
+            if (focus is not null && (!focus.IsCurrentExplorer || !focus.CanOpen(useFocusedElement: false)))
+                return "focus-changed";
+            if (anchored && TrayReader.ReadExplorerProcessId() != _explorerProcessId)
+                return "taskbar-missing";
             // Win+B injected toward an elevated window would be dropped without an error.
             if (ShellSurfaceNativeMethods.IsForegroundElevated()) return "elevated-foreground";
             if (!ShellSurfaceNativeMethods.SendChord(0x5B, 0x42)) return "rejected";
@@ -145,9 +324,32 @@ internal sealed class TrayOverflowController : IDisposable
                     return "focus-changed";
                 }
                 var invoked = await SetPanelVisibilityAsync(false, token, useFocusedElement: true, focus, revealTaskbar: false);
+                if (invoked == "search-timeout") return "search-timeout";
                 if (invoked is "missing" or "unavailable") continue;
                 if (invoked == "pending") pendingOpen = _uiaCall;
                 opened = await ObserveOpenAsync(invoked, focus, bootstrap ? 800 : ClaimWindowMs, token);
+                if (opened && anchored)
+                {
+                    DetachRelocateHookAsync();
+                    var anchoredOutcome = await CompleteAnchoredOpenAsync(
+                        Volatile.Read(ref movedByHook) != 0,
+                        hookMoveLock,
+                        movedOuter,
+                        movedExpectedVisible,
+                        anchor!.Value,
+                        explorerStartTicks!.Value,
+                        token);
+                    if (anchoredOutcome == "relocate-failed")
+                    {
+                        opened = false;
+                        return "relocate-failed";
+                    }
+                    return "opened";
+                }
+                if (!opened && anchored && HasPendingClaim)
+                {
+                    return "pending";
+                }
                 return opened ? "opened" : OpenFailure(invoked);
             }
             return "button-missing";
@@ -155,6 +357,7 @@ internal sealed class TrayOverflowController : IDisposable
         catch (OperationCanceledException) { return "cancelled"; }
         finally
         {
+            DetachRelocateHookAsync();
             try
             {
                 if (bootstrap && focus is not null)
@@ -166,10 +369,25 @@ internal sealed class TrayOverflowController : IDisposable
                 }
                 else
                 {
-                    var claimPending = IsInvoking || Environment.TickCount64 <= Interlocked.Read(ref _claimUntilTick);
-                    if (!opened && !IsVisible && !claimPending)
+                    var claimPending = HasPendingClaim;
+                    if (opened)
+                    {
+                        _pendingAnchoredIntent = null;
+                    }
+                    else if (anchored && claimPending && !_disposed && !_stopping)
+                    {
+                        // Keep the hidden-taskbar lease alive across a slow committed Invoke so a late
+                        // appearing overflow popup is claimed and relocated without flashing the bar.
+                        _lateAnchoredLease = reveal;
+                        reveal = null;
+                        StartSessionMonitor();
+                    }
+                    else if (!IsVisible && !claimPending)
                     {
                         _ownsPanel = false;
+                        _ownsAnchoredPanel = false;
+                        _anchoredPanelHandle = 0;
+                        _pendingAnchoredIntent = null;
                         _sessionTimer?.Stop();
                         if (inputSent) await RestoreAfterInputAsync();
                         else RestoreForeground();
@@ -185,6 +403,241 @@ internal sealed class TrayOverflowController : IDisposable
         }
     }
 
+    private async Task<string> CompleteAnchoredOpenAsync(
+        bool movedByHook,
+        object hookMoveLock,
+        PixelRect hookOuter,
+        PixelRect hookExpectedVisible,
+        TrayOverflowAnchor anchor,
+        long explorerStartTicks,
+        CancellationToken cancellationToken)
+    {
+        var visiblePanel = FindVisiblePanelWindow(_explorerProcessId);
+        if (visiblePanel == 0 || TaskbarFullHideWindows.ReadExplorerStart(_explorerProcessId) != explorerStartTicks)
+        {
+            return "relocate-failed";
+        }
+
+        PixelRect placedOuter;
+        PixelRect expectedVisible;
+        var movePosted = movedByHook;
+        if (!movedByHook)
+        {
+            movePosted = TryRelocateWindow(visiblePanel, anchor, out placedOuter, out expectedVisible);
+            if (movePosted)
+            {
+                _log($"OVERFLOW relocated-post-appear hwnd=0x{visiblePanel:X}");
+            }
+        }
+        else
+        {
+            lock (hookMoveLock)
+            {
+                placedOuter = hookOuter;
+                expectedVisible = hookExpectedVisible;
+            }
+        }
+
+        var positioned = false;
+        if (movePosted)
+        {
+            positioned = await WaitForTargetPlacementAsync(
+                visiblePanel, _explorerProcessId, expectedVisible, anchor.WorkArea, timeoutMs: 100, cancellationToken);
+            if (!positioned && FindVisiblePanelWindow(_explorerProcessId) == visiblePanel)
+            {
+                if (TryRelocateWindow(visiblePanel, anchor, out placedOuter, out expectedVisible))
+                {
+                    _log($"OVERFLOW relocated-verify-retry hwnd=0x{visiblePanel:X}");
+                    positioned = await WaitForTargetPlacementAsync(
+                        visiblePanel, _explorerProcessId, expectedVisible, anchor.WorkArea, timeoutMs: 60, cancellationToken);
+                }
+            }
+        }
+
+        if (!positioned)
+        {
+            // Close the un-relocated native popup cleanly before signaling fallback.
+            // If it refuses to close and stays visible on screen, keep it owned instead of opening a second panel.
+            _ownsAnchoredPanel = true;
+            _anchoredPanelHandle = visiblePanel;
+            var closed = await CloseOwnedPanelCoreAsync(null, revealTaskbar: false);
+            return !closed && IsVisible ? "still-open" : "relocate-failed";
+        }
+
+        _ownsAnchoredPanel = true;
+        _anchoredPanelHandle = visiblePanel;
+        _pendingAnchoredIntent = null;
+        if (TrayOverflowPlacementRules.IsValidOverflowBounds(placedOuter))
+        {
+            ScheduleCrossMonitorReclamp(visiblePanel, _explorerProcessId, explorerStartTicks, anchor, placedOuter, expectedVisible);
+        }
+        return "opened";
+    }
+
+    private static async Task<bool> WaitForTargetPlacementAsync(
+        nint panel,
+        uint explorerPid,
+        PixelRect expectedVisible,
+        PixelRect workArea,
+        int timeoutMs,
+        CancellationToken cancellationToken)
+    {
+        var deadline = Environment.TickCount64 + timeoutMs;
+        while (true)
+        {
+            if (FindVisiblePanelWindow(explorerPid) != panel) return false;
+            if (TryReadVisibleRect(panel, out _, out var actualVisible)
+                && TrayOverflowPlacementRules.IsNearTarget(actualVisible, expectedVisible, workArea))
+            {
+                return true;
+            }
+            if (Environment.TickCount64 >= deadline) return false;
+            await Task.Delay(20, cancellationToken);
+        }
+    }
+
+    private void ScheduleCrossMonitorReclamp(
+        nint panel,
+        uint explorerPid,
+        long explorerStartTicks,
+        TrayOverflowAnchor anchor,
+        PixelRect previousOuter,
+        PixelRect expectedVisible)
+    {
+        CancelPendingReclamp();
+        var cts = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        _reclampCts = cts;
+        _ = ReclampAfterDpiChangeAsync(panel, explorerPid, explorerStartTicks, anchor, previousOuter, expectedVisible, cts);
+    }
+
+    private async Task ReclampAfterDpiChangeAsync(
+        nint panel,
+        uint explorerPid,
+        long explorerStartTicks,
+        TrayOverflowAnchor anchor,
+        PixelRect previousOuter,
+        PixelRect expectedVisible,
+        CancellationTokenSource cts)
+    {
+        try
+        {
+            await Task.Delay(CrossMonitorReclampDelayMs, cts.Token);
+            if (_disposed || _stopping || !_ownsPanel || !_ownsAnchoredPanel || _anchoredPanelHandle != panel)
+                return;
+            if (FindVisiblePanelWindow(explorerPid) != panel
+                || TaskbarFullHideWindows.ReadExplorerStart(explorerPid) != explorerStartTicks)
+                return;
+            if (!TryReadVisibleRect(panel, out var currentOuter, out var currentVisible))
+                return;
+            if (!TrayOverflowPlacementRules.ShouldReclampAfterUpdate(
+                    previousOuter, currentOuter, expectedVisible, currentVisible, anchor.WorkArea))
+                return;
+            if (TryRelocateWindow(panel, anchor, out _, out var reclampExpected))
+            {
+                var settled = await WaitForTargetPlacementAsync(
+                    panel, explorerPid, reclampExpected, anchor.WorkArea, timeoutMs: 80, cts.Token);
+                _log($"OVERFLOW reclamped-after-update hwnd=0x{panel:X} settled={settled} prev={previousOuter.Width}x{previousOuter.Height} cur={currentOuter.Width}x{currentOuter.Height}");
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Cancelled by close, reopen, or shutdown.
+        }
+        finally
+        {
+            if (ReferenceEquals(_reclampCts, cts))
+            {
+                _reclampCts = null;
+            }
+            cts.Dispose();
+        }
+    }
+
+    private void CancelPendingReclamp()
+    {
+        var cts = _reclampCts;
+        _reclampCts = null;
+        if (cts is null) return;
+        try { cts.Cancel(); } catch (ObjectDisposedException) { }
+    }
+
+    private void ReleaseLateAnchoredLease()
+    {
+        var lease = _lateAnchoredLease;
+        _lateAnchoredLease = null;
+        lease?.Dispose();
+    }
+
+    private static bool TryReadValidOuterRect(nint window, out PixelRect outer)
+    {
+        outer = default;
+        if (!DockNativeMethods.GetWindowRect(window, out var rect)) return false;
+        outer = new PixelRect(rect.Left, rect.Top, rect.Right, rect.Bottom);
+        return TrayOverflowPlacementRules.IsValidOverflowBounds(outer);
+    }
+
+    private static bool TryReadVisibleRect(nint window, out PixelRect outer, out PixelRect visible)
+    {
+        visible = default;
+        if (!TryReadValidOuterRect(window, out outer)) return false;
+        visible = outer;
+        if (DockNativeMethods.DwmGetWindowAttribute(
+                window,
+                DockNativeMethods.DwmwaExtendedFrameBounds,
+                out DockNativeMethods.NativeRect efRect,
+                Marshal.SizeOf<DockNativeMethods.NativeRect>()) == 0)
+        {
+            var ef = new PixelRect(efRect.Left, efRect.Top, efRect.Right, efRect.Bottom);
+            if (TrayOverflowPlacementRules.IsReasonableExtendedFrame(outer, ef))
+            {
+                visible = ef;
+            }
+        }
+        return true;
+    }
+
+    private static bool TryRelocateWindow(
+        nint window,
+        TrayOverflowAnchor anchor,
+        out PixelRect outer,
+        out PixelRect expectedVisible)
+    {
+        expectedVisible = default;
+        if (!TryReadValidOuterRect(window, out outer)) return false;
+        PixelRect? extendedFrame = null;
+        if (DockNativeMethods.DwmGetWindowAttribute(
+                window,
+                DockNativeMethods.DwmwaExtendedFrameBounds,
+                out DockNativeMethods.NativeRect efRect,
+                Marshal.SizeOf<DockNativeMethods.NativeRect>()) == 0)
+        {
+            var ef = new PixelRect(efRect.Left, efRect.Top, efRect.Right, efRect.Bottom);
+            if (ef.HasArea)
+            {
+                extendedFrame = ef;
+            }
+        }
+
+        var placement = TrayOverflowPlacementRules.Compute(
+            anchor.AnchorRect,
+            outer,
+            extendedFrame,
+            anchor.WorkArea,
+            anchor.GapPixels,
+            anchor.MarginPixels,
+            anchor.PreferAbove,
+            anchor.AlignRight);
+        expectedVisible = placement.ExpectedVisible;
+        return NativeMethods.SetWindowPos(
+            window,
+            0,
+            placement.OuterX,
+            placement.OuterY,
+            0,
+            0,
+            NativeMethods.SwpNoSize | NativeMethods.SwpNoZOrder | NativeMethods.SwpNoActivate | NativeMethods.SwpAsyncWindowPos);
+    }
+
     private static string OpenFailure(string result) => result switch
     {
         "invoked" => "panel-missing",
@@ -198,7 +651,6 @@ internal sealed class TrayOverflowController : IDisposable
         if (focus is null && result is ("invoked" or "pending" or "toggle-unconfirmed"))
             StartSessionMonitor();
         if (result != "invoked") return false;
-        if (focus is null) _ownsPanel = true;
         var deadline = Environment.TickCount64 + waitMs;
         while (!IsVisible && Environment.TickCount64 < deadline)
         {
@@ -323,7 +775,8 @@ internal sealed class TrayOverflowController : IDisposable
 
     private void EndBootstrap(BootstrapFocus focus)
     {
-        if (!focus.IsCurrentExplorer || !IsVisible) _ownsPanel = false;
+        if (!focus.IsCurrentExplorer) return;
+        if (!IsVisible) _ownsPanel = false;
         Interlocked.Exchange(ref _claimUntilTick, 0);
         RestoreForeground(focus);
     }
@@ -359,9 +812,17 @@ internal sealed class TrayOverflowController : IDisposable
     private void TrackExplorerInstance(nint tray)
     {
         DockNativeMethods.GetWindowThreadProcessId(tray, out var processId);
-        if (processId == _explorerProcessId) return;
+        var startTicks = processId != 0 ? TaskbarFullHideWindows.ReadExplorerStart(processId) : null;
+        if (processId == _explorerProcessId && startTicks == _explorerStartTicks) return;
         _explorerProcessId = processId;
+        _explorerStartTicks = startTicks;
         Volatile.Write(ref _chevronRuntimeId, null);
+        _ownsPanel = false;
+        _ownsAnchoredPanel = false;
+        _anchoredPanelHandle = 0;
+        _pendingAnchoredIntent = null;
+        _previousForeground = 0;
+        ReleaseLateAnchoredLease();
     }
 
     /// <summary>
@@ -374,7 +835,7 @@ internal sealed class TrayOverflowController : IDisposable
         SetPanelVisibilityAsync(expectVisible, cancellationToken, useFocusedElement: false, focus: null, revealTaskbar: expectVisible);
 
     private async Task<string> SetPanelVisibilityAsync(bool expectVisible, CancellationToken cancellationToken,
-        bool useFocusedElement, BootstrapFocus? focus, bool revealTaskbar)
+        bool useFocusedElement, BootstrapFocus? focus, bool revealTaskbar, bool probeIfMissing = false)
     {
         _dispatcher.VerifyAccess();
         if (IsInvoking) return "pending";
@@ -384,8 +845,10 @@ internal sealed class TrayOverflowController : IDisposable
         using var request = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var token = request.Token;
         var processId = _explorerProcessId;
-        var call = Task.Run(() => InvokeButton(expectVisible, useFocusedElement, processId, focus, token));
+        var callState = new UiaCallState();
+        var call = Task.Run(() => InvokeButton(expectVisible, useFocusedElement, processId, focus, probeIfMissing, callState, token));
         _uiaCall = call;
+        _uiaCallExplorerPid = processId;
         if (focus is null)
         {
             if (await Task.WhenAny(call, Task.Delay(UiaWait)) == call) return await call;
@@ -400,21 +863,35 @@ internal sealed class TrayOverflowController : IDisposable
             }
             if (call.IsCompleted) return await call;
         }
-        // A timed-out search may finish later, but may no longer issue a toggle.
+        // A timed-out search may finish later, but if it has not committed Invoke yet,
+        // atomically forbid it from invoking and immediately free the controller for fallback.
         request.Cancel();
+        if (Interlocked.CompareExchange(ref callState.Phase, UiaCallState.Abandoned, UiaCallState.Searching) == UiaCallState.Searching)
+        {
+            if (ReferenceEquals(_uiaCall, call))
+            {
+                _uiaCall = null;
+                _uiaCallExplorerPid = 0;
+            }
+            return "search-timeout";
+        }
         return "pending";
     }
 
     private string InvokeButton(bool expectVisible, bool useFocusedElement, uint explorerProcessId,
-        BootstrapFocus? focus, CancellationToken cancellationToken)
+        BootstrapFocus? focus, bool probeIfMissing, UiaCallState callState, CancellationToken cancellationToken)
     {
         var dispatched = false;
         try
         {
             if (_slowUiaMs > 0) Thread.Sleep(_slowUiaMs);
-            if (cancellationToken.IsCancellationRequested) return "cancelled";
-            var button = FindChevron(explorerProcessId, useFocusedElement, Volatile.Read(ref _chevronRuntimeId), out var match, out _);
-            if (button is null || !button.Current.IsEnabled
+            if (cancellationToken.IsCancellationRequested || Volatile.Read(ref callState.Phase) != UiaCallState.Searching)
+                return "cancelled";
+            var button = FindChevron(explorerProcessId, useFocusedElement, Volatile.Read(ref _chevronRuntimeId),
+                out var match, out var hasChevron, probe: probeIfMissing);
+            if (button is null)
+                return probeIfMissing && hasChevron == false ? "no-chevron" : "missing";
+            if (!button.Current.IsEnabled
                 || !button.TryGetCurrentPattern(InvokePattern.Pattern, out var pattern) || pattern is not InvokePattern invoke)
                 return "missing";
 
@@ -425,12 +902,14 @@ internal sealed class TrayOverflowController : IDisposable
             // This UIA action toggles in both directions. Recheck the native state
             // after discovery, immediately before sending the action.
             if (IsVisible != expectVisible) return "state-changed";
+            if (Interlocked.CompareExchange(ref callState.Phase, UiaCallState.Committed, UiaCallState.Searching) != UiaCallState.Searching)
+                return "cancelled";
             Volatile.Write(ref _chevronRuntimeId, runtimeId);
             _log($"OVERFLOW invoke expect-visible={expectVisible} match={match}");
             if (!expectVisible)
             {
                 focus?.MarkAttempt();
-                ClaimOpening(focus);
+                ClaimOpening(focus, explorerProcessId);
             }
             dispatched = true;
             invoke.Invoke();
@@ -443,13 +922,17 @@ internal sealed class TrayOverflowController : IDisposable
         }
         finally
         {
-            if (dispatched && !expectVisible) ClaimOpening(focus);
+            if (dispatched && !expectVisible) ClaimOpening(focus, explorerProcessId);
         }
     }
 
-    private void ClaimOpening(BootstrapFocus? focus) =>
+    private void ClaimOpening(BootstrapFocus? focus, uint explorerProcessId)
+    {
+        if (explorerProcessId == 0 || TrayReader.ReadExplorerProcessId() != explorerProcessId) return;
+        Volatile.Write(ref _claimExplorerPid, explorerProcessId);
         Interlocked.Exchange(ref _claimUntilTick,
             Environment.TickCount64 + (focus is null ? ClaimWindowMs : BootstrapClaimWindowMs));
+    }
 
     internal static bool? HasOverflowChevron(uint explorerProcessId)
     {
@@ -599,26 +1082,48 @@ internal sealed class TrayOverflowController : IDisposable
     }
 
     /// <summary>Close path used by toggle and cycle checks; same gates as exit cleanup.</summary>
-    internal Task<bool> CloseOwnedPanelAsync() => CloseOwnedPanelCoreAsync(null, revealTaskbar: true);
+    internal Task<bool> CloseOwnedPanelAsync() =>
+        CloseOwnedPanelCoreAsync(null, revealTaskbar: !_ownsAnchoredPanel);
+
+    /// <summary>Closes a currently visible native overflow panel (owned or externally opened) without flashing a hidden taskbar.</summary>
+    internal async Task<bool> CloseVisiblePanelAsync()
+    {
+        if (!IsVisible) return true;
+        var tray = TaskbarNativeMethods.FindWindowW("Shell_TrayWnd", null);
+        if (tray != 0) TrackExplorerInstance(tray);
+        return await CloseOwnedPanelCoreAsync(null, revealTaskbar: false);
+    }
 
     private async Task<bool> CloseOwnedPanelCoreAsync(BootstrapFocus? focus, bool revealTaskbar)
     {
+        if (focus is null) CancelPendingReclamp();
         if (IsVisible && (focus is null || focus.IsCurrentExplorer))
         {
-            var result = await SetPanelVisibilityAsync(true, CancellationToken.None, useFocusedElement: false, focus, revealTaskbar);
-            if (result is ("invoked" or "pending" or "toggle-unconfirmed"))
-                await WaitForCloseAsync(focus, 1000);
-            if (focus is not null && focus.IsCurrentExplorer && IsVisible)
+            var silentClose = focus is null && !revealTaskbar;
+            using var silentLease = silentClose ? await ShellSurfaceService.PrepareNativeTrayOverflowAsync() : null;
+            if (!silentClose || silentLease is not { Ready: false })
             {
-                var panel = TaskbarNativeMethods.FindWindowW(PanelClass, null);
-                focus.ObserveForeground();
-                _ = ShellSurfaceNativeMethods.DismissForegroundPopupWithEscape(panel);
+                var result = await SetPanelVisibilityAsync(true, CancellationToken.None, useFocusedElement: false, focus, revealTaskbar);
+                if (result is ("invoked" or "pending" or "toggle-unconfirmed"))
+                    await WaitForCloseAsync(focus, silentClose ? 600 : 1000);
+            }
+            if ((focus is not null ? focus.IsCurrentExplorer : silentClose) && IsVisible)
+            {
+                var panel = FindVisiblePanelWindow(_explorerProcessId);
+                focus?.ObserveForeground();
+                if (panel != 0) _ = ShellSurfaceNativeMethods.DismissForegroundPopupWithEscape(panel);
                 await WaitForCloseAsync(focus, 500);
             }
             if (IsVisible && (focus is null || focus.IsCurrentExplorer)) return false;
         }
 
+        if (focus is not null && !focus.IsCurrentExplorer) return true;
+
         _ownsPanel = false;
+        _ownsAnchoredPanel = false;
+        _anchoredPanelHandle = 0;
+        _pendingAnchoredIntent = null;
+        ReleaseLateAnchoredLease();
         if (focus is null)
         {
             Interlocked.Exchange(ref _claimUntilTick, 0);
@@ -663,13 +1168,49 @@ internal sealed class TrayOverflowController : IDisposable
         if (Volatile.Read(ref _opening) != 0) return;
 
         var visible = IsVisible;
-        var claimActive = IsInvoking || Environment.TickCount64 <= Interlocked.Read(ref _claimUntilTick);
+        var claimActive = HasPendingClaim;
         if (visible)
         {
-            if (!_ownsPanel && claimActive)
+            if (!_ownsPanel)
             {
-                _ownsPanel = true;
-                Interlocked.Exchange(ref _claimUntilTick, 0);
+                if (claimActive)
+                {
+                    Interlocked.Exchange(ref _claimUntilTick, 0);
+                    if (_pendingAnchoredIntent is { } intent)
+                    {
+                        _pendingAnchoredIntent = null;
+                        var latePanel = FindVisiblePanelWindow(intent.ExplorerPid);
+                        if (latePanel != 0
+                            && TaskbarFullHideWindows.ReadExplorerStart(intent.ExplorerPid) == intent.ExplorerStartTicks)
+                        {
+                            _ownsPanel = true;
+                            _ownsAnchoredPanel = true;
+                            _anchoredPanelHandle = latePanel;
+                            var takenLease = _lateAnchoredLease;
+                            _lateAnchoredLease = null;
+                            _ = CompleteLateAnchoredClaimAsync(latePanel, intent, takenLease);
+                        }
+                        else
+                        {
+                            _ownsAnchoredPanel = false;
+                            _anchoredPanelHandle = 0;
+                            ReleaseLateAnchoredLease();
+                            _sessionTimer?.Stop();
+                        }
+                    }
+                    else if (_explorerProcessId != 0 && TrayReader.ReadExplorerProcessId() == _explorerProcessId)
+                    {
+                        _ownsPanel = true;
+                    }
+                }
+                else
+                {
+                    _ownsAnchoredPanel = false;
+                    _anchoredPanelHandle = 0;
+                    _pendingAnchoredIntent = null;
+                    ReleaseLateAnchoredLease();
+                    _sessionTimer?.Stop();
+                }
             }
             return;
         }
@@ -677,6 +1218,11 @@ internal sealed class TrayOverflowController : IDisposable
         if (_ownsPanel)
         {
             _ownsPanel = false;
+            _ownsAnchoredPanel = false;
+            _anchoredPanelHandle = 0;
+            _pendingAnchoredIntent = null;
+            CancelPendingReclamp();
+            ReleaseLateAnchoredLease();
             Interlocked.Exchange(ref _claimUntilTick, 0);
             _sessionTimer?.Stop();
             RestoreForeground();
@@ -685,8 +1231,57 @@ internal sealed class TrayOverflowController : IDisposable
 
         if (!claimActive)
         {
+            _ownsAnchoredPanel = false;
+            _anchoredPanelHandle = 0;
+            _pendingAnchoredIntent = null;
+            ReleaseLateAnchoredLease();
             _sessionTimer?.Stop();
             RestoreForeground();
+        }
+    }
+
+    private async Task CompleteLateAnchoredClaimAsync(
+        nint latePanel,
+        PendingAnchoredIntent intent,
+        TaskbarFullHideController.Reveal? lease)
+    {
+        try
+        {
+            var positioned = false;
+            PixelRect placedOuter = default;
+            PixelRect expectedVisible = default;
+            if (TryRelocateWindow(latePanel, intent.Anchor, out placedOuter, out expectedVisible))
+            {
+                _log($"OVERFLOW relocated-late-open hwnd=0x{latePanel:X}");
+                positioned = await WaitForTargetPlacementAsync(
+                    latePanel, intent.ExplorerPid, expectedVisible, intent.Anchor.WorkArea, timeoutMs: 100, _lifetime.Token);
+                if (!positioned && FindVisiblePanelWindow(intent.ExplorerPid) == latePanel)
+                {
+                    if (TryRelocateWindow(latePanel, intent.Anchor, out placedOuter, out expectedVisible))
+                    {
+                        positioned = await WaitForTargetPlacementAsync(
+                            latePanel, intent.ExplorerPid, expectedVisible, intent.Anchor.WorkArea, timeoutMs: 60, _lifetime.Token);
+                    }
+                }
+            }
+
+            if (positioned && !_disposed && !_stopping && _ownsPanel && _anchoredPanelHandle == latePanel)
+            {
+                ScheduleCrossMonitorReclamp(latePanel, intent.ExplorerPid, intent.ExplorerStartTicks,
+                    intent.Anchor, placedOuter, expectedVisible);
+            }
+            else if (!positioned && !_disposed && FindVisiblePanelWindow(intent.ExplorerPid) == latePanel)
+            {
+                _ = await CloseOwnedPanelCoreAsync(null, revealTaskbar: false);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Shutdown or newer open cancelled late verification.
+        }
+        finally
+        {
+            lease?.Dispose();
         }
     }
 
@@ -703,14 +1298,24 @@ internal sealed class TrayOverflowController : IDisposable
 
     private void RestoreForeground(BootstrapFocus? focus = null)
     {
+        if (focus is not null && !focus.IsCurrentExplorer) return;
         var previous = _previousForeground;
         _previousForeground = 0;
+        if (_explorerProcessId != 0
+            && (TrayReader.ReadExplorerProcessId() != _explorerProcessId
+                || (_explorerStartTicks is { } start
+                    && TaskbarFullHideWindows.ReadExplorerStart(_explorerProcessId) != start)))
+        {
+            return;
+        }
         // A user who has switched to another app, or opened a tray icon's menu,
         // keeps that focus. A destroyed original window is not re-activated.
         if (previous == 0 || !DockNativeMethods.IsWindow(previous)) return;
         var foreground = focus?.ObserveForeground() ?? DockNativeMethods.GetForegroundWindow();
+        var tray = TaskbarNativeMethods.FindWindowW("Shell_TrayWnd", null);
         var panel = TaskbarNativeMethods.FindWindowW(PanelClass, null);
-        var shellForeground = IsTaskbarForeground() || BelongsTo(foreground, panel);
+        var shellForeground = (BelongsTo(foreground, tray) || BelongsTo(foreground, panel))
+            && (_explorerProcessId == 0 || TaskbarFullHideWindows.PidOf(foreground) == _explorerProcessId);
         if (focus is not null && (!focus.IsCurrentExplorer
             || !TrayOverflowBootstrapRules.CanRestoreFocus(previous, foreground, shellForeground, focus.UserSwitchedAway)))
             return;
@@ -718,7 +1323,13 @@ internal sealed class TrayOverflowController : IDisposable
             _previousForeground = previous;
         if (shellForeground)
         {
-            _log($"OVERFLOW restore-focus={DockNativeMethods.SetForegroundWindow(previous)}");
+            var target = ShellSurfaceNativeMethods.ClassNameOf(previous) is "Shell_TrayWnd" or "Shell_SecondaryTrayWnd" or PanelClass
+                ? DockNativeMethods.GetShellWindow()
+                : previous;
+            if (target != 0)
+            {
+                _log($"OVERFLOW restore-focus={DockNativeMethods.SetForegroundWindow(target)}");
+            }
         }
     }
 
@@ -767,8 +1378,15 @@ internal sealed class TrayOverflowController : IDisposable
         if (_uiaCall is { IsCompleted: false } call && await Task.WhenAny(call, Task.Delay(UiaWait)) != call)
             return "open-pending";
 
-        if (_ownsPanel && IsVisible)
+        var shouldCloseVisible = (_ownsPanel || _ownsAnchoredPanel || _pendingAnchoredIntent is not null) && IsVisible;
+        if (shouldCloseVisible)
         {
+            CancelPendingReclamp();
+            if ((_ownsAnchoredPanel || _pendingAnchoredIntent is not null)
+                && await CloseOwnedPanelCoreAsync(null, revealTaskbar: false))
+            {
+                return "closed";
+            }
             var result = await InvokeAsync(expectVisible: true, CancellationToken.None);
             if (result == "pending") return "close-pending";
             if (result is not ("invoked" or "state-changed")) return result;
@@ -776,6 +1394,11 @@ internal sealed class TrayOverflowController : IDisposable
             if (IsVisible) return "close-unconfirmed";
         }
         _ownsPanel = false;
+        _ownsAnchoredPanel = false;
+        _anchoredPanelHandle = 0;
+        _pendingAnchoredIntent = null;
+        CancelPendingReclamp();
+        ReleaseLateAnchoredLease();
         Interlocked.Exchange(ref _claimUntilTick, 0);
         _sessionTimer?.Stop();
         RestoreForeground();
@@ -786,6 +1409,9 @@ internal sealed class TrayOverflowController : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        CancelPendingReclamp();
+        ReleaseLateAnchoredLease();
+        _pendingAnchoredIntent = null;
         _sessionTimer?.Stop();
         _lifetime.Cancel();
         RestoreForeground();
