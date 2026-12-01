@@ -46,6 +46,7 @@ Run("桌面软件、文件夹和文件安全分类", TestDesktopClassification);
 Run("文件盒系统入口、失效判定与重新定位", FileBoxRuleTests.Run);
 Run("未归类桌面收纳盒与设置迁移", UnclaimedDesktopTests.Run);
 Run("文件收纳盒向上展开、DPI 几何与保存隔离", FileBoxExpansionTests.Run);
+Run("文件收纳盒展开遮挡临时隐藏、优先级防互杀与 DPI 阈值", FileBoxOverlapTests.Run);
 Run("位置、尺寸和内容重启保留", TestPersistence);
 Run("启动面板外观 v48 迁移与独立设置保存", TestLauncherAppearancePersistence);
 Run("启动面板总开关迁移、保存与独立 Dock 偏好", TestLauncherEnabledPersistence);

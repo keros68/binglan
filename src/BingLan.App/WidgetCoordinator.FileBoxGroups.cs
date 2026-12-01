@@ -10,6 +10,7 @@ public sealed partial class WidgetCoordinator
 {
     private FileBoxWindow? _dragMergeTarget;
     private (FileBoxWindow Box, int CursorX, int CursorY)? _pendingEdgeDockRelease;
+    private bool _refreshingFileBoxOverlap;
 
     private FileBoxWindow? FindFileBoxWindow(Guid boxId) =>
         _windows.OfType<FileBoxWindow>()
@@ -41,15 +42,7 @@ public sealed partial class WidgetCoordinator
             .Where(other => other.Id != window.State.Id)
             .Select(other => other.Title);
         window.IsDeleteOriginalsEnabled = () => _state.FileBoxDeleteOriginalsEnabled;
-        WireFileBoxMappings(window);
-        window.EdgeDockToggled += (box, enabled) => _edgeDock.ToggleEdgeDock(box, enabled);
-        window.EdgeDockFileDragNear += box => _edgeDock.RevealImmediatelyForDrag(box);
-        window.MergeRequested += (source, target) => MergeFileBoxes(source, target);
-        window.DetachTabRequested += (host, tab) => DetachFileBoxTab(host, tab);
-        window.SplitGroupRequested += SplitFileBoxGroup;
-        window.DeleteTabRequested += DeleteFileBoxTab;
-        window.DragMoveEvaluated += OnFileBoxDragMoveEvaluated;
-        window.DragMoveFinished += OnFileBoxDragMoveFinished;
+        WireFileBoxWindowEvents(window);
         if (window.IsUnclaimedDesktop)
         {
             window.SetUnclaimedFramelessEnabled(_state.UnclaimedDesktopFrameless);
@@ -66,8 +59,65 @@ public sealed partial class WidgetCoordinator
             {
                 _edgeDock.ApplyAll();
             }
+            RefreshFileBoxOverlapOcclusion();
         }
         return window;
+    }
+
+    private void WireFileBoxWindowEvents(FileBoxWindow window)
+    {
+        WireFileBoxMappings(window);
+        window.EdgeDockToggled += (box, enabled) =>
+        {
+            _edgeDock.ToggleEdgeDock(box, enabled);
+            RefreshFileBoxOverlapOcclusion();
+        };
+        window.EdgeDockFileDragNear += box => _edgeDock.RevealImmediatelyForDrag(box);
+        window.MergeRequested += (source, target) => MergeFileBoxes(source, target);
+        window.DetachTabRequested += (host, tab) => DetachFileBoxTab(host, tab);
+        window.SplitGroupRequested += SplitFileBoxGroup;
+        window.DeleteTabRequested += DeleteFileBoxTab;
+        window.DragMoveEvaluated += OnFileBoxDragMoveEvaluated;
+        window.DragMoveFinished += OnFileBoxDragMoveFinished;
+        window.OverlapLayoutChanged += _ => RefreshFileBoxOverlapOcclusion();
+        window.Closed += (_, _) => RefreshFileBoxOverlapOcclusion();
+    }
+
+    private void RefreshFileBoxOverlapOcclusion()
+    {
+        if (_refreshingFileBoxOverlap)
+        {
+            return;
+        }
+
+        _refreshingFileBoxOverlap = true;
+        try
+        {
+            var boxes = _windows.OfType<FileBoxWindow>().ToList();
+            if (boxes.Count == 0)
+            {
+                return;
+            }
+
+            var entries = new List<FileBoxOverlapEntry>(boxes.Count);
+            foreach (var box in boxes)
+            {
+                if (box.TryCreateOverlapEntry() is { } entry)
+                {
+                    entries.Add(entry);
+                }
+            }
+
+            var occludedIds = FileBoxOverlapRules.ResolveOccludedBoxIds(entries);
+            foreach (var box in boxes)
+            {
+                box.SetOccludedByExpandedBox(occludedIds.Contains(box.State.Id));
+            }
+        }
+        finally
+        {
+            _refreshingFileBoxOverlap = false;
+        }
     }
 
     private void OnFileBoxDragMoveEvaluated(FileBoxWindow dragged, PixelRect bounds, bool altHeld)
@@ -83,6 +133,7 @@ public sealed partial class WidgetCoordinator
         {
             if (ReferenceEquals(candidate, dragged)
                 || !candidate.IsVisible
+                || candidate.IsOccludedByExpandedBox
                 || candidate.IsEdgeDocked
                 || candidate.IsUnclaimedDesktop
                 || candidate.WindowHandle == 0
@@ -115,6 +166,7 @@ public sealed partial class WidgetCoordinator
         if (wasMoving
             && !altHeld
             && target is not null
+            && !target.IsOccludedByExpandedBox
             && !ReferenceEquals(dragged, target)
             && _windows.Contains(dragged)
             && _windows.Contains(target))
@@ -134,6 +186,7 @@ public sealed partial class WidgetCoordinator
             // reconciliation so cross-monitor drags never clear the newly docked state.
             _pendingEdgeDockRelease = (dragged, cursor.X, cursor.Y);
         }
+        RefreshFileBoxOverlapOcclusion();
     }
 
     private void ClearDragMergeHighlight()

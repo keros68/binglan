@@ -88,6 +88,7 @@ public partial class FileBoxWindow
         else
         {
             _suppressHoverExpandUntilLeave = false;
+            TouchOverlapRecency();
         }
         State.IsCollapsed = collapsed;
         RefreshExpansionLayout();
@@ -124,6 +125,7 @@ public partial class FileBoxWindow
                         Top = startingTop + Math.Max(0d, startingHeight - CollapsedHeight);
                     }
                 }
+                NotifyOverlapLayoutChanged();
             }
 
             if (animate && IsLoaded && CardMotionAnimator.IsAnimationEnabled)
@@ -179,9 +181,10 @@ public partial class FileBoxWindow
         RefreshHoverExpandTimer();
         RefreshHoverRevealState();
         RefreshUnclaimedHighlights();
+        NotifyOverlapLayoutChanged();
     }
 
-    private PixelRect? CurrentExpansionBounds() =>
+    internal PixelRect? CurrentExpansionBounds() =>
         IsLoaded && WindowHandle is var handle && handle != 0 && DockNativeMethods.GetWindowRect(handle, out var native)
             ? new PixelRect(native.Left, native.Top, native.Right, native.Bottom)
             : null;

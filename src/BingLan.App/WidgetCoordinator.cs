@@ -1571,6 +1571,11 @@ public sealed partial class WidgetCoordinator : IDisposable
                 edgeDockCandidate.CursorX,
                 edgeDockCandidate.CursorY);
         }
+
+        if (window is FileBoxWindow)
+        {
+            RefreshFileBoxOverlapOcclusion();
+        }
     }
 
     private void OnWindowStateChanged(WidgetWindowBase window)
@@ -5037,6 +5042,9 @@ public sealed partial class WidgetCoordinator : IDisposable
             Interlocked.Increment(ref _audioWriteTicket);
             return await RunSerializedAsync(_audioWriteGate, () => TopBarSystemInfo.SetDefaultOutputDevice(deviceId)).ConfigureAwait(false);
         }
+
+        public Task<bool> SetDefaultInputDeviceAsync(string deviceId) =>
+            RunSerializedAsync(_audioWriteGate, () => TopBarSystemInfo.SetDefaultInputDevice(deviceId));
 
         public Task<bool> SetAudioSessionVolumeAsync(string? deviceId, uint processId, int percent) =>
             RunSerializedAsync(_audioWriteGate, () => TopBarSystemInfo.SetAudioSessionVolume(deviceId, processId, percent));
