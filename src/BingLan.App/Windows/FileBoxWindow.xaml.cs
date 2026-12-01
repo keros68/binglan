@@ -125,7 +125,15 @@ public partial class FileBoxWindow : WidgetWindowBase
         };
         DragEnter += (_, e) =>
         {
-            if (IsUnclaimedDesktop && RejectIncomingUnclaimedDrop(e, GetBoxDragPayload(e)))
+            _lastFolderTargetLog = null;
+            LogDropDebug(
+                $"dragenter box=\"{State.Title}\" unclaimed={IsUnclaimedDesktop} collapsed={State.IsCollapsed} "
+                + $"files={e.Data.GetDataPresent(System.Windows.DataFormats.FileDrop)} "
+                + $"internal={e.Data.GetDataPresent(InternalBoxDragFormat)} pos={e.GetPosition(this)}");
+            // 落在文件夹磁贴上的拖放一律放行（包括「未归类」），只有落在空白处的才走原来的规则。
+            if (IsUnclaimedDesktop
+                && GetFolderDropTarget(e) is null
+                && RejectIncomingUnclaimedDrop(e, GetBoxDragPayload(e)))
             {
                 return;
             }
@@ -145,6 +153,8 @@ public partial class FileBoxWindow : WidgetWindowBase
         };
         DragLeave += (_, _) =>
         {
+            _lastFolderTargetLog = null;
+            HighlightFolderTile(null);
             FileReorderIndicator.Visibility = Visibility.Collapsed;
             _externalDragOver = false;
             _dragExpandTimer.Stop();
@@ -938,17 +948,23 @@ public partial class FileBoxWindow : WidgetWindowBase
     {
         // 拖到某个文件夹磁贴上：像资源管理器一样把文件移进去（按住 Ctrl 复制）。
         var folderTarget = GetFolderDropTarget(e);
+        TrackFolderDropTarget(e, folderTarget);
         var payloadOverFolder = GetBoxDragPayload(e);
-        var folderTargetUsable = !IsUnclaimedDesktop && folderTarget is not null
-            && (payloadOverFolder is null || payloadOverFolder.SourceBoxId == State.Id);
-        if (folderTargetUsable)
+        if (folderTarget is not null)
         {
             var copyInto = (e.KeyStates & System.Windows.DragDropKeyStates.ControlKey) != 0;
             FileReorderIndicator.Visibility = Visibility.Collapsed;
-            ShowFolderDropHint(folderTarget!, copyInto);
-            e.Effects = copyInto
-                ? System.Windows.DragDropEffects.Copy
-                : System.Windows.DragDropEffects.Move;
+            ShowFolderDropHint(folderTarget, copyInto);
+            // 盒子内部拖拽时，拖源只声明了 Copy|Link；这里必须报同一个集合里的效果，
+            // 否则 OLE 取交集得到 None，松手时根本不会派发 Drop（以前就是卡在这一步）。
+            // 真正的“移入文件夹”由 Drop 里自己完成，不依赖 OLE 的 Move 语义。
+            e.Effects = payloadOverFolder is not null
+                ? copyInto
+                    ? System.Windows.DragDropEffects.Copy
+                    : System.Windows.DragDropEffects.Link
+                : copyInto
+                    ? System.Windows.DragDropEffects.Copy
+                    : System.Windows.DragDropEffects.Move;
             e.Handled = true;
             return;
         }
@@ -1004,10 +1020,37 @@ public partial class FileBoxWindow : WidgetWindowBase
             return;
         }
 
-        e.Effects = e.Data.GetDataPresent(System.Windows.DataFormats.FileDrop)
-            ? System.Windows.DragDropEffects.Link
-            : System.Windows.DragDropEffects.None;
+        if (!e.Data.GetDataPresent(System.Windows.DataFormats.FileDrop))
+        {
+            e.Effects = System.Windows.DragDropEffects.None;
+            e.Handled = true;
+            return;
+        }
+
+        // 空白处：桌面里的项目是“移出到桌面”，其它位置只是加记录；按住 Ctrl 一律只加记录。
+        var ctrlHeld = (e.KeyStates & System.Windows.DragDropKeyStates.ControlKey) != 0;
+        e.Effects = !ctrlHeld && IsDesktopChildDrop(e.Data.GetData(System.Windows.DataFormats.FileDrop))
+            ? System.Windows.DragDropEffects.Move
+            : System.Windows.DragDropEffects.Link;
         e.Handled = true;
+    }
+
+    /// <summary>拖进来的东西是否都在桌面目录之下（决定空白处是“移出到桌面”还是“只加记录”）。</summary>
+    private static bool IsDesktopChildDrop(object? data)
+    {
+        if (data is not string[] paths || paths.Length == 0)
+        {
+            return false;
+        }
+
+        var desktopRoot = SafeFullPath(DesktopFolderPath());
+        return desktopRoot.Length > 0
+            && paths.All(path =>
+            {
+                var full = SafeFullPath(path);
+                return full.Length > 0
+                    && full.StartsWith(desktopRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+            });
     }
 
     private bool RejectIncomingUnclaimedDrop(System.Windows.DragEventArgs e, InternalBoxDragPayload? payload)
@@ -1029,14 +1072,19 @@ public partial class FileBoxWindow : WidgetWindowBase
         FileReorderIndicator.Visibility = Visibility.Collapsed;
         var restoreCollapse = BeginExternalDropCleanup();
         var payload = GetBoxDragPayload(e);
-        if (!IsUnclaimedDesktop
-            && GetFolderDropTarget(e) is { } folderTile
-            && (payload is null || payload.SourceBoxId == State.Id))
+        var folderTile = GetFolderDropTarget(e);
+        List<string> folderPaths = folderTile is null ? [] : CollectFolderDropPaths(e, payload);
+        LogDropDebug(
+            $"drop box=\"{State.Title}\" unclaimed={IsUnclaimedDesktop} collapsed={State.IsCollapsed} "
+            + $"source={e.OriginalSource?.GetType().Name} target={(folderTile is null ? "-" : folderTile.Path)} "
+            + $"paths={folderPaths.Count} payload={(payload is null ? "-" : payload.MappingIds.Length.ToString())} "
+            + $"formats={string.Join('|', e.Data.GetFormats())}");
+        if (folderTile is not null && folderPaths.Count > 0)
         {
             e.Handled = true;
             ClearFolderDropHint();
             var copyInto = (e.KeyStates & System.Windows.DragDropKeyStates.ControlKey) != 0;
-            DropPathsIntoFolder(folderTile, CollectFolderDropPaths(e, payload), copyInto);
+            DropPathsIntoFolder(folderTile, folderPaths, copyInto, payload);
             EndExternalDropCleanup(restoreCollapse);
             return;
         }
@@ -1071,24 +1119,174 @@ public partial class FileBoxWindow : WidgetWindowBase
         }
         else if (e.Data.GetData(System.Windows.DataFormats.FileDrop) is string[] paths)
         {
-            await AddMappingsWithStatusAsync(paths);
+            // 落在盒子空白处 = “移出到桌面”：从桌面子文件夹拖回来的文件会真的搬回桌面根目录，
+            // 盒子记录的是桌面上的新位置；按住 Ctrl 则只加记录、不动文件。
+            var copyOnly = (e.KeyStates & System.Windows.DragDropKeyStates.ControlKey) != 0;
+            if (!copyOnly && !IsUnclaimedDesktop
+                && MoveOutToDesktop(paths) is { Count: > 0 } movedOut)
+            {
+                await AddMappingsWithStatusAsync(movedOut.Select(item => item.NewPath).ToArray());
+                StatusText.Text = $"已移出 {movedOut.Count} 项到桌面，并加入「{State.Title}」";
+                LogDropDebug($"moved-out-to-desktop box=\"{State.Title}\" count={movedOut.Count}");
+            }
+            else
+            {
+                await AddMappingsWithStatusAsync(paths);
+            }
         }
         EndExternalDropCleanup(restoreCollapse);
     }
 
     private string? _folderDropHintBefore;
 
+    private string? _lastFolderTargetLog;
+
+    private static readonly string DropDebugLogPath = System.IO.Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "BingLanWidgets",
+        "drop-debug.log");
+
+    /// <summary>
+    /// 拖放诊断日志：只在拖放路径上写，体积很小，出问题时能直接看到命中到哪一层。
+    /// </summary>
+    internal static void LogDropDebug(string message)
+    {
+        try
+        {
+            var file = new FileInfo(DropDebugLogPath);
+            if (file.Exists && file.Length > 256 * 1024)
+            {
+                file.Delete();
+            }
+
+            File.AppendAllText(
+                DropDebugLogPath,
+                $"{DateTime.Now:MM-dd HH:mm:ss.fff} {message}{Environment.NewLine}");
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+            or ArgumentException or NotSupportedException)
+        {
+            // 日志写不进去不影响交互。
+        }
+    }
+
+    private void TrackFolderDropTarget(System.Windows.DragEventArgs e, FileTile? folder)
+    {
+        var key = folder?.Path ?? "-";
+        if (string.Equals(_lastFolderTargetLog, key, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        _lastFolderTargetLog = key;
+        LogDropDebug(
+            $"dragover box=\"{State.Title}\" unclaimed={IsUnclaimedDesktop} collapsed={State.IsCollapsed} "
+            + $"source={e.OriginalSource?.GetType().Name} target={key} items={FileList.Items.Count} "
+            + $"chain={DescribeVisualChain(e.OriginalSource as DependencyObject)}");
+    }
+
+    /// <summary>诊断用：把命中元素往上几层的类型串起来，判断落点是在磁贴里还是在滚动条、边框上。</summary>
+    private static string DescribeVisualChain(DependencyObject? source)
+    {
+        var names = new List<string>();
+        var node = source;
+        for (var depth = 0; node is not null && depth < 8; depth++)
+        {
+            names.Add(node.GetType().Name);
+            try
+            {
+                node = node is Visual || node is System.Windows.Media.Media3D.Visual3D
+                    ? VisualTreeHelper.GetParent(node)
+                    : LogicalTreeHelper.GetParent(node);
+            }
+            catch (InvalidOperationException)
+            {
+                break;
+            }
+        }
+
+        return string.Join("<", names);
+    }
+
     /// <summary>
     /// 光标所在的文件夹磁贴（仅真实存在、非系统入口的文件夹），用作“拖进文件夹”的落点。
+    /// 先按命中的元素往上找容器，找不到再按坐标落在哪个磁贴范围里兜底，
+    /// 这样滚动容器、叠加层或模板多包一层都不会把落点吃掉。
     /// </summary>
     private FileTile? GetFolderDropTarget(System.Windows.DragEventArgs e)
     {
-        if (State.IsCollapsed
-            || e.OriginalSource is not DependencyObject source
-            || ItemsControl.ContainerFromElement(FileList, source) is not FrameworkElement container
-            || FileList.ItemContainerGenerator.ItemFromContainer(container) is not FileTile tile
-            || tile.IsShellEntry
-            || tile.IsMissing)
+        if (State.IsCollapsed)
+        {
+            return null;
+        }
+
+        var byElement = ResolveDropFolder(ContainerTileOf(e.OriginalSource as DependencyObject));
+        if (byElement is not null)
+        {
+            return byElement;
+        }
+
+        return ResolveDropFolder(TileAtPoint(e.GetPosition(this)));
+    }
+
+    private FileTile? ContainerTileOf(DependencyObject? source)
+    {
+        if (source is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            return ItemsControl.ContainerFromElement(FileList, source) is FrameworkElement container
+                && FileList.ItemContainerGenerator.ItemFromContainer(container) is FileTile tile
+                ? tile
+                : null;
+        }
+        catch (InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    private FileTile? TileAtPoint(System.Windows.Point point)
+    {
+        for (var index = 0; index < FileList.Items.Count; index++)
+        {
+            if (FileList.Items[index] is not FileTile tile
+                || FileList.ItemContainerGenerator.ContainerFromIndex(index) is not FrameworkElement container
+                || container.ActualWidth <= 0
+                || container.ActualHeight <= 0)
+            {
+                continue;
+            }
+
+            System.Windows.Rect bounds;
+            try
+            {
+                var transform = container.TransformToAncestor(this);
+                var start = transform.Transform(new System.Windows.Point(0, 0));
+                var end = transform.Transform(new System.Windows.Point(container.ActualWidth, container.ActualHeight));
+                bounds = new System.Windows.Rect(start, end);
+            }
+            catch (InvalidOperationException)
+            {
+                continue;
+            }
+
+            if (bounds.Contains(point))
+            {
+                return tile;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>把磁贴解析成“能接收拖放的文件夹”：系统入口、失效项和普通文件都不算。</summary>
+    private static FileTile? ResolveDropFolder(FileTile? tile)
+    {
+        if (tile is null || tile.IsShellEntry || tile.IsMissing)
         {
             return null;
         }
@@ -1106,6 +1304,7 @@ public partial class FileBoxWindow : WidgetWindowBase
 
     private void ShowFolderDropHint(FileTile folder, bool copyInto)
     {
+        HighlightFolderTile(folder);
         var text = $"松开即可{(copyInto ? "复制" : "移动")}到“{folder.Name}”，按住 Ctrl {(copyInto ? "移动" : "复制")}";
         if (StatusText.Text == text)
         {
@@ -1116,8 +1315,43 @@ public partial class FileBoxWindow : WidgetWindowBase
         StatusText.Text = text;
     }
 
+    private FileTile? _highlightedFolder;
+
+    /// <summary>把当前落点文件夹描一圈，拖的同时一眼能看出会落到哪个文件夹。</summary>
+    private void HighlightFolderTile(FileTile? folder)
+    {
+        if (ReferenceEquals(_highlightedFolder, folder))
+        {
+            return;
+        }
+
+        SetFolderHighlight(_highlightedFolder, false);
+        _highlightedFolder = folder;
+        SetFolderHighlight(folder, true);
+    }
+
+    private void SetFolderHighlight(FileTile? folder, bool on)
+    {
+        if (folder is null
+            || FileList.ItemContainerGenerator.ContainerFromItem(folder) is not FrameworkElement container)
+        {
+            return;
+        }
+
+        container.Effect = on
+            ? new System.Windows.Media.Effects.DropShadowEffect
+            {
+                Color = Colors.DeepSkyBlue,
+                BlurRadius = 22,
+                ShadowDepth = 0,
+                Opacity = 0.95
+            }
+            : null;
+    }
+
     private void ClearFolderDropHint()
     {
+        HighlightFolderTile(null);
         if (_folderDropHintBefore is not { } previous)
         {
             return;
@@ -1132,8 +1366,12 @@ public partial class FileBoxWindow : WidgetWindowBase
     {
         if (payload is not null)
         {
+            // 跨盒子拖过来时，路径要从来源盒子自己的清单里取。
+            IEnumerable<FileMappingState> sourceItems = payload.SourceBoxId == State.Id
+                ? State.Items
+                : ResolveBoxAndTab(payload.SourceBoxId)?.Tab.Items ?? Enumerable.Empty<FileMappingState>();
             return payload.MappingIds
-                .Select(id => State.Items.FirstOrDefault(item => item.Id == id)?.Path)
+                .Select(id => sourceItems.FirstOrDefault(item => item.Id == id)?.Path)
                 .Where(path => !string.IsNullOrWhiteSpace(path))
                 .Select(path => path!)
                 .ToList();
@@ -1148,7 +1386,11 @@ public partial class FileBoxWindow : WidgetWindowBase
     /// 把拖来的文件/文件夹真正移进目标文件夹（按住 Ctrl 则是复制），
     /// 并把盒子里指向旧位置的映射收掉，让目录与盒子保持一致。
     /// </summary>
-    private void DropPathsIntoFolder(FileTile folder, List<string> paths, bool copyInto)
+    private void DropPathsIntoFolder(
+        FileTile folder,
+        List<string> paths,
+        bool copyInto,
+        InternalBoxDragPayload? payload = null)
     {
         if (paths.Count == 0)
         {
@@ -1229,7 +1471,17 @@ public partial class FileBoxWindow : WidgetWindowBase
         if (!copyInto && movedSources.Count > 0)
         {
             RemoveMappingsForPaths(movedSources);
+            // 从别的盒子拖过来的，来源盒子里指向旧位置的条目也要收掉。
+            if (payload is not null
+                && payload.SourceBoxId != State.Id
+                && ResolveBoxAndTab(payload.SourceBoxId) is { } source)
+            {
+                source.Window.RemoveMappingsForPaths(movedSources);
+            }
         }
+
+        LogDropDebug(
+            $"moved box=\"{State.Title}\" folder=\"{folder.Path}\" into={moved + skipped} ok={moved} skipped={skipped} error={firstError ?? "-"}");
 
         if (moved > 0)
         {
@@ -1275,6 +1527,56 @@ public partial class FileBoxWindow : WidgetWindowBase
         {
             return string.Empty;
         }
+    }
+
+    /// <summary>
+    /// 把桌面子文件夹里的项目搬回桌面根目录：盒子本身不是磁盘位置，拖到空白处就按“回到桌面”处理，
+    /// 这样拖出以后原来的子文件夹里也不会再有它。只管桌面目录之下的路径，别的位置原样跳过。
+    /// </summary>
+    private List<(string OriginalPath, string NewPath)> MoveOutToDesktop(IReadOnlyList<string> paths)
+    {
+        var moved = new List<(string OriginalPath, string NewPath)>();
+        var desktopRoot = SafeFullPath(DesktopFolderPath());
+        if (desktopRoot.Length == 0)
+        {
+            return moved;
+        }
+
+        foreach (var path in paths)
+        {
+            var source = SafeFullPath(path);
+            if (source.Length == 0
+                || !source.StartsWith(desktopRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            try
+            {
+                var destination = BuildFolderDestination(desktopRoot, Path.GetFileName(source));
+                if (Directory.Exists(source))
+                {
+                    Directory.Move(source, destination);
+                }
+                else if (File.Exists(source))
+                {
+                    File.Move(source, destination);
+                }
+                else
+                {
+                    continue;
+                }
+
+                moved.Add((source, destination));
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+                or ArgumentException or NotSupportedException or PathTooLongException)
+            {
+                LogDropDebug($"move-out-failed path={source} error={exception.Message}");
+            }
+        }
+
+        return moved;
     }
 
     private static string BuildFolderDestination(string folderPath, string fileName)
@@ -1409,14 +1711,19 @@ public partial class FileBoxWindow : WidgetWindowBase
         _isTileOrFileDragActive = true;
         RefreshAutoCollapseTimer();
         DragOutStarted?.Invoke();
+        var droppedEffect = System.Windows.DragDropEffects.None;
         try
         {
-            DragDrop.DoDragDrop(
+            // Move 也放进允许集合：拖到资源管理器/桌面这类目标就是“移出”，
+            // 聊天窗口和 Dock 只接受 Copy/Link，它们自己会回复制，不会把文件搬走。
+            // 落到盒子内部（文件夹磁贴、别的盒子、排序）时由 DragOver 报 Link/Copy，
+            // 真正的磁盘操作由这边自己的代码做。
+            droppedEffect = DragDrop.DoDragDrop(
                 button,
                 data,
-                // Copy lets a folder or chat window receive the file itself; Move is never
-                // offered, so dragging out cannot take the original away.
-                System.Windows.DragDropEffects.Copy | System.Windows.DragDropEffects.Link);
+                System.Windows.DragDropEffects.Copy
+                | System.Windows.DragDropEffects.Move
+                | System.Windows.DragDropEffects.Link);
         }
         finally
         {
@@ -1426,6 +1733,35 @@ public partial class FileBoxWindow : WidgetWindowBase
             RefreshHoverRevealState();
             DragOutEnded?.Invoke();
         }
+
+        if (droppedEffect == System.Windows.DragDropEffects.Move)
+        {
+            PruneMappingsMovedOut(draggedTiles);
+        }
+    }
+
+    /// <summary>
+    /// 拖到外部且系统按“移动”执行完之后，把盒子里已经失效的记录收掉，
+    /// 让盒子跟磁盘保持一致；文件还在原处（没真移走）的条目一律不动。
+    /// </summary>
+    private void PruneMappingsMovedOut(IReadOnlyList<FileTile> tiles)
+    {
+        var gonePaths = tiles
+            .Where(tile => !tile.IsShellEntry)
+            .Select(tile => tile.Path)
+            .Where(path => !string.IsNullOrWhiteSpace(path))
+            .Where(path => !File.Exists(path) && !Directory.Exists(path))
+            .ToList();
+        if (gonePaths.Count == 0)
+        {
+            return;
+        }
+
+        RemoveMappingsForPaths(gonePaths);
+        ReloadItems();
+        NotifyStateChanged();
+        StatusText.Text = $"已移出 {gonePaths.Count} 项";
+        LogDropDebug($"moved-out box=\"{State.Title}\" count={gonePaths.Count}");
     }
 
     private void FileTile_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
