@@ -97,6 +97,7 @@ Run("微信辅助进程按父进程创建时间和最近的主程序归属", Tes
 Run("微信共享热键区分已退出进程与未能读取身份的运行进程", TestRunningHotkeyCandidateSnapshot);
 Run("Dock 结束应用：同目录托盘宿主/子进程/启动器联动清理与系统/多应用安全边界", TestDockQuitProcessTreeAndSafety);
 Run("Dock 管理员窗口按需辅助规则：决策状态机、管道校验、Schema v75 迁移与主题隔离", TestElevatedWindowControlRulesAndPersistence);
+Run("Dock 悬停窗口预览规则：双段延迟、放大避让、四边夹紧、紧凑列表降级、动态桥接与 Schema v76 迁移", TestDockHoverWindowPreviewRulesAndPersistence);
 
 if (failures.Count > 0)
 {
@@ -4465,6 +4466,122 @@ static void TestDockQuitProcessTreeAndSafety()
             new(9302, 500, null, null)
         ]);
     Assert(unidentifiedTargets.Count == 0, "没有可执行路径或 AUMID 的窗口快照不能授权结束进程");
+}
+
+static void TestDockHoverWindowPreviewRulesAndPersistence()
+{
+    AssertEqual(DockPreviewRules.InitialHoverDelayMs, DockPreviewRules.ResolveHoverDelayMs(previewAlreadyOpen: false),
+        "首次悬停应等待初始防误触延迟");
+    AssertEqual(DockPreviewRules.SwitchAnchorDelayMs, DockPreviewRules.ResolveHoverDelayMs(previewAlreadyOpen: true),
+        "预览已打开时滑向相邻图标应快速切换");
+
+    AssertEqual(DockPreviewThumbnailEligibility.MinimizedFallback,
+        DockPreviewRules.ResolveThumbnailEligibility(isMinimized: true, isCloaked: false, dwmCompositionEnabled: true),
+        "最小化窗口应直接走图标占位卡");
+    AssertEqual(DockPreviewThumbnailEligibility.CloakedFallback,
+        DockPreviewRules.ResolveThumbnailEligibility(isMinimized: false, isCloaked: true, dwmCompositionEnabled: true),
+        "DWM Cloaked 窗口应直接走后台占位卡");
+    AssertEqual(DockPreviewThumbnailEligibility.LiveThumbnail,
+        DockPreviewRules.ResolveThumbnailEligibility(isMinimized: false, isCloaked: false, dwmCompositionEnabled: true),
+        "可见常规窗口应走 DWM 实时缩略图");
+    AssertEqual(DockPreviewThumbnailEligibility.UnavailableFallback,
+        DockPreviewRules.ResolveThumbnailEligibility(isMinimized: false, isCloaked: false, dwmCompositionEnabled: false),
+        "DWM 合成不可用时应降级为占位卡");
+
+    // 1~3 窗口走横向缩略图，过多或窄屏自动切换紧凑垂直列表
+    var single = DockPreviewRules.ComputeLayout(windowCount: 1, availableWidthDip: 1200d, availableHeightDip: 600d);
+    AssertEqual(DockPreviewPresentation.ThumbnailCards, single.Presentation, "单窗口应展示缩略图卡片");
+    Assert(single.CardWidthDip >= DockPreviewRules.MinimumMultiCardWidthDip, "单窗口卡片宽度应在合理范围内");
+
+    var triple = DockPreviewRules.ComputeLayout(windowCount: 3, availableWidthDip: 1200d, availableHeightDip: 600d);
+    AssertEqual(DockPreviewPresentation.ThumbnailCards, triple.Presentation, "三窗口宽屏应横排缩略图卡片");
+
+    var crowded = DockPreviewRules.ComputeLayout(windowCount: 8, availableWidthDip: 1200d, availableHeightDip: 600d);
+    AssertEqual(DockPreviewPresentation.CompactList, crowded.Presentation, "窗口过多时应自动切换紧凑垂直列表");
+
+    var narrow = DockPreviewRules.ComputeLayout(windowCount: 3, availableWidthDip: 420d, availableHeightDip: 600d);
+    AssertEqual(DockPreviewPresentation.CompactList, narrow.Presentation, "窄屏横向放不下时应自动切换紧凑列表");
+
+    // 等比缩放居中适配
+    var fittedWide = DockPreviewRules.FitThumbnailRect(new PixelRect(10, 20, 210, 120), sourceWidthPx: 1920, sourceHeightPx: 1080);
+    Assert(fittedWide.Left >= 10 && fittedWide.Right <= 210 && fittedWide.Top >= 20 && fittedWide.Bottom <= 120,
+        "16:9 缩略图应严格落在槽位内部");
+    Assert(Math.Abs((double)fittedWide.Width / fittedWide.Height - (1920d / 1080d)) < 0.05d,
+        "缩略图应保持源窗口宽高比");
+
+    // 四边停靠 + 悬停放大溢出避让 + 左右可用高度 + 单屏工作区夹紧（含 150% DPI 与负坐标副屏）
+    var workArea = new PixelRect(-1920, 0, 0, 1080);
+    var bottomDock = new PixelRect(-1300, 1000, -620, 1068);
+    var bottomPlaced = DockPreviewRules.ComputePlacementPx(
+        DockEdge.Bottom,
+        bottomDock,
+        magnificationOverflowPx: 54,
+        anchorCenterX: -1890,
+        anchorCenterY: 1034,
+        previewWidthPx: 420,
+        previewHeightPx: 240,
+        workArea,
+        dpiScale: 1.5d);
+    AssertEqual(bottomDock.Top - 54 - 12, bottomPlaced.Bottom, "底部预览底边应完整避开悬停放大溢出与间距");
+    Assert(bottomPlaced.Left >= workArea.Left + 12 && bottomPlaced.Right <= workArea.Right - 12,
+        "预览不得越出副屏负坐标工作区左右边界");
+
+    var leftDock = new PixelRect(0, 240, 68, 840);
+    var leftWork = new PixelRect(0, 0, 1920, 1080);
+    var leftAvailHeight = DockPreviewRules.ComputeAvailableHeightDip(
+        DockEdge.Left, leftDock, magnificationOverflowPx: 40, leftWork, dpiScale: 1.0d);
+    Assert(leftAvailHeight >= 1000d, "左侧 Dock 预览可用高度应基于垂直工作区，而非水平宽度");
+    var leftPlaced = DockPreviewRules.ComputePlacementPx(
+        DockEdge.Left,
+        leftDock,
+        magnificationOverflowPx: 40,
+        anchorCenterX: 34,
+        anchorCenterY: 500,
+        previewWidthPx: 300,
+        previewHeightPx: 220,
+        leftWork,
+        dpiScale: 1.0d);
+    AssertEqual(leftDock.Right + 40 + 8, leftPlaced.Left, "左侧预览左边应避开悬停放大向右溢出");
+
+    // 动态桥接通道：即使悬停放大拉高了 54px 间距，从 Dock 移往预览途中也保持安全
+    Assert(DockPreviewRules.IsPointerInsidePreviewZone(
+            cursorX: -1200,
+            cursorY: bottomDock.Top - 30,
+            DockEdge.Bottom,
+            bottomDock,
+            bottomPlaced),
+        "指针经过底部放大溢出桥接通道时不应触发离开关闭");
+    Assert(!DockPreviewRules.IsPointerInsidePreviewZone(
+            cursorX: -100,
+            cursorY: 100,
+            DockEdge.Bottom,
+            bottomDock,
+            bottomPlaced),
+        "远离 Dock 与预览窗口的指针应判定为离开");
+
+    // Schema v75 -> v76 向前迁移与持久化往返
+    var temp = Path.Combine(Path.GetTempPath(), $"BingLan-dock-preview-{Guid.NewGuid():N}");
+    try
+    {
+        Directory.CreateDirectory(temp);
+        var store = new LocalStateStore(temp);
+        File.WriteAllText(store.StatePath, """{ "SchemaVersion": 75, "Dock": { "IsEnabled": true } }""");
+        var migrated = store.Load();
+        AssertEqual(AppState.CurrentSchemaVersion, migrated.SchemaVersion, "v75 状态应迁移到当前 Schema 版本");
+        Assert(migrated.Dock.HoverWindowPreview, "v75 迁移后 Dock 悬停预览应默认开启");
+
+        migrated.Dock.HoverWindowPreview = false;
+        store.Save(migrated);
+        var reloaded = store.Load();
+        Assert(!reloaded.Dock.HoverWindowPreview, "关闭悬停预览后应完整持久化往返");
+    }
+    finally
+    {
+        if (Directory.Exists(temp))
+        {
+            Directory.Delete(temp, true);
+        }
+    }
 }
 
 static void AssertEqual<T>(T expected, T actual, string message)

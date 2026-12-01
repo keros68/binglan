@@ -3617,6 +3617,7 @@ public partial class SettingsWindow : Window
                 _dockState.VisibilityMode == DockVisibilityMode.SmartHide;
             DockIconSizeSlider.Value = _dockState.IconSize;
             DockAutoIconSizeCheckBox.IsChecked = _dockState.AutoIconSize;
+            DockHoverWindowPreviewCheckBox.IsChecked = _dockState.HoverWindowPreview;
             DockHoverMagnificationCheckBox.IsChecked = _dockState.HoverMagnification;
             var magScale = DockMagnificationRules.ClampScale(_dockState.HoverMagnificationScale);
             DockHoverMagnificationScaleSlider.Value = magScale;
@@ -3773,6 +3774,7 @@ public partial class SettingsWindow : Window
         if (_loadingDock || DockEnabledCheckBox is null || DockMonitorComboBox is null || DockMaximizeReleaseRow is null
             || DockAutoHideAlwaysCheckBox is null || DockRevealOnAttentionCheckBox is null
             || DockBounceOnAttentionCheckBox is null || DockShowRunningPinsSeparatelyCheckBox is null
+            || DockHoverWindowPreviewCheckBox is null
             || DockBackgroundMaximizeRow is null || DockBackgroundMaximizeCheckBox is null
             || DockQuickSettingsButtonCheckBox is null || DockAllowElevatedWindowControlCheckBox is null)
         {
@@ -3808,6 +3810,7 @@ public partial class SettingsWindow : Window
         _dockState.AutoHideAlways = DockAutoHideAlwaysCheckBox.IsChecked == true;
         _dockState.RevealOnAttention = DockRevealOnAttentionCheckBox.IsChecked == true;
         _dockState.BounceOnAttention = DockBounceOnAttentionCheckBox.IsChecked == true;
+        _dockState.HoverWindowPreview = DockHoverWindowPreviewCheckBox.IsChecked == true;
         DockAutoHideAlwaysRow.IsEnabled = DockRevealOnAttentionRow.IsEnabled =
             _dockState.VisibilityMode == DockVisibilityMode.SmartHide;
         if (DockRevealModeComboBox?.SelectedItem is ComboBoxItem { Tag: string revealTag }

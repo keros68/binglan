@@ -124,6 +124,12 @@ public sealed class DockState
     public double BottomGapDip { get; set; } = DefaultBottomGapDip;
 
     /// <summary>
+    /// Whether hovering over a running Dock app shows a live window preview panel for
+    /// picking among open windows. Machine-local preference; enabled by default.
+    /// </summary>
+    public bool HoverWindowPreview { get; set; } = true;
+
+    /// <summary>
     /// Whether hovering over the dock applies macOS-style cosine-falloff magnification across
     /// nearby icons. Off by default; respects motion level and OS animation settings.
     /// </summary>

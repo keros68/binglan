@@ -1,0 +1,482 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Threading;
+using BingLan.App.Dock;
+using BingLan.App.Interop;
+using BingLan.Core.Dock;
+using Point = System.Windows.Point;
+using Window = System.Windows.Window;
+
+namespace BingLan.App.Windows;
+
+/// <summary>
+/// Coordinates hover timing, zero-delay adjacent icon switching, dynamic bridge hit-testing,
+/// tooltip suppression, and single-host preview lifetime for one Dock window.
+/// </summary>
+internal sealed class DockWindowPreviewController : IDisposable
+{
+    private static readonly TimeSpan WatchInterval = TimeSpan.FromMilliseconds(80);
+    private static readonly TimeSpan LeaveGrace = TimeSpan.FromMilliseconds(DockPreviewRules.LeaveGraceDelayMs);
+
+    private readonly Window _ownerDock;
+    private readonly Func<bool> _isEnabled;
+    private readonly Func<UIElement, DockItem?> _resolveItem;
+    private readonly Func<DockItem, string> _resolveDisplayName;
+    private readonly Func<DockEdge> _edge;
+    private readonly Func<PixelRect> _dockStripBounds;
+    private readonly Func<int> _magnificationOverflowPx;
+    private readonly Func<PixelRect> _workArea;
+    private readonly Func<double> _dpiScale;
+    private readonly Func<bool> _isDarkSurface;
+    private readonly Func<bool> _isFrostedGlass;
+    private readonly Action<TrackedWindow, UIElement?> _activateWindow;
+
+    private readonly DispatcherTimer _hoverTimer;
+    private readonly DispatcherTimer _watchTimer;
+
+    private DockWindowPreviewWindow? _window;
+    private UIElement? _pendingAnchor;
+    private UIElement? _activeAnchor;
+    private UIElement? _toolTipSuppressed;
+    private bool _toolTipWasEnabled;
+    private nint[] _activeHandles = [];
+    private DateTimeOffset _lastPointerInside;
+    private int _watchTick;
+    private bool _watchingInput;
+    private bool _disposed;
+
+    internal DockWindowPreviewController(
+        Window ownerDock,
+        Func<bool> isEnabled,
+        Func<UIElement, DockItem?> resolveItem,
+        Func<DockItem, string> resolveDisplayName,
+        Func<DockEdge> edge,
+        Func<PixelRect> dockStripBounds,
+        Func<int> magnificationOverflowPx,
+        Func<PixelRect> workArea,
+        Func<double> dpiScale,
+        Func<bool> isDarkSurface,
+        Func<bool> isFrostedGlass,
+        Action<TrackedWindow, UIElement?> activateWindow)
+    {
+        _ownerDock = ownerDock;
+        _isEnabled = isEnabled;
+        _resolveItem = resolveItem;
+        _resolveDisplayName = resolveDisplayName;
+        _edge = edge;
+        _dockStripBounds = dockStripBounds;
+        _magnificationOverflowPx = magnificationOverflowPx;
+        _workArea = workArea;
+        _dpiScale = dpiScale;
+        _isDarkSurface = isDarkSurface;
+        _isFrostedGlass = isFrostedGlass;
+        _activateWindow = activateWindow;
+
+        _hoverTimer = new DispatcherTimer(DispatcherPriority.Input, ownerDock.Dispatcher);
+        _hoverTimer.Tick += (_, _) => ShowPendingAnchor();
+        _hoverTimer.Stop();
+
+        _watchTimer = new DispatcherTimer(WatchInterval, DispatcherPriority.Background, (_, _) => OnWatchTick(), ownerDock.Dispatcher);
+        _watchTimer.Stop();
+    }
+
+    internal bool IsOpen => _window is { IsShowing: true };
+
+    internal bool IsActive => IsOpen || _pendingAnchor is not null;
+
+    internal PixelRect PreviewBoundsPx => _window?.CurrentBoundsPx ?? default;
+
+    internal bool ContainsScreenPoint(int x, int y)
+    {
+        if (!IsOpen)
+        {
+            return false;
+        }
+
+        var previewPx = PreviewBoundsPx;
+        if (!previewPx.HasArea)
+        {
+            return false;
+        }
+
+        return DockPreviewRules.IsPointerInsidePreviewZone(
+            x,
+            y,
+            _edge(),
+            _dockStripBounds(),
+            previewPx);
+    }
+
+    internal void Hover(UIElement anchor)
+    {
+        if (_disposed || !_ownerDock.IsVisible || !_isEnabled())
+        {
+            return;
+        }
+
+        var item = _resolveItem(anchor);
+        if (item?.Group?.Windows.Count is not > 0)
+        {
+            return;
+        }
+
+        // Re-entering the same anchor while its preview is already open must not rebuild.
+        if (ReferenceEquals(_activeAnchor, anchor) && IsOpen)
+        {
+            _pendingAnchor = null;
+            _hoverTimer.Stop();
+            _lastPointerInside = DateTimeOffset.UtcNow;
+            return;
+        }
+
+        if (ReferenceEquals(_pendingAnchor, anchor) && _hoverTimer.IsEnabled)
+        {
+            return;
+        }
+
+        SuppressToolTip(anchor);
+        _pendingAnchor = anchor;
+        _hoverTimer.Stop();
+        _hoverTimer.Interval = TimeSpan.FromMilliseconds(DockPreviewRules.ResolveHoverDelayMs(IsOpen));
+        _hoverTimer.Start();
+    }
+
+    internal void HoverNonPreviewAnchor()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _pendingAnchor = null;
+        _hoverTimer.Stop();
+        if (!IsOpen)
+        {
+            RestoreToolTip();
+        }
+    }
+
+    internal void Refresh()
+    {
+        if (_disposed || !IsOpen)
+        {
+            return;
+        }
+
+        if (!_isEnabled() || !_ownerDock.IsVisible || _activeAnchor is null || !_activeAnchor.IsVisible)
+        {
+            Close();
+            return;
+        }
+
+        var item = _resolveItem(_activeAnchor);
+        if (item?.Group?.Windows.Count is not > 0)
+        {
+            Close();
+            return;
+        }
+
+        var liveWindows = item.Group.Windows.Where(window => DockNativeMethods.IsWindow(window.Handle)).ToArray();
+        if (liveWindows.Length == 0)
+        {
+            Close();
+            return;
+        }
+
+        var nextHandles = liveWindows.Select(window => window.Handle).ToArray();
+        if (!nextHandles.SequenceEqual(_activeHandles))
+        {
+            PresentAnchor(_activeAnchor, item, liveWindows);
+        }
+    }
+
+    internal void Close()
+    {
+        _hoverTimer.Stop();
+        _watchTimer.Stop();
+        _pendingAnchor = null;
+        _activeAnchor = null;
+        _activeHandles = [];
+        DetachInputHook();
+        _window?.HidePreview();
+        RestoreToolTip();
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        Close();
+        _window?.DestroyPreview();
+        _window = null;
+    }
+
+    private void ShowPendingAnchor()
+    {
+        _hoverTimer.Stop();
+        var anchor = _pendingAnchor;
+        _pendingAnchor = null;
+        if (_disposed || anchor is null || !_isEnabled() || !_ownerDock.IsVisible || !anchor.IsVisible)
+        {
+            if (!IsOpen)
+            {
+                RestoreToolTip();
+            }
+            return;
+        }
+
+        if (!IsPointerOverAnchor(anchor))
+        {
+            if (!IsOpen)
+            {
+                RestoreToolTip();
+            }
+            return;
+        }
+
+        var item = _resolveItem(anchor);
+        if (item?.Group?.Windows.Count is not > 0)
+        {
+            if (!IsOpen)
+            {
+                RestoreToolTip();
+            }
+            return;
+        }
+
+        var liveWindows = item.Group.Windows.Where(window => DockNativeMethods.IsWindow(window.Handle)).ToArray();
+        if (liveWindows.Length == 0)
+        {
+            Close();
+            return;
+        }
+
+        PresentAnchor(anchor, item, liveWindows);
+    }
+
+    private void PresentAnchor(UIElement anchor, DockItem item, TrackedWindow[] liveWindows)
+    {
+        var dockStripPx = _dockStripBounds();
+        if (!dockStripPx.HasArea)
+        {
+            Close();
+            return;
+        }
+
+        var dpiScale = _dpiScale();
+        var workAreaPx = _workArea();
+        if (!workAreaPx.HasArea)
+        {
+            workAreaPx = dockStripPx;
+        }
+
+        Point anchorScreenCenter;
+        try
+        {
+            anchorScreenCenter = anchor.PointToScreen(
+                new Point(anchor.RenderSize.Width * 0.5d, anchor.RenderSize.Height * 0.5d));
+        }
+        catch (InvalidOperationException)
+        {
+            Close();
+            return;
+        }
+
+        _window ??= new DockWindowPreviewWindow(
+            _ownerDock,
+            OnWindowSelected,
+            Close);
+
+        SuppressToolTip(anchor);
+        _activeAnchor = anchor;
+        _activeHandles = liveWindows.Select(window => window.Handle).ToArray();
+        _lastPointerInside = DateTimeOffset.UtcNow;
+        _watchTick = 0;
+
+        _window.ShowPreview(
+            item,
+            _resolveDisplayName(item),
+            liveWindows,
+            _edge(),
+            dockStripPx,
+            _magnificationOverflowPx(),
+            (int)Math.Round(anchorScreenCenter.X),
+            (int)Math.Round(anchorScreenCenter.Y),
+            workAreaPx,
+            dpiScale,
+            _isDarkSurface(),
+            _isFrostedGlass());
+
+        if (_window.IsShowing)
+        {
+            AttachInputHook();
+            if (!_watchTimer.IsEnabled)
+            {
+                _watchTimer.Start();
+            }
+        }
+        else
+        {
+            Close();
+        }
+    }
+
+    private void OnWindowSelected(TrackedWindow window)
+    {
+        var anchor = _activeAnchor;
+        Close();
+        _activateWindow(window, anchor);
+    }
+
+    private void OnWatchTick()
+    {
+        if (_disposed || !IsOpen)
+        {
+            _watchTimer.Stop();
+            return;
+        }
+
+        if (!_isEnabled() || !_ownerDock.IsVisible || _activeAnchor is null || !_activeAnchor.IsVisible)
+        {
+            Close();
+            return;
+        }
+
+        if (IsPointerInActiveZone())
+        {
+            _lastPointerInside = DateTimeOffset.UtcNow;
+        }
+        else if (DateTimeOffset.UtcNow - _lastPointerInside >= LeaveGrace)
+        {
+            Close();
+            return;
+        }
+
+        if ((++_watchTick % 8) == 0)
+        {
+            Refresh();
+        }
+    }
+
+    private bool IsPointerInActiveZone()
+    {
+        if (!DockNativeMethods.GetCursorPos(out var cursor))
+        {
+            return true;
+        }
+
+        var dockStripPx = _dockStripBounds();
+        var previewPx = PreviewBoundsPx;
+        if (DockPreviewRules.IsPointerInsidePreviewZone(cursor.X, cursor.Y, _edge(), dockStripPx, previewPx))
+        {
+            return true;
+        }
+
+        // Also include the full Dock window rect (e.g. magnification headroom) so moving
+        // inside a magnified icon never counts as leaving.
+        var ownerHandle = new WindowInteropHelper(_ownerDock).Handle;
+        if (ownerHandle != 0 && DockNativeMethods.GetWindowRect(ownerHandle, out var ownerRect))
+        {
+            var ownerPx = new PixelRect(ownerRect.Left, ownerRect.Top, ownerRect.Right, ownerRect.Bottom);
+            if (DockPreviewRules.ContainsPoint(ownerPx, cursor.X, cursor.Y))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsPointerOverAnchor(UIElement anchor)
+    {
+        if (!anchor.IsVisible)
+        {
+            return false;
+        }
+        if (anchor.IsMouseOver)
+        {
+            return true;
+        }
+        if (!DockNativeMethods.GetCursorPos(out var cursor))
+        {
+            return false;
+        }
+
+        try
+        {
+            var topLeft = anchor.PointToScreen(new Point(0, 0));
+            var bottomRight = anchor.PointToScreen(new Point(anchor.RenderSize.Width, anchor.RenderSize.Height));
+            var rect = new PixelRect(
+                (int)Math.Floor(Math.Min(topLeft.X, bottomRight.X)),
+                (int)Math.Floor(Math.Min(topLeft.Y, bottomRight.Y)),
+                (int)Math.Ceiling(Math.Max(topLeft.X, bottomRight.X)),
+                (int)Math.Ceiling(Math.Max(topLeft.Y, bottomRight.Y)));
+            return DockPreviewRules.ContainsPoint(rect, cursor.X, cursor.Y);
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
+        }
+    }
+
+    private void SuppressToolTip(UIElement anchor)
+    {
+        if (ReferenceEquals(_toolTipSuppressed, anchor))
+        {
+            return;
+        }
+
+        RestoreToolTip();
+        _toolTipSuppressed = anchor;
+        _toolTipWasEnabled = ToolTipService.GetIsEnabled(anchor);
+        ToolTipService.SetIsEnabled(anchor, false);
+    }
+
+    private void RestoreToolTip()
+    {
+        if (_toolTipSuppressed is null)
+        {
+            return;
+        }
+
+        ToolTipService.SetIsEnabled(_toolTipSuppressed, _toolTipWasEnabled);
+        _toolTipSuppressed = null;
+        _toolTipWasEnabled = false;
+    }
+
+    private void AttachInputHook()
+    {
+        if (_watchingInput)
+        {
+            return;
+        }
+
+        InputManager.Current.PreProcessInput += OnPreProcessInput;
+        _watchingInput = true;
+    }
+
+    private void DetachInputHook()
+    {
+        if (!_watchingInput)
+        {
+            return;
+        }
+
+        InputManager.Current.PreProcessInput -= OnPreProcessInput;
+        _watchingInput = false;
+    }
+
+    private void OnPreProcessInput(object sender, PreProcessInputEventArgs e)
+    {
+        if (IsOpen && e.StagingItem.Input is KeyEventArgs { Key: Key.Escape, IsDown: true })
+        {
+            Close();
+        }
+    }
+}

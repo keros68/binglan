@@ -80,10 +80,42 @@ internal static class NativeMethods
     internal const int DwmwaSystemBackdropType = 38;
     internal const int DwmwaUseImmersiveDarkMode = 20;
     internal const int DwmWindowCornerDoNotRound = 1;
+    internal const int DwmWindowCornerRound = 2;
     internal const int DwmNcRenderingDisabled = 1;
     internal const int DwmColorNone = unchecked((int)0xFFFFFFFE);
     internal const int DwmSystemBackdropNone = 1;
     internal const int DwmSystemBackdropMainWindow = 2;
+    internal const int DwmSystemBackdropTransientWindow = 3;
+
+    internal const uint DwmTnpRectDestination = 0x00000001;
+    internal const uint DwmTnpRectSource = 0x00000002;
+    internal const uint DwmTnpOpacity = 0x00000004;
+    internal const uint DwmTnpVisible = 0x00000008;
+    internal const uint DwmTnpSourceClientAreaOnly = 0x00000010;
+
+    internal const int SwHide = 0;
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct DwmSize
+    {
+        internal int Width;
+        internal int Height;
+    }
+
+    // dwmapi.h wraps all structs in #include <pshpack1.h>; Pack = 1 is required so
+    // fVisible sits at byte offset 37 instead of 40 on x64.
+    [StructLayout(LayoutKind.Sequential, Pack = 1)]
+    internal struct DwmThumbnailProperties
+    {
+        internal uint Flags;
+        internal DockNativeMethods.NativeRect Destination;
+        internal DockNativeMethods.NativeRect Source;
+        internal byte Opacity;
+        [MarshalAs(UnmanagedType.Bool)]
+        internal bool Visible;
+        [MarshalAs(UnmanagedType.Bool)]
+        internal bool SourceClientAreaOnly;
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     internal struct Margins
@@ -327,6 +359,29 @@ internal static class NativeMethods
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static extern bool ShowWindowAsync(nint hWnd, int nCmdShow);
+
+    [DllImport("dwmapi.dll")]
+    internal static extern int DwmIsCompositionEnabled(
+        [MarshalAs(UnmanagedType.Bool)] out bool enabled);
+
+    [DllImport("dwmapi.dll")]
+    internal static extern int DwmRegisterThumbnail(
+        nint destination,
+        nint source,
+        out nint thumbnail);
+
+    [DllImport("dwmapi.dll")]
+    internal static extern int DwmUnregisterThumbnail(nint thumbnail);
+
+    [DllImport("dwmapi.dll")]
+    internal static extern int DwmQueryThumbnailSourceSize(
+        nint thumbnail,
+        out DwmSize size);
+
+    [DllImport("dwmapi.dll")]
+    internal static extern int DwmUpdateThumbnailProperties(
+        nint thumbnail,
+        ref DwmThumbnailProperties properties);
 
     /// <summary>
     /// Whether DWM cloaks the window (suspended UWP hosts and similar stay

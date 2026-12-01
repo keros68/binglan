@@ -208,7 +208,7 @@ internal static class DockAppResolver
         }
     }
 
-    private static ImageSource? FromWindow(nint window)
+    internal static ImageSource? FromWindow(nint window)
     {
         var icon = QueryWindowIcon(window, DockNativeMethods.IconBig);
         if (icon == 0)

@@ -2781,6 +2781,16 @@
                                             <TextBlock x:Name="DockIconSizeText" Style="{StaticResource ValueTextStyle}"/>
                                         </StackPanel>
                                     </local:SettingsRow>
+                                    <local:SettingsRow x:Name="DockHoverWindowPreviewRow"
+                                                       Header="悬停显示窗口预览"
+                                                       Description="鼠标停在运行中的 Dock 图标上时显示该应用的窗口缩略图，单击卡片直接切换窗口；可与悬停放大同时开启"
+                                                       local:SettingsSearch.Keywords="Dock 预览 悬停预览 缩略图 多窗口 切换窗口">
+                                        <CheckBox x:Name="DockHoverWindowPreviewCheckBox"
+                                                  AutomationProperties.Name="Dock 悬停显示窗口预览"
+                                                  Style="{StaticResource ToggleSwitchStyle}"
+                                                  Checked="DockSetting_Changed"
+                                                  Unchecked="DockSetting_Changed"/>
+                                    </local:SettingsRow>
                                     <local:SettingsRow x:Name="DockHoverMagnificationRow"
                                                        Header="悬停放大图标"
                                                        Description="鼠标靠近 Dock 图标时按距离平滑放大（macOS 风格），遵守动效与系统动画设置"
