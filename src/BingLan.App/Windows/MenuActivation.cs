@@ -8,6 +8,7 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using BingLan.App.Interop;
 using BingLan.Core.Dock;
+using BingLan.Core.TopBar;
 using Border = System.Windows.Controls.Border;
 using Brush = System.Windows.Media.Brush;
 using Brushes = System.Windows.Media.Brushes;
@@ -39,6 +40,7 @@ internal sealed class NonActivatingPopupMenu
     private readonly Brush _textBrush;
     private readonly Brush _hoverBrush;
     private readonly Brush _separatorBrush;
+    private PopupGlassBackdrop? _glassBackdrop;
     private Border? _pressedRow;
     private bool _watchingInput;
     private bool _lastWasSeparator = true;
@@ -47,11 +49,15 @@ internal sealed class NonActivatingPopupMenu
     internal NonActivatingPopupMenu(
         UIElement placementTarget,
         PlacementMode placement = PlacementMode.Mouse,
-        bool darkSurface = false)
+        bool darkSurface = false,
+        TopBarSearchPalette? palette = null)
     {
         var highContrast = AccessibilityThemeManager.IsHighContrastEnabled || SystemParameters.HighContrast;
         Brush surfaceBrush;
         Brush borderBrush;
+        PopupBackdropSpec? backdropSpec = null;
+        var useTextShadow = false;
+        var useDarkInk = !darkSurface;
         if (highContrast)
         {
             surfaceBrush = SystemColors.MenuBrush;
@@ -59,6 +65,33 @@ internal sealed class NonActivatingPopupMenu
             _textBrush = SystemColors.MenuTextBrush;
             _hoverBrush = SystemColors.HighlightBrush;
             _separatorBrush = SystemColors.WindowFrameBrush;
+        }
+        else if (palette is not null)
+        {
+            useDarkInk = palette.UseDarkInk;
+            var fallbackColor = ParseColorOrDefault(
+                palette.FallbackSurface,
+                useDarkInk ? Color.FromArgb(0xF0, 0xEC, 0xF6, 0xFF) : Color.FromArgb(0xF0, 0x20, 0x2C, 0x3B));
+            var glassTint = ParseColorOrDefault(palette.GlassTint, fallbackColor);
+            var borderColor = ParseColorOrDefault(
+                palette.Border,
+                useDarkInk ? Color.FromArgb(0x36, 0x12, 0x2C, 0x44) : Color.FromArgb(0x4C, 0xFF, 0xFF, 0xFF));
+            surfaceBrush = FrozenBrush(fallbackColor);
+            borderBrush = FrozenBrush(borderColor);
+            _textBrush = FrozenBrush(ParseColorOrDefault(
+                palette.Foreground,
+                useDarkInk ? Color.FromRgb(0x12, 0x2C, 0x44) : Color.FromRgb(0xF2, 0xF6, 0xFC)));
+            _hoverBrush = FrozenBrush(ParseColorOrDefault(
+                palette.HoverRowBackground,
+                useDarkInk ? Color.FromArgb(0x14, 0x12, 0x2C, 0x44) : Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF)));
+            _separatorBrush = FrozenBrush(ParseColorOrDefault(
+                palette.Divider,
+                useDarkInk ? Color.FromArgb(0x22, 0x12, 0x2C, 0x44) : Color.FromArgb(0x28, 0xFF, 0xFF, 0xFF)));
+            useTextShadow = palette.UseTextShadow;
+            if (palette.AllowBackdropBlur)
+            {
+                backdropSpec = new PopupBackdropSpec(glassTint, fallbackColor, borderColor, AllowBackdropBlur: true);
+            }
         }
         else if (darkSurface)
         {
@@ -78,6 +111,10 @@ internal sealed class NonActivatingPopupMenu
         }
 
         _itemsPanel = new StackPanel { Orientation = Orientation.Vertical };
+        if (useTextShadow)
+        {
+            _itemsPanel.Effect = PopupGlassBackdrop.InkShadow(useDarkInk);
+        }
         var scroller = new ScrollViewer
         {
             MaxHeight = 360,
@@ -91,9 +128,9 @@ internal sealed class NonActivatingPopupMenu
             Background = surfaceBrush,
             BorderBrush = borderBrush,
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(8),
-            Padding = new Thickness(4),
-            MinWidth = 184,
+            CornerRadius = new CornerRadius(14),
+            Padding = new Thickness(6),
+            MinWidth = 188,
             SnapsToDevicePixels = true,
             UseLayoutRounding = true,
             Child = scroller
@@ -115,6 +152,10 @@ internal sealed class NonActivatingPopupMenu
             PopupAnimation = SystemParameters.MenuPopupAnimation,
             Child = _card
         };
+        if (backdropSpec is { } spec)
+        {
+            _glassBackdrop = new PopupGlassBackdrop(_popup, _card, spec);
+        }
         _watchTimer = new DispatcherTimer(
             OutsideWatchInterval,
             DispatcherPriority.Input,
@@ -201,7 +242,7 @@ internal sealed class NonActivatingPopupMenu
         var row = new Border
         {
             Background = Brushes.Transparent,
-            CornerRadius = new CornerRadius(5),
+            CornerRadius = new CornerRadius(8),
             Padding = new Thickness(12, 6, 12, 6),
             MinHeight = 32,
             Margin = new Thickness(0, 1, 0, 1),
@@ -306,6 +347,8 @@ internal sealed class NonActivatingPopupMenu
     private void OnPopupClosed(object? sender, EventArgs e)
     {
         StopWatching();
+        _glassBackdrop?.Dispose();
+        _glassBackdrop = null;
         _pressedRow = null;
         foreach (var row in _itemRows)
         {
@@ -436,5 +479,20 @@ internal sealed class NonActivatingPopupMenu
         var brush = new SolidColorBrush(color);
         brush.Freeze();
         return brush;
+    }
+
+    private static Color ParseColorOrDefault(string hex, Color fallback)
+    {
+        try
+        {
+            if (System.Windows.Media.ColorConverter.ConvertFromString(hex) is Color color)
+            {
+                return color;
+            }
+        }
+        catch
+        {
+        }
+        return fallback;
     }
 }

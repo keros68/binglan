@@ -1573,7 +1573,7 @@ public sealed partial class TopBarWindow : Window
             AllowsTransparency = true,
             Child = card
         };
-        PopupGlassBackdrop? glass = look.AllowBackdropBlur ? new PopupGlassBackdrop(flyout, card, look) : null;
+        PopupGlassBackdrop? glass = look.AllowBackdropBlur ? new PopupGlassBackdrop(flyout, card, ToBackdropSpec(look)) : null;
         flyout.Closed += (_, _) =>
         {
             glass?.Dispose();
@@ -2271,7 +2271,7 @@ public sealed partial class TopBarWindow : Window
             AllowsTransparency = true,
             Child = card
         };
-        PopupGlassBackdrop? glass = look.AllowBackdropBlur ? new PopupGlassBackdrop(flyout, card, look) : null;
+        PopupGlassBackdrop? glass = look.AllowBackdropBlur ? new PopupGlassBackdrop(flyout, card, ToBackdropSpec(look)) : null;
         flyout.Closed += (_, _) =>
         {
             glass?.Dispose();
@@ -2552,7 +2552,7 @@ public sealed partial class TopBarWindow : Window
             AllowsTransparency = true,
             Child = card
         };
-        PopupGlassBackdrop? glass = look.AllowBackdropBlur ? new PopupGlassBackdrop(flyout, card, look) : null;
+        PopupGlassBackdrop? glass = look.AllowBackdropBlur ? new PopupGlassBackdrop(flyout, card, ToBackdropSpec(look)) : null;
         flyout.Closed += (_, _) =>
         {
             glass?.Dispose();
@@ -4212,7 +4212,7 @@ public sealed partial class TopBarWindow : Window
             ? palette.UseDarkInk
             : null;
         ModuleHeader.Effect = CenterHost.Effect = !highContrast && _lastAdaptiveDarkInk is { } usesDarkInk
-            ? usesDarkInk ? DarkInkShadow : LightInkShadow
+            ? PopupGlassBackdrop.InkShadow(usesDarkInk)
             : null;
 
         if (highContrast)
@@ -4781,9 +4781,12 @@ public sealed partial class TopBarWindow : Window
             existing.IsOpen = false;
         }
         CloseTrayPanel();
-        var highContrast = AccessibilityThemeManager.IsHighContrastEnabled || SystemParameters.HighContrast;
-        var darkSurface = !ResolveSystemFlyoutLook(highContrast).Palette.UseDarkInk;
-        var menu = new NonActivatingPopupMenu(Surface, PlacementMode.Mouse, darkSurface);
+        var popupPalette = ResolveTopBarPopupPalette();
+        var menu = new NonActivatingPopupMenu(
+            Surface,
+            PlacementMode.Mouse,
+            darkSurface: !popupPalette.UseDarkInk,
+            palette: popupPalette);
         if (!IsCapsule && hitModule is { } kind)
         {
             AddModuleQuickActions(menu, kind);

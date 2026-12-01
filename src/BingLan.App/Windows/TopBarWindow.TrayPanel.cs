@@ -259,7 +259,7 @@ public partial class TopBarWindow
         }
         if (look.AllowBackdropBlur)
         {
-            _ = new PopupGlassBackdrop(panel, panel.SurfaceCard, look);
+            _ = new PopupGlassBackdrop(panel, panel.SurfaceCard, ToBackdropSpec(look));
         }
         panel.Deactivated += (_, _) =>
         {

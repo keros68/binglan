@@ -39,6 +39,7 @@ public static class TopBarSearchRowTests
         TestPopupContrastAcrossMaterials();
         TestClearPopupSuppressesBackdropContent();
         TestCustomPopupContrastAcrossInteractionStates();
+        TestDockPopupPaletteMatchesTopBarFlyoutLanguage();
     }
 
     private static TopBarSearchCandidate File(string name, string path) =>
@@ -462,5 +463,30 @@ public static class TopBarSearchRowTests
             var palette = TopBarSearchLookRules.ResolveForTopBar(new DesktopStyleState { AccentColor = accent }, topBar);
             AssertReadablePopup(palette, $"自定义 {color} / {opacity} / 强调色 {accent}");
         }
+    }
+
+    private static void TestDockPopupPaletteMatchesTopBarFlyoutLanguage()
+    {
+        foreach (var glass in new[] { GlassMode.Light, GlassMode.Dark, GlassMode.Clear })
+        {
+            var style = new DesktopStyleState { Glass = glass };
+            var dockPalette = TopBarSearchLookRules.ResolveForDock(style, new DockState { FollowCardLook = true });
+            var topBarPalette = TopBarSearchLookRules.ResolveForTopBar(style, new TopBarState { FollowCardLook = true });
+            Assert(dockPalette == topBarPalette,
+                $"跟随全局外观时 Dock 右键弹窗配色应与顶栏弹层完全一致（{glass}）");
+            AssertReadablePopup(dockPalette, $"Dock 全局 {glass}");
+        }
+
+        var customDock = new DockState { FollowCardLook = false, SurfaceColor = "#203040", SurfaceOpacity = 0.72d };
+        var customPalette = TopBarSearchLookRules.ResolveForDock(new DesktopStyleState(), customDock);
+        Assert(customPalette.AllowBackdropBlur && customPalette.GlassTint.EndsWith("203040", StringComparison.OrdinalIgnoreCase),
+            "自定义 Dock 底色时右键弹窗应跟随自定义磨砂底色");
+        AssertReadablePopup(customPalette, "Dock 自定义深蓝");
+
+        var lowOpacityCustomDock = new DockState { FollowCardLook = false, SurfaceColor = "#203040", SurfaceOpacity = 0.05d };
+        var lowOpacityPalette = TopBarSearchLookRules.ResolveForDock(new DesktopStyleState { Glass = GlassMode.Dark }, lowOpacityCustomDock);
+        Assert(lowOpacityPalette.AllowBackdropBlur && lowOpacityPalette.FallbackSurface.EndsWith("203040", StringComparison.OrdinalIgnoreCase),
+            "最低有效不透明度的自定义 Dock 应保留自定义色并保持可读磨砂");
+        AssertReadablePopup(lowOpacityPalette, "Dock 最低不透明度自定义");
     }
 }

@@ -67,13 +67,37 @@ public static class TopBarSearchLookRules
         var effectiveStyle = style ?? new DesktopStyleState();
         var effectiveTopBar = topBar ?? new TopBarState();
         var barGlass = DesktopStyleRules.TopBar(effectiveStyle, effectiveTopBar);
-        var allowBackdropBlur = DesktopStyleRules.SupportsTopBarFrostedScrim(barGlass.Surface);
         // A popup needs a readable plate; painting one in an invisible colour would
         // show a colour the bar itself never shows.
-        var glass = effectiveTopBar is { FollowCardLook: false, SurfaceOpacity: < MinimumVisibleBarOpacity }
+        var useFallbackGlobalDock = effectiveTopBar is { FollowCardLook: false, SurfaceOpacity: < MinimumVisibleBarOpacity };
+        return ResolveCore(effectiveStyle, barGlass, useFallbackGlobalDock);
+    }
+
+    /// <summary>
+    /// Resolves the same flyout glass palette for Dock context menus so Dock popups share
+    /// the TopBar flyout visual language (frosted glass tint, border, contrast, hover, divider).
+    /// </summary>
+    public static TopBarSearchPalette ResolveForDock(
+        DesktopStyleState? style,
+        DockState? dock = null)
+    {
+        var effectiveStyle = style ?? new DesktopStyleState();
+        var effectiveDock = dock ?? new DockState();
+        var dockGlass = DesktopStyleRules.Dock(effectiveStyle, effectiveDock);
+        var useFallbackGlobalDock = effectiveDock is { FollowCardLook: false, SurfaceOpacity: < MinimumVisibleBarOpacity };
+        return ResolveCore(effectiveStyle, dockGlass, useFallbackGlobalDock);
+    }
+
+    private static TopBarSearchPalette ResolveCore(
+        DesktopStyleState effectiveStyle,
+        DockGlass barGlass,
+        bool useFallbackGlobalDock)
+    {
+        var allowBackdropBlur = DesktopStyleRules.SupportsTopBarFrostedScrim(barGlass.Surface);
+        var glass = useFallbackGlobalDock
             ? DesktopStyleRules.Dock(effectiveStyle)
             : barGlass;
-        allowBackdropBlur &= ReferenceEquals(glass, barGlass);
+        allowBackdropBlur &= !useFallbackGlobalDock;
         var opacity = ColorContrastRules.ParseHex(glass.Surface).A;
         var baseRgb = "#" + glass.Surface[3..];
         var accentRgb = WidgetAppearanceRules.CoerceColorOrDefault(
