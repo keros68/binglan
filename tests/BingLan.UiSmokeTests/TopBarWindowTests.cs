@@ -786,8 +786,8 @@ internal static class TopBarWindowTests
             var pixels = new byte[200 * 32 * 4];
             render.CopyPixels(pixels, 200 * 4, 0);
             var sample = pixels.AsSpan((160 * 4) + (16 * 200 * 4), 4);
-            Assert(sample[3] > 100,
-                $"玻璃底应实际渲染（中心像素 alpha={sample[3]}），而非只剩文字和边线");
+            Assert(sample[3] == 1,
+                $"磨砂生效时 WPF 命中底板应保持 1/255 命中像素（中心像素 alpha={sample[3]}），避免鼠标穿透");
 
             // And through the real layered-window path: capture this window's own pixels
             // off the screen and look for the glass tint in the middle of the strip.
