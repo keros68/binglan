@@ -471,6 +471,7 @@ internal sealed class DockWindowPreviewWindow : Window
         var isMinimized = DockNativeMethods.IsIconic(window.Handle);
         var isCloaked = !isMinimized && NativeMethods.IsWindowCloaked(window.Handle);
         var eligibility = DockPreviewRules.ResolveThumbnailEligibility(isMinimized, isCloaked, dwmEnabled);
+        var fallbackKind = DockPreviewRules.ResolveFallbackReason(isMinimized, isCloaked);
 
         var titleRow = new DockPanel
         {
@@ -501,7 +502,7 @@ internal sealed class DockWindowPreviewWindow : Window
         };
         titleRow.Children.Add(titleBlock);
 
-        var fallback = BuildThumbnailFallback(eligibility, windowIcon, palette);
+        var fallback = BuildThumbnailFallback(fallbackKind, windowIcon, palette);
         var previewSlot = new Grid
         {
             Height = layout.ThumbnailHeightDip,
@@ -513,7 +514,7 @@ internal sealed class DockWindowPreviewWindow : Window
 
         if (eligibility == DockPreviewThumbnailEligibility.LiveThumbnail)
         {
-            pendingSlots.Add(new ThumbnailSlot(window.Handle, previewSlot, fallback));
+            pendingSlots.Add(new ThumbnailSlot(window.Handle, previewSlot, fallback, isMinimized));
         }
 
         var stack = new StackPanel { Orientation = Orientation.Vertical };
@@ -721,8 +722,7 @@ internal sealed class DockWindowPreviewWindow : Window
                 }
 
                 if (NativeMethods.DwmQueryThumbnailSourceSize(thumbHandle, out var sourceSize) != 0
-                    || sourceSize.Width <= 0
-                    || sourceSize.Height <= 0)
+                    || !DockPreviewRules.IsUsableThumbnailSourceSize(sourceSize.Width, sourceSize.Height, slot.IsMinimized))
                 {
                     NativeMethods.DwmUnregisterThumbnail(thumbHandle);
                     continue;
@@ -909,7 +909,8 @@ internal sealed class DockWindowPreviewWindow : Window
     private readonly record struct ThumbnailSlot(
         nint SourceWindow,
         FrameworkElement SlotElement,
-        FrameworkElement FallbackElement);
+        FrameworkElement FallbackElement,
+        bool IsMinimized);
 
     private readonly record struct ThumbnailRegistration(
         nint ThumbnailHandle,

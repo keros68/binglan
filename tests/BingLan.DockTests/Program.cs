@@ -4475,18 +4475,28 @@ static void TestDockHoverWindowPreviewRulesAndPersistence()
     AssertEqual(DockPreviewRules.SwitchAnchorDelayMs, DockPreviewRules.ResolveHoverDelayMs(previewAlreadyOpen: true),
         "预览已打开时滑向相邻图标应快速切换");
 
-    AssertEqual(DockPreviewThumbnailEligibility.MinimizedFallback,
+    AssertEqual(DockPreviewThumbnailEligibility.LiveThumbnail,
         DockPreviewRules.ResolveThumbnailEligibility(isMinimized: true, isCloaked: false, dwmCompositionEnabled: true),
-        "最小化窗口应直接走图标占位卡");
-    AssertEqual(DockPreviewThumbnailEligibility.CloakedFallback,
+        "DWM 可用时最小化窗口也应优先尝试 DWM 实时缩略图（利用系统保留的合成表面）");
+    AssertEqual(DockPreviewThumbnailEligibility.LiveThumbnail,
         DockPreviewRules.ResolveThumbnailEligibility(isMinimized: false, isCloaked: true, dwmCompositionEnabled: true),
-        "DWM Cloaked 窗口应直接走后台占位卡");
+        "DWM 可用时 Cloaked 窗口也应优先尝试 DWM 缩略图");
     AssertEqual(DockPreviewThumbnailEligibility.LiveThumbnail,
         DockPreviewRules.ResolveThumbnailEligibility(isMinimized: false, isCloaked: false, dwmCompositionEnabled: true),
         "可见常规窗口应走 DWM 实时缩略图");
+    AssertEqual(DockPreviewThumbnailEligibility.MinimizedFallback,
+        DockPreviewRules.ResolveFallbackReason(isMinimized: true, isCloaked: false),
+        "最小化窗口在 DWM 缩略图不可用时应回退最小化占位卡");
+    AssertEqual(DockPreviewThumbnailEligibility.CloakedFallback,
+        DockPreviewRules.ResolveFallbackReason(isMinimized: false, isCloaked: true),
+        "Cloaked 窗口在 DWM 缩略图不可用时应回退后台占位卡");
     AssertEqual(DockPreviewThumbnailEligibility.UnavailableFallback,
         DockPreviewRules.ResolveThumbnailEligibility(isMinimized: false, isCloaked: false, dwmCompositionEnabled: false),
         "DWM 合成不可用时应降级为占位卡");
+    Assert(!DockPreviewRules.IsUsableThumbnailSourceSize(160, 28, isMinimized: true),
+        "最小化窗口仅返回经典标题栏占位尺寸时应判为不可用");
+    Assert(DockPreviewRules.IsUsableThumbnailSourceSize(1280, 720, isMinimized: true),
+        "最小化窗口返回真实窗口尺寸时应判为可用");
 
     // 1~3 窗口走横向缩略图，过多或窄屏自动切换紧凑垂直列表
     var single = DockPreviewRules.ComputeLayout(windowCount: 1, availableWidthDip: 1200d, availableHeightDip: 600d);

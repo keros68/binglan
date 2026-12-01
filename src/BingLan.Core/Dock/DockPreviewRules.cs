@@ -57,13 +57,26 @@ public static class DockPreviewRules
         previewAlreadyOpen ? SwitchAnchorDelayMs : InitialHoverDelayMs;
 
     /// <summary>
-    /// Determines whether a window should attempt a live DWM thumbnail or render an icon
-    /// fallback directly without pixel-scraping screenshots.
+    /// Determines whether a window should attempt a live DWM thumbnail. On Windows 10/11,
+    /// DWM retains the last composed surface for minimized and virtual-desktop-cloaked
+    /// windows, so we always attempt a live thumbnail when DWM composition is enabled and
+    /// fall back to the state-specific placeholder only if registration or source size fails.
     /// </summary>
     public static DockPreviewThumbnailEligibility ResolveThumbnailEligibility(
         bool isMinimized,
         bool isCloaked,
         bool dwmCompositionEnabled)
+    {
+        if (dwmCompositionEnabled)
+        {
+            return DockPreviewThumbnailEligibility.LiveThumbnail;
+        }
+        return ResolveFallbackReason(isMinimized, isCloaked);
+    }
+
+    public static DockPreviewThumbnailEligibility ResolveFallbackReason(
+        bool isMinimized,
+        bool isCloaked)
     {
         if (isMinimized)
         {
@@ -73,9 +86,24 @@ public static class DockPreviewRules
         {
             return DockPreviewThumbnailEligibility.CloakedFallback;
         }
-        return dwmCompositionEnabled
-            ? DockPreviewThumbnailEligibility.LiveThumbnail
-            : DockPreviewThumbnailEligibility.UnavailableFallback;
+        return DockPreviewThumbnailEligibility.UnavailableFallback;
+    }
+
+    /// <summary>
+    /// Rejects empty thumbnail source sizes and tiny iconic titlebar stubs (for example
+    /// 160x28 when DWM has no saved surface for a minimized Win32 window).
+    /// </summary>
+    public static bool IsUsableThumbnailSourceSize(int sourceWidthPx, int sourceHeightPx, bool isMinimized)
+    {
+        if (sourceWidthPx <= 0 || sourceHeightPx <= 0)
+        {
+            return false;
+        }
+        if (isMinimized && sourceWidthPx <= 160 && sourceHeightPx <= 48)
+        {
+            return false;
+        }
+        return true;
     }
 
     /// <summary>
