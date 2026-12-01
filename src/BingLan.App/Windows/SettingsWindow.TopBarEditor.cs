@@ -928,6 +928,7 @@ public partial class SettingsWindow
         TopBarModuleKind.Search => "搜索",
         TopBarModuleKind.TrayOverflow => "托盘",
         TopBarModuleKind.PeripheralBattery => "外设",
+        TopBarModuleKind.Power => "电源",
         _ => kind.ToString()
     };
 
@@ -945,6 +946,7 @@ public partial class SettingsWindow
         TopBarModuleKind.Search => "\uE721",
         TopBarModuleKind.TrayOverflow => "\uE70E",
         TopBarModuleKind.PeripheralBattery => "\uE83F",
+        TopBarModuleKind.Power => "\uE7E8",
         _ => "\uE713"
     };
 

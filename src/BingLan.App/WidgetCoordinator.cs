@@ -4977,6 +4977,15 @@ public sealed partial class WidgetCoordinator : IDisposable
         public Task<ScheduledShutdownResult> CancelScheduledShutdownAsync() =>
             owner._scheduledShutdown.CancelAsync();
 
+        public async Task<bool> SleepSystemAsync() =>
+            (await owner._scheduledShutdown.SleepNowAsync().ConfigureAwait(false)).Succeeded;
+
+        public async Task<bool> RestartSystemAsync() =>
+            (await owner._scheduledShutdown.ShutdownNowAsync(restart: true).ConfigureAwait(false)).Succeeded;
+
+        public async Task<bool> ShutdownSystemAsync() =>
+            (await owner._scheduledShutdown.ShutdownNowAsync(restart: false).ConfigureAwait(false)).Succeeded;
+
         public IReadOnlySet<uint> ReadActiveAttentionProcessIds()
         {
             var pids = owner._topBar.CollectAttentionProcessIds();
