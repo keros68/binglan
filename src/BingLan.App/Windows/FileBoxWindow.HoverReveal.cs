@@ -1,4 +1,4 @@
-﻿using System.Windows;
+using System.Windows;
 using System.Windows.Media.Animation;
 using BingLan.App.Services;
 using BingLan.Core.Models;
@@ -136,12 +136,12 @@ public partial class FileBoxWindow
             State.HideWhenIdle,
             IsEdgeDocked,
             AccessibilityThemeManager.IsHighContrastEnabled,
-            IsMouseOver,
+            IsMouseOver && !IsPointerInsideExpandedSibling(),
             IsTitleEditing,
             interactionOpen,
             IsDraggingOrResizing,
-            IsWidgetSelected,
-            IsKeyboardFocusWithin,
+            IsWidgetSelected && IsMouseOver,
+            IsKeyboardFocusWithin && IsMouseOver,
             _isPeekRevealed,
             _isSettingsRevealed);
 
@@ -193,12 +193,12 @@ public partial class FileBoxWindow
             State.HideWhenIdle,
             IsEdgeDocked,
             AccessibilityThemeManager.IsHighContrastEnabled,
-            IsMouseOver,
+            IsMouseOver && !IsPointerInsideExpandedSibling(),
             IsTitleEditing,
             interactionOpen,
             IsDraggingOrResizing,
-            IsWidgetSelected,
-            IsKeyboardFocusWithin,
+            IsWidgetSelected && IsMouseOver,
+            IsKeyboardFocusWithin && IsMouseOver,
             _isPeekRevealed,
             _isSettingsRevealed);
 
@@ -231,12 +231,12 @@ public partial class FileBoxWindow
                 State.HideWhenIdle,
                 IsEdgeDocked,
                 AccessibilityThemeManager.IsHighContrastEnabled,
-                IsMouseOver,
+                IsMouseOver && !IsPointerInsideExpandedSibling(),
                 IsTitleEditing,
                 interactionOpen,
                 IsDraggingOrResizing,
-                IsWidgetSelected,
-                IsKeyboardFocusWithin,
+                IsWidgetSelected && IsMouseOver,
+                IsKeyboardFocusWithin && IsMouseOver,
                 _isPeekRevealed,
                 _isSettingsRevealed))
         {
