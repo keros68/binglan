@@ -53,6 +53,26 @@ public sealed class AudioSwitchWidgetState
     /// </summary>
     public List<string> ExcludedInputDeviceIds { get; set; } = [];
 
+    /// <summary>
+    /// Output endpoint ids the owner has explicitly opted INTO the
+    /// rotation although the built-in default rule would keep them out
+    /// (today that rule covers only digital pass-through / S/PDIF
+    /// endpoints — see AudioSwitchRules.IsExcludedByDefault). The rule
+    /// applies only where the owner has expressed no preference: an id
+    /// here beats the rule, an id in <see cref="ExcludedDeviceIds"/>
+    /// beats both. Ids of ordinary devices never need to land here —
+    /// leaving the exclusion list is their whole preference. Additive
+    /// JSON field ("IncludedDeviceIds"), same as the exclusion lists.
+    /// </summary>
+    public List<string> IncludedDeviceIds { get; set; } = [];
+
+    /// <summary>
+    /// Input (capture) endpoint ids explicitly opted into the rotation —
+    /// the capture-side twin of <see cref="IncludedDeviceIds"/>, stored
+    /// as "IncludedInputDeviceIds".
+    /// </summary>
+    public List<string> IncludedInputDeviceIds { get; set; } = [];
+
     public bool IsLocked { get; set; }
     public WidgetAppearanceState Appearance { get; set; } = new();
     public double CornerRadius

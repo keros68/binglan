@@ -75,7 +75,8 @@ public sealed class AudioDeviceService
                             {
                                 continue;
                             }
-                            devices.Add(new AudioEndpointInfo(id, ReadFriendlyName(device, id)));
+                            var (name, formFactor) = ReadEndpointDetails(device, id);
+                            devices.Add(new AudioEndpointInfo(id, name, formFactor));
                         }
                         finally
                         {
@@ -160,6 +161,161 @@ public sealed class AudioDeviceService
         }
     }
 
+    /// <summary>
+    /// Opens a live binding to one endpoint's master volume: reads and
+    /// writes go through IAudioEndpointVolume, and volume changes made
+    /// anywhere else (system tray, the top bar, another app) arrive
+    /// through IAudioEndpointVolumeCallback. Returns null when the
+    /// endpoint or its volume interface is unavailable — callers simply
+    /// show a disabled slider. The caller owns the binding and must
+    /// Dispose it (which unregisters the callback before releasing the
+    /// endpoint, so nothing leaks or fires into a dead window).
+    /// </summary>
+    internal IEndpointVolumeBinding? TryCreateVolumeBinding(
+        string deviceId, Action<float> onVolumeChanged)
+    {
+        try
+        {
+            var enumerator = EnsureEnumerator();
+            if (enumerator is null || string.IsNullOrEmpty(deviceId))
+            {
+                return null;
+            }
+            if (enumerator.GetDevice(deviceId, out var device) < 0 || device is null)
+            {
+                return null;
+            }
+            try
+            {
+                var endpointId = new Guid("5CDF2C82-841E-4546-9722-0CF74078229A");
+                if (device.Activate(ref endpointId, ClsCtxAll, IntPtr.Zero, out var pointer) < 0
+                    || pointer == IntPtr.Zero)
+                {
+                    Marshal.ReleaseComObject(device);
+                    return null;
+                }
+                IAudioEndpointVolume endpoint;
+                try
+                {
+                    endpoint = (IAudioEndpointVolume)Marshal.GetObjectForIUnknown(pointer);
+                }
+                finally
+                {
+                    Marshal.Release(pointer);
+                }
+                var callback = new VolumeCallback(onVolumeChanged);
+                if (endpoint.RegisterControlChangeNotify(callback) < 0)
+                {
+                    Marshal.ReleaseComObject(endpoint);
+                    Marshal.ReleaseComObject(device);
+                    return null;
+                }
+                return new EndpointVolumeBinding(device, endpoint, callback);
+            }
+            catch
+            {
+                Marshal.ReleaseComObject(device);
+                return null;
+            }
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// One endpoint's master volume, held open for the lifetime of a
+    /// slider. All members fail quietly (false) after Dispose or when
+    /// the device goes away.
+    /// </summary>
+    internal interface IEndpointVolumeBinding : IDisposable
+    {
+        bool TryGetVolume(out float scalar);
+
+        bool TrySetVolume(float scalar);
+    }
+
+    private sealed class EndpointVolumeBinding : IEndpointVolumeBinding
+    {
+        private readonly IMMDevice _device;
+        private readonly IAudioEndpointVolume _endpoint;
+        private readonly VolumeCallback _callback;
+        private bool _disposed;
+
+        internal EndpointVolumeBinding(
+            IMMDevice device, IAudioEndpointVolume endpoint, VolumeCallback callback)
+        {
+            _device = device;
+            _endpoint = endpoint;
+            _callback = callback;
+        }
+
+        public bool TryGetVolume(out float scalar)
+        {
+            scalar = 0f;
+            try
+            {
+                return !_disposed && _endpoint.GetMasterVolumeLevelScalar(out scalar) >= 0;
+            }
+            catch
+            {
+                scalar = 0f;
+                return false;
+            }
+        }
+
+        public bool TrySetVolume(float scalar)
+        {
+            try
+            {
+                if (_disposed)
+                {
+                    return false;
+                }
+                var context = Guid.Empty;
+                return _endpoint.SetMasterVolumeLevelScalar(
+                    Math.Clamp(scalar, 0f, 1f), ref context) >= 0;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        public void Dispose()
+        {
+            if (_disposed)
+            {
+                return;
+            }
+            _disposed = true;
+            try
+            {
+                _endpoint.UnregisterControlChangeNotify(_callback);
+            }
+            catch
+            {
+                // The endpoint may already be gone; releasing below is
+                // still required and must not be skipped.
+            }
+            try
+            {
+                Marshal.ReleaseComObject(_endpoint);
+            }
+            catch
+            {
+            }
+            try
+            {
+                Marshal.ReleaseComObject(_device);
+            }
+            catch
+            {
+            }
+        }
+    }
+
     private IMMDeviceEnumerator? EnsureEnumerator()
     {
         lock (_gate)
@@ -196,34 +352,73 @@ public sealed class AudioDeviceService
         }
     }
 
-    private static string ReadFriendlyName(IMMDevice device, string fallback)
+    /// <summary>
+    /// Reads the two endpoint properties the card works with — the
+    /// friendly name and the form factor (PKEY_AudioEndpoint_FormFactor,
+    /// a VT_UI4 holding an EndpointFormFactor value) — from one property
+    /// store. Each half fails independently into its neutral fallback
+    /// (the endpoint id as the name, UnknownFormFactor), and an
+    /// unrecognized form-factor value also lands on UnknownFormFactor:
+    /// only a value the OS explicitly reports as DigitalPassThru (8)
+    /// may trigger the rotation default rule, never a guess.
+    /// </summary>
+    private static (string Name, AudioEndpointFormFactor FormFactor) ReadEndpointDetails(
+        IMMDevice device, string fallbackName)
     {
+        var name = fallbackName;
+        var formFactor = AudioEndpointFormFactor.UnknownFormFactor;
         try
         {
             if (device.OpenPropertyStore(StorageAccessMode.Read, out var store) < 0 || store is null)
             {
-                return fallback;
+                return (name, formFactor);
             }
             try
             {
-                var key = new PropertyKey
+                var nameKey = new PropertyKey
                 {
                     FormatId = new Guid("A45C254E-DF1C-4EFD-8020-67D146A850E0"),
                     PropertyId = 14 // PKEY_Device_FriendlyName
                 };
-                if (store.GetValue(ref key, out var value) < 0)
+                if (store.GetValue(ref nameKey, out var nameValue) >= 0)
                 {
-                    return fallback;
+                    try
+                    {
+                        if (nameValue.VariantType == 31 && nameValue.Pointer != IntPtr.Zero)
+                        {
+                            name = Marshal.PtrToStringUni(nameValue.Pointer) ?? fallbackName;
+                        }
+                    }
+                    finally
+                    {
+                        PropVariantClear(ref nameValue);
+                    }
                 }
-                try
+
+                var formFactorKey = new PropertyKey
                 {
-                    return value.VariantType == 31 && value.Pointer != IntPtr.Zero
-                        ? Marshal.PtrToStringUni(value.Pointer) ?? fallback
-                        : fallback;
-                }
-                finally
+                    FormatId = new Guid("1DA5D803-D492-4EDD-8C23-E0C0FFEE7F0E"),
+                    PropertyId = 0 // PKEY_AudioEndpoint_FormFactor
+                };
+                if (store.GetValue(ref formFactorKey, out var formFactorValue) >= 0)
                 {
-                    PropVariantClear(ref value);
+                    try
+                    {
+                        // VT_UI4 = 19; the uint sits in the low half of
+                        // the variant's data pointer slot.
+                        if (formFactorValue.VariantType == 19)
+                        {
+                            var raw = unchecked((uint)formFactorValue.Pointer.ToInt64());
+                            if (Enum.IsDefined(typeof(AudioEndpointFormFactor), (int)raw))
+                            {
+                                formFactor = (AudioEndpointFormFactor)(int)raw;
+                            }
+                        }
+                    }
+                    finally
+                    {
+                        PropVariantClear(ref formFactorValue);
+                    }
                 }
             }
             finally
@@ -233,8 +428,9 @@ public sealed class AudioDeviceService
         }
         catch
         {
-            return fallback;
+            // Fallbacks already in place.
         }
+        return (name, formFactor);
     }
 
     [DllImport("ole32.dll")]
@@ -281,6 +477,8 @@ public sealed class AudioDeviceService
         Multimedia = 1,
         Communications = 2
     }
+
+    private const uint ClsCtxAll = 0x17;
 
     private static class DeviceState
     {
@@ -418,6 +616,114 @@ public sealed class AudioDeviceService
         }
 
         public int OnPropertyValueChanged(string deviceId, PropertyKey key) => 0;
+    }
+
+    // Public on purpose, same as IMMNotificationClient above: the
+    // runtime can only hand a COM-callable wrapper for the callback to
+    // Windows when the interface is public.
+    [ComImport]
+    [Guid("657804FA-D6AD-4496-8A60-352752AF4F89")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    public interface IAudioEndpointVolumeCallback
+    {
+        [PreserveSig]
+        int OnNotify(IntPtr notifyData);
+    }
+
+    private sealed class VolumeCallback(Action<float> onChanged) : IAudioEndpointVolumeCallback
+    {
+        public int OnNotify(IntPtr notifyData)
+        {
+            // Arrives on a COM callback thread; only the scalar is read
+            // here, subscribers marshal to their UI thread themselves.
+            try
+            {
+                if (notifyData != IntPtr.Zero)
+                {
+                    var data = Marshal.PtrToStructure<AudioVolumeNotificationData>(notifyData);
+                    onChanged(data.MasterVolume);
+                }
+            }
+            catch
+            {
+                // A failed read must never fault the audio stack's
+                // callback thread; the next change re-syncs the slider.
+            }
+            return 0;
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct AudioVolumeNotificationData
+    {
+        public Guid EventContext;
+
+        [MarshalAs(UnmanagedType.Bool)]
+        public bool Muted;
+
+        public float MasterVolume;
+        public uint ChannelCount;
+        public IntPtr ChannelVolumes;
+    }
+
+    [ComImport]
+    [Guid("5CDF2C82-841E-4546-9722-0CF74078229A")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IAudioEndpointVolume
+    {
+        [PreserveSig]
+        int RegisterControlChangeNotify(IAudioEndpointVolumeCallback callback);
+
+        [PreserveSig]
+        int UnregisterControlChangeNotify(IAudioEndpointVolumeCallback callback);
+
+        [PreserveSig]
+        int GetChannelCount(out uint channelCount);
+
+        [PreserveSig]
+        int SetMasterVolumeLevel(float level, ref Guid context);
+
+        [PreserveSig]
+        int SetMasterVolumeLevelScalar(float level, ref Guid context);
+
+        [PreserveSig]
+        int GetMasterVolumeLevel(out float level);
+
+        [PreserveSig]
+        int GetMasterVolumeLevelScalar(out float level);
+
+        [PreserveSig]
+        int SetChannelVolumeLevel(uint channel, float level, ref Guid context);
+
+        [PreserveSig]
+        int SetChannelVolumeLevelScalar(uint channel, float level, ref Guid context);
+
+        [PreserveSig]
+        int GetChannelVolumeLevel(uint channel, out float level);
+
+        [PreserveSig]
+        int GetChannelVolumeLevelScalar(uint channel, out float level);
+
+        [PreserveSig]
+        int SetMute([MarshalAs(UnmanagedType.Bool)] bool mute, IntPtr context);
+
+        [PreserveSig]
+        int GetMute([MarshalAs(UnmanagedType.Bool)] out bool mute);
+
+        [PreserveSig]
+        int GetVolumeStepInfo(out uint step, out uint stepCount);
+
+        [PreserveSig]
+        int VolumeStepUp(ref Guid context);
+
+        [PreserveSig]
+        int VolumeStepDown(ref Guid context);
+
+        [PreserveSig]
+        int QueryHardwareSupport(out uint supportMask);
+
+        [PreserveSig]
+        int GetVolumeRange(out float minLevel, out float maxLevel, out float increment);
     }
 
     [ComImport]

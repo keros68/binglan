@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Threading;
 using BingLan.App.Services;
 using BingLan.Core.Models;
@@ -11,29 +12,40 @@ namespace BingLan.App.Windows;
 /// Audio-switch card with two rows: the top row shows the computer's
 /// current default output and cycles it through the active speakers and
 /// headsets on click; the bottom row does the same for the default input
-/// (microphone). The device lists are never stored — they are enumerated
-/// live from the system (and refreshed by endpoint change notifications),
-/// so the same card works on any machine. The only persisted device data
-/// is the owner's two exclusion lists.
+/// (microphone). Under each row sits a volume slider bound live to that
+/// row's current default device. The device lists are never stored —
+/// they are enumerated live from the system (and refreshed by endpoint
+/// change notifications), so the same card works on any machine. The
+/// only persisted device data is the owner's per-flow exclusion lists
+/// plus the explicit opt-ins that override the built-in default rule
+/// (digital pass-through endpoints stay out of the rotation unless the
+/// owner turns them on — see AudioSwitchRules).
 /// </summary>
 public partial class AudioSwitchWidgetWindow : WidgetWindowBase
 {
     private readonly DispatcherTimer _changeTimer;
+    private readonly VolumeRow _outputVolumeRow;
+    private readonly VolumeRow _inputVolumeRow;
     private bool _isSyncingTitle;
 
     public AudioSwitchWidgetWindow(AudioSwitchWidgetState state)
     {
         State = state;
         InitializeComponent();
+        _outputVolumeRow = new VolumeRow(OutputVolumeSlider, OutputVolumeText);
+        _inputVolumeRow = new VolumeRow(InputVolumeSlider, InputVolumeText);
+        AttachDragTracking(_outputVolumeRow);
+        AttachDragTracking(_inputVolumeRow);
         DataContext = state;
         ApplyAppearance(state.Appearance);
         ApplyPlacement(state.Placement, state.IsLocked);
-        if (Height < 176)
+        if (Height < 210)
         {
-            // Cards seeded by the single-row build carry its shorter
-            // height; the input row needs the taller frame once. The
-            // grown height is what CaptureState persists from here on.
-            Height = 176;
+            // Cards seeded by earlier builds carry their shorter
+            // heights; the input row and the two volume sliders need
+            // the taller frame once. The grown height is what
+            // CaptureState persists from here on.
+            Height = 210;
         }
         WidgetCornerRadius = state.CornerRadius;
 
@@ -64,6 +76,13 @@ public partial class AudioSwitchWidgetWindow : WidgetWindowBase
             if (e.NewValue is true)
             {
                 RefreshAudio();
+            }
+            else
+            {
+                // Volume callbacks only live while the card is on
+                // screen; hiding unregisters them (see RefreshVolumeRow
+                // for the matching registration on the way back).
+                DetachVolumeRows();
             }
         };
     }
@@ -125,6 +144,7 @@ public partial class AudioSwitchWidgetWindow : WidgetWindowBase
     {
         AudioDeviceService.Shared.DevicesChanged -= OnDevicesChanged;
         _changeTimer.Stop();
+        DetachVolumeRows();
         base.OnClosed(e);
     }
 
@@ -187,20 +207,41 @@ public partial class AudioSwitchWidgetWindow : WidgetWindowBase
     }
 
     private void OutputButton_Click(object sender, RoutedEventArgs e) =>
-        SwitchFlow(AudioDeviceService.EDataFlow.Render, State.ExcludedDeviceIds);
+        SwitchFlow(AudioDeviceService.EDataFlow.Render);
 
     private void InputButton_Click(object sender, RoutedEventArgs e) =>
-        SwitchFlow(AudioDeviceService.EDataFlow.Capture, State.ExcludedInputDeviceIds);
+        SwitchFlow(AudioDeviceService.EDataFlow.Capture);
 
-    private void SwitchFlow(
-        AudioDeviceService.EDataFlow flow, IReadOnlyCollection<string> excludedIds)
+    private void SwitchFlow(AudioDeviceService.EDataFlow flow)
     {
         var service = AudioDeviceService.Shared;
         var devices = service.GetActiveDevices(flow);
-        var next = AudioSwitchRules.Next(devices, excludedIds, service.GetDefaultDeviceId(flow));
+        var next = AudioSwitchRules.Next(
+            devices, EffectiveExcluded(flow, devices), service.GetDefaultDeviceId(flow));
         if (next is not null)
         {
-            service.TrySetDefault(next.Id);
+            // Volume follows the owner across the switch, not the
+            // device: read the outgoing default's level first and hand
+            // it to the new default (RefreshVolumeRow applies the
+            // carry when it rebinds), so neither the slider nor what
+            // is heard jumps just because the endpoint changed. Each
+            // flow carries only its own level. If the old level cannot
+            // be read, nothing is carried and the new device simply
+            // keeps its own volume.
+            var row = flow == AudioDeviceService.EDataFlow.Render
+                ? _outputVolumeRow
+                : _inputVolumeRow;
+            float? carry = null;
+            if (row.Binding is not null
+                && row.Binding.TryGetVolume(out var currentScalar))
+            {
+                carry = currentScalar;
+            }
+            if (service.TrySetDefault(next.Id) && carry is float carryScalar)
+            {
+                row.CarryVolume = carryScalar;
+                row.CarryDeviceId = next.Id;
+            }
         }
         // The default-change notification refreshes the face as well;
         // refresh directly too so a failed notification never leaves
@@ -208,18 +249,212 @@ public partial class AudioSwitchWidgetWindow : WidgetWindowBase
         RefreshAudio();
     }
 
+    /// <summary>
+    /// The exclusion set one flow's rotation actually obeys: the owner's
+    /// explicit exclusions with the built-in default rule (digital
+    /// pass-through stays out unless explicitly opted in) folded in.
+    /// </summary>
+    private IReadOnlyCollection<string> EffectiveExcluded(
+        AudioDeviceService.EDataFlow flow, IReadOnlyList<AudioEndpointInfo> devices) =>
+        flow == AudioDeviceService.EDataFlow.Render
+            ? AudioSwitchRules.EffectiveExcludedIds(
+                devices, State.ExcludedDeviceIds, State.IncludedDeviceIds)
+            : AudioSwitchRules.EffectiveExcludedIds(
+                devices, State.ExcludedInputDeviceIds, State.IncludedInputDeviceIds);
+
     private void RefreshAudio()
     {
+        var service = AudioDeviceService.Shared;
+        var outputDevices = service.GetActiveDevices(AudioDeviceService.EDataFlow.Render);
         RefreshRow(
-            AudioDeviceService.EDataFlow.Render, State.ExcludedDeviceIds, isInput: false,
-            OutputIcon, OutputNameText, OutputHintText);
+            outputDevices, EffectiveExcluded(AudioDeviceService.EDataFlow.Render, outputDevices),
+            isInput: false, OutputIcon, OutputNameText, OutputHintText);
+        var inputDevices = service.GetActiveDevices(AudioDeviceService.EDataFlow.Capture);
         RefreshRow(
-            AudioDeviceService.EDataFlow.Capture, State.ExcludedInputDeviceIds, isInput: true,
-            InputIcon, InputNameText, InputHintText);
+            inputDevices, EffectiveExcluded(AudioDeviceService.EDataFlow.Capture, inputDevices),
+            isInput: true, InputIcon, InputNameText, InputHintText);
+        RefreshVolumeRows();
+    }
+
+    // ------------------------------------------------------------------
+    // Volume sliders. Each slider is bound to the master volume of the
+    // device its row currently shows as the default. Bindings (and
+    // their IAudioEndpointVolume callbacks) only exist while the card
+    // is visible: RefreshVolumeRow creates them on the way in and
+    // DetachVolumeRow disposes them on hide/close, so no callback can
+    // outlive the card or fire into it while it is away.
+
+    private void RefreshVolumeRows()
+    {
+        RefreshVolumeRow(AudioDeviceService.EDataFlow.Render, _outputVolumeRow);
+        RefreshVolumeRow(AudioDeviceService.EDataFlow.Capture, _inputVolumeRow);
+    }
+
+    private void RefreshVolumeRow(AudioDeviceService.EDataFlow flow, VolumeRow row)
+    {
+        if (!IsVisible)
+        {
+            DetachVolumeRow(row);
+            return;
+        }
+        var service = AudioDeviceService.Shared;
+        var defaultId = service.GetDefaultDeviceId(flow);
+        if (defaultId is null)
+        {
+            DetachVolumeRow(row);
+            SetVolumeUnavailable(row);
+            return;
+        }
+        if (row.Binding is null
+            || !string.Equals(row.DeviceId, defaultId, StringComparison.Ordinal))
+        {
+            // First bind, or the default device changed (row click,
+            // system settings): follow the row to its new device.
+            DetachVolumeRow(row);
+            var deviceId = defaultId;
+            row.Binding = service.TryCreateVolumeBinding(
+                deviceId, scalar => OnExternalVolumeChanged(row, deviceId, scalar));
+            row.DeviceId = row.Binding is null ? null : deviceId;
+            if (row.Binding is null)
+            {
+                SetVolumeUnavailable(row);
+                return;
+            }
+            // A rotation click may have carried the previous default's
+            // volume over to this device: write it once, before the
+            // read below, so the slider lands on the carried level
+            // instead of this device's own. A carry addressed to a
+            // different device is stale (the switch landed elsewhere)
+            // and is dropped with the rebind.
+            if (row.CarryVolume is float carryScalar
+                && string.Equals(row.CarryDeviceId, deviceId, StringComparison.Ordinal))
+            {
+                row.Binding.TrySetVolume(carryScalar);
+            }
+            row.CarryVolume = null;
+            row.CarryDeviceId = null;
+        }
+        if (row.Dragging)
+        {
+            return;
+        }
+        if (row.Binding.TryGetVolume(out var scalar))
+        {
+            ApplyVolume(row, scalar);
+        }
+        else
+        {
+            SetVolumeUnavailable(row);
+        }
+    }
+
+    private void OnExternalVolumeChanged(VolumeRow row, string deviceId, float scalar)
+    {
+        // Raised on a COM callback thread whenever the endpoint's
+        // volume changes anywhere (tray, top bar, another app — or the
+        // echo of this card's own write).
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (row.Dragging
+                || !string.Equals(row.DeviceId, deviceId, StringComparison.Ordinal))
+            {
+                return;
+            }
+            ApplyVolume(row, scalar);
+        });
+    }
+
+    private void OutputVolumeSlider_ValueChanged(
+        object sender, RoutedPropertyChangedEventArgs<double> e) =>
+        OnVolumeSliderChanged(_outputVolumeRow);
+
+    private void InputVolumeSlider_ValueChanged(
+        object sender, RoutedPropertyChangedEventArgs<double> e) =>
+        OnVolumeSliderChanged(_inputVolumeRow);
+
+    private void OnVolumeSliderChanged(VolumeRow row)
+    {
+        if (row.Syncing)
+        {
+            // Programmatic sync (refresh or external change), not a
+            // user drag: the endpoint already holds this value.
+            return;
+        }
+        var percent = (int)Math.Round(row.Slider.Value);
+        row.PercentText.Text = $"{percent}%";
+        row.Binding?.TrySetVolume(percent / 100f);
+    }
+
+    private void ApplyVolume(VolumeRow row, float scalar)
+    {
+        var percent = (int)Math.Round(Math.Clamp(scalar, 0f, 1f) * 100);
+        row.Syncing = true;
+        try
+        {
+            row.Slider.Value = percent;
+            row.PercentText.Text = $"{percent}%";
+            row.Slider.IsEnabled = true;
+        }
+        finally
+        {
+            row.Syncing = false;
+        }
+    }
+
+    private void SetVolumeUnavailable(VolumeRow row)
+    {
+        row.Syncing = true;
+        try
+        {
+            row.Slider.Value = 0;
+            row.PercentText.Text = "--";
+            row.Slider.IsEnabled = false;
+        }
+        finally
+        {
+            row.Syncing = false;
+        }
+    }
+
+    private void DetachVolumeRows()
+    {
+        DetachVolumeRow(_outputVolumeRow);
+        DetachVolumeRow(_inputVolumeRow);
+    }
+
+    private static void DetachVolumeRow(VolumeRow row)
+    {
+        row.Binding?.Dispose();
+        row.Binding = null;
+        row.DeviceId = null;
+    }
+
+    private static void AttachDragTracking(VolumeRow row)
+    {
+        // While the owner drags a slider, neither refreshes nor the
+        // endpoint's change echo may move the thumb under their hand.
+        row.Slider.AddHandler(
+            Thumb.DragStartedEvent,
+            new DragStartedEventHandler((_, _) => row.Dragging = true));
+        row.Slider.AddHandler(
+            Thumb.DragCompletedEvent,
+            new DragCompletedEventHandler((_, _) => row.Dragging = false));
+    }
+
+    private sealed class VolumeRow(Slider slider, TextBlock percentText)
+    {
+        public Slider Slider { get; } = slider;
+        public TextBlock PercentText { get; } = percentText;
+        public AudioDeviceService.IEndpointVolumeBinding? Binding;
+        public string? DeviceId;
+        public bool Syncing;
+        public bool Dragging;
+        public float? CarryVolume;
+        public string? CarryDeviceId;
     }
 
     private static void RefreshRow(
-        AudioDeviceService.EDataFlow flow,
+        IReadOnlyList<AudioEndpointInfo> devices,
         IReadOnlyCollection<string> excludedIds,
         bool isInput,
         TextBlock icon,
@@ -227,8 +462,8 @@ public partial class AudioSwitchWidgetWindow : WidgetWindowBase
         TextBlock hint)
     {
         var service = AudioDeviceService.Shared;
-        var devices = service.GetActiveDevices(flow);
-        var defaultId = service.GetDefaultDeviceId(flow);
+        var defaultId = service.GetDefaultDeviceId(
+            isInput ? AudioDeviceService.EDataFlow.Capture : AudioDeviceService.EDataFlow.Render);
         var current = devices.FirstOrDefault(
             device => string.Equals(device.Id, defaultId, StringComparison.Ordinal));
         var rotation = AudioSwitchRules.Rotation(devices, excludedIds);

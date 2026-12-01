@@ -2,7 +2,7 @@ using System.Text.Json;
 using BingLan.Core.Models;
 using BingLan.Core.Services;
 
-/// <summary>音频切换卡：默认卡补建、轮换折算（排除/绕圈/不在名单）、图标分类与状态往返。</summary>
+/// <summary>音频切换卡：默认卡补建、轮换折算（排除/绕圈/不在名单）、数字直通默认不轮换规则与显式偏好、图标分类与状态往返。</summary>
 internal static class AudioSwitchTests
 {
     internal static void RunAll()
@@ -34,6 +34,8 @@ internal static class AudioSwitchTests
             "the seeded card excludes nothing");
         Check(card.ExcludedInputDeviceIds.Count == 0,
             "the seeded card excludes no input either");
+        Check(card.IncludedDeviceIds.Count == 0 && card.IncludedInputDeviceIds.Count == 0,
+            "the seeded card carries no explicit opt-ins either");
     }
 
     private static void TestTitleRules()
@@ -79,6 +81,56 @@ internal static class AudioSwitchTests
             "no devices means no next device");
         Check(AudioSwitchRules.Next(devices, [Speaker.Id, Headset.Id, Monitor.Id], Speaker.Id) is null,
             "excluding everything leaves no next device");
+
+        TestDigitalPassThruDefaultRule();
+    }
+
+    private static readonly AudioEndpointInfo Spdif = new(
+        "id-spdif", "数字音频 (S/PDIF)", AudioEndpointFormFactor.DigitalPassThru);
+    private static readonly AudioEndpointInfo HdmiMonitor = new(
+        "id-m32q", "Gigabyte M32Q (HDMI)", AudioEndpointFormFactor.DigitalAudioDisplayDevice);
+    private static readonly AudioEndpointInfo UsbHeadset = new(
+        "id-s21", "扬声器 (S21)", AudioEndpointFormFactor.Headset);
+
+    private static void TestDigitalPassThruDefaultRule()
+    {
+        var devices = new[] { UsbHeadset, Spdif, HdmiMonitor };
+
+        Check(AudioSwitchRules.IsExcludedByDefault(Spdif),
+            "a digital pass-through endpoint is kept out by the default rule");
+        Check(!AudioSwitchRules.IsExcludedByDefault(UsbHeadset)
+            && !AudioSwitchRules.IsExcludedByDefault(HdmiMonitor)
+            && !AudioSwitchRules.IsExcludedByDefault(Speaker),
+            "headsets, HDMI monitor audio and plain speakers are never rule-excluded");
+
+        var effective = AudioSwitchRules.EffectiveExcludedIds(devices, [], []);
+        Check(effective.Count == 1 && effective.Contains(Spdif.Id),
+            "with no owner preference only the pass-through endpoint is effectively excluded");
+        var rotation = AudioSwitchRules.Rotation(devices, effective);
+        Check(rotation.Count == 2 && rotation[0] == UsbHeadset && rotation[1] == HdmiMonitor,
+            "the default rotation skips S/PDIF but keeps headset and monitor");
+        Check(AudioSwitchRules.Next(devices, effective, HdmiMonitor.Id) == UsbHeadset,
+            "wrapping never lands on the pass-through endpoint");
+
+        effective = AudioSwitchRules.EffectiveExcludedIds(devices, [], [Spdif.Id]);
+        Check(effective.Count == 0,
+            "an explicit opt-in beats the default rule");
+        Check(AudioSwitchRules.Next(devices, effective, UsbHeadset.Id) == Spdif,
+            "an opted-in pass-through endpoint rotates like any other");
+
+        effective = AudioSwitchRules.EffectiveExcludedIds(devices, [UsbHeadset.Id], [Spdif.Id]);
+        Check(effective.Contains(UsbHeadset.Id) && !effective.Contains(Spdif.Id),
+            "an explicit exclusion of a real device is honored alongside the opt-in");
+
+        Check(!AudioSwitchRules.ParticipatesInRotation(Spdif, [], []),
+            "pass-through starts out of the rotation");
+        Check(AudioSwitchRules.ParticipatesInRotation(Spdif, [], [Spdif.Id]),
+            "pass-through joins once the owner opts in");
+        Check(!AudioSwitchRules.ParticipatesInRotation(Spdif, [Spdif.Id], [Spdif.Id]),
+            "an explicit exclusion wins over an opt-in");
+        Check(AudioSwitchRules.ParticipatesInRotation(UsbHeadset, [], [])
+            && !AudioSwitchRules.ParticipatesInRotation(UsbHeadset, [UsbHeadset.Id], []),
+            "ordinary devices follow the owner's switch alone");
     }
 
     private static void TestClassifyIcon()
@@ -136,6 +188,8 @@ internal static class AudioSwitchTests
         AudioSwitchService.EnsureDefaultCard(state);
         state.AudioSwitchWidgets[0].ExcludedDeviceIds.Add("id-monitor");
         state.AudioSwitchWidgets[0].ExcludedInputDeviceIds.Add("id-mic-x");
+        state.AudioSwitchWidgets[0].IncludedDeviceIds.Add("id-spdif");
+        state.AudioSwitchWidgets[0].IncludedInputDeviceIds.Add("id-spdif-in");
         state.AudioSwitchWidgets[0].AutoHideMinutes = 30;
 
         var json = JsonSerializer.Serialize(state);
@@ -146,10 +200,14 @@ internal static class AudioSwitchTests
             "exclusions survive the round-trip");
         Check(restored.AudioSwitchWidgets[0].ExcludedInputDeviceIds.SequenceEqual(["id-mic-x"]),
             "input exclusions survive the round-trip");
+        Check(restored.AudioSwitchWidgets[0].IncludedDeviceIds.SequenceEqual(["id-spdif"]),
+            "explicit opt-ins survive the round-trip");
+        Check(restored.AudioSwitchWidgets[0].IncludedInputDeviceIds.SequenceEqual(["id-spdif-in"]),
+            "input opt-ins survive the round-trip");
         Check(restored.AudioSwitchWidgets[0].AutoHideMinutes == 30,
             "the auto-hide delay survives the round-trip");
         Check(AppState.CurrentSchemaVersion == 77,
-            "the schema version carries the audio-switch step");
+            "the schema version is the audio-switch step");
     }
 
     private static void Check(bool condition, string message)
