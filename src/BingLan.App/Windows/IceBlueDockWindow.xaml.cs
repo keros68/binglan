@@ -1169,7 +1169,8 @@ public partial class IceBlueDockWindow : Window
         AutomationProperties.SetHelpText(button, "单击打开 Windows 开始菜单；右键或按菜单键、Shift+F10 打开系统快捷菜单");
         button.Click += async (_, _) =>
         {
-            var result = await ShellSurfaceService.OpenStartMenuAsync();
+            _windowPreview.Close();
+            var result = await ShellSurfaceService.ToggleStartMenuAsync(_appBar?.Monitor?.MonitorHandle ?? 0);
             if (result != ShellSurfaceResult.Opened)
             {
                 CommandFailed?.Invoke(WindowActivationRules.FormatStartMenuBlockedMessage(
@@ -3908,7 +3909,8 @@ public partial class IceBlueDockWindow : Window
         var temporaryTaskbarReveal = IsTemporaryTaskbarRevealActive?.Invoke() == true
             && (edge == DockEdge.Bottom || TaskbarCoversDock());
         var shouldYield = temporaryTaskbarReveal
-            || (isSystemSurface
+            || (!ShellSurfaceService.IsShellMenuInteractionActive
+                && isSystemSurface
                 && DockVacateRules.ShouldYieldToSystemSurface(surfaceKind, surfaceBounds, monitor.Bounds, bounds)
                 && (surfaceKind != SystemSurfaceKind.Taskbar || TaskbarCoversDock()));
         if (YieldToSystemMenu(shouldYield)) return;
@@ -4112,7 +4114,7 @@ public partial class IceBlueDockWindow : Window
                     edge),
             PointerOverDock: pointerOverDock,
             InteractionActive: _menuOpen || _hintOpen || _dragging || _externalDragActive
-                || _windowPreview.IsActive
+                || _windowPreview.IsActive || ShellSurfaceService.IsShellMenuInteractionActive
                 || now < _attentionRevealUntil || now < _handleRevealUntil,
             OverlapIsMaximizedWindow: effectiveOverlapMaximized);
         if (_trueFullScreenForeground && _morph.IsCollapsing)

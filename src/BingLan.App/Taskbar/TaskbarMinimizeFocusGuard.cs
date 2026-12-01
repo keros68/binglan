@@ -24,6 +24,7 @@ internal sealed class TaskbarMinimizeFocusGuard : IDisposable
 
     private readonly Dispatcher _dispatcher;
     private readonly Func<bool> _hasAttentionFlash;
+    private readonly Func<bool> _isFullHideActive;
     private readonly BackgroundWinEventPump _pump;
     private readonly List<BackgroundWinEventPump.WinEventSubscription> _subscriptions = [];
     private readonly DispatcherTimer _settleTimer;
@@ -43,10 +44,12 @@ internal sealed class TaskbarMinimizeFocusGuard : IDisposable
     internal TaskbarMinimizeFocusGuard(
         Dispatcher dispatcher,
         Func<bool> hasAttentionFlash,
+        Func<bool>? isFullHideActive = null,
         BackgroundWinEventPump? pump = null)
     {
         _dispatcher = dispatcher;
         _hasAttentionFlash = hasAttentionFlash;
+        _isFullHideActive = isFullHideActive ?? (() => false);
         _pump = pump ?? BackgroundWinEventPump.Shared;
         _settleTimer = new DispatcherTimer(
             SettleDelay,
@@ -214,7 +217,7 @@ internal sealed class TaskbarMinimizeFocusGuard : IDisposable
             return;
         }
 
-        var autoHideOn = TaskbarAdapter.IsWindowsAutoHideOn();
+        var autoHideOn = TaskbarAdapter.IsWindowsAutoHideOn() || _isFullHideActive();
         if (!autoHideOn)
         {
             return;

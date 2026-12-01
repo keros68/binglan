@@ -24,12 +24,22 @@ internal static class ShellSurfaceService
     private static int _openingKeyboardSurface;
     private static int _openingStart;
     private static int _openingShutdownDialog;
+    private static int _shellMenuInteraction;
     private static int _watchingQuickSettings;
     private static long _quickSettingsClosedAt;
+    private static long _startMenuClosedAt;
 
     internal static Func<Task<Taskbar.TaskbarFullHideController.Reveal?>>? PrepareTaskbar { get; set; }
     internal static Func<Task<Taskbar.TaskbarFullHideController.Reveal?>>? PrepareQuickLinkMenu { get; set; }
+    internal static Func<Task<Taskbar.TaskbarFullHideController.Reveal?>>? PrepareStartMenu { get; set; }
     internal static Func<Task<Taskbar.TaskbarFullHideController.Reveal?>>? PrepareHiddenTaskbarInput { get; set; }
+
+    /// <summary>
+    /// True while a Start or Win+X invocation is in its short foreground-transfer transition.
+    /// Prevents the Dock from falsely yielding or collapsing mid-click; normal yield rules
+    /// resume as soon as the transition ends.
+    /// </summary>
+    internal static bool IsShellMenuInteractionActive => Volatile.Read(ref _shellMenuInteraction) != 0;
 
     internal static Task<Taskbar.TaskbarFullHideController.Reveal?> RevealTaskbarAsync() =>
         PrepareTaskbar?.Invoke() ?? Task.FromResult<Taskbar.TaskbarFullHideController.Reveal?>(null);
@@ -68,57 +78,119 @@ internal static class ShellSurfaceService
         return await RunWhenModifiersReleasedAsync(ShellSurfaceNativeMethods.ShowDesktop);
     }
 
-    internal static async Task<ShellSurfaceResult> OpenStartMenuAsync()
+    internal static Task<ShellSurfaceResult> OpenStartMenuAsync() =>
+        ToggleStartMenuAsync(targetMonitorHandle: 0);
+
+    internal static async Task<ShellSurfaceResult> ToggleStartMenuAsync(nint targetMonitorHandle = 0)
     {
         if (Interlocked.CompareExchange(ref _openingStart, 1, 0) != 0) return ShellSurfaceResult.Opened;
+        Interlocked.Increment(ref _shellMenuInteraction);
         try
         {
-            using var reveal = await RevealTaskbarAsync();
-            if (reveal is { Ready: false }) return ShellSurfaceResult.Failed;
-            if (ShellSurfaceNativeMethods.PostStartMenuCommand())
+            if (ShellSurfaceNativeMethods.IsStartMenuForeground())
             {
-                for (var check = 0; check < 16; check++)
+                var popup = DockNativeMethods.GetForegroundWindow();
+                if (!ShellSurfaceNativeMethods.DismissForegroundPopupWithEscape(popup))
                 {
-                    await Task.Delay(50);
-                    if (ShellSurfaceNativeMethods.IsStartMenuForeground()) return ShellSurfaceResult.Opened;
+                    return ShellSurfaceResult.Failed;
                 }
-                Debug.WriteLine("开始菜单消息未确认，改用 UIA 开始按钮或 Ctrl+Esc");
-            }
-            if (ShellSurfaceNativeMethods.IsStartMenuForeground()) return ShellSurfaceResult.Opened;
-
-            if (!ShellSurfaceNativeMethods.IsTaskbarElevated())
-            {
-                var (invoked, alreadyOpen) = await Task.Run(TryInvokeStartButton);
-                if (alreadyOpen || ShellSurfaceNativeMethods.IsStartMenuForeground()) return ShellSurfaceResult.Opened;
-                if (invoked)
+                for (var check = 0; check < 8; check++)
                 {
-                    for (var check = 0; check < 12; check++)
+                    await Task.Delay(40);
+                    if (!ShellSurfaceNativeMethods.IsStartMenuForeground())
                     {
-                        await Task.Delay(50);
-                        if (ShellSurfaceNativeMethods.IsStartMenuForeground()) return ShellSurfaceResult.Opened;
+                        Interlocked.Exchange(ref _startMenuClosedAt, Environment.TickCount64);
+                        return ShellSurfaceResult.Opened;
                     }
-                    if (await Task.Run(IsStartButtonToggledOn)) return ShellSurfaceResult.Opened;
                 }
+                return ShellSurfaceResult.Failed;
             }
 
-            if (ShellSurfaceNativeMethods.IsTaskbarElevated() || ShellSurfaceNativeMethods.IsForegroundElevated())
-            {
-                return ShellSurfaceResult.ElevatedForeground;
-            }
-
-            if (await RunWhenModifiersReleasedAsync(ShellSurfaceNativeMethods.OpenStartMenu))
+            if (Environment.TickCount64 - Interlocked.Read(ref _startMenuClosedAt) < RecentCloseMs)
             {
                 return ShellSurfaceResult.Opened;
             }
 
-            return ShellSurfaceNativeMethods.IsTaskbarElevated() || ShellSurfaceNativeMethods.IsForegroundElevated()
-                ? ShellSurfaceResult.ElevatedForeground
-                : ShellSurfaceResult.Failed;
+            // First try opening Start with taskbar input enabled while keeping a fully
+            // hidden native taskbar off screen.
+            var hiddenPreparer = PrepareStartMenu ?? PrepareHiddenTaskbarInput;
+            if (hiddenPreparer is not null)
+            {
+                using var hiddenLease = await hiddenPreparer();
+                if (hiddenLease is { Ready: true })
+                {
+                    var hiddenResult = await TryOpenStartMenuCoreAsync(targetMonitorHandle, requireConfirmation: true);
+                    if (hiddenResult != ShellSurfaceResult.Failed || ShellSurfaceNativeMethods.IsStartMenuForeground())
+                    {
+                        return ShellSurfaceNativeMethods.IsStartMenuForeground()
+                            ? ShellSurfaceResult.Opened
+                            : hiddenResult;
+                    }
+                }
+            }
+
+            // Explicit reveal fallback: if a Windows build requires a visible taskbar for
+            // Start (or hidden-input setup was not ready), reveal once and retry cleanly.
+            if (ShellSurfaceNativeMethods.IsStartMenuForeground()) return ShellSurfaceResult.Opened;
+            using var reveal = await RevealTaskbarAsync();
+            if (reveal is { Ready: false }) return ShellSurfaceResult.Failed;
+            return await TryOpenStartMenuCoreAsync(targetMonitorHandle, requireConfirmation: false);
         }
         finally
         {
+            Interlocked.Decrement(ref _shellMenuInteraction);
             Volatile.Write(ref _openingStart, 0);
         }
+    }
+
+    private static async Task<ShellSurfaceResult> TryOpenStartMenuCoreAsync(nint targetMonitorHandle, bool requireConfirmation)
+    {
+        if (ShellSurfaceNativeMethods.IsStartMenuForeground()) return ShellSurfaceResult.Opened;
+
+        if (ShellSurfaceNativeMethods.PostStartMenuCommand(targetMonitorHandle))
+        {
+            for (var check = 0; check < 10; check++)
+            {
+                await Task.Delay(50);
+                if (ShellSurfaceNativeMethods.IsStartMenuForeground()) return ShellSurfaceResult.Opened;
+            }
+            Debug.WriteLine("开始菜单消息未确认，改用 UIA 开始按钮或 Ctrl+Esc");
+        }
+        if (ShellSurfaceNativeMethods.IsStartMenuForeground()) return ShellSurfaceResult.Opened;
+
+        if (!ShellSurfaceNativeMethods.IsTaskbarElevated())
+        {
+            var (invoked, alreadyOpen) = await Task.Run(() => TryInvokeStartButton(targetMonitorHandle));
+            if (alreadyOpen || ShellSurfaceNativeMethods.IsStartMenuForeground()) return ShellSurfaceResult.Opened;
+            if (invoked)
+            {
+                for (var check = 0; check < 10; check++)
+                {
+                    await Task.Delay(50);
+                    if (ShellSurfaceNativeMethods.IsStartMenuForeground()) return ShellSurfaceResult.Opened;
+                }
+                if (await Task.Run(() => IsStartButtonToggledOn(targetMonitorHandle))) return ShellSurfaceResult.Opened;
+            }
+        }
+
+        if (ShellSurfaceNativeMethods.IsTaskbarElevated() || ShellSurfaceNativeMethods.IsForegroundElevated())
+        {
+            return ShellSurfaceResult.ElevatedForeground;
+        }
+
+        if (await RunWhenModifiersReleasedAsync(ShellSurfaceNativeMethods.OpenStartMenu))
+        {
+            for (var check = 0; check < 8; check++)
+            {
+                await Task.Delay(50);
+                if (ShellSurfaceNativeMethods.IsStartMenuForeground()) return ShellSurfaceResult.Opened;
+            }
+            return requireConfirmation ? ShellSurfaceResult.Failed : ShellSurfaceResult.Opened;
+        }
+
+        return ShellSurfaceNativeMethods.IsTaskbarElevated() || ShellSurfaceNativeMethods.IsForegroundElevated()
+            ? ShellSurfaceResult.ElevatedForeground
+            : ShellSurfaceResult.Failed;
     }
 
     internal static Task<ShellSurfaceResult> OpenQuickLinkMenuAsync() =>
@@ -168,17 +240,20 @@ internal static class ShellSurfaceService
         Func<Task<Taskbar.TaskbarFullHideController.Reveal?>>? prepareTaskbar = null)
     {
         if (Interlocked.CompareExchange(ref _openingKeyboardSurface, 1, 0) != 0) return ShellSurfaceResult.Opened;
+        Interlocked.Increment(ref _shellMenuInteraction);
         try
         {
             if (ShellSurfaceNativeMethods.IsForegroundElevated()) return ShellSurfaceResult.ElevatedForeground;
             using var reveal = await (prepareTaskbar ?? RevealTaskbarAsync)();
             if (reveal is { Ready: false }) return ShellSurfaceResult.Failed;
-            return await RunWhenModifiersReleasedAsync(open)
-                ? ShellSurfaceResult.Opened
-                : ShellSurfaceResult.Failed;
+            if (!await RunWhenModifiersReleasedAsync(open)) return ShellSurfaceResult.Failed;
+            // Hold the dock's transition lease briefly while Explorer moves foreground to Win+X.
+            await Task.Delay(150);
+            return ShellSurfaceResult.Opened;
         }
         finally
         {
+            Interlocked.Decrement(ref _shellMenuInteraction);
             Volatile.Write(ref _openingKeyboardSurface, 0);
         }
     }
@@ -357,9 +432,23 @@ internal static class ShellSurfaceService
         }
     }
 
-    private static AutomationElement? FindStartButtonElement()
+    private static AutomationElement? FindStartButtonElement(nint targetMonitorHandle = 0)
     {
-        var taskbar = AutomationElement.RootElement.FindFirst(
+        AutomationElement? taskbar = null;
+        var targetBar = ShellSurfaceNativeMethods.ResolveTaskbarForMonitor(targetMonitorHandle);
+        if (targetBar != 0)
+        {
+            try
+            {
+                taskbar = AutomationElement.FromHandle(targetBar);
+            }
+            catch (Exception exception) when (exception is ElementNotAvailableException
+                or InvalidOperationException or COMException)
+            {
+                taskbar = null;
+            }
+        }
+        taskbar ??= AutomationElement.RootElement.FindFirst(
             TreeScope.Children,
             new PropertyCondition(AutomationElement.ClassNameProperty, "Shell_TrayWnd"));
         if (taskbar is null)
@@ -381,19 +470,19 @@ internal static class ShellSurfaceService
         return null;
     }
 
-    private static (bool Invoked, bool AlreadyOpen) TryInvokeStartButton()
+    private static (bool Invoked, bool AlreadyOpen) TryInvokeStartButton(nint targetMonitorHandle = 0)
     {
         for (var attempt = 0; attempt < 2; attempt++)
         {
             try
             {
-                var button = FindStartButtonElement();
+                var button = FindStartButtonElement(targetMonitorHandle);
                 if (button is null)
                 {
                     return (false, false);
                 }
 
-                var tray = TaskbarNativeMethods.FindWindowW("Shell_TrayWnd", null);
+                var tray = ShellSurfaceNativeMethods.ResolveTaskbarForMonitor(targetMonitorHandle);
                 if (tray != 0)
                 {
                     DockNativeMethods.GetWindowThreadProcessId(tray, out var explorerPid);
@@ -438,11 +527,11 @@ internal static class ShellSurfaceService
         return (false, false);
     }
 
-    private static bool IsStartButtonToggledOn()
+    private static bool IsStartButtonToggledOn(nint targetMonitorHandle = 0)
     {
         try
         {
-            var button = FindStartButtonElement();
+            var button = FindStartButtonElement(targetMonitorHandle);
             return button is not null
                 && button.TryGetCurrentPattern(TogglePattern.Pattern, out var pattern)
                 && pattern is TogglePattern toggle

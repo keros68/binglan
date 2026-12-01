@@ -32,11 +32,12 @@ internal sealed class TaskbarFullHideController : IDisposable
     private long _minimizedAt = -1000;
     private long _revealUntil;
     private long _quickLinkUntil;
+    private long _startMenuUntil;
     private long _hiddenInputUntil;
     private long? _failureAt;
     private bool? _lastSettledShow;
-    private bool _initial, _panelSession, _quickLinkSession, _hiddenInputSession, _readyToUse, _quickLinkInputReady, _hiddenInputReady, _disposed;
-    private int _revealCount, _quickLinkCount, _hiddenInputCount, _queued;
+    private bool _initial, _panelSession, _quickLinkSession, _startMenuSession, _hiddenInputSession, _readyToUse, _quickLinkInputReady, _startMenuInputReady, _hiddenInputReady, _disposed;
+    private int _revealCount, _quickLinkCount, _startMenuCount, _hiddenInputCount, _queued;
 
     internal TaskbarFullHideController() => _timer.Tick += (_, _) => Reconcile();
 
@@ -86,10 +87,13 @@ internal sealed class TaskbarFullHideController : IDisposable
             _initial = true;
             _panelSession = false;
             _quickLinkSession = false;
+            _startMenuSession = false;
             _hiddenInputSession = false;
             _quickLinkInputReady = false;
+            _startMenuInputReady = false;
             _hiddenInputReady = false;
             _quickLinkUntil = 0;
+            _startMenuUntil = 0;
             _hiddenInputUntil = 0;
             _foreground = 0;
             Interlocked.Exchange(ref _minimizedAt, -1000);
@@ -146,6 +150,10 @@ internal sealed class TaskbarFullHideController : IDisposable
         _quickLinkUntil = 0;
         _quickLinkSession = false;
         _quickLinkInputReady = false;
+        _startMenuCount = 0;
+        _startMenuUntil = 0;
+        _startMenuSession = false;
+        _startMenuInputReady = false;
         _hiddenInputCount = 0;
         _hiddenInputUntil = 0;
         _hiddenInputSession = false;
@@ -224,6 +232,8 @@ internal sealed class TaskbarFullHideController : IDisposable
             {
                 _readyToUse = false;
                 _quickLinkInputReady = false;
+                _startMenuInputReady = false;
+                _hiddenInputReady = false;
                 return; // Explorer is rebuilding; keep the journal and wait for its new primary.
             }
 
@@ -309,6 +319,65 @@ internal sealed class TaskbarFullHideController : IDisposable
             {
                 _quickLinkSession = false;
                 _quickLinkInputReady = false;
+            }
+
+            var startMenuRequested = _startMenuCount > 0 || now < _startMenuUntil;
+            var isStartMenuForeground = ShellSurfaceNativeMethods.IsStartMenuForeground();
+            var otherNonStartPanel = kind == TaskbarFullHideForeground.Panel && !isStartMenuForeground;
+            var startMenuContext = startMenuRequested
+                || (_startMenuSession && (isStartMenuForeground || kind == TaskbarFullHideForeground.Taskbar));
+            if (TaskbarFullHideRules.ShouldKeepTaskbarHiddenForStartMenu(
+                    startMenuContext,
+                    revealing,
+                    otherNonStartPanel))
+            {
+                if (startMenuRequested || isStartMenuForeground)
+                {
+                    _initial = false;
+                    _panelSession = false;
+                    _startMenuSession = true;
+                    var handlesStart = bars.Select(window => (long)window).ToArray();
+                    if (_journal!.Shell is not { } shellStart || shellStart.ExplorerPid != pid
+                        || shellStart.ExplorerStartedUtcTicks != started
+                        || !shellStart.TaskbarHandles.AsSpan().SequenceEqual(handlesStart))
+                    {
+                        var updatedStart = _journal with { Shell = new TaskbarFullHideShell(pid, started, handlesStart) };
+                        if (!TaskbarFullHideRecovery.Update(updatedStart))
+                        {
+                            Fail("无法保存 Windows 任务栏恢复记录。");
+                            return;
+                        }
+                        _journal = updatedStart;
+                    }
+
+                    var settledStart = ApplyQuickLinkHidden(primary, pid, bars);
+                    _startMenuInputReady = settledStart && bars.All(bar => DockNativeMethods.IsWindowEnabled(bar));
+                    _readyToUse = false;
+                    if (settledStart && _lastSettledShow != false)
+                    {
+                        _lastSettledShow = false;
+                        TaskbarEdgeGuard.InvalidateNativeTaskbarLayouts();
+                    }
+                    TrackResult(settledStart);
+                    return;
+                }
+
+                // Start menu just closed while focus lingered on the hidden taskbar:
+                // hand focus back to the desktop immediately so the bar never pops up.
+                _startMenuSession = false;
+                _startMenuInputReady = false;
+                if (kind == TaskbarFullHideForeground.Taskbar
+                    && !ShellSurfaceNativeMethods.HasHeldModifier()
+                    && TaskbarFullHideWindows.ReadForeground() == _foreground)
+                {
+                    DockNativeMethods.SetForegroundWindow(DockNativeMethods.GetShellWindow());
+                    kind = ObserveForeground(now, bars, pid);
+                }
+            }
+            else if (_startMenuSession)
+            {
+                _startMenuSession = false;
+                _startMenuInputReady = false;
             }
 
             var hiddenInputRequested = _hiddenInputCount > 0 || now < _hiddenInputUntil;
@@ -553,6 +622,45 @@ internal sealed class TaskbarFullHideController : IDisposable
         if (!IsActive || _journal?.RunId != run) return;
         _quickLinkCount = Math.Max(0, _quickLinkCount - 1);
         _quickLinkUntil = Environment.TickCount64 + RevealGraceMs;
+        Queue();
+    }
+
+    /// <summary>
+    /// Enables taskbar input for opening the Windows Start menu from the Dock without
+    /// revealing the fully hidden native taskbar strip.
+    /// </summary>
+    internal async Task<Reveal?> PrepareStartMenuAsync()
+    {
+        if (!IsActive) return NeedsRestore ? new(null, ready: false) : null;
+        var run = _journal!.RunId;
+        _startMenuCount++;
+        try
+        {
+            var deadline = Environment.TickCount64 + 300;
+            do
+            {
+                Reconcile();
+                if (_startMenuInputReady || _quickLinkInputReady || _readyToUse)
+                    return new(() => EndStartMenu(run), ready: true);
+                if (!IsActive || _journal?.RunId != run) break;
+                await Task.Delay(35);
+            }
+            while (Environment.TickCount64 < deadline);
+        }
+        catch
+        {
+            EndStartMenu(run);
+            throw;
+        }
+        EndStartMenu(run);
+        return new(null, ready: false);
+    }
+
+    private void EndStartMenu(Guid run)
+    {
+        if (!IsActive || _journal?.RunId != run) return;
+        _startMenuCount = Math.Max(0, _startMenuCount - 1);
+        _startMenuUntil = Environment.TickCount64 + RevealGraceMs;
         Queue();
     }
 

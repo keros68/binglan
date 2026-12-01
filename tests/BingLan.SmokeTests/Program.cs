@@ -2692,6 +2692,18 @@ static void TestTaskbarFullHide()
         && !TaskbarFullHideRules.ShouldKeepTaskbarHiddenForSilentInput(silentInputActive: true, explicitReveal: false, panelSession: true, otherPanelForeground: false)
         && !TaskbarFullHideRules.ShouldKeepTaskbarHiddenForSilentInput(silentInputActive: true, explicitReveal: false, panelSession: false, otherPanelForeground: true),
         "静默点击托盘图标期间应仅启用输入并保持任务栏隐藏，显式显示或系统面板会话时让出");
+    Assert(TaskbarFullHideRules.ShouldKeepTaskbarHiddenForStartMenu(startMenuActive: true, explicitReveal: false, otherPanelForeground: false)
+        && !TaskbarFullHideRules.ShouldKeepTaskbarHiddenForStartMenu(startMenuActive: false, explicitReveal: false, otherPanelForeground: false)
+        && !TaskbarFullHideRules.ShouldKeepTaskbarHiddenForStartMenu(startMenuActive: true, explicitReveal: true, otherPanelForeground: false)
+        && !TaskbarFullHideRules.ShouldKeepTaskbarHiddenForStartMenu(startMenuActive: true, explicitReveal: false, otherPanelForeground: true),
+        "从 Dock 打开开始菜单期间应仅启用输入并保持任务栏隐藏，显式显示或切换至其他系统面板时让出");
+    Assert(TaskbarFullHideRules.ShouldRetryStartupFailure(failureCount: 1, permanentEnvironmentBlock: false, isRestoring: false)
+        && TaskbarFullHideRules.ShouldRetryStartupFailure(failureCount: 2, permanentEnvironmentBlock: false, isRestoring: false)
+        && !TaskbarFullHideRules.ShouldRetryStartupFailure(failureCount: TaskbarFullHideRules.MaxTransientStartupAttempts, permanentEnvironmentBlock: false, isRestoring: false)
+        && !TaskbarFullHideRules.ShouldRetryStartupFailure(failureCount: 0, permanentEnvironmentBlock: false, isRestoring: false)
+        && !TaskbarFullHideRules.ShouldRetryStartupFailure(failureCount: 1, permanentEnvironmentBlock: true, isRestoring: false)
+        && !TaskbarFullHideRules.ShouldRetryStartupFailure(failureCount: 1, permanentEnvironmentBlock: false, isRestoring: true),
+        "完全隐藏启动瞬时失败应有界重试，永久环境冲突或恢复期间不得重试");
 
     var journal = new TaskbarFullHideJournal(TaskbarFullHideJournal.CurrentSchemaVersion, Guid.NewGuid(),
         42, DateTime.UtcNow.Ticks, 3);

@@ -95,13 +95,14 @@ internal static class ShellSurfaceNativeMethods
     }
 
     /// <summary>
-    /// Asks Explorer itself to open Start (WM_SYSCOMMAND/SC_TASKLIST). Before posting,
-    /// grants Explorer foreground activation rights because a click on a WS_EX_NOACTIVATE
-    /// dock leaves last-input ownership with BingLan.
+    /// Asks Explorer itself to open Start (WM_SYSCOMMAND/SC_TASKLIST). Prefers the taskbar
+    /// on <paramref name="targetMonitorHandle"/> when specified, falling back to the primary
+    /// taskbar. Grants Explorer foreground activation rights before posting because a click
+    /// on a WS_EX_NOACTIVATE dock leaves last-input ownership with BingLan.
     /// </summary>
-    internal static bool PostStartMenuCommand()
+    internal static bool PostStartMenuCommand(nint targetMonitorHandle = 0)
     {
-        var tray = TaskbarNativeMethods.FindWindowW("Shell_TrayWnd", null);
+        var tray = ResolveTaskbarForMonitor(targetMonitorHandle);
         if (tray == 0)
         {
             return false;
@@ -113,6 +114,21 @@ internal static class ShellSurfaceNativeMethods
             _ = DockNativeMethods.AllowSetForegroundWindow(explorerPid);
         }
         return DockNativeMethods.PostMessageW(tray, DockNativeMethods.WmSysCommand, ScTaskList, 0);
+    }
+
+    internal static nint ResolveTaskbarForMonitor(nint targetMonitorHandle)
+    {
+        if (targetMonitorHandle != 0)
+        {
+            foreach (var bar in BingLan.App.Taskbar.TaskbarAdapter.FindTaskbars())
+            {
+                if (DockNativeMethods.MonitorFromWindow(bar, DockNativeMethods.MonitorDefaultToNearest) == targetMonitorHandle)
+                {
+                    return bar;
+                }
+            }
+        }
+        return TaskbarNativeMethods.FindWindowW("Shell_TrayWnd", null);
     }
 
     internal static bool OpenQuickLinkMenu() => SendChord(WindowsKey, 0x58);

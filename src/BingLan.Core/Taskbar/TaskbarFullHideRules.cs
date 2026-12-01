@@ -60,6 +60,31 @@ public static class TaskbarFullHideRules
         bool otherPanelForeground) =>
         quickLinkActive && !explicitReveal && !otherPanelForeground;
 
+    public const int MaxTransientStartupAttempts = 3;
+    public const int TransientStartupRetryDelayMs = 2000;
+
+    /// <summary>
+    /// Start menu opened from the Dock only needs taskbar input enabled while keeping the
+    /// fully hidden native taskbar off screen. An explicit reveal or another non-Start
+    /// system panel (such as Quick Settings or tray overflow) still reveals the bar.
+    /// </summary>
+    public static bool ShouldKeepTaskbarHiddenForStartMenu(
+        bool startMenuActive,
+        bool explicitReveal,
+        bool otherPanelForeground) =>
+        startMenuActive && !explicitReveal && !otherPanelForeground;
+
+    /// <summary>
+    /// Transient startup failures while Explorer settles (boot or Explorer restart) may
+    /// retry a bounded number of times; permanent environment blocks or active restores
+    /// never retry.
+    /// </summary>
+    public static bool ShouldRetryStartupFailure(
+        int failureCount,
+        bool permanentEnvironmentBlock,
+        bool isRestoring) =>
+        !permanentEnvironmentBlock && !isRestoring && failureCount is >= 1 and < MaxTransientStartupAttempts;
+
     /// <summary>
     /// Silent tray-icon invocation only needs taskbar input enabled while keeping the fully
     /// hidden native taskbar off screen. An explicit reveal, active panel session, or another
