@@ -23,6 +23,10 @@ public partial class TopBarWindow
     internal static bool CanShowTrayPanel =>
         TrayOverflowController.IsSupported && RuntimeInformation.ProcessArchitecture == Architecture.X64;
 
+    // Win10 没有 Win11 的 UIA 托盘接口（NotifyItemIcon/NotifyIconSettings），自绘面板读不到
+    // 真实图标；改为把 Explorer 原生折叠区展开到按钮旁，让用户亲手点击（Explorer 原生派发）。
+    private static bool NativeFlyoverPreferred => Environment.OSVersion.Version.Build < 22000;
+
     private static bool _trayPanelWarmupAllowed;
     private TrayPanelWindow? _trayPanel;
     private nint _trayPreviousForeground;
@@ -67,6 +71,11 @@ public partial class TopBarWindow
         {
             return false;
         }
+        if (NativeFlyoverPreferred)
+        {
+            if (!TrayNativeShell.IsFlyoverVisible) OpenNativeFlyoverUnder(anchor);
+            return TrayNativeShell.IsFlyoverVisible;
+        }
         if (!HasOpenTrayPanel)
         {
             OpenTrayPanel(anchor, loadHiddenIcons: true, focusedAttentionProcessIds);
@@ -102,6 +111,22 @@ public partial class TopBarWindow
                 return;
             }
 
+            if (NativeFlyoverPreferred)
+            {
+                // Win10：点击"托盘"直接展开/收起 Explorer 原生折叠区，不再打开自绘托盘面板
+                if (wasOpen || TrayNativeShell.IsFlyoverVisible)
+                {
+                    TrayNativeShell.CloseFlyover();
+                    return;
+                }
+                if (_modules.TryGetValue(TopBarModuleKind.TrayOverflow, out var flyoutElement)
+                    && flyoutElement is Button flyoutAnchor)
+                {
+                    OpenNativeFlyoverUnder(flyoutAnchor);
+                }
+                return;
+            }
+
             if (_trayPanel is not null)
             {
                 CloseTrayPanel();
@@ -125,9 +150,22 @@ public partial class TopBarWindow
                 if (_trayPanelWarmupAllowed) _ = TrayReader.WarmSnapshotAsync();
             };
             trayButton.PreviewMouseLeftButtonDown += (_, _) =>
-                wasOpenOnPress = CanShowTrayPanel ? HasOpenTrayPanel : TrayOverflowController.IsVisible;
+                wasOpenOnPress = CanShowTrayPanel
+                    ? (NativeFlyoverPreferred ? TrayNativeShell.IsFlyoverVisible : HasOpenTrayPanel)
+                    : TrayOverflowController.IsVisible;
             trayButton.MouseLeave += (_, _) => wasOpenOnPress = false;
         }
+    }
+
+    /// <summary>把 Win10 原生折叠区展开到顶栏"托盘"按钮旁。</summary>
+    private void OpenNativeFlyoverUnder(Button anchor)
+    {
+        if (_closing || !IsVisible || !anchor.IsLoaded) return;
+        // 顶栏句柄交给折叠区守卫：点击顶栏由本窗口开合逻辑处理，点击其他区域自动收起
+        TrayNativeShell.FlyoverOwnerWindow = new WindowInteropHelper(this).Handle;
+        var edgeY = _state.ShowAtBottom ? 0 : anchor.ActualHeight;
+        var pt = anchor.PointToScreen(new Point(anchor.ActualWidth / 2, edgeY));
+        TrayNativeShell.OpenNativeFlyoverAt(pt.X, pt.Y, _state.ShowAtBottom);
     }
 
     private void OpenNativeTrayOverflow()
