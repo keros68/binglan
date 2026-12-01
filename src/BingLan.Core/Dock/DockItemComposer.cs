@@ -64,8 +64,13 @@ public static class DockItemComposer
         var allGroups = runningGroups;
         if (hiddenApps is { Count: > 0 })
         {
+            // A pinned app keeps its window group even when a stale hidden entry still names
+            // it: dropping the group leaves the item without windows, so the Dock treats the
+            // running app as window-less and launches a second window instead of raising the
+            // existing one. Hidden entries only suppress apps that are not pinned.
             runningGroups = runningGroups
-                .Where(group => !hiddenApps.Any(hidden => DockPinRules.Matches(hidden, group)))
+                .Where(group => pinnedApps.Any(pinned => DockPinRules.Matches(pinned, group))
+                    || !hiddenApps.Any(hidden => DockPinRules.Matches(hidden, group)))
                 .ToArray();
         }
 
@@ -262,6 +267,35 @@ public static class DockPinRules
         return string.IsNullOrWhiteSpace(app.TargetPath)
             ? string.Empty
             : $"path:{NormalizeTargetPath(app.TargetPath)}";
+    }
+
+    /// <summary>
+    /// Whether two entries describe the same app even when one carries an app model ID and
+    /// the other only its executable path. Hiding an app from its running group stores the
+    /// app model ID, while pinning it from a shortcut stores the exe path, so their keys
+    /// never meet and the stale hidden entry keeps suppressing the pinned app.
+    /// </summary>
+    public static bool SameApp(DockPinnedApp first, DockPinnedApp second)
+    {
+        ArgumentNullException.ThrowIfNull(first);
+        ArgumentNullException.ThrowIfNull(second);
+
+        if (!string.IsNullOrWhiteSpace(first.AppUserModelId)
+            && !string.IsNullOrWhiteSpace(second.AppUserModelId)
+            && string.Equals(
+                first.AppUserModelId.Trim(),
+                second.AppUserModelId.Trim(),
+                StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        return !string.IsNullOrWhiteSpace(first.ExecutablePath)
+            && !string.IsNullOrWhiteSpace(second.ExecutablePath)
+            && string.Equals(
+                WindowGrouping.NormalizeExecutablePath(first.ExecutablePath),
+                WindowGrouping.NormalizeExecutablePath(second.ExecutablePath),
+                StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>Whether the pin opens a folder, file or system place.</summary>
@@ -466,9 +500,12 @@ public static class DockPinRules
 
         var position = Math.Clamp(index ?? state.PinnedApps.Count, 0, state.PinnedApps.Count);
         state.PinnedApps.Insert(position, app);
-        // Pinning an app asks to see it, so it no longer stays hidden.
+        // Pinning an app asks to see it, so it no longer stays hidden. A hidden entry may
+        // describe the same app under a different identity (app model ID instead of exe
+        // path), so the app itself is compared too, not only its key.
         state.HiddenApps.RemoveAll(hidden => string.Equals(
-            IdentityKey(hidden), key, StringComparison.OrdinalIgnoreCase));
+                IdentityKey(hidden), key, StringComparison.OrdinalIgnoreCase)
+            || SameApp(hidden, app));
         return true;
     }
 
