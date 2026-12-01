@@ -936,7 +936,25 @@ public partial class FileBoxWindow : WidgetWindowBase
 
     private void Window_DragOver(object sender, System.Windows.DragEventArgs e)
     {
-        var payload = GetBoxDragPayload(e);
+        // 拖到某个文件夹磁贴上：像资源管理器一样把文件移进去（按住 Ctrl 复制）。
+        var folderTarget = GetFolderDropTarget(e);
+        var payloadOverFolder = GetBoxDragPayload(e);
+        var folderTargetUsable = !IsUnclaimedDesktop && folderTarget is not null
+            && (payloadOverFolder is null || payloadOverFolder.SourceBoxId == State.Id);
+        if (folderTargetUsable)
+        {
+            var copyInto = (e.KeyStates & System.Windows.DragDropKeyStates.ControlKey) != 0;
+            FileReorderIndicator.Visibility = Visibility.Collapsed;
+            ShowFolderDropHint(folderTarget!, copyInto);
+            e.Effects = copyInto
+                ? System.Windows.DragDropEffects.Copy
+                : System.Windows.DragDropEffects.Move;
+            e.Handled = true;
+            return;
+        }
+
+        ClearFolderDropHint();
+        var payload = payloadOverFolder;
         if (payload?.SourceBoxId == State.Id)
         {
             e.Effects = System.Windows.DragDropEffects.None;
@@ -1011,6 +1029,19 @@ public partial class FileBoxWindow : WidgetWindowBase
         FileReorderIndicator.Visibility = Visibility.Collapsed;
         var restoreCollapse = BeginExternalDropCleanup();
         var payload = GetBoxDragPayload(e);
+        if (!IsUnclaimedDesktop
+            && GetFolderDropTarget(e) is { } folderTile
+            && (payload is null || payload.SourceBoxId == State.Id))
+        {
+            e.Handled = true;
+            ClearFolderDropHint();
+            var copyInto = (e.KeyStates & System.Windows.DragDropKeyStates.ControlKey) != 0;
+            DropPathsIntoFolder(folderTile, CollectFolderDropPaths(e, payload), copyInto);
+            EndExternalDropCleanup(restoreCollapse);
+            return;
+        }
+
+        ClearFolderDropHint();
         if (RejectIncomingUnclaimedDrop(e, payload))
         {
             EndExternalDropCleanup(restoreCollapse);
@@ -1045,8 +1076,249 @@ public partial class FileBoxWindow : WidgetWindowBase
         EndExternalDropCleanup(restoreCollapse);
     }
 
-    private (FrameworkElement Container, Guid ItemId, bool After)? GetFileReorderTarget(
-        System.Windows.DragEventArgs e, InternalBoxDragPayload payload)
+    private string? _folderDropHintBefore;
+
+    /// <summary>
+    /// 光标所在的文件夹磁贴（仅真实存在、非系统入口的文件夹），用作“拖进文件夹”的落点。
+    /// </summary>
+    private FileTile? GetFolderDropTarget(System.Windows.DragEventArgs e)
+    {
+        if (State.IsCollapsed
+            || e.OriginalSource is not DependencyObject source
+            || ItemsControl.ContainerFromElement(FileList, source) is not FrameworkElement container
+            || FileList.ItemContainerGenerator.ItemFromContainer(container) is not FileTile tile
+            || tile.IsShellEntry
+            || tile.IsMissing)
+        {
+            return null;
+        }
+
+        try
+        {
+            return Directory.Exists(tile.Path) ? tile : null;
+        }
+        catch (Exception exception) when (exception is ArgumentException or IOException
+            or UnauthorizedAccessException or NotSupportedException)
+        {
+            return null;
+        }
+    }
+
+    private void ShowFolderDropHint(FileTile folder, bool copyInto)
+    {
+        var text = $"松开即可{(copyInto ? "复制" : "移动")}到“{folder.Name}”，按住 Ctrl {(copyInto ? "移动" : "复制")}";
+        if (StatusText.Text == text)
+        {
+            return;
+        }
+
+        _folderDropHintBefore ??= StatusText.Text;
+        StatusText.Text = text;
+    }
+
+    private void ClearFolderDropHint()
+    {
+        if (_folderDropHintBefore is not { } previous)
+        {
+            return;
+        }
+
+        _folderDropHintBefore = null;
+        StatusText.Text = previous;
+    }
+
+    private List<string> CollectFolderDropPaths(
+        System.Windows.DragEventArgs e, InternalBoxDragPayload? payload)
+    {
+        if (payload is not null)
+        {
+            return payload.MappingIds
+                .Select(id => State.Items.FirstOrDefault(item => item.Id == id)?.Path)
+                .Where(path => !string.IsNullOrWhiteSpace(path))
+                .Select(path => path!)
+                .ToList();
+        }
+
+        return e.Data.GetData(System.Windows.DataFormats.FileDrop) is string[] paths
+            ? paths.Where(path => !string.IsNullOrWhiteSpace(path)).ToList()
+            : [];
+    }
+
+    /// <summary>
+    /// 把拖来的文件/文件夹真正移进目标文件夹（按住 Ctrl 则是复制），
+    /// 并把盒子里指向旧位置的映射收掉，让目录与盒子保持一致。
+    /// </summary>
+    private void DropPathsIntoFolder(FileTile folder, List<string> paths, bool copyInto)
+    {
+        if (paths.Count == 0)
+        {
+            return;
+        }
+
+        var moved = 0;
+        var skipped = 0;
+        string? firstError = null;
+        var movedSources = new List<string>();
+        var targetRoot = SafeFullPath(folder.Path);
+        foreach (var path in paths.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            try
+            {
+                var source = SafeFullPath(path);
+                if (source.Length == 0 || targetRoot.Length == 0)
+                {
+                    skipped++;
+                    continue;
+                }
+
+                if (string.Equals(source, targetRoot, StringComparison.OrdinalIgnoreCase))
+                {
+                    // 把自己拖到自己身上。
+                    skipped++;
+                    continue;
+                }
+
+                var sourceParent = Path.GetDirectoryName(source);
+                if (sourceParent is not null
+                    && string.Equals(SafeFullPath(sourceParent), targetRoot, StringComparison.OrdinalIgnoreCase))
+                {
+                    // 已经在目标文件夹里，不用再动。
+                    skipped++;
+                    continue;
+                }
+
+                var destination = BuildFolderDestination(folder.Path, Path.GetFileName(source));
+                if (Directory.Exists(source))
+                {
+                    if (copyInto)
+                    {
+                        CopyDirectory(source, destination);
+                    }
+                    else
+                    {
+                        Directory.Move(source, destination);
+                    }
+                }
+                else if (File.Exists(source))
+                {
+                    if (copyInto)
+                    {
+                        File.Copy(source, destination, overwrite: false);
+                    }
+                    else
+                    {
+                        File.Move(source, destination);
+                    }
+                }
+                else
+                {
+                    skipped++;
+                    continue;
+                }
+
+                moved++;
+                movedSources.Add(source);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+                or ArgumentException or NotSupportedException or PathTooLongException)
+            {
+                firstError ??= exception.Message;
+            }
+        }
+
+        if (!copyInto && movedSources.Count > 0)
+        {
+            RemoveMappingsForPaths(movedSources);
+        }
+
+        if (moved > 0)
+        {
+            ReloadItems();
+            NotifyStateChanged();
+        }
+
+        StatusText.Text = moved > 0
+            ? $"已{(copyInto ? "复制" : "移动")} {moved} 项到“{folder.Name}”"
+                + (skipped > 0 ? $"，跳过 {skipped} 项" : string.Empty)
+                + (firstError is not null ? $"，{moved}项中另有失败" : string.Empty)
+            : string.IsNullOrEmpty(firstError)
+                ? "没有可移动的项目"
+                : $"无法移入“{folder.Name}”：{firstError}";
+    }
+
+    private void RemoveMappingsForPaths(IReadOnlyCollection<string> paths)
+    {
+        var affected = State.Items
+            .Where(item => paths.Contains(item.Path, StringComparer.OrdinalIgnoreCase))
+            .Select(item => item.Id)
+            .ToList();
+        if (affected.Count == 0)
+        {
+            return;
+        }
+
+        CaptureState();
+        foreach (var id in affected)
+        {
+            FileMappingService.Remove(State, id, excludeFromAutomaticCollection: true);
+        }
+    }
+
+    private static string SafeFullPath(string path)
+    {
+        try
+        {
+            return Path.GetFullPath(path).TrimEnd(Path.DirectorySeparatorChar);
+        }
+        catch (Exception exception) when (exception is ArgumentException or IOException
+            or NotSupportedException or PathTooLongException)
+        {
+            return string.Empty;
+        }
+    }
+
+    private static string BuildFolderDestination(string folderPath, string fileName)
+    {
+        if (string.IsNullOrEmpty(fileName))
+        {
+            fileName = "未命名";
+        }
+
+        var candidate = Path.Combine(folderPath, fileName);
+        if (!File.Exists(candidate) && !Directory.Exists(candidate))
+        {
+            return candidate;
+        }
+
+        var stem = Path.GetFileNameWithoutExtension(fileName);
+        var extension = Path.GetExtension(fileName);
+        for (var index = 2; index < 1000; index++)
+        {
+            candidate = Path.Combine(folderPath, $"{stem} ({index}){extension}");
+            if (!File.Exists(candidate) && !Directory.Exists(candidate))
+            {
+                return candidate;
+            }
+        }
+
+        return Path.Combine(folderPath, $"{stem} ({Guid.NewGuid():N}){extension}");
+    }
+
+    private static void CopyDirectory(string source, string destination)
+    {
+        Directory.CreateDirectory(destination);
+        foreach (var file in Directory.EnumerateFiles(source))
+        {
+            File.Copy(file, Path.Combine(destination, Path.GetFileName(file)), overwrite: false);
+        }
+
+        foreach (var directory in Directory.EnumerateDirectories(source))
+        {
+            CopyDirectory(directory, Path.Combine(destination, Path.GetFileName(directory)));
+        }
+    }
+
+    private (FrameworkElement Container, Guid ItemId, bool After)? GetFileReorderTarget(        System.Windows.DragEventArgs e, InternalBoxDragPayload payload)
     {
         if (State.IsCollapsed || payload.MappingIds.Length == 0
             || (e.KeyStates & System.Windows.DragDropKeyStates.ControlKey) != 0
