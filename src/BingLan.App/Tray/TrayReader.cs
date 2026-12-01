@@ -407,14 +407,16 @@ internal static class TrayReader
 
     /// <summary>
     /// Attempts to directly click the unique tray icon belonging to <paramref name="targetProcessIds"/>
-    /// (for example a specific flashing account in dual WeChat) without opening the tray picker.
-    /// Re-verifies live process ownership right before invoking, retries once with taskbar reveal
-    /// when full-hide leaves the button unavailable, and returns <see langword="false"/> on
-    /// ambiguity, cancellation, or timeout so callers cleanly fall back to the tray panel.
+    /// (for example QQ or a specific flashing account in dual WeChat) without opening the tray picker.
+    /// Re-verifies live process ownership before invoking, prepares silent taskbar input up-front when
+    /// full-hide is active, confirms a visible window actually appears (retrying once on a silent drop),
+    /// and returns <see langword="false"/> on ambiguity, unconfirmed wake, cancellation, or timeout so
+    /// callers cleanly fall back to the tray panel instead of leaving a dead click.
     /// </summary>
     internal static async Task<bool> TryInvokeUniqueByProcessIdsAsync(
         IReadOnlySet<uint> targetProcessIds,
-        CancellationToken token = default)
+        CancellationToken token = default,
+        bool confirmWindowShown = true)
     {
         if (targetProcessIds.Count == 0 || token.IsCancellationRequested)
         {
@@ -423,64 +425,81 @@ internal static class TrayReader
 
         try
         {
-            var snapshot = await ReadSnapshotAsync().WaitAsync(TimeSpan.FromSeconds(2), token);
-            if (snapshot is not { Entries.Length: > 0 } || token.IsCancellationRequested)
+            var matched = await ResolveVerifiedUniqueEntryAsync(targetProcessIds, token);
+            if (matched is null || token.IsCancellationRequested)
             {
                 return false;
             }
 
-            var candidates = snapshot.Entries
-                .Select((entry, index) => new BingLan.Core.TopBar.TrayAttentionCandidate(index, entry.OwnerProcessId, entry.ExecutablePath))
-                .ToArray();
-            var targetIndex = BingLan.Core.TopBar.TrayAttentionMatchRules.FindUniqueTargetIndex(candidates, targetProcessIds);
-            if (targetIndex < 0)
+            // Enable hidden taskbar input up-front when full-hide is active so Attempt 1 never
+            // fires into a disabled Shell_TrayWnd and silently drops the click while returning S_OK.
+            using var hiddenInput = await Services.ShellSurfaceService.PrepareHiddenTaskbarInputAsync();
+            if (token.IsCancellationRequested || hiddenInput is { Ready: false })
             {
                 return false;
             }
 
-            var matched = snapshot.Entries[targetIndex];
-            var verified = await Task.Run(() =>
+            var maxAttempts = confirmWindowShown
+                ? BingLan.Core.Dock.TrayAppRevealRules.DirectTrayWakeMaxAttempts
+                : 1;
+            for (var attempt = 1; attempt <= maxAttempts; attempt++)
             {
-                if (token.IsCancellationRequested || !IsCurrentExplorer(matched.Identity.ExplorerProcessId))
+                if (token.IsCancellationRequested)
                 {
                     return false;
                 }
-                var live = SelectSnapshotEntries(Read());
-                var fresh = live?.FirstOrDefault(candidate => candidate.Identity == matched.Identity);
-                return fresh is not null && TrayIconArtwork.VerifyEntryBelongsToProcesses(fresh, targetProcessIds);
-            }, token).WaitAsync(TimeSpan.FromSeconds(2), token);
-            if (!verified || token.IsCancellationRequested)
-            {
-                return false;
-            }
 
-            var result = await InvokeAsync(
-                matched.Identity,
-                contextMenu: false,
-                token,
-                TrayPanelWindow.ActivateTrayAppAsync,
-                matched).WaitAsync(TimeSpan.FromSeconds(3), token);
-            if (result == "invoked")
-            {
-                return true;
-            }
-
-            if (!token.IsCancellationRequested && result is ("element-unavailable" or "invoke-unavailable"))
-            {
-                // Enable taskbar input without revealing the fully hidden taskbar window so
-                // waking a tray-resident app from Dock/TopBar never pops the native taskbar.
-                using var hiddenInput = await Services.ShellSurfaceService.PrepareHiddenTaskbarInputAsync();
-                if (token.IsCancellationRequested || hiddenInput is not { Ready: true })
-                {
-                    return false;
-                }
-                result = await InvokeAsync(
+                GrantForegroundPermission(targetProcessIds);
+                var result = await InvokeAsync(
                     matched.Identity,
                     contextMenu: false,
                     token,
                     TrayPanelWindow.ActivateTrayAppAsync,
                     matched).WaitAsync(TimeSpan.FromSeconds(3), token);
-                return result == "invoked";
+
+                var invoked = result == "invoked";
+                var shownHandle = invoked && confirmWindowShown
+                    ? await WaitForShownWindowAsync(
+                        targetProcessIds,
+                        BingLan.Core.Dock.TrayAppRevealRules.DirectTrayWakeConfirmTimeout,
+                        token)
+                    : 0;
+
+                if (BingLan.Core.Dock.TrayAppRevealRules.DidDirectTrayWakeSucceed(
+                        invoked,
+                        verificationRequired: confirmWindowShown,
+                        windowAppeared: shownHandle != 0))
+                {
+                    if (shownHandle != 0)
+                    {
+                        await Dock.WindowCommandService.EnsureRevealedWindowFocusedAsync(shownHandle, token);
+                    }
+                    return true;
+                }
+
+                if (!BingLan.Core.Dock.TrayAppRevealRules.ShouldRetryDirectTrayWake(
+                        attempt,
+                        windowAppeared: shownHandle != 0,
+                        cancelled: token.IsCancellationRequested))
+                {
+                    return false;
+                }
+
+                await Task.Delay(BingLan.Core.Dock.TrayAppRevealRules.DirectTrayWakeRetryDelay, token);
+                if (confirmWindowShown
+                    && Dock.WindowCommandService.FindShownWindow(targetProcessIds) is var lateShown and not 0)
+                {
+                    await Dock.WindowCommandService.EnsureRevealedWindowFocusedAsync(lateShown, token);
+                    return true;
+                }
+                if (result is ("element-unavailable" or "invoke-unavailable"))
+                {
+                    matched = await ResolveVerifiedUniqueEntryAsync(targetProcessIds, token);
+                    if (matched is null)
+                    {
+                        return false;
+                    }
+                }
             }
 
             return false;
@@ -489,6 +508,76 @@ internal static class TrayReader
         {
             return false;
         }
+    }
+
+    private static async Task<TrayPanelEntry?> ResolveVerifiedUniqueEntryAsync(
+        IReadOnlySet<uint> targetProcessIds,
+        CancellationToken token)
+    {
+        var snapshot = await ReadSnapshotAsync().WaitAsync(TimeSpan.FromSeconds(2), token);
+        if (snapshot is not { Entries.Length: > 0 } || token.IsCancellationRequested)
+        {
+            return null;
+        }
+
+        var candidates = snapshot.Entries
+            .Select((entry, index) => new BingLan.Core.TopBar.TrayAttentionCandidate(index, entry.OwnerProcessId, entry.ExecutablePath))
+            .ToArray();
+        var targetIndex = BingLan.Core.TopBar.TrayAttentionMatchRules.FindUniqueTargetIndex(candidates, targetProcessIds);
+        if (targetIndex < 0)
+        {
+            return null;
+        }
+
+        var matched = snapshot.Entries[targetIndex];
+        var verified = await Task.Run(() =>
+        {
+            if (token.IsCancellationRequested || !IsCurrentExplorer(matched.Identity.ExplorerProcessId))
+            {
+                return false;
+            }
+            var live = SelectSnapshotEntries(Read());
+            var fresh = live?.FirstOrDefault(candidate => candidate.Identity == matched.Identity);
+            return fresh is not null && TrayIconArtwork.VerifyEntryBelongsToProcesses(fresh, targetProcessIds);
+        }, token).WaitAsync(TimeSpan.FromSeconds(2), token);
+        return verified && !token.IsCancellationRequested ? matched : null;
+    }
+
+    private static void GrantForegroundPermission(IReadOnlySet<uint> targetProcessIds)
+    {
+        var count = 0;
+        foreach (var pid in targetProcessIds)
+        {
+            if (pid == 0) continue;
+            _ = BingLan.App.Interop.DockNativeMethods.AllowSetForegroundWindow(pid);
+            if (++count >= 16) break;
+        }
+    }
+
+    private static async Task<nint> WaitForShownWindowAsync(
+        IReadOnlySet<uint> targetProcessIds,
+        TimeSpan timeout,
+        CancellationToken token)
+    {
+        var immediate = Dock.WindowCommandService.FindShownWindow(targetProcessIds);
+        if (immediate != 0)
+        {
+            return immediate;
+        }
+
+        var pollMs = (int)BingLan.Core.Dock.TrayAppRevealRules.DirectTrayWakePollInterval.TotalMilliseconds;
+        var deadline = Environment.TickCount64 + (long)timeout.TotalMilliseconds;
+        while (Environment.TickCount64 < deadline && !token.IsCancellationRequested)
+        {
+            await Task.Delay(pollMs, token);
+            var handle = Dock.WindowCommandService.FindShownWindow(targetProcessIds);
+            if (handle != 0)
+            {
+                return handle;
+            }
+        }
+
+        return Dock.WindowCommandService.FindShownWindow(targetProcessIds);
     }
 
     internal static Task<string> InvokeAsync(

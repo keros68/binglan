@@ -1041,6 +1041,24 @@ static void TestTrayAppRevealRules()
     Assert(!TrayAppRevealRules.AllowsDirectTrayInvoke(TrayRevealAction.LaunchNewProcess, verifiedProcessCount: 1, ambiguousOwner: false),
         "启动新进程分支不应走直接托盘点击");
 
+    // 直接唤起托盘图标必须闭环确认窗口出现：仅返回 invoked 但窗口未弹出不算成功，允许重试一次，超次则回退托盘面板。
+    Assert(TrayAppRevealRules.DidDirectTrayWakeSucceed(invoked: true, verificationRequired: true, windowAppeared: true),
+        "触发托盘点击且确认可见窗口出现时应判定成功");
+    Assert(!TrayAppRevealRules.DidDirectTrayWakeSucceed(invoked: true, verificationRequired: true, windowAppeared: false),
+        "触发托盘点击但窗口未弹出（假成功/被吞点击）不得判定成功");
+    Assert(!TrayAppRevealRules.DidDirectTrayWakeSucceed(invoked: false, verificationRequired: true, windowAppeared: true),
+        "未触发成功时不得误判");
+    Assert(TrayAppRevealRules.DidDirectTrayWakeSucceed(invoked: true, verificationRequired: false, windowAppeared: false),
+        "关闭窗口校验时应以 invoked 为准");
+    Assert(TrayAppRevealRules.ShouldRetryDirectTrayWake(completedAttempts: 1, windowAppeared: false, cancelled: false),
+        "第 1 次触发后未出现窗口应允许自动补发重试一次");
+    Assert(!TrayAppRevealRules.ShouldRetryDirectTrayWake(completedAttempts: TrayAppRevealRules.DirectTrayWakeMaxAttempts, windowAppeared: false, cancelled: false),
+        "达到最大尝试次数后应停止重试并回退打开托盘面板");
+    Assert(!TrayAppRevealRules.ShouldRetryDirectTrayWake(completedAttempts: 1, windowAppeared: true, cancelled: false),
+        "窗口已出现不应重复点击");
+    Assert(!TrayAppRevealRules.ShouldRetryDirectTrayWake(completedAttempts: 1, windowAppeared: false, cancelled: true),
+        "调用已取消不应继续重试");
+
     // 同应用启动冷却：防止慢机器连点开出多个进程。
     long now = 10_000;
     var cooldown = new DockLaunchCooldown(() => now);

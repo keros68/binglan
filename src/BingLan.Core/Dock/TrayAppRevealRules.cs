@@ -23,14 +23,33 @@ public enum TrayRevealAction
 
 /// <summary>
 /// Apps that close to the tray keep only hidden windows, which must not be shown from
-/// outside. A small static table maps apps whose re-launch opens a fresh login panel
-/// (WeChat, QQ) to their default global reveal hotkey. Other apps rely on their own
-/// single-instance launch path plus launch cooldown.
+/// outside. A small static table handles apps whose re-launch opens a fresh login panel
+/// or silently no-ops while running (WeChat, QQ, TIM): WeChat prefers its default global
+/// reveal hotkey, while QQ/TIM (or hotkey-unavailable single instances) use closed-loop
+/// PID-verified direct tray invocation with tray-panel fallback. Other single-instance
+/// apps (QQ Music, NetEase Cloud Music, DingTalk, Feishu, Telegram, Steam, etc.) rely on
+/// their own single-instance launch path plus launch cooldown.
+/// Future extension: if another tray-resident app silently ignores re-launch while already
+/// running, either add it to <see cref="PreventsRelaunchWhenRunning"/> (e.g. WXWork if
+/// confirmed) or fall back to closed-loop unique-PID tray wake when an already-running
+/// app produces no visible window shortly after launch.
 /// </summary>
 public static class TrayAppRevealRules
 {
     /// <summary>How long the dock waits for the hotkey-raised window to appear.</summary>
     public static readonly TimeSpan RevealTimeout = TimeSpan.FromMilliseconds(2500);
+
+    /// <summary>How long each direct tray-icon wake attempt waits to confirm a visible window.</summary>
+    public static readonly TimeSpan DirectTrayWakeConfirmTimeout = TimeSpan.FromMilliseconds(900);
+
+    /// <summary>Polling interval while waiting for a tray-woken window to appear.</summary>
+    public static readonly TimeSpan DirectTrayWakePollInterval = TimeSpan.FromMilliseconds(50);
+
+    /// <summary>Brief settle pause before issuing a single retry when a tray click is silently dropped.</summary>
+    public static readonly TimeSpan DirectTrayWakeRetryDelay = TimeSpan.FromMilliseconds(80);
+
+    /// <summary>Maximum direct tray-icon clicks before falling back to opening the tray panel.</summary>
+    public const int DirectTrayWakeMaxAttempts = 2;
 
     // WeChat 3.x (WeChat.exe) and 4.x (Weixin.exe) default to Ctrl+Alt+W (verified with WeChat 4.1.15).
     private static readonly TrayRevealHotkey WeChat = new(
@@ -435,6 +454,30 @@ public static class TrayAppRevealRules
         !ambiguousOwner
         && verifiedProcessCount > 0
         && decision is TrayRevealAction.NotifyHotkeyUnavailable or TrayRevealAction.SendGlobalHotkey;
+
+    /// <summary>
+    /// Confirms whether a direct tray-icon invocation actually succeeded. When window
+    /// verification is required, an UIA/MSAA "invoked" result alone is not enough — a real
+    /// window must appear, otherwise the click was silently dropped and must retry or fall back.
+    /// </summary>
+    public static bool DidDirectTrayWakeSucceed(
+        bool invoked,
+        bool verificationRequired,
+        bool windowAppeared) =>
+        invoked && (!verificationRequired || windowAppeared);
+
+    /// <summary>
+    /// Returns whether a direct tray-icon wake should issue one retry after the previous attempt
+    /// failed to produce a visible window.
+    /// </summary>
+    public static bool ShouldRetryDirectTrayWake(
+        int completedAttempts,
+        bool windowAppeared,
+        bool cancelled) =>
+        !cancelled
+        && !windowAppeared
+        && completedAttempts > 0
+        && completedAttempts < DirectTrayWakeMaxAttempts;
 
     public static string FormatMultiInstanceTrayHint(string displayName) =>
         $"检测到多个 {displayName} 驻留托盘，请从系统托盘点对应图标";

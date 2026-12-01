@@ -78,6 +78,7 @@ public partial class IceBlueDockWindow : Window
     private bool _menuOpen;
     private bool _hintOpen;
     private bool _revealPending;
+    private string? _revealPendingKey;
     private bool _suppressedBySystemMenu;
     private bool _hiddenBySmartHide;
     private bool _refreshPending;
@@ -1883,10 +1884,19 @@ public partial class IceBlueDockWindow : Window
 
     private async Task InvokeCoreAsync(DockItem item, UIElement? anchor)
     {
+        var launchTarget = item.LaunchTarget;
+        // A rapid second click on the same tray-resident app while its wake/confirm loop is still
+        // in flight must not cancel the in-flight BeginInvocation() and swallow both clicks.
+        if (_revealPending
+            && item.Group is null
+            && !string.IsNullOrWhiteSpace(_revealPendingKey)
+            && string.Equals(_revealPendingKey, launchTarget?.ExecutablePath, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
         var (generation, cancellationToken) = BeginInvocation();
         CloseActionHint();
         var displayName = DisplayNameOf(item);
-        var launchTarget = item.LaunchTarget;
         var attentionEntries = _attention.EntriesFor(item);
         var discardedExpiredAttention = false;
         foreach (var entry in attentionEntries)
@@ -2042,6 +2052,7 @@ public partial class IceBlueDockWindow : Window
         }
 
         _revealPending = true;
+        _revealPendingKey = launchTarget.ExecutablePath;
         try
         {
             var revealResult = await WindowCommandService.RevealOrLaunchAsync(
@@ -2066,6 +2077,7 @@ public partial class IceBlueDockWindow : Window
         finally
         {
             _revealPending = false;
+            _revealPendingKey = null;
         }
     }
 
@@ -2195,6 +2207,7 @@ public partial class IceBlueDockWindow : Window
         }
 
         _revealPending = true;
+        _revealPendingKey = targetPin.ExecutablePath;
         try
         {
             var result = await WindowCommandService.RevealOrLaunchAsync(
@@ -2234,6 +2247,7 @@ public partial class IceBlueDockWindow : Window
         finally
         {
             _revealPending = false;
+            _revealPendingKey = null;
         }
     }
 

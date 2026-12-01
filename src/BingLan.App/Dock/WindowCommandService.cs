@@ -782,6 +782,31 @@ internal static class WindowCommandService
         return WindowCommandResult.TrayRevealFailed(app.DisplayName, directTrayProcessIds);
     }
 
+    internal static Task EnsureRevealedWindowFocusedAsync(
+        nint handle,
+        CancellationToken cancellationToken = default)
+    {
+        if (handle == 0 || !DockNativeMethods.IsWindow(handle))
+        {
+            return Task.CompletedTask;
+        }
+        var minimized = DockNativeMethods.IsIconic(handle);
+        if (!minimized && DockNativeMethods.GetForegroundWindow() == handle)
+        {
+            return Task.CompletedTask;
+        }
+        DockNativeMethods.GetWindowThreadProcessId(handle, out var processId);
+        var tracked = new TrackedWindow(
+            handle,
+            processId,
+            string.Empty,
+            null,
+            null,
+            false,
+            minimized);
+        return FocusAsync(tracked, minimized, displayName: null, flashOnFailure: false, cancellationToken: cancellationToken);
+    }
+
     private static Task<WindowCommandResult> FocusRevealedHandleAsync(
         nint handle,
         uint processId,
@@ -1472,7 +1497,7 @@ internal static class WindowCommandService
 
     // The same test the dock uses to list a window, so a hit means the app is back.
     // Selects the best activatable window rather than stopping at the first Z-order match.
-    private static nint FindShownWindow(HashSet<uint> processIds)
+    internal static nint FindShownWindow(IReadOnlySet<uint> processIds)
     {
         var shell = DockNativeMethods.GetShellWindow();
         var candidates = new List<TrackedWindow>();
