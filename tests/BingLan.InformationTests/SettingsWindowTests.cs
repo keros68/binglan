@@ -422,8 +422,8 @@ internal static class SettingsWindowTests
                 .Where(item => item.Tag is string)
                 .Select(item => (string)item.Tag)
                 .ToList();
-            Assert(tags.SequenceEqual(["Scheme", "Components", "TopBar", "Dock", "Taskbar", "Launcher", "Appearance", "Displays", "General"]),
-                "多屏设置应排在外观样式之后、通用设置之前");
+            Assert(tags.SequenceEqual(["Scheme", "Components", "TopBar", "Dock", "Taskbar", "Launcher", "Appearance", "Displays", "Diagnostics", "General"]),
+                "多屏设置、诊断反馈应依次排在外观样式之后、通用设置之前");
 
             navigation.SelectedItem = navigation.Items
                 .OfType<ListBoxItem>()

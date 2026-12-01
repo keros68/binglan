@@ -30,6 +30,7 @@ public static class SettingsNavigationRules
     public const string TopBarPageKey = "TopBar";
     public const string TaskbarPageKey = "Taskbar";
     public const string LauncherPageKey = "Launcher";
+    public const string DiagnosticsPageKey = "Diagnostics";
     public const string GeneralPageKey = "General";
 
     public const string DefaultPageKey = SchemePageKey;
@@ -89,6 +90,11 @@ public static class SettingsNavigationRules
         new(
             FooterGroupKey,
             [
+                new(
+                    DiagnosticsPageKey,
+                    FooterGroupKey,
+                    "诊断反馈",
+                    "遇到本机偶发或难以描述的问题时，可复制脱敏诊断摘要，或导出完整日志压缩包通过邮件反馈。"),
                 new(
                     GeneralPageKey,
                     FooterGroupKey,
@@ -198,6 +204,12 @@ public static class SettingsNavigationRules
         if (EqualsIgnoreCase(trimmed, LauncherPageKey))
         {
             return (LauncherPageKey, null);
+        }
+
+        if (EqualsIgnoreCase(trimmed, DiagnosticsPageKey)
+            || EqualsIgnoreCase(trimmed, "Feedback"))
+        {
+            return (DiagnosticsPageKey, null);
         }
 
         if (EqualsIgnoreCase(trimmed, GeneralPageKey)

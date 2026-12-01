@@ -1506,6 +1506,8 @@ internal static class Program
 
             _ = SelectNav("Launcher");
             AssertAccessibleControls(window, "设置-冰蓝总览卡页");
+            _ = SelectNav("Diagnostics");
+            AssertAccessibleControls(window, "设置-诊断反馈页");
             _ = SelectNav("General");
             AssertAccessibleControls(window, "设置-通用设置页");
 
@@ -1515,12 +1517,12 @@ internal static class Program
             Pump();
             PressKey(navigation, Key.Down);
             Pump();
-            Assert(navigation.SelectedItem is ListBoxItem { Tag: "General" },
-                "多屏设置按 ↓ 应跳过分隔线落到通用设置");
+            Assert(navigation.SelectedItem is ListBoxItem { Tag: "Diagnostics" },
+                "多屏设置按 ↓ 应跳过分隔线落到诊断反馈");
             PressKey(navigation, Key.Up);
             Pump();
             Assert(navigation.SelectedItem is ListBoxItem { Tag: "Displays" },
-                "通用设置按 ↑ 应跳过分隔线回到多屏设置");
+                "诊断反馈按 ↑ 应跳过分隔线回到多屏设置");
 
             ReportDpi(window, "设置窗口");
             ReportHighContrast();

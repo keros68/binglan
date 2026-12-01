@@ -29,12 +29,13 @@ internal static class SettingsNavigationRulesTests
             ]),
             "主体页面清单与顺序不匹配");
         Check(groups[1].Pages.Select(page => (page.PageKey, page.Title)).SequenceEqual([
+                (SettingsNavigationRules.DiagnosticsPageKey, "诊断反馈"),
                 (SettingsNavigationRules.GeneralPageKey, "通用设置")
             ]),
-            "末尾分组只应包含通用设置");
+            "末尾分组应包含诊断反馈与通用设置");
 
         var flatPages = SettingsNavigationRules.Pages;
-        Check(flatPages.Count == 9, $"扁平页面清单应为 9 页，实际 {flatPages.Count} 页");
+        Check(flatPages.Count == 10, $"扁平页面清单应为 10 页，实际 {flatPages.Count} 页");
         Check(flatPages.SequenceEqual(groups.SelectMany(group => group.Pages)),
             "Pages 清单必须与 Groups 展开顺序完全一致");
 
@@ -94,6 +95,8 @@ internal static class SettingsNavigationRulesTests
         Check(SettingsNavigationRules.ResolveLink("Layout") == (SettingsNavigationRules.AppearancePageKey, "Layout")
                 && SettingsNavigationRules.ResolveLink("Theme") == (SettingsNavigationRules.AppearancePageKey, "Layout")
                 && SettingsNavigationRules.ResolveLink("CleanDesktop") == (SettingsNavigationRules.SchemePageKey, "CleanDesktop")
+                && SettingsNavigationRules.ResolveLink("Diagnostics") == (SettingsNavigationRules.DiagnosticsPageKey, null)
+                && SettingsNavigationRules.ResolveLink("Feedback") == (SettingsNavigationRules.DiagnosticsPageKey, null)
                 && SettingsNavigationRules.ResolveLink("About") == (SettingsNavigationRules.GeneralPageKey, null)
                 && SettingsNavigationRules.ResolveLink("Backup") == (SettingsNavigationRules.GeneralPageKey, "Backup")
                 && SettingsNavigationRules.ResolveLink("Privacy") == (SettingsNavigationRules.GeneralPageKey, "Privacy"),

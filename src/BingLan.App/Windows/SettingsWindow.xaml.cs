@@ -2165,7 +2165,7 @@ public partial class SettingsWindow : Window
     {
         if (SchemePage is null || DisplaysPage is null || ComponentsPage is null || AppearancePage is null
             || DockPage is null || TopBarPage is null || TaskbarPage is null
-            || LauncherPage is null || GeneralPage is null)
+            || LauncherPage is null || DiagnosticsPage is null || GeneralPage is null)
         {
             return;
         }
@@ -2183,6 +2183,7 @@ public partial class SettingsWindow : Window
             : Visibility.Collapsed;
         TaskbarPage.Visibility = page == SettingsNavigationRules.TaskbarPageKey ? Visibility.Visible : Visibility.Collapsed;
         LauncherPage.Visibility = page == SettingsNavigationRules.LauncherPageKey ? Visibility.Visible : Visibility.Collapsed;
+        DiagnosticsPage.Visibility = page == SettingsNavigationRules.DiagnosticsPageKey ? Visibility.Visible : Visibility.Collapsed;
         GeneralPage.Visibility = page == SettingsNavigationRules.GeneralPageKey ? Visibility.Visible : Visibility.Collapsed;
         RefreshSurfaceMonitorChoices();
         if (!_initializingNavigation)
@@ -2232,6 +2233,7 @@ public partial class SettingsWindow : Window
         (LauncherPage, SettingsNavigationRules.LauncherPageKey, "冰蓝总览"),
         (AppearancePage, SettingsNavigationRules.AppearancePageKey, "外观样式"),
         (DisplaysPage, SettingsNavigationRules.DisplaysPageKey, "多屏设置"),
+        (DiagnosticsPage, SettingsNavigationRules.DiagnosticsPageKey, "诊断反馈"),
         (GeneralPage, SettingsNavigationRules.GeneralPageKey, "通用设置")
     ];
 
