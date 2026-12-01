@@ -148,7 +148,7 @@ internal static class AudioSwitchTests
             "input exclusions survive the round-trip");
         Check(restored.AudioSwitchWidgets[0].AutoHideMinutes == 30,
             "the auto-hide delay survives the round-trip");
-        Check(AppState.CurrentSchemaVersion == 74,
+        Check(AppState.CurrentSchemaVersion == 77,
             "the schema version carries the audio-switch step");
     }
 

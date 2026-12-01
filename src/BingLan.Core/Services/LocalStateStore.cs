@@ -1353,13 +1353,13 @@ public sealed class LocalStateStore
             // ownership intact until the user explicitly binds the legacy layout.
             state.SchemaVersion = 66;
         }
-        if (state.SchemaVersion < 74)
+        if (state.SchemaVersion < 77)
         {
-            // Schema 74: The audio-switch card arrives: installs gain their
+            // Schema 77: The audio-switch card arrives: installs gain their
             // single standing card, switching the default sound output on click.
             state.AudioSwitchWidgets ??= [];
             AudioSwitchService.EnsureDefaultCard(state);
-            state.SchemaVersion = 74;
+            state.SchemaVersion = 77;
         }
         if (state.MultiScreen is not null)
         {
