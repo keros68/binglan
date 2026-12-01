@@ -4575,6 +4575,10 @@ static void TestDockHoverWindowPreviewRulesAndPersistence()
         "首次悬停应等待初始防误触延迟");
     AssertEqual(DockPreviewRules.SwitchAnchorDelayMs, DockPreviewRules.ResolveHoverDelayMs(previewAlreadyOpen: true),
         "预览已打开时滑向相邻图标应快速切换");
+    Assert(DockPreviewRules.ShouldKeepPreviewOpenAfterClose(remainingLiveWindowCount: 2),
+        "关闭预览中的单个窗口后仍有其余窗口时应保持预览打开以支持连续关闭");
+    Assert(!DockPreviewRules.ShouldKeepPreviewOpenAfterClose(remainingLiveWindowCount: 0),
+        "关闭最后一个窗口后应自动收起预览");
 
     AssertEqual(DockPreviewThumbnailEligibility.LiveThumbnail,
         DockPreviewRules.ResolveThumbnailEligibility(isMinimized: true, isCloaked: false, dwmCompositionEnabled: true),

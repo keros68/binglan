@@ -835,6 +835,39 @@ internal static class WindowCommandService
         return FocusAsync(tracked, tracked.IsMinimized, app.DisplayName);
     }
 
+    internal static WindowCommandResult CloseSingle(TrackedWindow window)
+    {
+        if (window.Handle == 0 || !DockNativeMethods.IsWindow(window.Handle))
+        {
+            return new WindowCommandResult(true, "窗口已关闭");
+        }
+
+        if (window.ProcessId == 0)
+        {
+            return new WindowCommandResult(false, "未能确认目标窗口进程，已取消关闭。");
+        }
+
+        DockNativeMethods.GetWindowThreadProcessId(window.Handle, out var currentProcessId);
+        if (currentProcessId == 0 || currentProcessId != window.ProcessId)
+        {
+            return new WindowCommandResult(true, "窗口已关闭");
+        }
+
+        if (DockNativeMethods.PostMessageW(
+                window.Handle,
+                DockNativeMethods.WmSysCommand,
+                DockNativeMethods.ScClose,
+                0))
+        {
+            return new WindowCommandResult(true, "已请求关闭窗口");
+        }
+
+        var error = Marshal.GetLastWin32Error();
+        return error == 5
+            ? new WindowCommandResult(false, "该窗口以管理员权限运行，暂无法直接关闭。")
+            : new WindowCommandResult(false, "未能关闭该窗口。");
+    }
+
     internal static WindowCommandResult Close(IEnumerable<TrackedWindow> windows)
     {
         var count = 0;

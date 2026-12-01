@@ -31,11 +31,13 @@ public static class DockPreviewRules
     public const int InitialHoverDelayMs = 380;
     public const int SwitchAnchorDelayMs = 60;
     public const int LeaveGraceDelayMs = 240;
+    public const int FastRefreshTicksAfterClose = 15;
 
     public const double DockGapDip = 8d;
     public const double ScreenMarginDip = 8d;
     public const double OuterPaddingDip = 8d;
     public const double CardSpacingDip = 8d;
+    public const double CloseButtonSizeDip = 22d;
 
     public const double SingleCardWidthDip = 276d;
     public const double PreferredMultiCardWidthDip = 228d;
@@ -55,6 +57,13 @@ public static class DockPreviewRules
     /// </summary>
     public static int ResolveHoverDelayMs(bool previewAlreadyOpen) =>
         previewAlreadyOpen ? SwitchAnchorDelayMs : InitialHoverDelayMs;
+
+    /// <summary>
+    /// Closing a window from the preview keeps the flyout open whenever at least one sibling
+    /// window remains, allowing the user to close multiple windows in one hover session.
+    /// </summary>
+    public static bool ShouldKeepPreviewOpenAfterClose(int remainingLiveWindowCount) =>
+        remainingLiveWindowCount > 0;
 
     /// <summary>
     /// Determines whether a window should attempt a live DWM thumbnail. On Windows 10/11,
