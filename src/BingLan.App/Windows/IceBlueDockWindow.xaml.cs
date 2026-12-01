@@ -1426,6 +1426,7 @@ public partial class IceBlueDockWindow : Window
             HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center
         };
+        dot.SetResourceReference(Border.BackgroundProperty, "DockRunningDotBrush");
         if (edge == DockEdge.Left)
         {
             content.Children.Add(dot);
@@ -1640,7 +1641,7 @@ public partial class IceBlueDockWindow : Window
         }
         var isActive = item.IsActive;
         var activeChanged = previous?.IsActive != isActive;
-        if (attentionChanged || (!wantsAttention && activeChanged))
+        if (previous is null || runningChanged || attentionChanged || (!wantsAttention && activeChanged))
         {
             if (wantsAttention)
             {

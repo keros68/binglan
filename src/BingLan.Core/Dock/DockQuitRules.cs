@@ -213,6 +213,30 @@ public static class DockQuitRules
         "qqbrowser.exe"
     };
 
+    private static readonly Dictionary<string, string> BrowserProxyHosts = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["chrome_proxy.exe"] = "chrome.exe",
+        ["msedge_proxy.exe"] = "msedge.exe",
+        ["brave_proxy.exe"] = "brave.exe"
+    };
+
+    /// <summary>
+    /// Maps Chromium/Edge PWA proxy launchers (such as <c>chrome_proxy.exe</c>) to their
+    /// sibling browser executable (<c>chrome.exe</c>) so shortcuts match the running host process.
+    /// </summary>
+    internal static string NormalizeBrowserHostExecutable(string executablePath)
+    {
+        var normalized = WindowGrouping.NormalizeExecutablePath(executablePath);
+        var fileName = Path.GetFileName(normalized);
+        if (!string.IsNullOrEmpty(fileName)
+            && BrowserProxyHosts.TryGetValue(fileName, out var hostName)
+            && Path.GetDirectoryName(normalized) is { Length: > 0 } directory)
+        {
+            return Path.Combine(directory, hostName);
+        }
+        return normalized;
+    }
+
     /// <summary>
     /// Whether an executable is a multi-app browser host that can host independent PWAs
     /// inside the same executable image.
@@ -223,7 +247,7 @@ public static class DockQuitRules
         {
             return false;
         }
-        var fileName = Path.GetFileName(WindowGrouping.NormalizeExecutablePath(executablePath));
+        var fileName = Path.GetFileName(NormalizeBrowserHostExecutable(executablePath));
         return !string.IsNullOrEmpty(fileName) && BrowserHostExecutables.Contains(fileName);
     }
 
@@ -247,6 +271,65 @@ public static class DockQuitRules
         && IsBrowserHostExecutable(executable);
 
     /// <summary>
+    /// Extracts the Chromium/Edge PWA identifier from either a shell AUMID (<c>*_crx_&lt;id&gt;*</c>)
+    /// or shortcut arguments (<c>--app-id=&lt;id&gt;</c>). Returns null when the web app carries
+    /// no distinguishable ID (such as a generic <c>--app=https://...</c> launch).
+    /// </summary>
+    internal static string? TryExtractBrowserWebAppId(string? appId, string? arguments)
+    {
+        if (!string.IsNullOrWhiteSpace(appId))
+        {
+            var marker = appId.IndexOf("_crx_", StringComparison.OrdinalIgnoreCase);
+            if (marker >= 0)
+            {
+                var start = marker + "_crx_".Length;
+                var end = start;
+                while (end < appId.Length
+                    && !char.IsWhiteSpace(appId[end])
+                    && appId[end] != '.'
+                    && appId[end] != ';'
+                    && appId[end] != '/')
+                {
+                    end++;
+                }
+                if (end > start)
+                {
+                    return appId[start..end];
+                }
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(arguments))
+        {
+            var marker = arguments.IndexOf("--app-id=", StringComparison.OrdinalIgnoreCase);
+            if (marker >= 0)
+            {
+                var start = marker + "--app-id=".Length;
+                if (start < arguments.Length)
+                {
+                    var quote = arguments[start] is '"' or '\'' ? arguments[start] : '\0';
+                    if (quote != '\0')
+                    {
+                        start++;
+                    }
+                    var end = start;
+                    while (end < arguments.Length
+                        && (quote != '\0' ? arguments[end] != quote : !char.IsWhiteSpace(arguments[end])))
+                    {
+                        end++;
+                    }
+                    if (end > start)
+                    {
+                        return arguments[start..end];
+                    }
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
     /// Whether another distinct Dock item shares the same executable path as <paramref name="item"/>,
     /// indicating that terminating by executable path would affect another app (for example a browser
     /// and its PWA running side by side).
@@ -262,6 +345,7 @@ public static class DockQuitRules
         {
             return false;
         }
+        var targetHost = NormalizeBrowserHostExecutable(targetExe);
         foreach (var other in allItems)
         {
             if (ReferenceEquals(other, item)
@@ -271,7 +355,7 @@ public static class DockQuitRules
             }
             var otherExe = PrimaryExecutableOf(other);
             if (!string.IsNullOrWhiteSpace(otherExe)
-                && string.Equals(targetExe, otherExe, StringComparison.OrdinalIgnoreCase))
+                && string.Equals(targetHost, NormalizeBrowserHostExecutable(otherExe), StringComparison.OrdinalIgnoreCase))
             {
                 return true;
             }

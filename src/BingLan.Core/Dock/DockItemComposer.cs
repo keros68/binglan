@@ -62,17 +62,12 @@ public static class DockItemComposer
         ArgumentNullException.ThrowIfNull(runningGroups);
 
         var allGroups = runningGroups;
-        if (hiddenApps is { Count: > 0 })
-        {
-            runningGroups = runningGroups
-                .Where(group => !hiddenApps.Any(hidden => DockPinRules.Matches(hidden, group)))
-                .ToArray();
-        }
-
         var items = new List<DockItem>();
         var matchedGroups = new HashSet<WindowGroup>();
         var pinnedGroups = new WindowGroup?[pinnedApps.Count];
         // Reserve every exact identity before offering executable and launcher fallbacks.
+        // Pinned apps match against all running groups first so stale hidden entries never
+        // drop a pinned app's windows and turn clicks into duplicate launches.
         MatchPins(DockPinRules.MatchesExactIdentity);
         MatchPins(DockPinRules.Matches);
         MatchPins(DockPinRules.MatchesLauncherStub);
@@ -93,10 +88,16 @@ public static class DockItemComposer
         var runningItems = new List<DockItem>();
         foreach (var group in runningGroups)
         {
-            if (!matchedGroups.Contains(group))
+            if (matchedGroups.Contains(group))
             {
-                runningItems.Add(new DockItem(group.Key, group.DisplayName, null, group));
+                continue;
             }
+            if (hiddenApps is { Count: > 0 }
+                && hiddenApps.Any(hidden => DockPinRules.Matches(hidden, group)))
+            {
+                continue;
+            }
+            runningItems.Add(new DockItem(group.Key, group.DisplayName, null, group));
         }
 
         var trayApps = new Dictionary<string, DockPinnedApp>(StringComparer.OrdinalIgnoreCase);
@@ -256,12 +257,103 @@ public static class DockPinRules
 
         if (!string.IsNullOrWhiteSpace(app.ExecutablePath))
         {
-            return $"exe:{WindowGrouping.NormalizeExecutablePath(app.ExecutablePath)}";
+            var normalized = WindowGrouping.NormalizeExecutablePath(app.ExecutablePath);
+            if (DockQuitRules.IsBrowserWebApp(normalized, null, app.Arguments))
+            {
+                var host = DockQuitRules.NormalizeBrowserHostExecutable(normalized);
+                if (DockQuitRules.TryExtractBrowserWebAppId(null, app.Arguments) is { Length: > 0 } webId)
+                {
+                    return $"webapp:{host}:{webId}";
+                }
+                return $"webapp-arg:{host}:{app.Arguments?.Trim()}";
+            }
+            return $"exe:{normalized}";
         }
 
         return string.IsNullOrWhiteSpace(app.TargetPath)
             ? string.Empty
             : $"path:{NormalizeTargetPath(app.TargetPath)}";
+    }
+
+    /// <summary>
+    /// Whether two entries describe the same app even when one carries an app model ID and
+    /// the other only its executable path or launcher stub. Two distinct app model IDs never
+    /// match, and browser web apps stay isolated from their host browser.
+    /// </summary>
+    public static bool SameApp(DockPinnedApp first, DockPinnedApp second)
+    {
+        ArgumentNullException.ThrowIfNull(first);
+        ArgumentNullException.ThrowIfNull(second);
+
+        var firstKey = IdentityKey(first);
+        var secondKey = IdentityKey(second);
+        if (firstKey.Length > 0 && string.Equals(firstKey, secondKey, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        var firstHasAumid = !string.IsNullOrWhiteSpace(first.AppUserModelId);
+        var secondHasAumid = !string.IsNullOrWhiteSpace(second.AppUserModelId);
+        if (firstHasAumid && secondHasAumid)
+        {
+            return string.Equals(
+                first.AppUserModelId!.Trim(),
+                second.AppUserModelId!.Trim(),
+                StringComparison.OrdinalIgnoreCase);
+        }
+
+        if (string.IsNullOrWhiteSpace(first.ExecutablePath)
+            || string.IsNullOrWhiteSpace(second.ExecutablePath))
+        {
+            return false;
+        }
+
+        var firstPath = WindowGrouping.NormalizeExecutablePath(first.ExecutablePath);
+        var secondPath = WindowGrouping.NormalizeExecutablePath(second.ExecutablePath);
+        var firstIsWebApp = DockQuitRules.IsBrowserWebApp(firstPath, first.AppUserModelId, first.Arguments);
+        var secondIsWebApp = DockQuitRules.IsBrowserWebApp(secondPath, second.AppUserModelId, second.Arguments);
+        if (firstIsWebApp != secondIsWebApp)
+        {
+            return false;
+        }
+
+        if (firstIsWebApp)
+        {
+            var firstHost = DockQuitRules.NormalizeBrowserHostExecutable(firstPath);
+            var secondHost = DockQuitRules.NormalizeBrowserHostExecutable(secondPath);
+            if (!string.Equals(firstHost, secondHost, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+            var firstWebId = DockQuitRules.TryExtractBrowserWebAppId(first.AppUserModelId, first.Arguments);
+            var secondWebId = DockQuitRules.TryExtractBrowserWebAppId(second.AppUserModelId, second.Arguments);
+            if (!string.IsNullOrWhiteSpace(firstWebId) || !string.IsNullOrWhiteSpace(secondWebId))
+            {
+                return !string.IsNullOrWhiteSpace(firstWebId)
+                    && string.Equals(firstWebId, secondWebId, StringComparison.OrdinalIgnoreCase);
+            }
+            return !firstHasAumid
+                && !secondHasAumid
+                && !string.IsNullOrWhiteSpace(first.Arguments)
+                && string.Equals(first.Arguments.Trim(), second.Arguments?.Trim(), StringComparison.OrdinalIgnoreCase);
+        }
+
+        if (string.Equals(firstPath, secondPath, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        return (!firstHasAumid && MatchesLauncherTarget(first, firstPath, secondPath))
+            || (!secondHasAumid && MatchesLauncherTarget(second, secondPath, firstPath));
+
+        static bool MatchesLauncherTarget(DockPinnedApp stubPin, string stubPath, string targetExecutable)
+        {
+            var squirrelTarget = DockQuitRules.ExtractSquirrelStartExecutable(stubPin);
+            return squirrelTarget is null
+                ? DockQuitRules.IsSubfolderStubPair(stubPath, targetExecutable)
+                : Path.GetDirectoryName(stubPath) is { Length: > 0 } directory
+                    && DockQuitRules.MatchesSquirrelTarget(directory, squirrelTarget, targetExecutable);
+        }
     }
 
     /// <summary>Whether the pin opens a folder, file or system place.</summary>
@@ -350,13 +442,40 @@ public static class DockPinRules
 
         var pinnedPath = WindowGrouping.NormalizeExecutablePath(pinned.ExecutablePath);
         var isWebAppShortcut = DockQuitRules.IsBrowserWebApp(pinnedPath, null, pinned.Arguments);
+        var pinnedHost = isWebAppShortcut
+            ? DockQuitRules.NormalizeBrowserHostExecutable(pinnedPath)
+            : pinnedPath;
+        var pinnedWebId = isWebAppShortcut
+            ? DockQuitRules.TryExtractBrowserWebAppId(null, pinned.Arguments)
+            : null;
         return group.Windows.Any(window =>
-            !string.IsNullOrWhiteSpace(window.ExecutablePath)
-            && string.Equals(
-                WindowGrouping.NormalizeExecutablePath(window.ExecutablePath),
-                pinnedPath,
-                StringComparison.OrdinalIgnoreCase)
-            && DockQuitRules.IsBrowserWebApp(pinnedPath, window.AppUserModelId, null) == isWebAppShortcut);
+        {
+            if (string.IsNullOrWhiteSpace(window.ExecutablePath))
+            {
+                return false;
+            }
+
+            var windowPath = WindowGrouping.NormalizeExecutablePath(window.ExecutablePath);
+            var windowHost = isWebAppShortcut
+                ? DockQuitRules.NormalizeBrowserHostExecutable(windowPath)
+                : windowPath;
+            if (!string.Equals(windowHost, pinnedHost, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            if (DockQuitRules.IsBrowserWebApp(windowPath, window.AppUserModelId, null) != isWebAppShortcut)
+            {
+                return false;
+            }
+
+            return !isWebAppShortcut
+                || (!string.IsNullOrWhiteSpace(pinnedWebId)
+                    && string.Equals(
+                        pinnedWebId,
+                        DockQuitRules.TryExtractBrowserWebAppId(window.AppUserModelId, null),
+                        StringComparison.OrdinalIgnoreCase));
+        });
     }
 
     internal static bool MatchesExactIdentity(DockPinnedApp pinned, WindowGroup group) =>
@@ -466,9 +585,9 @@ public static class DockPinRules
 
         var position = Math.Clamp(index ?? state.PinnedApps.Count, 0, state.PinnedApps.Count);
         state.PinnedApps.Insert(position, app);
-        // Pinning an app asks to see it, so it no longer stays hidden.
-        state.HiddenApps.RemoveAll(hidden => string.Equals(
-            IdentityKey(hidden), key, StringComparison.OrdinalIgnoreCase));
+        // Pinning an app asks to see it, so it no longer stays hidden even if the stale
+        // hidden entry was saved under a different identity (e.g. AUMID vs exe or stub).
+        state.HiddenApps.RemoveAll(hidden => SameApp(hidden, app));
         return true;
     }
 
@@ -478,8 +597,9 @@ public static class DockPinRules
         ArgumentNullException.ThrowIfNull(app);
 
         var key = IdentityKey(app);
-        if (key.Length == 0 || state.HiddenApps.Any(hidden => string.Equals(
-                IdentityKey(hidden), key, StringComparison.OrdinalIgnoreCase)))
+        if (key.Length == 0
+            || state.PinnedApps.Any(pinned => SameApp(pinned, app))
+            || state.HiddenApps.Any(hidden => SameApp(hidden, app)))
         {
             return false;
         }

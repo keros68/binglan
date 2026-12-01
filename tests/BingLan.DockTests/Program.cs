@@ -75,6 +75,7 @@ Run("v31 状态迁移保留个人内容并开启开始菜单入口", TestStartMe
 Run("Dock 状态保存与加载往返保留顺序与取值", TestDockStateRoundTrip);
 Run("重复固定项保存后应去重", TestDockStateDuplicatePinsDeduped);
 Run("隐藏的应用不出现在 Dock 且可恢复", TestDockHiddenApps);
+Run("已固定应用不被跨身份隐藏项吞掉窗口组且隔离浏览器 PWA", TestDockHiddenPinnedCrossIdentity);
 Run("总览卡和独立托盘临时持有前台时 Dock 评估原窗口", TestDockForegroundRules);
 Run("文件夹与文件固定项：识别、去重、不匹配运行窗口", TestPathPins);
 Run("文件夹与文件固定项保存往返且不进入主题导出", TestPathPinsPersistAndStayOutOfThemes);
@@ -1726,6 +1727,106 @@ static void TestDockHiddenApps()
     DockPinRules.Normalize(state);
     AssertEqual(1, state.HiddenApps.Count, "规范化应去重隐藏列表");
     AssertEqual("Tool", state.HiddenApps[0].DisplayName, "缺少名称时用可执行文件名");
+}
+
+static void TestDockHiddenPinnedCrossIdentity()
+{
+    const string chromeExe = @"C:\Program Files\Google\Chrome\Application\chrome.exe";
+    const string doubaoStub = @"C:\Users\me\AppData\Local\Doubao\Doubao.exe";
+    const string doubaoReal = @"C:\Users\me\AppData\Local\Doubao\app-1.2.3\Doubao.exe";
+
+    var chromeWindow = Window(10, 1001, "Chrome - 文档", "Chrome", chromeExe, isForeground: false);
+    var doubaoWindow = Window(11, 1002, "豆包", "Doubao.ChatApp", doubaoReal, isForeground: false);
+    var pwaWindow = Window(12, 1003, "Web 应用", "Chrome._crx_demoapp", chromeExe, isForeground: false);
+    var groups = WindowGrouping.Group([chromeWindow, doubaoWindow, pwaWindow]);
+
+    // 存量脏配置：固定项存 exe / launcher stub，隐藏项存运行组 AUMID + exe
+    var chromePin = new DockPinnedApp { DisplayName = "Chrome", ExecutablePath = chromeExe };
+    var doubaoPin = new DockPinnedApp { DisplayName = "豆包", ExecutablePath = doubaoStub };
+    var chromeHidden = DockPinRules.CreateFromGroup(groups.First(g => g.Windows.Contains(chromeWindow)), "Chrome")!;
+    var doubaoHidden = DockPinRules.CreateFromGroup(groups.First(g => g.Windows.Contains(doubaoWindow)), "豆包")!;
+    var pwaHidden = DockPinRules.CreateFromGroup(groups.First(g => g.Windows.Contains(pwaWindow)), "Web 应用")!;
+
+    var composed = DockItemComposer.Compose(
+        [chromePin, doubaoPin],
+        groups,
+        [chromeHidden, doubaoHidden, pwaHidden]);
+
+    AssertEqual(2, composed.Count, "仅保留两个已固定应用，未固定的被隐藏 PWA 不应出现");
+    Assert(composed[0].Group is not null && composed[0].IsRunning,
+        "Chrome 固定项不应被跨身份残留隐藏项吞掉窗口组");
+    Assert(composed[1].Group is not null && composed[1].IsRunning,
+        "豆包启动器 stub 固定项不应被跨身份残留隐藏项吞掉窗口组");
+
+    // Pin 清理跨身份隐藏项，但必须隔离浏览器本体与 PWA
+    var state = new DockState();
+    Assert(DockPinRules.Hide(state, chromeHidden), "隐藏未固定的 Chrome 应成功");
+    Assert(DockPinRules.Hide(state, doubaoHidden), "隐藏未固定的豆包应成功");
+    Assert(DockPinRules.Hide(state, pwaHidden), "隐藏未固定的 Chrome PWA 应成功");
+
+    Assert(DockPinRules.Pin(state, chromePin), "按 exe 固定 Chrome 应成功");
+    Assert(DockPinRules.Pin(state, doubaoPin), "按 stub 固定豆包应成功");
+    AssertEqual(1, state.HiddenApps.Count, "固定 Chrome 与豆包应清除对应跨身份隐藏项，但保留 PWA 隐藏项");
+    AssertEqual("Chrome._crx_demoapp", state.HiddenApps[0].AppUserModelId, "浏览器固定项不应误删 PWA 隐藏项");
+
+    // 两个不同 AUMID 的同宿主 PWA 不应判为同一应用
+    var otherPwa = new DockPinnedApp
+    {
+        DisplayName = "另一 PWA",
+        AppUserModelId = "Chrome._crx_other",
+        ExecutablePath = chromeExe
+    };
+    Assert(!DockPinRules.SameApp(pwaHidden, otherPwa), "不同 AUMID 的同宿主 PWA 不应判为同一应用");
+    Assert(!DockPinRules.SameApp(chromePin, pwaHidden), "浏览器本体与 PWA 不应判为同一应用");
+
+    // 快捷方式固定 PWA A（chrome_proxy.exe --app-id=alpha）不应与同宿主 PWA B（demoapp）或 Chrome 本体撞键
+    const string chromeProxyExe = @"C:\Program Files\Google\Chrome\Application\chrome_proxy.exe";
+    var pwaAShortcut = new DockPinnedApp
+    {
+        DisplayName = "PWA A",
+        ExecutablePath = chromeProxyExe,
+        Arguments = "--profile-directory=Default --app-id=alpha"
+    };
+    var pwaBShortcut = new DockPinnedApp
+    {
+        DisplayName = "PWA B",
+        ExecutablePath = chromeProxyExe,
+        Arguments = "--profile-directory=Default --app-id=demoapp"
+    };
+    var pwaGenericShortcut = new DockPinnedApp
+    {
+        DisplayName = "通用网页应用",
+        ExecutablePath = chromeExe,
+        Arguments = "--app=https://example.com"
+    };
+    Assert(!DockPinRules.SameApp(pwaAShortcut, pwaHidden), "不同 app-id 的 PWA 快捷方式与运行中 PWA 不应判为同一应用");
+    Assert(!DockPinRules.SameApp(pwaAShortcut, pwaBShortcut), "两个不同 app-id 的同宿主 PWA 快捷方式不应判为同一应用");
+    Assert(!DockPinRules.SameApp(pwaGenericShortcut, pwaHidden), "无 app-id 的 --app 快捷方式不应误判为已隐藏的 PWA");
+    Assert(DockPinRules.SameApp(pwaBShortcut, pwaHidden), "chrome_proxy.exe 同 app-id 快捷方式应识别为同一 PWA");
+
+    // 无 AUMID 的普通 Chrome 窗口也不应被 PWA 快捷方式误命中
+    var plainChromeWindow = Window(13, 1004, "普通浏览器", null, chromeExe, isForeground: false);
+    var plainChromeGroup = WindowGrouping.Group([plainChromeWindow])[0];
+    var pwaGroup = groups.First(g => g.Windows.Contains(pwaWindow));
+    Assert(!DockPinRules.Matches(pwaAShortcut, plainChromeGroup), "PWA A 快捷方式不应命中无 AUMID 的普通 Chrome 窗口");
+    Assert(!DockPinRules.Matches(pwaGenericShortcut, plainChromeGroup), "通用 --app 快捷方式不应命中无 AUMID 的普通 Chrome 窗口");
+    Assert(DockPinRules.Matches(pwaBShortcut, pwaGroup), "chrome_proxy.exe PWA B 快捷方式应能匹配 chrome.exe 的运行窗口组");
+
+    var pwaComposed = DockItemComposer.Compose([pwaAShortcut, pwaBShortcut], [pwaGroup, plainChromeGroup], [pwaHidden]);
+    AssertEqual(3, pwaComposed.Count, "PWA A、PWA B 与普通 Chrome 窗口应分别独立存在");
+    Assert(pwaComposed[0].Group is null, "PWA A 快捷方式绝不应吸附 PWA B 的窗口组");
+    Assert(pwaComposed[1].Group == pwaGroup && pwaComposed[1].IsRunning, "PWA B 快捷方式应正确认领自己的运行窗口组");
+
+    // 同一 DockState 内可以同时固定 Chrome 本体、PWA A 和 PWA B，互不撞身份键
+    Assert(DockPinRules.Pin(state, pwaAShortcut), "已固定 Chrome 时仍应能固定 PWA A 快捷方式");
+    AssertEqual(1, state.HiddenApps.Count, "固定 PWA A 不应误删 PWA B 的隐藏记录");
+    Assert(DockPinRules.Pin(state, pwaBShortcut), "已固定 PWA A 时仍应能同时固定同宿主 PWA B 快捷方式");
+    AssertEqual(0, state.HiddenApps.Count, "固定同 app-id 的 PWA B 应清除其跨身份隐藏记录");
+
+    // 已固定应用不允许再被写入隐藏列表（包括跨身份调用）
+    Assert(!DockPinRules.Hide(state, chromeHidden), "已固定的 Chrome 不应再被跨身份隐藏");
+    Assert(!DockPinRules.Hide(state, doubaoHidden), "已固定的豆包不应再被跨身份隐藏");
+    AssertEqual(0, state.HiddenApps.Count, "拒绝隐藏已固定应用后隐藏列表不应增长");
 }
 
 static void TestDockPinCreateFromGroup()
