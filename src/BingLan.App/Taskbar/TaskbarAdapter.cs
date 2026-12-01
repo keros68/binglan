@@ -1179,8 +1179,15 @@ internal sealed class TaskbarAdapter : IDisposable
 
     private void SetStatus(TaskbarMode mode, string problem)
     {
+        var changed = ActiveMode != mode || !string.Equals(Problem, problem, StringComparison.Ordinal);
         ActiveMode = mode;
         Problem = problem;
+        if (changed)
+        {
+            Services.RuntimeDiagnostics.Record(
+                "Taskbar",
+                string.IsNullOrEmpty(problem) ? $"mode={mode} ok" : $"mode={mode} problem={problem}");
+        }
         StatusChanged?.Invoke();
     }
 

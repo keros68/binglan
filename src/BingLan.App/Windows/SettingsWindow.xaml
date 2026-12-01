@@ -3902,6 +3902,43 @@
                         </local:SettingsRow>
                     </local:SettingsGroup>
 
+                    <TextBlock Style="{StaticResource SectionHeaderStyle}" Text="问题诊断与反馈" local:SettingsSearch.Keywords="日志 诊断 摘要 崩溃 卡顿 报错 邮箱 反馈 bug"/>
+                    <Border Style="{StaticResource SettingsPanelStyle}">
+                        <StackPanel>
+                            <TextBlock Margin="0,0,0,10"
+                                       Style="{StaticResource CaptionStyle}"
+                                       Text="遇到难以描述或本机偶发的问题时，可复制诊断摘要发到群里，或导出完整日志压缩包发送至 keros68@qq.com。日志已自动脱敏，不含称呼、城市、待办、便签、文件路径与窗口标题。"/>
+                            <CheckBox x:Name="DiagnosticRecordingCheckBox"
+                                      HorizontalAlignment="Left"
+                                      Content="本次运行录制详细诊断日志（重启自动关闭）"
+                                      Checked="DiagnosticRecordingCheckBox_Changed"
+                                      Unchecked="DiagnosticRecordingCheckBox_Changed"/>
+                            <TextBlock Margin="24,4,0,0"
+                                       Style="{StaticResource CaptionStyle}"
+                                       Text="开启后会额外记录 Dock 唤醒、托盘、全屏避让、任务栏与多屏切换状态；复现问题后再复制摘要或导出完整日志。"/>
+                            <WrapPanel Margin="0,12,0,0">
+                                <Button x:Name="CopyDiagnosticSummaryButton"
+                                        Style="{StaticResource AccentButtonStyle}"
+                                        Content="复制诊断摘要"
+                                        Click="CopyDiagnosticSummary_Click"/>
+                                <Button x:Name="ExportDiagnosticBundleButton"
+                                        Margin="8,0,0,0"
+                                        Content="导出完整日志…"
+                                        Click="ExportDiagnosticBundle_Click"/>
+                                <Button x:Name="EmailDiagnosticFeedbackButton"
+                                        Margin="8,0,0,0"
+                                        Content="邮件反馈"
+                                        AutomationProperties.Name="发送问题反馈邮件到 keros68@qq.com"
+                                        Click="EmailDiagnosticFeedback_Click"/>
+                            </WrapPanel>
+                            <TextBlock x:Name="DiagnosticStatusText"
+                                       Margin="0,10,0,0"
+                                       AutomationProperties.LiveSetting="Polite"
+                                       Style="{StaticResource CaptionStyle}"
+                                       Visibility="Collapsed"/>
+                        </StackPanel>
+                    </Border>
+
                     <TextBlock Style="{StaticResource SectionHeaderStyle}" Text="退出"/>
                     <local:SettingsGroup>
                         <local:SettingsRow Header="退出冰蓝桌面"

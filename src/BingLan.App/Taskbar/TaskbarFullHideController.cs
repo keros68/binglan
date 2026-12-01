@@ -511,6 +511,7 @@ internal sealed class TaskbarFullHideController : IDisposable
 
     private void Fail(string reason)
     {
+        RuntimeDiagnostics.Record("Taskbar.FullHide", $"failed reason={reason}");
         Stop();
         Failed?.Invoke(reason);
     }

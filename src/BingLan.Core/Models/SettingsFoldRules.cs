@@ -64,7 +64,7 @@ public static class SettingsFoldRules
         new(SettingsNavigationRules.TopBarPageKey, SettingsNavigationRules.TopBarPageKey, 7, [TopBarAdvancedFold]),
         new(SettingsNavigationRules.TaskbarPageKey, SettingsNavigationRules.TaskbarPageKey, 3, []),
         new(SettingsNavigationRules.LauncherPageKey, SettingsNavigationRules.LauncherPageKey, 6, [LauncherMoreFold]),
-        new(SettingsNavigationRules.GeneralPageKey, SettingsNavigationRules.GeneralPageKey, 7, [GeneralMoreFold])
+        new(SettingsNavigationRules.GeneralPageKey, SettingsNavigationRules.GeneralPageKey, 8, [GeneralMoreFold])
     ];
 
     private static readonly Dictionary<string, string> ControlToFold = new(StringComparer.Ordinal)

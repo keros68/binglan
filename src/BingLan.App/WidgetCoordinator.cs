@@ -222,6 +222,7 @@ public sealed partial class WidgetCoordinator : IDisposable
         _dock.IsTemporaryTaskbarRevealActive = () => _taskbarFullHide.IsTemporarySwitchRevealActive;
         _dock.TryRevealHiddenTaskbarAsync = monitor => _taskbarFullHide.RevealTemporarilyForSwitchAsync(monitor);
         StartupLog.Open(_store.DataDirectory);
+        RuntimeDiagnostics.Open(_store.DataDirectory);
         UiDiagnostics.Start(
             Dispatcher.CurrentDispatcher,
             _store.DataDirectory,
@@ -849,7 +850,11 @@ public sealed partial class WidgetCoordinator : IDisposable
     }
 
     // Runs after monitors are added, removed or rearranged, or scaling changes.
-    private void OnDisplaySettingsChanged(object? sender, EventArgs e) => OnDisplayLayoutChanged();
+    private void OnDisplaySettingsChanged(object? sender, EventArgs e)
+    {
+        RuntimeDiagnostics.RecordDetail("Display", $"DisplaySettingsChanged monitors={MonitorCatalog.GetAll().Count}");
+        OnDisplayLayoutChanged();
+    }
 
     // Cards go back to where they last sat on the arrangement now in use; an arrangement
     // seen for the first time gathers its cards fully into view.
@@ -1050,6 +1055,7 @@ public sealed partial class WidgetCoordinator : IDisposable
 
         var generation = ++_gameModeTransitionGeneration;
         _gameModeActive = active;
+        RuntimeDiagnostics.Record("GameMode", active ? "enabled" : "disabled");
         _deferredGameModeTaskbarRestore = false;
         SyncUnclaimedDesktopWindow();
         _topBarEnvironment.UpdatePeripheralBatterySource();
@@ -2025,6 +2031,11 @@ public sealed partial class WidgetCoordinator : IDisposable
                 PrimaryTodoId = () => ScreenProfileAccessor.GetPrimaryTodoId(_state, screenKey: null),
                 DataDirectory = _store.DataDirectory,
                 OpenDataDirectory = OpenDataDirectory,
+                IsDiagnosticRecordingEnabled = () => RuntimeDiagnostics.IsDetailedRecordingEnabled,
+                SetDiagnosticRecordingEnabled = enabled =>
+                    RuntimeDiagnostics.SetDetailedRecordingEnabled(enabled, BuildDiagnosticEnvironmentSnapshot()),
+                BuildDiagnosticSummary = () => RuntimeDiagnostics.BuildSummary(BuildDiagnosticEnvironmentSnapshot()),
+                ExportDiagnosticBundle = path => RuntimeDiagnostics.ExportBundle(path, BuildDiagnosticEnvironmentSnapshot()),
                 CreateBackup = () =>
                 {
                     CaptureAll();
@@ -3791,6 +3802,88 @@ public sealed partial class WidgetCoordinator : IDisposable
     {
         Directory.CreateDirectory(_store.DataDirectory);
         Process.Start(new ProcessStartInfo(_store.DataDirectory) { UseShellExecute = true });
+    }
+
+    private DiagnosticEnvironmentSnapshot BuildDiagnosticEnvironmentSnapshot()
+    {
+        var liveMonitors = MonitorCatalog.GetAll();
+        var monitorInfos = new List<DiagnosticMonitorInfo>(liveMonitors.Count);
+        for (var i = 0; i < liveMonitors.Count; i++)
+        {
+            var m = liveMonitors[i];
+            monitorInfos.Add(new DiagnosticMonitorInfo(
+                Index: i + 1,
+                IsPrimary: m.IsPrimary,
+                Width: m.Bounds.Width,
+                Height: m.Bounds.Height,
+                DpiPercent: (int)(m.Dpi * 100 / 96),
+                WorkLeft: m.WorkingArea.Left,
+                WorkTop: m.WorkingArea.Top,
+                WorkWidth: m.WorkingArea.Width,
+                WorkHeight: m.WorkingArea.Height));
+        }
+
+        var match = DesktopModeRules.Match(_state.Dock, _state.Taskbar, _state.TopBar);
+        var modeName = match.Mode switch
+        {
+            DesktopMode.AppleStyle => "通透苹果桌面",
+            DesktopMode.IceBlueHybrid => "冰蓝经典",
+            _ => "原生桌面"
+        };
+        var modeSummary = match.Differences.Count == 0
+            ? modeName
+            : $"{modeName}（自定义 {match.Differences.Count} 项）";
+
+        var dockSummary = !_state.Dock.IsEnabled
+            ? "关"
+            : $"{_state.Dock.Edge}/{_state.Dock.VisibilityMode}" +
+              (_state.Dock.ReleaseWhenMaximized ? "/最大化让位" : string.Empty);
+
+        var taskbarSummary = _taskbarFullHide.IsActive
+            ? "完全隐藏(运行中)"
+            : _state.Taskbar.FullHide
+                ? $"完全隐藏(未生效:{ReadTaskbarFullHideStatus().Status})"
+                : string.IsNullOrEmpty(_taskbar.Problem)
+                    ? $"{_state.Taskbar.Mode}(当前:{_taskbar.ActiveMode})"
+                    : $"{_state.Taskbar.Mode}(当前:{_taskbar.ActiveMode}，异常:{_taskbar.Problem})";
+
+        var topBarSummary = !_state.TopBar.IsEnabled
+            ? "关"
+            : $"{_state.TopBar.DisplayMode}/{_state.TopBar.VisibilityMode}";
+
+        var cleanDesktopSummary = _state.CleanDesktopEnabled
+            ? $"开(未归类={(_state.UnclaimedDesktopEnabled ? "开" : "关")})"
+            : "关";
+
+        var multiScreenEnabled = _state.MultiScreen?.IsEnabled == true;
+        var savedScreenCount = _state.MultiScreen?.Screens.Count ?? 0;
+        var multiScreenSummary = multiScreenEnabled
+            ? $"每屏独立(档案:{savedScreenCount})"
+            : "共用桌面";
+
+        return new DiagnosticEnvironmentSnapshot(
+            AppVersion: StartupLog.BuildVersion,
+            OsVersion: RuntimeDiagnostics.ReadOsVersionDescription(),
+            Is64BitProcess: Environment.Is64BitProcess,
+            CultureName: System.Globalization.CultureInfo.CurrentCulture.Name,
+            OemCodePage: System.Globalization.CultureInfo.CurrentCulture.TextInfo.OEMCodePage,
+            IsElevated: Environment.IsPrivilegedProcess,
+            ElevatedHelperEnabled: _state.Dock.AllowElevatedWindowControl,
+            ElevatedHelperRunning: _dock.IsElevatedHelperRunning,
+            IsRemoteSession: TaskbarNativeMethods.GetSystemMetrics(TaskbarNativeMethods.SmRemoteSession) != 0,
+            InteractiveQa: _interactiveQa,
+            CapturedAt: DateTimeOffset.Now,
+            Monitors: monitorInfos,
+            DesktopModeSummary: modeSummary,
+            DockSummary: dockSummary,
+            TaskbarSummary: taskbarSummary,
+            TopBarSummary: topBarSummary,
+            CleanDesktopSummary: cleanDesktopSummary,
+            MultiScreenSummary: multiScreenSummary,
+            GameModeActive: _gameModeActive,
+            DetailedRecordingEnabled: RuntimeDiagnostics.IsDetailedRecordingEnabled,
+            ActiveWidgetCount: _windows.Count,
+            FileBoxCount: _state.FileBoxes.Count);
     }
 
     private FileBoxState? EnsureUnclaimedDesktopBox()

@@ -2063,10 +2063,24 @@ public partial class IceBlueDockWindow : Window
                 return;
             }
             if (!revealResult.Succeeded && revealResult.OpenTrayRecommended
-                && revealResult.DirectTrayProcessIds is { Count: > 0 } directTrayPids
-                && await Tray.TrayReader.TryInvokeUniqueByProcessIdsAsync(directTrayPids, cancellationToken))
+                && revealResult.DirectTrayProcessIds is { Count: > 0 } directTrayPids)
             {
-                return;
+                var targetExe = System.IO.Path.GetFileName(launchTarget.ExecutablePath) ?? "app";
+                var woke = await Tray.TrayReader.TryInvokeUniqueByProcessIdsAsync(directTrayPids, cancellationToken);
+                Services.RuntimeDiagnostics.Record(
+                    "Dock.Wake",
+                    $"target={targetExe} path=DirectTray pids={directTrayPids.Count} result={(woke ? "ok" : "fallback")}");
+                if (woke)
+                {
+                    return;
+                }
+            }
+            else if (!revealResult.Succeeded)
+            {
+                var targetExe = System.IO.Path.GetFileName(launchTarget.ExecutablePath) ?? "app";
+                Services.RuntimeDiagnostics.Record(
+                    "Dock.Wake",
+                    $"target={targetExe} path=RevealOrLaunch result=failed openTray={revealResult.OpenTrayRecommended} elevation={revealResult.BlockedByElevation}");
             }
             if (!IsInvocationCurrent(generation))
             {
@@ -2224,12 +2238,19 @@ public partial class IceBlueDockWindow : Window
             }
             if (!result.Succeeded && result.OpenTrayRecommended)
             {
+                var targetExe = System.IO.Path.GetFileName(targetPin.ExecutablePath) ?? "app";
                 var attentionPids = new HashSet<uint>(instanceProcessIds);
                 if (latest.ProcessId != 0) attentionPids.Add(latest.ProcessId);
-                if (attentionPids.Count > 0
-                    && await Tray.TrayReader.TryInvokeUniqueByProcessIdsAsync(attentionPids, cancellationToken))
+                if (attentionPids.Count > 0)
                 {
-                    return;
+                    var woke = await Tray.TrayReader.TryInvokeUniqueByProcessIdsAsync(attentionPids, cancellationToken);
+                    Services.RuntimeDiagnostics.Record(
+                        "Dock.Wake",
+                        $"target={targetExe} path=AttentionDirectTray pids={attentionPids.Count} result={(woke ? "ok" : "fallback")}");
+                    if (woke)
+                    {
+                        return;
+                    }
                 }
                 if (!IsInvocationCurrent(generation))
                 {
@@ -2239,8 +2260,14 @@ public partial class IceBlueDockWindow : Window
                 if ((TryOpenTrayWithAttention?.Invoke(monitorHandle, attentionPids)
                         ?? TryOpenTrayForApplication?.Invoke(monitorHandle)) == true)
                 {
+                    Services.RuntimeDiagnostics.Record(
+                        "Dock.Wake",
+                        $"target={targetExe} path=OpenTrayPanel pids={attentionPids.Count}");
                     return;
                 }
+                Services.RuntimeDiagnostics.Record(
+                    "Dock.Wake",
+                    $"target={targetExe} path=AttentionFallback result=failed");
             }
             ReportCommandResultWithAnchor(result, anchor);
         }
@@ -4163,6 +4190,9 @@ public partial class IceBlueDockWindow : Window
     // widened) placement; the completion restores the strip placement and hides.
     private void BeginSmartHide()
     {
+        Services.RuntimeDiagnostics.RecordDetail(
+            "Dock.Hide",
+            $"begin morph={MorphEnabled} trueFullScreen={_trueFullScreenForeground} handleAllowed={_handleAllowed}");
         CloseActionHint();
         StopMagnification(animateReturn: false);
         if (!MorphEnabled

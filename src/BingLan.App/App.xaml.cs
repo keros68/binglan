@@ -270,6 +270,7 @@ public partial class App : System.Windows.Application
         _exitWait?.Unregister(null);
         _exitSignal?.Dispose();
         Services.UiDiagnostics.Stop();
+        Services.RuntimeDiagnostics.Stop();
         _coordinator?.Dispose();
         _singleInstanceGate?.Dispose();
         base.OnExit(e);

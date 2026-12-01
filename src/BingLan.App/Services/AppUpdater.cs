@@ -145,6 +145,7 @@ public sealed class AppUpdater : IDisposable
             IsBusy = false;
             if (result.Status == UpdateCheckStatus.Failed)
             {
+                RuntimeDiagnostics.Record("Update", $"check failed manual={manual} reason={result.ErrorMessage}");
                 if (result.RetryAfterUtc is { } retryAfter)
                 {
                     _retryAfterUtc = retryAfter;
@@ -242,6 +243,7 @@ public sealed class AppUpdater : IDisposable
             }
             catch (UpdateDownloadException exception)
             {
+                RuntimeDiagnostics.Record("Update", $"download failed reason={exception.Message}");
                 IsBusy = false;
                 Status = $"下载失败：{exception.Message}";
                 OnChanged();
@@ -249,6 +251,7 @@ public sealed class AppUpdater : IDisposable
             }
             catch (Exception exception)
             {
+                RuntimeDiagnostics.Record("Update", $"download exception type={exception.GetType().Name}");
                 StartupLog.Write($"下载更新异常：{exception.GetType().Name}: {exception.Message}");
                 IsBusy = false;
                 Status = "下载失败：发生意外错误，请稍后重试";

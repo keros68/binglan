@@ -199,11 +199,20 @@ internal sealed partial class TrayPanelWindow : Window
                     if (!_closed) HiddenIconsLoadFinished?.Invoke();
                 }
             }
+            Services.RuntimeDiagnostics.RecordDetail("Tray", $"refresh count={snapshot?.Entries.Length ?? 0}");
             return snapshot is not null;
         }
         catch (OperationCanceledException) when (_closed) { }
-        catch (TimeoutException) { _readMessage = "读取超时，可再次刷新。"; }
-        catch (Exception) { _readMessage = "无法读取托盘，可再次刷新。"; }
+        catch (TimeoutException)
+        {
+            Services.RuntimeDiagnostics.Record("Tray", "refresh result=timeout");
+            _readMessage = "读取超时，可再次刷新。";
+        }
+        catch (Exception exception)
+        {
+            Services.RuntimeDiagnostics.Record("Tray", $"refresh result=error type={exception.GetType().Name}");
+            _readMessage = "无法读取托盘，可再次刷新。";
+        }
         finally
         {
             _refreshing = false;
@@ -527,6 +536,14 @@ internal sealed partial class TrayPanelWindow : Window
                     if (reveal is { Ready: true }) result = await InvokeIconAsync();
                     else if (reveal is { Ready: false }) result = "taskbar-unavailable";
                 }
+            }
+            if (result is ("invoked" or "context-opened"))
+            {
+                Services.RuntimeDiagnostics.RecordDetail("Tray", $"invoke context={contextMenu} result={result}");
+            }
+            else
+            {
+                Services.RuntimeDiagnostics.Record("Tray", $"invoke context={contextMenu} result={result}");
             }
             if (_closed) return;
             if (_anchored && result is ("invoked" or "context-opened"))

@@ -411,6 +411,9 @@ internal static class WindowCommandService
             {
                 var call = await elevatedHelper.ExecuteAsync(
                     ElevatedWindowOperation.RestoreAndFocus, handle, targetPid, cancellationToken);
+                RuntimeDiagnostics.Record(
+                    "Dock.Elevated",
+                    $"op=RestoreAndFocus decision={decision} result={(call.Succeeded ? "ok" : call.CommunicationFailed ? "commFailed" : $"win32={call.Win32Error}")}");
                 if (call.Succeeded)
                 {
                     return new WindowCommandResult(true, $"已切换到 {name}");
@@ -418,11 +421,20 @@ internal static class WindowCommandService
                 return BuildHelperExecutionFailureResult(call, name, ElevatedWindowOperation.RestoreAndFocus);
             }
 
+            RuntimeDiagnostics.Record(
+                "Dock.Elevated",
+                $"op=RestoreAndFocus decision={decision} start={startStatus}");
             if (startStatus is ElevatedHelperStartStatus.HelperMissing or ElevatedHelperStartStatus.Failed)
             {
                 return BuildHelperStartFailureResult(
                     startStatus, handle, targetPid, name, ElevatedWindowOperation.RestoreAndFocus);
             }
+        }
+        else if (targetElevation == WindowElevationStatus.Elevated)
+        {
+            RuntimeDiagnostics.Record(
+                "Dock.Elevated",
+                $"op=RestoreAndFocus blocked decision={decision} allowed={allowElevatedWindowControl} helperRunning={elevatedHelper?.IsRunning == true}");
         }
 
         return fallback with

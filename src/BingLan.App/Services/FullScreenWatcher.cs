@@ -165,6 +165,9 @@ internal sealed class FullScreenWatcher : IDisposable
         GameLikeFullScreenMonitorHandle = nextGameLikeMonitor;
         _visibleFullScreenMonitors.Clear();
         _visibleFullScreenMonitors.UnionWith(nextVisibleMonitors);
+        RuntimeDiagnostics.RecordDetail(
+            "Fullscreen",
+            $"fg={RuntimeDiagnostics.DescribeWindowSafe(foreground)} full={fullScreen} true={trueFullScreen} gameLike={gameLikeFullScreen} visibleMonitors={nextVisibleMonitors.Count}");
         Changed?.Invoke();
     }
 

@@ -108,6 +108,8 @@ internal sealed class DockHost : IDisposable
     internal bool IsVisibleOnMonitor(string monitorKey) =>
         _windows.TryGetValue(monitorKey, out var window) && window.ActiveDesktopHandles().Any();
 
+    internal bool IsElevatedHelperRunning => _elevatedHelper.IsRunning;
+
     internal void SetSuppressed(bool suppressed)
     {
         if (_suppressed == suppressed)

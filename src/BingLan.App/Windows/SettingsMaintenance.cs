@@ -99,6 +99,10 @@ public sealed class SettingsMaintenance
     public Func<Guid?> PrimaryTodoId { get; init; } = () => null;
     public string DataDirectory { get; init; } = string.Empty;
     public Action OpenDataDirectory { get; init; } = () => { };
+    public Func<bool> IsDiagnosticRecordingEnabled { get; init; } = () => false;
+    public Action<bool> SetDiagnosticRecordingEnabled { get; init; } = _ => { };
+    public Func<string> BuildDiagnosticSummary { get; init; } = () => string.Empty;
+    public Action<string> ExportDiagnosticBundle { get; init; } = _ => { };
     public Func<string> CreateBackup { get; init; } = () => string.Empty;
     public Func<IReadOnlyList<string>> ListBackups { get; init; } = () => [];
     public Func<string, bool> DeleteBackup { get; init; } = _ => false;
