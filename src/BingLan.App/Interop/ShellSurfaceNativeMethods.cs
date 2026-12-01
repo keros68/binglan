@@ -24,6 +24,10 @@ internal static class ShellSurfaceNativeMethods
     private const int TokenElevationClass = 20;
     private const int ErrorAccessDenied = 5;
     private const string QuickSettingsClass = "ControlCenterWindow";
+    private const string ShellPopupClass = "Xaml_WindowedPopupClass";
+    private const int ShellPopupMinWidth = 200;
+    private const int ShellPopupMaxWidth = 1600;
+    private const int ShellPopupMinHeight = 200;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct Input
@@ -172,6 +176,18 @@ internal static class ShellSurfaceNativeMethods
             return false;
         }
 
+        // Explorer keeps Shell_TrayWnd as the foreground window while the Win+X quick-link
+        // menu, shell jump lists and the tray overflow are drawn by an owned XAML popup.
+        // Full-hide taskbar mode parks the tray off screen, so its own rectangle says
+        // nothing about the visible flyout: measure the popup and yield to that instead.
+        if (surfaceKind == BingLan.Core.Dock.SystemSurfaceKind.Taskbar
+            && TryGetExplorerPopupBounds(out var popupBounds))
+        {
+            surfaceKind = BingLan.Core.Dock.SystemSurfaceKind.TaskbarPopup;
+            bounds = popupBounds;
+            return true;
+        }
+
         if ((surfaceKind is BingLan.Core.Dock.SystemSurfaceKind.Taskbar or BingLan.Core.Dock.SystemSurfaceKind.TaskbarPopup)
             && (!DockNativeMethods.IsWindowVisible(window) || NativeMethods.IsWindowCloaked(window)))
         {
@@ -188,6 +204,62 @@ internal static class ShellSurfaceNativeMethods
         }
         return true;
     }
+
+    /// <summary>
+    /// Bounds of the largest visible Explorer-owned XAML popup. Shell flyouts such as the
+    /// Win+X quick-link menu live in a <c>Xaml_WindowedPopupClass</c> window while the
+    /// foreground window stays <c>Shell_TrayWnd</c>; with full-hide taskbar mode that tray
+    /// window sits off screen, so only the popup carries a rectangle worth yielding to.
+    /// </summary>
+    internal static bool TryGetExplorerPopupBounds(out BingLan.Core.Dock.PixelRect bounds)
+    {
+        bounds = default;
+        var found = false;
+        DockNativeMethods.EnumWindows((window, _) =>
+        {
+            if (!TryMeasureExplorerPopup(window, out var candidate)
+                || candidate.Width < ShellPopupMinWidth
+                || candidate.Width > ShellPopupMaxWidth
+                || candidate.Height < ShellPopupMinHeight
+                || candidate.Height <= bounds.Height)
+            {
+                return true;
+            }
+
+            bounds = candidate;
+            found = true;
+            return true;
+        }, 0);
+        return found;
+    }
+
+    private static bool TryMeasureExplorerPopup(nint window, out BingLan.Core.Dock.PixelRect bounds)
+    {
+        bounds = default;
+        if (!DockNativeMethods.IsWindowVisible(window)
+            || NativeMethods.IsWindowCloaked(window)
+            || ClassNameOf(window) != ShellPopupClass
+            || !BingLan.Core.Dock.ShellSurfaceWindows.IsExplorer(ProcessNameOf(window)))
+        {
+            return false;
+        }
+
+        if (!TryGetFrameBounds(window, out var rect))
+        {
+            return false;
+        }
+
+        bounds = new BingLan.Core.Dock.PixelRect(rect.Left, rect.Top, rect.Right, rect.Bottom);
+        return bounds.HasArea;
+    }
+
+    private static bool TryGetFrameBounds(nint window, out DockNativeMethods.NativeRect rect) =>
+        (DockNativeMethods.DwmGetWindowAttribute(
+            window, DockNativeMethods.DwmwaExtendedFrameBounds, out rect,
+            Marshal.SizeOf<DockNativeMethods.NativeRect>()) == 0
+            && rect.Right > rect.Left && rect.Bottom > rect.Top)
+        || (DockNativeMethods.GetWindowRect(window, out rect)
+            && rect.Right > rect.Left && rect.Bottom > rect.Top);
 
     internal static bool IsStartMenuForeground()
     {
