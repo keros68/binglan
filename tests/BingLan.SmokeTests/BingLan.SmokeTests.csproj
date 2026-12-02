@@ -8,4 +8,16 @@
   <ItemGroup>
     <ProjectReference Include="../../src/BingLan.Core/BingLan.Core.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- 真实页面 fixture（副机真跟班 /music/search 整页），解析器测试用。 -->
+    <Content Include="Fixtures\search-netease.html" CopyToOutputDirectory="PreserveNewest" />
+    <!-- P2 真实页面 fixture（2026-12-02 副机真跟班抓取的裁剪样本：页头+前 2 卡原文）。 -->
+    <Content Include="Fixtures\toplists.html" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Fixtures\recommend.html" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Fixtures\toplist_songs-netease.html" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Fixtures\playlist-netease.html" CopyToOutputDirectory="PreserveNewest" />
+    <!-- P3 补项二真实页面 fixture（2026-12-02 副机真跟班未登录态裁剪样本，0 卡形态）。 -->
+    <Content Include="Fixtures\user_playlists-unlogged-all-trimmed.html" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Fixtures\user_playlists-unlogged-sources-netease-qq-trimmed.html" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

@@ -1,0 +1,232 @@
+<!-- Fixture: GET /music/user_playlists (no params), spare companion 127.0.0.1:18765, 2026-12-02, unlogged state. Full page 91772 bytes, HTTP 200, 0 playlist-card. Trimmed: head+error banner (lines 1-110) and source tabs/panels section (lines 360-475) of the original. -->
+﻿<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="referrer" content="no-referrer">
+    <title>music-dl - 聚合搜索与解析</title>
+    <link rel="icon" href="/music/icon.png" type="image/png">
+    
+    <link rel="stylesheet" href="/music/style.css">
+    <link rel="stylesheet" href="/music/videogen.css">
+    
+    <link rel="stylesheet" href="/music/vendor/aplayer/APlayer.min.css">
+    <link rel="stylesheet" href="/music/vendor/fontawesome/css/all.min.css">
+    <link rel="stylesheet" href="/music/vendor/sakana/sakana.min.css"/>
+</head>
+<body>
+<div id="nav-progress-bar" class="nav-progress-bar" aria-hidden="true"></div>
+
+
+<div class="right-toolbar">
+    <button type="button" id="right-toolbar-toggle" class="right-toolbar-toggle" title="折叠侧边工具栏（可拖动调整位置）" aria-label="折叠侧边工具栏" aria-expanded="true">
+        <i class="fa-solid fa-chevron-right" aria-hidden="true"></i>
+    </button>
+    
+    <div class="rt-btn" onclick="openSystemConfig()" title="系统配置"><i class="fa-solid fa-gear"></i></div>
+    <button type="button" id="scheduled-playback-toolbar-button" class="rt-btn rt-btn-scheduled-playback" onclick="openScheduledPlaybackModal()" title="定时停止" aria-label="定时停止" aria-haspopup="dialog" aria-controls="scheduledPlaybackModal">
+        <i class="fa-solid fa-stopwatch" aria-hidden="true"></i>
+        <span id="scheduled-playback-toolbar-badge" class="rt-scheduled-badge" aria-hidden="true" hidden></span>
+    </button>
+    <form id="auth-float-form" class="rt-form" action="/music/logout" method="post" title="登录">
+        <button id="auth-float-button" type="submit"><i id="auth-float-icon" class="fa-solid fa-right-to-bracket"></i></button>
+    </form>
+    <button type="button" id="download-records-button" class="rt-btn rt-btn-download-records" onclick="openDownloadRecordsModal()" title="下载管理" aria-label="下载管理">
+        <i class="fa-solid fa-download"></i>
+        <span class="rt-download-records-dot" aria-hidden="true"></span><span id="download-queue-badge" class="queue-badge" hidden></span>
+    </button>
+    <div class="rt-btn" onclick="openPlaybackHistoryModal()" title="播放历史"><i class="fa-solid fa-clock"></i></div>
+
+    
+
+    <div class="rt-separator"></div>
+
+    
+    <div class="rt-btn" onclick="scrollToTop()" title="回到顶部"><i class="fa-solid fa-arrow-up"></i></div>
+    <div id="locate-current-track" class="rt-btn" onclick="scrollToCurrentPlaying()" title="定位当前播放歌曲" aria-label="定位当前播放歌曲" hidden><i class="fa-solid fa-headphones"></i></div>
+</div>
+
+<div class="container">
+    
+<div class="search-box">
+    <h1 class="brand-title"><a href="https://github.com/guohuiyuan/go-music-dl" target="_blank" rel="noopener" class="brand-title-link" title="访问 go-music-dl GitHub 仓库"><span class="brand-note" aria-hidden="true">🎵</span><span class="brand-text">music-dl</span></a></h1>
+    <form action="/music/search" method="get" id="search-form">
+        <input type="hidden" name="page" value="1">
+        <input type="hidden" name="page_size" id="page-size-hidden" value="50">
+        <div class="search-type-switch">
+            <label class="type-option">
+                <input type="radio" name="type" value="song"
+                    
+                    onchange="toggleSearchType(this.value)">
+                <span>单曲搜索</span>
+            </label>
+            <label class="type-option">
+                <input type="radio" name="type" value="playlist"
+                    checked
+                    onchange="toggleSearchType(this.value)">
+                <span>歌单搜索</span>
+            </label>
+            <label class="type-option">
+                <input type="radio" name="type" value="album"
+                    
+                    onchange="toggleSearchType(this.value)">
+                <span>专辑搜索</span>
+            </label>
+        </div>
+
+        <div class="input-group">
+            <input type="text" id="search-keyword" name="q" value="我的歌单" placeholder="搜索歌单、创建者，或直接粘贴歌单链接" required autocomplete="off">
+            <button type="submit" class="search-btn" title="搜索" aria-label="搜索"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i></button>
+        </div>
+
+        <div class="quick-actions" aria-label="快捷入口">
+            <button type="button" class="btn-pill btn-pill-recommend" onclick="goToRecommend()">
+                <i class="fa-solid fa-fire"></i> 每日推荐歌单
+            </button>
+            <button type="button" class="btn-pill btn-pill-category" onclick="goToPlaylistCategories()">
+                <i class="fa-solid fa-table-cells-large"></i> 歌单分类
+            </button>
+            <button type="button" class="btn-pill btn-pill-rank" onclick="goToTopLists()">
+                <i class="fa-solid fa-ranking-star"></i> 排行榜
+            </button>
+            <button type="button" class="btn-pill btn-pill-mine" onclick="goToUserPlaylists()">
+                <i class="fa-solid fa-heart"></i> 我的歌单
+            </button>
+            <button type="button" class="btn-pill btn-pill-fav" onclick="openCollectionManager()">
+                <i class="fa-solid fa-folder-open"></i> 本地歌单
+            </button>
+            <button type="button" class="btn-pill btn-pill-fav" onclick="openLocalMusicPage()">
+                <i class="fa-solid fa-music"></i> 本地音乐
+            </button>
+        </div>
+
+        
+        <div class="error-msg">
+            <i class="fa-solid fa-circle-exclamation"></i> 全部来源加载失败：网易云音乐、QQ音乐、酷狗音乐、汽水音乐、Spotify
+        </div>
+        
+
+        
+        <div class="source-selector" id="source-selector">
+
+<!-- ... trimmed ... -->
+
+
+    
+
+
+
+
+
+    
+
+
+
+
+<section class="category-panel playlist-tabs-panel" data-tabs-id="user-playlists">
+    <header class="category-panel-header">
+        <div class="category-panel-title">
+            <h2><i class="fa-solid fa-heart"></i> 我收藏的歌单</h2>
+            <p>查看已登录平台中你创建和收藏的歌单，未登录的渠道请先在设置中扫码登录。</p>
+        </div>
+    </header>
+
+    <div class="category-source-tabs" role="tablist">
+        
+        <button type="button"
+            class="category-source-tab is-active"
+            role="tab"
+            data-target="playlist-tabs-user-playlists-netease"
+            onclick="switchCategorySource(this)">
+            <span class="category-source-tab-name">网易云音乐</span>
+            <span class="category-source-tab-count">0</span>
+        </button>
+        
+        <button type="button"
+            class="category-source-tab"
+            role="tab"
+            data-target="playlist-tabs-user-playlists-qq"
+            onclick="switchCategorySource(this)">
+            <span class="category-source-tab-name">QQ音乐</span>
+            <span class="category-source-tab-count">0</span>
+        </button>
+        
+        <button type="button"
+            class="category-source-tab"
+            role="tab"
+            data-target="playlist-tabs-user-playlists-kugou"
+            onclick="switchCategorySource(this)">
+            <span class="category-source-tab-name">酷狗音乐</span>
+            <span class="category-source-tab-count">0</span>
+        </button>
+        
+        <button type="button"
+            class="category-source-tab"
+            role="tab"
+            data-target="playlist-tabs-user-playlists-soda"
+            onclick="switchCategorySource(this)">
+            <span class="category-source-tab-name">汽水音乐</span>
+            <span class="category-source-tab-count">0</span>
+        </button>
+        
+        <button type="button"
+            class="category-source-tab"
+            role="tab"
+            data-target="playlist-tabs-user-playlists-spotify"
+            onclick="switchCategorySource(this)">
+            <span class="category-source-tab-name">Spotify</span>
+            <span class="category-source-tab-count">0</span>
+        </button>
+        
+    </div>
+
+    <div class="category-source-panels">
+        
+        <div class="category-source-panel is-active"
+             id="playlist-tabs-user-playlists-netease"
+             role="tabpanel">
+            
+            <div class="category-source-empty error"><i class="fa-solid fa-circle-exclamation"></i> netease user playlists require cookie</div>
+            
+        </div>
+        
+        <div class="category-source-panel"
+             id="playlist-tabs-user-playlists-qq"
+             role="tabpanel">
+            
+            <div class="category-source-empty error"><i class="fa-solid fa-circle-exclamation"></i> qq user playlists require cookie</div>
+            
+        </div>
+        
+        <div class="category-source-panel"
+             id="playlist-tabs-user-playlists-kugou"
+             role="tabpanel">
+            
+            <div class="category-source-empty error"><i class="fa-solid fa-circle-exclamation"></i> kugou user playlists require userid cookie</div>
+            
+        </div>
+        
+        <div class="category-source-panel"
+             id="playlist-tabs-user-playlists-soda"
+             role="tabpanel">
+            
+            <div class="category-source-empty error"><i class="fa-solid fa-circle-exclamation"></i> soda user playlists require cookie</div>
+            
+        </div>
+        
+        <div class="category-source-panel"
+             id="playlist-tabs-user-playlists-spotify"
+             role="tabpanel">
+            
+            <div class="category-source-empty error"><i class="fa-solid fa-circle-exclamation"></i> spotify user playlists: spotify user playlists require access_token or refresh_token with playlist-read-private scope</div>
+            
+        </div>
+        
+    </div>
+</section>
+
+
+
+
+<!-- ... trimmed ... -->

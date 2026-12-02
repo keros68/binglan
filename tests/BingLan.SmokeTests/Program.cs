@@ -170,6 +170,21 @@ Run("清空待办与隐藏快捷入口在重启和迁移后不复活", TestEmpty
 Run("多屏独立档案、逐屏栏设置、旧配置迁移与混合缩放", MultiScreenTests.RunAll);
 Run("外设电量服务：CLI 数组解析、并发取消、刷新间隔与陈旧快照", PeripheralBatteryTests.RunAll);
 Run("诊断摘要格式化、脱敏规则、邮件链接长度上限与完整日志白名单打包", DiagnosticReportTests.RunAll);
+Run("音乐播放器卡：LRC 解析、播放列表与播放模式、状态往返、v77 迁移与状态服务契约", MusicPlayerTests.RunAll);
+Run("在线音乐：搜索页解析（真实 fixture）、源清单 Normalize 与 v77 迁移", MusicOnlineTests.RunAll);
+Run("音乐迁移：76 富样本升 77 数据逐项保留与源序定版（12 家）", MusicMigrationTests.RunAll);
+Run("音乐迁移 Schema 77：76 样本 spotify 残留摘除、12 家设置保留且幂等", MusicMigrationTests.RunLegacySourcePurge);
+Run("设置页音乐面板刷新接线：选中刷新链直呼 RefreshMusicPanel、面板不嵌套", SettingsMusicRefreshWiringTests.RunAll);
+Run("设置页账号区归类：扫码区只剩四家真扫码、汽水划入折叠区粘贴 Cookie 名单", SettingsMusicRefreshWiringTests.RunAccountSourceClassification);
+Run("设置页 XAML 结构：SelectedMusicPanel 不嵌套于任何其他 Selected*Panel", SettingsMusicRefreshWiringTests.RunXamlStructure);
+Run("在线音乐 P3 补项一：内部凭据规则与一键登录决策表", MusicOnlineTests.RunAuthAdditions);
+Run("在线音乐 P3 补项二：我的歌单 URL 拼法与未登录样本解析", MusicOnlineTests.RunMyPlaylistsAdditions);
+Run("在线音乐 P3 追加：汽水短信拼 key、qq_wx 映射与 Cookie 全量保存规则", MusicOnlineTests.RunQrCookieAdditions);
+Run("在线音乐 P3 追加：搜索结果按源序分组与高优先级去重替换", MusicOnlineTests.RunSearchOrderingAdditions);
+Run("在线音乐 P3 追加：我的歌单平台筛选钮集与本地过滤", MusicOnlineTests.RunMineFilterAdditions);
+Run("音乐卡歌曲行来源图标：12 平台＋local 映射齐全、行内无来源文字、ToolTip/UIA 名保留平台名", MusicSourceIconTests.RunAll);
+Run("音乐历史来源：换源替身记原条目、存量凭平台 ID 回填、多义/本地不动、正在播放区来源图标接线", MusicHistorySourceTests.RunAll);
+Run("滚轮转发换算：整格行数、亚格累积与反向抵消", WheelScrollMathTests.Run);
 Run("继承 RedirectionGuard 时的重新启动判定与命令行拼接", RedirectionGuardRelaunchTests.Run);
 
 if (failures.Count > 0)
