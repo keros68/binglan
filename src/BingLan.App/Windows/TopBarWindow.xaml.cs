@@ -105,15 +105,6 @@ internal interface ITopBarEnvironment
     Task<ScheduledShutdownResult> CancelScheduledShutdownAsync() =>
         Task.FromResult(new ScheduledShutdownResult(false, "定时关机暂不可用。"));
 
-    /// <summary>Puts the machine to sleep (S3/S0ix as configured by Windows).</summary>
-    Task<bool> SleepSystemAsync() => Task.FromResult(false);
-
-    /// <summary>Restarts the machine after closing apps politely.</summary>
-    Task<bool> RestartSystemAsync() => Task.FromResult(false);
-
-    /// <summary>Powers the machine off after closing apps politely.</summary>
-    Task<bool> ShutdownSystemAsync() => Task.FromResult(false);
-
     IReadOnlySet<uint> ReadActiveAttentionProcessIds() => EmptyAttentionProcessIds;
 
     private static readonly HashSet<uint> EmptyAttentionProcessIds = [];
@@ -275,7 +266,6 @@ public sealed partial class TopBarWindow : Window
     private long? _flyoutPointerLeftSinceTick;
     private nint _flyoutOpenedForegroundWindow;
     private Popup? _peripheralFlyout;
-    private Popup? _powerFlyout;
     private PeripheralBatterySnapshot? _peripheralFlyoutSnapshot;
     private StackPanel? _peripheralRoot;
     private string? _peripheralSignature;
@@ -1032,8 +1022,6 @@ public sealed partial class TopBarWindow : Window
     private const string GlyphVolume2 = "\uE994";
     private const string GlyphVolume3 = "\uE995";
     private const string GlyphBatteryUnknown = "\uE996";
-    // Segoe MDL2 "PowerButton"
-    private const string GlyphPower = "\uE7E8";
 
     // Battery0..Battery10 sit at E850..E859 plus E83F; the charging variants follow the
     // same order from E85A, with BatteryCharging10 at EA93.
@@ -1179,17 +1167,6 @@ public sealed partial class TopBarWindow : Window
                         ToggleBatteryFlyout(batteryBtn);
                     }
                 }, GlyphBatteryUnknown);
-                break;
-            case TopBarModuleKind.Power:
-                // 电源：点击弹出 睡眠 / 重启 / 关机，行为与 Windows 电源菜单一致。
-                AddModule(TopBarModuleKind.Power, panel, "电源", () =>
-                {
-                    if (_modules.TryGetValue(TopBarModuleKind.Power, out var powerEl)
-                        && powerEl is Button powerBtn)
-                    {
-                        TogglePowerFlyout(powerBtn);
-                    }
-                }, GlyphPower);
                 break;
             case TopBarModuleKind.PeripheralBattery:
                 // 点击显示外设电量明细。
@@ -2148,164 +2125,6 @@ public sealed partial class TopBarWindow : Window
         UpdateForegroundTimerInterval();
     }
 
-    /// <summary>电源浮层：睡眠 / 重启 / 关机，与 Windows 电源菜单同样的三项。</summary>
-    private void TogglePowerFlyout(Button button)
-    {
-        if (_powerFlyout?.IsOpen == true)
-        {
-            ClosePowerFlyout();
-            return;
-        }
-
-        CloseFlyoutsBeforeOpening();
-
-        var highContrast = AccessibilityThemeManager.IsHighContrastEnabled || SystemParameters.HighContrast;
-        var look = ResolveSystemFlyoutLook(highContrast);
-        const double width = 236;
-        var card = CreateSystemFlyoutCard(highContrast, look, width);
-        card.Child = BuildPowerCard(highContrast, look.Palette);
-        var flyout = CreateSystemFlyoutPopup(button, card, look, width, closed =>
-        {
-            if (ReferenceEquals(_powerFlyout, closed))
-            {
-                _powerFlyout = null;
-            }
-        });
-        _powerFlyout = flyout;
-        flyout.IsOpen = true;
-        OnFlyoutOpened();
-    }
-
-    private FrameworkElement BuildPowerCard(bool highContrast, TopBarFlyoutPalette flyoutPalette)
-    {
-        var inkBrush = highContrast ? SystemColors.WindowTextBrush : FrozenBrush(flyoutPalette.Foreground);
-        var mutedOpacity = highContrast ? 1.0 : 0.68;
-        var panel = new StackPanel();
-
-        panel.Children.Add(new TextBlock
-        {
-            Text = "电源",
-            Foreground = inkBrush,
-            FontWeight = FontWeights.SemiBold,
-            FontSize = 13,
-            Margin = new Thickness(6, 0, 6, 8)
-        });
-
-        panel.Children.Add(CreatePowerActionRow(
-            "\uE708", "睡眠", "让电脑进入睡眠，唤醒后继续", highContrast, flyoutPalette, inkBrush, mutedOpacity,
-            () => _ = RunPowerActionAsync(() => _environment.SleepSystemAsync(), "睡眠")));
-
-        panel.Children.Add(CreatePowerActionRow(
-            "\uE777", "重启", "重启电脑（会先请应用保存）", highContrast, flyoutPalette, inkBrush, mutedOpacity,
-            () => ConfirmAndRunPowerAction("确定要重启电脑吗？", "重启", () => _environment.RestartSystemAsync())));
-
-        panel.Children.Add(CreatePowerActionRow(
-            "\uE7E8", "关机", "关闭电脑（会先请应用保存）", highContrast, flyoutPalette, inkBrush, mutedOpacity,
-            () => ConfirmAndRunPowerAction("确定要关闭电脑吗？", "关机", () => _environment.ShutdownSystemAsync())));
-
-        panel.Children.Add(new Border
-        {
-            Height = 1,
-            Margin = new Thickness(4, 6, 4, 6),
-            Background = highContrast ? SystemColors.WindowTextBrush : FrozenBrush(flyoutPalette.Divider)
-        });
-
-        panel.Children.Add(CreatePowerActionRow(
-            "\uE713", "更多电源选项…", "打开 Windows 电源与电池设置", highContrast, flyoutPalette, inkBrush, mutedOpacity,
-            () =>
-            {
-                ClosePowerFlyout();
-                _environment.OpenSystemSettings("ms-settings:powersleep");
-            }));
-
-        return panel;
-    }
-
-    private Button CreatePowerActionRow(
-        string glyph,
-        string title,
-        string description,
-        bool highContrast,
-        TopBarFlyoutPalette flyoutPalette,
-        Brush inkBrush,
-        double mutedOpacity,
-        Action onClick)
-    {
-        var row = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal };
-        row.Children.Add(new TextBlock
-        {
-            Text = glyph,
-            FontFamily = StatusIconFont,
-            FontSize = 14,
-            Width = 22,
-            Foreground = inkBrush,
-            VerticalAlignment = VerticalAlignment.Center
-        });
-        row.Children.Add(new TextBlock
-        {
-            Text = title,
-            Foreground = inkBrush,
-            FontSize = 12.5,
-            VerticalAlignment = VerticalAlignment.Center
-        });
-
-        var button = CreateInputMethodActionButton(
-            highContrast,
-            isActive: false,
-            flyoutPalette,
-            content: row,
-            automationName: $"{title}：{description}");
-        SetModuleGlassToolTip(button, description);
-        button.Click += (_, _) => onClick();
-        return button;
-    }
-
-    private void ConfirmAndRunPowerAction(string question, string actionName, Func<Task<bool>> action)
-    {
-        var owner = Window.GetWindow(this);
-        var answer = owner is null
-            ? MessageBox.Show(question, "冰蓝桌面", MessageBoxButton.OKCancel, MessageBoxImage.Question)
-            : MessageBox.Show(owner, question, "冰蓝桌面", MessageBoxButton.OKCancel, MessageBoxImage.Question);
-        if (answer != MessageBoxResult.OK)
-        {
-            return;
-        }
-
-        ClosePowerFlyout();
-        _ = RunPowerActionAsync(action, actionName);
-    }
-
-    private async Task RunPowerActionAsync(Func<Task<bool>> action, string actionName)
-    {
-        ClosePowerFlyout();
-        bool ok;
-        try
-        {
-            ok = await action().ConfigureAwait(true);
-        }
-        catch (Exception)
-        {
-            ok = false;
-        }
-
-        if (!ok && !_closing)
-        {
-            MessageBox.Show(
-                Window.GetWindow(this),
-                $"{actionName}未能执行，系统拒绝了本次请求。",
-                "冰蓝桌面",
-                MessageBoxButton.OK,
-                MessageBoxImage.Warning);
-        }
-    }
-
-    private void ClosePowerFlyout()
-    {
-        _powerFlyout?.SetCurrentValue(Popup.IsOpenProperty, false);
-        _powerFlyout = null;
-        UpdateForegroundTimerInterval();
-    }
-
     private void UpdateForegroundTimerInterval()
     {
         if (_appBar is null || _closing)
@@ -2318,7 +2137,6 @@ public sealed partial class TopBarWindow : Window
             && _inputMethodFlyout is null
             && _searchPopup is null
             && _peripheralFlyout is null
-            && _powerFlyout is null
             && !HasAnySystemFlyoutRef
             ? FullScreenCheckInterval
             : SmartHideCheckInterval;
@@ -3149,7 +2967,6 @@ public sealed partial class TopBarWindow : Window
         if (_inputMethodFlyout?.IsOpen == true) CloseInputMethodFlyout();
         if (HasOpenSystemFlyout) CloseSystemFlyouts();
         if (_peripheralFlyout?.IsOpen == true) ClosePeripheralBatteryFlyout();
-        if (_powerFlyout?.IsOpen == true) ClosePowerFlyout();
         _flyoutPointerLeftSinceTick = null;
         _flyoutOpenedForegroundWindow = 0;
     }

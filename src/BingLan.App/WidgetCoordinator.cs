@@ -21,10 +21,6 @@ namespace BingLan.App;
 
 public sealed partial class WidgetCoordinator : IDisposable
 {
-    // 顶栏被要求隐藏的原因：免打扰/游戏模式，以及“显示桌面图标时隐藏顶栏”。
-    private const string TopBarSuppressGameMode = "gameMode";
-    private const string TopBarSuppressDesktopIcons = "desktopIcons";
-
     private static readonly DesktopComponentKind[] InformationComponentKinds =
     [
         DesktopComponentKind.TimeDate,
@@ -413,7 +409,6 @@ public sealed partial class WidgetCoordinator : IDisposable
             return;
         }
 
-        RunShellStep("顶栏随桌面图标联动", () => _ = SyncTopBarDesktopIconsAsync());
         RunShellStep("桌面空白双击监听", () => _ = SyncDesktopDoubleClickWatcher());
         _settingsWindow?.RefreshCleanDesktopSettings();
 
@@ -1100,12 +1095,12 @@ public sealed partial class WidgetCoordinator : IDisposable
             }
             else
             {
-                _topBar.SetSuppressed(TopBarSuppressGameMode, true);
+                _topBar.SetSuppressed(true);
             }
         }
         else
         {
-            _topBar.SetSuppressed(TopBarSuppressGameMode, false);
+            _topBar.SetSuppressed(false);
             _dock.SetSuppressed(false);
             SyncTaskbarWithTopBar();
             if (_pendingDisplayLayoutSync && !_fullScreenWatcher.IsGameLikeFullScreenInFront)
@@ -1153,9 +1148,9 @@ public sealed partial class WidgetCoordinator : IDisposable
             return;
         }
 
-        if (!HasPendingTaskbarFullHideRestore() && !_topBar.IsSuppressedBy(TopBarSuppressGameMode))
+        if (!HasPendingTaskbarFullHideRestore() && !_topBar.IsSuppressed)
         {
-            _topBar.SetSuppressed(TopBarSuppressGameMode, true);
+            _topBar.SetSuppressed(true);
             RefreshInformationCardVisibility();
             UpdateSamplingMode();
         }
@@ -2621,7 +2616,6 @@ public sealed partial class WidgetCoordinator : IDisposable
                 _temporaryNativeDesktopActive = true;
                 _widgetsHiddenByNativeToggle = hidWidgets;
                 _nativeToggleVersion = _desktopToggleVersion;
-                await SyncTopBarDesktopIconsAsync();
             }
             else
             {
@@ -2632,7 +2626,6 @@ public sealed partial class WidgetCoordinator : IDisposable
                 }
                 _temporaryNativeDesktopActive = false;
                 RestoreWidgetsHiddenByNativeToggle();
-                await SyncTopBarDesktopIconsAsync();
             }
         }
         finally
@@ -2786,42 +2779,6 @@ public sealed partial class WidgetCoordinator : IDisposable
                 : string.Empty;
 
     /// <summary>
-    /// 让顶栏跟随桌面图标：显示 Windows 桌面图标时顶栏让位，图标被清爽桌面隐藏时顶栏回来。
-    /// 每次都重新读一次系统里的真实图标状态，避免状态标记与实际不一致时卡住。
-    /// </summary>
-    private async Task SyncTopBarDesktopIconsAsync()
-    {
-        if (_isExiting || _exitRequested || _sessionEndedHandled)
-        {
-            return;
-        }
-
-        if (!_state.TopBar.HideWhenDesktopIconsVisible)
-        {
-            _topBar.SetSuppressed(TopBarSuppressDesktopIcons, false);
-            return;
-        }
-
-        bool iconsHidden;
-        try
-        {
-            iconsHidden = await _cleanDesktop.AreIconsHiddenNowAsync();
-        }
-        catch (Exception exception)
-        {
-            Debug.WriteLine($"读取桌面图标显示状态失败：{exception.Message}");
-            return;
-        }
-
-        if (_isExiting || _exitRequested || _sessionEndedHandled)
-        {
-            return;
-        }
-
-        _topBar.SetSuppressed(TopBarSuppressDesktopIcons, !iconsHidden);
-    }
-
-    /// <summary>
     /// Whether the desktop icons are hidden while clean desktop is off — the orphaned
     /// leftover of a lost checkpoint, which the settings page offers to restore.
     /// </summary>
@@ -2850,7 +2807,6 @@ public sealed partial class WidgetCoordinator : IDisposable
             _cleanDesktopRecovered = restored
                 && CleanDesktopAdapter.IsOriginalStateKnown(CleanDesktopCheckpointPath(_store.DataDirectory));
             _ = SyncDesktopDoubleClickWatcher();
-            await SyncTopBarDesktopIconsAsync();
             return restored ? "桌面图标已恢复" : "仍未能恢复，可稍后再试";
         }
         finally
@@ -2885,9 +2841,7 @@ public sealed partial class WidgetCoordinator : IDisposable
                 SetCleanDesktopPreference(false);
                 SyncGlobalHotkeys();
                 ScheduleSave();
-                var iconsRestored = await _cleanDesktop.DisableAsync();
-                await SyncTopBarDesktopIconsAsync();
-                return iconsRestored
+                return await _cleanDesktop.DisableAsync()
                     ? "桌面图标已恢复"
                     : "桌面图标未能恢复，可点“重新恢复”再试";
             }
@@ -2911,7 +2865,6 @@ public sealed partial class WidgetCoordinator : IDisposable
             // a known history, so the original state is known again from here on.
             _cleanDesktopRecovered |= problem.Length == 0;
             _ = SyncDesktopDoubleClickWatcher();
-            await SyncTopBarDesktopIconsAsync();
             ScheduleSave();
             return problem.Length == 0
                 ? "桌面图标已隐藏，可从快捷入口打开此电脑、回收站、下载和桌面"
@@ -4766,8 +4719,7 @@ public sealed partial class WidgetCoordinator : IDisposable
     private sealed class TopBarEnvironment(WidgetCoordinator owner) : ITopBarEnvironment
     {
         private volatile bool _weatherInFlight;
-        // 外设电量的数据来源：配置好的 BatteryHub 可执行文件路径，或 MyFinder 电量缓存目录。
-        private string? _batterySourceKey;
+        private string? _batteryHubPath;
         private PeripheralBatteryService? _peripheralBattery;
         private Task? _peripheralRefresh;
         private CancellationTokenSource? _peripheralCancellation;
@@ -4837,34 +4789,26 @@ public sealed partial class WidgetCoordinator : IDisposable
         public void UpdatePeripheralBatterySource()
         {
             var settings = owner._state.TopBar;
-            var active = !owner._isExiting && !owner._sessionEndedHandled && !owner._gameModeActive
-                && owner._topBar.HasWindow && TopBarRules.IsModuleOn(settings.Modules, TopBarModuleKind.PeripheralBattery);
-            // BatteryHub 优先；没配置时退回本机 MyFinder 的电量缓存，两者都没有就视为未配置。
-            var batteryHubPath = active ? BatteryHubCli.GetConfiguredPath(settings.BatteryHubExecutablePath) : null;
-            var myFinderDirectory = active && batteryHubPath is null
-                ? MyFinderBatteryCli.GetCacheDirectory()
+            var path = !owner._isExiting && !owner._sessionEndedHandled && !owner._gameModeActive
+                && owner._topBar.HasWindow && TopBarRules.IsModuleOn(settings.Modules, TopBarModuleKind.PeripheralBattery)
+                ? BatteryHubCli.GetConfiguredPath(settings.BatteryHubExecutablePath)
                 : null;
-            var sourceKey = batteryHubPath ?? myFinderDirectory;
-            if (string.Equals(sourceKey, _batterySourceKey, StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(path, _batteryHubPath, StringComparison.OrdinalIgnoreCase))
             {
                 return;
             }
 
             StopPeripheralBattery();
-            if (sourceKey is null)
+            if (path is not null)
             {
-                return;
+                _batteryHubPath = path;
+                _peripheralBattery = new PeripheralBatteryService(token => BatteryHubCli.ReadAsync(path, token));
             }
-
-            _batterySourceKey = sourceKey;
-            _peripheralBattery = batteryHubPath is not null
-                ? new PeripheralBatteryService(token => BatteryHubCli.ReadAsync(batteryHubPath, token))
-                : new PeripheralBatteryService(token => MyFinderBatteryCli.ReadAsync(myFinderDirectory!, token));
         }
 
         public void StopPeripheralBattery()
         {
-            _batterySourceKey = null;
+            _batteryHubPath = null;
             _peripheralBattery = null;
             _peripheralCancellation?.Cancel();
         }
@@ -5132,15 +5076,6 @@ public sealed partial class WidgetCoordinator : IDisposable
 
         public Task<ScheduledShutdownResult> CancelScheduledShutdownAsync() =>
             owner._scheduledShutdown.CancelAsync();
-
-        public async Task<bool> SleepSystemAsync() =>
-            (await owner._scheduledShutdown.SleepNowAsync().ConfigureAwait(false)).Succeeded;
-
-        public async Task<bool> RestartSystemAsync() =>
-            (await owner._scheduledShutdown.ShutdownNowAsync(restart: true).ConfigureAwait(false)).Succeeded;
-
-        public async Task<bool> ShutdownSystemAsync() =>
-            (await owner._scheduledShutdown.ShutdownNowAsync(restart: false).ConfigureAwait(false)).Succeeded;
 
         public IReadOnlySet<uint> ReadActiveAttentionProcessIds()
         {

@@ -104,9 +104,7 @@ public enum TopBarModuleKind
     Search,
     TrayOverflow,
     // 外设电量追加在末尾以免既有枚举值漂移。
-    PeripheralBattery,
-    // 电源按钮（睡眠 / 重启 / 关机）追加在末尾以免既有枚举值漂移。
-    Power
+    PeripheralBattery
 }
 
 public sealed class TopBarModuleSwitches
@@ -124,8 +122,6 @@ public sealed class TopBarModuleSwitches
     public bool TrayOverflow { get; set; } = true;
     // 外设电量需要配置本机 BatteryHub，默认关闭。
     public bool PeripheralBattery { get; set; }
-    // 电源按钮默认开启：点击即显示睡眠 / 重启 / 关机。
-    public bool Power { get; set; } = true;
 
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? ExtensionData { get; set; }
@@ -149,12 +145,6 @@ public sealed class TopBarState
     public const string DefaultSearchHotkey = "Ctrl+Alt+F";
 
     public bool IsEnabled { get; set; }
-
-    /// <summary>
-    /// 显示 Windows 桌面图标时让顶栏让位（清爽桌面隐藏图标时顶栏照常显示）。
-    /// 默认开启：桌面图标可见说明用户正在桌面上操作，顶栏此时会挡住它们。
-    /// </summary>
-    public bool HideWhenDesktopIconsVisible { get; set; } = true;
 
     /// <summary>Bar height in DIPs; clamped by <see cref="TopBarRules.Normalize"/>.</summary>
     public double Height { get; set; } = DefaultHeightDip;
@@ -274,7 +264,6 @@ public static class TopBarRules
     [
         TopBarModuleKind.Battery,
         TopBarModuleKind.PeripheralBattery,
-        TopBarModuleKind.Power,
         TopBarModuleKind.Network,
         TopBarModuleKind.Volume,
         TopBarModuleKind.TrayOverflow,
@@ -524,7 +513,6 @@ public static class TopBarRules
         TopBarModuleKind.Search => "搜索",
         TopBarModuleKind.TrayOverflow => "系统托盘",
         TopBarModuleKind.PeripheralBattery => "外设电量",
-        TopBarModuleKind.Power => "电源",
         _ => kind.ToString()
     };
 
@@ -819,7 +807,6 @@ public static class TopBarRules
         TopBarModuleKind.Search => switches.Search,
         TopBarModuleKind.TrayOverflow => switches.TrayOverflow,
         TopBarModuleKind.PeripheralBattery => switches.PeripheralBattery,
-        TopBarModuleKind.Power => switches.Power,
         _ => false
     };
 
@@ -839,7 +826,6 @@ public static class TopBarRules
             case TopBarModuleKind.Search: switches.Search = on; break;
             case TopBarModuleKind.TrayOverflow: switches.TrayOverflow = on; break;
             case TopBarModuleKind.PeripheralBattery: switches.PeripheralBattery = on; break;
-            case TopBarModuleKind.Power: switches.Power = on; break;
         }
     }
 
