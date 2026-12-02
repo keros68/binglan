@@ -36,6 +36,7 @@ Run("异步处理 Dock 提醒时保留新收到的提醒", TestDiscardAttentionS
 Run("底部与顶部水平居中几何", TestHorizontalCentering);
 Run("左右垂直几何", TestVerticalGeometry);
 Run("固定/运行/活动/分组状态映射", TestDockItemStateMapping);
+Run("固定项名称归一：保存名就是程序文件名时换成规范名称，其余名称与身份保持不变", TestPinnedNameCanonicalizedOnNormalize);
 Run("固定应用关窗后保留后台运行指示，退出后清除", TestDockBackgroundRunning);
 Run("固定应用可在运行时移入运行区，退出后恢复固定顺序", TestSeparateRunningPins);
 Run("AppBar 预留、释放与重建路径", TestAppBarReservation);
@@ -1327,6 +1328,189 @@ static void TestDockItemStateMapping()
     var unpinnedOnly = DockItemComposer.Compose([], groups);
     AssertEqual(2, unpinnedOnly.Count, "没有固定项时只列出运行分组");
     Assert(!unpinnedOnly[0].IsPinned, "纯运行项不应有固定身份");
+}
+
+static void TestPinnedNameCanonicalizedOnNormalize()
+{
+    const string weixinPath = @"C:\Program Files\Tencent\Weixin\Weixin.exe";
+    const string dingtalkPath = @"C:\Apps\DingDing\DingtalkLauncher.exe";
+    const string weixinExeNamePath = @"D:\ExeSuffix\Weixin\Weixin.exe";
+    const string workWeixinPath = @"D:\Work\Weixin\Weixin.exe";
+    const string dualWeixinPath = @"D:\Dual\Weixin\Weixin.exe";
+    const string launcherWeixinPath = @"D:\Launcher\Weixin\Weixin.exe";
+    const string chatBridgePath = @"D:\Tools\ChatBridge.exe";
+    const string portablePath = @"D:\Tools\Portable.exe";
+    const string dingTalkClientPath = @"D:\Apps\DingTalkClient.exe";
+    const string blankWeixinPath = @"D:\Blank\Weixin\Weixin.exe";
+    const string paddedWorkWeixinPath = @"D:\Padded\Weixin\Weixin.exe";
+    const string hiddenWeixinPath = @"D:\Hidden\Weixin\Weixin.exe";
+
+    (string SavedName, string? ExecutablePath, string Expected)[] ruleCases =
+    [
+        ("Weixin", weixinPath, "微信"),
+        ("DingtalkLauncher", dingtalkPath, "钉钉"),
+        ("Weixin.exe", weixinExeNamePath, "微信"),
+        ("  weixin.EXE  ", weixinExeNamePath, "微信"),
+        ("工作微信", workWeixinPath, "工作微信"),
+        ("  工作微信  ", paddedWorkWeixinPath, "  工作微信  "),
+        ("Weixin 2", dualWeixinPath, "Weixin 2"),
+        ("Launcher", launcherWeixinPath, "Launcher"),
+        ("WeChat", chatBridgePath, "WeChat"),
+        ("Portable", portablePath, "Portable"),
+        ("DingtalkLauncher", dingTalkClientPath, "DingtalkLauncher"),
+        ("Weixin", null, "Weixin"),
+        ("  Weixin  ", null, "  Weixin  "),
+        ("Weixin", "   ", "Weixin")
+    ];
+    foreach (var (savedName, executablePath, expected) in ruleCases)
+    {
+        AssertEqual(
+            expected,
+            DockPinRules.CanonicalizeDisplayName(savedName, executablePath),
+            $"显示名归一结果不符合预期（saved={savedName}, exe={executablePath ?? "<null>"}）");
+    }
+
+    var state = new DockState
+    {
+        PinnedApps =
+        [
+            new DockPinnedApp { DisplayName = "Weixin", ExecutablePath = weixinPath },
+            new DockPinnedApp { DisplayName = "DingtalkLauncher", ExecutablePath = dingtalkPath },
+            new DockPinnedApp { DisplayName = "Weixin.exe", ExecutablePath = weixinExeNamePath },
+            new DockPinnedApp { DisplayName = "工作微信", ExecutablePath = workWeixinPath },
+            new DockPinnedApp { DisplayName = "Weixin 2", ExecutablePath = dualWeixinPath },
+            new DockPinnedApp { DisplayName = "Launcher", ExecutablePath = launcherWeixinPath },
+            new DockPinnedApp { DisplayName = "WeChat", ExecutablePath = chatBridgePath },
+            new DockPinnedApp { DisplayName = "Portable", ExecutablePath = portablePath },
+            new DockPinnedApp { DisplayName = "DingtalkLauncher", ExecutablePath = dingTalkClientPath },
+            new DockPinnedApp { DisplayName = "Weixin", AppUserModelId = "Tencent.Weixin.Pin" },
+            DockPinRules.CreateFromPath(@"D:\WeChat")!,
+            new DockPinnedApp { DisplayName = "  ", ExecutablePath = blankWeixinPath },
+            new DockPinnedApp { DisplayName = "  工作微信  ", ExecutablePath = paddedWorkWeixinPath },
+            new DockPinnedApp { DisplayName = "  Weixin  ", AppUserModelId = "Tencent.Weixin.Padded" }
+        ],
+        HiddenApps =
+        [
+            new DockPinnedApp { DisplayName = "Weixin", ExecutablePath = hiddenWeixinPath }
+        ]
+    };
+    string[] expectedNames =
+    [
+        "微信",
+        "钉钉",
+        "微信",
+        "工作微信",
+        "Weixin 2",
+        "Launcher",
+        "WeChat",
+        "Portable",
+        "DingtalkLauncher",
+        "Weixin",
+        "WeChat",
+        "微信",
+        "工作微信",
+        "Weixin"
+    ];
+
+    var pinsBefore = state.PinnedApps.ToArray();
+    var identityKeysBefore = pinsBefore.Select(DockPinRules.IdentityKey).ToArray();
+
+    DockPinRules.Normalize(state);
+    AssertEqual(pinsBefore.Length, state.PinnedApps.Count, "归一不应改变固定项数量");
+    for (var index = 0; index < pinsBefore.Length; index++)
+    {
+        Assert(ReferenceEquals(pinsBefore[index], state.PinnedApps[index]), "归一应保留原固定项顺序与实例");
+        AssertEqual(expectedNames[index], state.PinnedApps[index].DisplayName, "归一后的固定项显示名应符合规则");
+        AssertEqual(identityKeysBefore[index], DockPinRules.IdentityKey(state.PinnedApps[index]), "归一不得改变固定项身份键");
+    }
+    AssertEqual("Weixin", state.HiddenApps.Single().DisplayName, "隐藏列表中的名称不应被固定项归一规则改写");
+
+    DockPinRules.Normalize(state);
+    AssertEqual(pinsBefore.Length, state.PinnedApps.Count, "重复归一不应改变固定项数量");
+    Assert(state.PinnedApps.Select(pin => pin.DisplayName).SequenceEqual(expectedNames), "重复归一应保持幂等");
+    Assert(state.PinnedApps.Select(DockPinRules.IdentityKey).SequenceEqual(identityKeysBefore), "重复归一不得改变身份键");
+    AssertEqual("Weixin", state.HiddenApps.Single().DisplayName, "重复归一后隐藏列表名称应保持不变");
+
+    var notRunning = DockItemComposer.Compose(state.PinnedApps, []);
+    AssertEqual(state.PinnedApps.Count, notRunning.Count, "未运行时固定项数量应保持不变");
+    for (var index = 0; index < state.PinnedApps.Count; index++)
+    {
+        Assert(notRunning[index].IsPinned && !notRunning[index].IsRunning, "未运行固定项状态应为仅固定");
+        AssertEqual(expectedNames[index], notRunning[index].DisplayName, "未运行固定项应使用归一后的名称");
+        Assert(ReferenceEquals(notRunning[index].Pinned, state.PinnedApps[index]), "组合结果应保留原固定项引用");
+        AssertEqual(identityKeysBefore[index], notRunning[index].Key, "未运行固定项身份键应保持不变");
+    }
+
+    var groups = WindowGrouping.Group(
+    [
+        Window(101, 1001, "微信", null, weixinPath),
+        Window(102, 1002, "钉钉", null, dingtalkPath),
+        Window(103, 1003, "微信", null, weixinExeNamePath),
+        Window(104, 1004, "微信", null, workWeixinPath),
+        Window(105, 1005, "微信", null, dualWeixinPath),
+        Window(106, 1006, "微信", null, launcherWeixinPath),
+        Window(107, 1007, "ChatBridge", null, chatBridgePath),
+        Window(108, 1008, "Portable", null, portablePath),
+        Window(109, 1009, "DingTalkClient", null, dingTalkClientPath)
+    ]);
+    var running = DockItemComposer.Compose(state.PinnedApps, groups);
+    AssertEqual(state.PinnedApps.Count, running.Count, "固定项匹配运行窗口后不应产生多余运行项");
+    for (var index = 0; index < state.PinnedApps.Count; index++)
+    {
+        var shouldRun = index < 9;
+        Assert(running[index].IsPinned && running[index].IsRunning == shouldRun, "固定项运行状态应与窗口快照一致");
+        AssertEqual(expectedNames[index], running[index].DisplayName, "运行中与未运行固定项均应使用归一后的名称");
+        Assert(ReferenceEquals(running[index].Pinned, state.PinnedApps[index]), "匹配窗口后应保留原固定项引用");
+    }
+
+    var trayRunning = DockItemComposer.Compose(state.PinnedApps, [], runningTrayExecutables: [weixinPath]);
+    AssertEqual(state.PinnedApps.Count, trayRunning.Count, "托盘后台运行的固定项不应生成重复图标");
+    Assert(trayRunning[0].IsPinned && trayRunning[0].IsRunning && trayRunning[0].IsRunningInBackground,
+        "托盘驻留的固定微信应标为后台运行");
+    AssertEqual("微信", trayRunning[0].DisplayName, "托盘驻留的固定微信应使用归一后的名称");
+
+    var unnormalized = new DockPinnedApp { DisplayName = "Weixin", ExecutablePath = weixinPath };
+    var direct = DockItemComposer.Compose([unnormalized], []);
+    AssertEqual("Weixin", direct[0].DisplayName, "组合阶段应直接使用固定项已保存的显示名");
+
+    var temp = Path.Combine(Path.GetTempPath(), $"BingLan-dock-pin-name-{Guid.NewGuid():N}");
+    try
+    {
+        Directory.CreateDirectory(temp);
+        var store = new LocalStateStore(temp);
+        File.WriteAllText(
+            store.StatePath,
+            $$"""
+            {
+              "SchemaVersion": {{AppState.CurrentSchemaVersion}},
+              "Dock": {
+                "PinnedApps": [
+                  { "DisplayName": "Weixin", "ExecutablePath": "C:\\Program Files\\Tencent\\Weixin\\Weixin.exe" },
+                  { "DisplayName": "工作微信", "ExecutablePath": "D:\\Work\\Weixin\\Weixin.exe" },
+                  { "DisplayName": "  工作微信  ", "ExecutablePath": "D:\\Padded\\Weixin\\Weixin.exe" },
+                  { "DisplayName": "  Weixin  ", "AppUserModelId": "Tencent.Weixin.Padded" }
+                ],
+                "HiddenApps": [
+                  { "DisplayName": "Weixin", "ExecutablePath": "D:\\Hidden\\Weixin\\Weixin.exe" }
+                ]
+              }
+            }
+            """);
+        var loaded = store.Load();
+        AssertEqual(4, loaded.Dock.PinnedApps.Count, "加载状态文件应保留全部固定项");
+        AssertEqual("微信", loaded.Dock.PinnedApps[0].DisplayName, "加载旧配置时应将程序文件名归一为规范名称");
+        AssertEqual("工作微信", loaded.Dock.PinnedApps[1].DisplayName, "加载旧配置时应保留自定义名称");
+        AssertEqual("工作微信", loaded.Dock.PinnedApps[2].DisplayName, "加载旧配置时应去掉自定义名称的首尾空白");
+        AssertEqual("Weixin", loaded.Dock.PinnedApps[3].DisplayName, "加载旧配置时无程序路径固定项应去掉名称首尾空白");
+        AssertEqual("Weixin", loaded.Dock.HiddenApps.Single().DisplayName, "加载旧配置时隐藏列表不应被改写名称");
+    }
+    finally
+    {
+        if (Directory.Exists(temp))
+        {
+            Directory.Delete(temp, recursive: true);
+        }
+    }
 }
 
 static void TestDockBackgroundRunning()

@@ -704,11 +704,40 @@ public static class DockPinRules
             ? null
             : state.MonitorDeviceName.Trim();
 
-        state.PinnedApps = NormalizeApps(state.PinnedApps);
-        state.HiddenApps = NormalizeApps(state.HiddenApps);
+        state.PinnedApps = NormalizeApps(state.PinnedApps, canonicalizeDisplayName: true);
+        state.HiddenApps = NormalizeApps(state.HiddenApps, canonicalizeDisplayName: false);
     }
 
-    private static List<DockPinnedApp> NormalizeApps(List<DockPinnedApp>? apps)
+    /// <summary>
+    /// Returns the canonical app name when the saved name matches the executable's own file name;
+    /// any other saved name is returned unchanged.
+    /// </summary>
+    public static string CanonicalizeDisplayName(string displayName, string? executablePath)
+    {
+        ArgumentNullException.ThrowIfNull(displayName);
+        if (string.IsNullOrWhiteSpace(executablePath))
+        {
+            return displayName;
+        }
+
+        var name = displayName.Trim();
+        if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+        {
+            name = name[..^4];
+        }
+
+        var stem = Path.GetFileNameWithoutExtension(executablePath.Trim().Trim('"'));
+        if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(stem))
+        {
+            return displayName;
+        }
+
+        return string.Equals(name, stem, StringComparison.OrdinalIgnoreCase)
+            ? AppDisplayNameRules.TryResolveCanonicalName(executablePath) ?? displayName
+            : displayName;
+    }
+
+    private static List<DockPinnedApp> NormalizeApps(List<DockPinnedApp>? apps, bool canonicalizeDisplayName)
     {
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var normalized = new List<DockPinnedApp>();
@@ -755,6 +784,10 @@ public static class DockPinRules
                 }
             }
             app.DisplayName = app.DisplayName.Trim();
+            if (canonicalizeDisplayName)
+            {
+                app.DisplayName = CanonicalizeDisplayName(app.DisplayName, app.ExecutablePath);
+            }
             normalized.Add(app);
         }
 
