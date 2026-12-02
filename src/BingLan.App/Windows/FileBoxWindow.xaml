@@ -182,6 +182,16 @@
                     PreviewMouseMove="FileTile_PreviewMouseMove"
                     Click="FileTile_Click"
                     ContextMenu="{StaticResource FileTileContextMenu}">
+                <Button.ToolTip>
+                    <TextBlock>
+                        <TextBlock.Text>
+                            <MultiBinding StringFormat="{}{0}&#x0a;{1}">
+                                <Binding Path="Name"/>
+                                <Binding Path="Path"/>
+                            </MultiBinding>
+                        </TextBlock.Text>
+                    </TextBlock>
+                </Button.ToolTip>
                 <Button.Template>
                     <ControlTemplate TargetType="Button">
                         <Border x:Name="TileSurface"
@@ -237,18 +247,7 @@
                                    FontSize="{StaticResource CardFont.Body}"
                                    TextAlignment="Center"
                                    TextTrimming="CharacterEllipsis"
-                                   Text="{Binding Name}">
-                            <TextBlock.ToolTip>
-                                <TextBlock>
-                                    <TextBlock.Text>
-                                        <MultiBinding StringFormat="{}{0}&#x0a;{1}">
-                                            <Binding Path="Name"/>
-                                            <Binding Path="Path"/>
-                                        </MultiBinding>
-                                    </TextBlock.Text>
-                                </TextBlock>
-                            </TextBlock.ToolTip>
-                        </TextBlock>
+                                   Text="{Binding Name}"/>
                         <TextBlock x:Name="InvalidLabel"
                                    HorizontalAlignment="Center"
                                    Foreground="{DynamicResource WidgetSecondaryTextBrush}"
@@ -287,6 +286,16 @@
                     PreviewMouseMove="FileTile_PreviewMouseMove"
                     Click="FileTile_Click"
                     ContextMenu="{StaticResource FileTileContextMenu}">
+                <Button.ToolTip>
+                    <TextBlock>
+                        <TextBlock.Text>
+                            <MultiBinding StringFormat="{}{0}&#x0a;{1}">
+                                <Binding Path="Name"/>
+                                <Binding Path="Path"/>
+                            </MultiBinding>
+                        </TextBlock.Text>
+                    </TextBlock>
+                </Button.ToolTip>
                 <Button.Template>
                     <ControlTemplate TargetType="Button">
                         <Border x:Name="RowSurface"
@@ -356,18 +365,7 @@
                                    Style="{StaticResource FramelessIconNameTextStyle}"
                                    FontSize="{StaticResource CardFont.Body}"
                                    TextTrimming="CharacterEllipsis"
-                                   Text="{Binding Name}">
-                            <TextBlock.ToolTip>
-                                <TextBlock>
-                                    <TextBlock.Text>
-                                        <MultiBinding StringFormat="{}{0}&#x0a;{1}">
-                                            <Binding Path="Name"/>
-                                            <Binding Path="Path"/>
-                                        </MultiBinding>
-                                    </TextBlock.Text>
-                                </TextBlock>
-                            </TextBlock.ToolTip>
-                        </TextBlock>
+                                   Text="{Binding Name}"/>
                     </DockPanel>
                 </Grid>
             </Button>

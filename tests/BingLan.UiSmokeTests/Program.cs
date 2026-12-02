@@ -3230,6 +3230,36 @@ internal static class Program
     // 图标与列表是同一份映射的两种显示：切换只换模板，不增删映射、不触碰原文件。
     private static void TestFileBoxViewModeSwitch()
     {
+        static void AssertItemToolTips(IReadOnlyList<Button> items, string viewName)
+        {
+            foreach (var item in items)
+            {
+                if (item.DataContext is not FileBoxWindow.FileTile tile)
+                {
+                    throw new InvalidOperationException($"{viewName}条目缺少文件数据上下文");
+                }
+                if (item.ToolTip is not TextBlock tip)
+                {
+                    throw new InvalidOperationException($"{viewName}条目按钮应设置悬停提示");
+                }
+                var binding = BindingOperations.GetMultiBinding(tip, TextBlock.TextProperty);
+                Assert(
+                    binding is not null
+                        && binding.Bindings.Count == 2
+                        && binding.Bindings[0] is Binding { Path.Path: "Name" }
+                        && binding.Bindings[1] is Binding { Path.Path: "Path" }
+                        && binding.StringFormat is string format && format.Contains('\n'),
+                    $"{viewName}条目悬停提示应绑定名称换行路径");
+                var textBlocks = FindVisualChildren<TextBlock>(item).ToList();
+                Assert(
+                    textBlocks.Any(textBlock => Equals(textBlock.Text, tile.Name)),
+                    $"{viewName}条目应包含名称文本");
+                Assert(
+                    textBlocks.All(textBlock => textBlock.ToolTip is null),
+                    $"{viewName}条目名称文本不应设置独立悬停提示");
+            }
+        }
+
         var temp = Path.Combine(Path.GetTempPath(), $"BingLan-view-{Guid.NewGuid():N}");
         Directory.CreateDirectory(temp);
         var fileA = Path.Combine(temp, "文档甲.txt");
@@ -3256,6 +3286,7 @@ internal static class Program
                 .Where(button => button.DataContext is FileBoxWindow.FileTile)
                 .ToList();
             Assert(rows.Count == 2, "列表视图为每个映射渲染一行");
+            AssertItemToolTips(rows, "列表视图");
             Assert(
                 rows.All(row => row.ActualHeight is > 0d and <= 40d),
                 "列表行是紧凑的单行高度");
@@ -3272,6 +3303,11 @@ internal static class Program
                 Equals(list.ItemTemplate, window.TryFindResource("FileTileTemplate")),
                 "可以切回图标视图");
             Assert(list.Items.Count == 2, "切回图标后映射不丢失");
+            var tiles = FindVisualChildren<Button>(window)
+                .Where(button => button.DataContext is FileBoxWindow.FileTile)
+                .ToList();
+            Assert(tiles.Count == 2, "图标视图为每个映射渲染一个图标项");
+            AssertItemToolTips(tiles, "图标视图");
         }
         finally
         {
