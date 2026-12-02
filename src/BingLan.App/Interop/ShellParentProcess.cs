@@ -217,7 +217,7 @@ internal static class ShellParentProcess
             }
             return true;
         }
-        catch (Exception exception) when (exception is EntryPointNotFoundException or DllNotFoundException or OutOfMemoryException)
+        catch (Exception exception) when (exception is EntryPointNotFoundException or DllNotFoundException)
         {
             return false;
         }

@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
+using BingLan.App.Dock;
 using BingLan.App.Windows;
 using BingLan.Core.Models;
 
@@ -73,14 +74,35 @@ internal static class SnapMoveTests
                 throw new InvalidOperationException("吸附不应改变卡片尺寸");
             }
 
-            // Far from the anchor the card follows the pointer exactly.
-            moving.DragTo(cursorX + targetLeft - start.Left + 400, cursorY + targetTop - start.Top + 260);
-            pump();
-            GetWindowRect(movingHandle, out var free);
-            if (free.Left != targetLeft + 400 || free.Top != targetTop + 260)
+            // Far from the anchor the card follows the pointer exactly. Keep the target inside
+            // the work area clear of its edges; fail when the work area is too narrow to also
+            // clear the anchor, and on a short screen keep the snapped top so horizontal
+            // distance alone avoids snapping.
+            var centreX = (snapped.Left + snapped.Right) / 2;
+            var centreY = (snapped.Top + snapped.Bottom) / 2;
+            var monitors = MonitorCatalog.GetAll();
+            var work = (monitors.FirstOrDefault(monitor =>
+                    centreX >= monitor.Bounds.Left && centreX < monitor.Bounds.Right
+                    && centreY >= monitor.Bounds.Top && centreY < monitor.Bounds.Bottom)
+                ?? monitors.FirstOrDefault(monitor => monitor.IsPrimary)
+                ?? monitors[0]).WorkingArea;
+            var clear = (int)Math.Round(96 * scale);
+            var width = snapped.Right - snapped.Left;
+            var height = snapped.Bottom - snapped.Top;
+            var freeLeft = Math.Min(targetLeft + 400, work.Right - clear - width);
+            if (freeLeft < anchorRect.Right + clear)
             {
                 throw new InvalidOperationException(
-                    $"远离其他卡片时不应吸附：期望 {targetLeft + 400},{targetTop + 260}，实际 {free.Left},{free.Top}");
+                    $"屏幕工作区过窄，无法验证远离其他卡片时的精确跟随：工作区右边界 {work.Right}，至少需要 {anchorRect.Right + clear + width + clear}");
+            }
+            var freeTop = Math.Max(snapped.Top, Math.Min(targetTop + 260, work.Bottom - clear - height));
+            moving.DragTo(cursorX + freeLeft - start.Left, cursorY + freeTop - start.Top);
+            pump();
+            GetWindowRect(movingHandle, out var free);
+            if (free.Left != freeLeft || free.Top != freeTop)
+            {
+                throw new InvalidOperationException(
+                    $"远离其他卡片时不应吸附：期望 {freeLeft},{freeTop}，实际 {free.Left},{free.Top}");
             }
 
             // Cost of each drag step, including the render it causes.

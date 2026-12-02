@@ -18,8 +18,6 @@ public partial class App : System.Windows.Application
     /// starts in its place: switching builds without quitting by hand or ending a process.
     /// </summary>
     public const string ReplaceInstanceSwitch = "--replace";
-    public const string RedirectionGuardRelaunchedSwitch =
-        Core.Services.RedirectionGuardRelaunchRules.RelaunchedSwitch;
     private static readonly TimeSpan PreviousInstanceTimeout = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan HandoffWaitMaxTimeout = TimeSpan.FromSeconds(45);
 
