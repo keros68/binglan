@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using System.Windows.Threading;
 using BingLan.App.Interop;
 using BingLan.Core.Desktop;
+using BingLan.Core.TopBar;
 
 namespace BingLan.App.Services;
 
@@ -125,6 +126,36 @@ internal sealed class CleanDesktopAdapter : IDisposable
     }
 
     /// <summary>
+    /// Reads whether Windows desktop icons are currently visible, hidden, or unreachable
+    /// using <see cref="DesktopShellView"/> (<c>FWF_NOICONS</c>) on a background STA thread,
+    /// without collapsing Explorer query failures into <see cref="DesktopIconsVisibility.Visible"/>.
+    /// </summary>
+    internal async Task<DesktopIconsVisibility> ReadIconsVisibilityNowAsync(
+        CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_disableShellMutations)
+        {
+            return IsActive ? DesktopIconsVisibility.Hidden : DesktopIconsVisibility.Visible;
+        }
+        return await RunShellStaAsync(() =>
+        {
+            try
+            {
+                using var view = DesktopShellView.Open();
+                return CleanDesktopRules.AreIconsHidden(view.ReadFolderFlags())
+                    ? DesktopIconsVisibility.Hidden
+                    : DesktopIconsVisibility.Visible;
+            }
+            catch (Exception exception) when (IsShellFailure(exception))
+            {
+                // Explorer may be restarting; keep failure distinct from visible icons.
+                return DesktopIconsVisibility.Unknown;
+            }
+        }, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
     /// Whether the desktop icons are hidden right now. An Explorer that cannot be
     /// reached counts as not hidden, so a transient failure never raises the
     /// settings-page restore prompt.
@@ -136,19 +167,7 @@ internal sealed class CleanDesktopAdapter : IDisposable
         {
             return false;
         }
-        return await RunShellAsync(() =>
-        {
-            try
-            {
-                using var view = DesktopShellView.Open();
-                return CleanDesktopRules.AreIconsHidden(view.ReadFolderFlags());
-            }
-            catch (Exception exception) when (IsShellFailure(exception))
-            {
-                // Explorer may be restarting; the hidden state survives that.
-                return false;
-            }
-        });
+        return await ReadIconsVisibilityNowAsync().ConfigureAwait(false) == DesktopIconsVisibility.Hidden;
     }
 
     /// <summary>
@@ -523,6 +542,40 @@ internal sealed class CleanDesktopAdapter : IDisposable
         try
         {
             return await Task.Run(work);
+        }
+        finally
+        {
+            ShellGate.Release();
+        }
+    }
+
+    private static async Task<T> RunShellStaAsync<T>(
+        Func<T> work,
+        CancellationToken cancellationToken = default)
+    {
+        await ShellGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var completion = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var thread = new Thread(() =>
+            {
+                try
+                {
+                    completion.TrySetResult(work());
+                }
+                catch (Exception exception)
+                {
+                    completion.TrySetException(exception);
+                }
+            })
+            {
+                IsBackground = true,
+                Name = "BingLan.DesktopShellQuery"
+            };
+            thread.SetApartmentState(ApartmentState.STA);
+            thread.Start();
+            return await completion.Task.ConfigureAwait(false);
         }
         finally
         {

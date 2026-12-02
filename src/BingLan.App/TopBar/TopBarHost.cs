@@ -3,6 +3,7 @@ using BingLan.App.Dock;
 using BingLan.App.Windows;
 using BingLan.Core.Models;
 using BingLan.Core.Services;
+using BingLan.Core.TopBar;
 using Microsoft.Win32;
 using System.Windows.Threading;
 
@@ -27,7 +28,7 @@ internal sealed class TopBarHost : IDisposable
     private bool _disposed;
     private bool _desktopShown;
     private bool _desktopTopmost;
-    private bool _suppressed;
+    private TopBarSuppressionReason _suppressionReasons;
 
     internal TopBarHost(
         TopBarState state,
@@ -128,22 +129,39 @@ internal sealed class TopBarHost : IDisposable
         foreach (var window in _windows.Values.ToArray()) window.SetDesktopShown(shown, cardSlot, topmost);
     }
 
-    internal bool IsSuppressed => _suppressed;
+    internal bool IsSuppressed => TopBarVisibilityRules.IsSuppressed(_suppressionReasons);
 
-    internal void SetSuppressed(bool suppressed)
+    internal TopBarSuppressionReason SuppressionReasons => _suppressionReasons;
+
+    internal bool IsSuppressedBy(TopBarSuppressionReason reason) =>
+        TopBarVisibilityRules.IsSuppressedBy(_suppressionReasons, reason);
+
+    internal void SetSuppressed(TopBarSuppressionReason reason, bool suppressed)
     {
-        if (_suppressed == suppressed)
+        if (reason == TopBarSuppressionReason.None)
         {
             return;
         }
-        _suppressed = suppressed;
-        Apply();
+        var previous = _suppressionReasons;
+        var next = TopBarVisibilityRules.UpdateSuppression(previous, reason, suppressed);
+        if (next == previous)
+        {
+            return;
+        }
+        _suppressionReasons = next;
+        if (TopBarVisibilityRules.DidEffectiveSuppressionChange(previous, next))
+        {
+            Apply();
+        }
     }
+
+    internal void SetSuppressed(bool suppressed) =>
+        SetSuppressed(TopBarSuppressionReason.GameMode, suppressed);
 
     internal void Apply()
     {
         if (_disposed || _applying) return;
-        if (_suppressed)
+        if (IsSuppressed)
         {
             Close();
             AvailabilityChanged?.Invoke();
