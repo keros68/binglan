@@ -1,0 +1,556 @@
+<UserControl x:Class="BingLan.App.Windows.ClipboardListView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             FontFamily="{StaticResource UiFont}"
+             Foreground="#FFFFFF"
+             PreviewKeyDown="View_PreviewKeyDown">
+    <UserControl.Resources>
+        <!-- 与面板同源的实底深色：条目卡全不透明、只靠明度差分层，
+             背后的窗口文字和壁纸不透进来。面板与桌面卡共用这一个
+             控件，两边再没有第二套数值。 -->
+        <SolidColorBrush x:Key="ClipPanelControlBrush" Color="#FF2A3646"/>
+        <SolidColorBrush x:Key="ClipPanelBorderBrush" Color="#55FFFFFF"/>
+        <SolidColorBrush x:Key="ClipCardBrush" Color="#FF26303F"/>
+        <SolidColorBrush x:Key="ClipCardHoverBrush" Color="#FF2F3B4F"/>
+        <SolidColorBrush x:Key="ClipCardSelectedBrush" Color="#FF26436B"/>
+        <SolidColorBrush x:Key="ClipCardBorderBrush" Color="#2EFFFFFF"/>
+        <SolidColorBrush x:Key="ClipCardPlaceholderBrush" Color="#FF1A222E"/>
+        <SolidColorBrush x:Key="ClipAccentBrush" Color="#4C9AFF"/>
+        <BooleanToVisibilityConverter x:Key="BoolVis"/>
+        <Style x:Key="ClipRowContainerStyle" TargetType="ListBoxItem">
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Margin" Value="0,0,0,8"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <ContentPresenter HorizontalAlignment="Stretch"/>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="ClipFilterChipStyle" TargetType="Button">
+            <Setter Property="Foreground" Value="#FFFFFF"/>
+            <Setter Property="FontSize" Value="{StaticResource CardFont.Caption}"/>
+            <Setter Property="Padding" Value="10,4"/>
+            <Setter Property="Margin" Value="0,0,6,6"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="{TemplateBinding Background}"
+                                CornerRadius="12"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center"
+                                              VerticalAlignment="Center"/>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="ClipGroupComboItemStyle" TargetType="ComboBoxItem">
+            <Setter Property="Foreground" Value="#FFFFFF"/>
+            <Setter Property="FontSize" Value="{StaticResource CardFont.Caption}"/>
+            <Setter Property="Padding" Value="10,5"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ComboBoxItem">
+                        <Border x:Name="ItemFace"
+                                Background="Transparent"
+                                CornerRadius="6"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="ItemFace" Property="Background" Value="{StaticResource ClipCardHoverBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="ItemFace" Property="Background" Value="{StaticResource ClipCardSelectedBrush}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <!-- 分组下拉：跟过滤片同族的深色皮——同高（Caption 字号＋上下
+             3px 内边距＋1px 描边 ≈ 片的 22px）、同圆角 12、条目卡同系
+             底色；弹层同为深底，悬停/选中与条目卡一套数值。文字过长
+             走省略号，宽度仍由外层 MinWidth/MaxWidth 框住，不挤过滤片。 -->
+        <Style x:Key="ClipGroupFilterComboStyle" TargetType="ComboBox">
+            <Setter Property="Foreground" Value="#FFFFFF"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="ItemContainerStyle" Value="{StaticResource ClipGroupComboItemStyle}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ComboBox">
+                        <Grid>
+                            <ToggleButton Focusable="False"
+                                          ClickMode="Press"
+                                          IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
+                                <ToggleButton.Template>
+                                    <ControlTemplate TargetType="ToggleButton">
+                                        <Border x:Name="Face"
+                                                Background="{StaticResource ClipCardBrush}"
+                                                BorderBrush="{StaticResource ClipCardBorderBrush}"
+                                                BorderThickness="1"
+                                                CornerRadius="12"
+                                                Padding="10,3">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="{Binding SelectedItem.Label, RelativeSource={RelativeSource AncestorType={x:Type ComboBox}}}"
+                                                           VerticalAlignment="Center"
+                                                           TextTrimming="CharacterEllipsis"
+                                                           Foreground="#FFFFFF"/>
+                                                <Path Grid.Column="1"
+                                                      Margin="6,0,0,0"
+                                                      VerticalAlignment="Center"
+                                                      Data="M 0,0 L 4,4 L 8,0"
+                                                      Stroke="#FFFFFF"
+                                                      StrokeThickness="1.2"
+                                                      StrokeStartLineCap="Round"
+                                                      StrokeEndLineCap="Round"
+                                                      Opacity="0.7"/>
+                                            </Grid>
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="Face" Property="Background" Value="{StaticResource ClipCardHoverBrush}"/>
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </ToggleButton.Template>
+                            </ToggleButton>
+                            <Popup x:Name="PART_Popup"
+                                   Placement="Bottom"
+                                   AllowsTransparency="True"
+                                   Focusable="False"
+                                   PopupAnimation="Slide"
+                                   IsOpen="{TemplateBinding IsDropDownOpen}">
+                                <Border MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}"
+                                        MaxHeight="{TemplateBinding MaxDropDownHeight}"
+                                        Margin="0,4,0,0"
+                                        Padding="4"
+                                        Background="{StaticResource ClipCardBrush}"
+                                        BorderBrush="{StaticResource ClipPanelBorderBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="8">
+                                    <Border.Effect>
+                                        <DropShadowEffect BlurRadius="12" ShadowDepth="2" Direction="270" Color="Black" Opacity="0.45"/>
+                                    </Border.Effect>
+                                    <ScrollViewer ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                        <StackPanel IsItemsHost="True"
+                                                    KeyboardNavigation.DirectionalNavigation="Contained"/>
+                                    </ScrollViewer>
+                                </Border>
+                            </Popup>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="ClipHeaderToolStyle" TargetType="Button">
+            <Setter Property="Width" Value="30"/>
+            <Setter Property="Height" Value="30"/>
+            <Setter Property="Margin" Value="6,0,0,0"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="#FFFFFF"/>
+            <Setter Property="BorderThickness" Value="0"/>
+        </Style>
+    </UserControl.Resources>
+    <Grid>
+        <Grid x:Name="MainGrid">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <Grid x:Name="ToolbarGrid" Grid.Row="0" Background="Transparent">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <Grid VerticalAlignment="Center">
+                    <TextBox x:Name="SearchBox"
+                             Height="32"
+                             Padding="8,0"
+                             VerticalAlignment="Center"
+                             VerticalContentAlignment="Center"
+                             Background="{StaticResource ClipPanelControlBrush}"
+                             Foreground="#FFFFFF"
+                             CaretBrush="#FFFFFF"
+                             BorderBrush="{StaticResource ClipPanelBorderBrush}"
+                             AutomationProperties.Name="搜索剪贴板历史"
+                             TextChanged="SearchBox_TextChanged"/>
+                    <TextBlock x:Name="SearchHint"
+                               Text="搜索"
+                               Margin="9,0,0,0"
+                               VerticalAlignment="Center"
+                               Opacity="0.45"
+                               IsHitTestVisible="False"/>
+                </Grid>
+                <Button Grid.Column="1"
+                        x:Name="MoreButton"
+                        Style="{StaticResource ClipHeaderToolStyle}"
+                        FontSize="{StaticResource CardFont.Body}"
+                        Content="…"
+                        ToolTip="更多"
+                        AutomationProperties.Name="剪贴板历史更多操作"
+                        Click="MoreButton_Click"/>
+                <ContentPresenter Grid.Column="2"
+                                  x:Name="HeaderToolsPresenter"
+                                  VerticalAlignment="Center"/>
+            </Grid>
+
+            <!-- 分类排：筛选单选组的第一行五片（全部/文本/图片/
+                 文件/链接），与第二行的收藏/置顶同属一组，七片
+                 永远恰有一片亮。放不下时 WrapPanel 自动折行，
+                 间距由片的统一 Margin 决定，不挤不重叠。 -->
+            <WrapPanel x:Name="FilterGrid" Grid.Row="1" Margin="0,10,0,0" Background="Transparent">
+                <Button x:Name="FilterAllButton"
+                        Style="{StaticResource ClipFilterChipStyle}"
+                        Content="全部"
+                        AutomationProperties.Name="显示全部剪贴板历史"
+                        Click="FilterAllButton_Click"/>
+                <Button x:Name="FilterTextButton"
+                        Style="{StaticResource ClipFilterChipStyle}"
+                        Content="文本"
+                        AutomationProperties.Name="只显示文本条目"
+                        Click="FilterTextButton_Click"/>
+                <Button x:Name="FilterImageButton"
+                        Style="{StaticResource ClipFilterChipStyle}"
+                        Content="图片"
+                        AutomationProperties.Name="只显示图片条目"
+                        Click="FilterImageButton_Click"/>
+                <Button x:Name="FilterFilesButton"
+                        Style="{StaticResource ClipFilterChipStyle}"
+                        Content="文件"
+                        AutomationProperties.Name="只显示文件条目"
+                        Click="FilterFilesButton_Click"/>
+                <Button x:Name="FilterLinksButton"
+                        Style="{StaticResource ClipFilterChipStyle}"
+                        Content="链接"
+                        AutomationProperties.Name="只显示链接条目"
+                        Click="FilterLinksButton_Click"/>
+            </WrapPanel>
+
+            <!-- 筛选第二行：收藏/置顶与第一行五片同属一个单选组
+                 （七片只亮一片，样式与类型片完全一致）＋分组下拉。
+                 下拉底部有「管理分组…」入口。 -->
+            <Grid x:Name="ToggleGrid" Grid.Row="2" Margin="0,2,0,2" Background="Transparent">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="FilterFavoriteButton"
+                            Style="{StaticResource ClipFilterChipStyle}"
+                            Margin="0,0,6,0"
+                            AutomationProperties.Name="只显示收藏条目"
+                            Click="FilterFavoriteButton_Click">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="&#xE734;"
+                                       FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                       FontSize="11"
+                                       VerticalAlignment="Center"/>
+                            <TextBlock Text="收藏"
+                                       Margin="5,0,0,0"
+                                       VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="FilterPinnedButton"
+                            Style="{StaticResource ClipFilterChipStyle}"
+                            Margin="0,0,6,0"
+                            AutomationProperties.Name="只显示置顶条目"
+                            Click="FilterPinnedButton_Click">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="&#xE718;"
+                                       FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                       FontSize="11"
+                                       VerticalAlignment="Center"/>
+                            <TextBlock Text="置顶"
+                                       Margin="5,0,0,0"
+                                       VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+                <ComboBox Grid.Column="1"
+                          x:Name="GroupFilterBox"
+                          Style="{StaticResource ClipGroupFilterComboStyle}"
+                          MinWidth="110"
+                          MaxWidth="170"
+                          VerticalAlignment="Center"
+                          FontSize="{StaticResource CardFont.Caption}"
+                          DisplayMemberPath="Label"
+                          AutomationProperties.Name="按分组筛选"
+                          SelectionChanged="GroupFilterBox_SelectionChanged"/>
+            </Grid>
+
+            <ListBox Grid.Row="3"
+                     x:Name="HistoryList"
+                     Margin="0,6,0,0"
+                     Background="Transparent"
+                     Foreground="#FFFFFF"
+                     BorderThickness="0"
+                     ItemContainerStyle="{StaticResource ClipRowContainerStyle}"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                     ScrollViewer.CanContentScroll="False"
+                     VirtualizingStackPanel.IsVirtualizing="True"
+                     VirtualizingStackPanel.VirtualizationMode="Recycling"
+                     PreviewMouseWheel="HistoryList_PreviewMouseWheel"
+                     MouseLeave="HistoryList_MouseLeave"
+                     PreviewMouseLeftButtonDown="HistoryList_PreviewMouseLeftButtonDown"
+                     PreviewMouseMove="HistoryList_PreviewMouseMove"
+                     PreviewMouseLeftButtonUp="HistoryList_PreviewMouseLeftButtonUp"
+                     PreviewMouseRightButtonDown="HistoryList_PreviewMouseRightButtonDown">
+                <ListBox.Resources>
+                    <!-- 细滚动条：只在本列表内生效（8px、圆角半透明滑块、轨道透明）。 -->
+                    <Style TargetType="ScrollBar">
+                        <Setter Property="Width" Value="8"/>
+                        <Setter Property="MinWidth" Value="8"/>
+                        <Setter Property="Background" Value="Transparent"/>
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="ScrollBar">
+                                    <Grid Background="Transparent">
+                                        <Track x:Name="PART_Track"
+                                               Minimum="{TemplateBinding Minimum}"
+                                               Maximum="{TemplateBinding Maximum}"
+                                               Value="{TemplateBinding Value}"
+                                               ViewportSize="{TemplateBinding ViewportSize}"
+                                               IsDirectionReversed="True">
+                                            <Track.DecreaseRepeatButton>
+                                                <RepeatButton Command="ScrollBar.PageUpCommand"
+                                                              Opacity="0"
+                                                              Focusable="False"/>
+                                            </Track.DecreaseRepeatButton>
+                                            <Track.Thumb>
+                                                <Thumb>
+                                                    <Thumb.Template>
+                                                        <ControlTemplate TargetType="Thumb">
+                                                            <Border CornerRadius="4"
+                                                                    Background="#55FFFFFF"
+                                                                    Margin="1,0"/>
+                                                        </ControlTemplate>
+                                                    </Thumb.Template>
+                                                </Thumb>
+                                            </Track.Thumb>
+                                            <Track.IncreaseRepeatButton>
+                                                <RepeatButton Command="ScrollBar.PageDownCommand"
+                                                              Opacity="0"
+                                                              Focusable="False"/>
+                                            </Track.IncreaseRepeatButton>
+                                        </Track>
+                                    </Grid>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+                </ListBox.Resources>
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <Border x:Name="Card"
+                                Background="{StaticResource ClipCardBrush}"
+                                BorderBrush="{StaticResource ClipCardBorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="8">
+                            <StackPanel>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Orientation="Horizontal"
+                                                VerticalAlignment="Center">
+                                        <Image Width="16"
+                                               Height="16"
+                                               Margin="0,0,6,0"
+                                               VerticalAlignment="Center"
+                                               Source="{Binding SourceIconImage}"
+                                               Visibility="{Binding HasSourceIcon, Converter={StaticResource BoolVis}}"/>
+                                        <TextBlock Text="{Binding TypeLabel}"
+                                                   VerticalAlignment="Center"
+                                                   FontSize="{StaticResource CardFont.Caption}"
+                                                   Opacity="0.65"/>
+                                        <TextBlock Text="置顶"
+                                                   Margin="6,0,0,0"
+                                                   VerticalAlignment="Center"
+                                                   FontSize="{StaticResource CardFont.Caption}"
+                                                   Foreground="{StaticResource ClipAccentBrush}"
+                                                   Visibility="{Binding IsPinned, Converter={StaticResource BoolVis}}"/>
+                                        <TextBlock Text="★"
+                                                   Margin="6,0,0,0"
+                                                   VerticalAlignment="Center"
+                                                   FontSize="{StaticResource CardFont.Caption}"
+                                                   Foreground="{StaticResource ClipAccentBrush}"
+                                                   Visibility="{Binding IsFavorite, Converter={StaticResource BoolVis}}"/>
+                                        <Border Margin="6,0,0,0"
+                                                Padding="5,1"
+                                                CornerRadius="4"
+                                                Background="#2EFFFFFF"
+                                                VerticalAlignment="Center"
+                                                Visibility="{Binding HasGroup, Converter={StaticResource BoolVis}}">
+                                            <TextBlock Text="{Binding GroupLabel}"
+                                                       FontSize="{StaticResource CardFont.Caption}"
+                                                       Opacity="0.85"/>
+                                        </Border>
+                                    </StackPanel>
+                                    <TextBlock Grid.Column="1"
+                                               Text="{Binding TimeLabel}"
+                                               VerticalAlignment="Center"
+                                               FontSize="{StaticResource CardFont.Caption}"
+                                               Opacity="0.55"/>
+                                </Grid>
+                                <TextBlock Text="{Binding BodyText}"
+                                           Margin="0,4,0,0"
+                                           MaxHeight="40"
+                                           TextWrapping="Wrap"
+                                           TextTrimming="CharacterEllipsis"
+                                           FontSize="{StaticResource CardFont.Body}"
+                                           Visibility="{Binding TextBodyVisibility}"/>
+                                <Border Margin="0,6,0,0"
+                                        Height="{Binding ImageBandHeight}"
+                                        CornerRadius="6"
+                                        Background="{StaticResource ClipCardPlaceholderBrush}"
+                                        Visibility="{Binding ImageBodyVisibility}">
+                                    <Grid>
+                                        <Image Source="{Binding EntryImage}"
+                                               Stretch="Uniform"
+                                               HorizontalAlignment="Center"
+                                               VerticalAlignment="Center"/>
+                                        <TextBlock Text="图片"
+                                                   HorizontalAlignment="Center"
+                                                   VerticalAlignment="Center"
+                                                   FontSize="{StaticResource CardFont.Caption}"
+                                                   Opacity="0.55"
+                                                   Visibility="{Binding ImagePlaceholderVisibility}"/>
+                                    </Grid>
+                                </Border>
+                                <TextBlock Text="{Binding NoteLabel}"
+                                           Margin="0,4,0,0"
+                                           TextTrimming="CharacterEllipsis"
+                                           FontSize="{StaticResource CardFont.Caption}"
+                                           Opacity="0.6"
+                                           Visibility="{Binding HasNote, Converter={StaticResource BoolVis}}"/>
+                            </StackPanel>
+                        </Border>
+                        <DataTemplate.Triggers>
+                            <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=ListBoxItem}}"
+                                         Value="True">
+                                <Setter TargetName="Card"
+                                        Property="Background"
+                                        Value="{StaticResource ClipCardHoverBrush}"/>
+                            </DataTrigger>
+                            <!-- 选中蓝面只在键盘导航期间出现：高亮平时
+                                 跟随鼠标（上面的悬停触发器），没有常驻
+                                 亮着的一条；选中本身（回车/数字键/点击
+                                 动作作用的对象）不变，只改这条 paint 规则。 -->
+                            <MultiDataTrigger>
+                                <MultiDataTrigger.Conditions>
+                                    <Condition Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}"
+                                               Value="True"/>
+                                    <Condition Binding="{Binding KeyboardHighlightActive, RelativeSource={RelativeSource AncestorType={x:Type UserControl}}}"
+                                               Value="True"/>
+                                </MultiDataTrigger.Conditions>
+                                <Setter TargetName="Card"
+                                        Property="BorderBrush"
+                                        Value="{StaticResource ClipAccentBrush}"/>
+                                <Setter TargetName="Card"
+                                        Property="Background"
+                                        Value="{StaticResource ClipCardSelectedBrush}"/>
+                            </MultiDataTrigger>
+                        </DataTemplate.Triggers>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+            <TextBlock Grid.Row="3"
+                       x:Name="EmptyText"
+                       Margin="0,16,0,0"
+                       HorizontalAlignment="Center"
+                       Text="暂无剪贴板历史。复制点文字、图片或文件，就会留在这里。"
+                       TextWrapping="Wrap"
+                       TextAlignment="Center"
+                       FontSize="{StaticResource CardFont.Body}"
+                       Opacity="0.7"
+                       Visibility="Collapsed"/>
+
+            <Grid x:Name="FooterGrid" Grid.Row="4" Margin="0,8,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Name="CountText"
+                           VerticalAlignment="Center"
+                           FontSize="{StaticResource CardFont.Caption}"
+                           Opacity="0.7"/>
+                <Button Grid.Column="1"
+                        x:Name="ClearButton"
+                        Content="清空"
+                        Padding="6,2"
+                        Background="Transparent"
+                        Foreground="#FFFFFF"
+                        BorderThickness="0"
+                        Opacity="0.8"
+                        AutomationProperties.Name="清空剪贴板历史"
+                        Click="ClearButton_Click"/>
+            </Grid>
+        </Grid>
+
+        <!-- 预览浮层：盖在本控件内（宿主窗口里），文本看全文、图片看
+             原图整图、文件看路径清单；Esc 或 ✕ 关闭，不触发粘贴。 -->
+        <Border x:Name="PreviewOverlay"
+                Background="#FF16202C"
+                BorderBrush="{StaticResource ClipPanelBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="10"
+                Visibility="Collapsed">
+            <Grid Margin="12,10,12,12">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="PreviewTitle"
+                               VerticalAlignment="Center"
+                               FontSize="{StaticResource CardFont.Body}"
+                               FontWeight="SemiBold"
+                               TextTrimming="CharacterEllipsis"/>
+                    <Button Grid.Column="1"
+                            x:Name="PreviewCloseButton"
+                            Width="28"
+                            Height="28"
+                            Content="✕"
+                            Background="Transparent"
+                            Foreground="#FFFFFF"
+                            BorderThickness="0"
+                            AutomationProperties.Name="关闭预览"
+                            Click="PreviewCloseButton_Click"/>
+                </Grid>
+                <TextBlock Grid.Row="1"
+                           x:Name="PreviewNote"
+                           Margin="0,4,0,0"
+                           FontSize="{StaticResource CardFont.Caption}"
+                           Opacity="0.65"
+                           TextWrapping="Wrap"
+                           Visibility="Collapsed"/>
+                <ContentControl Grid.Row="2"
+                                x:Name="PreviewContent"
+                                Margin="0,8,0,0"/>
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>

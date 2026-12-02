@@ -1,0 +1,149 @@
+<local:WidgetWindowBase x:Class="BingLan.App.Windows.ClipboardWidgetWindow"
+                        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                        xmlns:local="clr-namespace:BingLan.App.Windows"
+                        Title="剪贴板历史"
+                        Width="340"
+                        Height="300"
+                        MinWidth="260"
+                        MinHeight="190"
+                        WindowStyle="None"
+                        ResizeMode="CanResize"
+                        AllowsTransparency="True"
+                        Background="Transparent"
+                        ShowInTaskbar="False"
+                        FontFamily="{StaticResource UiFont}"
+                        Foreground="{DynamicResource PrimaryTextBrush}">
+    <Grid x:Name="BodySurface"
+          Background="{Binding WidgetBackgroundBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+          ClipToBounds="True">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="48"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <Border x:Name="TitleBarSurface"
+                    Height="48"
+                    Margin="0"
+                    VerticalAlignment="Top"
+                    Background="Transparent"
+                    CornerRadius="{Binding HeaderCornerRadius, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}">
+                <Grid>
+                    <Grid Margin="16,0,12,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <Grid Grid.Column="0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Border x:Name="TitleAccentTag"
+                                    Width="4"
+                                    Height="16"
+                                    Margin="0,0,8,0"
+                                    VerticalAlignment="Center"
+                                    CornerRadius="2"
+                                    Background="{Binding WidgetHeaderBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"/>
+                            <TextBox x:Name="TitleEditor"
+                                     Grid.Column="1"
+                                     Style="{StaticResource DesktopContentTitleStyle}"
+                                     Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                                     FontFamily="{Binding WidgetTitleFontFamily, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                                     FontWeight="{Binding WidgetTitleFontWeight, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                                     FontStyle="{Binding WidgetTitleFontStyle, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                                     TextChanged="TitleEditor_TextChanged"/>
+                        </Grid>
+                        <TextBlock x:Name="CountText"
+                                   Grid.Column="1"
+                                   VerticalAlignment="Center"
+                                   Margin="4,0,6,0"
+                                   FontSize="{StaticResource CardFont.Caption}"
+                                   Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                                   Opacity="0.7"/>
+                        <Button x:Name="SettingsButton"
+                                Grid.Column="2"
+                                AutomationProperties.Name="打开剪贴板历史设置"
+                                Style="{StaticResource WidgetSettingsButtonStyle}"
+                                Width="30"
+                                Height="28"
+                                Margin="0,0,2,0"
+                                Padding="0"
+                                Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                                Background="Transparent"
+                                BorderThickness="0"
+                                FontSize="{StaticResource CardFont.Subhead}"
+                                Content="•••"
+                                ToolTip="设置"
+                                Click="Settings_Click"/>
+                        <Button Grid.Column="3"
+                                x:Name="HideButton"
+                                AutomationProperties.Name="隐藏剪贴板历史"
+                                Opacity="1"
+                                IsHitTestVisible="True"
+                                Style="{StaticResource WidgetHeaderToolButtonStyle}"
+                                Width="28"
+                                Height="28"
+                                Margin="2,0,0,0"
+                                Padding="0"
+                                Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                                Background="Transparent"
+                                BorderThickness="0"
+                                FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                FontSize="{StaticResource CardFont.Meta}"
+                                Content="&#xE711;"
+                                ToolTip="隐藏卡片（可在设置中重新显示）"
+                                Click="HideButton_Click"/>
+                    </Grid>
+                    <Border x:Name="TitleDivider"
+                            Height="1"
+                            Margin="16,0,16,0"
+                            VerticalAlignment="Bottom"
+                            IsHitTestVisible="False"
+                            Background="{Binding WidgetDividerBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"/>
+                </Grid>
+            </Border>
+
+            <!-- 列表本体与历史面板共用同一个控件：紧凑态露最近 3 条、
+                 展开态切到与面板完全相同的完整功能。只有一个列表，
+                 不存在紧凑表与展开表同框叠着渲染的旧毛病。 -->
+            <local:ClipboardListView x:Name="ListView"
+                                     Grid.Row="1"
+                                     Margin="10,4,10,2"/>
+
+            <StackPanel Grid.Row="2"
+                        Orientation="Horizontal"
+                        Margin="10,2,10,10">
+                <Button x:Name="ExpandToggle"
+                        Padding="10,4"
+                        Margin="0,0,8,0"
+                        Content="展开"
+                        AutomationProperties.Name="展开剪贴板历史"
+                        Click="ExpandToggle_Click"/>
+                <Button x:Name="ClearButton"
+                        Padding="10,4"
+                        Margin="0,0,8,0"
+                        Content="清空"
+                        AutomationProperties.Name="清空剪贴板历史"
+                        Click="ClearButton_Click"/>
+                <Button x:Name="PanelButton"
+                        Padding="10,4"
+                        Content="打开面板"
+                        AutomationProperties.AutomationId="PanelButton"
+                        AutomationProperties.Name="打开剪贴板历史面板"
+                        Click="PanelButton_Click"/>
+            </StackPanel>
+        </Grid>
+        <Border x:Name="Surface"
+                Background="Transparent"
+                BorderBrush="{Binding WidgetBorderBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                BorderThickness="{Binding WidgetBorderThickness, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                CornerRadius="{Binding SurfaceCornerRadius, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                IsHitTestVisible="False"/>
+    </Grid>
+</local:WidgetWindowBase>

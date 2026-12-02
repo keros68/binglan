@@ -1,4 +1,4 @@
-using System.Runtime.InteropServices;
+﻿using System.Runtime.InteropServices;
 using System.Text;
 using Microsoft.Win32.SafeHandles;
 
@@ -168,6 +168,50 @@ internal static class NativeMethods
 
     [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW", SetLastError = true)]
     internal static extern nint SetWindowLongPtr(nint window, int index, nint newValue);
+
+    // Low-level mouse hook (the clipboard panel's click-outside
+    // detection while it runs non-activated): the callback delegate
+    // must be kept alive by the installer for as long as the hook is
+    // installed, and the hook is always removed on the way down.
+    internal delegate nint LowLevelMouseProc(int code, nint wParam, nint lParam);
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct MsLlHookStruct
+    {
+        internal int PointX;
+        internal int PointY;
+        internal uint MouseData;
+        internal uint Flags;
+        internal uint Time;
+        internal nuint ExtraInfo;
+    }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    internal static extern nint SetWindowsHookEx(
+        int hookId, LowLevelMouseProc callback, nint module, uint threadId);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool UnhookWindowsHookEx(nint hook);
+
+    [DllImport("user32.dll")]
+    internal static extern nint CallNextHookEx(nint hook, int code, nint wParam, nint lParam);
+
+    // The native signature takes ONE POINT argument by value: on
+    // x64 the two LONGs travel packed in a single register. This
+    // must not be declared as two int parameters — that puts Y in
+    // the wrong register, the callee reads Y as 0, and every hit
+    // test silently queries the top edge of the screen instead of
+    // the real point. (While that declaration stood, the clipboard
+    // panel's click-outside hook judged every click — including
+    // clicks on the panel itself — as "outside" and hid the panel
+    // on any press.) Same declaration as
+    // DesktopDoubleClickNativeMethods.WindowFromPoint.
+    [DllImport("user32.dll")]
+    internal static extern nint WindowFromPoint(DockNativeMethods.NativePoint point);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    internal static extern nint GetModuleHandle(string? moduleName);
 
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

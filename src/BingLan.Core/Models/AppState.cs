@@ -5,7 +5,7 @@ namespace BingLan.Core.Models;
 
 public sealed class AppState
 {
-    public const int CurrentSchemaVersion = 76;
+    public const int CurrentSchemaVersion = 77;
 
     public int SchemaVersion { get; set; } = CurrentSchemaVersion;
 
@@ -18,6 +18,7 @@ public sealed class AppState
 
     public List<TodoWidgetState> TodoWidgets { get; set; } = [];
     public List<NoteWidgetState> NoteWidgets { get; set; } = [];
+    public List<ClipboardWidgetState> ClipboardWidgets { get; set; } = [];
     public List<InformationWidgetState> InformationWidgets { get; set; } = [];
     public List<FileBoxState> FileBoxes { get; set; } = [];
     public DesktopExperienceState DesktopExperience { get; set; } =
@@ -31,6 +32,13 @@ public sealed class AppState
     public TaskbarState Taskbar { get; set; } = new();
     public TopBarState TopBar { get; set; } = new();
     public GlobalHotkeysState Hotkeys { get; set; } = new();
+
+    /// <summary>
+    /// Clipboard-history preferences (enabled, cap, persistence). The
+    /// history entries themselves live in clipboard-history.json (plus
+    /// image originals in the clipboard-images folder), not in this file.
+    /// </summary>
+    public ClipboardHistorySettings ClipboardHistory { get; set; } = new();
     public DesktopStyleState Style { get; set; } = new();
     public UpdateState Updates { get; set; } = new();
 

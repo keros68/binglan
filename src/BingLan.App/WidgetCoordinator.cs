@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Threading;
@@ -80,6 +80,11 @@ public sealed partial class WidgetCoordinator : IDisposable
     private DesktopDoubleClickWatcher? _doubleClickWatcher;
     private bool _isHandlingDesktopDoubleClick;
     private readonly GlobalHotkeyHost _hotkeys;
+    private readonly ClipboardHistoryService _clipboardHistory;
+    private readonly Dictionary<WidgetWindowBase, long> _autoHideShownSince = [];
+    private DispatcherTimer? _autoHideTimer;
+    private readonly WinVInterceptService _winVIntercept = new();
+    private ClipboardHistoryWindow? _clipboardHistoryWindow;
     private readonly DesktopPeekController _peek;
     private readonly FileBoxEdgeDockController _edgeDock;
     private readonly FileMappingWatchService _mappingWatcher;
@@ -144,6 +149,20 @@ public sealed partial class WidgetCoordinator : IDisposable
         _desktopSurfaceWatcher = new DesktopSurfaceWatcher(GetDesktopProtectedHandles);
         _hotkeys = new GlobalHotkeyHost();
         _hotkeys.HotkeyPressed += OnGlobalHotkeyPressed;
+        _clipboardHistory = new ClipboardHistoryService();
+        _clipboardHistory.ConfigureStorage(_store.DataDirectory);
+        _clipboardHistory.SyncSettings(_state.ClipboardHistory);
+        if (_state.ClipboardHistory.PersistHistory)
+        {
+            _clipboardHistory.Seed(_store.LoadClipboardHistory(_state.ClipboardHistory));
+        }
+        _clipboardHistory.HistoryChanged += OnClipboardHistoryChanged;
+        // The group roster lives in widgets.json (unlike the entries,
+        // which have their own file), so roster changes schedule a
+        // state save; entry-only changes never reach this event.
+        _clipboardHistory.GroupsChanged += ScheduleSave;
+        _winVIntercept.WinVPressed += OnWinVPressed;
+        _winVIntercept.Sync(_state.ClipboardHistory.TakeOverWinV);
         _peek = new DesktopPeekController(ReturnPeekedFileBoxes, ReturnSingleFileBoxToDesktop);
         _edgeDock = new FileBoxEdgeDockController(_peek, _windows, ScheduleSave, GetFileBoxOwnerDeviceName);
         // Only the installed app checks on its own; test and interactive runs keep quiet.
@@ -335,6 +354,11 @@ public sealed partial class WidgetCoordinator : IDisposable
             foreach (var note in ScreenProfileAccessor.GetNotesForScreen(_state, screenKey: null))
             {
                 ShowNote(note);
+            }
+            foreach (var clipboard in _state.ClipboardWidgets
+                         .Where(clipboard => ScreenProfileAccessor.IsPrimary(clipboard.ScreenKey)))
+            {
+                ShowClipboard(clipboard);
             }
             foreach (var group in FileBoxGroupRules.PartitionIntoHosts(
                          ScreenProfileAccessor.FilterPrimaryFileBoxes(_state.FileBoxes)
@@ -1260,6 +1284,10 @@ public sealed partial class WidgetCoordinator : IDisposable
         _desktopSurfaceWatcher.Dispose();
         StopDesktopDoubleClickWatcher();
         _hotkeys.Dispose();
+        _winVIntercept.Dispose();
+        _clipboardHistory.Dispose();
+        _clipboardHistoryWindow?.CloseForShutdown();
+        _clipboardHistoryWindow = null;
         _mappingWatcher.Dispose();
         _edgeDock.Dispose();
         _dock.Dispose();
@@ -1386,6 +1414,145 @@ public sealed partial class WidgetCoordinator : IDisposable
         }
     }
 
+    private void ShowClipboard(ClipboardWidgetState state)
+    {
+        SanitizePlacement(state.Placement);
+        var window = new ClipboardWidgetWindow(state, _clipboardHistory)
+        {
+            ShowInTaskbar = false
+        };
+        window.SameKindOtherTitles = () => _state.ClipboardWidgets
+            .Where(other => other.Id != state.Id)
+            .Select(other => other.Title);
+        window.PanelOpenRequested = ToggleClipboardHistoryPanel;
+        Wire(window);
+        _windows.Add(window);
+        if (!state.IsHidden && _state.ClipboardHistory.ShowDesktopCard)
+        {
+            window.Show();
+        }
+    }
+
+    /// <summary>
+    /// Persists the clipboard history when the owner turned persistence on;
+    /// session-only history never touches disk.
+    /// </summary>
+    private void OnClipboardHistoryChanged()
+    {
+        if (_isExiting || _exitRequested)
+        {
+            return;
+        }
+        if (_state.ClipboardHistory.PersistHistory)
+        {
+            // Entries live in clipboard-history.json, not widgets.json, so
+            // no ScheduleSave: the state file has nothing new to write.
+            _store.SaveClipboardHistory(_clipboardHistory.Snapshot(), _state.ClipboardHistory);
+        }
+    }
+
+    internal void ToggleClipboardHistoryPanel()
+    {
+        if (_isExiting || _exitRequested)
+        {
+            return;
+        }
+        // One singleton panel for the whole session: it is created once
+        // and only ever hidden, so toggling is a state flip with no
+        // rebuild — the hotkey, the card's panel button and the settings
+        // page all land here.
+        _clipboardHistoryWindow ??= CreateClipboardHistoryPanel();
+        if (_clipboardHistoryWindow.IsVisible)
+        {
+            _clipboardHistoryWindow.HidePanel();
+        }
+        else
+        {
+            _clipboardHistoryWindow.ShowPanel();
+        }
+    }
+
+    private ClipboardHistoryWindow CreateClipboardHistoryPanel()
+    {
+        var window = new ClipboardHistoryWindow(_clipboardHistory);
+        window.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_clipboardHistoryWindow, window))
+            {
+                _clipboardHistoryWindow = null;
+            }
+        };
+        return window;
+    }
+
+    /// <summary>
+    /// Win+V takeover hits: the hook runs on its own thread, so the
+    /// toggle is posted to the UI thread; a true-fullscreen app in
+    /// front keeps the panel away, exactly like the configured hotkey.
+    /// </summary>
+    private void OnWinVPressed()
+    {
+        var dispatcher = System.Windows.Application.Current?.Dispatcher;
+        if (dispatcher is null)
+        {
+            return;
+        }
+        dispatcher.BeginInvoke(() =>
+        {
+            if (_isExiting || _exitRequested || IsTrueFullScreenInFront())
+            {
+                return;
+            }
+            if (_peek.IsActive)
+            {
+                _peek.End(restoreForeground: false);
+            }
+            ToggleClipboardHistoryPanel();
+        });
+    }
+
+    /// <summary>Applies clipboard-history settings changed on the settings page.</summary>
+    internal void ApplyClipboardHistorySettings()
+    {
+        _clipboardHistory.SyncSettings(_state.ClipboardHistory);
+        _winVIntercept.Sync(_state.ClipboardHistory.TakeOverWinV);
+        SyncClipboardCardVisibility();
+        if (_state.ClipboardHistory.PersistHistory)
+        {
+            _store.SaveClipboardHistory(_clipboardHistory.Snapshot(), _state.ClipboardHistory);
+        }
+        else
+        {
+            _store.DeleteClipboardHistory();
+        }
+        ScheduleSave();
+    }
+
+    /// <summary>
+    /// Applies the 显示桌面卡 switch to cards already on the desktop:
+    /// off hides them as an app-level hide (the shell-hide recovery
+    /// leaves them down, and the card's own session IsHidden is not
+    /// touched); on brings them back unless the card itself is
+    /// session-hidden. The listener, panel and hotkeys never notice.
+    /// </summary>
+    private void SyncClipboardCardVisibility()
+    {
+        foreach (var window in _windows.OfType<ClipboardWidgetWindow>())
+        {
+            if (!_state.ClipboardHistory.ShowDesktopCard)
+            {
+                if (window.IsVisible)
+                {
+                    window.HideFromApp();
+                }
+            }
+            else if (!window.State.IsHidden && !window.IsVisible)
+            {
+                window.Show();
+            }
+        }
+    }
+
     private InformationWidgetWindow CreateInformationWindow(
         InformationWidgetState state,
         DesktopComponentKind componentKind)
@@ -1430,7 +1597,7 @@ public sealed partial class WidgetCoordinator : IDisposable
             {
                 if (_desktopSurfaceWatcher.IsDesktopShown)
                 {
-                    PlaceCardAboveShellDesktop(window);
+                    RaiseWindowForDesktopShown(window);
                 }
                 else
                 {
@@ -1442,14 +1609,14 @@ public sealed partial class WidgetCoordinator : IDisposable
         {
             if (_desktopSurfaceWatcher.IsDesktopShown && window.IsVisible)
             {
-                PlaceCardAboveShellDesktop(window);
+                RaiseWindowForDesktopShown(window);
             }
         };
         window.ShellRecovered += recovered =>
         {
             if (_desktopSurfaceWatcher.IsDesktopShown && recovered.IsVisible)
             {
-                PlaceCardAboveShellDesktop(recovered);
+                RaiseWindowForDesktopShown(recovered);
             }
             _desktopSurfaceWatcher.ScheduleCheck();
         };
@@ -1464,8 +1631,11 @@ public sealed partial class WidgetCoordinator : IDisposable
         };
         window.OrganizeDesktopRequested += () => _ = OrganizeDesktopAsync();
         window.OpenAppSettingsRequested += OpenSettings;
+        window.HideRequested += HideWidget;
         window.DeleteRequested += DeleteWidget;
         window.ExitRequested += Exit;
+        window.IsVisibleChanged += OnWidgetVisibilityChangedForAutoHide;
+        window.Closed += (_, _) => _autoHideShownSince.Remove(window);
     }
 
     private IReadOnlyList<nint> GetDesktopProtectedHandles()
@@ -1516,6 +1686,25 @@ public sealed partial class WidgetCoordinator : IDisposable
         SyncUnclaimedDesktopWindow();
     }
 
+    /// <summary>
+    /// Lifts one card over the raised desktop surface. While a clipboard
+    /// detail layer is open, a single-card lift anchors on the window
+    /// sitting on the surface — the bottom of the card stack — and would
+    /// bury the open layer under its neighbours; worse, the lift runs on
+    /// every render, so the layer could never stay readable. Run the full
+    /// stacking pass instead: it ends with the expanded card at the front.
+    /// </summary>
+    private void RaiseWindowForDesktopShown(WidgetWindowBase window)
+    {
+        if (_windows.OfType<ClipboardWidgetWindow>()
+                .Any(card => card.IsVisible && card.IsDetailExpanded))
+        {
+            RaiseCardsAboveDesktop();
+            return;
+        }
+        window.RaiseAboveDesktop(FindCardRaiseSlot(), _desktopSurfaceWatcher.IsTopmostLayerRequired);
+    }
+
     private nint RaiseCardsAboveDesktop()
     {
         // Start directly above the wallpaper, then stack the cards in their layout order.
@@ -1528,6 +1717,16 @@ public sealed partial class WidgetCoordinator : IDisposable
             {
                 slot = handle;
             }
+        }
+        // The clipboard card's expanded list pins itself into the topmost
+        // band (see BringDetailToFront on the window). The loop above
+        // lifts every card within the ordinary band, which demotes that
+        // pin; re-assert it so the open list ends every pass above its
+        // neighbours.
+        foreach (var clipboard in _windows.OfType<ClipboardWidgetWindow>()
+                     .Where(window => window.IsVisible && window.IsDetailExpanded))
+        {
+            clipboard.BringDetailToFront();
         }
         return slot;
     }
@@ -1641,6 +1840,9 @@ public sealed partial class WidgetCoordinator : IDisposable
                 break;
             case NoteWidgetWindow note:
                 note.CaptureState();
+                break;
+            case ClipboardWidgetWindow clipboard:
+                clipboard.CaptureState();
                 break;
             case InformationWidgetWindow information:
                 information.CaptureState();
@@ -2103,6 +2305,15 @@ public sealed partial class WidgetCoordinator : IDisposable
                     ScheduleSave();
                 },
                 Hotkeys = _state.Hotkeys,
+                ClipboardHistory = _state.ClipboardHistory,
+                ApplyClipboardHistorySettings = ApplyClipboardHistorySettings,
+                ToggleClipboardHistoryPanel = ToggleClipboardHistoryPanel,
+                ClearClipboardHistory = () => _clipboardHistory.Clear(),
+                ClipboardHistoryProtectedCounts = () => (
+                    _clipboardHistory.Entries.Count(entry => entry.IsFavorite),
+                    _clipboardHistory.Entries.Count(entry => entry.IsPinned)),
+                ClearClipboardHistoryWithOptions = (includeFavorites, includePinned) =>
+                    _clipboardHistory.Clear(includeFavorites, includePinned),
                 ProbeGlobalHotkey = (kind, text) => _hotkeys.Probe(kind, text),
                 ApplyGlobalHotkeys = () =>
                 {
@@ -2517,6 +2728,16 @@ public sealed partial class WidgetCoordinator : IDisposable
                     _ = ToggleTemporaryNativeDesktopAsync(cancelInGameMode: true);
                 }
                 break;
+            case GlobalHotkeyKind.ClipboardHistory:
+                if (!IsTrueFullScreenInFront())
+                {
+                    if (_peek.IsActive)
+                    {
+                        _peek.End(restoreForeground: false);
+                    }
+                    ToggleClipboardHistoryPanel();
+                }
+                break;
         }
     }
 
@@ -2924,7 +3145,7 @@ public sealed partial class WidgetCoordinator : IDisposable
 
         var openWindowAppearances = new HashSet<WidgetAppearanceState>(ReferenceEqualityComparer.Instance);
         var openNotes = new HashSet<NoteWidgetState>(ReferenceEqualityComparer.Instance);
-        foreach (var window in _windows.Where(window => window is TodoWidgetWindow or FileBoxWindow or NoteWidgetWindow))
+        foreach (var window in _windows.Where(window => window is TodoWidgetWindow or FileBoxWindow or NoteWidgetWindow or ClipboardWidgetWindow))
         {
             openWindowAppearances.Add(window.WidgetAppearance);
             if (window is FileBoxWindow openFileBox)
@@ -3335,6 +3556,7 @@ public sealed partial class WidgetCoordinator : IDisposable
         var (placement, defaultLeft, defaultTop) = window switch
         {
             NoteWidgetWindow note => (note.State.Placement, 232d, 148d),
+            ClipboardWidgetWindow clipboard => (clipboard.State.Placement, 664d, 16d),
             FileBoxWindow box => (box.State.Placement, 432d, 92d),
             TodoWidgetWindow todoWindow => (todoWindow.State.Placement, 92d, 92d),
             _ => (null, 0d, 0d)
@@ -3432,12 +3654,114 @@ public sealed partial class WidgetCoordinator : IDisposable
                     note.HideFromApp();
                 }
                 break;
+            case ClipboardWidgetWindow clipboard:
+                clipboard.State.IsHidden = !visible;
+                _windowsHiddenFromTray.Remove(clipboard);
+                if (visible)
+                {
+                    clipboard.Show();
+                }
+                else
+                {
+                    clipboard.HideFromApp();
+                }
+                break;
             default:
                 return;
         }
 
         UpdateSamplingMode();
         ScheduleSave();
+    }
+
+
+    private void HideWidget(WidgetWindowBase window) => SetWidgetVisibility(window, visible: false);
+
+    // Timed auto-hide only hides the card for the rest of this session: the
+    // persisted IsHidden flag belongs to the manual toggle, so the history
+    // card comes back on the next launch.
+    private void HideForAutoHide(WidgetWindowBase window)
+    {
+        switch (window)
+        {
+            case ClipboardWidgetWindow clipboard:
+                _windowsHiddenFromTray.Remove(clipboard);
+                clipboard.HideFromApp();
+                break;
+            default:
+                SetWidgetVisibility(window, visible: false);
+                return;
+        }
+
+        UpdateSamplingMode();
+        ScheduleSave();
+    }
+    private static int AutoHideMinutesOf(WidgetWindowBase window) => window switch
+    {
+        ClipboardWidgetWindow clipboard => clipboard.State.AutoHideMinutes,
+        _ => 0
+    };
+
+    // Timed auto-hide: every appearance restarts the countdown, and the shared
+    // 15-second sweep reads the card's current delay, so changing the setting
+    // takes effect for a card that is already on the desktop.
+    private void OnWidgetVisibilityChangedForAutoHide(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (sender is not WidgetWindowBase window)
+        {
+            return;
+        }
+
+        if (e.NewValue is true)
+        {
+            if (AutoHideMinutesOf(window) > 0)
+            {
+                _autoHideShownSince[window] = Environment.TickCount64;
+                EnsureAutoHideTimer();
+            }
+        }
+        else
+        {
+            _autoHideShownSince.Remove(window);
+        }
+    }
+
+    private void EnsureAutoHideTimer()
+    {
+        if (_autoHideTimer is not null)
+        {
+            return;
+        }
+
+        _autoHideTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
+        _autoHideTimer.Tick += (_, _) => CheckAutoHideDue();
+        _autoHideTimer.Start();
+    }
+
+    private void CheckAutoHideDue()
+    {
+        if (_autoHideShownSince.Count == 0)
+        {
+            _autoHideTimer?.Stop();
+            _autoHideTimer = null;
+            return;
+        }
+
+        var now = Environment.TickCount64;
+        foreach (var (window, shownSince) in _autoHideShownSince.ToList())
+        {
+            if (window.IsClosingOrClosed || !window.IsVisible)
+            {
+                _autoHideShownSince.Remove(window);
+                continue;
+            }
+
+            if (WidgetAutoHideRules.IsDue(AutoHideMinutesOf(window), shownSince, now))
+            {
+                _autoHideShownSince.Remove(window);
+                HideForAutoHide(window);
+            }
+        }
     }
 
     private void DeleteWidget(WidgetWindowBase window)
@@ -3450,6 +3774,7 @@ public sealed partial class WidgetCoordinator : IDisposable
         var message = window switch
         {
             NoteWidgetWindow => "将删除此便签及其中的文字。继续吗？",
+            ClipboardWidgetWindow => "将删除此剪贴板历史卡。继续吗？",
             InformationWidgetWindow { ComponentKind: { } kind } =>
                 $"将从桌面隐藏“{DesktopExperienceRules.GetComponentName(kind)}”。继续吗？",
             QuickPlacesWindow => "将从桌面隐藏“快捷入口”。继续吗？",
@@ -3512,6 +3837,9 @@ public sealed partial class WidgetCoordinator : IDisposable
                 break;
             case NoteWidgetWindow note:
                 _state.NoteWidgets.RemoveAll(x => x.Id == note.State.Id);
+                break;
+            case ClipboardWidgetWindow clipboard:
+                _state.ClipboardWidgets.RemoveAll(x => x.Id == clipboard.State.Id);
                 break;
             case QuickPlacesWindow:
                 _state.DesktopExperience.GetComponent(DesktopComponentKind.QuickLaunch).IsVisible = false;
@@ -4591,6 +4919,10 @@ public sealed partial class WidgetCoordinator : IDisposable
         _peek.Dispose();
         StopDesktopDoubleClickWatcher();
         _hotkeys.Dispose();
+        _winVIntercept.Dispose();
+        _clipboardHistory.Dispose();
+        _clipboardHistoryWindow?.CloseForShutdown();
+        _clipboardHistoryWindow = null;
         _mappingWatcher.Dispose();
         _dock.Dispose();
         _taskbarMinimizeFocusGuard.Dispose();

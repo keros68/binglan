@@ -213,6 +213,7 @@ public partial class SettingsWindow : Window
         RefreshGameMode();
         RefreshCleanDesktopSettings();
         LoadFileBoxAutomation();
+        LoadClipboardHistorySettings();
         LoadGlobalHotkeys();
         LoadStyle();
         RefreshBackupList();
@@ -4996,6 +4997,7 @@ public partial class SettingsWindow : Window
         var typeName = window switch
         {
             NoteWidgetWindow => "普通便签",
+            ClipboardWidgetWindow => "剪贴板历史",
             FileBoxWindow { IsGrouped: true } => "组合收纳盒",
             FileBoxWindow => "文件收纳盒",
             _ => "桌面卡片"
@@ -5033,6 +5035,7 @@ public partial class SettingsWindow : Window
     {
         TodoWidgetWindow todo => todo.State.Title,
         NoteWidgetWindow note => note.State.Title,
+        ClipboardWidgetWindow clipboard => clipboard.State.Title,
         FileBoxWindow box => box.State.Title,
         InformationWidgetWindow { ComponentKind: { } kind } =>
             DesktopExperienceRules.GetComponentName(kind),

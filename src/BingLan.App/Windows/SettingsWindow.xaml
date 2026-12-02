@@ -1,4 +1,4 @@
-<Window x:Class="BingLan.App.Windows.SettingsWindow"
+﻿<Window x:Class="BingLan.App.Windows.SettingsWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:BingLan.App.Windows"
@@ -1527,6 +1527,53 @@
                                             Visibility="Collapsed"
                                             local:SettingsSearch.Exclude="True"/>
                                 </WrapPanel>
+                                <Grid x:Name="SelectedWidgetAutoHideRow" Margin="0,10,0,0" Visibility="Collapsed">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Margin="0,0,10,0"
+                                               VerticalAlignment="Center"
+                                               Style="{StaticResource CaptionStyle}"
+                                               Text="自动隐藏"/>
+                                    <ComboBox x:Name="SelectedWidgetAutoHideComboBox"
+                                              Grid.Column="1"
+                                              MinWidth="160"
+                                              MaxWidth="220"
+                                              HorizontalAlignment="Left"
+                                              AutomationProperties.Name="自动隐藏时长"
+                                              local:SettingsSearch.EntryName="自动隐藏"
+                                              local:SettingsSearch.Keywords="自动隐藏 定时 关闭 消失"
+                                              SelectionChanged="SelectedWidgetAutoHideComboBox_SelectionChanged"/>
+                                </Grid>
+                                <StackPanel x:Name="SelectedClipboardPanel" Margin="0,12,0,0" Visibility="Collapsed">
+                                    <TextBlock Style="{StaticResource CaptionStyle}"
+                                               Text="剪贴板历史"/>
+                                    <TextBlock Margin="0,4,0,0"
+                                               TextWrapping="Wrap"
+                                               Style="{StaticResource CaptionStyle}"
+                                               Text="卡片显示最近 5 条，展开可搜索全部；点任意一条直接粘贴到刚才使用的窗口。记录开关、条数上限与持久化在“通用设置 → 剪贴板历史”里改。"/>
+                                    <TextBlock x:Name="ClipboardCardSummaryText"
+                                               Margin="0,10,0,0"
+                                               TextWrapping="Wrap"
+                                               Text=""/>
+                                    <WrapPanel Margin="0,10,0,0">
+                                        <Button Margin="0,4,8,0"
+                                                Padding="10,4"
+                                                Content="打开历史面板"
+                                                AutomationProperties.Name="打开剪贴板历史面板"
+                                                local:SettingsSearch.EntryName="打开历史面板"
+                                                local:SettingsSearch.Keywords="剪贴板 历史 面板 打开"
+                                                Click="ClipboardHistoryOpen_Click"/>
+                                        <Button Margin="0,4,8,0"
+                                                Padding="10,4"
+                                                Content="清空历史"
+                                                AutomationProperties.Name="清空剪贴板历史"
+                                                local:SettingsSearch.EntryName="清空历史"
+                                                local:SettingsSearch.Keywords="剪贴板 历史 清空 删除"
+                                                Click="ClipboardHistoryClear_Click"/>
+                                    </WrapPanel>
+                                </StackPanel>
                             </StackPanel>
                         </Border>
 
@@ -3996,7 +4043,291 @@
                                         Click="GlobalHotkeyClear_Click"/>
                             </StackPanel>
                         </local:SettingsRow>
+                        <local:SettingsRow Header="打开剪贴板历史"
+                                           Description="按快捷键打开剪贴板历史面板，点一条直接粘贴到刚才使用的窗口（默认 Alt+C）"
+                                           local:SettingsSearch.Keywords="剪贴板 剪贴 历史 复制 粘贴 快捷键">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock x:Name="ClipboardHistoryHotkeyHint"
+                                           MaxWidth="160"
+                                           VerticalAlignment="Center"
+                                           Margin="0,0,8,0"
+                                           Foreground="{DynamicResource IceMutedInkBrush}"
+                                           FontSize="11"
+                                           TextWrapping="Wrap"/>
+                                <Button x:Name="ClipboardHistoryHotkeyButton"
+                                        Tag="ClipboardHistory"
+                                        MinWidth="140"
+                                        Padding="14,5"
+                                        FontFamily="{StaticResource UiFont}"
+                                        AutomationProperties.Name="打开剪贴板历史快捷键"
+                                        Click="GlobalHotkey_Click"
+                                        PreviewKeyDown="GlobalHotkey_PreviewKeyDown"
+                                        LostKeyboardFocus="GlobalHotkey_LostKeyboardFocus"/>
+                                <Button Tag="ClipboardHistory"
+                                        Margin="6,0,0,0"
+                                        Padding="10,5"
+                                        Content="清空"
+                                        AutomationProperties.Name="清空剪贴板历史快捷键"
+                                        Click="GlobalHotkeyClear_Click"/>
+                            </StackPanel>
+                        </local:SettingsRow>
                     </local:SettingsGroup>
+
+                    <TextBlock Style="{StaticResource SectionHeaderStyle}" Text="剪贴板历史" local:SettingsSearch.Keywords="剪贴板 历史 复制 粘贴 持久化 清空"/>
+                    <local:SettingsGroup x:Name="ClipboardHistorySettingsGroup">
+                        <local:SettingsRow Header="记录剪贴板历史"
+                                           Description="关闭后，复制的内容不会进入历史。"
+                                           local:SettingsSearch.Keywords="剪贴板 历史 记录 开关 复制">
+                            <CheckBox x:Name="ClipboardHistoryEnabledCheckBox"
+                                      AutomationProperties.Name="记录剪贴板历史"
+                                      Style="{StaticResource ToggleSwitchStyle}"
+                                      Checked="ClipboardHistoryEnabled_Changed"
+                                      Unchecked="ClipboardHistoryEnabled_Changed"/>
+                        </local:SettingsRow>
+                        <local:SettingsRow Header="纯文本"
+                                           Description="关闭后，复制的纯文本不会进入历史。"
+                                           local:SettingsSearch.Keywords="剪贴板 采集 内容类型 纯文本 文本">
+                            <CheckBox x:Name="ClipboardHistoryCaptureTextCheckBox"
+                                      Tag="Text"
+                                      AutomationProperties.Name="采集纯文本"
+                                      Style="{StaticResource ToggleSwitchStyle}"
+                                      Checked="ClipboardHistoryCapture_Changed"
+                                      Unchecked="ClipboardHistoryCapture_Changed"/>
+                        </local:SettingsRow>
+                        <local:SettingsRow Header="HTML 内容"
+                                           Description="关闭后，带 HTML 格式的网页富文本不会进入历史。"
+                                           local:SettingsSearch.Keywords="剪贴板 采集 内容类型 HTML 网页 富文本">
+                            <CheckBox x:Name="ClipboardHistoryCaptureHtmlCheckBox"
+                                      Tag="Html"
+                                      AutomationProperties.Name="采集 HTML 内容"
+                                      Style="{StaticResource ToggleSwitchStyle}"
+                                      Checked="ClipboardHistoryCapture_Changed"
+                                      Unchecked="ClipboardHistoryCapture_Changed"/>
+                        </local:SettingsRow>
+                        <local:SettingsRow Header="RTF 内容"
+                                           Description="关闭后，带 RTF 格式的文档富文本不会进入历史。"
+                                           local:SettingsSearch.Keywords="剪贴板 采集 内容类型 RTF 文档 富文本">
+                            <CheckBox x:Name="ClipboardHistoryCaptureRtfCheckBox"
+                                      Tag="Rtf"
+                                      AutomationProperties.Name="采集 RTF 内容"
+                                      Style="{StaticResource ToggleSwitchStyle}"
+                                      Checked="ClipboardHistoryCapture_Changed"
+                                      Unchecked="ClipboardHistoryCapture_Changed"/>
+                        </local:SettingsRow>
+                        <local:SettingsRow Header="图片"
+                                           Description="关闭后，剪贴板中的图片不会进入历史。"
+                                           local:SettingsSearch.Keywords="剪贴板 采集 内容类型 图片 截图">
+                            <CheckBox x:Name="ClipboardHistoryCaptureImagesCheckBox"
+                                      Tag="Image"
+                                      AutomationProperties.Name="采集图片"
+                                      Style="{StaticResource ToggleSwitchStyle}"
+                                      Checked="ClipboardHistoryCapture_Changed"
+                                      Unchecked="ClipboardHistoryCapture_Changed"/>
+                        </local:SettingsRow>
+                        <local:SettingsRow Header="文件和文件夹"
+                                           Description="关闭后，复制的文件和文件夹不会进入历史。"
+                                           local:SettingsSearch.Keywords="剪贴板 采集 内容类型 文件 文件夹">
+                            <CheckBox x:Name="ClipboardHistoryCaptureFilesCheckBox"
+                                      Tag="Files"
+                                      AutomationProperties.Name="采集文件和文件夹"
+                                      Style="{StaticResource ToggleSwitchStyle}"
+                                      Checked="ClipboardHistoryCapture_Changed"
+                                      Unchecked="ClipboardHistoryCapture_Changed"/>
+                        </local:SettingsRow>
+                        <local:SettingsRow Header="文本最大收录大小"
+                                           Description="文本、HTML 或 RTF 超过此大小时不会进入历史。设为 0 表示不限制。"
+                                           local:SettingsSearch.Keywords="剪贴板 采集 大小 上限 文本 MB">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBox x:Name="ClipboardHistoryMaxTextSizeBox"
+                                         Width="72"
+                                         AutomationProperties.Name="文本最大收录大小"
+                                         LostFocus="ClipboardHistoryMaxTextSize_LostFocus"/>
+                                <TextBlock Text="MB"
+                                           Margin="6,0,0,0"
+                                           VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </local:SettingsRow>
+                        <local:SettingsRow Header="图片最大收录大小"
+                                           Description="图片超过此大小时不会进入历史。设为 0 表示不限制。"
+                                           local:SettingsSearch.Keywords="剪贴板 采集 大小 上限 图片 MB">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBox x:Name="ClipboardHistoryMaxImageSizeBox"
+                                         Width="72"
+                                         AutomationProperties.Name="图片最大收录大小"
+                                         LostFocus="ClipboardHistoryMaxImageSize_LostFocus"/>
+                                <TextBlock Text="MB"
+                                           Margin="6,0,0,0"
+                                           VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </local:SettingsRow>
+                        <local:SettingsRow Header="图片展示高度"
+                                           Description="历史列表里图片条目最高占多高（像素）。图片始终完整显示，高度只在这个上限内按原图比例决定。"
+                                           local:SettingsSearch.Keywords="剪贴板 图片 展示 高度 条目 大小">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBox x:Name="ClipboardHistoryImageHeightBox"
+                                         Width="72"
+                                         AutomationProperties.Name="图片展示高度"
+                                         LostFocus="ClipboardHistoryImageHeight_LostFocus"/>
+                                <TextBlock Text="px"
+                                           Margin="6,0,0,0"
+                                           VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </local:SettingsRow>
+                        <local:SettingsRow Header="采集顺序"
+                                           Description="剪贴板同时包含多种格式时，按这个顺序选择要保存的内容。"
+                                           local:SettingsSearch.Keywords="剪贴板 采集 顺序 优先级 格式">
+                            <StackPanel x:Name="ClipboardHistoryPriorityHost" Width="216"/>
+                        </local:SettingsRow>
+                        <local:SettingsRow Header="显示桌面卡"
+                                           Description="关闭后，桌面上的剪贴板卡片会隐藏，快捷键唤起浮窗不受影响。"
+                                           local:SettingsSearch.Keywords="剪贴板 桌面卡 卡片 显示 隐藏">
+                            <CheckBox x:Name="ClipboardHistoryShowCardCheckBox"
+                                      AutomationProperties.Name="显示剪贴板桌面卡"
+                                      Style="{StaticResource ToggleSwitchStyle}"
+                                      Checked="ClipboardHistoryShowCard_Changed"
+                                      Unchecked="ClipboardHistoryShowCard_Changed"/>
+                        </local:SettingsRow>
+                        <local:SettingsRow Header="未展开时显示数量"
+                                           Description="桌面卡收起时露出的最近条数（1～10 条）。展开和浮窗不受影响，始终是完整列表。"
+                                           local:SettingsSearch.Keywords="剪贴板 桌面卡 未展开 显示 数量 条数 紧凑">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBox x:Name="ClipboardHistoryCompactCountBox"
+                                         Width="72"
+                                         AutomationProperties.Name="未展开时显示数量"
+                                         LostFocus="ClipboardHistoryCompactCount_LostFocus"/>
+                                <TextBlock Text="条"
+                                           Margin="6,0,0,0"
+                                           VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </local:SettingsRow>
+                        <local:SettingsRow Header="呼出快捷键"
+                                           Description="按这个组合键打开剪贴板历史面板（默认 Alt+C）。点按钮后直接按新组合键，Esc 取消；与「快捷键」页里的同一项是同一个设置。"
+                                           local:SettingsSearch.Keywords="剪贴板 呼出 快捷键 热键 Alt+C 自定义">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock x:Name="ClipboardHistoryHotkeyHintClip"
+                                           MaxWidth="160"
+                                           VerticalAlignment="Center"
+                                           Margin="0,0,8,0"
+                                           Foreground="{DynamicResource IceMutedInkBrush}"
+                                           FontSize="11"
+                                           TextWrapping="Wrap"/>
+                                <Button x:Name="ClipboardHistoryHotkeyButtonClip"
+                                        Tag="ClipboardHistory"
+                                        MinWidth="140"
+                                        Padding="14,5"
+                                        FontFamily="{StaticResource UiFont}"
+                                        AutomationProperties.Name="剪贴板设置中的呼出快捷键"
+                                        Click="GlobalHotkey_Click"
+                                        PreviewKeyDown="GlobalHotkey_PreviewKeyDown"
+                                        LostKeyboardFocus="GlobalHotkey_LostKeyboardFocus"/>
+                                <Button Tag="ClipboardHistory"
+                                        Margin="6,0,0,0"
+                                        Padding="10,5"
+                                        Content="清空"
+                                        AutomationProperties.Name="清空剪贴板呼出快捷键"
+                                        Click="GlobalHotkeyClear_Click"/>
+                            </StackPanel>
+                        </local:SettingsRow>
+                        <local:SettingsRow Header="接管 Win+V"
+                                           Description="开启后，按 Win+V 唤起冰蓝剪贴板浮窗，替代 Windows 系统剪贴板历史面板。"
+                                           local:SettingsSearch.Keywords="剪贴板 Win+V 接管 系统 快捷键">
+                            <CheckBox x:Name="ClipboardHistoryWinVCheckBox"
+                                      AutomationProperties.Name="接管 Win+V"
+                                      Style="{StaticResource ToggleSwitchStyle}"
+                                      Checked="ClipboardHistoryWinV_Changed"
+                                      Unchecked="ClipboardHistoryWinV_Changed"/>
+                        </local:SettingsRow>
+                        <local:SettingsRow Header="点击条目时"
+                                           Description="在历史面板和桌面卡里点条目的动作。回车和数字键不受此设置影响，始终粘贴。"
+                                           local:SettingsSearch.Keywords="剪贴板 点击 双击 粘贴 复制 选中 条目 动作">
+                            <ComboBox x:Name="ClipboardHistoryClickActionComboBox"
+                                      Width="180"
+                                      AutomationProperties.Name="点击条目时"
+                                      SelectionChanged="ClipboardHistoryClickAction_Changed">
+                                <ComboBoxItem Content="不自动粘贴（只选中）" Tag="None"/>
+                                <ComboBoxItem Content="单击粘贴" Tag="SingleClickPaste"/>
+                                <ComboBoxItem Content="双击粘贴" Tag="DoubleClickPaste"/>
+                                <ComboBoxItem Content="单击复制到剪贴板" Tag="SingleClickCopy"/>
+                                <ComboBoxItem Content="双击复制到剪贴板" Tag="DoubleClickCopy"/>
+                            </ComboBox>
+                        </local:SettingsRow>
+                        <local:SettingsRow Header="粘贴后关闭浮窗"
+                                           Description="开：从浮窗粘贴一条后浮窗自动收起（图钉置顶模式除外）；关：粘贴后浮窗留着，可以接着粘下一条，按 Esc、再按呼出键或点浮窗外面再收起。桌面卡不受此设置影响。"
+                                           local:SettingsSearch.Keywords="剪贴板 粘贴 关闭 浮窗 面板 连粘">
+                            <CheckBox x:Name="ClipboardHistoryCloseAfterPasteCheckBox"
+                                      AutomationProperties.Name="粘贴后关闭浮窗"
+                                      Style="{StaticResource ToggleSwitchStyle}"
+                                      Checked="ClipboardHistoryCloseAfterPaste_Changed"
+                                      Unchecked="ClipboardHistoryCloseAfterPaste_Changed"/>
+                        </local:SettingsRow>
+                        <local:SettingsRow Header="最多保留条数"
+                                           Description="历史超过上限时自动丢掉最旧的条目（10～1000 条）"
+                                           local:SettingsSearch.Keywords="剪贴板 历史 条数 上限 保留">
+                            <ComboBox x:Name="ClipboardHistoryMaxEntriesComboBox"
+                                      Width="160"
+                                      AutomationProperties.Name="剪贴板历史最多保留条数"
+                                      SelectionChanged="ClipboardHistoryMaxEntries_Changed">
+                                <ComboBoxItem Content="100 条" Tag="100"/>
+                                <ComboBoxItem Content="250 条" Tag="250"/>
+                                <ComboBoxItem Content="500 条" Tag="500"/>
+                                <ComboBoxItem Content="1000 条" Tag="1000"/>
+                            </ComboBox>
+                        </local:SettingsRow>
+                        <local:SettingsRow Header="持久化历史"
+                                           Description="开：条目写入 clipboard-history.json、图片原图存入同目录的 clipboard-images 文件夹，冰蓝重启后历史还在；关：历史只存在于本次运行的内存里，退出即清"
+                                           local:SettingsSearch.Keywords="剪贴板 历史 持久化 保存 落盘">
+                            <CheckBox x:Name="ClipboardHistoryPersistCheckBox"
+                                      AutomationProperties.Name="持久化剪贴板历史"
+                                      Style="{StaticResource ToggleSwitchStyle}"
+                                      Checked="ClipboardHistoryPersist_Changed"
+                                      Unchecked="ClipboardHistoryPersist_Changed"/>
+                        </local:SettingsRow>
+                        <local:SettingsRow Header="打开历史面板"
+                                           Description="查看、搜索历史，或点一条粘贴到刚才使用的窗口"
+                                           local:SettingsSearch.Keywords="剪贴板 历史 面板 打开 查看">
+                            <Button Content="打开历史面板"
+                                    AutomationProperties.Name="打开剪贴板历史面板"
+                                    Click="ClipboardHistoryOpen_Click"/>
+                        </local:SettingsRow>
+                        <local:SettingsRow Header="删除条目时确认"
+                                           Description="开：删一条历史前先弹确认；关：点删除立即删掉。"
+                                           local:SettingsSearch.Keywords="剪贴板 删除 确认 条目 保护">
+                            <CheckBox x:Name="ClipboardHistoryConfirmDeleteCheckBox"
+                                      AutomationProperties.Name="删除条目时确认"
+                                      Style="{StaticResource ToggleSwitchStyle}"
+                                      Checked="ClipboardHistoryConfirmDelete_Changed"
+                                      Unchecked="ClipboardHistoryConfirmDelete_Changed"/>
+                        </local:SettingsRow>
+                        <local:SettingsRow Header="允许删除收藏"
+                                           Description="关：收藏条目不能手动删除（防误删长期保留的内容）；开：收藏条目可以像普通条目一样删。"
+                                           local:SettingsSearch.Keywords="剪贴板 删除 收藏 保护 允许">
+                            <CheckBox x:Name="ClipboardHistoryAllowDeleteFavoritesCheckBox"
+                                      AutomationProperties.Name="允许删除收藏"
+                                      Style="{StaticResource ToggleSwitchStyle}"
+                                      Checked="ClipboardHistoryAllowDeleteFavorites_Changed"
+                                      Unchecked="ClipboardHistoryAllowDeleteFavorites_Changed"/>
+                        </local:SettingsRow>
+                        <local:SettingsRow Header="允许删除置顶"
+                                           Description="关：置顶条目不能手动删除（防误删长期保留的内容）；开：置顶条目可以像普通条目一样删。"
+                                           local:SettingsSearch.Keywords="剪贴板 删除 置顶 保护 允许">
+                            <CheckBox x:Name="ClipboardHistoryAllowDeletePinnedCheckBox"
+                                      AutomationProperties.Name="允许删除置顶"
+                                      Style="{StaticResource ToggleSwitchStyle}"
+                                      Checked="ClipboardHistoryAllowDeletePinned_Changed"
+                                      Unchecked="ClipboardHistoryAllowDeletePinned_Changed"/>
+                        </local:SettingsRow>
+                        <local:SettingsRow Header="清空历史"
+                                           Description="清空前会先确认：普通条目全清，收藏和置顶默认保留、勾选后才一起清；持久化开着时，已落盘的历史文件与图片原图也一并清掉"
+                                           local:SettingsSearch.Keywords="剪贴板 历史 清空 删除">
+                            <Button Content="清空历史"
+                                    AutomationProperties.Name="清空剪贴板历史"
+                                    Click="ClipboardHistoryClear_Click"/>
+                        </local:SettingsRow>
+                    </local:SettingsGroup>
+                    <TextBlock x:Name="ClipboardHistoryPrivacyText"
+                               Margin="6,4,0,0"
+                               Style="{StaticResource CaptionStyle}"
+                               TextWrapping="Wrap"/>
 
                     <TextBlock Style="{StaticResource SectionHeaderStyle}" Text="退出"/>
                     <local:SettingsGroup>

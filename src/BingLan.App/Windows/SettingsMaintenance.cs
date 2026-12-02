@@ -214,6 +214,24 @@ public sealed class SettingsMaintenance
     public Func<BingLan.Core.Models.GlobalHotkeyKind, string, BingLan.Core.Models.GlobalHotkeyProbeResult> ProbeGlobalHotkey { get; init; } =
         (_, _) => BingLan.Core.Models.GlobalHotkeyProbeResult.Available;
     public Action ApplyGlobalHotkeys { get; init; } = () => { };
+
+    /// <summary>Clipboard-history preferences (the same object the state file holds).</summary>
+    public BingLan.Core.Models.ClipboardHistorySettings ClipboardHistory { get; init; } = new();
+
+    /// <summary>Applies clipboard-history settings changed on the settings page.</summary>
+    public Action ApplyClipboardHistorySettings { get; init; } = () => { };
+
+    /// <summary>Opens (or brings forward) the clipboard-history panel.</summary>
+    public Action ToggleClipboardHistoryPanel { get; init; } = () => { };
+
+    /// <summary>Clears the in-memory clipboard history (and its persisted file).</summary>
+    public Action ClearClipboardHistory { get; init; } = () => { };
+
+    /// <summary>How many favourited / pinned entries the history currently holds (the 清空 confirmation's counts).</summary>
+    public Func<(int Favorites, int Pinned)> ClipboardHistoryProtectedCounts { get; init; } = () => (0, 0);
+
+    /// <summary>Clears the history, sparing favourites / pins the owner did not opt into clearing.</summary>
+    public Action<bool, bool> ClearClipboardHistoryWithOptions { get; init; } = (_, _) => { };
     public Func<bool> IsGameModeActive { get; init; } = () => false;
     public Action<bool> SetGameMode { get; init; } = _ => { };
     public Func<string?>? GetLastSettingsPage { get; init; }
