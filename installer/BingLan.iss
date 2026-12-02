@@ -34,6 +34,10 @@ UninstallDisplayName=冰蓝桌面
 CreateUninstallRegKey=ArePackageFilesVerified
 CloseApplications=no
 RestartApplications=no
+; Prevents per-user Setup from passing RedirectionGuard to BingLan and blocking NTFS junctions in launched apps.
+#if Ver >= EncodeVer(6,7,0)
+RedirectionGuard=no
+#endif
 
 [Languages]
 Name: "zh"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
