@@ -1,8 +1,11 @@
 using System.Globalization;
 using System.Windows;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
+using BingLan.App.Interop;
+using BingLan.App.Services;
 using BingLan.Core.Models;
 using BingLan.Core.Services;
 using Microsoft.Win32;
@@ -119,6 +122,26 @@ public partial class InformationWidgetWindow : WidgetWindowBase
 
     public InformationWidgetState State { get; }
     public DesktopComponentKind? ComponentKind => _componentKind;
+
+
+    /// <summary>
+    /// Installs the spectrum wheel pass-down hook (F1) through the
+    /// canonical override instead of a constructor event subscription:
+    /// <see cref="Window.OnSourceInitialized"/> is the one point where
+    /// the HWND provably exists and the HwndSource is current.
+    /// </summary>
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        if (_componentKind == DesktopComponentKind.AudioVisualizer)
+        {
+            var handle = new WindowInteropHelper(this).Handle;
+            if (handle != IntPtr.Zero)
+            {
+                HwndSource.FromHwnd(handle)?.AddHook(SpectrumWheelForwardHook);
+            }
+        }
+    }
 
     protected override void ApplyEffectiveCardShadow(CardShadow shadow)
     {
@@ -377,6 +400,243 @@ public partial class InformationWidgetWindow : WidgetWindowBase
     }
 
     public void SetAudioSpectrumSuspended(bool suspended) => _spectrumView?.SetSuspended(suspended);
+
+
+    // ------------------------------------------------------------------
+    // Wheel pass-down (scrollbar/wheel fix F1, 2026-12-02; targeting
+    // reworked after supp-verify showed the first version never landed
+    // a single wheel): in spectrum mode this window is a near-
+    // transparent overlay whose unlocked drag surface spans its whole
+    // rect, so it sits above neighbouring cards in the z-order and
+    // eats their wheel input — WPF routed wheel events never cross
+    // window borders. The spectrum view itself is non-interactive
+    // (IsHitTestVisible=false) and nothing in this mode consumes the
+    // wheel, so the message is re-posted unchanged to the card below.
+    //
+    // Why the first version missed (code-level): it walked raw HWNDs
+    // downward from this window and STOPPED at the first visible
+    // window whose rect contained the point, posting there (same
+    // process) or giving up (other process). On this desktop that
+    // first window is routinely NOT the card the user sees under the
+    // spectrum: the pond wallpaper is a full-screen same-process host
+    // window that contains every point and consumes no wheel, and the
+    // cards are all pinned to the desktop layer (WidgetWindowBase
+    // KeepOnDesktopLayer), i.e. BELOW ordinary windows in the chain.
+    // Either way the post landed on a window that ignores WM_MOUSEWHEEL
+    // (or the walk aborted) and the offset stayed 0 in every test.
+    //
+    // The rework identifies the target from this process's own WPF
+    // window objects (Application.Current.Windows — real card windows
+    // with known HWNDs; raw-HWND hosts like the wallpaper are not in
+    // that list and are skipped by construction), ordered by the real
+    // top-level z-order chain, first card below this window whose
+    // rect contains the point. When that card is the MUSIC card, the
+    // wheel is delivered by a direct in-process call into its
+    // F2-verified entry (MusicWidgetWindow.TryScrollByWheelDelta):
+    // supp2 showed the posted message still never scrolled it (the
+    // HwndSource hop is the unobservable dead link — see
+    // TryForwardWheelBelow). Other WPF cards keep the posted message,
+    // and the raw-HWND walk remains only as a fallback for
+    // same-process non-WPF consumers. Plain clicks
+    // are deliberately NOT forwarded (button down/up pairing and mouse
+    // capture make blind re-posting unsafe); DOUBLE-clicks are the one
+    // exception — forwarded in-process to the music card only
+    // (TryForwardDoubleClickBelow, supp6: the swallowed double-click
+    // wedged online playback start). Drag / edge resize /
+    // the settings button are untouched: full mouse-through would
+    // freeze all three, because the card is moved by pressing its
+    // surface (WidgetWindowBase.CanStartDragAt).
+    private const uint WmMouseWheel = 0x020A;
+    private const uint WmLButtonDown = 0x0201;
+
+    // Manual double-click detection for the pass-down below: the WPF
+    // window class does NOT carry CS_DBLCLKS, so Windows never sends
+    // WM_LBUTTONDBLCLK to this window — each physical click arrives as
+    // a plain WM_LBUTTONDOWN (WPF itself derives ClickCount from the
+    // down-message stream the same way). The first supp6 build waited
+    // for WM_LBUTTONDBLCLK and the forward never fired on the real
+    // machine; the pairing is therefore detected here from the down
+    // stream, using the system double-click time and rectangle (the
+    // same approach as DesktopDoubleClickWatcher).
+    private long _lastSpectrumDownTick;
+    private int _lastSpectrumDownX;
+    private int _lastSpectrumDownY;
+
+    private IntPtr SpectrumWheelForwardHook(
+        IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg == WmMouseWheel && TryForwardWheelBelow(hwnd, wParam, lParam))
+        {
+            handled = true;
+        }
+        else if (msg == WmLButtonDown && TryForwardDoubleClickFromDown(hwnd, lParam))
+        {
+            handled = true;
+        }
+        return IntPtr.Zero;
+    }
+
+    private bool TryForwardDoubleClickFromDown(IntPtr hwnd, IntPtr lParam)
+    {
+        var packed = lParam.ToInt64();
+        var x = (short)(packed & 0xFFFF);
+        var y = (short)((packed >> 16) & 0xFFFF);
+        var now = Environment.TickCount64;
+        var maxInterval = (long)DesktopDoubleClickNativeMethods.GetDoubleClickTime();
+        if (maxInterval <= 0)
+        {
+            maxInterval = 500;
+        }
+        var isSecondDown = _lastSpectrumDownTick != 0
+            && now - _lastSpectrumDownTick <= maxInterval
+            && Math.Abs(x - _lastSpectrumDownX) <= 4
+            && Math.Abs(y - _lastSpectrumDownY) <= 4;
+        if (!isSecondDown)
+        {
+            _lastSpectrumDownTick = now;
+            _lastSpectrumDownX = x;
+            _lastSpectrumDownY = y;
+            return false;
+        }
+        _lastSpectrumDownTick = 0;
+        // WM_LBUTTONDOWN packs CLIENT coordinates (unlike WM_MOUSEWHEEL,
+        // which packs screen coordinates — the first supp6 forward
+        // build mixed the two up and looked for the card below at a
+        // point shifted by this window's own origin). The window is
+        // borderless, so the client origin is the window origin.
+        if (!DockNativeMethods.GetWindowRect(hwnd, out var rect))
+        {
+            return false;
+        }
+        return TryForwardDoubleClickBelow(hwnd, rect.Left + x, rect.Top + y);
+    }
+
+    /// <summary>
+    /// The topmost WPF card window below this one whose rect contains
+    /// the point (see TryForwardWheelBelow for why the target is picked
+    /// from Application.Current.Windows ordered by the real z-order
+    /// chain). Returns null when no card below contains the point.
+    /// </summary>
+    private Window? FindTopWpfCardBelow(IntPtr self, int x, int y, out IntPtr hwnd)
+    {
+        hwnd = IntPtr.Zero;
+        // Z-order index of every top-level window (0 = topmost), from
+        // the real chain — Application.Current.Windows enumeration
+        // order is creation order, not stacking order.
+        var zOrder = new Dictionary<IntPtr, int>();
+        for (var cursor = NativeMethods.GetTopWindow(IntPtr.Zero);
+             cursor != IntPtr.Zero;
+             cursor = NativeMethods.GetWindow(cursor, NativeMethods.GwHwndNext))
+        {
+            zOrder[cursor] = zOrder.Count;
+        }
+        if (!zOrder.TryGetValue(self, out var selfIndex))
+        {
+            return null;
+        }
+        Window? bestWindow = null;
+        var bestIndex = int.MaxValue;
+        foreach (Window window in Application.Current.Windows)
+        {
+            if (ReferenceEquals(window, this) || !window.IsVisible)
+            {
+                continue;
+            }
+            var handle = new WindowInteropHelper(window).Handle;
+            if (handle == IntPtr.Zero
+                || !zOrder.TryGetValue(handle, out var index)
+                || index <= selfIndex || index >= bestIndex
+                || !NativeMethods.IsWindowVisible(handle)
+                || !DockNativeMethods.GetWindowRect(handle, out var rect)
+                || x < rect.Left || x >= rect.Right || y < rect.Top || y >= rect.Bottom)
+            {
+                continue;
+            }
+            hwnd = handle;
+            bestWindow = window;
+            bestIndex = index;
+        }
+        return bestWindow;
+    }
+
+    /// <summary>
+    /// Double-click pass-down (start-of-playback wedge fix, 2026-12-02,
+    /// supp6): the same near-transparent overlay that eats the wheel
+    /// also eats DOUBLE-CLICKS over neighbouring cards — field proof:
+    /// with the spectrum at [848,656,850x664] overlapping the music
+    /// card's left ~60%, every double-click on a search-result row
+    /// centre landed on this window, the music card's MouseDoubleClick
+    /// never fired, and the bounded start guard was never even called
+    /// (music-play.log showed zero chain entries for centre clicks,
+    /// the full chain for a click on the row's uncovered right edge).
+    /// Blind re-posting stays unsafe (see the wheel comment), so —
+    /// exactly like the wheel — the double-click is delivered
+    /// IN-PROCESS, and only to the music card, whose
+    /// TryHandleExternalDoubleClick hit-tests its own lists and runs
+    /// the very same chain as a native double-click. Other cards keep
+    /// the historical behaviour (no click forwarding).
+    /// </summary>
+    private bool TryForwardDoubleClickBelow(IntPtr self, int x, int y)
+    {
+        var below = FindTopWpfCardBelow(self, x, y, out _);
+        MusicPlayLog.Write("spectrum.dblclick.detected",
+            $"screen=({x},{y}) below={(below is null ? "none" : below.GetType().Name)}");
+        return below is MusicWidgetWindow musicCard
+            && musicCard.TryHandleExternalDoubleClick(x, y);
+    }
+
+    private bool TryForwardWheelBelow(IntPtr self, IntPtr wParam, IntPtr lParam)
+    {
+        var packed = lParam.ToInt64();
+        var x = (short)(packed & 0xFFFF);
+        var y = (short)((packed >> 16) & 0xFFFF);
+
+        var bestWindow = FindTopWpfCardBelow(self, x, y, out var best);
+        if (bestWindow is MusicWidgetWindow musicCard)
+        {
+            // Direct in-process delivery (supp2 residual two). The
+            // PostMessage version's SELECTION was verifiably right —
+            // z-order chain and rect both name the music card at the
+            // tested points, and PostMessageW reported success — yet
+            // the offset stayed 0 in every trial of two rounds. The
+            // dead link is the one step this code cannot observe:
+            // whether a posted WM_MOUSEWHEEL ever becomes a routed
+            // MouseWheel event is decided inside the target
+            // HwndSource's mouse-input provider, which re-hit-tests
+            // the message point against the desktop (where the
+            // spectrum itself still sits on top) instead of trusting
+            // the HWND the message was posted to. Same-process direct
+            // call removes that link entirely: the delta (high word of
+            // wParam, exactly as Windows packs it) goes straight into
+            // the music card's F2-verified single-delivery entry.
+            var delta = (short)((wParam.ToInt64() >> 16) & 0xFFFF);
+            return musicCard.TryScrollByWheelDelta(delta);
+        }
+        if (best != IntPtr.Zero)
+        {
+            return DockNativeMethods.PostMessageW(best, WmMouseWheel, wParam, lParam);
+        }
+
+        // Fallback: the original raw-HWND walk (same-process windows
+        // that are not WPF windows of this app), unchanged semantics.
+        var currentProcess = (uint)Environment.ProcessId;
+        for (var candidate = NativeMethods.GetWindow(self, NativeMethods.GwHwndNext);
+             candidate != IntPtr.Zero;
+             candidate = NativeMethods.GetWindow(candidate, NativeMethods.GwHwndNext))
+        {
+            if (!NativeMethods.IsWindowVisible(candidate) ||
+                !DockNativeMethods.GetWindowRect(candidate, out var rect) ||
+                x < rect.Left || x >= rect.Right || y < rect.Top || y >= rect.Bottom)
+            {
+                continue;
+            }
+            return NativeMethods.GetWindowThreadProcessId(candidate, out var processId) != 0
+                && processId == currentProcess
+                && DockNativeMethods.PostMessageW(candidate, WmMouseWheel, wParam, lParam);
+        }
+        return false;
+    }
+
 
     private void ApplyClockLayout(
         DesktopComponentState timeDate,

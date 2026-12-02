@@ -476,6 +476,7 @@ public class WidgetWindowBase : Window
     public event Action<WidgetWindowBase>? Selected;
     public event Action? OrganizeDesktopRequested;
     public event Action<WidgetWindowBase>? OpenAppSettingsRequested;
+    public event Action<WidgetWindowBase>? HideRequested;
     public event Action<WidgetWindowBase>? DeleteRequested;
     public event Action? ExitRequested;
     internal event Action<WidgetWindowBase>? ShellRecovered;
@@ -1222,6 +1223,9 @@ public class WidgetWindowBase : Window
     protected void RequestDesktopOrganization() => OrganizeDesktopRequested?.Invoke();
 
     protected void RequestAppSettings() => OpenAppSettingsRequested?.Invoke(this);
+
+    /// <summary>Asks the coordinator to hide this card for the session (the card's own × button).</summary>
+    protected void RequestHide() => HideRequested?.Invoke(this);
 
     internal bool IsDraggingOrResizing => _drag is not null;
 

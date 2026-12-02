@@ -36,6 +36,8 @@ public sealed partial class WidgetCoordinator : IDisposable
     private readonly TrayIconHost _trayIcon;
     private readonly WindowsPerformanceSamplingService _performanceSampler;
     private readonly WeatherService _weatherService;
+    private readonly MusicCompanionHost _musicCompanionHost;
+    private readonly MusicOnlineService _musicOnlineService;
     private readonly TopBarEnvironment _topBarEnvironment;
     private readonly CityLookupService _citySearchService;
     private readonly DockHost _dock;
@@ -136,6 +138,13 @@ public sealed partial class WidgetCoordinator : IDisposable
         _lastAppliedStyle = _state.Style.Clone();
         _performanceSampler = new WindowsPerformanceSamplingService();
         _weatherService = new WeatherService();
+        _musicCompanionHost = new MusicCompanionHost(() => _state.MusicOnline);
+        _musicOnlineService = new MusicOnlineService(
+            () => _state.MusicOnline,
+            () => _musicCompanionHost.SetupToken,
+            _musicCompanionHost.SetSetupRequired,
+            _musicCompanionHost.DataDirectory,
+            () => _musicCompanionHost.RestartCompanionAsync());
         _citySearchService = new CityLookupService();
         _mappingWatcher = new FileMappingWatchService(SweepGoneFileMappings, ImportNewDesktopEntries);
         _saveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
@@ -293,6 +302,12 @@ public sealed partial class WidgetCoordinator : IDisposable
             () => UpdateLegacyRootNotice(allowAutoShow: true));
     }
 
+    /// <summary>Online-music companion host (music card / settings page read state and start/stop it here).</summary>
+    public MusicCompanionHost MusicCompanionHost => _musicCompanionHost;
+
+    /// <summary>Online-music service (search / inspect / switch source / lyrics), called by the music card.</summary>
+    public MusicOnlineService MusicOnlineService => _musicOnlineService;
+
     private void RestoreRootWindows()
     {
         using (WindowScreenRecovery.DeferShowRecovery())
@@ -337,6 +352,14 @@ public sealed partial class WidgetCoordinator : IDisposable
             {
                 ShowNote(note);
             }
+            foreach (var music in _state.MusicWidgets
+                         .Where(music => ScreenProfileAccessor.IsPrimary(music.ScreenKey)))
+            {
+                ShowMusic(music);
+            }
+            // Online-music companion: with OnlineEnabled off the host only
+            // arms its watchdog in Start() and never launches the process.
+            _musicCompanionHost.Start();
             foreach (var group in FileBoxGroupRules.PartitionIntoHosts(
                          ScreenProfileAccessor.FilterPrimaryFileBoxes(_state.FileBoxes)
                              .Where(box => !box.IsUnclaimedDesktop).ToList()))
@@ -1300,6 +1323,8 @@ public sealed partial class WidgetCoordinator : IDisposable
         _topBar.Dispose();
         _trayOverflow?.Dispose();
         _performanceSampler.Dispose();
+        _musicCompanionHost.Dispose();
+        _musicOnlineService.Dispose();
     }
 
     private bool IsPrimaryTodo(TodoWidgetState state) =>
@@ -1415,6 +1440,27 @@ public sealed partial class WidgetCoordinator : IDisposable
         }
     }
 
+    private void ShowMusic(MusicWidgetState state)
+    {
+        SanitizeRootPlacement(state.Placement);
+        var window = new MusicWidgetWindow(state)
+        {
+            ShowInTaskbar = false
+        };
+        window.SameKindOtherTitles = () => _state.MusicWidgets
+            .Where(other => other.Id != state.Id)
+            .Select(other => other.Title);
+        window.OnlineServiceProvider = () => _musicOnlineService;
+        window.CompanionStatusProvider = () => _musicCompanionHost.Describe();
+        window.RefreshOnlineAvailability();
+        Wire(window);
+        _windows.Add(window);
+        if (!state.IsHidden)
+        {
+            ShowRootWindow(window);
+        }
+    }
+
     private InformationWidgetWindow CreateInformationWindow(
         InformationWidgetState state,
         DesktopComponentKind componentKind)
@@ -1493,6 +1539,7 @@ public sealed partial class WidgetCoordinator : IDisposable
         };
         window.OrganizeDesktopRequested += () => _ = OrganizeDesktopAsync();
         window.OpenAppSettingsRequested += OpenSettings;
+        window.HideRequested += HideWidgetSessionOnly;
         window.DeleteRequested += DeleteWidget;
         window.ExitRequested += Exit;
     }
@@ -1671,6 +1718,9 @@ public sealed partial class WidgetCoordinator : IDisposable
             case NoteWidgetWindow note:
                 note.CaptureState();
                 break;
+            case MusicWidgetWindow music:
+                music.CaptureState();
+                break;
             case InformationWidgetWindow information:
                 information.CaptureState();
                 if (information.ComponentKind is { } kind)
@@ -1700,6 +1750,7 @@ public sealed partial class WidgetCoordinator : IDisposable
         {
             TodoWidgetWindow todo => !ScreenProfileAccessor.IsPrimary(todo.State.ScreenKey),
             NoteWidgetWindow note => !ScreenProfileAccessor.IsPrimary(note.State.ScreenKey),
+            MusicWidgetWindow music => !ScreenProfileAccessor.IsPrimary(music.State.ScreenKey),
             FileBoxWindow box => !ScreenProfileAccessor.IsPrimary(box.State.ScreenKey),
             _ => false
         };
@@ -2084,6 +2135,9 @@ public sealed partial class WidgetCoordinator : IDisposable
                 DeleteBackup = _store.DeleteBackup,
                 RestoreBackup = RestoreBackupAndRestart,
                 ResetWidgetPlacement = ResetWidgetPlacement,
+                MusicCompanionStatus = () => _musicCompanionHost.Describe(),
+                MusicOnline = () => _musicOnlineService,
+                MusicSetupRequired = () => _musicCompanionHost.SetupRequired,
                 ImportRainmeterLook = ApplyRainmeterLook,
                 QuickPlaces = () => _state.QuickPlaces,
                 SetQuickPlaces = items =>
@@ -2953,7 +3007,7 @@ public sealed partial class WidgetCoordinator : IDisposable
 
         var openWindowAppearances = new HashSet<WidgetAppearanceState>(ReferenceEqualityComparer.Instance);
         var openNotes = new HashSet<NoteWidgetState>(ReferenceEqualityComparer.Instance);
-        foreach (var window in _windows.Where(window => window is TodoWidgetWindow or FileBoxWindow or NoteWidgetWindow))
+        foreach (var window in _windows.Where(window => window is TodoWidgetWindow or FileBoxWindow or NoteWidgetWindow or MusicWidgetWindow))
         {
             openWindowAppearances.Add(window.WidgetAppearance);
             if (window is FileBoxWindow openFileBox)
@@ -2994,6 +3048,13 @@ public sealed partial class WidgetCoordinator : IDisposable
             if (!openWindowAppearances.Contains(boxState.Appearance))
             {
                 DesktopStyleRules.ApplySharedCardLook(boxState.Appearance, _lastAppliedStyle, style);
+            }
+        }
+        foreach (var musicState in _state.MusicWidgets)
+        {
+            if (!openWindowAppearances.Contains(musicState.Appearance))
+            {
+                DesktopStyleRules.ApplySharedCardLook(musicState.Appearance, _lastAppliedStyle, style);
             }
         }
         foreach (var noteState in _state.NoteWidgets)
@@ -3364,6 +3425,7 @@ public sealed partial class WidgetCoordinator : IDisposable
         var (placement, defaultLeft, defaultTop) = window switch
         {
             NoteWidgetWindow note => (note.State.Placement, 232d, 148d),
+            MusicWidgetWindow music => (music.State.Placement, 340d, 280d),
             FileBoxWindow box => (box.State.Placement, 432d, 92d),
             TodoWidgetWindow todoWindow => (todoWindow.State.Placement, 92d, 92d),
             _ => (null, 0d, 0d)
@@ -3461,12 +3523,47 @@ public sealed partial class WidgetCoordinator : IDisposable
                     note.HideFromApp();
                 }
                 break;
+            case MusicWidgetWindow music:
+                music.State.IsHidden = !visible;
+                _windowsHiddenFromTray.Remove(music);
+                if (visible)
+                {
+                    if (IsSecondaryWindow(music))
+                    {
+                        if (_multiScreen?.TryShowSecondaryWindow(music) != true)
+                        {
+                            music.State.IsHidden = true;
+                            return;
+                        }
+                    }
+                    else
+                    {
+                        ShowRootWindow(music);
+                    }
+                }
+                else
+                {
+                    music.HideFromApp();
+                }
+                break;
             default:
                 return;
         }
 
         UpdateSamplingMode();
         ScheduleSave();
+    }
+
+    /// <summary>
+    /// Session-only hide (a card's own × button): the persisted IsHidden
+    /// flag belongs to the settings/tray toggle, so the card comes back on
+    /// the next launch, and the tray's show-desktop-components toggle does
+    /// not resurrect it either.
+    /// </summary>
+    private void HideWidgetSessionOnly(WidgetWindowBase window)
+    {
+        _windowsHiddenFromTray.Remove(window);
+        window.HideFromApp();
     }
 
     private void DeleteWidget(WidgetWindowBase window)
@@ -3479,6 +3576,7 @@ public sealed partial class WidgetCoordinator : IDisposable
         var message = window switch
         {
             NoteWidgetWindow => "将删除此便签及其中的文字。继续吗？",
+            MusicWidgetWindow => "将删除此音乐卡及其播放列表（只删列表记录，不删除音乐文件）。继续吗？",
             InformationWidgetWindow { ComponentKind: { } kind } =>
                 $"将从桌面隐藏“{DesktopExperienceRules.GetComponentName(kind)}”。继续吗？",
             QuickPlacesWindow => "将从桌面隐藏“快捷入口”。继续吗？",
@@ -3541,6 +3639,9 @@ public sealed partial class WidgetCoordinator : IDisposable
                 break;
             case NoteWidgetWindow note:
                 _state.NoteWidgets.RemoveAll(x => x.Id == note.State.Id);
+                break;
+            case MusicWidgetWindow music:
+                _state.MusicWidgets.RemoveAll(x => x.Id == music.State.Id);
                 break;
             case QuickPlacesWindow:
                 _state.DesktopExperience.GetComponent(DesktopComponentKind.QuickLaunch).IsVisible = false;
