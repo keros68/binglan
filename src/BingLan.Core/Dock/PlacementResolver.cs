@@ -174,6 +174,59 @@ public static class PlacementResolver
     }
 
     /// <summary>
+    /// Where a dragged window may sit: its proposed bounds kept out of the reserved edges of
+    /// the monitor under its centre, or of the nearest monitor when the centre is on none.
+    /// When the passes settle, the result is not moved again by the monitor chosen for its own
+    /// centre. Two monitors whose reserved edges push a window wider than their gap back and forth
+    /// never settle; the passes are capped and the last result is returned.
+    /// </summary>
+    public static PixelRect KeepDragOutOfReservedEdges(
+        PixelRect proposed,
+        IReadOnlyList<(PixelRect Bounds, PixelRect WorkArea)> monitors)
+    {
+        if (proposed.Width <= 0 || proposed.Height <= 0 || monitors.Count == 0)
+        {
+            return proposed;
+        }
+
+        var result = proposed;
+        for (var pass = 0; pass < DragReservedEdgePasses; pass++)
+        {
+            var centerX = (result.Left + result.Right) / 2;
+            var centerY = (result.Top + result.Bottom) / 2;
+            var centre = new PixelRect(centerX, centerY, centerX, centerY);
+            var chosen = 0;
+            var chosenDistance = long.MaxValue;
+            for (var i = 0; i < monitors.Count; i++)
+            {
+                var bounds = monitors[i].Bounds;
+                if (centerX >= bounds.Left && centerX < bounds.Right && centerY >= bounds.Top && centerY < bounds.Bottom)
+                {
+                    chosen = i;
+                    break;
+                }
+                var distance = DistanceSquared(centre, bounds);
+                if (distance < chosenDistance)
+                {
+                    chosen = i;
+                    chosenDistance = distance;
+                }
+            }
+
+            var kept = KeepOutOfReservedEdges(result, monitors[chosen].Bounds, monitors[chosen].WorkArea);
+            if (kept == result)
+            {
+                break;
+            }
+            result = kept;
+        }
+        return result;
+    }
+
+    // A constraint can carry the centre onto another monitor, whose edges then apply.
+    private const int DragReservedEdgePasses = 4;
+
+    /// <summary>
     /// Like <see cref="KeepOutOfReservedEdges"/>, but when the bottom edge is reserved and the
     /// window extends past it, keeps <see cref="PixelRect.Top"/> anchored and shrinks height
     /// instead of pushing the window upward (for scrollable cards such as file boxes).

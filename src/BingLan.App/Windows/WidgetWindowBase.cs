@@ -57,6 +57,10 @@ public class WidgetWindowBase : Window
 
     internal void ClearLastDragStartBounds() => LastDragStartBounds = null;
 
+    // Where the pointer has the card during a move, before reserved screen edges hold it
+    // back; null outside a move and the handlers of its release.
+    internal BingLan.Core.Dock.PixelRect? DragPointerBounds { get; private set; }
+
     private const double SnapThresholdDip = 8d;
     private const double SnapReachDip = 64d;
     private const int DragStartPixels = 3;
@@ -1467,6 +1471,12 @@ public class WidgetWindowBase : Window
     /// </summary>
     internal virtual bool PreferClampHeightAtBottomEdge => false;
 
+    /// <summary>
+    /// When true, a drag stops at the reserved screen edges (taskbar, dock, top bar) instead of
+    /// entering them and being moved back later.
+    /// </summary>
+    internal virtual bool KeepDragOutOfReservedEdges => true;
+
     protected void RefreshLayeredClip() => UpdateLayeredClip();
 
     private void UpdateLayeredClip()
@@ -1959,7 +1969,11 @@ public class WidgetWindowBase : Window
 
     private sealed record MoveSession(
         IReadOnlyList<MonitorSnapshot> Monitors,
-        IReadOnlyList<BingLan.Core.Dock.PixelRect> Others);
+        IReadOnlyList<BingLan.Core.Dock.PixelRect> Others)
+    {
+        internal IReadOnlyList<(BingLan.Core.Dock.PixelRect Bounds, BingLan.Core.Dock.PixelRect WorkArea)> Areas { get; } =
+            Monitors.Select(monitor => (monitor.Bounds, monitor.WorkingArea)).ToArray();
+    }
 
     private sealed class DragState(int cursorX, int cursorY, BingLan.Core.Dock.PixelRect start, ResizeEdges edges)
     {
@@ -2161,6 +2175,20 @@ public class WidgetWindowBase : Window
             Bottom = snapped.Bottom
         };
         TaskbarEdgeGuard.ConstrainRect(ref target);
+        DragPointerBounds = new BingLan.Core.Dock.PixelRect(target.Left, target.Top, target.Right, target.Bottom);
+        if (KeepDragOutOfReservedEdges && _moveSession is { } moveSession)
+        {
+            var kept = BingLan.Core.Dock.PlacementResolver.KeepDragOutOfReservedEdges(
+                new BingLan.Core.Dock.PixelRect(target.Left, target.Top, target.Right, target.Bottom),
+                moveSession.Areas);
+            target = new TaskbarEdgeGuard.PixelRect
+            {
+                Left = kept.Left,
+                Top = kept.Top,
+                Right = kept.Right,
+                Bottom = kept.Bottom
+            };
+        }
         NativeMethods.SetWindowPos(
             _source.Handle,
             0,
@@ -2264,6 +2292,7 @@ public class WidgetWindowBase : Window
         QueueHorizontalCentering();
         ScheduleDragBitmapCacheRelease();
         OnDragEnded();
+        DragPointerBounds = null;
     }
 
     protected virtual void OnResizeEnded()

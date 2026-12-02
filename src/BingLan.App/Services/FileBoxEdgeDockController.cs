@@ -100,7 +100,9 @@ internal sealed class FileBoxEdgeDockController : IDisposable
             return false;
         }
 
-        var boxRect = ReadWindowRect(box);
+        // Monitor choice and edge detection both judge the card where the pointer had it
+        // during the drag; reserved screen edges may hold the actual window back from there.
+        var boxRect = box.DragPointerBounds ?? ReadWindowRect(box);
         var ownedDevice = _getOwnedMonitorDeviceName?.Invoke(box);
         var currentEntry = !string.IsNullOrWhiteSpace(ownedDevice)
             ? FindMonitorEntryByDevice(ownedDevice)

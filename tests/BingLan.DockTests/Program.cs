@@ -13,6 +13,7 @@ Run("Dock 非法厚度", TestInvalidThickness);
 Run("断开的显示器位置恢复", TestPlacementRecovery);
 Run("新排列首次出现的收拢布局", TestDisplayArrivalRules);
 Run("卡片让出任务栏与 Dock 占用的屏幕边缘", TestKeepOutOfReservedEdges);
+Run("拖动卡片在预留边停住、中心离屏时按最近的显示器约束且结果稳定", TestKeepDragOutOfReservedEdges);
 Run("组件拖动吸附与参考线", TestSnapRules);
 Run("窗口身份优先级", TestIdentityPriority);
 Run("同应用多窗口稳定分组", TestStableGrouping);
@@ -540,6 +541,98 @@ static void TestDockHandleState()
     Assert(
         state.HiddenHandleLeftDip is null && state.HiddenHandleTopDip is null,
         "只有一侧的位置应整体作废");
+}
+
+static void TestKeepDragOutOfReservedEdges()
+{
+    var monitor = new PixelRect(0, 0, 2000, 1200);
+    var none = (monitor, monitor);
+    var bottom = (monitor, new PixelRect(0, 0, 2000, 1100));
+    var top = (monitor, new PixelRect(0, 60, 2000, 1200));
+    var left = (monitor, new PixelRect(80, 0, 2000, 1200));
+    var right = (monitor, new PixelRect(0, 0, 1920, 1200));
+
+    void Check(string name, (PixelRect Bounds, PixelRect WorkArea) area, PixelRect proposed, PixelRect expected)
+    {
+        var result = PlacementResolver.KeepDragOutOfReservedEdges(proposed, [area]);
+        AssertEqual(expected, result, name);
+        AssertEqual(
+            result,
+            PlacementResolver.KeepDragOutOfReservedEdges(result, [area]),
+            name + "：再算一次不变");
+        AssertEqual(
+            result,
+            PlacementResolver.KeepOutOfReservedEdges(result, area.Bounds, area.WorkArea),
+            name + "：落位规则不再移动");
+    }
+
+    Check("底部预留", bottom, new PixelRect(300, 1000, 700, 1200), new PixelRect(300, 900, 700, 1100));
+    Check("顶部预留", top, new PixelRect(300, 10, 700, 210), new PixelRect(300, 60, 700, 260));
+    Check("左侧预留", left, new PixelRect(20, 300, 420, 500), new PixelRect(80, 300, 480, 500));
+    Check("右侧预留", right, new PixelRect(1700, 300, 2100, 500), new PixelRect(1520, 300, 1920, 500));
+    Check("无预留时可部分拖出屏幕", none, new PixelRect(-150, 1100, 250, 1300), new PixelRect(-150, 1100, 250, 1300));
+    Check("底部预留时左侧无预留仍可越界", bottom, new PixelRect(-150, 1000, 250, 1200), new PixelRect(-150, 900, 250, 1100));
+    Check("工作区内的位置不变", bottom, new PixelRect(300, 300, 700, 500), new PixelRect(300, 300, 700, 500));
+
+    // The reported machine: 1234 px high with the work area ending at 1162, dragged to the lower-left corner.
+    var reported = (new PixelRect(0, 0, 2194, 1234), new PixelRect(0, 27, 2194, 1162));
+    Check("向左下角拖动停在工作区底边", reported, new PixelRect(10, 1100, 410, 1300), new PixelRect(10, 962, 410, 1162));
+    Check("顶部预留，中心仍在屏内", reported, new PixelRect(10, 20, 410, 220), new PixelRect(10, 27, 410, 227));
+    Check("顶部预留，中心移出屏幕时仍停在顶部预留边", reported, new PixelRect(10, -110, 410, 90), new PixelRect(10, 27, 410, 227));
+    Check("底部预留，中心移出屏幕时仍停在工作区底边", reported, new PixelRect(10, 1140, 410, 1340), new PixelRect(10, 962, 410, 1162));
+    Check("中心移出没有预留的一侧时不约束", reported, new PixelRect(-300, 400, 100, 600), new PixelRect(-300, 400, 100, 600));
+
+    var leftScreen = (new PixelRect(0, 0, 1000, 800), new PixelRect(0, 0, 1000, 740));
+    var rightScreen = (new PixelRect(1000, 0, 2000, 800), new PixelRect(1000, 0, 2000, 800));
+    AssertEqual(
+        new PixelRect(900, 650, 1300, 790),
+        PlacementResolver.KeepDragOutOfReservedEdges(new PixelRect(900, 650, 1300, 790), [leftScreen, rightScreen]),
+        "中心在无预留的屏幕上不受另一屏限制");
+
+    // Centre in the gap between two monitors of different heights: the nearest monitor constrains it first.
+    var gapLeft = (new PixelRect(0, 0, 1920, 1080), new PixelRect(0, 0, 1920, 980));
+    var gapRight = (new PixelRect(1920, 0, 3200, 950), new PixelRect(1920, 0, 3200, 900));
+    var gapRect = new PixelRect(1760, 965, 2160, 1115);
+    var gapResult = PlacementResolver.KeepDragOutOfReservedEdges(gapRect, [gapLeft, gapRight]);
+    AssertEqual(new PixelRect(1760, 750, 2160, 900), gapResult, "中心在显示器空隙时按最近的显示器约束");
+    AssertEqual(
+        gapResult,
+        PlacementResolver.KeepDragOutOfReservedEdges(gapResult, [gapLeft, gapRight]),
+        "显示器空隙的结果再算一次不变");
+    AssertEqual(
+        gapResult,
+        PlacementResolver.KeepOutOfReservedEdges(gapResult, gapRight.Item1, gapRight.Item2),
+        "显示器空隙的结果在所在显示器上不再移动");
+
+    // Two monitors whose reserved edges push a wide card back and forth never settle: the capped result is
+    // the last pass, and asking again gives the same answer.
+    var swingUpper = (new PixelRect(0, 0, 1000, 1000), new PixelRect(0, 0, 900, 1000));
+    var swingLower = (new PixelRect(100, 1000, 800, 2000), new PixelRect(200, 1000, 800, 2000));
+    var swingRect = new PixelRect(0, 900, 1500, 1300);
+    var swingResult = PlacementResolver.KeepDragOutOfReservedEdges(swingRect, [swingUpper, swingLower]);
+    AssertEqual(swingRect, swingResult, "两屏预留边来回推挤时取最后一轮");
+    AssertEqual(
+        swingResult,
+        PlacementResolver.KeepDragOutOfReservedEdges(swingResult, [swingUpper, swingLower]),
+        "两屏预留边来回推挤时结果可重复");
+
+    // The first constraint carries the centre onto another monitor, whose edges then apply.
+    var upper = (new PixelRect(0, 0, 1000, 800), new PixelRect(0, 0, 1000, 700));
+    var lower = (new PixelRect(0, 800, 1000, 1600), new PixelRect(0, 860, 1000, 1600));
+    var chained = PlacementResolver.KeepDragOutOfReservedEdges(new PixelRect(100, -900, 500, 900), [upper, lower]);
+    AssertEqual(new PixelRect(100, 860, 500, 2660), chained, "中心换屏后按新屏再约束");
+    AssertEqual(
+        chained,
+        PlacementResolver.KeepDragOutOfReservedEdges(chained, [upper, lower]),
+        "中心换屏后的结果再算一次不变");
+    AssertEqual(
+        new PixelRect(300, 540, 500, 740),
+        PlacementResolver.KeepDragOutOfReservedEdges(new PixelRect(300, 600, 500, 800), [leftScreen, rightScreen]),
+        "中心在有预留的屏幕上受限");
+    AssertEqual(
+        new PixelRect(300, 600, 500, 800),
+        PlacementResolver.KeepDragOutOfReservedEdges(new PixelRect(300, 600, 500, 800), []),
+        "没有显示器时原样返回");
 }
 
 static void TestKeepOutOfReservedEdges()

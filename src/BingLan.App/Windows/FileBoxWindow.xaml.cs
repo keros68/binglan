@@ -344,6 +344,8 @@ public partial class FileBoxWindow : WidgetWindowBase
 
     internal override bool PreferClampHeightAtBottomEdge => !ExpandsUpward;
 
+    internal override bool KeepDragOutOfReservedEdges => !IsEdgeDocked;
+
     protected override bool IsHitTestPointInside(System.Windows.Point point)
     {
         if (IsEdgeDocked && !IsEdgeDockExpanded && State.EdgeDockSide is { } side)

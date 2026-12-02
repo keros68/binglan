@@ -902,6 +902,17 @@ internal static class FileBoxRuleTests
                 "普通贴近桌面左侧留白摆放不应误触发贴边隐藏");
             Assert(FileBoxEdgeDockRules.TryDetectDragDockSide(120, new PixelRect(-32, 200, 288, 500), leftMon, 96, dualMonitors) == FileBoxEdgeDockSide.Left,
                 "将收纳盒明显拖出左外侧边松手应触发左贴边");
+
+            // Left side reserved: the drag target overflows the screen edge and docks; the same
+            // card held back inside the work area does not.
+            var reservedWork = new PixelRect(60, 0, 1920, 1080);
+            var dragTarget = new PixelRect(-30, 200, 290, 500);
+            var held = PlacementResolver.KeepDragOutOfReservedEdges(dragTarget, [(leftMon, reservedWork)]);
+            Assert(held.Left == 60, "左侧有预留时，拖动目标被约束到工作区内");
+            Assert(FileBoxEdgeDockRules.TryDetectDragDockSide(100, dragTarget, leftMon, 96, [leftMon]) == FileBoxEdgeDockSide.Left,
+                "未经预留边约束的拖动目标越出左外侧边，应触发左贴边");
+            Assert(FileBoxEdgeDockRules.TryDetectDragDockSide(100, held, leftMon, 96, [leftMon]) is null,
+                "被预留边约束在工作区内的矩形不触发贴边");
         }
         finally
         {
