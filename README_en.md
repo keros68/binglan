@@ -20,7 +20,7 @@ BingLan Desktop (冰蓝桌面) is a Windows 11 desktop companion built with .NET
 
 ## Features
 
-- **System tray**: On Windows 11, clicking the top-bar tray button opens Explorer's native overflow popup relocated right beside the button (with DWM shadow compensation, bottom-bar flip, multi-monitor clamping), preserving native icon rendering and right-click menus; clicking again dismisses it. While the native taskbar is fully hidden, clicking opens BingLan's tray panel directly (including icons pinned to the taskbar) and does not invoke the native overflow. When no overflow chevron is available or native invocation fails, x64 falls back to BingLan's tray panel automatically. Right-clicking the tray button opens BingLan's tray panel or Windows taskbar settings; while the native taskbar is fully hidden it instead offers the native Windows tray (the taskbar is revealed temporarily while the overflow is open), Windows taskbar settings, and temporary native taskbar reveal. Multi-instance unread alerts such as dual WeChat continue to focus directly or highlight in BingLan's tray panel.
+- **System tray**: On Windows 11, clicking the top-bar tray button opens Explorer's native overflow popup relocated right beside the button (with DWM shadow compensation, bottom-bar flip, multi-monitor clamping), preserving native icon rendering and right-click menus; clicking again dismisses it. While the native taskbar is fully hidden, clicking opens BingLan's tray panel directly, which lists both the icons pinned to the taskbar and the overflow icons; the first time it opens it fills in the overflow icons by itself without showing the native taskbar. When no overflow chevron is available or native invocation fails, x64 falls back to BingLan's tray panel automatically. Right-clicking the tray button opens BingLan's tray panel or Windows taskbar settings; while the native taskbar is fully hidden it instead offers the native Windows tray (the taskbar is revealed temporarily while the overflow is open), Windows taskbar settings, and temporary native taskbar reveal. Multi-instance unread alerts such as dual WeChat continue to focus directly or highlight in BingLan's tray panel.
 - **Audio spectrum**: Enable the spectrum in Desktop Cards. By default, a thin horizontal line rests on the desktop when playback is silent. During playback, bars rise from the line, with bass in the center and higher notes toward the edges. You can also choose mirrored bars or a continuous curve that fades out during silence. Both bar styles support live width adjustment from 25% to 80%, with a default of 40%. Audio is processed locally.
 - **Desktop info**: time and date, greeting, weather, and CPU / RAM / network are separate cards, each with its own font, size, colour, and position; the clock card offers four layout presets (classic, minimal digits, date poster, and vertical digits) with settings for horizontal alignment, 12/24-hour time, and date visibility. The greeting card can show just your name. Cards sit on the desktop layer, never cover other app windows, and stay visible after Win+D.
 - **To-dos and notes**: the to-do card switches between today's list and a 1–5-week calendar with lunar dates; both share the same tasks, and the card folds to a title bar showing the open count (or all-done status once finished). Supports deadlines with optional times, events, countdowns, linked files, per-task cross-day persistence, optional card-level incomplete carry-over, and deadline highlights. Notes support multiline text.
@@ -50,11 +50,11 @@ The interface is in Simplified Chinese.
 
 ## Get started
 
-Stable version: [v0.9.2](https://github.com/keros68/binglan/releases/tag/v0.9.2) · [Website](https://binglan.win) · [Installer](https://github.com/keros68/binglan/releases/download/v0.9.2/BingLan-Setup-0.9.2.exe) · [Portable](https://github.com/keros68/binglan/releases/download/v0.9.2/BingLan-0.9.2-portable.zip).
+Stable version: [v0.9.3](https://github.com/keros68/binglan/releases/tag/v0.9.3) · [Website](https://binglan.win) · [Installer](https://github.com/keros68/binglan/releases/download/v0.9.3/BingLan-Setup-0.9.3.exe) · [Portable](https://github.com/keros68/binglan/releases/download/v0.9.3/BingLan-0.9.3-portable.zip).
 
 1. Open [binglan.win](https://binglan.win) or [GitHub Releases](https://github.com/keros68/binglan/releases/latest) and download `BingLan-Setup-*.exe` (installer) or `BingLan-*-portable.zip` (portable).
 2. Installer: run it — it installs for the current user and needs no administrator rights. Portable: unzip anywhere and run `BingLan.exe` inside. Both include the .NET runtime and are not code-signed yet, so Windows asks for confirmation on first run.
-3. Portable: to update, download the new zip and overwrite — don't use the in-app update (it installs the setup version); don't run the portable and installed copies at the same time.
+3. Portable: to update, download the new ZIP from [GitHub Releases](https://github.com/keros68/binglan/releases/latest), exit BingLan, then unzip it over the same folder. When Settings shows “获取免安装版”, that button opens the release page. Settings are stored in `%LOCALAPPDATA%\BingLanWidgets`.
 4. On first launch, pick a layout and your common apps. Settings open from the tray icon or any card's right-click menu.
 5. Uninstall (installer version): click “卸载…” at the bottom of Settings → 通用设置, or search the Start menu for “卸载冰蓝桌面”. Portable: exit the app and delete its folder.
 
@@ -74,7 +74,7 @@ Requires the .NET 10 SDK and PowerShell 7. Building the installer also needs Inn
 ```powershell
 dotnet build .\BingLan.slnx -c Release
 dotnet run --project .\tests\BingLan.SmokeTests\BingLan.SmokeTests.csproj -c Release
-pwsh -NoProfile -File .\installer\build.ps1 -Version 0.9.2
+pwsh -NoProfile -File .\installer\build.ps1 -Version 0.9.3
 ```
 
 Full test commands, the technical design, and the current implementation are in the [development notes (Chinese)](docs/DEVELOPMENT.md); installer details are in [docs/INSTALLER.md](docs/INSTALLER.md).
