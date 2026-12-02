@@ -279,6 +279,7 @@ public sealed partial class TopBarWindow : Window
     private readonly DispatcherTimer _nudgeRecheckTimer;
     private bool _observedWindowsSeeded;
     private bool _closing;
+    internal bool IsClosingOrClosed => _closing;
     private bool _isChangingVisibilityByApp;
     private bool _trueFullScreenForeground;
     private bool _menuOpen;

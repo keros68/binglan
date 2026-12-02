@@ -1209,22 +1209,50 @@ public sealed partial class WidgetCoordinator : IDisposable
 
         _sessionEndedHandled = true;
         _sessionEndingPending = false;
-        Dock.DockCompositionBackdrop.MarkSessionEnding();
-        _saveTimer.Stop();
-        StopIdleMemoryTrimTimer();
-        SaveNow();
-        if (_cleanDesktop.IsActive && _state.CleanDesktopEnabled && _startup.IsEnabled())
+        // Each step is isolated so a failure never skips the taskbar restore below.
+        try
         {
-            _cleanDesktop.KeepHiddenForReboot();
+            RunSessionEndStep("MarkSessionEnding", Dock.DockCompositionBackdrop.MarkSessionEnding);
+            RunSessionEndStep("StopTimers", () =>
+            {
+                _saveTimer.Stop();
+                StopIdleMemoryTrimTimer();
+            });
+            RunSessionEndStep("Save", SaveNow);
+            RunSessionEndStep("CleanDesktop", () =>
+            {
+                if (_cleanDesktop.IsActive && _state.CleanDesktopEnabled && _startup.IsEnabled())
+                {
+                    _cleanDesktop.KeepHiddenForReboot();
+                }
+                else
+                {
+                    _cleanDesktop.Dispose();
+                }
+            });
+            RunSessionEndStep("Launcher", () =>
+            {
+                if (_launcherPanel is { IsClosingOrClosed: false } panel) panel.Close();
+            });
+            RunSessionEndStep("Dock", _dock.Dispose);
+            RunSessionEndStep("TopBar", _topBar.Dispose);
         }
-        else
+        finally
         {
-            _cleanDesktop.Dispose();
+            DisposeTaskbar();
         }
-        _launcherPanel?.Close();
-        _dock.Dispose();
-        _topBar.Dispose();
-        DisposeTaskbar();
+    }
+
+    private static void RunSessionEndStep(string step, Action action)
+    {
+        try
+        {
+            action();
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            StartupLog.WriteCrash($"WidgetCoordinator.FinalizeSessionEnd.{step}", exception);
+        }
     }
 
     public void Dispose()

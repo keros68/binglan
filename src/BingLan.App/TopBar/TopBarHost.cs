@@ -290,6 +290,9 @@ internal sealed class TopBarHost : IDisposable
         _windows.Clear();
         _window = null;
         _environment.StopPeripheralBattery();
-        foreach (var window in windows) window.Close();
+        foreach (var window in windows)
+        {
+            if (!window.IsClosingOrClosed) window.Close();
+        }
     }
 }

@@ -290,6 +290,9 @@ internal sealed class DockHost : IDisposable
     {
         var windows = _windows.Values.ToArray();
         _windows.Clear();
-        foreach (var window in windows) window.Close();
+        foreach (var window in windows)
+        {
+            if (!window.IsClosingOrClosed) window.Close();
+        }
     }
 }

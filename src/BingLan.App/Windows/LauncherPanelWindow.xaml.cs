@@ -85,6 +85,8 @@ public partial class LauncherPanelWindow : Window
     private int _renderedSearchVersion = -1;
     private DispatcherOperation? _deactivateOperation;
     private bool _closed;
+    private bool _closing;
+    internal bool IsClosingOrClosed => _closing || _closed;
     private bool _dismissing;
     private bool _composing;
     private bool _openingTarget;
@@ -173,6 +175,7 @@ public partial class LauncherPanelWindow : Window
         };
         Loaded += OnPanelLoaded;
         DpiChanged += (_, _) => Dispatcher.BeginInvoke(PositionPanel);
+        Closing += (_, _) => _closing = true;
         Closed += (_, _) =>
         {
             AccessibilityThemeManager.HighContrastChanged -= OnHighContrastChanged;

@@ -71,6 +71,7 @@ public partial class IceBlueDockWindow : Window
     private (bool Start, bool Launcher, bool Desktop, bool TaskView, bool QuickSettings) _renderedCommandButtons;
     private nint _handle;
     private bool _closing;
+    internal bool IsClosingOrClosed => _closing;
     private bool _isChangingVisibilityByApp;
     private bool _refreshRunning;
     private bool _refreshQueued;
