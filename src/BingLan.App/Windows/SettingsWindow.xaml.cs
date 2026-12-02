@@ -4670,12 +4670,20 @@ public partial class SettingsWindow : Window
             UpdateAvailableCard.Visibility = Visibility.Visible;
             UpdateAvailableTitle.Text = $"新版本 {release.Version.ToString(3)}";
             UpdateNotesText.Text = release.Notes.Length > 0 ? release.Notes : "这个版本没有附更新说明。";
-            var installable = release.Installer is not null;
+            var installable = updater.IsInstalled && release.Installer is not null;
             InstallUpdateButton.Visibility = installable ? Visibility.Visible : Visibility.Collapsed;
             InstallUpdateButton.IsEnabled = !updater.IsBusy;
-            InstallUpdateNoteText.Text = installable
-                ? "安装时冰蓝桌面会暂时退出，装完自动重新打开。"
-                : "这个版本没有可校验的安装包，请在发布页下载。";
+            OpenReleasePageButton.Content = updater.IsInstalled ? "查看发布页" : "获取免安装版";
+            if (updater.IsInstalled)
+            {
+                InstallUpdateNoteText.Text = installable
+                    ? "安装时冰蓝桌面会暂时退出，装完自动重新打开。"
+                    : "这个版本没有可校验的安装包，请在发布页下载。";
+            }
+            else
+            {
+                InstallUpdateNoteText.Text = "从发布页下载免安装 ZIP，退出冰蓝桌面后解压覆盖原目录。";
+            }
         }
         else
         {

@@ -607,7 +607,7 @@ internal static class SettingsWindowTests
         }
     }
 
-    public static void UpdatePageShowsFoundRelease()
+    public static void UpdatePageShowsFoundRelease(bool isInstalled)
     {
         var installer = System.Text.Encoding.UTF8.GetBytes("setup");
         var digest = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(installer)).ToLowerInvariant();
@@ -635,8 +635,9 @@ internal static class SettingsWindowTests
         };
         var updateState = new UpdateState();
         var saves = 0;
-        var updater = new BingLan.App.Services.AppUpdater(
-            updateState, new Version(0, 2, 2), () => saves++, static () => Task.CompletedTask, canAutoCheck: false, stub);
+        using var updater = new BingLan.App.Services.AppUpdater(
+            updateState, new Version(0, 2, 2), () => saves++, static () => Task.CompletedTask,
+            isInstalled, canAutoCheck: false, handler: stub);
         var window = new SettingsWindow(
             CreateCityLookup(),
             new InformationWidgetState(),
@@ -661,7 +662,21 @@ internal static class SettingsWindowTests
             PumpUntil(() => card.Visibility == Visibility.Visible, TimeSpan.FromSeconds(5), "发现新版本后显示更新内容");
             AssertEqual("新版本 9.9.9", Require<TextBlock>(window, "UpdateAvailableTitle").Text, "新版本号");
             AssertEqual("新功能说明", Require<TextBox>(window, "UpdateNotesText").Text, "更新说明");
-            Assert(Require<Button>(window, "InstallUpdateButton").Visibility == Visibility.Visible, "可校验的安装包提供安装按钮");
+            Assert(updater.Available?.Installer is not null, "发布信息含可校验的安装包");
+            AssertEqual(isInstalled ? Visibility.Visible : Visibility.Collapsed,
+                Require<Button>(window, "InstallUpdateButton").Visibility, "仅安装版显示安装按钮");
+            AssertEqual(isInstalled ? "查看发布页" : "获取免安装版",
+                Require<Button>(window, "OpenReleasePageButton").Content as string, "发布页入口与运行方式对应");
+            if (!isInstalled)
+            {
+                Assert(Require<TextBlock>(window, "InstallUpdateNoteText").Text.Contains("退出冰蓝桌面后解压覆盖原目录"),
+                    "免安装版说明如何覆盖更新");
+                var calls = stub.CallCount;
+                var install = updater.DownloadAndInstallAsync();
+                PumpUntil(() => install.IsCompleted, TimeSpan.FromSeconds(5), "免安装版安装请求结束");
+                install.GetAwaiter().GetResult();
+                AssertEqual(calls, stub.CallCount, "免安装版直接调用更新器也不下载安装包");
+            }
             Assert(Require<TextBlock>(window, "UpdateStatusText").Text.Contains("9.9.9"), "状态写明新版本");
             Assert(updateState.LastCheckedAt is not null, "成功检查后记录时间");
         }

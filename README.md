@@ -53,7 +53,7 @@
 
 1. 打开[官网](https://binglan.win)或 [GitHub Releases](https://github.com/keros68/binglan/releases/latest)，下载 `BingLan-Setup-*.exe`（安装版）或 `BingLan-*-portable.zip`（免安装版）。
 2. 安装版运行安装包，按当前用户安装，不需要管理员权限；免安装版解压到任意文件夹后运行其中的 `BingLan.exe`。两者均自带 .NET 运行时，尚未加入代码签名，首次运行需按 Windows 提示手动放行。
-3. 免安装版更新时重新下载 zip 覆盖，不要使用应用内“下载并安装”（它安装的是安装版）；与已安装版本不要同时运行。
+3. 免安装版更新时，从 [GitHub Releases](https://github.com/keros68/binglan/releases/latest) 下载新版 ZIP，退出冰蓝桌面后解压覆盖原目录。通用设置显示「获取免安装版」时，可从该入口打开发布页。配置保存在 `%LOCALAPPDATA%\BingLanWidgets`。
 4. 首次启动后按引导选择布局和常用应用。之后可从托盘图标或卡片右键菜单打开设置中心。
 5. 卸载安装版：在设置“通用设置”页展开“更多选项”点“卸载…”，或在开始菜单搜索“卸载冰蓝桌面”；免安装版退出后删除文件夹即可。
 

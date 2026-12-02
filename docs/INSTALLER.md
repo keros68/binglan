@@ -21,7 +21,9 @@ pwsh -NoProfile -File .\installer\build.ps1 -Version 0.9.2
 
 ## 免安装包
 
-zip 版内容与安装后的程序目录一致（程序文件、`使用说明.md`、`字体许可`），解压到任意文件夹后运行其中的 `BingLan.exe` 即可，不需要管理员权限，不创建快捷方式。个人数据与安装版一样保存在 `%LOCALAPPDATA%\BingLanWidgets`，两种版本可互换使用、配置不丢；单实例门禁决定了免安装版和已安装版不能同时运行。应用内的“下载并安装”启动的是安装程序，会把免安装使用变成安装版；免安装版更新时到 Releases 重新下载、解压覆盖。没有卸载流程：删除文件夹前先退出程序，若开启了“登录时启动”先在设置里关闭；任务栏或桌面图标未恢复时运行一次 `BingLan.exe --restore-taskbar`，彻底清理个人数据时删除 `%LOCALAPPDATA%\BingLanWidgets`。
+ZIP 包含程序文件、`使用说明.md` 和 `字体许可`，解压后运行 `BingLan.exe` 即可。免安装版和安装版共用 `%LOCALAPPDATA%\BingLanWidgets`，同一时间只能运行一个版本。发现新版本时，在通用设置点「获取免安装版」，从发布页下载 ZIP，退出冰蓝桌面后解压覆盖原目录。
+
+删除免安装版前先退出程序。若开启了「登录时启动」，先在设置里关闭。任务栏或桌面图标未恢复时，运行一次 `BingLan.exe --restore-taskbar`。如需彻底清理个人数据，删除 `%LOCALAPPDATA%\BingLanWidgets`。
 
 ### 轻量便携包
 

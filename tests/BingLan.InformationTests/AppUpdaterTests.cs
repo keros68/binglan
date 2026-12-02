@@ -44,6 +44,7 @@ internal static class AppUpdaterTests
             new Version(0, 4, 8),
             () => saves++,
             static () => Task.CompletedTask,
+            isInstalled: true,
             canAutoCheck: true,
             handler: stub,
             timeProvider: clock);
@@ -118,6 +119,7 @@ internal static class AppUpdaterTests
             new Version(0, 4, 8),
             () => { },
             static () => Task.CompletedTask,
+            isInstalled: true,
             canAutoCheck: false,
             handler: stub);
         updater.Changed += () => changedStates.Add((updater.IsBusy, updater.Status));
@@ -195,6 +197,7 @@ internal static class AppUpdaterTests
                 await Task.Yield();
                 throw new InvalidOperationException("async exit failed");
             },
+            isInstalled: true,
             canAutoCheck: false,
             handler: stub,
             launchInstaller: (path, _) => launchedPath = path);
@@ -328,6 +331,7 @@ internal static class AppUpdaterTests
             new Version(0, 4, 9),
             () => { },
             static () => Task.CompletedTask,
+            isInstalled: true,
             canAutoCheck: true,
             handler: stub,
             timeProvider: clock);

@@ -146,8 +146,9 @@ public sealed partial class WidgetCoordinator : IDisposable
         _hotkeys.HotkeyPressed += OnGlobalHotkeyPressed;
         _peek = new DesktopPeekController(ReturnPeekedFileBoxes, ReturnSingleFileBoxToDesktop);
         _edgeDock = new FileBoxEdgeDockController(_peek, _windows, ScheduleSave, GetFileBoxOwnerDeviceName);
-        // Only the installed app checks on its own; test and interactive runs keep quiet.
-        _updater = new AppUpdater(_state.Updates, AppVersion, ScheduleSave, ExitAsync, canAutoCheck: dataDirectory is null);
+        var isInstalled = _startup.CanModify && AppUninstaller.Find(Environment.ProcessPath) is not null;
+        _updater = new AppUpdater(
+            _state.Updates, AppVersion, ScheduleSave, ExitAsync, isInstalled, canAutoCheck: dataDirectory is null);
         _updater.ReleaseFound += OnReleaseFound;
         _iconStore = new DockIconStore(Path.Combine(_store.DataDirectory, "icons"));
         DockAppResolver.IconStore = _iconStore;
@@ -464,7 +465,7 @@ public sealed partial class WidgetCoordinator : IDisposable
         _trayIcon.ShowBalloonTip(
             8000,
             "冰蓝桌面有新版本",
-            $"{version} 已发布，点击查看更新内容并安装。",
+            $"{version} 已发布，点击查看更新。",
             TrayTipKind.Info);
     }
 

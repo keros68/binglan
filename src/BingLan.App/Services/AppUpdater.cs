@@ -35,6 +35,7 @@ public sealed class AppUpdater : IDisposable
         Version currentVersion,
         Action saveState,
         Func<Task> exitApp,
+        bool isInstalled,
         bool canAutoCheck,
         System.Net.Http.HttpMessageHandler? handler = null,
         TimeProvider? timeProvider = null,
@@ -51,6 +52,7 @@ public sealed class AppUpdater : IDisposable
         _saveState = saveState;
         _exitApp = exitApp;
         _launchInstaller = launchInstaller;
+        IsInstalled = isInstalled;
         _canAutoCheck = canAutoCheck;
         _timer.Tick += (_, _) => _ = CheckIfDueAsync();
     }
@@ -62,6 +64,7 @@ public sealed class AppUpdater : IDisposable
     public event Action<UpdateRelease>? ReleaseFound;
 
     public Version CurrentVersion => _service.CurrentVersion;
+    public bool IsInstalled { get; }
     public UpdateRelease? Available { get; private set; }
     public bool IsBusy { get; private set; }
     public string Status { get; private set; } = string.Empty;
@@ -215,7 +218,7 @@ public sealed class AppUpdater : IDisposable
     /// </summary>
     public async Task DownloadAndInstallAsync()
     {
-        if (IsBusy || Available?.Installer is not { } installer)
+        if (IsBusy || !IsInstalled || Available?.Installer is not { } installer)
         {
             return;
         }
