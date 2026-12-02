@@ -17,6 +17,17 @@ internal static class LauncherSupplementalNormalizer
 
     private const int MaxItems = 256;
 
+    internal static Task<IReadOnlyList<T>> KeepExistingAsync<T>(
+        IReadOnlyList<T> items,
+        Func<T, string?> pathOf,
+        CancellationToken cancellationToken) =>
+        SupplementalSearchRules.KeepExistingAsync(
+            items,
+            pathOf,
+            LauncherFileCatalog.IsRemotePath,
+            SupplementalSearchRules.ProbeLocalPath,
+            cancellationToken);
+
     internal static List<LauncherPanelEntry> Normalize(
         IEnumerable<LauncherPanelEntry> entries,
         IEnumerable<string>? startMenuRoots = null)

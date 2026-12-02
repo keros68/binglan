@@ -78,6 +78,7 @@ Run("Win11 原生托盘折叠区重定位几何与跨屏重夹紧规则", TrayOv
 Run("托盘图标标签、动态提示、中文短名与版本信息匹配", TestTrayArtworkMatching);
 Run("顶栏搜索匹配、热键与 v29 迁移", TopBarSearchTests.Run);
 Run("顶栏内联搜索的行组成与浏览器兜底", TopBarSearchRowTests.Run);
+Run("补充搜索结果剔除已不存在的本机路径", SupplementalSearchRulesTests.Run);
 Run("应用显示名规范化（电商客户端与控制面板）与固定去重规则", AppDisplayNameAndShortcutsTests.Run);
 Run("全局快捷键、总览卡收藏文件夹与频次排序、分组盒临时固定展开", QuickAccessAndHotkeysTests.Run);
 Run("备份列表与重启后恢复", TestBackupRestore);

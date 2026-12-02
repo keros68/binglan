@@ -678,9 +678,15 @@ internal sealed class TopBarSearchWindow : Window
                 }
             }
 
-            var merged = new List<TopBarSearchCandidate>(catalogCandidates.Count + indexedCandidates.Count);
+            var present = await LauncherSupplementalNormalizer.KeepExistingAsync(indexedCandidates, static candidate => candidate.Path, token);
+            if (_closed || token.IsCancellationRequested || version != _version)
+            {
+                return;
+            }
+
+            var merged = new List<TopBarSearchCandidate>(catalogCandidates.Count + present.Count);
             merged.AddRange(catalogCandidates);
-            foreach (var candidate in indexedCandidates)
+            foreach (var candidate in present)
             {
                 if (!string.IsNullOrWhiteSpace(candidate.Path) && seenPaths.Add(candidate.Path))
                 {
