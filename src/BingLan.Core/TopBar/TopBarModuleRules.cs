@@ -600,7 +600,10 @@ public static class TopBarModuleRules
 
     // ---- 外设电量 ----
 
-    /// <summary>显示已连接的外设，未上报的百分比保留为未知。</summary>
+    /// <summary>
+    /// 显示实时已连接的外设，或来自磁盘缓存来源的近期有效读数；未上报的百分比保留为未知。
+    /// BatteryHub 实时来源严格保持 Connected-only 过滤，缓存来源仅在快照新鲜且读数未过期时展示。
+    /// </summary>
     public static IReadOnlyList<PeripheralDevice> ShownPeripherals(PeripheralBatterySnapshot? snapshot)
     {
         if (snapshot is null ||
@@ -609,14 +612,26 @@ public static class TopBarModuleRules
             return Array.Empty<PeripheralDevice>();
         }
 
-        return snapshot.Devices.Where(d => d.Connected).ToList();
+        return snapshot.Devices.Where(d =>
+            d.IsCachedReading
+                ? snapshot.Status == PeripheralBatteryStatus.Fresh && !d.Asleep
+                : d.Connected).ToList();
     }
 
-    public static string FormatPeripheralPercent(int percent) => percent is >= 0 and <= 100 ? $"{percent}%" : "—";
+    public static string FormatPeripheralPercent(int percent) =>
+        FormatPeripheralPercent(percent, isApproximate: false);
 
-    public static string PeripheralConnectionLabel(PeripheralDevice device) => !device.Connected
-        ? "已断开"
-        : device.Asleep ? "休眠" : device.Charging ? "充电中" : "已连接";
+    public static string FormatPeripheralPercent(int percent, bool isApproximate) =>
+        percent is >= 0 and <= 100
+            ? (isApproximate ? $"约{percent}%" : $"{percent}%")
+            : "—";
+
+    public static string PeripheralConnectionLabel(PeripheralDevice device) =>
+        device.IsCachedReading
+            ? (device.Asleep ? "缓存已过期" : "缓存读数")
+            : !device.Connected
+                ? "已断开"
+                : device.Asleep ? "休眠" : device.Charging ? "充电中" : "已连接";
 
     public static string FormatPeripheralBatteryTooltip(PeripheralBatterySnapshot? snapshot)
     {
@@ -627,23 +642,34 @@ public static class TopBarModuleRules
 
         if (snapshot.Status == PeripheralBatteryStatus.NotConfigured)
         {
-            return "外设电量：尚未配置 BatteryHub";
+            return !string.IsNullOrWhiteSpace(snapshot.ErrorMessage)
+                ? $"外设电量：{snapshot.ErrorMessage}"
+                : "外设电量：尚未配置 BatteryHub";
         }
 
         if (snapshot.Status == PeripheralBatteryStatus.SourceUnavailable)
         {
-            return "外设电量：BatteryHub 暂不可用";
+            if (snapshot.IsCachedSource && !string.IsNullOrWhiteSpace(snapshot.ErrorMessage))
+            {
+                return $"外设电量：{snapshot.ErrorMessage}";
+            }
+
+            return snapshot.IsCachedSource
+                ? "外设电量：MyFinder 缓存暂不可用"
+                : "外设电量：BatteryHub 暂不可用";
         }
 
-        var lines = new List<string>
-        {
-            snapshot.Status == PeripheralBatteryStatus.Stale
-                ? "外设电量（更新失败，显示上次数据）"
-                : "外设电量"
-        };
+        var header = snapshot.Status == PeripheralBatteryStatus.Stale
+            ? (snapshot.IsCachedSource && !string.IsNullOrWhiteSpace(snapshot.ErrorMessage)
+                ? $"外设电量（{snapshot.ErrorMessage}）"
+                : "外设电量（更新失败，显示上次数据）")
+            : snapshot.IsCachedSource
+                ? "外设电量（MyFinder 缓存）"
+                : "外设电量";
+        var lines = new List<string> { header };
         foreach (var d in snapshot.Devices)
         {
-            lines.Add($"{d.Name}：{FormatPeripheralPercent(d.Percent)}（{PeripheralConnectionLabel(d)}）");
+            lines.Add($"{d.Name}：{FormatPeripheralPercent(d.Percent, d.IsApproximate)}（{PeripheralConnectionLabel(d)}）");
         }
 
         return string.Join("\n", lines);

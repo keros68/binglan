@@ -3,14 +3,14 @@ using BingLan.Core.Models;
 
 namespace BingLan.Core.Services;
 
-/// <summary>Parses BatteryHub CLI output and shares one bounded refresh schedule.</summary>
+/// <summary>Reads peripheral battery snapshots and shares one bounded refresh/backoff schedule.</summary>
 public sealed class PeripheralBatteryService
 {
     public static readonly TimeSpan SuccessRefreshInterval = TimeSpan.FromSeconds(60);
     public static readonly TimeSpan BaseRetryDelay = TimeSpan.FromSeconds(15);
     public static readonly TimeSpan MaxRetryDelay = TimeSpan.FromSeconds(60);
 
-    private readonly Func<CancellationToken, Task<string?>> _read;
+    private readonly Func<CancellationToken, Task<PeripheralBatterySnapshot?>> _readSnapshot;
     private readonly TimeProvider _time;
     private readonly object _gate = new();
     private PeripheralBatterySnapshot _snapshot = PeripheralBatterySnapshot.Empty;
@@ -22,9 +22,37 @@ public sealed class PeripheralBatteryService
         Func<CancellationToken, Task<string?>> read,
         TimeProvider? time = null)
     {
-        _read = read ?? throw new ArgumentNullException(nameof(read));
+        ArgumentNullException.ThrowIfNull(read);
+        _time = time ?? TimeProvider.System;
+        _readSnapshot = async cancellationToken =>
+        {
+            var json = await read(cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (string.IsNullOrWhiteSpace(json))
+            {
+                throw new JsonException("No BatteryHub output.");
+            }
+            return Parse(json, _time.GetUtcNow());
+        };
+    }
+
+    private PeripheralBatteryService(
+        Func<CancellationToken, Task<PeripheralBatterySnapshot?>> readSnapshot,
+        TimeProvider? time,
+        bool _)
+    {
+        _readSnapshot = readSnapshot ?? throw new ArgumentNullException(nameof(readSnapshot));
         _time = time ?? TimeProvider.System;
     }
+
+    /// <summary>
+    /// Creates a service backed by a provider that returns <see cref="PeripheralBatterySnapshot"/> directly
+    /// (for example <c>MyFinderBatteryCacheReader.ReadSnapshotAsync</c> or a custom BatteryHub provider).
+    /// </summary>
+    public static PeripheralBatteryService Create(
+        Func<CancellationToken, Task<PeripheralBatterySnapshot?>> readSnapshot,
+        TimeProvider? time = null) =>
+        new(readSnapshot, time, false);
 
     public PeripheralBatterySnapshot GetSnapshot()
     {
@@ -74,19 +102,25 @@ public sealed class PeripheralBatteryService
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var json = await _read(cancellationToken).ConfigureAwait(false);
+            var snapshot = await _readSnapshot(cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
-            if (string.IsNullOrWhiteSpace(json))
+            if (snapshot is null)
             {
-                throw new JsonException("No BatteryHub output.");
+                throw new JsonException("No peripheral battery snapshot returned.");
             }
 
             var completedAt = _time.GetUtcNow();
-            var snapshot = Parse(json, completedAt);
             lock (_gate)
             {
                 // Providers may finish after cancellation even when they ignore their token.
                 cancellationToken.ThrowIfCancellationRequested();
+                if (snapshot.Status == PeripheralBatteryStatus.SourceUnavailable)
+                {
+                    PublishFailureLocked(completedAt, snapshot.ErrorMessage, snapshot.IsCachedSource);
+                    completion.TrySetResult(_snapshot);
+                    return;
+                }
+
                 _snapshot = snapshot;
                 _consecutiveFailures = 0;
                 _nextAttemptAt = completedAt + SuccessRefreshInterval;
@@ -106,23 +140,33 @@ public sealed class PeripheralBatteryService
                     completion.TrySetCanceled(cancellationToken);
                     return;
                 }
-                _consecutiveFailures = Math.Min(_consecutiveFailures + 1, 5);
-                var delay = TimeSpan.FromTicks(Math.Min(
-                    BaseRetryDelay.Ticks << (_consecutiveFailures - 1),
-                    MaxRetryDelay.Ticks));
-                _nextAttemptAt = _time.GetUtcNow() + delay;
-                _snapshot = _snapshot with
-                {
-                    Status = _snapshot.UpdatedAt is null
-                        ? PeripheralBatteryStatus.SourceUnavailable
-                        : PeripheralBatteryStatus.Stale,
-                    ErrorMessage = ex is JsonException
-                        ? "外设电量来源返回的数据无效。"
-                        : "暂时无法读取外设电量。"
-                };
+
+                var errorMessage = ex is JsonException
+                    ? "外设电量来源返回的数据无效。"
+                    : "暂时无法读取外设电量。";
+                PublishFailureLocked(_time.GetUtcNow(), errorMessage, _snapshot.IsCachedSource);
                 completion.TrySetResult(_snapshot);
             }
         }
+    }
+
+    private void PublishFailureLocked(DateTimeOffset nowUtc, string? errorMessage, bool isCachedSource)
+    {
+        _consecutiveFailures = Math.Min(_consecutiveFailures + 1, 5);
+        var delay = TimeSpan.FromTicks(Math.Min(
+            BaseRetryDelay.Ticks << (_consecutiveFailures - 1),
+            MaxRetryDelay.Ticks));
+        _nextAttemptAt = nowUtc + delay;
+        _snapshot = _snapshot with
+        {
+            Status = _snapshot.UpdatedAt is null
+                ? PeripheralBatteryStatus.SourceUnavailable
+                : PeripheralBatteryStatus.Stale,
+            ErrorMessage = string.IsNullOrWhiteSpace(errorMessage)
+                ? "暂时无法读取外设电量。"
+                : errorMessage,
+            IsCachedSource = _snapshot.IsCachedSource || isCachedSource
+        };
     }
 
     /// <summary>Maps the documented BatteryHub v1.1.1 --json top-level array.</summary>
@@ -163,12 +207,12 @@ public sealed class PeripheralBatteryService
             PeripheralBatteryStatus.Fresh, devices.AsReadOnly(), updatedAt);
     }
 
-    private static PeripheralDeviceKind ParseKind(string kind) => kind.ToLowerInvariant() switch
+    internal static PeripheralDeviceKind ParseKind(string kind) => kind.ToLowerInvariant() switch
     {
         "mouse" => PeripheralDeviceKind.Mouse,
-        "headset" => PeripheralDeviceKind.Headset,
+        "headset" or "headphone" or "earphone" or "earbuds" => PeripheralDeviceKind.Headset,
         "keyboard" => PeripheralDeviceKind.Keyboard,
-        "gamepad" => PeripheralDeviceKind.Gamepad,
+        "gamepad" or "controller" => PeripheralDeviceKind.Gamepad,
         "phone" => PeripheralDeviceKind.Phone,
         _ => PeripheralDeviceKind.Other
     };
