@@ -229,6 +229,14 @@ public static class DockPinRules
     private const string ComputerParsingName = "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}";
     private const string RecycleBinParsingName = "::{645FF040-5081-101B-9F08-00AA002F954E}";
 
+    // Apps whose UI windows belong to a helper exe below the main exe's folder, keyed by
+    // the main exe's file name.
+    private static readonly Dictionary<string, string> WindowHostExecutableNames =
+        new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["steam.exe"] = "steamwebhelper.exe"
+        };
+
     public static DockPinnedApp Copy(DockPinnedApp app)
     {
         ArgumentNullException.ThrowIfNull(app);
@@ -505,13 +513,29 @@ public static class DockPinRules
 
         bool MatchesLaunchTarget(string executable) => squirrelTarget is null
             ? DockQuitRules.IsSubfolderStubPair(pinnedPath, executable)
+                || IsKnownWindowHostPair(pinnedPath, executable)
             : Path.GetDirectoryName(pinnedPath) is { Length: > 0 } directory
                 && DockQuitRules.MatchesSquirrelTarget(directory, squirrelTarget, executable);
     }
 
+    private static bool IsKnownWindowHostPair(string pinnedPath, string windowPath)
+    {
+        if (!WindowHostExecutableNames.TryGetValue(Path.GetFileName(pinnedPath), out var hostName)
+            || !string.Equals(Path.GetFileName(windowPath), hostName, StringComparison.OrdinalIgnoreCase)
+            || Path.GetDirectoryName(pinnedPath) is not { Length: > 0 } directory)
+        {
+            return false;
+        }
+
+        var prefix = Path.EndsInDirectorySeparator(directory)
+            ? directory
+            : directory + Path.DirectorySeparatorChar;
+        return windowPath.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
+    }
+
     /// <summary>
     /// Whether a process with this exe path stands for the pin: the same exe, or an exe
-    /// the launcher-stub rule of <see cref="MatchesLauncherStub"/> accepts.
+    /// that <see cref="DockQuitRules.IsSubfolderStubPair"/> accepts for the pin's exe.
     /// </summary>
     public static bool MatchesExecutablePath(DockPinnedApp pinned, string executablePath)
     {

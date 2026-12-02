@@ -59,6 +59,7 @@ Run("无重叠时保持显示", TestDockAutoHideNoOverlapStaysShown);
 Run("托盘里的应用闪烁：固定图标显示提醒，激活后清除", TestDockAttentionForTrayApp);
 Run("Dock 结束应用：保护系统与自身进程，匹配普通/子目录启动器与打包应用", TestDockQuitRules);
 Run("固定的启动器图标匹配子目录里的真实进程，且不误吞同目录或系统程序", TestDockPinLauncherStub);
+Run("固定的 Steam 认领 steamwebhelper 的窗口分组，不牵连同目录其他程序与未列入的程序", TestDockPinSteamWindowHost);
 Run("提醒弹跳：次数随动画档位、系统开关和设置变化，同一应用有间隔", TestDockBounceRules);
 Run("始终自动隐藏：无重叠也收起，指针到边缘才出现", TestDockAutoHideAlways);
 Run("从把手唤出正中 Dock：跨越期间保留宽限，进入条带或全屏立即清零", TestDockHandleRevealGrace);
@@ -2298,6 +2299,100 @@ static void TestDockPinLauncherStub()
     var exact = new DockPinnedApp { DisplayName = "GRP", ExecutablePath = @"D:\App\GRP\main\current\GRP.exe" };
     var both = DockItemComposer.Compose([launcher, exact], [dingTalk]);
     Assert(both[1].IsRunning && !both[0].IsRunning, "精确固定项应优先于启动器匹配");
+}
+
+static void TestDockPinSteamWindowHost()
+{
+    static WindowGroup Group(string exe, string? appUserModelId = null, long handle = 1, uint pid = 100) =>
+        WindowGrouping.Group([Window(handle, pid, "Steam", appUserModelId, exe)]).Single();
+
+    static void AssertMerged(DockPinnedApp pin, WindowGroup group, string reason)
+    {
+        Assert(DockPinRules.MatchesLauncherStub(pin, group), $"{reason}：MatchesLauncherStub 应返回真");
+        var items = DockItemComposer.Compose([pin], [group]);
+        AssertEqual(1, items.Count, $"{reason}：Compose 应合并为单个条目");
+        Assert(items[0].IsPinned && items[0].IsRunning, $"{reason}：合并条目应同时带固定项与运行状态");
+        AssertEqual(group.Key, items[0].Group?.Key, $"{reason}：合并条目应认领对应窗口分组");
+    }
+
+    static void AssertNotMerged(DockPinnedApp pin, WindowGroup group, string reason)
+    {
+        Assert(!DockPinRules.MatchesLauncherStub(pin, group), $"{reason}：MatchesLauncherStub 应返回假");
+        var items = DockItemComposer.Compose([pin], [group]);
+        AssertEqual(2, items.Count, $"{reason}：Compose 应保持两个条目");
+        Assert(items[0].IsPinned && items[0].Group is null, $"{reason}：固定项不应认领该窗口分组");
+        Assert(!items[1].IsPinned && items[1].Group?.Key == group.Key, $"{reason}：窗口分组应单独留在运行区");
+    }
+
+    const string steamExe = @"C:\Program Files (x86)\Steam\steam.exe";
+    const string win64Helper = @"C:\Program Files (x86)\Steam\bin\cef\cef.win64\steamwebhelper.exe";
+    const string win7Helper = @"C:\Program Files (x86)\Steam\bin\cef\cef.win7x64\steamwebhelper.exe";
+
+    var steamPin = new DockPinnedApp { DisplayName = "Steam", ExecutablePath = steamExe };
+
+    // 应合并：win64、win7x64、窗口带 AUMID、其他目录与大小写不同。
+    var win64Group = Group(win64Helper);
+    AssertMerged(steamPin, win64Group, "固定 Steam 匹配 cef.win64 下的 steamwebhelper");
+    AssertMerged(steamPin, Group(win7Helper), "固定 Steam 匹配 cef.win7x64 下的 steamwebhelper");
+
+    var aumidHelperGroup = Group(win64Helper, appUserModelId: "Valve.Steam");
+    Assert(aumidHelperGroup.Key.StartsWith("aumid:", StringComparison.OrdinalIgnoreCase),
+        "前置条件：带应用标识的窗口分组键应以 aumid: 开头");
+    AssertMerged(steamPin, aumidHelperGroup, "窗口带应用标识、固定项无应用标识时应合并");
+
+    var customSteamPin = new DockPinnedApp { DisplayName = "Steam", ExecutablePath = @"F:\steam\Steam.exe" };
+    AssertMerged(customSteamPin, Group(@"F:\steam\bin\cef\cef.win64\SteamWebHelper.exe"),
+        "安装路径与大小写不同时应合并");
+
+    // 不应合并：固定项带 AUMID、辅助程序不在固定项目录之下、同目录下其他程序、未列入表的前缀程序。
+    var steamPinWithAumid = new DockPinnedApp
+    {
+        DisplayName = "Steam",
+        AppUserModelId = "Valve.Steam.Pinned",
+        ExecutablePath = steamExe
+    };
+    AssertNotMerged(steamPinWithAumid, win64Group, "固定项带应用标识时不应合并");
+
+    var otherDriveSteamPin = new DockPinnedApp { DisplayName = "Steam", ExecutablePath = @"C:\Games\Steam\steam.exe" };
+    AssertNotMerged(otherDriveSteamPin, Group(@"D:\Other\bin\steamwebhelper.exe"),
+        "steamwebhelper 不在固定项目录之下时不应合并");
+    AssertNotMerged(otherDriveSteamPin, Group(@"C:\Games\Steam2\bin\steamwebhelper.exe"),
+        "仅路径前缀相同但不在固定项目录之下时不应合并");
+
+    AssertNotMerged(steamPin, Group(@"C:\Program Files (x86)\Steam\bin\gameoverlayui.exe"),
+        "固定项目录下的 gameoverlayui 不应合并");
+    AssertNotMerged(steamPin, Group(@"C:\Program Files (x86)\Steam\steamerrorreporter.exe"),
+        "固定项目录下的 steamerrorreporter 不应合并");
+
+    var keePassPin = new DockPinnedApp { DisplayName = "KeePass", ExecutablePath = @"D:\VaultClients\KeePass.exe" };
+    AssertNotMerged(keePassPin, Group(@"D:\VaultClients\bin\KeePassXC.exe"),
+        "未列入表的程序即使名字为前缀也不应合并");
+
+    // steam.exe 自己有窗口分组时，固定项认领自己的分组，steamwebhelper 单独成项（两种顺序均成立）。
+    var steamSelfGroup = Group(steamExe, handle: 1, pid: 100);
+    var helperGroup = Group(win64Helper, handle: 2, pid: 101);
+    WindowGroup[][] orders = [[steamSelfGroup, helperGroup], [helperGroup, steamSelfGroup]];
+    foreach (var order in orders)
+    {
+        var withSelfWindow = DockItemComposer.Compose([steamPin], order);
+        AssertEqual(2, withSelfWindow.Count, "steam 自身有窗口时应保持两个条目");
+        Assert(withSelfWindow[0].IsPinned, "首项应为固定的 Steam");
+        AssertEqual(steamSelfGroup.Key, withSelfWindow[0].Group?.Key, "固定的 Steam 应认领自身的窗口分组");
+        Assert(!withSelfWindow[1].IsPinned, "steamwebhelper 分组应单独成项");
+        AssertEqual(helperGroup.Key, withSelfWindow[1].Group?.Key, "单独成项的应为 steamwebhelper 分组");
+    }
+
+    // 同时固定 steam.exe 与 steamwebhelper.exe 时，窗口分组归 steamwebhelper 固定项。
+    var helperPin = new DockPinnedApp { DisplayName = "Steam Helper", ExecutablePath = win64Helper };
+    var bothPinned = DockItemComposer.Compose([steamPin, helperPin], [helperGroup]);
+    AssertEqual(2, bothPinned.Count, "同时固定两者时应保持两个条目");
+    Assert(bothPinned[0].IsPinned && bothPinned[0].Group is null, "steam 固定项不应抢占 steamwebhelper 固定项的分组");
+    Assert(bothPinned[1].IsPinned && bothPinned[1].IsRunning, "steamwebhelper 固定项应显示运行中");
+    AssertEqual(helperGroup.Key, bothPinned[1].Group?.Key, "窗口分组应归 steamwebhelper 固定项");
+
+    // MatchesExecutablePath 不受此规则影响。
+    Assert(!DockPinRules.MatchesExecutablePath(steamPin, win64Helper),
+        "MatchesExecutablePath 对 steam.exe 与 steamwebhelper.exe 仍应返回假");
 }
 
 static void TestDockBounceRules()
