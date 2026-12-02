@@ -3482,6 +3482,7 @@ public partial class SettingsWindow : Window
             TaskbarPopupPanel.Visibility = !_taskbarState.FullHide && _taskbarState.Mode == TaskbarMode.SmartHide
                 ? Visibility.Visible
                 : Visibility.Collapsed;
+            UpdateTopBarDesktopIconsHint();
         }
         finally
         {
@@ -3964,6 +3965,8 @@ public partial class SettingsWindow : Window
             TopBarAdvancedBehaviorPanel.IsEnabled = state.IsEnabled;
             TopBarReserveRadio.IsChecked = state.VisibilityMode == TopBarVisibilityMode.ReserveTopEdge;
             TopBarSmartHideRadio.IsChecked = state.VisibilityMode == TopBarVisibilityMode.SmartHide;
+            TopBarHideWhenDesktopIconsVisibleCheckBox.IsChecked = state.HideWhenDesktopIconsVisible;
+            UpdateTopBarDesktopIconsHint();
             TopBarPositionComboBox.SelectedIndex = state.ShowAtBottom ? 1 : 0;
             ApplyTopBarPositionWording(state.ShowAtBottom);
             TopBarHeightSlider.Value = Math.Clamp(
@@ -4001,6 +4004,8 @@ public partial class SettingsWindow : Window
         state.VisibilityMode = TopBarSmartHideRadio.IsChecked == true
             ? TopBarVisibilityMode.SmartHide
             : TopBarVisibilityMode.ReserveTopEdge;
+        state.HideWhenDesktopIconsVisible = TopBarHideWhenDesktopIconsVisibleCheckBox?.IsChecked == true;
+        UpdateTopBarDesktopIconsHint();
         if (ReferenceEquals(sender, TopBarPositionComboBox) && TopBarPositionComboBox.SelectedIndex >= 0)
         {
             state.ShowAtBottom = TopBarPositionComboBox.SelectedIndex == 1;
@@ -4015,6 +4020,20 @@ public partial class SettingsWindow : Window
         LoadTopBarVisualEditor();
         ApplyTopBarChange(state.IsEnabled ? "已应用" : "顶部信息条已关闭");
         RefreshAppearanceOverrides();
+    }
+
+    internal void RefreshTopBarDesktopIconsHint() => UpdateTopBarDesktopIconsHint();
+
+    private void UpdateTopBarDesktopIconsHint()
+    {
+        if (TopBarHideDesktopIconsHintText is null)
+        {
+            return;
+        }
+
+        TopBarHideDesktopIconsHintText.Visibility = _taskbarState.FullHide
+            ? Visibility.Visible
+            : Visibility.Collapsed;
     }
 
     private void ApplyTopBarPositionWording(bool atBottom)

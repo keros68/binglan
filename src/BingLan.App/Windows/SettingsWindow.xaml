@@ -3127,6 +3127,24 @@
                                             </StackPanel>
                                         </Border>
                                     </local:SettingsRow>
+                                    <local:SettingsRow Header="显示桌面图标时隐藏顶栏"
+                                                       Description="Windows 桌面图标可见时自动收起顶栏，隐藏图标后恢复显示"
+                                                       local:SettingsSearch.Keywords="桌面图标 隐藏顶栏 自动隐藏 清爽桌面 联动">
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <TextBlock x:Name="TopBarHideDesktopIconsHintText"
+                                                       Margin="0,0,10,0"
+                                                       VerticalAlignment="Center"
+                                                       FontSize="12"
+                                                       Foreground="{DynamicResource SettingsFaintInkBrush}"
+                                                       Text="完全隐藏任务栏开启期间不生效"
+                                                       Visibility="Collapsed"/>
+                                            <CheckBox x:Name="TopBarHideWhenDesktopIconsVisibleCheckBox"
+                                                      AutomationProperties.Name="显示桌面图标时隐藏顶栏"
+                                                      Style="{StaticResource ToggleSwitchStyle}"
+                                                      Checked="TopBarSetting_Changed"
+                                                      Unchecked="TopBarSetting_Changed"/>
+                                        </StackPanel>
+                                    </local:SettingsRow>
                                     <local:SettingsRow x:Name="TopBarDensityRow"
                                                        Header="顶栏风格"
                                                        Description="一键套用 Mac 极简纯图标、均衡或完整信息流；之后仍可点击下方模块逐项微调"

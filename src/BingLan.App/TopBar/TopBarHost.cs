@@ -155,9 +155,6 @@ internal sealed class TopBarHost : IDisposable
         }
     }
 
-    internal void SetSuppressed(bool suppressed) =>
-        SetSuppressed(TopBarSuppressionReason.GameMode, suppressed);
-
     internal void Apply()
     {
         if (_disposed || _applying) return;
