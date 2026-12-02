@@ -22,6 +22,12 @@ Windows Composition 由操作系统自身提供；应用不读取或上传背景
 | Quicksand（`Quicksand-Light.ttf`、`Quicksand-Regular.ttf`、`Quicksand-Bold.ttf`） | [andrew-paglinawan/QuicksandFamily](https://github.com/andrew-paglinawan/QuicksandFamily) | Copyright 2011 The Quicksand Project Authors | SIL Open Font License 1.1（`LICENSE-Quicksand.txt`） |
 | Abril Fatface（`AbrilFatface-Regular.ttf`） | [TypeTogether](https://www.type-together.com)（[google/fonts](https://github.com/google/fonts/tree/main/ofl/abrilfatface)） | Copyright (c) 2011 TypeTogether | SIL Open Font License 1.1（`LICENSE-AbrilFatface.txt`） |
 
+## 二维码生成（ZXing.Net）
+
+- 组件：[ZXing.Net](https://github.com/micjahn/ZXing.Net) 0.16.9（NuGet 包 `ZXing.Net`）。
+- 用途：在线音乐扫码登录时，把跟班返回的登录 URL 在本地编码成二维码图显示（仅生成，不做识别）。
+- 许可：Apache License 2.0（Copyright ZXing.Net 项目贡献者）。
+
 ## 内置城市数据
 
 `src/BingLan.Core/Assets/city-library.cn.json` 内置国内省、市、区县名称与坐标，用于天气城市离线搜索，作为程序资源加载。来源、生成脚本与已知边界见 [docs/CITY-DATA.md](docs/CITY-DATA.md)。

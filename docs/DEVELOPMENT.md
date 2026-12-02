@@ -89,4 +89,9 @@ GitHub Actions 工作流说明：
 pwsh -NoProfile -File .\installer\build.ps1 -Version 0.9.3
 ```
 
+## 音乐播放器卡（Schema v77）
+
+- **本地播放**：内建播放器卡（`MusicWidgetState` / `MusicService`，窗口 `MusicWidgetWindow`，引擎 `MusicPlaybackEngine`）。播放走进程内 WPF `MediaPlayer`（WMF），不另开播放器进程；支持 mp3/flac/wav/m4a/aac/wma/ogg/opus，卡面可添加文件/文件夹（递归扫描）、播放列表、播放/暂停/上一首/下一首、可拖进度条、音量与播放模式（顺序/列表循环/单曲循环/随机，纯逻辑在 `MusicService.NextIndex`）。歌词读音频同目录同名 `.lrc`（`LrcParser` 纯解析），当前行高亮滚动。播放状态经 Core 单例 `MusicPlayerService` 对外发布（快照＋事件＋控制请求），供其他卡片消费。持久化只记播放列表路径引用、当前下标、音量、播放模式、播放历史（上限 200、去重顶置）、默认音乐文件夹与歌词开关；Schema v77 幂等补卡迁移，既有数据只增不减。
+- **在线音乐（可选外部组件）**：搜索/点播/歌单/排行榜经本机跟班 go-music-dl（AGPL-3.0 的独立第三方项目）取流，跟班二进制与源码都不在本仓库：构建时把官方 `music-dl.exe` 与其 `LICENSE` 放进 `src/BingLan.App/Native/companion-music\` 才随包复制（见该目录 README），缺失时 `MusicCompanionHost` 按「未部署」安静降级、音乐卡只播本地。冰蓝侧只经回环 HTTP（`127.0.0.1:18765`）与跟班通信（托管拉起/看守/退出带走、搜索页与歌单页解析、扫码登录与 Cookie 登录的账号区、内部管理员凭据 DPAPI 密封保存），跟班数据目录在 `%LocalAppData%\BingLanWidgets\music-dl-data\`、与二进制分离。在线曲目仍由本卡引擎播放；起播失败/卡住有有界看守自动换源（`MusicStartGuardRules`），历史条目按点选来源记账（单一事实源 `MusicService.AttributedEntry`＋存量回填 `RepairHistoryOrigins`）。
+
 完整打包选项（含轻量框架依赖便携包）、安装卸载行为与第三方依赖详见 [安装包说明](INSTALLER.md) 与 [NOTICE](../NOTICE.md)。
