@@ -623,6 +623,19 @@ internal static class PeripheralBatteryTests
         var cleared = await service.RefreshAsync();
         Check(calls == 3 && cleared.Status == PeripheralBatteryStatus.Fresh && cleared.Devices.Count == 0,
             "合法空列表快照应清空旧设备");
+
+        // First-read JsonException / IOException on a cached source must preserve IsCachedSource=true
+        // and never misreport as "BatteryHub 暂不可用".
+        var failingCachedService = PeripheralBatteryService.Create(
+            _ => Task.FromException<PeripheralBatterySnapshot?>(new JsonException("corrupt")),
+            time,
+            isCachedSource: true);
+        var failedFirst = await failingCachedService.RefreshAsync();
+        var failedTooltip = TopBarModuleRules.FormatPeripheralBatteryTooltip(failedFirst);
+        Check(failedFirst.Status == PeripheralBatteryStatus.SourceUnavailable
+            && failedFirst.IsCachedSource
+            && !failedTooltip.Contains("BatteryHub", StringComparison.OrdinalIgnoreCase),
+            $"MyFinder 首次读取异常应保留缓存来源身份且不得误报为 BatteryHub，实际：{failedTooltip}");
     }
 
     private static TaskCompletionSource<string?> NewOutput() =>

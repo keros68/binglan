@@ -12,6 +12,7 @@ public sealed class PeripheralBatteryService
 
     private readonly Func<CancellationToken, Task<PeripheralBatterySnapshot?>> _readSnapshot;
     private readonly TimeProvider _time;
+    private readonly bool _isCachedSource;
     private readonly object _gate = new();
     private PeripheralBatterySnapshot _snapshot = PeripheralBatterySnapshot.Empty;
     private DateTimeOffset _nextAttemptAt = DateTimeOffset.MinValue;
@@ -24,6 +25,7 @@ public sealed class PeripheralBatteryService
     {
         ArgumentNullException.ThrowIfNull(read);
         _time = time ?? TimeProvider.System;
+        _isCachedSource = false;
         _readSnapshot = async cancellationToken =>
         {
             var json = await read(cancellationToken).ConfigureAwait(false);
@@ -39,10 +41,11 @@ public sealed class PeripheralBatteryService
     private PeripheralBatteryService(
         Func<CancellationToken, Task<PeripheralBatterySnapshot?>> readSnapshot,
         TimeProvider? time,
-        bool _)
+        bool isCachedSource)
     {
         _readSnapshot = readSnapshot ?? throw new ArgumentNullException(nameof(readSnapshot));
         _time = time ?? TimeProvider.System;
+        _isCachedSource = isCachedSource;
     }
 
     /// <summary>
@@ -51,8 +54,9 @@ public sealed class PeripheralBatteryService
     /// </summary>
     public static PeripheralBatteryService Create(
         Func<CancellationToken, Task<PeripheralBatterySnapshot?>> readSnapshot,
-        TimeProvider? time = null) =>
-        new(readSnapshot, time, false);
+        TimeProvider? time = null,
+        bool isCachedSource = false) =>
+        new(readSnapshot, time, isCachedSource);
 
     public PeripheralBatterySnapshot GetSnapshot()
     {
@@ -144,7 +148,7 @@ public sealed class PeripheralBatteryService
                 var errorMessage = ex is JsonException
                     ? "外设电量来源返回的数据无效。"
                     : "暂时无法读取外设电量。";
-                PublishFailureLocked(_time.GetUtcNow(), errorMessage, _snapshot.IsCachedSource);
+                PublishFailureLocked(_time.GetUtcNow(), errorMessage, _isCachedSource || _snapshot.IsCachedSource);
                 completion.TrySetResult(_snapshot);
             }
         }

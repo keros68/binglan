@@ -67,6 +67,13 @@ internal sealed class TopBarHost : IDisposable
 
     internal bool HasWindow => _windows.Count > 0;
 
+    internal bool HasConfiguredTargets() =>
+        SurfaceMonitorTargetResolver.ResolveTargets(
+            _state.MonitorKey,
+            _state.IsEnabled,
+            ReadScreenPreferences?.Invoke(),
+            preferences => preferences.TopBarEnableMode).Count > 0;
+
     internal bool TryOpenTrayForApplication(nint monitorHandle, IReadOnlySet<uint>? focusedAttentionProcessIds = null)
     {
         var windows = _windows.Values.ToArray();

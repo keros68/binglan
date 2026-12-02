@@ -50,9 +50,10 @@ internal sealed class MyFinderBatteryCacheReader
 
         try
         {
+            // Verify the cache directory itself is not a reparse point before traversing into it.
             return Directory.Exists(paths.CacheDirectory)
-                && File.Exists(paths.CacheFilePath)
                 && LocalFileSecurity.TryCheckNoReparsePoint(paths.CacheDirectory)
+                && File.Exists(paths.CacheFilePath)
                 && LocalFileSecurity.TryCheckNoReparsePoint(paths.CacheFilePath);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
@@ -90,13 +91,23 @@ internal sealed class MyFinderBatteryCacheReader
                 ClearFastPath();
                 return Unavailable("没有权限读取 MyFinder 电量缓存文件。");
             }
-            catch (Exception exception) when (attempt == 0 && exception is IOException or JsonException)
+            catch (Exception exception) when (exception is IOException or JsonException)
             {
-                // Writer may be mid-replace or mid-write; wait briefly and retry once.
-                await Task.Delay(RetryDelay, _time, cancellationToken).ConfigureAwait(false);
+                if (attempt == 0)
+                {
+                    // Writer may be mid-replace or mid-write; wait briefly and retry once.
+                    await Task.Delay(RetryDelay, _time, cancellationToken).ConfigureAwait(false);
+                    continue;
+                }
+
+                ClearFastPath();
+                return Unavailable(exception is JsonException
+                    ? "MyFinder 电量缓存文件格式无效。"
+                    : "暂时无法读取 MyFinder 电量缓存文件。");
             }
         }
 
+        ClearFastPath();
         return Unavailable("暂时无法读取 MyFinder 电量缓存。");
     }
 
@@ -107,14 +118,25 @@ internal sealed class MyFinderBatteryCacheReader
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (!Directory.Exists(cacheDirectory) || !File.Exists(cacheFilePath))
+        if (!Directory.Exists(cacheDirectory))
         {
             ClearFastPath();
             return Unavailable("未找到 MyFinder 电量缓存文件，请确认 MyFinder 正在运行");
         }
 
-        if (!LocalFileSecurity.TryCheckNoReparsePoint(cacheDirectory)
-            || !LocalFileSecurity.TryCheckNoReparsePoint(cacheFilePath))
+        if (!LocalFileSecurity.TryCheckNoReparsePoint(cacheDirectory))
+        {
+            ClearFastPath();
+            return Unavailable("MyFinder 缓存路径未通过安全校验。");
+        }
+
+        if (!File.Exists(cacheFilePath))
+        {
+            ClearFastPath();
+            return Unavailable("未找到 MyFinder 电量缓存文件，请确认 MyFinder 正在运行");
+        }
+
+        if (!LocalFileSecurity.TryCheckNoReparsePoint(cacheFilePath))
         {
             ClearFastPath();
             return Unavailable("MyFinder 缓存路径未通过安全校验。");

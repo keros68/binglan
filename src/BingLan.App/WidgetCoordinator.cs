@@ -2058,8 +2058,12 @@ public sealed partial class WidgetCoordinator : IDisposable
                 TaskbarFullHideStatus = ReadTaskbarFullHideStatus,
                 ForceRefreshPeripheralBattery = () =>
                 {
-                    _topBarEnvironment.ForceRefreshPeripheralBattery();
-                    _topBar.RefreshPeripheralBattery();
+                    var started = _topBarEnvironment.TryForceRefreshPeripheralBattery();
+                    if (started)
+                    {
+                        _topBar.RefreshPeripheralBattery();
+                    }
+                    return started;
                 },
                 CanChangeStartup = _startup.CanModify,
                 IsStartupEnabled = _startup.IsEnabled,
@@ -2444,7 +2448,7 @@ public sealed partial class WidgetCoordinator : IDisposable
 
     private void ApplyTopBar()
     {
-        if (!_state.TopBar.IsEnabled
+        if (!HasEnabledTopBarTarget()
             || !_state.TopBar.HideWhenDesktopIconsVisible
             || IsTaskbarFullHideBlockingDesktopIconsHide())
         {
@@ -2453,7 +2457,7 @@ public sealed partial class WidgetCoordinator : IDisposable
         _topBar.Apply();
         _topBarEnvironment.UpdatePeripheralBatterySource();
         _topBar.RefreshPeripheralBattery();
-        if (_state.TopBar.IsEnabled && TopBarRules.IsModuleOn(_state.TopBar.Modules, TopBarModuleKind.PeripheralBattery))
+        if (HasEnabledTopBarTarget() && TopBarRules.IsModuleOn(_state.TopBar.Modules, TopBarModuleKind.PeripheralBattery))
         {
             _topBarEnvironment.RefreshPeripheralBatteryIfDue();
         }
@@ -2467,11 +2471,14 @@ public sealed partial class WidgetCoordinator : IDisposable
         ScheduleSave();
     }
 
+    private bool HasEnabledTopBarTarget() =>
+        _state.TopBar.IsEnabled || _topBar.HasConfiguredTargets();
+
     private bool IsTaskbarFullHideBlockingDesktopIconsHide() =>
         _state.Taskbar.FullHide
         || _taskbarFullHide.IsActive
         || _taskbarFullHide.NeedsRestore
-        || (!_interactiveQa && _fullHideRecoveryPending && _fullHideProblem is not null);
+        || (!_interactiveQa && _fullHideRecoveryPending);
 
     private bool IsTopBarSuppressedOnlyByDesktopIcons() =>
         !_state.Taskbar.FullHide
@@ -2481,7 +2488,7 @@ public sealed partial class WidgetCoordinator : IDisposable
     {
         if (!_isExiting
             && !_exitRequested
-            && _state.TopBar.IsEnabled
+            && HasEnabledTopBarTarget()
             && _state.TopBar.HideWhenDesktopIconsVisible)
         {
             _desktopIconsWatcher.Start();
@@ -2514,7 +2521,7 @@ public sealed partial class WidgetCoordinator : IDisposable
 
         SyncTopBarDesktopIconsWatcher();
 
-        if (!_state.TopBar.IsEnabled
+        if (!HasEnabledTopBarTarget()
             || !_state.TopBar.HideWhenDesktopIconsVisible
             || IsTaskbarFullHideBlockingDesktopIconsHide()
             || _temporaryNativeDesktopActive)
@@ -2562,7 +2569,7 @@ public sealed partial class WidgetCoordinator : IDisposable
             observed,
             _desktopIconsConsecutiveUnknowns);
         var shouldSuppress = TopBarVisibilityRules.ResolveDesktopIconsSuppression(
-            hideWhenDesktopIconsVisible: _state.TopBar.IsEnabled && _state.TopBar.HideWhenDesktopIconsVisible,
+            hideWhenDesktopIconsVisible: HasEnabledTopBarTarget() && _state.TopBar.HideWhenDesktopIconsVisible,
             observedVisibility: observed,
             previousSuppressed: _topBar.IsSuppressedBy(TopBarSuppressionReason.DesktopIconsVisible),
             fullHideBlocked: IsTaskbarFullHideBlockingDesktopIconsHide(),
@@ -2576,6 +2583,36 @@ public sealed partial class WidgetCoordinator : IDisposable
             _dock.Apply();
             RefreshInformationCardVisibility();
             UpdateSamplingMode();
+        }
+
+        if (observed == DesktopIconsVisibility.Unknown && shouldSuppress)
+        {
+            _ = RetryUnknownDesktopIconsVisibilityAsync(version);
+        }
+    }
+
+    private async Task RetryUnknownDesktopIconsVisibilityAsync(int version)
+    {
+        await Task.Delay(500);
+        if (_isExiting || _exitRequested || version != _desktopIconsSyncVersion)
+        {
+            return;
+        }
+
+        var dispatcher = System.Windows.Application.Current?.Dispatcher;
+        if (dispatcher is not null && !dispatcher.HasShutdownStarted && !dispatcher.CheckAccess())
+        {
+            await dispatcher.InvokeAsync(() =>
+            {
+                if (!_isExiting && !_exitRequested && version == _desktopIconsSyncVersion)
+                {
+                    _ = SyncTopBarDesktopIconsSuppressionAsync();
+                }
+            });
+        }
+        else
+        {
+            await SyncTopBarDesktopIconsSuppressionAsync();
         }
     }
 
@@ -3261,7 +3298,11 @@ public sealed partial class WidgetCoordinator : IDisposable
             {
                 UpdateTaskbarHelpers();
                 ReconcileGameModeTopBarSuppression();
-                if (!IsTaskbarFullHideBlockingDesktopIconsHide())
+                if (IsTaskbarFullHideBlockingDesktopIconsHide())
+                {
+                    ClearTopBarDesktopIconsSuppression();
+                }
+                else
                 {
                     _ = SyncTopBarDesktopIconsSuppressionAsync();
                 }
@@ -4956,6 +4997,8 @@ public sealed partial class WidgetCoordinator : IDisposable
 
         public void ForceRefreshPeripheralBattery() => RefreshPeripheralBattery(force: true);
 
+        public bool TryForceRefreshPeripheralBattery() => RefreshPeripheralBattery(force: true);
+
         public void UpdatePeripheralBatterySource()
         {
             var settings = owner._state.TopBar;
@@ -4990,7 +5033,7 @@ public sealed partial class WidgetCoordinator : IDisposable
             if (source == PeripheralBatterySource.MyFinderCache)
             {
                 var reader = new MyFinderBatteryCacheReader();
-                _peripheralBattery = PeripheralBatteryService.Create(reader.ReadSnapshotAsync);
+                _peripheralBattery = PeripheralBatteryService.Create(reader.ReadSnapshotAsync, isCachedSource: true);
             }
             else if (path is not null)
             {
@@ -5015,19 +5058,27 @@ public sealed partial class WidgetCoordinator : IDisposable
             _peripheralCancellation = null;
         }
 
-        private void RefreshPeripheralBattery(bool force)
+        private bool RefreshPeripheralBattery(bool force)
         {
             UpdatePeripheralBatterySource();
-            if (_peripheralBattery is not { } service || _peripheralRefresh is { IsCompleted: false }
-                || (!force && !service.IsAutomaticRefreshDue()))
+            if (_peripheralBattery is not { } service)
             {
-                return;
+                return false;
+            }
+            if (_peripheralRefresh is { IsCompleted: false })
+            {
+                return true;
+            }
+            if (!force && !service.IsAutomaticRefreshDue())
+            {
+                return false;
             }
 
             var generation = _peripheralSourceGeneration;
             var cancellation = new CancellationTokenSource();
             _peripheralCancellation = cancellation;
             _peripheralRefresh = RunPeripheralRefreshAsync(service, force, generation, cancellation);
+            return true;
         }
 
         private async Task RunPeripheralRefreshAsync(

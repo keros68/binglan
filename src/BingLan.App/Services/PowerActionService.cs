@@ -46,7 +46,13 @@ internal sealed class PowerActionService
 
     internal async Task<PowerActionResult> RunActionAsync(PowerAction action)
     {
-        await _gate.WaitAsync().ConfigureAwait(false);
+        // Reject overlapping power requests immediately instead of queuing behind a blocking
+        // SetSuspendState call (which only returns after system resume).
+        if (!_gate.Wait(0))
+        {
+            return new PowerActionResult(action, PowerActionOutcome.Failed, 0, "正在执行电源操作，请稍候。");
+        }
+
         try
         {
             return await Task.Run(() => ExecuteAction(action)).ConfigureAwait(false);

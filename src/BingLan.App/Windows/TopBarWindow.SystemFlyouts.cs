@@ -2540,6 +2540,7 @@ public partial class TopBarWindow
             {
                 // SetSuspendState blocks synchronously until wake; close flyout before invoking.
                 ClosePowerFlyout();
+                var closedGeneration = _powerFlyoutGeneration;
                 PowerActionResult sleepResult;
                 try
                 {
@@ -2555,12 +2556,24 @@ public partial class TopBarWindow
                         PowerActionRules.Describe(PowerAction.Sleep, PowerActionOutcome.Failed, 0));
                 }
 
-                if (!_closing && IsLoaded && IsVisible && sleepResult.Outcome != PowerActionOutcome.Started)
+                if (!_closing
+                    && IsLoaded
+                    && IsVisible
+                    && _powerFlyoutGeneration == closedGeneration
+                    && !HasAnyOpenFlyout
+                    && sleepResult.Outcome != PowerActionOutcome.Started)
                 {
-                    OpenPowerFlyout(
-                        anchor,
-                        initialFeedback: sleepResult.Message,
-                        offerNativePowerDialog: sleepResult.Outcome == PowerActionOutcome.Unsupported);
+                    var liveAnchor = _modules.TryGetValue(TopBarModuleKind.Power, out var powerModule)
+                        && powerModule is Button liveButton
+                        ? liveButton
+                        : anchor;
+                    if (liveAnchor.IsLoaded)
+                    {
+                        OpenPowerFlyout(
+                            liveAnchor,
+                            initialFeedback: sleepResult.Message,
+                            offerNativePowerDialog: sleepResult.Outcome == PowerActionOutcome.Unsupported);
+                    }
                 }
                 return;
             }
