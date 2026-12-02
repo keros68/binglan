@@ -4,7 +4,8 @@ public enum EditableWidgetTitleKind
 {
     Todo,
     Note,
-    FileBox
+    FileBox,
+    Music
 }
 
 public static class WidgetTitleRules
@@ -13,6 +14,7 @@ public static class WidgetTitleRules
     public const string TodoEmptyTitleFallback = "待办便签";
     public const string DefaultNoteTitle = "便签";
     public const string DefaultFileBoxTitle = "文件收纳盒";
+    public const string DefaultMusicTitle = "音乐";
     public const string LegacyDefaultFileBoxTitle = "桌面分组";
 
     /// <summary>Default title assigned when creating a new card of the given kind.</summary>
@@ -21,6 +23,7 @@ public static class WidgetTitleRules
         EditableWidgetTitleKind.Todo => DefaultTodoTitle,
         EditableWidgetTitleKind.Note => DefaultNoteTitle,
         EditableWidgetTitleKind.FileBox => DefaultFileBoxTitle,
+        EditableWidgetTitleKind.Music => DefaultMusicTitle,
         _ => DefaultFileBoxTitle
     };
 
@@ -30,6 +33,7 @@ public static class WidgetTitleRules
         EditableWidgetTitleKind.Todo => TodoEmptyTitleFallback,
         EditableWidgetTitleKind.Note => DefaultNoteTitle,
         EditableWidgetTitleKind.FileBox => DefaultFileBoxTitle,
+        EditableWidgetTitleKind.Music => DefaultMusicTitle,
         _ => DefaultFileBoxTitle
     };
 
