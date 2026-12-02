@@ -564,6 +564,7 @@ public sealed class LocalStateStore
             TopBar = topBar,
             InformationWidgets = [new InformationWidgetState()],
             TodoWidgets = [TodoService.CreateDefaultWidget()],
+            AudioSwitchWidgets = [AudioSwitchService.CreateDefaultWidget()],
             FileBoxes = [new FileBoxState()]
         };
     }
@@ -666,6 +667,7 @@ public sealed class LocalStateStore
         // A hand-edited file can hold null lists; every step below expects lists.
         state.TodoWidgets ??= [];
         state.NoteWidgets ??= [];
+        state.AudioSwitchWidgets ??= [];
         state.InformationWidgets ??= [];
         state.FileBoxes ??= [];
         ValidateWidgetState(state);
@@ -1350,6 +1352,14 @@ public sealed class LocalStateStore
             // Earlier root layouts have no physical-monitor evidence. Keep their content and
             // ownership intact until the user explicitly binds the legacy layout.
             state.SchemaVersion = 66;
+        }
+        if (state.SchemaVersion < 77)
+        {
+            // Schema 77: The audio-switch card arrives: installs gain their
+            // single standing card, switching the default sound output on click.
+            state.AudioSwitchWidgets ??= [];
+            AudioSwitchService.EnsureDefaultCard(state);
+            state.SchemaVersion = 77;
         }
         if (state.MultiScreen is not null)
         {

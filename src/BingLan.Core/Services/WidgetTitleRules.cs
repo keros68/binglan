@@ -4,7 +4,8 @@ public enum EditableWidgetTitleKind
 {
     Todo,
     Note,
-    FileBox
+    FileBox,
+    AudioSwitch
 }
 
 public static class WidgetTitleRules
@@ -12,6 +13,7 @@ public static class WidgetTitleRules
     public const string DefaultTodoTitle = "今日待办";
     public const string TodoEmptyTitleFallback = "待办便签";
     public const string DefaultNoteTitle = "便签";
+    public const string DefaultAudioSwitchTitle = "音频切换";
     public const string DefaultFileBoxTitle = "文件收纳盒";
     public const string LegacyDefaultFileBoxTitle = "桌面分组";
 
@@ -21,6 +23,7 @@ public static class WidgetTitleRules
         EditableWidgetTitleKind.Todo => DefaultTodoTitle,
         EditableWidgetTitleKind.Note => DefaultNoteTitle,
         EditableWidgetTitleKind.FileBox => DefaultFileBoxTitle,
+        EditableWidgetTitleKind.AudioSwitch => DefaultAudioSwitchTitle,
         _ => DefaultFileBoxTitle
     };
 
@@ -30,6 +33,7 @@ public static class WidgetTitleRules
         EditableWidgetTitleKind.Todo => TodoEmptyTitleFallback,
         EditableWidgetTitleKind.Note => DefaultNoteTitle,
         EditableWidgetTitleKind.FileBox => DefaultFileBoxTitle,
+        EditableWidgetTitleKind.AudioSwitch => DefaultAudioSwitchTitle,
         _ => DefaultFileBoxTitle
     };
 

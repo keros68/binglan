@@ -32,6 +32,8 @@ public sealed partial class WidgetCoordinator : IDisposable
 
     private readonly LocalStateStore _store;
     private readonly List<WidgetWindowBase> _windows = [];
+    private readonly Dictionary<WidgetWindowBase, long> _autoHideShownSince = [];
+    private DispatcherTimer? _autoHideTimer;
     private readonly DispatcherTimer _saveTimer;
     private readonly TrayIconHost _trayIcon;
     private readonly WindowsPerformanceSamplingService _performanceSampler;
@@ -335,6 +337,11 @@ public sealed partial class WidgetCoordinator : IDisposable
             foreach (var note in ScreenProfileAccessor.GetNotesForScreen(_state, screenKey: null))
             {
                 ShowNote(note);
+            }
+            foreach (var audioSwitch in _state.AudioSwitchWidgets
+                         .Where(audioSwitch => ScreenProfileAccessor.IsPrimary(audioSwitch.ScreenKey)))
+            {
+                ShowAudioSwitch(audioSwitch);
             }
             foreach (var group in FileBoxGroupRules.PartitionIntoHosts(
                          ScreenProfileAccessor.FilterPrimaryFileBoxes(_state.FileBoxes)
@@ -1386,6 +1393,27 @@ public sealed partial class WidgetCoordinator : IDisposable
         }
     }
 
+
+
+    private void ShowAudioSwitch(AudioSwitchWidgetState state)
+    {
+        SanitizePlacement(state.Placement);
+        var window = new AudioSwitchWidgetWindow(state)
+        {
+            ShowInTaskbar = false
+        };
+        window.SameKindOtherTitles = () => _state.AudioSwitchWidgets
+            .Where(other => other.Id != state.Id)
+            .Select(other => other.Title);
+        Wire(window);
+        _windows.Add(window);
+        if (!state.IsHidden)
+        {
+            window.Show();
+        }
+    }
+
+
     private InformationWidgetWindow CreateInformationWindow(
         InformationWidgetState state,
         DesktopComponentKind componentKind)
@@ -1420,6 +1448,9 @@ public sealed partial class WidgetCoordinator : IDisposable
 
     private void Wire(WidgetWindowBase window)
     {
+        window.HideRequested += HideWidget;
+        window.IsVisibleChanged += OnWidgetVisibilityChangedForAutoHide;
+        window.Closed += (_, _) => _autoHideShownSince.Remove(window);
         window.ApplyStyle(_state.Style);
         window.HeaderToolsOnHover = _state.HeaderToolsOnHover;
         // A card that appears while the desktop is shown would be covered by the
@@ -1641,6 +1672,9 @@ public sealed partial class WidgetCoordinator : IDisposable
                 break;
             case NoteWidgetWindow note:
                 note.CaptureState();
+                break;
+            case AudioSwitchWidgetWindow audioSwitch:
+                audioSwitch.CaptureState();
                 break;
             case InformationWidgetWindow information:
                 information.CaptureState();
@@ -2924,7 +2958,7 @@ public sealed partial class WidgetCoordinator : IDisposable
 
         var openWindowAppearances = new HashSet<WidgetAppearanceState>(ReferenceEqualityComparer.Instance);
         var openNotes = new HashSet<NoteWidgetState>(ReferenceEqualityComparer.Instance);
-        foreach (var window in _windows.Where(window => window is TodoWidgetWindow or FileBoxWindow or NoteWidgetWindow))
+        foreach (var window in _windows.Where(window => window is TodoWidgetWindow or FileBoxWindow or NoteWidgetWindow or AudioSwitchWidgetWindow))
         {
             openWindowAppearances.Add(window.WidgetAppearance);
             if (window is FileBoxWindow openFileBox)
@@ -3335,6 +3369,7 @@ public sealed partial class WidgetCoordinator : IDisposable
         var (placement, defaultLeft, defaultTop) = window switch
         {
             NoteWidgetWindow note => (note.State.Placement, 232d, 148d),
+            AudioSwitchWidgetWindow audioSwitch => (audioSwitch.State.Placement, 340d, 16d),
             FileBoxWindow box => (box.State.Placement, 432d, 92d),
             TodoWidgetWindow todoWindow => (todoWindow.State.Placement, 92d, 92d),
             _ => (null, 0d, 0d)
@@ -3432,12 +3467,114 @@ public sealed partial class WidgetCoordinator : IDisposable
                     note.HideFromApp();
                 }
                 break;
+            case AudioSwitchWidgetWindow audioSwitch:
+                audioSwitch.State.IsHidden = !visible;
+                _windowsHiddenFromTray.Remove(audioSwitch);
+                if (visible)
+                {
+                    audioSwitch.Show();
+                }
+                else
+                {
+                    audioSwitch.HideFromApp();
+                }
+                break;
             default:
                 return;
         }
 
         UpdateSamplingMode();
         ScheduleSave();
+    }
+
+    private void HideWidget(WidgetWindowBase window) => SetWidgetVisibility(window, visible: false);
+
+    // Timed auto-hide only hides the card for the rest of this session: the
+    // persisted IsHidden flag belongs to the manual toggle, so the card
+    // comes back on the next launch.
+    private void HideForAutoHide(WidgetWindowBase window)
+    {
+        switch (window)
+        {
+            case AudioSwitchWidgetWindow audioSwitch:
+                _windowsHiddenFromTray.Remove(audioSwitch);
+                audioSwitch.HideFromApp();
+                break;
+            default:
+                SetWidgetVisibility(window, visible: false);
+                return;
+        }
+
+        UpdateSamplingMode();
+        ScheduleSave();
+    }
+
+    private static int AutoHideMinutesOf(WidgetWindowBase window) => window switch
+    {
+        AudioSwitchWidgetWindow audioSwitch => audioSwitch.State.AutoHideMinutes,
+        _ => 0
+    };
+
+    // Timed auto-hide: every appearance restarts the countdown, and the shared
+    // 15-second sweep reads the card's current delay, so changing the setting
+    // takes effect for a card that is already on the desktop.
+    private void OnWidgetVisibilityChangedForAutoHide(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (sender is not WidgetWindowBase window)
+        {
+            return;
+        }
+
+        if (e.NewValue is true)
+        {
+            if (AutoHideMinutesOf(window) > 0)
+            {
+                _autoHideShownSince[window] = Environment.TickCount64;
+                EnsureAutoHideTimer();
+            }
+        }
+        else
+        {
+            _autoHideShownSince.Remove(window);
+        }
+    }
+
+    private void EnsureAutoHideTimer()
+    {
+        if (_autoHideTimer is not null)
+        {
+            return;
+        }
+
+        _autoHideTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
+        _autoHideTimer.Tick += (_, _) => CheckAutoHideDue();
+        _autoHideTimer.Start();
+    }
+
+    private void CheckAutoHideDue()
+    {
+        if (_autoHideShownSince.Count == 0)
+        {
+            _autoHideTimer?.Stop();
+            _autoHideTimer = null;
+            return;
+        }
+
+        var now = Environment.TickCount64;
+        foreach (var (window, shownSince) in _autoHideShownSince.ToList())
+        {
+            if (window.IsClosingOrClosed || !window.IsVisible)
+            {
+                _autoHideShownSince.Remove(window);
+                continue;
+            }
+
+            if (WidgetAutoHideRules.IsDue(AutoHideMinutesOf(window), shownSince, now))
+            {
+                _autoHideShownSince.Remove(window);
+                HideForAutoHide(window);
+            }
+        }
     }
 
     private void DeleteWidget(WidgetWindowBase window)
@@ -3450,6 +3587,7 @@ public sealed partial class WidgetCoordinator : IDisposable
         var message = window switch
         {
             NoteWidgetWindow => "将删除此便签及其中的文字。继续吗？",
+            AudioSwitchWidgetWindow => "将删除此音频切换卡。继续吗？",
             InformationWidgetWindow { ComponentKind: { } kind } =>
                 $"将从桌面隐藏“{DesktopExperienceRules.GetComponentName(kind)}”。继续吗？",
             QuickPlacesWindow => "将从桌面隐藏“快捷入口”。继续吗？",
@@ -3512,6 +3650,9 @@ public sealed partial class WidgetCoordinator : IDisposable
                 break;
             case NoteWidgetWindow note:
                 _state.NoteWidgets.RemoveAll(x => x.Id == note.State.Id);
+                break;
+            case AudioSwitchWidgetWindow audioSwitch:
+                _state.AudioSwitchWidgets.RemoveAll(x => x.Id == audioSwitch.State.Id);
                 break;
             case QuickPlacesWindow:
                 _state.DesktopExperience.GetComponent(DesktopComponentKind.QuickLaunch).IsVisible = false;
