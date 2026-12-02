@@ -153,6 +153,10 @@ public partial class TopBarWindow
 
     private string BuildTrayButtonToolTip()
     {
+        if (_environment.IsTaskbarFullHideActive && CanShowTrayPanel)
+        {
+            return "打开冰蓝托盘面板（全部托盘图标，含固定在任务栏与隐藏的）";
+        }
         if (_environment.IsTaskbarFullHideActive)
         {
             var pinnedCount = TrayReader.CachedSnapshot?.Count(entry => entry.Source == "taskbar") ?? 0;
@@ -171,6 +175,18 @@ public partial class TopBarWindow
     {
         if (_closing || !IsVisible || !anchor.IsLoaded || (_appBar?.Monitor ?? _monitor) is not { } monitor)
         {
+            return;
+        }
+
+        // While the native taskbar is fully hidden, the overflow flyout only holds the
+        // icons Windows keeps in the overflow; the promoted ones stay on the hidden
+        // taskbar strip and cannot appear there. The panel lists both groups, so it is
+        // the only surface that shows every running tray icon.
+        if (_environment.IsTaskbarFullHideActive && CanShowTrayPanel)
+        {
+            CloseFlyoutsBeforeOpening();
+            OpenTrayPanel(anchor, loadHiddenIcons: true);
+            UpdateTrayButtonAppearance();
             return;
         }
 
