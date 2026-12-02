@@ -1,0 +1,5 @@
+# The go-music-dl companion is an external AGPL-3.0 component: neither its
+# binary nor its license file is committed to this repository. Builders who
+# want the online-music companion place both files here locally (see
+# README.md in this folder); the .csproj copies them when present.
+companion-music/

@@ -1,0 +1,664 @@
+<local:WidgetWindowBase x:Class="BingLan.App.Windows.MusicWidgetWindow"
+                        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                        xmlns:local="clr-namespace:BingLan.App.Windows"
+                        Title="音乐"
+                        Width="340"
+                        Height="430"
+                        MinWidth="280"
+                        MinHeight="360"
+                        WindowStyle="None"
+                        ResizeMode="CanResize"
+                        AllowsTransparency="True"
+                        Background="Transparent"
+                        ShowInTaskbar="False"
+                        FontFamily="{StaticResource UiFont}"
+                        Foreground="{DynamicResource PrimaryTextBrush}">
+    <!-- Scrollbar trim (2026-12-02): this window never merged SettingsTheme and its four
+         ListBoxes fell back to the 17px system bar. A window-level implicit ScrollBar style
+         based on the app card bar restyles every list in the card at once, without touching
+         any ListBox template or layout. -->
+    <local:WidgetWindowBase.Resources>
+        <Style TargetType="ScrollBar" BasedOn="{StaticResource CardScrollBarStyle}"/>
+    </local:WidgetWindowBase.Resources>
+    <Grid x:Name="BodySurface"
+          Background="{Binding WidgetBackgroundBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+          ClipToBounds="True">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="48"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+
+            <Border x:Name="TitleBarSurface"
+                    Height="48"
+                    Margin="0"
+                    VerticalAlignment="Top"
+                    Background="Transparent"
+                    CornerRadius="{Binding HeaderCornerRadius, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}">
+                <Grid>
+                    <Grid Margin="16,0,12,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <Grid Grid.Column="0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Border x:Name="TitleAccentTag"
+                                    Width="4"
+                                    Height="16"
+                                    Margin="0,0,8,0"
+                                    VerticalAlignment="Center"
+                                    CornerRadius="2"
+                                    Background="{Binding WidgetHeaderBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"/>
+                            <TextBox x:Name="TitleEditor"
+                                     Grid.Column="1"
+                                     Style="{StaticResource DesktopContentTitleStyle}"
+                                     Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                                     FontFamily="{Binding WidgetTitleFontFamily, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                                     FontWeight="{Binding WidgetTitleFontWeight, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                                     FontStyle="{Binding WidgetTitleFontStyle, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                                     TextChanged="TitleEditor_TextChanged"/>
+                        </Grid>
+                        <Button x:Name="SettingsButton"
+                                Grid.Column="1"
+                                AutomationProperties.Name="打开音乐设置"
+                                Style="{StaticResource WidgetSettingsButtonStyle}"
+                                Width="30"
+                                Height="28"
+                                Margin="0,0,2,0"
+                                Padding="0"
+                                Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                                Background="Transparent"
+                                BorderThickness="0"
+                                FontSize="{StaticResource CardFont.Subhead}"
+                                Content="•••"
+                                ToolTip="设置"
+                                Click="Settings_Click"/>
+                        <Button Grid.Column="2"
+                                x:Name="HideButton"
+                                AutomationProperties.Name="隐藏音乐卡"
+                                Opacity="1"
+                                IsHitTestVisible="True"
+                                Style="{StaticResource WidgetHeaderToolButtonStyle}"
+                                Width="28"
+                                Height="28"
+                                Margin="2,0,0,0"
+                                Padding="0"
+                                Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                                Background="Transparent"
+                                BorderThickness="0"
+                                FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                FontSize="{StaticResource CardFont.Meta}"
+                                Content="&#xE711;"
+                                ToolTip="隐藏卡片（可在设置中重新显示）"
+                                Click="HideButton_Click"/>
+                    </Grid>
+                    <Border x:Name="TitleDivider"
+                            Height="1"
+                            Margin="16,0,16,0"
+                            VerticalAlignment="Bottom"
+                            IsHitTestVisible="False"
+                            Background="{Binding WidgetDividerBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"/>
+                </Grid>
+            </Border>
+
+            <Grid Grid.Row="1" Margin="16,6,16,12">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <StackPanel Grid.Row="0">
+                    <!-- 第九条（2026-12-02 主人令）：正在播放区来源图标——
+                         16×16（略小于歌曲行 18×18），位于歌名左侧，与
+                         标题文字居中成组（标题不缩水、不重叠）；解析与
+                         歌曲行同一套 MusicSourceIcons，官图在时显官图、
+                         否则落矢量（本地曲目即本地来源图标）；刷新由
+                         RefreshFace 与歌名/歌手同链驱动，无曲目时整块
+                         隐藏（RefreshNowPlayingSourceIcon）。 -->
+                    <StackPanel Orientation="Horizontal"
+                                HorizontalAlignment="Center">
+                        <Grid x:Name="NowPlayingSourceIcon"
+                              Width="16"
+                              Height="16"
+                              Margin="0,0,6,0"
+                              VerticalAlignment="Center"
+                              Visibility="Collapsed">
+                            <Image x:Name="NowPlayingSourceImage"
+                                   Stretch="Uniform"/>
+                            <Path x:Name="NowPlayingSourcePath"
+                                  Stretch="Uniform"/>
+                        </Grid>
+                        <TextBlock x:Name="TrackTitleText"
+                                   TextAlignment="Center"
+                                   TextTrimming="CharacterEllipsis"
+                                   FontSize="{StaticResource CardFont.Subhead}"
+                                   FontWeight="SemiBold"
+                                   Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                                   Text="还没有音乐"/>
+                    </StackPanel>
+                    <TextBlock x:Name="TrackArtistText"
+                               HorizontalAlignment="Center"
+                               TextAlignment="Center"
+                               TextTrimming="CharacterEllipsis"
+                               Margin="0,2,0,0"
+                               FontSize="{StaticResource CardFont.Caption}"
+                               Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                               Opacity="0.7"
+                               Text="添加文件或选择文件夹开始"/>
+                </StackPanel>
+
+                <StackPanel Grid.Row="1" Margin="0,8,0,0" MinHeight="54">
+                    <TextBlock x:Name="LyricPrevText"
+                               HorizontalAlignment="Center"
+                               TextAlignment="Center"
+                               TextTrimming="CharacterEllipsis"
+                               FontSize="{StaticResource CardFont.Caption}"
+                               Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                               Opacity="0.45"/>
+                    <TextBlock x:Name="LyricCurrentText"
+                               HorizontalAlignment="Center"
+                               TextAlignment="Center"
+                               TextTrimming="CharacterEllipsis"
+                               Margin="0,2,0,0"
+                               FontSize="{StaticResource CardFont.Body}"
+                               FontWeight="SemiBold"
+                               Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                               Text="暂无歌词"/>
+                    <TextBlock x:Name="LyricNextText"
+                               HorizontalAlignment="Center"
+                               TextAlignment="Center"
+                               TextTrimming="CharacterEllipsis"
+                               Margin="0,2,0,0"
+                               FontSize="{StaticResource CardFont.Caption}"
+                               Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                               Opacity="0.45"/>
+                </StackPanel>
+
+                <Grid Grid.Row="2" Margin="0,6,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="PositionText"
+                               VerticalAlignment="Center"
+                               FontSize="{StaticResource CardFont.Caption}"
+                               Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                               Opacity="0.7"
+                               Text="0:00"/>
+                    <Slider x:Name="ProgressSlider"
+                            Grid.Column="1"
+                            Margin="8,0,8,0"
+                            VerticalAlignment="Center"
+                            Minimum="0"
+                            Maximum="1"
+                            Value="0"
+                            AutomationProperties.Name="播放进度"
+                            Thumb.DragStarted="ProgressSlider_DragStarted"
+                            Thumb.DragCompleted="ProgressSlider_DragCompleted"/>
+                    <TextBlock x:Name="DurationText"
+                               Grid.Column="2"
+                               VerticalAlignment="Center"
+                               FontSize="{StaticResource CardFont.Caption}"
+                               Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                               Opacity="0.7"
+                               Text="0:00"/>
+                </Grid>
+
+                <Grid Grid.Row="3" Margin="0,4,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <Button x:Name="ModeButton"
+                            Grid.Column="0"
+                            HorizontalAlignment="Left"
+                            Padding="8,4"
+                            Background="{DynamicResource WidgetItemSurfaceBrush}"
+                            BorderThickness="0"
+                            AutomationProperties.Name="切换播放模式"
+                            Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                            FontSize="{StaticResource CardFont.Caption}"
+                            Content="顺序播放"
+                            ToolTip="播放模式（顺序 / 列表循环 / 单曲循环 / 随机）"
+                            Click="ModeButton_Click"/>
+                    <Button x:Name="PreviousButton"
+                            Grid.Column="1"
+                            Width="40"
+                            Padding="0,4"
+                            Background="{DynamicResource WidgetItemSurfaceBrush}"
+                            BorderThickness="0"
+                            AutomationProperties.Name="上一首"
+                            Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                            FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                            Content="&#xE892;"
+                            Click="PreviousButton_Click"/>
+                    <Button x:Name="PlayPauseButton"
+                            Grid.Column="2"
+                            Width="48"
+                            Margin="8,0,8,0"
+                            Padding="0,5"
+                            Background="{DynamicResource WidgetItemSurfaceBrush}"
+                            BorderThickness="0"
+                            AutomationProperties.Name="播放或暂停"
+                            Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                            FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                            FontSize="{StaticResource CardFont.Body}"
+                            Content="&#xE768;"
+                            Click="PlayPauseButton_Click"/>
+                    <Button x:Name="NextButton"
+                            Grid.Column="3"
+                            Width="40"
+                            Padding="0,4"
+                            Background="{DynamicResource WidgetItemSurfaceBrush}"
+                            BorderThickness="0"
+                            AutomationProperties.Name="下一首"
+                            Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                            FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                            Content="&#xE893;"
+                            Click="NextButton_Click"/>
+                    <StackPanel Grid.Column="4"
+                                Orientation="Horizontal"
+                                HorizontalAlignment="Right"
+                                VerticalAlignment="Center">
+                        <TextBlock VerticalAlignment="Center"
+                                   FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                   FontSize="{StaticResource CardFont.Caption}"
+                                   Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                                   Opacity="0.7"
+                                   Text="&#xE767;"/>
+                        <Slider x:Name="VolumeSlider"
+                                Width="64"
+                                Margin="4,0,0,0"
+                                VerticalAlignment="Center"
+                                Minimum="0"
+                                Maximum="1"
+                                AutomationProperties.Name="音量"
+                                ValueChanged="VolumeSlider_ValueChanged"/>
+                    </StackPanel>
+                </Grid>
+
+                <StackPanel Grid.Row="4" Margin="0,10,0,0">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBox x:Name="SearchBox"
+                                 Padding="8,4"
+                                 VerticalContentAlignment="Center"
+                                 Background="{DynamicResource WidgetItemSurfaceBrush}"
+                                 BorderThickness="0"
+                                 AutomationProperties.Name="搜索在线音乐"
+                                 Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                                 FontSize="{StaticResource CardFont.Caption}"
+                                 KeyDown="SearchBox_KeyDown"/>
+                        <Button x:Name="SearchButton"
+                                Grid.Column="1"
+                                MinWidth="56"
+                                Margin="8,0,0,0"
+                                Padding="10,4"
+                                Background="{DynamicResource WidgetItemSurfaceBrush}"
+                                BorderThickness="0"
+                                AutomationProperties.Name="搜索"
+                                Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                                FontSize="{StaticResource CardFont.Caption}"
+                                Content="搜索"
+                                Click="SearchButton_Click"/>
+                    </Grid>
+                    <TextBlock x:Name="SearchStatusText"
+                               Margin="0,4,0,0"
+                               TextWrapping="Wrap"
+                               FontSize="{StaticResource CardFont.Caption}"
+                               Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                               Opacity="0.7"
+                               Visibility="Collapsed"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                        <Button x:Name="DiscoverHistoryButton"
+                                Padding="10,4"
+                                Margin="0,0,8,0"
+                                Background="{DynamicResource WidgetItemSurfaceBrush}"
+                                BorderThickness="0"
+                                AutomationProperties.Name="历史播放"
+                                Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                                FontSize="{StaticResource CardFont.Caption}"
+                                Content="历史播放"
+                                Click="DiscoverHistoryButton_Click"/>
+                        <Button x:Name="DiscoverToplistsButton"
+                                Padding="10,4"
+                                Margin="0,0,8,0"
+                                Background="{DynamicResource WidgetItemSurfaceBrush}"
+                                BorderThickness="0"
+                                AutomationProperties.Name="排行榜"
+                                Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                                FontSize="{StaticResource CardFont.Caption}"
+                                Content="排行榜"
+                                Click="DiscoverToplistsButton_Click"/>
+                        <Button x:Name="DiscoverPlaylistsButton"
+                                Padding="10,4"
+                                Margin="0,0,8,0"
+                                Background="{DynamicResource WidgetItemSurfaceBrush}"
+                                BorderThickness="0"
+                                AutomationProperties.Name="推荐歌单"
+                                Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                                FontSize="{StaticResource CardFont.Caption}"
+                                Content="推荐歌单"
+                                Click="DiscoverPlaylistsButton_Click"/>
+                        <Button x:Name="DiscoverMineButton"
+                                Padding="10,4"
+                                Background="{DynamicResource WidgetItemSurfaceBrush}"
+                                BorderThickness="0"
+                                AutomationProperties.Name="我的歌单"
+                                Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                                FontSize="{StaticResource CardFont.Caption}"
+                                Content="我的歌单"
+                                Click="DiscoverMineButton_Click"/>
+                    </StackPanel>
+                </StackPanel>
+
+                <Grid Grid.Row="5" Margin="0,10,0,4">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="ListHeaderText"
+                               VerticalAlignment="Center"
+                               FontSize="{StaticResource CardFont.Caption}"
+                               Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                               Opacity="0.7"
+                               Text="播放列表（双击播放，右键移除）"/>
+                    <Button x:Name="BackToPlaylistButton"
+                            Grid.Column="1"
+                            Padding="8,2"
+                            Background="{DynamicResource WidgetItemSurfaceBrush}"
+                            BorderThickness="0"
+                            AutomationProperties.Name="返回上一层"
+                            Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                            FontSize="{StaticResource CardFont.Caption}"
+                            Content="返回列表"
+                            Visibility="Collapsed"
+                            Click="BackToPlaylistButton_Click"/>
+                </Grid>
+                <Grid Grid.Row="6">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <!-- 「我的歌单」平台筛选排（2026-12-02）：芯片由代码按
+                         已登录且支持个人歌单的平台现建，其余视图恒收起。 -->
+                    <WrapPanel x:Name="MineFilterPanel"
+                               Grid.Row="0"
+                               Margin="0,0,0,2"
+                               Visibility="Collapsed"/>
+                <ListBox x:Name="PlaylistBox"
+                         Grid.Row="1"
+                         Background="Transparent"
+                         BorderThickness="0"
+                         Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                         MouseDoubleClick="PlaylistBox_MouseDoubleClick">
+                    <ListBox.ContextMenu>
+                        <ContextMenu>
+                            <MenuItem Header="移除所选" Click="RemoveTrack_Click"/>
+                        </ContextMenu>
+                    </ListBox.ContextMenu>
+                </ListBox>
+                <ListBox x:Name="SearchResultsBox"
+                         Grid.Row="1"
+                         Background="Transparent"
+                         BorderThickness="0"
+                         Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                         Visibility="Collapsed"
+                         MouseDoubleClick="SearchResultsBox_MouseDoubleClick">
+                    <!-- 行拉伸修复（2026-12-02）：本窗未合并 SettingsTheme，走默认
+                         ListBoxItem 样式时 HorizontalContentAlignment=Left，行 Grid
+                         被内容收缩、`*` 列不撑满，码率列浮动不成线。此处显式
+                         Stretch，让行 Grid 撑满容器宽、三列定宽真正落位。 -->
+                    <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem">
+                            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                        </Style>
+                    </ListBox.ItemContainerStyle>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <!-- 歌曲行三列对齐（方案一，2026-12-02）：①平台徽标定宽 56
+                                 ②歌名+歌手弹性两行 ③码率定宽 60 右对齐；行高 40。
+                                 码率未回填时空字占位、列宽不变，布局不跳。
+                                 来源标记改图标（2026-12-02 主人令）：徽标列放 18px
+                                 平台图标（MusicSourceIcons 按源 key 映射官方品牌
+                                 图标原图 PNG，资源缺失才落矢量兜底），不再显示
+                                 来源文字；平台全名留 ToolTip
+                                 与 AutomationProperties.Name（UIA 名）。列宽不变，
+                                 码率列位置与右缘不动。 -->
+                            <Grid Height="40">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="56"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="60"/>
+                                </Grid.ColumnDefinitions>
+                                <Grid Width="18"
+                                      Height="18"
+                                      HorizontalAlignment="Left"
+                                      VerticalAlignment="Center"
+                                      ToolTip="{Binding SourceLabel}"
+                                      AutomationProperties.Name="{Binding SourceLabel}">
+                                    <Image Source="{Binding SourceIconImage}"
+                                           Stretch="Uniform">
+                                        <Image.Style>
+                                            <Style TargetType="Image">
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding SourceIconImage}" Value="{x:Null}">
+                                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Image.Style>
+                                    </Image>
+                                    <Path Data="{Binding SourceIconGeometry}"
+                                          Fill="{Binding SourceIconBrush}"
+                                          Stretch="Uniform">
+                                        <Path.Style>
+                                            <Style TargetType="Path">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding SourceIconImage}" Value="{x:Null}">
+                                                        <Setter Property="Visibility" Value="Visible"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Path.Style>
+                                    </Path>
+                                </Grid>
+                                <StackPanel Grid.Column="1"
+                                            Margin="6,0,6,0"
+                                            VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding Title}"
+                                               TextTrimming="CharacterEllipsis"
+                                               FontSize="{StaticResource CardFont.Body}"/>
+                                    <TextBlock Text="{Binding Artist}"
+                                               TextTrimming="CharacterEllipsis"
+                                               FontSize="{StaticResource CardFont.Caption}"
+                                               Opacity="0.7"/>
+                                </StackPanel>
+                                <TextBlock Grid.Column="2"
+                                           Text="{Binding QualityLabel}"
+                                           HorizontalAlignment="Right"
+                                           VerticalAlignment="Center"
+                                           FontSize="{StaticResource CardFont.Caption}"
+                                           Opacity="0.7"/>
+                            </Grid>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+                <ListBox x:Name="DiscoverContainersBox"
+                         Grid.Row="1"
+                         Background="Transparent"
+                         BorderThickness="0"
+                         Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                         Visibility="Collapsed"
+                         SelectionChanged="DiscoverContainersBox_SelectionChanged">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <Grid Margin="0,2,0,2">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <TextBlock Text="{Binding Title}"
+                                               TextTrimming="CharacterEllipsis"
+                                               FontSize="{StaticResource CardFont.Body}"/>
+                                    <TextBlock Text="{Binding Subtitle}"
+                                               TextTrimming="CharacterEllipsis"
+                                               FontSize="{StaticResource CardFont.Caption}"
+                                               Opacity="0.7"/>
+                                </StackPanel>
+                                <TextBlock Grid.Column="1"
+                                           Margin="8,0,0,0"
+                                           VerticalAlignment="Center"
+                                           Text="{Binding SourceLabel}"
+                                           FontSize="{StaticResource CardFont.Caption}"
+                                           Opacity="0.85"/>
+                            </Grid>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+                <ListBox x:Name="DiscoverSongsBox"
+                         Grid.Row="1"
+                         Background="Transparent"
+                         BorderThickness="0"
+                         Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                         Visibility="Collapsed"
+                         MouseDoubleClick="DiscoverSongsBox_MouseDoubleClick">
+                    <!-- 行拉伸修复（2026-12-02）：同 SearchResultsBox，显式 Stretch
+                         让行 Grid 撑满 ListBoxItem 宽，码率定宽列落位。 -->
+                    <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem">
+                            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                        </Style>
+                    </ListBox.ItemContainerStyle>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <!-- 歌曲行三列对齐（方案一，2026-12-02）：①平台徽标定宽 56
+                                 ②歌名+歌手弹性两行 ③码率定宽 60 右对齐；行高 40。
+                                 码率未回填时空字占位、列宽不变，布局不跳。
+                                 来源标记改图标（2026-12-02 主人令）：徽标列放 18px
+                                 平台图标（MusicSourceIcons 按源 key 映射官方品牌
+                                 图标原图 PNG，资源缺失才落矢量兜底），不再显示
+                                 来源文字；平台全名留 ToolTip
+                                 与 AutomationProperties.Name（UIA 名）。列宽不变，
+                                 码率列位置与右缘不动。 -->
+                            <Grid Height="40">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="56"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="60"/>
+                                </Grid.ColumnDefinitions>
+                                <Grid Width="18"
+                                      Height="18"
+                                      HorizontalAlignment="Left"
+                                      VerticalAlignment="Center"
+                                      ToolTip="{Binding SourceLabel}"
+                                      AutomationProperties.Name="{Binding SourceLabel}">
+                                    <Image Source="{Binding SourceIconImage}"
+                                           Stretch="Uniform">
+                                        <Image.Style>
+                                            <Style TargetType="Image">
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding SourceIconImage}" Value="{x:Null}">
+                                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Image.Style>
+                                    </Image>
+                                    <Path Data="{Binding SourceIconGeometry}"
+                                          Fill="{Binding SourceIconBrush}"
+                                          Stretch="Uniform">
+                                        <Path.Style>
+                                            <Style TargetType="Path">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding SourceIconImage}" Value="{x:Null}">
+                                                        <Setter Property="Visibility" Value="Visible"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Path.Style>
+                                    </Path>
+                                </Grid>
+                                <StackPanel Grid.Column="1"
+                                            Margin="6,0,6,0"
+                                            VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding Title}"
+                                               TextTrimming="CharacterEllipsis"
+                                               FontSize="{StaticResource CardFont.Body}"/>
+                                    <TextBlock Text="{Binding Artist}"
+                                               TextTrimming="CharacterEllipsis"
+                                               FontSize="{StaticResource CardFont.Caption}"
+                                               Opacity="0.7"/>
+                                </StackPanel>
+                                <TextBlock Grid.Column="2"
+                                           Text="{Binding QualityLabel}"
+                                           HorizontalAlignment="Right"
+                                           VerticalAlignment="Center"
+                                           FontSize="{StaticResource CardFont.Caption}"
+                                           Opacity="0.7"/>
+                            </Grid>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+                </Grid>
+
+                <WrapPanel Grid.Row="7" Margin="0,8,0,0" HorizontalAlignment="Center">
+                    <Button x:Name="AddFilesButton"
+                            MinWidth="84"
+                            Margin="0,0,8,0"
+                            Padding="12,5"
+                            Background="{DynamicResource WidgetItemSurfaceBrush}"
+                            BorderThickness="0"
+                            AutomationProperties.Name="添加音乐文件"
+                            Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                            Content="添加文件"
+                            Click="AddFilesButton_Click"/>
+                    <Button x:Name="AddFolderButton"
+                            MinWidth="84"
+                            Padding="12,5"
+                            Background="{DynamicResource WidgetItemSurfaceBrush}"
+                            BorderThickness="0"
+                            AutomationProperties.Name="添加音乐文件夹"
+                            Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                            Content="添加文件夹"
+                            Click="AddFolderButton_Click"/>
+                </WrapPanel>
+            </Grid>
+
+        </Grid>
+        <Border x:Name="Surface"
+                Background="Transparent"
+                BorderBrush="{Binding WidgetBorderBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                BorderThickness="{Binding WidgetBorderThickness, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                CornerRadius="{Binding SurfaceCornerRadius, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                IsHitTestVisible="False"/>
+    </Grid>
+</local:WidgetWindowBase>
