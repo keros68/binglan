@@ -28,10 +28,11 @@ public static class TrayOverflowBootstrapRules
             return manualRetry || hasOverflowReadError
                 ? TrayOverflowBootstrapDecision.OfferRetry
                 : TrayOverflowBootstrapDecision.Skip;
-        // Syncing shows a fully hidden taskbar on screen, so only the user's retry may start it.
-        if (taskbarHidden)
-            return manualRetry ? TrayOverflowBootstrapDecision.Attempt : TrayOverflowBootstrapDecision.OfferRetry;
-        if (hasChevron is null)
+        // When the taskbar is fully hidden, automatic syncing is allowed because the
+        // overflow opens with taskbar input enabled rather than revealing the bar.
+        // An unknown chevron state falls back to offering retry, except for a manual
+        // retry while the taskbar is fully hidden.
+        if (hasChevron is null && !(taskbarHidden && manualRetry))
             return TrayOverflowBootstrapDecision.OfferRetry;
         if (!manualRetry && sameExplorerAttempt && !hasNewUnmatchedRegisteredIcons)
             return TrayOverflowBootstrapDecision.OfferRetry;

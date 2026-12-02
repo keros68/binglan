@@ -199,7 +199,10 @@ internal sealed class TrayOverflowController : IDisposable
             if (!IsSupported) return "unsupported-build";
             if (IsVisible) return "already-open";
             if (bootstrap && DockNativeMethods.GetForegroundWindow() != panel) return "focus-changed";
-            reveal = anchored
+            // A bootstrap only needs taskbar input, never a visible taskbar: prepare the
+            // overflow without revealing a fully hidden taskbar so syncing hidden icons
+            // from the tray panel avoids flashing the native taskbar strip on screen.
+            reveal = anchored || bootstrap
                 ? await ShellSurfaceService.PrepareNativeTrayOverflowAsync()
                 : await ShellSurfaceService.RevealTaskbarAsync();
             if (reveal is { Ready: false }) return "taskbar-unavailable";
