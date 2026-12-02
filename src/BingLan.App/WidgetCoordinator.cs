@@ -50,6 +50,7 @@ public sealed partial class WidgetCoordinator : IDisposable
     private TrayExplorerInstance? _syncedTrayExplorer;
     private readonly HashSet<string> _syncedTrayRegisteredKeys = new(StringComparer.Ordinal);
     private Task<(uint Pid, bool? HasChevron, long? Start)>? _hiddenTrayProbe;
+    private uint _hiddenTrayProbePid;
     private readonly TaskbarAdapter _taskbar;
     private readonly TaskbarFullHideController _taskbarFullHide = new();
     private readonly ScheduledShutdownService _scheduledShutdown = new();
@@ -192,6 +193,7 @@ public sealed partial class WidgetCoordinator : IDisposable
         ShellSurfaceService.PrepareTaskbar = _taskbarFullHide.RevealAsync;
         ShellSurfaceService.PrepareQuickLinkMenu = _taskbarFullHide.PrepareQuickLinkMenuAsync;
         ShellSurfaceService.PrepareStartMenu = _taskbarFullHide.PrepareStartMenuAsync;
+        ShellSurfaceService.PrepareNativeTrayOverflow = _taskbarFullHide.PrepareNativeTrayOverflowAsync;
         ShellSurfaceService.PrepareHiddenTaskbarInput = _taskbarFullHide.PrepareHiddenInputAsync;
         _taskbar.AutoHideTakenOver += () =>
         {
@@ -1575,6 +1577,11 @@ public sealed partial class WidgetCoordinator : IDisposable
                 edgeDockCandidate.Box,
                 edgeDockCandidate.CursorX,
                 edgeDockCandidate.CursorY);
+        }
+
+        if (window is FileBoxWindow)
+        {
+            RefreshFileBoxOverlapOcclusion();
         }
     }
 
@@ -3280,6 +3287,7 @@ public sealed partial class WidgetCoordinator : IDisposable
         ShellSurfaceService.PrepareTaskbar = null;
         ShellSurfaceService.PrepareQuickLinkMenu = null;
         ShellSurfaceService.PrepareStartMenu = null;
+        ShellSurfaceService.PrepareNativeTrayOverflow = null;
         ShellSurfaceService.PrepareHiddenTaskbarInput = null;
         _taskbarFullHide.Dispose();
         _taskbar.Dispose();
@@ -4511,8 +4519,9 @@ public sealed partial class WidgetCoordinator : IDisposable
             return default;
         }
         var probe = _hiddenTrayProbe;
-        if (probe is null || probe.IsCompleted)
+        if (probe is null || probe.IsCompleted || _hiddenTrayProbePid != pid)
         {
+            _hiddenTrayProbePid = pid;
             probe = _hiddenTrayProbe = Task.Run(() =>
                 (pid, TrayOverflowController.HasOverflowChevron(pid), TaskbarFullHideWindows.ReadExplorerStart(pid)));
         }
@@ -4948,6 +4957,96 @@ public sealed partial class WidgetCoordinator : IDisposable
             nint panel, TraySnapshot snapshot, bool manualRetry, CancellationToken cancellationToken) =>
             owner.LoadHiddenTrayIconsAsync(panel, snapshot, manualRetry, cancellationToken);
 
+        public bool IsTaskbarFullHideActive => owner._taskbarFullHide.IsActive;
+
+        public void RevealNativeTaskbarTemporarily(nint monitorHandle)
+        {
+            if (owner._exitRequested || owner._isExiting || !owner._taskbarFullHide.IsActive) return;
+            _ = owner._taskbarFullHide.RevealTemporarilyForSwitchAsync(monitorHandle);
+        }
+
+        public async Task<NativeTrayOverflowOpenResult> OpenAnchoredTrayOverflowAsync(TrayOverflowAnchor anchor)
+        {
+            if (owner._exitRequested || owner._isExiting || owner._closingTrayOverflow is not null)
+                return NativeTrayOverflowOpenResult.Busy;
+            try
+            {
+                if (owner._trayOverflow is { IsStopping: true }
+                    && await owner.CloseTrayOverflowAsync() != "closed")
+                {
+                    return NativeTrayOverflowOpenResult.FallbackToPanel;
+                }
+                if (owner._exitRequested || owner._isExiting) return NativeTrayOverflowOpenResult.Busy;
+                var controller = owner._trayOverflow ??= new TrayOverflowController();
+                if (controller.IsOpening || controller.IsBootstrapping || controller.HasPendingClaim)
+                {
+                    return NativeTrayOverflowOpenResult.Busy;
+                }
+                if (TrayOverflowController.IsVisible)
+                {
+                    var closed = controller.OwnsPanel
+                        ? await controller.CloseOwnedPanelAsync()
+                        : await controller.CloseVisiblePanelAsync();
+                    return closed ? NativeTrayOverflowOpenResult.Closed : NativeTrayOverflowOpenResult.Busy;
+                }
+
+                var result = await controller.OpenAnchoredAsync(anchor);
+                if (owner._exitRequested || owner._isExiting) return NativeTrayOverflowOpenResult.Busy;
+                return result switch
+                {
+                    "opened" or "already-open" => NativeTrayOverflowOpenResult.Opened,
+                    "busy" or "pending" => NativeTrayOverflowOpenResult.Busy,
+                    "no-chevron" or "search-timeout" => TopBarWindow.CanShowTrayPanel
+                        ? NativeTrayOverflowOpenResult.FallbackWithoutHiddenSync
+                        : ReportFailureAndFail(),
+                    "elevated-foreground" => TopBarWindow.CanShowTrayPanel
+                        ? NativeTrayOverflowOpenResult.FallbackToPanel
+                        : ReportElevatedAndFail(),
+                    _ => TopBarWindow.CanShowTrayPanel
+                        ? NativeTrayOverflowOpenResult.FallbackToPanel
+                        : ReportFailureAndFail()
+                };
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                Debug.WriteLine($"重定位系统托盘入口失败，回退冰蓝面板：{exception}");
+                return TopBarWindow.CanShowTrayPanel
+                    ? NativeTrayOverflowOpenResult.FallbackToPanel
+                    : ReportFailureAndFail();
+            }
+
+            NativeTrayOverflowOpenResult ReportElevatedAndFail()
+            {
+                ReportElevatedForeground();
+                return NativeTrayOverflowOpenResult.Failed;
+            }
+
+            NativeTrayOverflowOpenResult ReportFailureAndFail()
+            {
+                ReportShellFailure();
+                return NativeTrayOverflowOpenResult.Failed;
+            }
+        }
+
+        public async Task<bool> CloseNativeTrayOverflowIfOpenAsync()
+        {
+            if (owner._exitRequested || owner._isExiting || owner._closingTrayOverflow is not null) return false;
+            if (!TrayOverflowController.IsVisible) return true;
+            try
+            {
+                var controller = owner._trayOverflow ??= new TrayOverflowController();
+                if (controller.IsStopping || controller.IsOpening || controller.IsBootstrapping || controller.HasPendingClaim) return false;
+                return controller.OwnsPanel
+                    ? await controller.CloseOwnedPanelAsync()
+                    : await controller.CloseVisiblePanelAsync();
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                Debug.WriteLine($"收起系统托盘面板失败：{exception}");
+                return false;
+            }
+        }
+
         public async void OpenTrayOverflow()
         {
             if (owner._exitRequested || owner._isExiting || owner._closingTrayOverflow is not null) return;
@@ -4966,6 +5065,7 @@ public sealed partial class WidgetCoordinator : IDisposable
                     ReportShellFailure();
                     return;
                 }
+                if (controller.IsOpening || controller.HasPendingClaim) return;
                 // A second click closes the panel this button opened, like the native chevron.
                 if (controller.OwnsPanel && TrayOverflowController.IsVisible)
                 {
@@ -4976,7 +5076,7 @@ public sealed partial class WidgetCoordinator : IDisposable
                 var result = await controller.OpenAsync();
                 if (owner._exitRequested || owner._isExiting) return;
                 if (result == "elevated-foreground") ReportElevatedForeground();
-                else if (result is not ("opened" or "already-open" or "busy")) ReportShellFailure();
+                else if (result is not ("opened" or "already-open" or "busy" or "pending")) ReportShellFailure();
             }
             catch (Exception exception) when (exception is not OutOfMemoryException)
             {
@@ -5102,6 +5202,9 @@ public sealed partial class WidgetCoordinator : IDisposable
             Interlocked.Increment(ref _audioWriteTicket);
             return await RunSerializedAsync(_audioWriteGate, () => TopBarSystemInfo.SetDefaultOutputDevice(deviceId)).ConfigureAwait(false);
         }
+
+        public Task<bool> SetDefaultInputDeviceAsync(string deviceId) =>
+            RunSerializedAsync(_audioWriteGate, () => TopBarSystemInfo.SetDefaultInputDevice(deviceId));
 
         public Task<bool> SetAudioSessionVolumeAsync(string? deviceId, uint processId, int percent) =>
             RunSerializedAsync(_audioWriteGate, () => TopBarSystemInfo.SetAudioSessionVolume(deviceId, processId, percent));

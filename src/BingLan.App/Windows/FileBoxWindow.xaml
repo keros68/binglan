@@ -394,7 +394,7 @@
         </DataTemplate>
     </local:WidgetWindowBase.Resources>
 
-    <Grid Background="Transparent">
+    <Grid x:Name="WindowContentRoot" Background="Transparent">
         <Border x:Name="EdgeDockTab"
                 Width="6"
                 HorizontalAlignment="Left"

@@ -27,17 +27,20 @@ internal sealed class TaskbarFullHideController : IDisposable
     private Task<bool>? _stopTask;
     private CancellationTokenSource? _switchRevealCts;
     private (uint Pid, long Start) _explorer;
+    private (uint Pid, long Start) _nativeTrayExplorer;
+    private nint _nativeTrayOverflowWindow;
     private nint _foreground;
     private long _foregroundAt;
     private long _minimizedAt = -1000;
     private long _revealUntil;
     private long _quickLinkUntil;
     private long _startMenuUntil;
+    private long _nativeTrayUntil;
     private long _hiddenInputUntil;
     private long? _failureAt;
     private bool? _lastSettledShow;
-    private bool _initial, _panelSession, _quickLinkSession, _startMenuSession, _hiddenInputSession, _readyToUse, _quickLinkInputReady, _startMenuInputReady, _hiddenInputReady, _disposed;
-    private int _revealCount, _quickLinkCount, _startMenuCount, _hiddenInputCount, _queued;
+    private bool _initial, _panelSession, _quickLinkSession, _startMenuSession, _nativeTraySession, _hiddenInputSession, _readyToUse, _quickLinkInputReady, _startMenuInputReady, _nativeTrayInputReady, _hiddenInputReady, _disposed;
+    private int _revealCount, _quickLinkCount, _startMenuCount, _nativeTrayCount, _hiddenInputCount, _queued;
 
     internal TaskbarFullHideController() => _timer.Tick += (_, _) => Reconcile();
 
@@ -88,13 +91,18 @@ internal sealed class TaskbarFullHideController : IDisposable
             _panelSession = false;
             _quickLinkSession = false;
             _startMenuSession = false;
+            _nativeTraySession = false;
             _hiddenInputSession = false;
             _quickLinkInputReady = false;
             _startMenuInputReady = false;
+            _nativeTrayInputReady = false;
             _hiddenInputReady = false;
             _quickLinkUntil = 0;
             _startMenuUntil = 0;
+            _nativeTrayUntil = 0;
             _hiddenInputUntil = 0;
+            _nativeTrayExplorer = default;
+            _nativeTrayOverflowWindow = 0;
             _foreground = 0;
             Interlocked.Exchange(ref _minimizedAt, -1000);
             _failureAt = null;
@@ -154,6 +162,12 @@ internal sealed class TaskbarFullHideController : IDisposable
         _startMenuUntil = 0;
         _startMenuSession = false;
         _startMenuInputReady = false;
+        _nativeTrayCount = 0;
+        _nativeTrayUntil = 0;
+        _nativeTraySession = false;
+        _nativeTrayInputReady = false;
+        _nativeTrayExplorer = default;
+        _nativeTrayOverflowWindow = 0;
         _hiddenInputCount = 0;
         _hiddenInputUntil = 0;
         _hiddenInputSession = false;
@@ -220,6 +234,10 @@ internal sealed class TaskbarFullHideController : IDisposable
         }
 
         _readyToUse = false;
+        _quickLinkInputReady = false;
+        _startMenuInputReady = false;
+        _nativeTrayInputReady = false;
+        _hiddenInputReady = false;
         try
         {
             if (_guard is not { HasExited: false })
@@ -233,6 +251,7 @@ internal sealed class TaskbarFullHideController : IDisposable
                 _readyToUse = false;
                 _quickLinkInputReady = false;
                 _startMenuInputReady = false;
+                _nativeTrayInputReady = false;
                 _hiddenInputReady = false;
                 return; // Explorer is rebuilding; keep the journal and wait for its new primary.
             }
@@ -249,6 +268,14 @@ internal sealed class TaskbarFullHideController : IDisposable
                     _ => Queue(), processId: pid));
                 _lastSettledShow = null;
                 _explorer = (pid, started);
+                if (_nativeTrayExplorer != (pid, started))
+                {
+                    _nativeTraySession = false;
+                    _nativeTrayInputReady = false;
+                    _nativeTrayUntil = 0;
+                    _nativeTrayExplorer = default;
+                    _nativeTrayOverflowWindow = 0;
+                }
             }
 
             var now = Environment.TickCount64;
@@ -288,7 +315,9 @@ internal sealed class TaskbarFullHideController : IDisposable
                     }
 
                     var settledQuickLink = ApplyQuickLinkHidden(primary, pid, bars);
-                    _quickLinkInputReady = settledQuickLink && bars.All(bar => DockNativeMethods.IsWindowEnabled(bar));
+                    var quickLinkInputEnabled = settledQuickLink && bars.All(bar => DockNativeMethods.IsWindowEnabled(bar));
+                    _quickLinkInputReady = quickLinkInputEnabled;
+                    _hiddenInputReady = quickLinkInputEnabled;
                     _readyToUse = false;
                     if (settledQuickLink && _lastSettledShow != false)
                     {
@@ -351,7 +380,9 @@ internal sealed class TaskbarFullHideController : IDisposable
                     }
 
                     var settledStart = ApplyQuickLinkHidden(primary, pid, bars);
-                    _startMenuInputReady = settledStart && bars.All(bar => DockNativeMethods.IsWindowEnabled(bar));
+                    var startInputEnabled = settledStart && bars.All(bar => DockNativeMethods.IsWindowEnabled(bar));
+                    _startMenuInputReady = startInputEnabled;
+                    _hiddenInputReady = startInputEnabled;
                     _readyToUse = false;
                     if (settledStart && _lastSettledShow != false)
                     {
@@ -378,6 +409,88 @@ internal sealed class TaskbarFullHideController : IDisposable
             {
                 _startMenuSession = false;
                 _startMenuInputReady = false;
+            }
+
+            var nativeTrayRequested = _nativeTrayCount > 0 || now < _nativeTrayUntil;
+            var nativeTraySameExplorer = _nativeTrayExplorer == (pid, started);
+            var nativeTrayOwnedOrRequested = nativeTrayRequested || (_nativeTraySession && nativeTraySameExplorer);
+            var visibleOverflow = nativeTrayOwnedOrRequested
+                ? TaskbarFullHideWindows.FindVisibleTrayOverflow(pid)
+                : 0;
+            if (visibleOverflow != 0) _nativeTrayOverflowWindow = visibleOverflow;
+            var trackedOverflow = visibleOverflow != 0 ? visibleOverflow : _nativeTrayOverflowWindow;
+            var isOverflowForeground = nativeTrayOwnedOrRequested
+                && TaskbarFullHideWindows.IsTrayOverflowForeground(_foreground, pid);
+            var isTrayMenuForeground = nativeTrayOwnedOrRequested
+                && TaskbarFullHideWindows.IsTrayContextMenuForeground(_foreground, bars, pid, trackedOverflow);
+            var hasActiveTrayMenu = nativeTrayOwnedOrRequested
+                && TaskbarFullHideWindows.HasActiveTrayContextMenu(bars, pid, _foreground, trackedOverflow);
+            var otherNonTrayPanel = kind == TaskbarFullHideForeground.Panel
+                && !isOverflowForeground
+                && !isTrayMenuForeground;
+            var nativeTraySurfaceActive = visibleOverflow != 0 || isOverflowForeground || hasActiveTrayMenu;
+            var nativeTrayContext = nativeTrayRequested
+                || (_nativeTraySession && nativeTraySameExplorer
+                    && (nativeTraySurfaceActive || kind == TaskbarFullHideForeground.Taskbar));
+            if (TaskbarFullHideRules.ShouldKeepTaskbarHiddenForNativeTray(
+                    nativeTrayContext,
+                    revealing,
+                    otherNonTrayPanel))
+            {
+                if (nativeTrayRequested || nativeTraySurfaceActive)
+                {
+                    _initial = false;
+                    _panelSession = false;
+                    _nativeTraySession = true;
+                    _nativeTrayExplorer = (pid, started);
+                    var handlesNativeTray = bars.Select(window => (long)window).ToArray();
+                    if (_journal!.Shell is not { } shellNativeTray || shellNativeTray.ExplorerPid != pid
+                        || shellNativeTray.ExplorerStartedUtcTicks != started
+                        || !shellNativeTray.TaskbarHandles.AsSpan().SequenceEqual(handlesNativeTray))
+                    {
+                        var updatedNativeTray = _journal with { Shell = new TaskbarFullHideShell(pid, started, handlesNativeTray) };
+                        if (!TaskbarFullHideRecovery.Update(updatedNativeTray))
+                        {
+                            Fail("无法保存 Windows 任务栏恢复记录。");
+                            return;
+                        }
+                        _journal = updatedNativeTray;
+                    }
+
+                    var settledNativeTray = ApplyQuickLinkHidden(primary, pid, bars);
+                    var nativeTrayInputEnabled = settledNativeTray && bars.All(bar => DockNativeMethods.IsWindowEnabled(bar));
+                    _nativeTrayInputReady = nativeTrayInputEnabled;
+                    _hiddenInputReady = nativeTrayInputEnabled;
+                    _readyToUse = false;
+                    if (settledNativeTray && _lastSettledShow != false)
+                    {
+                        _lastSettledShow = false;
+                        TaskbarEdgeGuard.InvalidateNativeTaskbarLayouts();
+                    }
+                    TrackResult(settledNativeTray);
+                    return;
+                }
+
+                // Native tray overflow (and any Explorer tray menu) just closed while focus lingered
+                // on the hidden taskbar: hand focus back to the desktop immediately so the bar never pops up.
+                _nativeTraySession = false;
+                _nativeTrayInputReady = false;
+                _nativeTrayExplorer = default;
+                _nativeTrayOverflowWindow = 0;
+                if (kind == TaskbarFullHideForeground.Taskbar
+                    && !ShellSurfaceNativeMethods.HasHeldModifier()
+                    && TaskbarFullHideWindows.ReadForeground() == _foreground)
+                {
+                    DockNativeMethods.SetForegroundWindow(DockNativeMethods.GetShellWindow());
+                    kind = ObserveForeground(now, bars, pid);
+                }
+            }
+            else if (_nativeTraySession)
+            {
+                _nativeTraySession = false;
+                _nativeTrayInputReady = false;
+                _nativeTrayExplorer = default;
+                _nativeTrayOverflowWindow = 0;
             }
 
             var hiddenInputRequested = _hiddenInputCount > 0 || now < _hiddenInputUntil;
@@ -665,6 +778,45 @@ internal sealed class TaskbarFullHideController : IDisposable
     }
 
     /// <summary>
+    /// Enables taskbar input for opening or closing the Windows 11 native tray overflow
+    /// anchored to the BingLan top bar without flashing the fully hidden native taskbar.
+    /// </summary>
+    internal async Task<Reveal?> PrepareNativeTrayOverflowAsync()
+    {
+        if (!IsActive) return NeedsRestore ? new(null, ready: false) : null;
+        var run = _journal!.RunId;
+        _nativeTrayCount++;
+        try
+        {
+            var deadline = Environment.TickCount64 + 300;
+            do
+            {
+                Reconcile();
+                if (_nativeTrayInputReady || _quickLinkInputReady || _startMenuInputReady || _hiddenInputReady || _readyToUse)
+                    return new(() => EndNativeTrayOverflow(run), ready: true);
+                if (!IsActive || _journal?.RunId != run) break;
+                await Task.Delay(35);
+            }
+            while (Environment.TickCount64 < deadline);
+        }
+        catch
+        {
+            EndNativeTrayOverflow(run);
+            throw;
+        }
+        EndNativeTrayOverflow(run);
+        return new(null, ready: false);
+    }
+
+    private void EndNativeTrayOverflow(Guid run)
+    {
+        if (!IsActive || _journal?.RunId != run) return;
+        _nativeTrayCount = Math.Max(0, _nativeTrayCount - 1);
+        _nativeTrayUntil = Environment.TickCount64 + RevealGraceMs;
+        Queue();
+    }
+
+    /// <summary>
     /// Temporarily enables taskbar input without showing the fully hidden taskbar window so
     /// tray-icon UIA invocations (such as waking QQ/WeChat from Dock or the BingLan tray panel)
     /// do not pop the native Windows taskbar into view.
@@ -680,7 +832,7 @@ internal sealed class TaskbarFullHideController : IDisposable
             do
             {
                 Reconcile();
-                if (_hiddenInputReady || _quickLinkInputReady || _readyToUse)
+                if (_hiddenInputReady || _nativeTrayInputReady || _startMenuInputReady || _quickLinkInputReady || _readyToUse)
                     return new(() => EndHiddenInput(run), ready: true);
                 if (!IsActive || _journal?.RunId != run) break;
                 await Task.Delay(35);

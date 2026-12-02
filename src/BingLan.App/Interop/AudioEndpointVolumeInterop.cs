@@ -30,6 +30,7 @@ internal static class AudioEndpointVolumeInterop
     private const int ClsctxInprocServer = 0x1;
     private const int ClsctxAll = 0x17;
     private const int Render = 0;
+    private const int Capture = 1;
     private const int ConsoleRole = 0;
     private const int MultimediaRole = 1;
     private const int CommunicationsRole = 2;
@@ -187,14 +188,33 @@ internal static class AudioEndpointVolumeInterop
                     }
                 }
 
-                var devices = EnumerateDevices(enumerator, defaultId);
+                var devices = EnumerateDevices(enumerator, Render, defaultId, "音频输出设备");
+                string? defaultInputId = null;
+                if (enumerator.GetDefaultAudioEndpoint(Capture, MultimediaRole, out var defaultCaptureDevice) == 0
+                    && defaultCaptureDevice is not null)
+                {
+                    try
+                    {
+                        if (defaultCaptureDevice.GetId(out var captureId) == 0)
+                        {
+                            defaultInputId = captureId;
+                        }
+                    }
+                    finally
+                    {
+                        Marshal.ReleaseComObject(defaultCaptureDevice);
+                    }
+                }
+                var inputDevices = EnumerateDevices(enumerator, Capture, defaultInputId, "音频输入设备");
                 return new TopBarAudioSnapshot(
                     MasterPercent: masterPercent,
                     MasterMuted: masterMuted,
                     Available: available || devices.Count > 0,
                     Devices: devices,
                     Sessions: TopBarControlRules.NormalizeAudioSessions(sessions),
-                    DefaultDeviceId: defaultId);
+                    DefaultDeviceId: defaultId,
+                    InputDevices: inputDevices,
+                    DefaultInputDeviceId: defaultInputId);
             }
             finally
             {
@@ -207,7 +227,13 @@ internal static class AudioEndpointVolumeInterop
         }
     }
 
-    internal static bool SetDefaultOutputDevice(string deviceId)
+    internal static bool SetDefaultOutputDevice(string deviceId) =>
+        SetDefaultEndpointDevice(deviceId);
+
+    internal static bool SetDefaultInputDevice(string deviceId) =>
+        SetDefaultEndpointDevice(deviceId);
+
+    private static bool SetDefaultEndpointDevice(string deviceId)
     {
         if (string.IsNullOrWhiteSpace(deviceId))
         {
@@ -372,10 +398,14 @@ internal static class AudioEndpointVolumeInterop
         }
     }
 
-    private static IReadOnlyList<TopBarAudioDevice> EnumerateDevices(IMMDeviceEnumerator enumerator, string? defaultId)
+    private static IReadOnlyList<TopBarAudioDevice> EnumerateDevices(
+        IMMDeviceEnumerator enumerator,
+        int dataFlow,
+        string? defaultId,
+        string fallbackName)
     {
         var results = new List<TopBarAudioDevice>();
-        if (enumerator.EnumAudioEndpoints(Render, DeviceStateActive, out var collection) != 0
+        if (enumerator.EnumAudioEndpoints(dataFlow, DeviceStateActive, out var collection) != 0
             || collection is null)
         {
             return results;
@@ -402,7 +432,7 @@ internal static class AudioEndpointVolumeInterop
                     var name = ReadFriendlyName(device);
                     if (string.IsNullOrWhiteSpace(name))
                     {
-                        name = "音频输出设备";
+                        name = fallbackName;
                     }
                     var isDefault = !string.IsNullOrWhiteSpace(defaultId)
                         && string.Equals(id, defaultId, StringComparison.OrdinalIgnoreCase);

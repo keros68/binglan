@@ -89,45 +89,157 @@ public partial class TopBarWindow
     private void AddTrayPanelModule(StackPanel modules)
     {
         var wasOpenOnPress = false;
+        var wasNativeOpenOnPress = false;
         AddModule(TopBarModuleKind.TrayOverflow, modules, "托盘", () =>
         {
             var wasOpen = wasOpenOnPress;
+            var wasNativeOpen = wasNativeOpenOnPress;
             wasOpenOnPress = false;
-            if (!CanShowTrayPanel)
-            {
-                if (!wasOpen || TrayOverflowController.IsVisible)
-                {
-                    OpenNativeTrayOverflow();
-                }
-                return;
-            }
+            wasNativeOpenOnPress = false;
 
             if (_trayPanel is not null)
             {
                 CloseTrayPanel();
+                return;
             }
-            else if (!wasOpen && _modules.TryGetValue(TopBarModuleKind.TrayOverflow, out var element)
+
+            if (TrayOverflowController.IsVisible)
+            {
+                _ = _environment.CloseNativeTrayOverflowIfOpenAsync();
+                return;
+            }
+
+            if (wasOpen || wasNativeOpen)
+            {
+                return;
+            }
+
+            if (_modules.TryGetValue(TopBarModuleKind.TrayOverflow, out var element)
                 && element is Button anchor)
             {
-                OpenTrayPanel(anchor, loadHiddenIcons: true);
+                _ = OpenPreferredTraySurfaceAsync(anchor);
             }
         }, "\uE70E");
-        if (ModuleText(TopBarModuleKind.TrayOverflow) is { } trayText)
-        {
-            ApplyIconTextModule(TopBarModuleKind.TrayOverflow, trayText,
-                TopBarRules.EffectiveTrayIconOnly(_state) ? string.Empty : "托盘",
-                CanShowTrayPanel ? "打开托盘" : "打开 Windows 托盘");
-        }
+        UpdateTrayButtonAppearance();
         if (_modules.TryGetValue(TopBarModuleKind.TrayOverflow, out var trayButton))
         {
             trayButton.Loaded += static (_, _) =>
             {
                 if (_trayPanelWarmupAllowed) _ = TrayReader.WarmSnapshotAsync();
             };
+            trayButton.MouseEnter += (_, _) => UpdateTrayButtonAppearance();
             trayButton.PreviewMouseLeftButtonDown += (_, _) =>
-                wasOpenOnPress = CanShowTrayPanel ? HasOpenTrayPanel : TrayOverflowController.IsVisible;
-            trayButton.MouseLeave += (_, _) => wasOpenOnPress = false;
+            {
+                wasOpenOnPress = HasOpenTrayPanel;
+                wasNativeOpenOnPress = TrayOverflowController.IsVisible;
+            };
+            trayButton.MouseLeave += (_, _) =>
+            {
+                wasOpenOnPress = false;
+                wasNativeOpenOnPress = false;
+            };
         }
+    }
+
+    private void UpdateTrayButtonAppearance()
+    {
+        if (ModuleText(TopBarModuleKind.TrayOverflow) is not { } trayText) return;
+        ApplyIconTextModule(
+            TopBarModuleKind.TrayOverflow,
+            trayText,
+            TopBarRules.EffectiveTrayIconOnly(_state) ? string.Empty : "托盘",
+            BuildTrayButtonToolTip());
+    }
+
+    private string BuildTrayButtonToolTip()
+    {
+        if (_environment.IsTaskbarFullHideActive)
+        {
+            var pinnedCount = TrayReader.CachedSnapshot?.Count(entry => entry.Source == "taskbar") ?? 0;
+            if (pinnedCount > 0)
+            {
+                return $"打开系统托盘（另有 {pinnedCount} 个图标固定在任务栏；右键可打开任务栏设置或临时显示任务栏）";
+            }
+            return "打开系统托盘（右键可打开冰蓝面板、任务栏设置或临时显示任务栏）";
+        }
+        return CanShowTrayPanel
+            ? "打开系统托盘（右键可打开冰蓝托盘面板或任务栏设置）"
+            : "打开 Windows 托盘";
+    }
+
+    private async Task OpenPreferredTraySurfaceAsync(Button anchor)
+    {
+        if (_closing || !IsVisible || !anchor.IsLoaded || (_appBar?.Monitor ?? _monitor) is not { } monitor)
+        {
+            return;
+        }
+
+        if (!TryBuildTrayOverflowAnchor(anchor, monitor, out var anchorSpec))
+        {
+            if (CanShowTrayPanel) OpenTrayPanel(anchor, loadHiddenIcons: true);
+            else OpenNativeTrayOverflow();
+            return;
+        }
+
+        CloseFlyoutsBeforeOpening();
+        var result = await _environment.OpenAnchoredTrayOverflowAsync(anchorSpec);
+        if (_closing || !IsVisible) return;
+
+        switch (result)
+        {
+            case NativeTrayOverflowOpenResult.Opened:
+                UpdateTrayButtonAppearance();
+                break;
+            case NativeTrayOverflowOpenResult.Closed:
+            case NativeTrayOverflowOpenResult.Busy:
+                break;
+            case NativeTrayOverflowOpenResult.FallbackWithoutHiddenSync:
+                if (CanShowTrayPanel && anchor.IsLoaded)
+                {
+                    OpenTrayPanel(anchor, loadHiddenIcons: false);
+                }
+                break;
+            case NativeTrayOverflowOpenResult.FallbackToPanel:
+                if (CanShowTrayPanel && anchor.IsLoaded)
+                {
+                    OpenTrayPanel(anchor, loadHiddenIcons: true);
+                }
+                else if (!CanShowTrayPanel)
+                {
+                    OpenNativeTrayOverflow();
+                }
+                break;
+        }
+    }
+
+    private bool TryBuildTrayOverflowAnchor(Button anchor, MonitorSnapshot monitor, out TrayOverflowAnchor result)
+    {
+        result = default;
+        if (!anchor.IsLoaded || PresentationSource.FromVisual(anchor) is null) return false;
+        var scale = VisualTreeHelper.GetDpi(anchor);
+        var workArea = DockAppBarController.GetLiveWorkingArea(monitor);
+        if (!workArea.HasArea) workArea = monitor.Bounds;
+        if (!workArea.HasArea) return false;
+
+        var origin = anchor.PointToScreen(new Point());
+        var end = anchor.PointToScreen(new Point(anchor.ActualWidth, anchor.ActualHeight));
+        var anchorRect = new PixelRect(
+            (int)Math.Round(origin.X),
+            (int)Math.Round(origin.Y),
+            (int)Math.Round(end.X),
+            (int)Math.Round(end.Y));
+        if (!anchorRect.HasArea) return false;
+
+        var gapPx = Math.Max(0, (int)Math.Round(TrayPanelGap * scale.DpiScaleY));
+        var marginPx = Math.Max(0, (int)Math.Round(TrayPanelScreenMargin * scale.DpiScaleX));
+        result = new TrayOverflowAnchor(
+            anchorRect,
+            workArea,
+            gapPx,
+            marginPx,
+            PreferAbove: _state.ShowAtBottom,
+            AlignRight: ReferenceEquals(anchor.Parent, RightModules));
+        return true;
     }
 
     private void OpenNativeTrayOverflow()

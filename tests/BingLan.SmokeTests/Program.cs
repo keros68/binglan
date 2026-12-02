@@ -46,6 +46,7 @@ Run("桌面软件、文件夹和文件安全分类", TestDesktopClassification);
 Run("文件盒系统入口、失效判定与重新定位", FileBoxRuleTests.Run);
 Run("未归类桌面收纳盒与设置迁移", UnclaimedDesktopTests.Run);
 Run("文件收纳盒向上展开、DPI 几何与保存隔离", FileBoxExpansionTests.Run);
+Run("文件收纳盒展开遮挡临时隐藏、优先级防互杀与 DPI 阈值", FileBoxOverlapTests.Run);
 Run("位置、尺寸和内容重启保留", TestPersistence);
 Run("启动面板外观 v48 迁移与独立设置保存", TestLauncherAppearancePersistence);
 Run("启动面板总开关迁移、保存与独立 Dock 偏好", TestLauncherEnabledPersistence);
@@ -72,6 +73,7 @@ Run("Dock 与悬浮图标形变动效规格", DockMorphTests.Run);
 Run("Dock 智能隐藏的延迟与最大化立即收起", DockSmartHideTests.Run);
 Run("顶端信息条模型、持久化与编排", TopBarTests.Run);
 Run("托盘折叠区按需加载、同进程去重、降级和焦点", TestTrayOverflowBootstrap);
+Run("Win11 原生托盘折叠区重定位几何与跨屏重夹紧规则", TrayOverflowPlacementTests.Run);
 Run("托盘图标标签、动态提示、中文短名与版本信息匹配", TestTrayArtworkMatching);
 Run("顶栏搜索匹配、热键与 v29 迁移", TopBarSearchTests.Run);
 Run("顶栏内联搜索的行组成与浏览器兜底", TopBarSearchRowTests.Run);
@@ -2697,6 +2699,11 @@ static void TestTaskbarFullHide()
         && !TaskbarFullHideRules.ShouldKeepTaskbarHiddenForStartMenu(startMenuActive: true, explicitReveal: true, otherPanelForeground: false)
         && !TaskbarFullHideRules.ShouldKeepTaskbarHiddenForStartMenu(startMenuActive: true, explicitReveal: false, otherPanelForeground: true),
         "从 Dock 打开开始菜单期间应仅启用输入并保持任务栏隐藏，显式显示或切换至其他系统面板时让出");
+    Assert(TaskbarFullHideRules.ShouldKeepTaskbarHiddenForNativeTray(nativeTrayActive: true, explicitReveal: false, otherPanelForeground: false)
+        && !TaskbarFullHideRules.ShouldKeepTaskbarHiddenForNativeTray(nativeTrayActive: false, explicitReveal: false, otherPanelForeground: false)
+        && !TaskbarFullHideRules.ShouldKeepTaskbarHiddenForNativeTray(nativeTrayActive: true, explicitReveal: true, otherPanelForeground: false)
+        && !TaskbarFullHideRules.ShouldKeepTaskbarHiddenForNativeTray(nativeTrayActive: true, explicitReveal: false, otherPanelForeground: true),
+        "从冰蓝顶栏打开 Win11 原生托盘折叠区期间应仅启用输入并保持任务栏隐藏，显式显示或切换至其他系统面板时让出");
     Assert(TaskbarFullHideRules.ShouldRetryStartupFailure(failureCount: 1, permanentEnvironmentBlock: false, isRestoring: false)
         && TaskbarFullHideRules.ShouldRetryStartupFailure(failureCount: 2, permanentEnvironmentBlock: false, isRestoring: false)
         && !TaskbarFullHideRules.ShouldRetryStartupFailure(failureCount: TaskbarFullHideRules.MaxTransientStartupAttempts, permanentEnvironmentBlock: false, isRestoring: false)

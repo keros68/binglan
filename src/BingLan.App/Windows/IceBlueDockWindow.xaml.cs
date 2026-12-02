@@ -218,7 +218,8 @@ public partial class IceBlueDockWindow : Window
             CurrentMonitorDpiScale,
             IsPreviewDarkSurface,
             () => _state.FrostedGlass,
-            (window, anchor) => _ = FocusWindowFromMenuAsync(window, window.Title, anchor));
+            (window, anchor) => _ = FocusWindowFromMenuAsync(window, window.Title, anchor),
+            CloseWindowFromPreview);
         _morph = new DockMorphAnimator(DockSurface);
         _glass = new DockGlassSurface(
             this,
@@ -1426,6 +1427,7 @@ public partial class IceBlueDockWindow : Window
             HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center
         };
+        dot.SetResourceReference(Border.BackgroundProperty, "DockRunningDotBrush");
         if (edge == DockEdge.Left)
         {
             content.Children.Add(dot);
@@ -1640,7 +1642,7 @@ public partial class IceBlueDockWindow : Window
         }
         var isActive = item.IsActive;
         var activeChanged = previous?.IsActive != isActive;
-        if (attentionChanged || (!wantsAttention && activeChanged))
+        if (previous is null || runningChanged || attentionChanged || (!wantsAttention && activeChanged))
         {
             if (wantsAttention)
             {
@@ -2929,6 +2931,17 @@ public partial class IceBlueDockWindow : Window
     }
 
     private void Report(WindowCommandResult result) => ReportWithAnchor(result, anchor: null);
+
+    private bool CloseWindowFromPreview(TrackedWindow window, UIElement? anchor)
+    {
+        var result = WindowCommandService.CloseSingle(window);
+        if (!result.Succeeded)
+        {
+            ReportWithAnchor(result, anchor);
+            return false;
+        }
+        return true;
+    }
 
     private void ReportWithAnchor(WindowCommandResult result, UIElement? anchor)
     {

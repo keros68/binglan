@@ -18,9 +18,11 @@ public sealed record TopBarAudioSnapshot(
     bool Available,
     IReadOnlyList<TopBarAudioDevice> Devices,
     IReadOnlyList<TopBarAudioSession> Sessions,
-    string? DefaultDeviceId = null)
+    string? DefaultDeviceId = null,
+    IReadOnlyList<TopBarAudioDevice>? InputDevices = null,
+    string? DefaultInputDeviceId = null)
 {
-    public static TopBarAudioSnapshot Unavailable { get; } = new(0, false, false, [], [], null);
+    public static TopBarAudioSnapshot Unavailable { get; } = new(0, false, false, [], [], null, [], null);
 }
 
 public enum TopBarPowerMode

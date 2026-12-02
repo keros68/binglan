@@ -38,7 +38,9 @@ internal sealed class DockWindowPreviewWindow : Window
 
     private readonly Window _ownerDock;
     private readonly Action<TrackedWindow> _selectWindow;
+    private readonly Action<TrackedWindow> _closeWindow;
     private readonly Action _environmentInvalidated;
+    private static readonly ControlTemplate CloseButtonTemplate = CreateCloseButtonTemplate();
     private readonly Border _shellBorder;
     private readonly StackPanel _rootStack;
     private readonly DockPanel _headerPanel;
@@ -55,6 +57,7 @@ internal sealed class DockWindowPreviewWindow : Window
     private bool _frostedGlass = true;
     private bool _acrylicActive;
     private bool _inShowPreview;
+    private int _activePointerPressCount;
     private PixelRect _currentBoundsPx;
     private PixelRect? _pendingInitialPlacement;
     private double _currentDpiScale = 1d;
@@ -62,10 +65,12 @@ internal sealed class DockWindowPreviewWindow : Window
     internal DockWindowPreviewWindow(
         Window ownerDock,
         Action<TrackedWindow> selectWindow,
+        Action<TrackedWindow> closeWindow,
         Action environmentInvalidated)
     {
         _ownerDock = ownerDock;
         _selectWindow = selectWindow;
+        _closeWindow = closeWindow;
         _environmentInvalidated = environmentInvalidated;
 
         Title = "冰蓝 Dock 窗口预览";
@@ -130,6 +135,7 @@ internal sealed class DockWindowPreviewWindow : Window
     }
 
     internal bool IsShowing => _isShowing;
+    internal bool HasActivePointerPress => _activePointerPressCount > 0;
     internal PixelRect CurrentBoundsPx => _isShowing ? _currentBoundsPx : default;
 
     internal void ShowPreview(
@@ -200,6 +206,7 @@ internal sealed class DockWindowPreviewWindow : Window
         }
 
         UnregisterThumbnails();
+        _activePointerPressCount = 0;
 
         var palette = ResolvePalette(darkSurface, frostedGlass);
         ApplyBackdrop(palette);
@@ -298,6 +305,7 @@ internal sealed class DockWindowPreviewWindow : Window
 
     internal void HidePreview()
     {
+        _activePointerPressCount = 0;
         UnregisterThumbnails();
         _contentHost.Child = null;
         _currentBoundsPx = default;
@@ -471,6 +479,7 @@ internal sealed class DockWindowPreviewWindow : Window
         var isMinimized = DockNativeMethods.IsIconic(window.Handle);
         var isCloaked = !isMinimized && NativeMethods.IsWindowCloaked(window.Handle);
         var eligibility = DockPreviewRules.ResolveThumbnailEligibility(isMinimized, isCloaked, dwmEnabled);
+        var fallbackKind = DockPreviewRules.ResolveFallbackReason(isMinimized, isCloaked);
 
         var titleRow = new DockPanel
         {
@@ -490,6 +499,11 @@ internal sealed class DockWindowPreviewWindow : Window
             DockPanel.SetDock(iconImage, System.Windows.Controls.Dock.Left);
             titleRow.Children.Add(iconImage);
         }
+        var closeIdleOpacity = palette.HighContrast ? 1d : (palette.DarkSurface ? 0.74d : 0.80d);
+        var (closeButton, closeGlyph) = BuildCloseButton(window, palette, closeIdleOpacity);
+        DockPanel.SetDock(closeButton, System.Windows.Controls.Dock.Right);
+        titleRow.Children.Add(closeButton);
+
         var titleBlock = new TextBlock
         {
             Text = FormatWindowTitle(window),
@@ -501,7 +515,7 @@ internal sealed class DockWindowPreviewWindow : Window
         };
         titleRow.Children.Add(titleBlock);
 
-        var fallback = BuildThumbnailFallback(eligibility, windowIcon, palette);
+        var fallback = BuildThumbnailFallback(fallbackKind, windowIcon, palette);
         var previewSlot = new Grid
         {
             Height = layout.ThumbnailHeightDip,
@@ -513,7 +527,7 @@ internal sealed class DockWindowPreviewWindow : Window
 
         if (eligibility == DockPreviewThumbnailEligibility.LiveThumbnail)
         {
-            pendingSlots.Add(new ThumbnailSlot(window.Handle, previewSlot, fallback));
+            pendingSlots.Add(new ThumbnailSlot(window.Handle, previewSlot, fallback, isMinimized));
         }
 
         var stack = new StackPanel { Orientation = Orientation.Vertical };
@@ -531,7 +545,7 @@ internal sealed class DockWindowPreviewWindow : Window
             Child = stack
         };
         AutomationProperties.SetName(card, FormatWindowTitle(window));
-        AttachCardInteraction(card, window, palette);
+        AttachCardInteraction(card, window, palette, closeButton, closeGlyph, idleCloseOpacity: closeIdleOpacity);
         return card;
     }
 
@@ -568,6 +582,11 @@ internal sealed class DockWindowPreviewWindow : Window
                 row.Children.Add(iconImage);
             }
 
+            var closeIdleOpacity = palette.HighContrast ? 1d : (palette.DarkSurface ? 0.76d : 0.82d);
+            var (closeButton, closeGlyph) = BuildCloseButton(window, palette, closeIdleOpacity);
+            DockPanel.SetDock(closeButton, System.Windows.Controls.Dock.Right);
+            row.Children.Add(closeButton);
+
             if (isMinimized)
             {
                 var badge = new TextBlock
@@ -575,7 +594,7 @@ internal sealed class DockWindowPreviewWindow : Window
                     Text = "已最小化",
                     Foreground = palette.MutedText,
                     FontSize = 11,
-                    Margin = new Thickness(8, 0, 0, 0),
+                    Margin = new Thickness(8, 0, 4, 0),
                     VerticalAlignment = VerticalAlignment.Center
                 };
                 DockPanel.SetDock(badge, System.Windows.Controls.Dock.Right);
@@ -602,7 +621,7 @@ internal sealed class DockWindowPreviewWindow : Window
                 Child = row
             };
             AutomationProperties.SetName(itemBorder, FormatWindowTitle(window));
-            AttachCardInteraction(itemBorder, window, palette);
+            AttachCardInteraction(itemBorder, window, palette, closeButton, closeGlyph, idleCloseOpacity: closeIdleOpacity);
             list.Children.Add(itemBorder);
         }
 
@@ -616,26 +635,198 @@ internal sealed class DockWindowPreviewWindow : Window
         };
     }
 
-    private void AttachCardInteraction(Border card, TrackedWindow window, PreviewPalette palette)
+    private (System.Windows.Controls.Button Button, TextBlock Glyph) BuildCloseButton(
+        TrackedWindow window,
+        PreviewPalette palette,
+        double idleOpacity)
     {
+        var glyph = new TextBlock
+        {
+            Text = "\u00D7",
+            FontSize = 14,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = palette.CloseIdleForeground,
+            HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, -1, 0, 0)
+        };
+        var button = new System.Windows.Controls.Button
+        {
+            Width = DockPreviewRules.CloseButtonSizeDip,
+            Height = DockPreviewRules.CloseButtonSizeDip,
+            Margin = new Thickness(4, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            Cursor = Cursors.Hand,
+            Focusable = false,
+            IsTabStop = false,
+            Opacity = idleOpacity,
+            ToolTip = "关闭窗口",
+            Template = CloseButtonTemplate,
+            Content = glyph
+        };
+        AutomationProperties.SetName(button, $"关闭 {FormatWindowTitle(window)}");
+        var buttonPressed = false;
+        button.PreviewMouseLeftButtonDown += (_, _) =>
+        {
+            if (!buttonPressed)
+            {
+                buttonPressed = true;
+                _activePointerPressCount++;
+            }
+        };
+        void ReleaseButtonPress()
+        {
+            if (buttonPressed)
+            {
+                buttonPressed = false;
+                _activePointerPressCount = Math.Max(0, _activePointerPressCount - 1);
+            }
+        }
+        button.PreviewMouseLeftButtonUp += (_, _) => ReleaseButtonPress();
+        button.LostMouseCapture += (_, _) => ReleaseButtonPress();
+        button.MouseLeave += (_, _) =>
+        {
+            ReleaseButtonPress();
+            button.Background = Brushes.Transparent;
+            glyph.Foreground = palette.CloseIdleForeground;
+        };
+        button.MouseEnter += (_, _) =>
+        {
+            button.Background = palette.CloseHoverFill;
+            glyph.Foreground = palette.CloseHoverForeground;
+            button.Opacity = 1d;
+        };
+        button.Click += (_, e) =>
+        {
+            ReleaseButtonPress();
+            e.Handled = true;
+            _closeWindow(window);
+        };
+        return (button, glyph);
+    }
+
+    private static ControlTemplate CreateCloseButtonTemplate()
+    {
+        var template = new ControlTemplate(typeof(System.Windows.Controls.Button));
+        var border = new FrameworkElementFactory(typeof(Border));
+        border.SetValue(Border.CornerRadiusProperty, new CornerRadius(4));
+        border.SetBinding(Border.BackgroundProperty, new System.Windows.Data.Binding(nameof(System.Windows.Controls.Control.Background))
+        {
+            RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent)
+        });
+        var presenter = new FrameworkElementFactory(typeof(ContentPresenter));
+        presenter.SetValue(FrameworkElement.HorizontalAlignmentProperty, System.Windows.HorizontalAlignment.Center);
+        presenter.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
+        border.AppendChild(presenter);
+        template.VisualTree = border;
+        template.Seal();
+        return template;
+    }
+
+    private static bool IsDescendantOf(DependencyObject? source, DependencyObject ancestor)
+    {
+        for (var current = source; current is not null; )
+        {
+            if (ReferenceEquals(current, ancestor))
+            {
+                return true;
+            }
+            current = current is Visual or System.Windows.Media.Media3D.Visual3D
+                ? VisualTreeHelper.GetParent(current)
+                : LogicalTreeHelper.GetParent(current);
+        }
+        return false;
+    }
+
+    private void AttachCardInteraction(
+        Border card,
+        TrackedWindow window,
+        PreviewPalette palette,
+        System.Windows.Controls.Button closeButton,
+        TextBlock closeGlyph,
+        double idleCloseOpacity)
+    {
+        var leftPressedOnCard = false;
+        var middlePressedOnCard = false;
+
+        void ReleaseCardPresses()
+        {
+            if (leftPressedOnCard)
+            {
+                leftPressedOnCard = false;
+                _activePointerPressCount = Math.Max(0, _activePointerPressCount - 1);
+            }
+            if (middlePressedOnCard)
+            {
+                middlePressedOnCard = false;
+                _activePointerPressCount = Math.Max(0, _activePointerPressCount - 1);
+            }
+        }
+
         card.MouseEnter += (_, _) =>
         {
             card.Background = palette.CardHoverFill;
             card.BorderBrush = palette.CardHoverBorder;
+            closeButton.Opacity = 1d;
+            if (!closeButton.IsMouseOver)
+            {
+                closeGlyph.Foreground = palette.CloseCardHoverForeground;
+            }
+        };
+        closeButton.MouseLeave += (_, _) =>
+        {
+            if (card.IsMouseOver)
+            {
+                closeGlyph.Foreground = palette.CloseCardHoverForeground;
+            }
         };
         card.MouseLeave += (_, _) =>
         {
+            ReleaseCardPresses();
             card.Background = palette.CardFill;
             card.BorderBrush = palette.CardBorder;
+            closeButton.Opacity = idleCloseOpacity;
+            closeGlyph.Foreground = palette.CloseIdleForeground;
         };
-        card.MouseLeftButtonUp += (_, e) =>
+        card.MouseDown += (_, e) =>
         {
-            if (e.ChangedButton != MouseButton.Left)
+            if (IsDescendantOf(e.OriginalSource as DependencyObject, closeButton))
             {
                 return;
             }
-            e.Handled = true;
-            _selectWindow(window);
+            if (e.ChangedButton == MouseButton.Left && !leftPressedOnCard)
+            {
+                leftPressedOnCard = true;
+                _activePointerPressCount++;
+            }
+            else if (e.ChangedButton == MouseButton.Middle && !middlePressedOnCard)
+            {
+                middlePressedOnCard = true;
+                _activePointerPressCount++;
+                e.Handled = true;
+            }
+        };
+        card.MouseUp += (_, e) =>
+        {
+            if (IsDescendantOf(e.OriginalSource as DependencyObject, closeButton))
+            {
+                ReleaseCardPresses();
+                return;
+            }
+            if (e.ChangedButton == MouseButton.Left && leftPressedOnCard)
+            {
+                ReleaseCardPresses();
+                e.Handled = true;
+                _selectWindow(window);
+            }
+            else if (e.ChangedButton == MouseButton.Middle && middlePressedOnCard)
+            {
+                ReleaseCardPresses();
+                e.Handled = true;
+                _closeWindow(window);
+            }
         };
     }
 
@@ -721,8 +912,7 @@ internal sealed class DockWindowPreviewWindow : Window
                 }
 
                 if (NativeMethods.DwmQueryThumbnailSourceSize(thumbHandle, out var sourceSize) != 0
-                    || sourceSize.Width <= 0
-                    || sourceSize.Height <= 0)
+                    || !DockPreviewRules.IsUsableThumbnailSourceSize(sourceSize.Width, sourceSize.Height, slot.IsMinimized))
                 {
                     NativeMethods.DwmUnregisterThumbnail(thumbHandle);
                     continue;
@@ -854,6 +1044,8 @@ internal sealed class DockWindowPreviewWindow : Window
         if (highContrast)
         {
             return new PreviewPalette(
+                HighContrast: true,
+                DarkSurface: darkSurface,
                 OpaqueColor: SystemColors.MenuColor,
                 OpaqueSurface: SystemColors.MenuBrush,
                 AcrylicTint: SystemColors.MenuBrush,
@@ -864,39 +1056,57 @@ internal sealed class DockWindowPreviewWindow : Window
                 CardBorder: SystemColors.WindowFrameBrush,
                 CardHoverFill: SystemColors.HighlightBrush,
                 CardHoverBorder: SystemColors.HighlightBrush,
-                ThumbnailSlotFill: SystemColors.WindowBrush);
+                ThumbnailSlotFill: SystemColors.WindowBrush,
+                CloseIdleForeground: SystemColors.ControlTextBrush,
+                CloseCardHoverForeground: SystemColors.HighlightTextBrush,
+                CloseHoverFill: SystemColors.WindowBrush,
+                CloseHoverForeground: SystemColors.WindowTextBrush);
         }
 
         if (darkSurface)
         {
             var opaqueColor = Color.FromRgb(0x1C, 0x28, 0x37);
+            var textBrush = FrozenBrush(Color.FromRgb(0xF1, 0xF6, 0xFD));
             return new PreviewPalette(
+                HighContrast: false,
+                DarkSurface: true,
                 OpaqueColor: opaqueColor,
                 OpaqueSurface: FrozenBrush(opaqueColor),
                 AcrylicTint: FrozenBrush(Color.FromArgb(frostedGlass ? (byte)0xB0 : (byte)0xF0, 0x16, 0x22, 0x30)),
                 Border: FrozenBrush(Color.FromArgb(0x78, 0x9B, 0xB8, 0xD6)),
-                Text: FrozenBrush(Color.FromRgb(0xF1, 0xF6, 0xFD)),
+                Text: textBrush,
                 MutedText: FrozenBrush(Color.FromRgb(0xB8, 0xCA, 0xDF)),
                 CardFill: FrozenBrush(Color.FromArgb(0x46, 0x29, 0x3A, 0x4E)),
                 CardBorder: FrozenBrush(Color.FromArgb(0x45, 0xA8, 0xC6, 0xE6)),
                 CardHoverFill: FrozenBrush(Color.FromArgb(0x7A, 0x38, 0x52, 0x70)),
                 CardHoverBorder: FrozenBrush(Color.FromArgb(0xB8, 0x78, 0xB6, 0xF2)),
-                ThumbnailSlotFill: FrozenBrush(Color.FromArgb(0x66, 0x0F, 0x17, 0x22)));
+                ThumbnailSlotFill: FrozenBrush(Color.FromArgb(0x66, 0x0F, 0x17, 0x22)),
+                CloseIdleForeground: textBrush,
+                CloseCardHoverForeground: textBrush,
+                CloseHoverFill: FrozenBrush(Color.FromRgb(0xE8, 0x11, 0x23)),
+                CloseHoverForeground: Brushes.White);
         }
 
         var lightOpaque = Color.FromRgb(0xF2, 0xF8, 0xFD);
+        var lightTextBrush = FrozenBrush(Color.FromRgb(0x1B, 0x30, 0x46));
         return new PreviewPalette(
+            HighContrast: false,
+            DarkSurface: false,
             OpaqueColor: lightOpaque,
             OpaqueSurface: FrozenBrush(lightOpaque),
             AcrylicTint: FrozenBrush(Color.FromArgb(frostedGlass ? (byte)0x9E : (byte)0xF2, 0xEC, 0xF6, 0xFD)),
             Border: FrozenBrush(Color.FromArgb(0xA6, 0x9E, 0xBE, 0xDC)),
-            Text: FrozenBrush(Color.FromRgb(0x1B, 0x30, 0x46)),
+            Text: lightTextBrush,
             MutedText: FrozenBrush(Color.FromRgb(0x4B, 0x67, 0x82)),
             CardFill: FrozenBrush(Color.FromArgb(0x7A, 0xFF, 0xFF, 0xFF)),
             CardBorder: FrozenBrush(Color.FromArgb(0x6E, 0xAD, 0xC8, 0xE2)),
             CardHoverFill: FrozenBrush(Color.FromArgb(0xCC, 0xFF, 0xFF, 0xFF)),
             CardHoverBorder: FrozenBrush(Color.FromArgb(0xD8, 0x3E, 0x8A, 0xDB)),
-            ThumbnailSlotFill: FrozenBrush(Color.FromArgb(0x52, 0xDC, 0xEA, 0xF6)));
+            ThumbnailSlotFill: FrozenBrush(Color.FromArgb(0x52, 0xDC, 0xEA, 0xF6)),
+            CloseIdleForeground: lightTextBrush,
+            CloseCardHoverForeground: lightTextBrush,
+            CloseHoverFill: FrozenBrush(Color.FromRgb(0xE8, 0x11, 0x23)),
+            CloseHoverForeground: Brushes.White);
     }
 
     private static SolidColorBrush FrozenBrush(Color color)
@@ -909,13 +1119,16 @@ internal sealed class DockWindowPreviewWindow : Window
     private readonly record struct ThumbnailSlot(
         nint SourceWindow,
         FrameworkElement SlotElement,
-        FrameworkElement FallbackElement);
+        FrameworkElement FallbackElement,
+        bool IsMinimized);
 
     private readonly record struct ThumbnailRegistration(
         nint ThumbnailHandle,
         nint SourceWindow);
 
     private readonly record struct PreviewPalette(
+        bool HighContrast,
+        bool DarkSurface,
         Color OpaqueColor,
         Brush OpaqueSurface,
         Brush AcrylicTint,
@@ -926,5 +1139,9 @@ internal sealed class DockWindowPreviewWindow : Window
         Brush CardBorder,
         Brush CardHoverFill,
         Brush CardHoverBorder,
-        Brush ThumbnailSlotFill);
+        Brush ThumbnailSlotFill,
+        Brush CloseIdleForeground,
+        Brush CloseCardHoverForeground,
+        Brush CloseHoverFill,
+        Brush CloseHoverForeground);
 }

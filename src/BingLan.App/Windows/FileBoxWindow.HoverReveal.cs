@@ -15,11 +15,74 @@ public partial class FileBoxWindow
     private bool _isPeekRevealed;
     private bool _isSettingsRevealed;
     private bool _isMergeHighlightVisible;
+    private bool _isOccludedByExpandedBox;
+    private long _overlapRecencyOrder;
     private CardShadow _effectiveCardShadow = CardShadow.None;
+
+    internal event Action<FileBoxWindow>? OverlapLayoutChanged;
 
     internal bool IsIdleHiddenVisual => _isIdleHiddenVisual;
 
+    internal bool IsOccludedByExpandedBox => _isOccludedByExpandedBox;
+
     internal bool IsIdleHideTimerRunning => _idleHideTimer.IsEnabled;
+
+    internal void TouchOverlapRecency() => _overlapRecencyOrder = System.Diagnostics.Stopwatch.GetTimestamp();
+
+    internal void NotifyOverlapLayoutChanged() => OverlapLayoutChanged?.Invoke(this);
+
+    internal void SetOccludedByExpandedBox(bool occluded)
+    {
+        if (_isOccludedByExpandedBox == occluded)
+        {
+            return;
+        }
+
+        _isOccludedByExpandedBox = occluded;
+        if (WindowContentRoot is not null)
+        {
+            // Keep Window.IsVisible true and placement untouched; hiding the root visual inside
+            // this AllowsTransparency window makes all pixels alpha=0 (click-through and invisible)
+            // without altering persisted state, desktop-layer ownership or Alt+Tab.
+            WindowContentRoot.Visibility = occluded ? Visibility.Hidden : Visibility.Visible;
+            WindowContentRoot.IsHitTestVisible = !occluded;
+        }
+    }
+
+    internal FileBoxOverlapEntry? TryCreateOverlapEntry()
+    {
+        if (!IsVisible || !IsLoaded || IsEdgeDocked || IsUnclaimedDesktop)
+        {
+            return null;
+        }
+
+        if (CurrentExpansionBounds() is not { HasArea: true } bounds)
+        {
+            return null;
+        }
+
+        var dpi = System.Windows.Media.VisualTreeHelper.GetDpi(this);
+        var interacting = IsDraggingOrResizing
+            || IsTitleEditing
+            || _modalDialogDepth > 0
+            || _isTileOrFileDragActive
+            || _externalDragOver
+            || _isMergeHighlightVisible
+            || _isSettingsRevealed
+            || _isPeekRevealed
+            || HasOpenContextMenu();
+
+        return new FileBoxOverlapEntry(
+            Id: State.Id,
+            ScreenKey: State.ScreenKey,
+            Bounds: bounds,
+            DpiScaleX: dpi.DpiScaleX,
+            DpiScaleY: dpi.DpiScaleY,
+            IsCollapsed: State.IsCollapsed,
+            IsEligibleOccluder: !State.IsCollapsed && !IsDraggingOrResizing && !_isIdleHiddenVisual,
+            IsEligibleTarget: !interacting,
+            RecencyOrder: _overlapRecencyOrder);
+    }
 
     private void InitializeHoverReveal()
     {
@@ -99,6 +162,7 @@ public partial class FileBoxWindow
 
         _isPeekRevealed = revealed;
         RefreshHoverRevealState();
+        NotifyOverlapLayoutChanged();
     }
 
     internal void SetSettingsRevealed(bool revealed)
@@ -110,6 +174,7 @@ public partial class FileBoxWindow
 
         _isSettingsRevealed = revealed;
         RefreshHoverRevealState();
+        NotifyOverlapLayoutChanged();
     }
 
     internal void TriggerIdleHideTickForTesting() => OnIdleHideTimerTick();
@@ -247,8 +312,13 @@ public partial class FileBoxWindow
 
     private void SetIdleHiddenVisual(bool hidden, bool animate)
     {
+        var changed = _isIdleHiddenVisual != hidden;
         _isIdleHiddenVisual = hidden;
         RefreshUnclaimedHighlights();
+        if (changed)
+        {
+            NotifyOverlapLayoutChanged();
+        }
         if (IsEdgeDocked && !IsEdgeDockExpanded)
         {
             return;

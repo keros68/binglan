@@ -305,7 +305,7 @@ internal static class DockNativeMethods
         uint timeout,
         out nint result);
 
-    [DllImport("user32.dll", EntryPoint = "PostMessageW")]
+    [DllImport("user32.dll", EntryPoint = "PostMessageW", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static extern bool PostMessageW(nint hwnd, uint message, nint wParam, nint lParam);
 

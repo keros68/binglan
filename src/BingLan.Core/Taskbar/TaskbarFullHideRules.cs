@@ -75,6 +75,17 @@ public static class TaskbarFullHideRules
         startMenuActive && !explicitReveal && !otherPanelForeground;
 
     /// <summary>
+    /// Native tray overflow opened from the BingLan top bar only needs taskbar input enabled
+    /// while keeping the fully hidden native taskbar off screen. An explicit reveal or another
+    /// system panel (such as Start or Quick Settings) still reveals the bar.
+    /// </summary>
+    public static bool ShouldKeepTaskbarHiddenForNativeTray(
+        bool nativeTrayActive,
+        bool explicitReveal,
+        bool otherPanelForeground) =>
+        nativeTrayActive && !explicitReveal && !otherPanelForeground;
+
+    /// <summary>
     /// Transient startup failures while Explorer settles (boot or Explorer restart) may
     /// retry a bounded number of times; permanent environment blocks or active restores
     /// never retry.

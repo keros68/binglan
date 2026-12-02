@@ -12,6 +12,7 @@ internal sealed class TaskbarFullHideWindows
 {
     private const string PrimaryClass = "Shell_TrayWnd";
     private const string QuickLinkMenuClass = "LauncherTipContextMenu";
+    private const string TrayOverflowClass = "TopLevelWindowForOverflowXamlIsland";
     private const string Win32PopupMenuClass = "#32768";
     private const string XamlPopupClass = "Xaml_WindowedPopupClass";
     private const uint SmtoErrorOnExit = 0x0020;
@@ -213,6 +214,117 @@ internal sealed class TaskbarFullHideWindows
         var className = ShellSurfaceNativeMethods.ClassNameOf(foreground);
         if (className == QuickLinkMenuClass) return true;
         return includeGenericXamlPopup && className == XamlPopupClass && IsTaskbarMenuWindow(foreground, bars, explorerPid);
+    }
+
+    internal static nint FindVisibleTrayOverflow(uint explorerPid)
+    {
+        if (explorerPid == 0) return 0;
+        for (nint w = NativeMethods.FindWindowExW(0, 0, TrayOverflowClass, null), count = 0;
+             w != 0 && count < 8;
+             w = NativeMethods.FindWindowExW(0, w, TrayOverflowClass, null), count++)
+        {
+            if (PidOf(w) == explorerPid && IsVisibleNonEmpty(w)) return w;
+        }
+        return 0;
+    }
+
+    internal static bool IsTrayOverflowForeground(nint foreground, uint explorerPid) =>
+        foreground != 0 && explorerPid != 0 && PidOf(foreground) == explorerPid
+        && ShellSurfaceNativeMethods.ClassNameOf(foreground) == TrayOverflowClass;
+
+    internal static bool IsTrayContextMenuForeground(nint foreground, nint[] bars, uint explorerPid, nint overflowWindow = 0)
+    {
+        if (foreground == 0 || explorerPid == 0 || PidOf(foreground) != explorerPid) return false;
+        var className = ShellSurfaceNativeMethods.ClassNameOf(foreground);
+        if (className is not (Win32PopupMenuClass or XamlPopupClass)) return false;
+
+        // Explicit owner chain takes precedence over thread heuristics so unrelated Explorer
+        // windows sharing the taskbar UI thread cannot falsely renew a native tray session.
+        var sawExplicitOwner = false;
+        var owner = NativeMethods.GetWindow(foreground, NativeMethods.GwOwner);
+        for (var depth = 0; depth < 4 && owner != 0; depth++)
+        {
+            sawExplicitOwner = true;
+            var root = GetAncestor(owner, GaRoot);
+            if (root != 0) owner = root;
+            if (overflowWindow != 0 && owner == overflowWindow) return true;
+            if (Array.IndexOf(bars, owner) >= 0) return true;
+            var ownerClass = ShellSurfaceNativeMethods.ClassNameOf(owner);
+            if (ownerClass == QuickLinkMenuClass || IsDesktopOrFolderClass(ownerClass)) return false;
+            if (ownerClass == TrayOverflowClass || ShellSurfaceWindows.IsTaskbar(ownerClass)) return true;
+            owner = NativeMethods.GetWindow(owner, NativeMethods.GwOwner);
+        }
+
+        if (sawExplicitOwner) return false;
+
+        var threadId = DockNativeMethods.GetWindowThreadProcessId(foreground, out _);
+        if (threadId == 0) return false;
+        var info = new TopBarNativeMethods.GuiThreadInfo { Size = Marshal.SizeOf<TopBarNativeMethods.GuiThreadInfo>() };
+        if (TopBarNativeMethods.GetGUIThreadInfo(threadId, ref info) && info.HwndMenuOwner != 0)
+        {
+            return IsTrayOrOverflowOwner(info.HwndMenuOwner, bars, overflowWindow);
+        }
+
+        if (overflowWindow != 0 && DockNativeMethods.GetWindowThreadProcessId(overflowWindow, out _) == threadId)
+        {
+            return true;
+        }
+        return bars.Any(bar => DockNativeMethods.GetWindowThreadProcessId(bar, out _) == threadId);
+    }
+
+    internal static bool HasActiveTrayContextMenu(nint[] bars, uint explorerPid, nint foreground, nint overflowWindow = 0)
+    {
+        if (explorerPid == 0) return false;
+        if (IsTrayContextMenuForeground(foreground, bars, explorerPid, overflowWindow)) return true;
+
+        var checkedThreads = new HashSet<uint>();
+        void CheckWindowThread(nint candidateWindow, ref bool matched)
+        {
+            if (matched || candidateWindow == 0) return;
+            var threadId = DockNativeMethods.GetWindowThreadProcessId(candidateWindow, out var windowPid);
+            if (threadId == 0 || windowPid != explorerPid || !checkedThreads.Add(threadId)) return;
+            var info = new TopBarNativeMethods.GuiThreadInfo { Size = Marshal.SizeOf<TopBarNativeMethods.GuiThreadInfo>() };
+            if (!TopBarNativeMethods.GetGUIThreadInfo(threadId, ref info)) return;
+            if (info.HwndMenuOwner != 0)
+            {
+                if (IsTrayOrOverflowOwner(info.HwndMenuOwner, bars, overflowWindow))
+                {
+                    matched = true;
+                }
+                return;
+            }
+            if ((info.Flags & (GuiInMenuMode | GuiPopupMenuMode)) != 0)
+            {
+                var active = info.HwndActive != 0 ? info.HwndActive : foreground;
+                if (active != 0 && (IsTrayOrOverflowOwner(active, bars, overflowWindow)
+                    || IsTrayContextMenuForeground(active, bars, explorerPid, overflowWindow)))
+                {
+                    matched = true;
+                }
+            }
+        }
+
+        var found = false;
+        CheckWindowThread(overflowWindow, ref found);
+        foreach (var bar in bars)
+        {
+            CheckWindowThread(bar, ref found);
+            if (found) return true;
+        }
+
+        return found;
+    }
+
+    private static bool IsTrayOrOverflowOwner(nint window, nint[] bars, nint overflowWindow)
+    {
+        var root = GetAncestor(window, GaRoot);
+        var candidate = root != 0 ? root : window;
+        if (overflowWindow != 0 && candidate == overflowWindow) return true;
+        var candidateClass = ShellSurfaceNativeMethods.ClassNameOf(candidate);
+        if (candidateClass == QuickLinkMenuClass || IsDesktopOrFolderClass(candidateClass)) return false;
+        return candidateClass == TrayOverflowClass
+            || Array.IndexOf(bars, candidate) >= 0
+            || ShellSurfaceWindows.IsTaskbar(candidateClass);
     }
 
     internal static bool IsTaskbarMenuWindow(nint window, nint[] bars, uint explorerPid)

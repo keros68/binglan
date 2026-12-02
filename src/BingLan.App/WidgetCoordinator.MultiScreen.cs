@@ -380,15 +380,7 @@ public sealed partial class WidgetCoordinator
             .Where(other => other.Id != window.State.Id)
             .Select(other => other.Title);
         window.IsDeleteOriginalsEnabled = () => _state.FileBoxDeleteOriginalsEnabled;
-        WireFileBoxMappings(window);
-        window.EdgeDockToggled += (box, enabled) => _edgeDock.ToggleEdgeDock(box, enabled);
-        window.EdgeDockFileDragNear += box => _edgeDock.RevealImmediatelyForDrag(box);
-        window.MergeRequested += (source, target) => MergeFileBoxes(source, target);
-        window.DetachTabRequested += (host, tab) => DetachFileBoxTab(host, tab);
-        window.SplitGroupRequested += SplitFileBoxGroup;
-        window.DeleteTabRequested += DeleteFileBoxTab;
-        window.DragMoveEvaluated += OnFileBoxDragMoveEvaluated;
-        window.DragMoveFinished += OnFileBoxDragMoveFinished;
+        WireFileBoxWindowEvents(window);
         Wire(window);
         _windows.Add(window);
         return window;
