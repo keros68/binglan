@@ -22,8 +22,8 @@ public static class SupplementalSearchRules
     /// <summary>
     /// Probes a fully-qualified local path with a single metadata lookup that covers both files
     /// and directories. Only definitive not-found errors return <see cref="LocalPathExistence.Missing"/>;
-    /// permission, I/O, or path-format errors return <see cref="LocalPathExistence.Unknown"/> so
-    /// unreadable candidates are not mistakenly dropped.
+    /// permission, I/O, aborted-operation, or path-format errors return <see cref="LocalPathExistence.Unknown"/>
+    /// so unreadable candidates are not mistakenly dropped.
     /// </summary>
     public static LocalPathExistence ProbeLocalPath(string path)
     {
@@ -158,11 +158,15 @@ public static class SupplementalSearchRules
         }
     }
 
+    // .NET surfaces Windows ERROR_OPERATION_ABORTED from file metadata lookups as
+    // OperationCanceledException; callers with a search CancellationToken must rethrow when
+    // cancellationToken.IsCancellationRequested before falling back to this check.
     private static bool IsRecoverableProbeException(Exception ex) =>
         ex is IOException
             or UnauthorizedAccessException
             or ArgumentException
             or NotSupportedException
             or SecurityException
-            or Win32Exception;
+            or Win32Exception
+            or OperationCanceledException;
 }

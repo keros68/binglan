@@ -5441,6 +5441,22 @@ public sealed partial class WidgetCoordinator : IDisposable
                 }
             }
 
+            // With no catalog window left to resolve, an attention window that is itself a
+            // live interactive top-level surface (such as a tool-window system dialog) is
+            // raised directly before the owning app is revealed or launched.
+            if (WindowActivationRules.ShouldActivateAttentionWindowDirectly(ReadAttentionWindowFacts(attentionWindow)))
+            {
+                var restore = DockNativeMethods.IsIconic(attentionWindow);
+                var directResult = await WindowCommandService.FocusAsync(
+                    new TrackedWindow(attentionWindow, processId, "窗口", null, null, false, restore),
+                    restore,
+                    flashOnFailure: false);
+                if (directResult.Succeeded)
+                {
+                    return;
+                }
+            }
+
             var executablePath = rootExecutablePath;
             if (string.IsNullOrWhiteSpace(executablePath)
                 || DockAppResolver.IsFrameHost(executablePath)
@@ -5481,6 +5497,54 @@ public sealed partial class WidgetCoordinator : IDisposable
                     owner._trayIcon.ShowBalloonTip(3000, pinned.DisplayName, result.Message, TrayTipKind.Info);
                 }
             }
+        }
+
+        private static AttentionWindowFacts ReadAttentionWindowFacts(nint handle)
+        {
+            if (handle == 0 || !DockNativeMethods.IsWindow(handle))
+            {
+                return default;
+            }
+
+            var isVisible = DockNativeMethods.IsWindowVisible(handle);
+            var isCloaked = isVisible && NativeMethods.IsWindowCloaked(handle);
+            DockNativeMethods.GetWindowThreadProcessId(handle, out var windowProcessId);
+            var extendedStyle = (long)NativeMethods.GetWindowLongPtr(handle, NativeMethods.GwlExStyle);
+            var isMinimized = DockNativeMethods.IsIconic(handle);
+            var isDisabled = !DockNativeMethods.IsWindowEnabled(handle);
+            var width = 0;
+            var height = 0;
+            var hasTitle = true;
+            if (!isMinimized)
+            {
+                if (DockNativeMethods.GetWindowRect(handle, out var rect))
+                {
+                    width = rect.Right - rect.Left;
+                    height = rect.Bottom - rect.Top;
+                }
+
+                if (isDisabled)
+                {
+                    hasTitle = DockNativeMethods.GetWindowTextLengthW(handle) > 0;
+                }
+            }
+
+            return new AttentionWindowFacts(
+                Exists: true,
+                IsVisible: isVisible,
+                IsCloaked: isCloaked,
+                IsTopLevel: !NativeMethods.IsChildWindow(handle)
+                    && DockNativeMethods.GetAncestor(handle, DockNativeMethods.GaRoot) == handle,
+                IsShellWindow: handle == DockNativeMethods.GetShellWindow(),
+                IsOwnProcess: windowProcessId == (uint)Environment.ProcessId,
+                IsNoActivate: (extendedStyle & DockNativeMethods.WsExNoActivate) != 0,
+                IsMinimized: isMinimized,
+                IsLayeredClickThrough: (extendedStyle & NativeMethods.WsExLayered) != 0
+                    && (extendedStyle & NativeMethods.WsExTransparent) != 0,
+                IsDisabled: isDisabled,
+                HasTitle: hasTitle,
+                Width: width,
+                Height: height);
         }
 
         public void ExitApp() => owner.Exit();

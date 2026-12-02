@@ -22,6 +22,7 @@ internal static class SupplementalSearchRulesTests
         TestAsyncFiltersOffCallerThreadAndKeepsSlowFilterResult();
         TestAsyncEmptyListRespectsCancellation();
         TestAsyncCancelWhileBlocked();
+        TestAbortedProbeIsIsolatedFromSearchCancellation();
     }
 
     private static void TestKeepExistingFiltersMissingLocalPathsAndPreservesOrder()
@@ -370,5 +371,153 @@ internal static class SupplementalSearchRulesTests
         {
             release.TrySetResult();
         }
+    }
+
+    private static void TestAbortedProbeIsIsolatedFromSearchCancellation()
+    {
+        const string abortedProbe = @"E:\Removable\aborted.zip";
+        const string abortedRemote = @"M:\Offline\aborted-remote.zip";
+        const string deleted = @"F:\文档\easyslides_Gemini安装版(1).zip";
+        const string present = @"C:\Docs\ok.pdf";
+        var items = new[] { abortedProbe, abortedRemote, deleted, present };
+
+        using var active = new CancellationTokenSource();
+        var syncProbed = new List<string>();
+        var syncKept = SupplementalSearchRules.KeepExisting(
+            items,
+            static path => path,
+            path =>
+            {
+                if (string.Equals(path, abortedRemote, StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new OperationCanceledException("Remote check aborted by system I/O");
+                }
+                return false;
+            },
+            path =>
+            {
+                syncProbed.Add(path);
+                if (string.Equals(path, abortedProbe, StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new OperationCanceledException("Probe aborted by system I/O");
+                }
+                return string.Equals(path, deleted, StringComparison.OrdinalIgnoreCase)
+                    ? LocalPathExistence.Missing
+                    : LocalPathExistence.Exists;
+            },
+            active.Token);
+
+        Assert(syncKept.SequenceEqual([abortedProbe, abortedRemote, present]),
+            "令牌未取消时单条探测或远程检查被系统中止应保留该条目、继续过滤后续条目并保持原顺序");
+        Assert(syncProbed.SequenceEqual([abortedProbe, deleted, present]),
+            "首条探测被系统中止后仍应继续检查后续条目，且远程检查中止的条目不进入存在性探测");
+
+        var asyncProbed = new List<string>();
+        var asyncKept = SupplementalSearchRules.KeepExistingAsync(
+            items,
+            static path => path,
+            path =>
+            {
+                if (string.Equals(path, abortedRemote, StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new OperationCanceledException("Remote check aborted by system I/O");
+                }
+                return false;
+            },
+            path =>
+            {
+                asyncProbed.Add(path);
+                if (string.Equals(path, abortedProbe, StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new OperationCanceledException("Probe aborted by system I/O");
+                }
+                return string.Equals(path, deleted, StringComparison.OrdinalIgnoreCase)
+                    ? LocalPathExistence.Missing
+                    : LocalPathExistence.Exists;
+            },
+            active.Token).GetAwaiter().GetResult();
+
+        Assert(asyncKept.SequenceEqual([abortedProbe, abortedRemote, present]),
+            "异步过滤在令牌未取消时遇到单条系统中止异常也应保留该条目并继续过滤后续条目");
+        Assert(asyncProbed.SequenceEqual([abortedProbe, deleted, present]),
+            "异步过滤在首条探测被系统中止后仍应继续检查后续条目");
+
+        using var canceledOnProbe = new CancellationTokenSource();
+        var canceledProbeItems = new List<string>();
+        var threwOnProbeCancel = false;
+        try
+        {
+            _ = SupplementalSearchRules.KeepExisting(
+                items,
+                static path => path,
+                static _ => false,
+                path =>
+                {
+                    canceledProbeItems.Add(path);
+                    canceledOnProbe.Cancel();
+                    throw new OperationCanceledException(canceledOnProbe.Token);
+                },
+                canceledOnProbe.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            threwOnProbeCancel = true;
+        }
+
+        Assert(threwOnProbeCancel && canceledProbeItems.SequenceEqual([abortedProbe]),
+            "令牌已取消时探测抛出的取消异常应照常向外传播且不再继续检查后续条目");
+
+        using var canceledOnRemote = new CancellationTokenSource();
+        var probesAfterRemoteCancel = 0;
+        var threwOnRemoteCancel = false;
+        try
+        {
+            _ = SupplementalSearchRules.KeepExisting(
+                items,
+                static path => path,
+                _ =>
+                {
+                    canceledOnRemote.Cancel();
+                    throw new OperationCanceledException(canceledOnRemote.Token);
+                },
+                _ =>
+                {
+                    probesAfterRemoteCancel++;
+                    return LocalPathExistence.Exists;
+                },
+                canceledOnRemote.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            threwOnRemoteCancel = true;
+        }
+
+        Assert(threwOnRemoteCancel && probesAfterRemoteCancel == 0,
+            "令牌已取消时远程检查抛出的取消异常应照常向外传播且不进入存在性探测");
+
+        using var canceledAsyncOnProbe = new CancellationTokenSource();
+        var canceledAsyncProbeItems = new List<string>();
+        var threwOnAsyncProbeCancel = false;
+        try
+        {
+            _ = SupplementalSearchRules.KeepExistingAsync(
+                items,
+                static path => path,
+                static _ => false,
+                path =>
+                {
+                    canceledAsyncProbeItems.Add(path);
+                    canceledAsyncOnProbe.Cancel();
+                    throw new OperationCanceledException(canceledAsyncOnProbe.Token);
+                },
+                canceledAsyncOnProbe.Token).GetAwaiter().GetResult();
+        }
+        catch (OperationCanceledException)
+        {
+            threwOnAsyncProbeCancel = true;
+        }
+
+        Assert(threwOnAsyncProbeCancel && canceledAsyncProbeItems.SequenceEqual([abortedProbe]),
+            "异步过滤在令牌已取消时探测抛出的取消异常应照常向外传播");
     }
 }

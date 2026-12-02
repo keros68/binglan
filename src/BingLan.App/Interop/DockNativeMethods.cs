@@ -15,6 +15,7 @@ internal static class DockNativeMethods
 
     internal const int SwMinimize = 6;
     internal const int SwRestore = 9;
+    internal const uint AsfwAny = 0xFFFFFFFF;
 
     internal const uint EventSystemForeground = 0x0003;
     internal const uint EventSystemMinimizeStart = 0x0016;

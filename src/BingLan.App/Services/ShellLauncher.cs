@@ -1,6 +1,8 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
+using System.Windows;
+using BingLan.App.Interop;
 
 namespace BingLan.App.Services;
 
@@ -12,8 +14,17 @@ namespace BingLan.App.Services;
 internal static class ShellLauncher
 {
     /// <summary>Starts the target; the task carries the failure, or null on success.</summary>
-    internal static Task<Exception?> StartAsync(ProcessStartInfo start) =>
-        Task.Run<Exception?>(() =>
+    internal static Task<Exception?> StartAsync(ProcessStartInfo start)
+    {
+        // The shell may hand the target to a process it starts on our behalf (for example
+        // the system "choose an app" dialog for a file type without a default program).
+        // Grant foreground rights only from the UI thread while a user click still holds
+        // them; a refusal is ignored so launching continues normally.
+        if (Application.Current?.Dispatcher.CheckAccess() == true)
+        {
+            _ = DockNativeMethods.AllowSetForegroundWindow(DockNativeMethods.AsfwAny);
+        }
+        return Task.Run<Exception?>(() =>
         {
             try
             {
@@ -26,4 +37,5 @@ internal static class ShellLauncher
                 return exception;
             }
         });
+    }
 }

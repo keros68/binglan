@@ -84,6 +84,7 @@ Run("文件夹与文件固定项保存往返且不进入主题导出", TestPathP
 Run("拖拽文件到应用判定是否直接打开及收集有效目标", TestDockFileDropCanOpenFilesAndDecide);
 Run("拖拽文件命令行参数转义与悬停 500ms 唤起状态机", TestDockFileDropLaunchArgumentsAndHoverState);
 Run("Dock 顶层窗口过滤规则：排除零尺寸、穿透阴影与无标题禁用辅助窗", TestTopLevelWindowFilterRules);
+Run("顶栏提醒窗口直接激活判定：目录内无窗口可用时只接受可交互的外部顶层窗口", TestAttentionWindowDirectActivationRule);
 Run("Dock 激活目标选择：WPS 最小化主窗优先于未最小化的禁用辅助窗", TestSelectActivationTarget);
 Run("Dock 只在没有新输入或前台切换时重试激活", TestForegroundRequestRetry);
 Run("Dock 权限隔离提示文案：区分目标提权、前台提权与常规拦截", TestActivationBlockedMessages);
@@ -3380,6 +3381,102 @@ static void TestTopLevelWindowFilterRules()
             width: 800,
             height: 600),
         "无 WS_EX_APPWINDOW 的工具窗口不应纳入");
+}
+
+static void TestAttentionWindowDirectActivationRule()
+{
+    var externalToolDialog = new AttentionWindowFacts(
+        Exists: true,
+        IsVisible: true,
+        IsCloaked: false,
+        IsTopLevel: true,
+        IsShellWindow: false,
+        IsOwnProcess: false,
+        IsNoActivate: false,
+        IsMinimized: false,
+        IsLayeredClickThrough: false,
+        IsDisabled: false,
+        HasTitle: false,
+        Width: 480,
+        Height: 600);
+
+    Assert(
+        WindowActivationRules.ShouldActivateAttentionWindowDirectly(externalToolDialog),
+        "工具窗口样式、无标题、尺寸正常的外部顶层窗口（如系统对话框）应可直接激活");
+
+    Assert(
+        WindowActivationRules.ShouldActivateAttentionWindowDirectly(
+            externalToolDialog with { IsMinimized = true, Width = 0, Height = 0 }),
+        "已最小化的外部顶层正常窗口应可直接激活并还原");
+
+    Assert(
+        WindowActivationRules.ShouldActivateAttentionWindowDirectly(
+            externalToolDialog with { IsDisabled = true, HasTitle = true }),
+        "带标题的禁用外部顶层窗口应可直接激活");
+
+    Assert(
+        !WindowActivationRules.ShouldActivateAttentionWindowDirectly(
+            externalToolDialog with { Exists = false }),
+        "已销毁的窗口句柄即使其余属性仍为有效值也不应直接激活");
+
+    Assert(
+        !WindowActivationRules.ShouldActivateAttentionWindowDirectly(default),
+        "空窗口事实不应直接激活");
+
+    Assert(
+        !WindowActivationRules.ShouldActivateAttentionWindowDirectly(
+            externalToolDialog with { IsVisible = false }),
+        "不可见的窗口不应直接激活");
+
+    Assert(
+        !WindowActivationRules.ShouldActivateAttentionWindowDirectly(
+            externalToolDialog with { IsCloaked = true }),
+        "DWM cloaked 的窗口不应直接激活");
+
+    Assert(
+        !WindowActivationRules.ShouldActivateAttentionWindowDirectly(
+            externalToolDialog with { IsTopLevel = false }),
+        "子窗口（非顶层）不应直接激活");
+
+    Assert(
+        !WindowActivationRules.ShouldActivateAttentionWindowDirectly(
+            externalToolDialog with { IsShellWindow = true }),
+        "桌面外壳窗口不应直接激活");
+
+    Assert(
+        !WindowActivationRules.ShouldActivateAttentionWindowDirectly(
+            externalToolDialog with { IsOwnProcess = true }),
+        "冰蓝自身进程的窗口不应直接激活");
+
+    Assert(
+        !WindowActivationRules.ShouldActivateAttentionWindowDirectly(
+            externalToolDialog with { IsNoActivate = true }),
+        "带 WS_EX_NOACTIVATE 的窗口不应直接激活");
+
+    Assert(
+        !WindowActivationRules.ShouldActivateAttentionWindowDirectly(
+            externalToolDialog with { IsLayeredClickThrough = true }),
+        "未最小化的分层点击穿透窗口不应直接激活");
+
+    Assert(
+        !WindowActivationRules.ShouldActivateAttentionWindowDirectly(
+            externalToolDialog with { IsDisabled = true, HasTitle = false }),
+        "未最小化且禁用无标题的辅助窗口不应直接激活");
+
+    Assert(
+        !WindowActivationRules.ShouldActivateAttentionWindowDirectly(
+            externalToolDialog with { Width = 1, Height = 1 }),
+        "未最小化且尺寸不大于 1px 的窗口不应直接激活");
+
+    Assert(
+        !WindowActivationRules.ShouldActivateAttentionWindowDirectly(
+            externalToolDialog with { Width = 0, Height = 600 }),
+        "未最小化且宽度为 0 的窗口不应直接激活");
+
+    Assert(
+        !WindowActivationRules.ShouldActivateAttentionWindowDirectly(
+            externalToolDialog with { Width = 480, Height = 0 }),
+        "未最小化且高度为 0 的窗口不应直接激活");
 }
 
 static void TestSelectActivationTarget()

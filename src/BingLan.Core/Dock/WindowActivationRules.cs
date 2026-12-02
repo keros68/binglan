@@ -17,6 +17,21 @@ public sealed record WindowCandidateInfo(
     public bool CanActivateDirectly => IsEnabled || HasEnabledPopup;
 }
 
+public readonly record struct AttentionWindowFacts(
+    bool Exists,
+    bool IsVisible,
+    bool IsCloaked,
+    bool IsTopLevel,
+    bool IsShellWindow,
+    bool IsOwnProcess,
+    bool IsNoActivate,
+    bool IsMinimized,
+    bool IsLayeredClickThrough,
+    bool IsDisabled,
+    bool HasTitle,
+    int Width,
+    int Height);
+
 public static class WindowActivationRules
 {
     public static bool IsWindowOrOwnedPopup(nint window, nint candidate, Func<nint, nint> readOwner)
@@ -151,6 +166,32 @@ public static class WindowActivationRules
 
         return true;
     }
+
+    /// <summary>
+    /// Whether a window that asked for attention can be raised by its own handle when the
+    /// dock catalog holds no window of its app instance. Accepts a live, visible top-level
+    /// window of another process that passes the catalog's top-level checks with the
+    /// tool-window style disregarded; child windows, hidden or cloaked windows, the shell
+    /// window, the app's own surfaces and degenerate helper windows are rejected.
+    /// </summary>
+    public static bool ShouldActivateAttentionWindowDirectly(AttentionWindowFacts window) =>
+        window.Exists
+        && window.IsVisible
+        && !window.IsCloaked
+        && window.IsTopLevel
+        && !window.IsShellWindow
+        && !window.IsOwnProcess
+        && ShouldIncludeTopLevelWindow(
+            isAppWindow: false,
+            isToolWindow: false,
+            window.IsNoActivate,
+            isCloaked: false,
+            window.IsMinimized,
+            window.IsLayeredClickThrough,
+            window.IsDisabled,
+            window.HasTitle,
+            window.Width,
+            window.Height);
 
     public static WindowCandidateInfo? SelectActivationTarget(
         IReadOnlyList<WindowCandidateInfo> liveWindows,
