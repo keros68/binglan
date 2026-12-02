@@ -11,6 +11,7 @@ using BingLan.Core.Models;
 using BingLan.App.Taskbar;
 using BingLan.App.Tray;
 using BingLan.Core.Dock;
+using BingLan.Core.TopBar;
 
 namespace BingLan.App.Windows;
 
@@ -27,6 +28,8 @@ public partial class TopBarWindow
     private TrayPanelWindow? _trayPanel;
     private nint _trayPreviousForeground;
     private bool HasOpenTrayPanel => _trayPanel is { IsVisible: true };
+    private bool LeftClickOpensTrayPanel =>
+        TrayButtonRules.LeftClickSurface(_environment.IsTaskbarFullHideActive, CanShowTrayPanel) == TrayButtonSurface.TrayPanel;
 
     internal static void EnableTrayPanelWarmup()
     {
@@ -103,13 +106,14 @@ public partial class TopBarWindow
                 return;
             }
 
-            if (TrayOverflowController.IsVisible)
+            var opensTrayPanel = LeftClickOpensTrayPanel;
+            if (TrayOverflowController.IsVisible && !opensTrayPanel)
             {
                 _ = _environment.CloseNativeTrayOverflowIfOpenAsync();
                 return;
             }
 
-            if (wasOpen || wasNativeOpen)
+            if (wasOpen || (wasNativeOpen && !opensTrayPanel))
             {
                 return;
             }
@@ -155,22 +159,24 @@ public partial class TopBarWindow
     {
         if (_environment.IsTaskbarFullHideActive)
         {
-            var pinnedCount = TrayReader.CachedSnapshot?.Count(entry => entry.Source == "taskbar") ?? 0;
-            if (pinnedCount > 0)
-            {
-                return $"打开系统托盘（另有 {pinnedCount} 个图标固定在任务栏；右键可打开任务栏设置或临时显示任务栏）";
-            }
-            return "打开系统托盘（右键可打开冰蓝面板、任务栏设置或临时显示任务栏）";
+            return (LeftClickOpensTrayPanel ? "打开冰蓝托盘面板" : "打开 Windows 原生托盘")
+                + "（右键可打开 Windows 原生托盘、任务栏设置或临时显示任务栏）";
         }
         return CanShowTrayPanel
             ? "打开系统托盘（右键可打开冰蓝托盘面板或任务栏设置）"
-            : "打开 Windows 托盘";
+            : "打开系统托盘";
     }
 
     private async Task OpenPreferredTraySurfaceAsync(Button anchor)
     {
         if (_closing || !IsVisible || !anchor.IsLoaded || (_appBar?.Monitor ?? _monitor) is not { } monitor)
         {
+            return;
+        }
+
+        if (LeftClickOpensTrayPanel)
+        {
+            OpenTrayPanel(anchor, loadHiddenIcons: true);
             return;
         }
 

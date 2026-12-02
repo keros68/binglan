@@ -73,6 +73,7 @@ Run("Dock 与悬浮图标形变动效规格", DockMorphTests.Run);
 Run("Dock 智能隐藏的延迟与最大化立即收起", DockSmartHideTests.Run);
 Run("顶端信息条模型、持久化与编排", TopBarTests.Run);
 Run("托盘折叠区按需加载、同进程去重、降级和焦点", TestTrayOverflowBootstrap);
+Run("顶栏托盘左键按完全隐藏状态选择面板", TestTrayButtonRules);
 Run("Win11 原生托盘折叠区重定位几何与跨屏重夹紧规则", TrayOverflowPlacementTests.Run);
 Run("托盘图标标签、动态提示、中文短名与版本信息匹配", TestTrayArtworkMatching);
 Run("顶栏搜索匹配、热键与 v29 迁移", TopBarSearchTests.Run);
@@ -2456,6 +2457,18 @@ static void TestTrayOverflowBootstrap()
         && !TrayOverflowBootstrapRules.HasNewUnmatchedRegisteredIcons(["msaa.window.1.10.1"], synced)
         && TrayOverflowBootstrapRules.HasNewUnmatchedRegisteredIcons(["msaa.window.1.10.1", "msaa.window.2.20.1"], synced),
         "仅当出现此前未同步过的新注册键时才触发再次同步");
+}
+
+static void TestTrayButtonRules()
+{
+    Assert(TrayButtonRules.LeftClickSurface(taskbarFullHideActive: true, canShowTrayPanel: true) == TrayButtonSurface.TrayPanel,
+        "完全隐藏生效且支持冰蓝面板时，左键打开冰蓝托盘面板");
+    Assert(TrayButtonRules.LeftClickSurface(taskbarFullHideActive: true, canShowTrayPanel: false) == TrayButtonSurface.NativeOverflow,
+        "完全隐藏生效但不支持冰蓝面板时，左键走原生折叠区");
+    Assert(TrayButtonRules.LeftClickSurface(taskbarFullHideActive: false, canShowTrayPanel: true) == TrayButtonSurface.NativeOverflow,
+        "未完全隐藏且支持冰蓝面板时，左键走原生折叠区");
+    Assert(TrayButtonRules.LeftClickSurface(taskbarFullHideActive: false, canShowTrayPanel: false) == TrayButtonSurface.NativeOverflow,
+        "未完全隐藏且不支持冰蓝面板时，左键走原生折叠区");
 }
 
 static void TestTrayArtworkMatching()

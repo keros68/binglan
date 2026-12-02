@@ -4930,7 +4930,11 @@ public sealed partial class TopBarWindow : Window
                     _state.TrayIconOnly = !trayIconOnly;
                     ApplyTopBarQuickEdit();
                 });
-                if (CanShowTrayPanel)
+                if (_environment.IsTaskbarFullHideActive)
+                {
+                    menu.AddItem("打开 Windows 原生托盘", OpenNativeTrayOverflow);
+                }
+                else if (CanShowTrayPanel)
                 {
                     menu.AddItem("打开冰蓝托盘面板", () =>
                     {
