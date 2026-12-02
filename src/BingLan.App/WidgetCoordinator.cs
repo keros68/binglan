@@ -50,6 +50,7 @@ public sealed partial class WidgetCoordinator : IDisposable
     private readonly TaskbarAdapter _taskbar;
     private readonly TaskbarFullHideController _taskbarFullHide = new();
     private readonly ScheduledShutdownService _scheduledShutdown = new();
+    private readonly PowerActionService _powerActions = new();
     private readonly SemaphoreSlim _taskbarModeGate = new(1, 1);
     private readonly bool _interactiveQa;
     private bool _taskbarSettingsReady;
@@ -2055,6 +2056,11 @@ public sealed partial class WidgetCoordinator : IDisposable
             {
                 SetTaskbarFullHide = SetTaskbarFullHide,
                 TaskbarFullHideStatus = ReadTaskbarFullHideStatus,
+                ForceRefreshPeripheralBattery = () =>
+                {
+                    _topBarEnvironment.ForceRefreshPeripheralBattery();
+                    _topBar.RefreshPeripheralBattery();
+                },
                 CanChangeStartup = _startup.CanModify,
                 IsStartupEnabled = _startup.IsEnabled,
                 SetStartupEnabled = _startup.SetEnabled,
@@ -2446,6 +2452,11 @@ public sealed partial class WidgetCoordinator : IDisposable
         }
         _topBar.Apply();
         _topBarEnvironment.UpdatePeripheralBatterySource();
+        _topBar.RefreshPeripheralBattery();
+        if (_state.TopBar.IsEnabled && TopBarRules.IsModuleOn(_state.TopBar.Modules, TopBarModuleKind.PeripheralBattery))
+        {
+            _topBarEnvironment.RefreshPeripheralBatteryIfDue();
+        }
         _dock.Apply();
         RefreshInformationCardVisibility();
         NotifyMultiScreenUiChanged();
@@ -4876,10 +4887,12 @@ public sealed partial class WidgetCoordinator : IDisposable
     private sealed class TopBarEnvironment(WidgetCoordinator owner) : ITopBarEnvironment
     {
         private volatile bool _weatherInFlight;
+        private PeripheralBatterySource? _peripheralSource;
         private string? _batteryHubPath;
         private PeripheralBatteryService? _peripheralBattery;
         private Task? _peripheralRefresh;
         private CancellationTokenSource? _peripheralCancellation;
+        private int _peripheralSourceGeneration;
 
         public bool Use24HourClock => owner.InformationState().Use24HourClock;
 
@@ -4946,28 +4959,60 @@ public sealed partial class WidgetCoordinator : IDisposable
         public void UpdatePeripheralBatterySource()
         {
             var settings = owner._state.TopBar;
-            var path = !owner._isExiting && !owner._sessionEndedHandled && !owner._gameModeActive
-                && owner._topBar.HasWindow && TopBarRules.IsModuleOn(settings.Modules, TopBarModuleKind.PeripheralBattery)
+            var active = !owner._isExiting && !owner._sessionEndedHandled && !owner._gameModeActive
+                && owner._topBar.HasWindow && TopBarRules.IsModuleOn(settings.Modules, TopBarModuleKind.PeripheralBattery);
+            if (!active)
+            {
+                if (_peripheralSource is not null || _peripheralBattery is not null)
+                {
+                    StopPeripheralBattery();
+                }
+                return;
+            }
+
+            var source = Enum.IsDefined(settings.PeripheralBatterySource)
+                ? settings.PeripheralBatterySource
+                : PeripheralBatterySource.BatteryHub;
+            var path = source == PeripheralBatterySource.BatteryHub
                 ? BatteryHubCli.GetConfiguredPath(settings.BatteryHubExecutablePath)
                 : null;
-            if (string.Equals(path, _batteryHubPath, StringComparison.OrdinalIgnoreCase))
+
+            if (_peripheralSource == source
+                && string.Equals(path, _batteryHubPath, StringComparison.OrdinalIgnoreCase)
+                && (source == PeripheralBatterySource.MyFinderCache || path is null || _peripheralBattery is not null))
             {
                 return;
             }
 
             StopPeripheralBattery();
-            if (path is not null)
+            _peripheralSource = source;
+            _batteryHubPath = path;
+            if (source == PeripheralBatterySource.MyFinderCache)
             {
-                _batteryHubPath = path;
+                var reader = new MyFinderBatteryCacheReader();
+                _peripheralBattery = PeripheralBatteryService.Create(reader.ReadSnapshotAsync);
+            }
+            else if (path is not null)
+            {
                 _peripheralBattery = new PeripheralBatteryService(token => BatteryHubCli.ReadAsync(path, token));
             }
         }
 
         public void StopPeripheralBattery()
         {
+            _peripheralSourceGeneration++;
+            _peripheralSource = null;
             _batteryHubPath = null;
             _peripheralBattery = null;
-            _peripheralCancellation?.Cancel();
+            _peripheralRefresh = null;
+            try
+            {
+                _peripheralCancellation?.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+            _peripheralCancellation = null;
         }
 
         private void RefreshPeripheralBattery(bool force)
@@ -4979,20 +5024,23 @@ public sealed partial class WidgetCoordinator : IDisposable
                 return;
             }
 
+            var generation = _peripheralSourceGeneration;
             var cancellation = new CancellationTokenSource();
             _peripheralCancellation = cancellation;
-            _peripheralRefresh = RunPeripheralRefreshAsync(service, force, cancellation);
+            _peripheralRefresh = RunPeripheralRefreshAsync(service, force, generation, cancellation);
         }
 
         private async Task RunPeripheralRefreshAsync(
-            PeripheralBatteryService service, bool force, CancellationTokenSource cancellation)
+            PeripheralBatteryService service, bool force, int generation, CancellationTokenSource cancellation)
         {
             using (cancellation)
             {
                 try
                 {
                     await service.RefreshAsync(force, cancellation.Token);
-                    if (!cancellation.IsCancellationRequested)
+                    if (!cancellation.IsCancellationRequested
+                        && generation == _peripheralSourceGeneration
+                        && ReferenceEquals(_peripheralBattery, service))
                     {
                         owner._topBar.RefreshPeripheralBattery();
                     }
@@ -5003,7 +5051,10 @@ public sealed partial class WidgetCoordinator : IDisposable
                 }
                 finally
                 {
-                    _peripheralCancellation = null;
+                    if (ReferenceEquals(_peripheralCancellation, cancellation))
+                    {
+                        _peripheralCancellation = null;
+                    }
                 }
             }
         }
@@ -5233,6 +5284,12 @@ public sealed partial class WidgetCoordinator : IDisposable
 
         public Task<ScheduledShutdownResult> CancelScheduledShutdownAsync() =>
             owner._scheduledShutdown.CancelAsync();
+
+        public PowerCapabilities ReadPowerCapabilities() =>
+            owner._powerActions.ReadCapabilities();
+
+        public Task<PowerActionResult> RunPowerActionAsync(PowerAction action) =>
+            owner._powerActions.RunActionAsync(action);
 
         public IReadOnlySet<uint> ReadActiveAttentionProcessIds()
         {

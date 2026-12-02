@@ -91,6 +91,7 @@ public sealed class SettingsMaintenance
 {
     public Action<bool>? SetTaskbarFullHide { get; init; }
     public Func<(bool CanChange, string Status)>? TaskbarFullHideStatus { get; init; }
+    public Action? ForceRefreshPeripheralBattery { get; init; }
     public bool CanChangeStartup { get; init; }
     public Func<bool> IsStartupEnabled { get; init; } = () => false;
     public Action<bool> SetStartupEnabled { get; init; } = _ => { };

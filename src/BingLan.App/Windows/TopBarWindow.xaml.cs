@@ -105,6 +105,12 @@ internal interface ITopBarEnvironment
     Task<ScheduledShutdownResult> CancelScheduledShutdownAsync() =>
         Task.FromResult(new ScheduledShutdownResult(false, "定时关机暂不可用。"));
 
+    PowerCapabilities ReadPowerCapabilities() =>
+        new(CanSleep: false, SleepIsModernStandby: false, CanShutdown: true);
+
+    Task<PowerActionResult> RunPowerActionAsync(PowerAction action) =>
+        Task.FromResult(new PowerActionResult(action, PowerActionOutcome.Unsupported, 0, "电源操作暂不可用。"));
+
     IReadOnlySet<uint> ReadActiveAttentionProcessIds() => EmptyAttentionProcessIds;
 
     private static readonly HashSet<uint> EmptyAttentionProcessIds = [];
@@ -869,6 +875,10 @@ public sealed partial class TopBarWindow : Window
             ArmMinuteTimer();
             RefreshSystemFacts();
             _environment.RefreshWeatherIfDue();
+            if (IsVisible && _peripheralRoot is not null)
+            {
+                _environment.RefreshPeripheralBatteryIfDue();
+            }
             if (IsLoaded && IsVisible) RenderModules();
         });
     }
@@ -1022,6 +1032,7 @@ public sealed partial class TopBarWindow : Window
     private const string GlyphVolume2 = "\uE994";
     private const string GlyphVolume3 = "\uE995";
     private const string GlyphBatteryUnknown = "\uE996";
+    private const string GlyphPower = "\uE7E8";
 
     // Battery0..Battery10 sit at E850..E859 plus E83F; the charging variants follow the
     // same order from E85A, with BatteryCharging10 at EA93.
@@ -1249,7 +1260,44 @@ public sealed partial class TopBarWindow : Window
             case TopBarModuleKind.Clock:
                 AddClockModule(panel);
                 break;
+            case TopBarModuleKind.Power:
+                AddPowerModule(panel);
+                break;
         }
+    }
+
+    private void AddPowerModule(StackPanel panel)
+    {
+        if (!TopBarRules.IsModuleOn(_state.Modules, TopBarModuleKind.Power))
+        {
+            return;
+        }
+
+        var icon = new TextBlock
+        {
+            FontFamily = StatusIconFont,
+            FontSize = 14,
+            Text = GlyphPower,
+            Tag = IconTag,
+            Opacity = 0.92,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 0, 1)
+        };
+        icon.SetResourceReference(TextBlock.ForegroundProperty, "TopBarInkBrush");
+        var button = new Button
+        {
+            Style = (Style)Resources["ModuleButton"],
+            Content = icon,
+            Focusable = true
+        };
+        AutomationProperties.SetName(button, "电源模块，点击打开电源菜单");
+        var toolTip = CreateGlassToolTip();
+        AttachHoverToolTip(button, toolTip);
+        button.ToolTip = toolTip;
+        SetModuleGlassToolTip(button, "电源（睡眠、重启、关机）");
+        button.Click += (_, _) => TogglePowerFlyout(button);
+        _modules[TopBarModuleKind.Power] = button;
+        panel.Children.Add(button);
     }
 
     private void AddModule(TopBarModuleKind kind, StackPanel panel, string label, Action? click, string? glyph = null)
@@ -1856,8 +1904,9 @@ public sealed partial class TopBarWindow : Window
         }
 
         var signature = shown.Count == 0
-            ? "empty"
-            : string.Join(";", shown.Select(d => $"{d.Key}:{d.Kind}:{d.Percent}:{d.Charging}:{d.Asleep}"));
+            ? $"empty:{snapshot.Status}"
+            : $"{snapshot.Status}|" + string.Join(";", shown.Select(d =>
+                $"{d.Key}:{d.Kind}:{d.Percent}:{d.Charging}:{d.Asleep}:{d.IsApproximate}:{d.IsCachedReading}"));
         if (signature == _peripheralSignature)
         {
             return;
@@ -1901,7 +1950,7 @@ public sealed partial class TopBarWindow : Window
             kindIcon.SetResourceReference(TextBlock.ForegroundProperty, "TopBarInkBrush");
             group.Children.Add(kindIcon);
             var value = CreateValueText();
-            value.Text = TopBarModuleRules.FormatPeripheralPercent(device.Percent);
+            value.Text = TopBarModuleRules.FormatPeripheralPercent(device.Percent, device.IsApproximate);
             value.Margin = new Thickness(0, 0, 0, 1);
             group.Children.Add(value);
             _peripheralRoot.Children.Add(group);
@@ -1917,6 +1966,7 @@ public sealed partial class TopBarWindow : Window
         }
 
         CloseFlyoutsBeforeOpening();
+        _environment.RefreshPeripheralBatteryIfDue();
 
         var highContrast = AccessibilityThemeManager.IsHighContrastEnabled || SystemParameters.HighContrast;
         var look = ResolveSystemFlyoutLook(highContrast);
@@ -1959,7 +2009,7 @@ public sealed partial class TopBarWindow : Window
             {
                 PeripheralBatteryStatus.SourceUnavailable => "暂不可用",
                 PeripheralBatteryStatus.NotConfigured => "尚未配置",
-                PeripheralBatteryStatus.Stale => "显示上次数据",
+                PeripheralBatteryStatus.Stale => snapshot.IsCachedSource ? "缓存已过期" : "显示上次数据",
                 _ => snapshot.UpdatedAt is { } updated ? $"{updated.LocalDateTime:HH:mm} 更新" : string.Empty
             },
             Foreground = inkBrush,
@@ -1974,11 +2024,16 @@ public sealed partial class TopBarWindow : Window
 
         if (snapshot.Status is PeripheralBatteryStatus.SourceUnavailable or PeripheralBatteryStatus.NotConfigured)
         {
+            var unavailableMessage = !string.IsNullOrWhiteSpace(snapshot.ErrorMessage)
+                ? snapshot.ErrorMessage
+                : snapshot.Status == PeripheralBatteryStatus.NotConfigured
+                    ? "在外设电量设置中选择 BatteryHub.exe 或本机 MyFinder 缓存后可读取电量。"
+                    : snapshot.IsCachedSource
+                        ? "未找到本机 MyFinder 缓存文件，请确认 MyFinder 正在运行。"
+                        : "BatteryHub 暂不可用，可检查程序路径后重试。";
             panel.Children.Add(new TextBlock
             {
-                Text = snapshot.Status == PeripheralBatteryStatus.NotConfigured
-                    ? "在外设电量设置中选择 BatteryHub.exe 后可读取电量。"
-                    : "BatteryHub 暂不可用，可检查程序路径后重试。",
+                Text = unavailableMessage,
                 Foreground = inkBrush,
                 Opacity = mutedOpacity,
                 FontSize = 12,
@@ -1986,24 +2041,42 @@ public sealed partial class TopBarWindow : Window
                 Margin = new Thickness(6, 0, 6, 6)
             });
         }
-        else if (snapshot.Devices.Count == 0)
-        {
-            panel.Children.Add(new TextBlock
-            {
-                Text = snapshot.Status == PeripheralBatteryStatus.NoData
-                    ? "正在读取外设电量…"
-                    : "暂未检测到带电量上报的外设",
-                Foreground = inkBrush,
-                Opacity = mutedOpacity,
-                FontSize = 12,
-                Margin = new Thickness(6, 0, 6, 6)
-            });
-        }
         else
         {
-            foreach (var device in snapshot.Devices)
+            if (snapshot.Status == PeripheralBatteryStatus.Stale && !string.IsNullOrWhiteSpace(snapshot.ErrorMessage))
             {
-                panel.Children.Add(BuildPeripheralBatteryRow(device, inkBrush, mutedOpacity));
+                panel.Children.Add(new TextBlock
+                {
+                    Text = snapshot.ErrorMessage,
+                    Foreground = highContrast ? SystemColors.WindowTextBrush : FreezeColorBrush(Color.FromRgb(0xF5, 0x9E, 0x0B)),
+                    FontSize = 11.5,
+                    TextWrapping = TextWrapping.Wrap,
+                    Margin = new Thickness(6, 0, 6, 6)
+                });
+            }
+
+            if (snapshot.Devices.Count == 0)
+            {
+                panel.Children.Add(new TextBlock
+                {
+                    Text = !string.IsNullOrWhiteSpace(snapshot.ErrorMessage) && snapshot.Status != PeripheralBatteryStatus.Stale
+                        ? snapshot.ErrorMessage
+                        : snapshot.Status == PeripheralBatteryStatus.NoData
+                            ? "正在读取外设电量…"
+                            : "暂未检测到带电量上报的外设",
+                    Foreground = inkBrush,
+                    Opacity = mutedOpacity,
+                    FontSize = 12,
+                    TextWrapping = TextWrapping.Wrap,
+                    Margin = new Thickness(6, 0, 6, 6)
+                });
+            }
+            else
+            {
+                foreach (var device in snapshot.Devices)
+                {
+                    panel.Children.Add(BuildPeripheralBatteryRow(device, inkBrush, mutedOpacity));
+                }
             }
         }
 
@@ -2096,7 +2169,7 @@ public sealed partial class TopBarWindow : Window
 
         var right = new TextBlock
         {
-            Text = TopBarModuleRules.FormatPeripheralPercent(device.Percent),
+            Text = TopBarModuleRules.FormatPeripheralPercent(device.Percent, device.IsApproximate),
             Foreground = inkBrush,
             FontSize = 12.5,
             VerticalAlignment = VerticalAlignment.Center,
@@ -2974,6 +3047,7 @@ public sealed partial class TopBarWindow : Window
     private Popup? ActiveOpenPopup() =>
         _volumeFlyout is { IsOpen: true } v ? v
         : _batteryFlyout is { IsOpen: true } b ? b
+        : _powerFlyout is { IsOpen: true } p ? p
         : _networkFlyout is { IsOpen: true } n ? n
         : _inputMethodFlyout is { IsOpen: true } im ? im
         : _peripheralFlyout is { IsOpen: true } peripheral ? peripheral

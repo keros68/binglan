@@ -3406,18 +3406,53 @@
                                                     <StackPanel x:Name="TopBarPeripheralBatteryPanel"
                                                                 Visibility="Collapsed"
                                                                 Margin="0,4,0,0">
-                                                        <local:SettingsRow Header="BatteryHub 程序"
-                                                                           Description="选择本机 BatteryHub.exe 后可读取外设电量。路径仅保存在本机。">
-                                                            <WrapPanel>
-                                                                <Button Content="选择程序…" Click="TopBarBatteryHubChoose_Click"/>
-                                                                <Button x:Name="TopBarBatteryHubClearButton" Margin="8,0,0,0"
-                                                                        Content="清除" Click="TopBarBatteryHubClear_Click"/>
-                                                            </WrapPanel>
+                                                        <local:SettingsRow Header="数据来源"
+                                                                           Description="选择本机外设电量来源。来源与路径均仅保存在本机，不随主题导出。"
+                                                                           local:SettingsSearch.Keywords="外设电量 数据源 BatteryHub MyFinder 缓存">
+                                                            <ComboBox x:Name="TopBarPeripheralSourceComboBox"
+                                                                      Width="210"
+                                                                      AutomationProperties.Name="外设电量数据来源"
+                                                                      SelectionChanged="TopBarPeripheralSource_Changed">
+                                                                <ComboBoxItem Content="BatteryHub.exe" Tag="BatteryHub"/>
+                                                                <ComboBoxItem Content="本机 MyFinder 缓存" Tag="MyFinderCache"/>
+                                                            </ComboBox>
                                                         </local:SettingsRow>
-                                                        <TextBlock x:Name="TopBarBatteryHubPathText"
-                                                                   Margin="0,4,0,0"
-                                                                   Style="{StaticResource CaptionStyle}"
-                                                                   TextWrapping="Wrap"/>
+                                                        <StackPanel x:Name="TopBarBatteryHubSection">
+                                                            <local:SettingsRow Header="BatteryHub 程序"
+                                                                               Description="选择本机 BatteryHub.exe 后可读取外设电量。路径仅保存在本机。">
+                                                                <WrapPanel>
+                                                                    <Button Content="选择程序…" Click="TopBarBatteryHubChoose_Click"/>
+                                                                    <Button x:Name="TopBarBatteryHubClearButton" Margin="8,0,0,0"
+                                                                            Content="清除" Click="TopBarBatteryHubClear_Click"/>
+                                                                </WrapPanel>
+                                                            </local:SettingsRow>
+                                                            <TextBlock x:Name="TopBarBatteryHubPathText"
+                                                                       Margin="0,4,0,0"
+                                                                       Style="{StaticResource CaptionStyle}"
+                                                                       TextWrapping="Wrap"/>
+                                                            <TextBlock x:Name="TopBarMyFinderDetectedHintText"
+                                                                       Margin="0,6,0,0"
+                                                                       Style="{StaticResource CaptionStyle}"
+                                                                       Text="检测到本机 MyFinder 外设电量缓存，也可在上方直接切换为“本机 MyFinder 缓存”。"
+                                                                       TextWrapping="Wrap"
+                                                                       Visibility="Collapsed"/>
+                                                        </StackPanel>
+                                                        <StackPanel x:Name="TopBarMyFinderSection" Visibility="Collapsed">
+                                                            <local:SettingsRow Header="MyFinder 缓存"
+                                                                               Description="只读读取本机 MyFinder 无线设备电量缓存文件（不修改原文件）。">
+                                                                <Button x:Name="TopBarMyFinderReloadButton"
+                                                                        Content="重新读取"
+                                                                        Click="TopBarMyFinderReload_Click"/>
+                                                            </local:SettingsRow>
+                                                            <TextBlock x:Name="TopBarMyFinderStatusText"
+                                                                       Margin="0,4,0,0"
+                                                                       Style="{StaticResource CaptionStyle}"
+                                                                       TextWrapping="Wrap"/>
+                                                            <TextBlock x:Name="TopBarMyFinderPathText"
+                                                                       Margin="0,2,0,0"
+                                                                       Style="{StaticResource CaptionStyle}"
+                                                                       TextWrapping="Wrap"/>
+                                                        </StackPanel>
                                                     </StackPanel>
 
                                                     <!-- 无额外样式时的简短说明（时钟/待办/消息提示） -->
