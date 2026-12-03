@@ -256,6 +256,28 @@ public sealed partial class TopBarWindow : Window
         sampledBackdrop: null,
         previousUseDarkInk: null);
     private readonly Dictionary<TopBarModuleKind, FrameworkElement> _modules = [];
+
+    // 歌词模块：定时读系统媒体会话，按播放位置取当前行，只在模块开启时工作。
+    private TextBlock? _lyricText;
+    private DispatcherTimer? _lyricTimer;
+    private LyricDocument _lyricDocument = LyricDocument.Empty;
+    private string _lyricTrackKey = string.Empty;
+    private bool _lyricPollInFlight;
+    private DateTimeOffset _lyricLastAttempt;
+
+    // 取词失败后按这个间隔重试，避免一次网络抖动让整首歌都没有歌词。
+    private static readonly TimeSpan LyricRetryInterval = TimeSpan.FromSeconds(15);
+
+
+
+    /// <summary>歌词可视区宽度；超出部分滚动显示，不再截断。</summary>
+    private const double LyricClipWidth = 300d;
+
+    private TranslateTransform? _lyricShift;
+    private double _lyricScrollOverflow = -1d;
+
+    // 时间轴质量判定：客户端会上报真实进度就用它，只会报 0 的才退化成我们自己的时钟。
+    private readonly LyricTimelineTracker _lyricTimeline = new();
     private double _performanceReservedTextWidth;
     private TopBarAppBarController? _appBar;
     private PerformanceSnapshot? _lastSnapshot;
@@ -367,6 +389,12 @@ public sealed partial class TopBarWindow : Window
             Dispatcher);
         _minuteTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher);
         _minuteTimer.Tick += (_, _) => OnMinuteTick();
+        // 歌词按行切换，一秒一次足够；模块关闭时这次轮询直接返回，不产生跨进程开销。
+        _lyricTimer = new DispatcherTimer(
+            TimeSpan.FromSeconds(1),
+            DispatcherPriority.Background,
+            (_, _) => UpdateLyrics(),
+            Dispatcher);
         _backdropTimer = new DispatcherTimer(
             BackdropSampleInterval,
             DispatcherPriority.Background,
@@ -421,6 +449,7 @@ public sealed partial class TopBarWindow : Window
         }
 
         _monitor = ResolveMonitor();
+        ApplyLyricAlignment();
         if (_monitor is null)
         {
             Close();
@@ -845,6 +874,7 @@ public sealed partial class TopBarWindow : Window
             searchPopup.RequestClose();
         }
         _foregroundTimer.Stop();
+        _lyricTimer?.Stop();
         _ambientTimer.Stop();
         _minuteTimer.Stop();
         _backdropTimer.Stop();
@@ -1223,6 +1253,9 @@ public sealed partial class TopBarWindow : Window
                     AttachVolumeQuickWheel(volumeButton);
                 }
                 break;
+            case TopBarModuleKind.Lyrics:
+                AddLyricsModule(panel);
+                break;
             case TopBarModuleKind.TrayOverflow:
                 if (TrayOverflowController.IsSupported)
                 {
@@ -1291,6 +1324,9 @@ public sealed partial class TopBarWindow : Window
                 TopBarPerformanceStyle.Compact => Math.Min(200d, MeasureTextWidth("CPU 888%  ↓8888.8 MB/s")),
                 _ => Math.Min(360d, MeasureTextWidth("CPU 888%  内存 888%  ↑8888.8 MB/s ↓8888.8 MB/s"))
             };
+            // 性能读数每秒变化，宽度不固定时它右侧的模块会被推着左右移动；
+            // 这里按最宽读数预留固定宽度，把右侧模块钉住。
+            text.MinWidth = _performanceReservedTextWidth;
         }
 
         FrameworkElement content = glyph is null ? text : CreateIconContent(glyph, text);
@@ -1338,6 +1374,260 @@ public sealed partial class TopBarWindow : Window
         button.Click += (_, _) => click();
         _modules[kind] = button;
         panel.Children.Add(button);
+    }
+
+    /// <summary>
+    /// Applies the configured lyric alignment to the live module. Settings changes arrive
+    /// through <see cref="ApplyState"/> instead of a module rebuild, so this has to run on
+    /// every apply to take effect immediately.
+    /// </summary>
+    private void ApplyLyricAlignment()
+    {
+        if (_lyricText is null)
+        {
+            return;
+        }
+
+        _lyricText.TextAlignment = TopBarRules.EffectiveLyricAlignment(_state) switch
+        {
+            TopBarLyricAlignment.Center => TextAlignment.Center,
+            TopBarLyricAlignment.Right => TextAlignment.Right,
+            _ => TextAlignment.Left
+        };
+    }
+
+    /// <summary>
+    /// Adds the lyric line as a display-only module: it shows one line of the current
+    /// track's lyric and stays out of the tab order because it has no action.
+    /// </summary>
+    private void AddLyricsModule(StackPanel panel)
+    {
+        AddModule(TopBarModuleKind.Lyrics, panel, "歌词", click: null);
+        if (_modules.TryGetValue(TopBarModuleKind.Lyrics, out var element)
+            && element is Border { Child: TextBlock text })
+        {
+            // 固定宽度：歌词长短不再改变模块占位，右侧模块和文字起点都不会被推。
+            // 超出部分不省略，改为横向滚动（marquee），所以文字放进一个裁剪容器里。
+            var host = (Border)element;
+            var clip = new Grid
+            {
+                Width = LyricClipWidth,
+                ClipToBounds = true,
+                HorizontalAlignment = HorizontalAlignment.Left
+            };
+            host.Child = clip;
+            clip.Children.Add(text);
+
+            text.Width = double.NaN;
+            text.MinWidth = LyricClipWidth;
+            text.TextAlignment = TopBarRules.EffectiveLyricAlignment(_state) switch
+            {
+                TopBarLyricAlignment.Center => TextAlignment.Center,
+                TopBarLyricAlignment.Right => TextAlignment.Right,
+                _ => TextAlignment.Left
+            };
+            text.TextTrimming = TextTrimming.None;
+            _lyricShift = new TranslateTransform();
+            text.RenderTransform = _lyricShift;
+
+            _lyricText = text;
+            _lyricTimer?.Start();
+            UpdateLyrics();
+        }
+    }
+
+    /// <summary>
+    /// Starts, restarts or stops the horizontal marquee for the current lyric line. Only
+    /// lines wider than the clip area scroll; short lines stay put so the bar is still.
+    /// </summary>
+    private void UpdateLyricMarquee(bool playing)
+    {
+        if (_lyricText is null || _lyricShift is null)
+        {
+            return;
+        }
+
+        if (!playing)
+        {
+            StopLyricMarquee();
+            return;
+        }
+
+        var height = _lyricText.ActualHeight > 0 ? _lyricText.ActualHeight : BarHeight;
+        _lyricText.Measure(new Size(double.PositiveInfinity, height));
+        var overflow = _lyricText.DesiredSize.Width - LyricClipWidth;
+        if (overflow <= 1d)
+        {
+            StopLyricMarquee();
+            return;
+        }
+
+        // 同一句、同一溢出量已经在滚动时不要重启动画，否则每次轮询都会把它拉回起点。
+        if (Math.Abs(_lyricScrollOverflow - overflow) < 0.5d
+            && _lyricShift.HasAnimatedProperties)
+        {
+            return;
+        }
+
+        _lyricScrollOverflow = overflow;
+        var scrollSeconds = Math.Clamp(overflow / 40d, 1.5d, 8d);
+        var hold = TimeSpan.FromSeconds(1.5);
+        var scroll = TimeSpan.FromSeconds(scrollSeconds);
+
+        var animation = new DoubleAnimationUsingKeyFrames
+        {
+            Duration = new Duration(hold + scroll + hold + scroll + hold),
+            RepeatBehavior = RepeatBehavior.Forever
+        };
+        var zero = TimeSpan.Zero;
+        animation.KeyFrames.Add(new LinearDoubleKeyFrame(0d, KeyTime.FromTimeSpan(zero)));
+        animation.KeyFrames.Add(new LinearDoubleKeyFrame(0d, KeyTime.FromTimeSpan(hold)));
+        animation.KeyFrames.Add(new LinearDoubleKeyFrame(-overflow, KeyTime.FromTimeSpan(hold + scroll)));
+        animation.KeyFrames.Add(new LinearDoubleKeyFrame(-overflow, KeyTime.FromTimeSpan(hold + scroll + hold)));
+        animation.KeyFrames.Add(new LinearDoubleKeyFrame(0d, KeyTime.FromTimeSpan(hold + scroll + hold + scroll)));
+        _lyricShift.BeginAnimation(TranslateTransform.XProperty, animation);
+    }
+
+    private void StopLyricMarquee()
+    {
+        if (_lyricShift is null)
+        {
+            return;
+        }
+
+        _lyricScrollOverflow = -1d;
+        _lyricShift.BeginAnimation(TranslateTransform.XProperty, null);
+        _lyricShift.X = 0d;
+    }
+
+    /// <summary>
+    /// Reads the media session and refreshes the line. The WinRT read blocks, so it runs on
+    /// a worker thread, and only one read is allowed in flight so a slow player cannot queue
+    /// up polls behind itself.
+    /// </summary>
+    private void UpdateLyrics()
+    {
+        if (_lyricText is null || _lyricPollInFlight)
+        {
+            return;
+        }
+
+        if (!TopBarRules.IsModuleOn(_state.Modules, TopBarModuleKind.Lyrics))
+        {
+            _lyricText.Text = string.Empty;
+            return;
+        }
+
+        _lyricPollInFlight = true;
+        _ = Task.Run(() =>
+        {
+            var snapshot = SmtcMediaInterop.TryReadCurrentSession();
+            _ = Dispatcher.BeginInvoke(() => ApplyLyricSnapshot(snapshot));
+        });
+    }
+
+    private void ApplyLyricSnapshot(SmtcSessionSnapshot? snapshot)
+    {
+        _lyricPollInFlight = false;
+        if (_lyricText is null)
+        {
+            return;
+        }
+
+        if (snapshot is not { } session
+            || session.Status != SmtcPlaybackStatus.Playing
+            || string.IsNullOrWhiteSpace(session.Title))
+        {
+            _lyricText.Text = string.Empty;
+            _lyricTrackKey = string.Empty;
+            _lyricDocument = LyricDocument.Empty;
+            StopLyricMarquee();
+            return;
+        }
+
+        var title = LyricTitleRules.CleanTitle(session.Title);
+        var artist = LyricTitleRules.CleanArtist(session.Artist);
+        var trackKey = $"{title}|{artist}";
+        if (!string.Equals(trackKey, _lyricTrackKey, StringComparison.Ordinal))
+        {
+            _lyricTrackKey = trackKey;
+            _lyricTimeline.Reset();
+            _lyricDocument = LyricSource.TryReadCache(artist, title, session.Duration) ?? LyricDocument.Empty;
+            if (_lyricDocument.Lines.Count == 0)
+            {
+                _lyricLastAttempt = DateTimeOffset.UtcNow;
+                BeginLyricFetch(session.AppId, artist, title, session.Duration, WasLive(session.Title), trackKey);
+            }
+        }
+        else if (_lyricDocument.Lines.Count == 0
+            && DateTimeOffset.UtcNow - _lyricLastAttempt > LyricRetryInterval)
+        {
+            // 同一首歌仍然没有词：按间隔重试，而不是一失败就放弃。
+            _lyricLastAttempt = DateTimeOffset.UtcNow;
+            BeginLyricFetch(session.AppId, artist, title, session.Duration, WasLive(session.Title), trackKey);
+        }
+
+        var position = _lyricTimeline.Resolve(
+            session.Position,
+            session.Status == SmtcPlaybackStatus.Playing,
+            DateTimeOffset.UtcNow);
+        var line = LyricTimelineRules.ResolveText(
+            _lyricDocument.Lines,
+            position,
+            _lyricTimeline.RecommendedOffsetMilliseconds);
+
+        // 对齐方式在这里同步一次：设置页改完不必等模块重建，最快一个轮询周期内生效。
+        var alignment = TopBarRules.EffectiveLyricAlignment(_state) switch
+        {
+            TopBarLyricAlignment.Center => TextAlignment.Center,
+            TopBarLyricAlignment.Right => TextAlignment.Right,
+            _ => TextAlignment.Left
+        };
+        if (_lyricText.TextAlignment != alignment)
+        {
+            _lyricText.TextAlignment = alignment;
+        }
+
+        // 没有歌词时保留一个音符占位：用户能分清"在放歌但没词"和"没在放歌"。
+        _lyricText.Text = line ?? "♪";
+        UpdateLyricMarquee(playing: true);
+    }
+
+    /// <summary>播放的是现场版时，取词也要偏向现场版，否则会对上录音室的词。</summary>
+    private static bool WasLive(string? title)
+        => !string.IsNullOrEmpty(title)
+            && (title.Contains("live", StringComparison.OrdinalIgnoreCase)
+                || title.Contains("现场", StringComparison.Ordinal)
+                || title.Contains("演唱会", StringComparison.Ordinal));
+
+    /// <summary>
+    /// Current playback position for lyric lookup. The raw position is only trusted when it
+    /// actually moves; between updates the position is advanced from our own clock, because
+    /// several players keep reporting <c>Position = 0</c> while bumping the timestamp.
+    /// </summary>
+    private void BeginLyricFetch(string appId, string artist, string title, TimeSpan duration, bool preferLive, string trackKey)
+    {
+        _ = Task.Run(async () =>
+        {
+            LyricDocument document;
+            try
+            {
+                document = await LyricSource.FetchAsync(appId, artist, title, duration, preferLive, CancellationToken.None);
+            }
+            catch (Exception exception) when (exception is System.Net.Http.HttpRequestException or TaskCanceledException)
+            {
+                return;
+            }
+
+            _ = Dispatcher.BeginInvoke(() =>
+            {
+                // 切歌后旧的请求可能后到，只有仍是同一首才采用。
+                if (string.Equals(trackKey, _lyricTrackKey, StringComparison.Ordinal))
+                {
+                    _lyricDocument = document;
+                }
+            });
+        });
     }
 
     /// <summary>The bar's value text, bound to the adaptive ink brush so contrast flips
