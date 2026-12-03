@@ -269,7 +269,7 @@ internal sealed class CardFoldAnimator
             Snap();
             onCollapsedCommitted();
         };
-        clip.BeginAnimation(RectangleGeometry.RectProperty, heightAnim);
+        StartClipAnimation(clip, heightAnim, flight);
     }
 
     internal void BeginExpand(
@@ -332,7 +332,30 @@ internal sealed class CardFoldAnimator
                 Snap();
             }
         };
-        clip.BeginAnimation(RectangleGeometry.RectProperty, heightAnim);
+        StartClipAnimation(clip, heightAnim, flight);
+    }
+
+    // 折叠/展开的第一步（正文按最终高度排版、烘位图缓存、窗口高度变化）本身要占掉十几到几十毫秒，
+    // 如果动画时钟同时启动，第一帧画出来时已经走完一大半，看上去就像卡片“弹”了一下才继续。
+    // 这里把时钟推到这一帧排完之后再起，保证肉眼看到的起点就是收起/展开到一半之前的真实起始态。
+    private void StartClipAnimation(RectangleGeometry clip, RectAnimation animation, int flight)
+    {
+        var dispatcher = _window.Dispatcher;
+        if (dispatcher is null || dispatcher.HasShutdownStarted)
+        {
+            clip.BeginAnimation(RectangleGeometry.RectProperty, animation);
+            return;
+        }
+
+        dispatcher.BeginInvoke(
+            System.Windows.Threading.DispatcherPriority.Render,
+            new Action(() =>
+            {
+                if (flight == _flight && _isAnimating)
+                {
+                    clip.BeginAnimation(RectangleGeometry.RectProperty, animation);
+                }
+            }));
     }
 
     internal void Snap()
