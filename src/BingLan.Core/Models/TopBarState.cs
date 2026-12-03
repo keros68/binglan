@@ -104,7 +104,17 @@ public enum TopBarModuleKind
     Search,
     TrayOverflow,
     // 外设电量追加在末尾以免既有枚举值漂移。
-    PeripheralBattery
+    PeripheralBattery,
+    // 歌词同样追加在末尾，避免既有配置的枚举值错位。
+    Lyrics
+}
+
+/// <summary>歌词文字在固定宽度区域内的对齐方式。</summary>
+public enum TopBarLyricAlignment
+{
+    Left,
+    Center,
+    Right
 }
 
 public sealed class TopBarModuleSwitches
@@ -122,6 +132,8 @@ public sealed class TopBarModuleSwitches
     public bool TrayOverflow { get; set; } = true;
     // 外设电量需要配置本机 BatteryHub，默认关闭。
     public bool PeripheralBattery { get; set; }
+    // 歌词需要联网取词，默认关闭，由用户在设置里开启。
+    public bool Lyrics { get; set; }
 
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? ExtensionData { get; set; }
@@ -220,6 +232,9 @@ public sealed class TopBarState
     /// <summary>Volume readout style; null preserves legacy IconAndPercent (mute still stays icon-only).</summary>
     public TopBarVolumeStyle? VolumeStyle { get; set; }
 
+    /// <summary>歌词文字在固定宽度区域内的对齐方式；为空时按靠左处理。</summary>
+    public TopBarLyricAlignment? LyricAlignment { get; set; }
+
     /// <summary>Battery readout style; null preserves legacy IconAndPercent.</summary>
     public TopBarBatteryStyle? BatteryStyle { get; set; }
 
@@ -269,7 +284,8 @@ public static class TopBarRules
         TopBarModuleKind.TrayOverflow,
         TopBarModuleKind.InputMethod,
         TopBarModuleKind.Attention,
-        TopBarModuleKind.Clock
+        TopBarModuleKind.Clock,
+        TopBarModuleKind.Lyrics
     ];
 
     public static bool IsOrderable(TopBarModuleKind kind) =>
@@ -284,6 +300,15 @@ public static class TopBarRules
         return state.VolumeStyle is { } style && Enum.IsDefined(style)
             ? style
             : TopBarVolumeStyle.IconAndPercent;
+    }
+
+    /// <summary>歌词对齐方式；未设置或越界时按靠左处理。</summary>
+    public static TopBarLyricAlignment EffectiveLyricAlignment(TopBarState state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        return state.LyricAlignment is { } alignment && Enum.IsDefined(alignment)
+            ? alignment
+            : TopBarLyricAlignment.Left;
     }
 
     public static TopBarBatteryStyle EffectiveBatteryStyle(TopBarState state)
@@ -513,6 +538,7 @@ public static class TopBarRules
         TopBarModuleKind.Search => "搜索",
         TopBarModuleKind.TrayOverflow => "系统托盘",
         TopBarModuleKind.PeripheralBattery => "外设电量",
+        TopBarModuleKind.Lyrics => "歌词",
         _ => kind.ToString()
     };
 
@@ -807,6 +833,7 @@ public static class TopBarRules
         TopBarModuleKind.Search => switches.Search,
         TopBarModuleKind.TrayOverflow => switches.TrayOverflow,
         TopBarModuleKind.PeripheralBattery => switches.PeripheralBattery,
+        TopBarModuleKind.Lyrics => switches.Lyrics,
         _ => false
     };
 
@@ -826,6 +853,7 @@ public static class TopBarRules
             case TopBarModuleKind.Search: switches.Search = on; break;
             case TopBarModuleKind.TrayOverflow: switches.TrayOverflow = on; break;
             case TopBarModuleKind.PeripheralBattery: switches.PeripheralBattery = on; break;
+            case TopBarModuleKind.Lyrics: switches.Lyrics = on; break;
         }
     }
 

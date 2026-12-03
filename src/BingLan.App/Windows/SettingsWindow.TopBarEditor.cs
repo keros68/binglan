@@ -604,6 +604,18 @@ public partial class SettingsWindow
                     ],
                     TopBarRules.EffectiveBatteryStyle(state).ToString());
                 break;
+            case TopBarModuleKind.Lyrics:
+                // 歌词模块只有对齐方式可调：模块宽度固定，只改文字在其中的位置。
+                PopulateStyleCombo(
+                    "歌词对齐",
+                    "歌词在固定宽度区域内靠左、居中或靠右显示",
+                    [
+                        ("靠左", "Left"),
+                        ("居中", "Center"),
+                        ("靠右", "Right")
+                    ],
+                    TopBarRules.EffectiveLyricAlignment(state).ToString());
+                break;
             case TopBarModuleKind.PeripheralBattery:
                 TopBarPeripheralBatteryPanel.Visibility = Visibility.Visible;
                 TopBarBatteryHubPathText.Text = state.BatteryHubExecutablePath ?? "尚未配置";
@@ -792,6 +804,14 @@ public partial class SettingsWindow
                 break;
             case TopBarModuleKind.Battery:
                 state.BatteryStyle = tag == "IconOnly" ? TopBarBatteryStyle.IconOnly : TopBarBatteryStyle.IconAndPercent;
+                break;
+            case TopBarModuleKind.Lyrics:
+                state.LyricAlignment = tag switch
+                {
+                    "Center" => TopBarLyricAlignment.Center,
+                    "Right" => TopBarLyricAlignment.Right,
+                    _ => TopBarLyricAlignment.Left
+                };
                 break;
             case TopBarModuleKind.InputMethod:
                 state.InputMethodStyle = tag == "BadgeOnly" ? TopBarInputMethodStyle.BadgeOnly : TopBarInputMethodStyle.BadgeAndName;
