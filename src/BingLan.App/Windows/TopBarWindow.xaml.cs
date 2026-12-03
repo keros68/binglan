@@ -782,6 +782,15 @@ public sealed partial class TopBarWindow : Window
         var className = new StringBuilder(64);
         DockNativeMethods.GetClassNameW(window, className, className.Capacity);
         var foreground = DockNativeMethods.GetForegroundWindow();
+        // A window parked in the tray or minimized keeps the foreground slot while nobody
+        // is looking at it. Treat it as no foreground so a second instance of an app (two
+        // WeChat accounts, one minimized to the tray) cannot swallow its own badge.
+        if (foreground != 0
+            && (DockNativeMethods.IsIconic(foreground) || !DockNativeMethods.IsWindowVisible(foreground)))
+        {
+            foreground = 0;
+        }
+
         var foregroundMinimized = foreground != 0 && DockNativeMethods.IsIconic(foreground);
         if (!AttentionFlashRules.ShouldRecordFlash(
                 window,
@@ -3857,9 +3866,11 @@ public sealed partial class TopBarWindow : Window
                 _attentionMeta.Remove(stale);
             }
             var groups = WindowGrouping.Group(running);
+            // Every app that is waiting for attention gets its own notice: a cap made the
+            // fourth app disappear behind a counter, which hid a second signed-in account.
             var (shown, overflow) = TopBarAttentionQueue.ResolveDisplay(
                 _attention.OrderedWindows,
-                TopBarState.MaximumAttentionApps);
+                _attention.OrderedWindows.Count);
 
             _attentionPanel.Children.Clear();
             foreach (var window in shown)
@@ -4383,6 +4394,7 @@ public sealed partial class TopBarWindow : Window
             var activeWindow = DockNativeMethods.GetForegroundWindow();
             if (activeWindow != 0
                 && !DockNativeMethods.IsIconic(activeWindow)
+                && DockNativeMethods.IsWindowVisible(activeWindow)
                 && _attention.Cleared(activeWindow, EffectiveAttentionProcessId(activeWindow)))
             {
                 RefreshAttention();

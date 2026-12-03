@@ -345,6 +345,30 @@ internal sealed partial class TrayPanelWindow : Window
         }
     }
 
+    /// <summary>
+    /// Names an app can be titled by in a tray tooltip: the shell description, the product name
+    /// (企业微信 leaves the description empty and only fills this one), or the file name.
+    /// </summary>
+    private static string[] AttentionLabelCandidates(string executablePath)
+    {
+        var labels = new List<string>(3);
+        void Add(string? value)
+        {
+            var trimmed = value?.Trim();
+            if (string.IsNullOrEmpty(trimmed) || trimmed.Length < 2) return;
+            if (!labels.Contains(trimmed, StringComparer.OrdinalIgnoreCase)) labels.Add(trimmed);
+        }
+
+        Add(BingLan.App.Dock.DockAppResolver.GetFileDescription(executablePath));
+        Add(TrayLocalAliases.ReadPeMetadata(executablePath).Product);
+        Add(System.IO.Path.GetFileNameWithoutExtension(executablePath));
+        return labels.ToArray();
+    }
+
+    /// <summary>A tooltip often appends the account or status: "企业微信: 方波", "微信 - 2 条新消息".</summary>
+    private static bool StartsWithLabel(string entryName, string label) =>
+        entryName.Trim().StartsWith(label, StringComparison.OrdinalIgnoreCase);
+
     private HashSet<int> ComputeHighlightedIndices(TrayPanelEntry[] entries)
     {
         var activePids = new HashSet<uint>();
@@ -368,7 +392,59 @@ internal sealed partial class TrayPanelWindow : Window
         var candidates = entries
             .Select((entry, index) => new BingLan.Core.TopBar.TrayAttentionCandidate(index, entry.OwnerProcessId, entry.ExecutablePath))
             .ToArray();
-        return BingLan.Core.TopBar.TrayAttentionMatchRules.FindHighlightedIndices(candidates, activePids);
+        var highlighted = BingLan.Core.TopBar.TrayAttentionMatchRules.FindHighlightedIndices(candidates, activePids);
+        // A GUID-only tray registration answers with a rectangle but no callback window, so
+        // Windows cannot say which instance owns that icon: the second signed-in account of an app
+        // (dual WeChat) ends up with an icon bound to no process and never shows a dot. Bind it by
+        // elimination — an alerting instance whose process group owns no icon at all, and that has
+        // exactly one unassigned icon labelled like it, is that icon. Ambiguous cases stay untouched.
+        var seeds = new HashSet<uint>();
+        if (_focusedAttentionProcessIds is { Count: > 0 } focused)
+        {
+            seeds.UnionWith(focused);
+        }
+        if (ReadAttentionProcessIds?.Invoke() is { Count: > 0 } live)
+        {
+            seeds.UnionWith(live);
+        }
+
+        foreach (var processId in seeds)
+        {
+            if (processId == 0)
+            {
+                continue;
+            }
+
+            var instanceProcessIds = BingLan.App.Dock.WindowCommandService.ResolveInstanceProcessIds(processId);
+            instanceProcessIds.Add(processId);
+            if (highlighted.Any(index => candidates[index].ProcessId != 0 && instanceProcessIds.Contains(candidates[index].ProcessId)))
+            {
+                continue;
+            }
+
+            var executablePath = BingLan.App.Dock.WindowCatalog.ExecutablePathOf(processId);
+            if (string.IsNullOrWhiteSpace(executablePath))
+            {
+                continue;
+            }
+
+            var labels = AttentionLabelCandidates(executablePath);
+            if (labels.Length == 0)
+            {
+                continue;
+            }
+
+            var orphaned = Enumerable.Range(0, candidates.Length)
+                .Where(index => candidates[index].ProcessId == 0
+                    && !highlighted.Contains(index)
+                    && labels.Any(label => StartsWithLabel(entries[index].Name, label)))
+                .ToArray();
+            if (orphaned.Length == 1)
+            {
+                highlighted.Add(orphaned[0]);
+            }
+        }
+        return highlighted;
     }
 
     private Button CreateEntry(TrayPanelEntry entry, bool hasAttention)
