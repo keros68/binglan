@@ -110,6 +110,21 @@ public sealed class SettingsMaintenance
     public Func<WidgetWindowBase?, BingLan.Core.Models.DesktopComponentKind?, bool> ResetWidgetPlacement { get; init; } =
         (_, _) => false;
 
+    /// <summary>Current state of the go-music-dl companion (deployed / running / healthy / port).</summary>
+    public Func<BingLan.App.Services.MusicCompanionSettingsInfo> MusicCompanionStatus { get; init; } =
+        () => new BingLan.App.Services.MusicCompanionSettingsInfo(false, false, false, false, null, 0);
+
+    /// <summary>The online-music client for the companion (search / inspect / switch / lyric).</summary>
+    public Func<BingLan.App.Services.MusicOnlineService?> MusicOnline { get; init; } = () => null;
+
+    /// <summary>
+    /// Whether the music companion's admin account is not initialized yet,
+    /// as last probed by the online service (GET /music/cookies 401 +
+    /// setupRequired) and reported back to the companion host. The
+    /// settings page's account section keys its account rows off this.
+    /// </summary>
+    public Func<bool> MusicSetupRequired { get; init; } = () => false;
+
     /// <summary>The icons in the quick-launch row, and saving a changed list.</summary>
     public Func<IReadOnlyList<BingLan.Core.Models.QuickPlaceState>> QuickPlaces { get; init; } = () => [];
     public Action<List<BingLan.Core.Models.QuickPlaceState>> SetQuickPlaces { get; init; } = _ => { };

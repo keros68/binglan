@@ -191,11 +191,16 @@ internal static class NativeMethods
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static extern bool EndDeferWindowPos(nint batch);
 
+    internal const uint GwHwndFirst = 0;
+
     internal const uint GwHwndNext = 2;
 
     internal const uint GwHwndPrev = 3;
 
     internal const uint GwOwner = 4;
+
+    [DllImport("user32.dll")]
+    internal static extern nint GetTopWindow(nint window);
 
     [DllImport("user32.dll")]
     internal static extern nint GetWindow(nint window, uint command);

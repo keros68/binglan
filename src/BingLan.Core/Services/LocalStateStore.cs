@@ -564,6 +564,7 @@ public sealed class LocalStateStore
             TopBar = topBar,
             InformationWidgets = [new InformationWidgetState()],
             TodoWidgets = [TodoService.CreateDefaultWidget()],
+            MusicWidgets = [MusicService.CreateDefaultWidget()],
             FileBoxes = [new FileBoxState()]
         };
     }
@@ -667,6 +668,7 @@ public sealed class LocalStateStore
         state.TodoWidgets ??= [];
         state.NoteWidgets ??= [];
         state.InformationWidgets ??= [];
+        state.MusicWidgets ??= [];
         state.FileBoxes ??= [];
         ValidateWidgetState(state);
 
@@ -1393,6 +1395,36 @@ public sealed class LocalStateStore
         if (state.SchemaVersion < 76)
         {
             state.Dock.HoverWindowPreview = true;
+        }
+        if (state.SchemaVersion < 77)
+        {
+            // Schema 77 (music player card + online music): installs gain
+            // their single standing music card with an empty playlist, and
+            // the online-music settings are normalized (source order /
+            // disabled list / defaults). Idempotent ensure-only step:
+            // existing cards and every other widget's data stay untouched.
+            // The play-history origin repair also runs here once; the same
+            // repair stays armed unconditionally below because its evidence
+            // (the same song's original entry) may only enter the playlist
+            // after this step has already run.
+            state.MusicWidgets ??= [];
+            MusicService.EnsureDefaultCard(state);
+            state.MusicOnline ??= new MusicOnlineSettings();
+            MusicOnlineRules.Normalize(state.MusicOnline);
+            foreach (var music in state.MusicWidgets)
+            {
+                MusicService.RepairHistoryOrigins(music);
+            }
+            state.SchemaVersion = 77;
+        }
+
+        // Unconditional normalize (idempotent): history-origin repair
+        // stays armed on every load. Repair is evidence-gated and a no-op
+        // when nothing matches, so re-running is harmless.
+        state.MusicWidgets ??= [];
+        foreach (var music in state.MusicWidgets)
+        {
+            MusicService.RepairHistoryOrigins(music);
         }
         state.UnclaimedDesktopDismissedPaths = UnclaimedDesktopRules.NormalizePaths(
             state.UnclaimedDesktopDismissedPaths);

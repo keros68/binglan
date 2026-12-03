@@ -577,19 +577,22 @@
         </Setter>
     </Style>
 
+    <!-- Scrollbar trim (2026-12-02): thumb at 0.32 opacity so the middle component list no
+         longer reads as a long solid slate column; hovering the bar deepens it to 0.55. -->
     <Style x:Key="ScrollBarThumbStyle" TargetType="Thumb">
-        <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Thumb"><Border Background="{DynamicResource SettingsToggleOffBrush}" CornerRadius="3" Opacity="0.45"/></ControlTemplate></Setter.Value></Setter>
+        <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Thumb"><Border x:Name="ThumbBorder" Background="{DynamicResource SettingsToggleOffBrush}" CornerRadius="3" Opacity="0.32"/><ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="ThumbBorder" Property="Opacity" Value="0.55"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
     </Style>
     <Style TargetType="ScrollBar">
-        <Setter Property="Width" Value="10"/>
-        <Setter Property="MinWidth" Value="10"/>
+        <Setter Property="Width" Value="8"/>
+        <Setter Property="MinWidth" Value="8"/>
+        <Setter Property="Background" Value="Transparent"/>
         <Setter Property="Template">
-            <Setter.Value><ControlTemplate TargetType="ScrollBar"><Track x:Name="PART_Track" Margin="2" IsDirectionReversed="True"><Track.Thumb><Thumb Style="{StaticResource ScrollBarThumbStyle}"/></Track.Thumb></Track></ControlTemplate></Setter.Value>
+            <Setter.Value><ControlTemplate TargetType="ScrollBar"><Track x:Name="PART_Track" Margin="1" IsDirectionReversed="True"><Track.Thumb><Thumb Style="{StaticResource ScrollBarThumbStyle}"/></Track.Thumb></Track></ControlTemplate></Setter.Value>
         </Setter>
         <Style.Triggers>
             <Trigger Property="Orientation" Value="Horizontal">
-                <Setter Property="Width" Value="Auto"/><Setter Property="MinWidth" Value="0"/><Setter Property="Height" Value="10"/>
-                <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ScrollBar"><Track x:Name="PART_Track" Margin="2"><Track.Thumb><Thumb Style="{StaticResource ScrollBarThumbStyle}"/></Track.Thumb></Track></ControlTemplate></Setter.Value></Setter>
+                <Setter Property="Width" Value="Auto"/><Setter Property="MinWidth" Value="0"/><Setter Property="Height" Value="8"/>
+                <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ScrollBar"><Track x:Name="PART_Track" Margin="1"><Track.Thumb><Thumb Style="{StaticResource ScrollBarThumbStyle}"/></Track.Thumb></Track></ControlTemplate></Setter.Value></Setter>
             </Trigger>
         </Style.Triggers>
     </Style>

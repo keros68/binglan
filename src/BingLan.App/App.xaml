@@ -242,10 +242,13 @@
             </Style.Triggers>
         </Style>
 
-        <!-- Card lists scroll with a thin bar over the content that shows only under the mouse. -->
+        <!-- Card lists scroll with a thin bar over the content that shows only under the mouse.
+             The track stays fully transparent; the thumb is a translucent white pill that
+             deepens while the pointer is over the bar itself (scrollbar trim, 2026-12-02). -->
         <Style x:Key="CardScrollBarStyle" TargetType="ScrollBar">
             <Setter Property="Width" Value="6"/>
             <Setter Property="MinWidth" Value="6"/>
+            <Setter Property="Background" Value="Transparent"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ScrollBar">
@@ -254,9 +257,15 @@
                                 <Thumb>
                                     <Thumb.Template>
                                         <ControlTemplate TargetType="Thumb">
-                                            <Border Background="{DynamicResource PrimaryTextBrush}"
+                                            <Border x:Name="ThumbBorder"
+                                                    Background="{DynamicResource PrimaryTextBrush}"
                                                     Opacity="0.35"
                                                     CornerRadius="3"/>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="ThumbBorder" Property="Opacity" Value="0.6"/>
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
                                         </ControlTemplate>
                                     </Thumb.Template>
                                 </Thumb>
@@ -266,6 +275,7 @@
                 </Setter.Value>
             </Setter>
         </Style>
+
 
         <Style x:Key="CardScrollViewerStyle" TargetType="ScrollViewer">
             <Setter Property="Template">

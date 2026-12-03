@@ -5,7 +5,7 @@ namespace BingLan.Core.Models;
 
 public sealed class AppState
 {
-    public const int CurrentSchemaVersion = 76;
+    public const int CurrentSchemaVersion = 77;
 
     public int SchemaVersion { get; set; } = CurrentSchemaVersion;
 
@@ -19,6 +19,7 @@ public sealed class AppState
     public List<TodoWidgetState> TodoWidgets { get; set; } = [];
     public List<NoteWidgetState> NoteWidgets { get; set; } = [];
     public List<InformationWidgetState> InformationWidgets { get; set; } = [];
+    public List<MusicWidgetState> MusicWidgets { get; set; } = [];
     public List<FileBoxState> FileBoxes { get; set; } = [];
     public DesktopExperienceState DesktopExperience { get; set; } =
         DesktopExperienceRules.CreateDefault();
@@ -32,6 +33,15 @@ public sealed class AppState
     public TopBarState TopBar { get; set; } = new();
     public GlobalHotkeysState Hotkeys { get; set; } = new();
     public DesktopStyleState Style { get; set; } = new();
+
+    /// <summary>
+    /// Online-music settings (Schema 77): the optional go-music-dl companion's
+    /// hosting parameters (port / master switch) and search-source preferences
+    /// (order / disabled list / default quality). The companion is a global
+    /// singleton, so this does not live in per-card state.
+    /// </summary>
+    public MusicOnlineSettings MusicOnline { get; set; } = new();
+
     public UpdateState Updates { get; set; } = new();
 
     /// <summary>Whether the first-run guide has been finished or skipped.</summary>

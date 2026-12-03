@@ -1,0 +1,2026 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="referrer" content="no-referrer">
+    <title>music-dl - 聚合搜索与解析</title>
+    <link rel="icon" href="/music/icon.png" type="image/png">
+    
+    <link rel="stylesheet" href="/music/style.css">
+    <link rel="stylesheet" href="/music/videogen.css">
+    
+    <link rel="stylesheet" href="/music/vendor/aplayer/APlayer.min.css">
+    <link rel="stylesheet" href="/music/vendor/fontawesome/css/all.min.css">
+    <link rel="stylesheet" href="/music/vendor/sakana/sakana.min.css"/>
+</head>
+<body>
+<div id="nav-progress-bar" class="nav-progress-bar" aria-hidden="true"></div>
+
+
+<div class="right-toolbar">
+    <button type="button" id="right-toolbar-toggle" class="right-toolbar-toggle" title="折叠侧边工具栏（可拖动调整位置）" aria-label="折叠侧边工具栏" aria-expanded="true">
+        <i class="fa-solid fa-chevron-right" aria-hidden="true"></i>
+    </button>
+    
+    <div class="rt-btn" onclick="openSystemConfig()" title="系统配置"><i class="fa-solid fa-gear"></i></div>
+    <button type="button" id="scheduled-playback-toolbar-button" class="rt-btn rt-btn-scheduled-playback" onclick="openScheduledPlaybackModal()" title="定时停止" aria-label="定时停止" aria-haspopup="dialog" aria-controls="scheduledPlaybackModal">
+        <i class="fa-solid fa-stopwatch" aria-hidden="true"></i>
+        <span id="scheduled-playback-toolbar-badge" class="rt-scheduled-badge" aria-hidden="true" hidden></span>
+    </button>
+    <form id="auth-float-form" class="rt-form" action="/music/logout" method="post" title="登录">
+        <button id="auth-float-button" type="submit"><i id="auth-float-icon" class="fa-solid fa-right-to-bracket"></i></button>
+    </form>
+    <button type="button" id="download-records-button" class="rt-btn rt-btn-download-records" onclick="openDownloadRecordsModal()" title="下载管理" aria-label="下载管理">
+        <i class="fa-solid fa-download"></i>
+        <span class="rt-download-records-dot" aria-hidden="true"></span><span id="download-queue-badge" class="queue-badge" hidden></span>
+    </button>
+    <div class="rt-btn" onclick="openPlaybackHistoryModal()" title="播放历史"><i class="fa-solid fa-clock"></i></div>
+
+    
+
+    <div class="rt-separator"></div>
+
+    
+    <div class="rt-btn" onclick="scrollToTop()" title="回到顶部"><i class="fa-solid fa-arrow-up"></i></div>
+    <div id="locate-current-track" class="rt-btn" onclick="scrollToCurrentPlaying()" title="定位当前播放歌曲" aria-label="定位当前播放歌曲" hidden><i class="fa-solid fa-headphones"></i></div>
+</div>
+
+<div class="container">
+    
+<div class="search-box">
+    <h1 class="brand-title"><a href="https://github.com/guohuiyuan/go-music-dl" target="_blank" rel="noopener" class="brand-title-link" title="访问 go-music-dl GitHub 仓库"><span class="brand-note" aria-hidden="true">🎵</span><span class="brand-text">music-dl</span></a></h1>
+    <form action="/music/search" method="get" id="search-form">
+        <input type="hidden" name="page" value="1">
+        <input type="hidden" name="page_size" id="page-size-hidden" value="50">
+        <div class="search-type-switch">
+            <label class="type-option">
+                <input type="radio" name="type" value="song"
+                    checked
+                    onchange="toggleSearchType(this.value)">
+                <span>单曲搜索</span>
+            </label>
+            <label class="type-option">
+                <input type="radio" name="type" value="playlist"
+                    
+                    onchange="toggleSearchType(this.value)">
+                <span>歌单搜索</span>
+            </label>
+            <label class="type-option">
+                <input type="radio" name="type" value="album"
+                    
+                    onchange="toggleSearchType(this.value)">
+                <span>专辑搜索</span>
+            </label>
+        </div>
+
+        <div class="input-group">
+            <input type="text" id="search-keyword" name="q" value="周杰伦 晴天" placeholder="搜索歌曲、歌手，或直接粘贴分享链接" required autocomplete="off">
+            <button type="submit" class="search-btn" title="搜索" aria-label="搜索"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i></button>
+        </div>
+
+        <div class="quick-actions" aria-label="快捷入口">
+            <button type="button" class="btn-pill btn-pill-recommend" onclick="goToRecommend()">
+                <i class="fa-solid fa-fire"></i> 每日推荐歌单
+            </button>
+            <button type="button" class="btn-pill btn-pill-category" onclick="goToPlaylistCategories()">
+                <i class="fa-solid fa-table-cells-large"></i> 歌单分类
+            </button>
+            <button type="button" class="btn-pill btn-pill-rank" onclick="goToTopLists()">
+                <i class="fa-solid fa-ranking-star"></i> 排行榜
+            </button>
+            <button type="button" class="btn-pill btn-pill-mine" onclick="goToUserPlaylists()">
+                <i class="fa-solid fa-heart"></i> 我的歌单
+            </button>
+            <button type="button" class="btn-pill btn-pill-fav" onclick="openCollectionManager()">
+                <i class="fa-solid fa-folder-open"></i> 本地歌单
+            </button>
+            <button type="button" class="btn-pill btn-pill-fav" onclick="openLocalMusicPage()">
+                <i class="fa-solid fa-music"></i> 本地音乐
+            </button>
+        </div>
+
+        
+
+        
+        <div class="source-selector" id="source-selector">
+            <div class="source-header">
+                <button type="button" class="source-collapse-btn" onclick="toggleSourceSelector()" aria-expanded="true" aria-controls="source-grid">
+                    <span class="source-title">搜索源设置</span>
+                    <i class="fa-solid fa-chevron-up source-collapse-icon" aria-hidden="true"></i>
+                </button>
+                <div class="source-actions">
+                    <button type="button" class="ctrl-btn" id="btn-all">全选</button>
+                    <button type="button" class="ctrl-btn" id="btn-none">清空</button>
+                </div>
+            </div>
+
+            <div class="source-grid" id="source-grid">
+                
+                <label class="source-option">
+                    <input type="checkbox" name="sources" value="netease" class="source-checkbox"
+                        data-playlist-supported="true"
+                        data-album-supported="true"
+                        data-category-supported="true"
+                        data-toplist-supported="true"
+                        data-user-playlist-supported="true"
+                        
+                            checked
+                        >
+                    <div class="source-card">
+                        <div class="source-name">netease</div>
+                        <div class="source-desc">网易云音乐</div>
+                    </div>
+                </label>
+                
+                <label class="source-option">
+                    <input type="checkbox" name="sources" value="qq" class="source-checkbox"
+                        data-playlist-supported="true"
+                        data-album-supported="true"
+                        data-category-supported="true"
+                        data-toplist-supported="true"
+                        data-user-playlist-supported="true"
+                        
+                            
+                        >
+                    <div class="source-card">
+                        <div class="source-name">qq</div>
+                        <div class="source-desc">QQ音乐</div>
+                    </div>
+                </label>
+                
+                <label class="source-option">
+                    <input type="checkbox" name="sources" value="kugou" class="source-checkbox"
+                        data-playlist-supported="true"
+                        data-album-supported="true"
+                        data-category-supported="true"
+                        data-toplist-supported="true"
+                        data-user-playlist-supported="true"
+                        
+                            
+                        >
+                    <div class="source-card">
+                        <div class="source-name">kugou</div>
+                        <div class="source-desc">酷狗音乐</div>
+                    </div>
+                </label>
+                
+                <label class="source-option">
+                    <input type="checkbox" name="sources" value="kuwo" class="source-checkbox"
+                        data-playlist-supported="true"
+                        data-album-supported="true"
+                        data-category-supported="true"
+                        data-toplist-supported="true"
+                        data-user-playlist-supported="false"
+                        
+                            
+                        >
+                    <div class="source-card">
+                        <div class="source-name">kuwo</div>
+                        <div class="source-desc">酷我音乐</div>
+                    </div>
+                </label>
+                
+                <label class="source-option">
+                    <input type="checkbox" name="sources" value="migu" class="source-checkbox"
+                        data-playlist-supported="true"
+                        data-album-supported="true"
+                        data-category-supported="true"
+                        data-toplist-supported="true"
+                        data-user-playlist-supported="false"
+                        
+                            
+                        >
+                    <div class="source-card">
+                        <div class="source-name">migu</div>
+                        <div class="source-desc">咪咕音乐</div>
+                    </div>
+                </label>
+                
+                <label class="source-option">
+                    <input type="checkbox" name="sources" value="soda" class="source-checkbox"
+                        data-playlist-supported="true"
+                        data-album-supported="true"
+                        data-category-supported="true"
+                        data-toplist-supported="true"
+                        data-user-playlist-supported="true"
+                        
+                            
+                        >
+                    <div class="source-card">
+                        <div class="source-name">soda</div>
+                        <div class="source-desc">汽水音乐</div>
+                    </div>
+                </label>
+                
+                <label class="source-option">
+                    <input type="checkbox" name="sources" value="apple" class="source-checkbox"
+                        data-playlist-supported="true"
+                        data-album-supported="true"
+                        data-category-supported="true"
+                        data-toplist-supported="true"
+                        data-user-playlist-supported="false"
+                        
+                            
+                        >
+                    <div class="source-card">
+                        <div class="source-name">apple</div>
+                        <div class="source-desc">Apple Music</div>
+                    </div>
+                </label>
+                
+                <label class="source-option">
+                    <input type="checkbox" name="sources" value="spotify" class="source-checkbox"
+                        data-playlist-supported="true"
+                        data-album-supported="true"
+                        data-category-supported="true"
+                        data-toplist-supported="true"
+                        data-user-playlist-supported="true"
+                        
+                            
+                        >
+                    <div class="source-card">
+                        <div class="source-name">spotify</div>
+                        <div class="source-desc">Spotify</div>
+                    </div>
+                </label>
+                
+                <label class="source-option">
+                    <input type="checkbox" name="sources" value="qianqian" class="source-checkbox"
+                        data-playlist-supported="true"
+                        data-album-supported="true"
+                        data-category-supported="true"
+                        data-toplist-supported="false"
+                        data-user-playlist-supported="false"
+                        
+                            
+                        >
+                    <div class="source-card">
+                        <div class="source-name">qianqian</div>
+                        <div class="source-desc">千千音乐</div>
+                    </div>
+                </label>
+                
+                <label class="source-option">
+                    <input type="checkbox" name="sources" value="joox" class="source-checkbox"
+                        data-playlist-supported="true"
+                        data-album-supported="true"
+                        data-category-supported="true"
+                        data-toplist-supported="false"
+                        data-user-playlist-supported="false"
+                        
+                            
+                        >
+                    <div class="source-card">
+                        <div class="source-name">joox</div>
+                        <div class="source-desc">JOOX</div>
+                    </div>
+                </label>
+                
+                <label class="source-option">
+                    <input type="checkbox" name="sources" value="bilibili" class="source-checkbox"
+                        data-playlist-supported="true"
+                        data-album-supported="false"
+                        data-category-supported="false"
+                        data-toplist-supported="false"
+                        data-user-playlist-supported="false"
+                        
+                            
+                        >
+                    <div class="source-card">
+                        <div class="source-name">bilibili</div>
+                        <div class="source-desc">Bilibili</div>
+                    </div>
+                </label>
+                
+                <label class="source-option">
+                    <input type="checkbox" name="sources" value="fivesing" class="source-checkbox"
+                        data-playlist-supported="true"
+                        data-album-supported="false"
+                        data-category-supported="false"
+                        data-toplist-supported="false"
+                        data-user-playlist-supported="false"
+                        
+                            
+                        >
+                    <div class="source-card">
+                        <div class="source-name">fivesing</div>
+                        <div class="source-desc">5sing</div>
+                    </div>
+                </label>
+                
+                <label class="source-option">
+                    <input type="checkbox" name="sources" value="jamendo" class="source-checkbox"
+                        data-playlist-supported="true"
+                        data-album-supported="true"
+                        data-category-supported="false"
+                        data-toplist-supported="false"
+                        data-user-playlist-supported="false"
+                        
+                            
+                        >
+                    <div class="source-card">
+                        <div class="source-name">jamendo</div>
+                        <div class="source-desc">Jamendo (CC)</div>
+                    </div>
+                </label>
+                
+                <label class="source-option">
+                    <input type="checkbox" name="sources" value="local" class="source-checkbox"
+                        data-playlist-supported="true"
+                        data-album-supported="false"
+                        data-category-supported="false"
+                        data-toplist-supported="false"
+                        data-user-playlist-supported="false"
+                        
+                            
+                        >
+                    <div class="source-card">
+                        <div class="source-name">local</div>
+                        <div class="source-desc">本地音乐</div>
+                    </div>
+                </label>
+                
+            </div>
+        </div>
+        
+    </form>
+</div>
+
+
+    
+
+
+
+
+
+    
+
+
+
+
+
+    
+
+
+
+
+    
+
+
+
+
+
+    
+
+
+
+    <div class="list-header">
+        <div>
+            
+            <span class="result-count"><i class="fa-solid fa-music"></i> 找到 <span class="count">4</span> 首歌曲</span>
+            
+            
+            
+            <div class="page-summary">当前第 1 / 1 页，显示 1 - 4 / 4</div>
+            
+        </div>
+
+        <div class="song-list-actions">
+            
+            
+            
+            <div class="song-list-tools" id="song-list-tools">
+                <button type="button" class="song-list-tools-trigger" id="song-list-tools-trigger" aria-expanded="false" aria-controls="song-list-tools-popover" onclick="toggleSongListTools(event)">
+                    <i class="fa-solid fa-sliders"></i> 列表工具 <i class="fa-solid fa-chevron-down song-list-tools-chevron"></i>
+                </button>
+                <div class="song-list-tools-popover" id="song-list-tools-popover" role="dialog" aria-label="列表工具" hidden>
+                    <div class="song-list-tools-heading">
+                        <span>列表工具</span>
+                        <span>显示与操作</span>
+                    </div>
+                    
+                    <label class="song-list-tool-field" for="page-size-select">
+                        <span>每页显示</span>
+                        <select id="page-size-select" aria-label="每页条数" onchange="changePageSize(this.value)">
+                            <option value="20" >20条/页</option>
+                            <option value="30" >30条/页</option>
+                            <option value="50" selected>50条/页</option>
+                            <option value="100" >100条/页</option>
+                            <option value="200" >200条/页</option>
+                            <option value="300" >300条/页</option>
+                            <option value="400" >400条/页</option>
+                            <option value="500" >500条/页</option>
+                        </select>
+                    </label>
+                    
+                    
+                    <div class="song-list-tool-field" id="song-sort-control">
+                        <span>歌曲排序</span>
+                        <div class="song-list-sort-row">
+                            <select id="song-sort-select" aria-label="歌曲排序" onchange="setSongSortMode(this.value)">
+                                <option value="default">默认排序</option>
+                                <option value="quality">按音质</option>
+                                <option value="size">按大小</option>
+                                <option value="duration">按时长</option>
+                            </select>
+                            <button type="button" class="song-list-sort-direction" id="song-sort-direction" title="降序" onclick="toggleSongSortDirection()">
+                                <i class="fa-solid fa-arrow-down-wide-short"></i>
+                            </button>
+                        </div>
+                    </div>
+                    
+                    <div class="song-list-tool-actions">
+                        
+                        <button type="button" class="song-list-tool-action is-primary" onclick="closeSongListTools(); playAllSongs()">
+                            <i class="fa-solid fa-play"></i> 播放全部
+                        </button>
+                        <button type="button" class="song-list-tool-action" id="btn-batch-toggle" aria-pressed="false" onclick="closeSongListTools(); toggleBatchMode()">
+                            <i class="fa-solid fa-list-check"></i> 批量操作
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="batch-toolbar" id="batch-toolbar" data-current-page="1" data-total-pages="1" data-total-count="4" data-page-size="50" data-local-music="false">
+        <div class="batch-info">
+            <div>
+                <label><input type="checkbox" id="select-all-checkbox" onchange="toggleSelectAll(this)"> 全选</label>
+                <span style="margin-left: 5px; color: #718096; font-size:12px;">已选 <span id="selected-count" style="color: var(--primary-color, #10b981); font-weight: bold;">0</span></span>
+            </div>
+            
+            <button class="btn-pill btn-pill-warn" onclick="selectInvalidSongs()">
+                <i class="fa-solid fa-triangle-exclamation"></i> 选择无效
+            </button>
+            
+        </div>
+        <div class="batch-actions">
+            
+            
+            <button class="btn-pill btn-pill-fav" id="btn-batch-fav" onclick="batchAddToCollection()" disabled>
+                <i class="fa-regular fa-heart"></i> 批量收藏
+            </button>
+            
+            <button class="btn-pill btn-pill-switch" id="btn-batch-switch" onclick="batchSwitchSource()" disabled>
+                <i class="fa-solid fa-arrows-rotate"></i> 批量换源
+            </button>
+            <button class="btn-pill btn-pill-dl" id="btn-batch-dl" onclick="batchDownload()" disabled>
+                <i class="fa-solid fa-download"></i> 批量下载
+            </button>
+            <button class="btn-pill btn-pill-copy" id="btn-batch-copy-urls" onclick="batchCopyDownloadUrls()" disabled>
+                <i class="fa-solid fa-link"></i> 复制下载地址
+            </button>
+            
+        </div>
+    </div>
+
+    
+
+    <ul class="result-list" >
+        
+        
+        
+        
+        
+        <li class="song-card"
+            data-id="2668397359"
+            data-source="netease"
+            data-album-id=""
+            data-album="晴天"
+            data-duration="270"
+            data-name="晴天 (原唱 周杰伦)"
+            data-artist="RyaVocal"
+            data-cover="http://p1.music.126.net/-NVLOT5vt9I91LRiZV1TCQ==/109951170413587092.jpg"
+            data-sort-size=""
+            data-sort-bitrate=""
+            data-extra='{&#34;song_id&#34;:&#34;2668397359&#34;}'>
+
+            <div class="checkbox-wrapper">
+                <input type="checkbox" class="song-checkbox" onclick="event.stopPropagation(); updateBatchToolbar();">
+            </div>
+
+            <div class="cover-wrapper">
+                
+                    <img src="http://p1.music.126.net/-NVLOT5vt9I91LRiZV1TCQ==/109951170413587092.jpg" alt="晴天 (原唱 周杰伦)" loading="lazy" onerror="this.onerror=null;this.src='data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 120 120%22%3E%3Crect width=%22120%22 height=%22120%22 rx=%2216%22 fill=%22%23eef2f5%22/%3E%3Ccircle cx=%2260%22 cy=%2260%22 r=%2234%22 fill=%22none%22 stroke=%22%23cbd5e1%22 stroke-width=%222%22/%3E%3Ccircle cx=%2260%22 cy=%2260%22 r=%2211%22 fill=%22%2310b981%22/%3E%3C/svg%3E'">
+                
+            </div>
+            <div class="song-info">
+                <h3>
+                    
+                        <a href="https://music.163.com/#/song?id=2668397359" target="_blank" class="song-title-link" title="打开原始链接">晴天 (原唱 周杰伦)</a>
+                    
+                </h3>
+                <div class="artist-line">
+                    <i class="fa-regular fa-user artist-icon"></i>
+                    
+                    
+                        
+                            
+                            <a href="/music/search?q=RyaVocal&type=song&exact_artist=RyaVocal&sources=netease" class="meta-link artist-link">RyaVocal</a>
+                        
+                    
+                    
+                        <span class="meta-separator">&middot;</span>
+                        
+                            <a href="/music/album_jump?name=%E6%99%B4%E5%A4%A9&artist=RyaVocal&source=netease" class="meta-link album-link">晴天</a>
+                        
+                    
+                    
+                </div>
+                <div class="tags">
+                    <span class="tag tag-src">netease</span>
+                    <span class="tag tag-duration">04:30</span>
+                    <span class="tag tag-loading" id="size-2668397359">-</span>
+                    <span class="tag tag-loading" id="bitrate-2668397359">-</span>
+                </div>
+            </div>
+
+            <div class="actions">
+                <button type="button" class="btn-circle btn-play" title="播放"
+                        onclick="playAllAndJumpTo(this)">
+                    <i class="fa-solid fa-play"></i>
+                </button>
+
+                
+                <a href="/music/download?id=2668397359&source=netease&name=%e6%99%b4%e5%a4%a9%20%28%e5%8e%9f%e5%94%b1%20%e5%91%a8%e6%9d%b0%e4%bc%a6%29&artist=RyaVocal&album=%E6%99%B4%E5%A4%A9&cover=http%3A%2F%2Fp1.music.126.net%2F-NVLOT5vt9I91LRiZV1TCQ%3D%3D%2F109951170413587092.jpg&extra=%7B%22song_id%22%3A%222668397359%22%7D"
+                   id="dl-2668397359" class="btn-circle btn-dl btn-download btn-primary-download" title="保存到本地目录" target="_blank" rel="noopener">
+                    <i class="fa-solid fa-download"></i>
+                </a>
+                
+
+                
+
+                
+                
+                
+                <button type="button" class="btn-circle btn-switch" title="换源"
+                        onclick="switchSource(this)">
+                    <i class="fa-solid fa-arrows-rotate"></i>
+                </button>
+                
+
+                
+                <button type="button" class="btn-circle btn-fav" title="收藏到自制歌单"
+                        onclick="openAddToCollectionModal(this)">
+                    <i class="fa-regular fa-heart"></i>
+                </button>
+                
+
+                <div class="action-more">
+                    <button type="button" class="btn-circle action-more-toggle" title="更多操作"
+                            aria-label="更多歌曲操作" aria-haspopup="menu" aria-expanded="false"
+                            onclick="toggleSongActionMenu(this, event)">
+                        <i class="fa-solid fa-ellipsis" aria-hidden="true"></i>
+                    </button>
+                    <div class="action-more-menu" role="menu" hidden>
+                        
+                        <a href="/music/download?id=2668397359&source=netease&name=%e6%99%b4%e5%a4%a9%20%28%e5%8e%9f%e5%94%b1%20%e5%91%a8%e6%9d%b0%e4%bc%a6%29&artist=RyaVocal&album=%E6%99%B4%E5%A4%A9&cover=http%3A%2F%2Fp1.music.126.net%2F-NVLOT5vt9I91LRiZV1TCQ%3D%3D%2F109951170413587092.jpg&extra=%7B%22song_id%22%3A%222668397359%22%7D"
+                           id="browser-dl-2668397359" class="btn-circle btn-dl btn-browser-download" title="浏览器下载" target="_blank" rel="noopener">
+                            <i class="fa-solid fa-cloud-arrow-down"></i>
+                        </a>
+                        
+
+                        <a href="/music/download_lrc?id=2668397359&source=netease&name=%e6%99%b4%e5%a4%a9%20%28%e5%8e%9f%e5%94%b1%20%e5%91%a8%e6%9d%b0%e4%bc%a6%29&artist=RyaVocal&album=%e6%99%b4%e5%a4%a9&duration=270&extra=%7B%22song_id%22%3A%222668397359%22%7D"
+                           id="lrc-2668397359" class="btn-circle btn-dl btn-lyric" title="下载歌词" target="_blank" rel="noopener">
+                            <i class="fa-solid fa-file-lines"></i>
+                        </a>
+
+                        
+                            
+                            <a href="/music/download_cover?url=http%3a%2f%2fp1.music.126.net%2f-NVLOT5vt9I91LRiZV1TCQ%3d%3d%2f109951170413587092.jpg&name=%e6%99%b4%e5%a4%a9%20%28%e5%8e%9f%e5%94%b1%20%e5%91%a8%e6%9d%b0%e4%bc%a6%29&artist=RyaVocal"
+                               class="btn-circle btn-dl btn-cover" title="下载封面" target="_blank" rel="noopener">
+                                <i class="fa-regular fa-image"></i>
+                            </a>
+                            
+                        
+
+                        
+                    </div>
+                </div>
+                
+            </div>
+        </li>
+        
+        
+        
+        
+        
+        <li class="song-card"
+            data-id="3440441479"
+            data-source="netease"
+            data-album-id=""
+            data-album="晴天"
+            data-duration="112"
+            data-name="晴天"
+            data-artist="Jay"
+            data-cover="http://p1.music.126.net/gRjIWVVpJu_ogi5hsqotXw==/109951172952456016.jpg"
+            data-sort-size=""
+            data-sort-bitrate=""
+            data-extra='{&#34;song_id&#34;:&#34;3440441479&#34;}'>
+
+            <div class="checkbox-wrapper">
+                <input type="checkbox" class="song-checkbox" onclick="event.stopPropagation(); updateBatchToolbar();">
+            </div>
+
+            <div class="cover-wrapper">
+                
+                    <img src="http://p1.music.126.net/gRjIWVVpJu_ogi5hsqotXw==/109951172952456016.jpg" alt="晴天" loading="lazy" onerror="this.onerror=null;this.src='data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 120 120%22%3E%3Crect width=%22120%22 height=%22120%22 rx=%2216%22 fill=%22%23eef2f5%22/%3E%3Ccircle cx=%2260%22 cy=%2260%22 r=%2234%22 fill=%22none%22 stroke=%22%23cbd5e1%22 stroke-width=%222%22/%3E%3Ccircle cx=%2260%22 cy=%2260%22 r=%2211%22 fill=%22%2310b981%22/%3E%3C/svg%3E'">
+                
+            </div>
+            <div class="song-info">
+                <h3>
+                    
+                        <a href="https://music.163.com/#/song?id=3440441479" target="_blank" class="song-title-link" title="打开原始链接">晴天</a>
+                    
+                </h3>
+                <div class="artist-line">
+                    <i class="fa-regular fa-user artist-icon"></i>
+                    
+                    
+                        
+                            
+                            <a href="/music/search?q=Jay&type=song&exact_artist=Jay&sources=netease" class="meta-link artist-link">Jay</a>
+                        
+                    
+                    
+                        <span class="meta-separator">&middot;</span>
+                        
+                            <a href="/music/album_jump?name=%E6%99%B4%E5%A4%A9&artist=Jay&source=netease" class="meta-link album-link">晴天</a>
+                        
+                    
+                    
+                </div>
+                <div class="tags">
+                    <span class="tag tag-src">netease</span>
+                    <span class="tag tag-duration">01:52</span>
+                    <span class="tag tag-loading" id="size-3440441479">-</span>
+                    <span class="tag tag-loading" id="bitrate-3440441479">-</span>
+                </div>
+            </div>
+
+            <div class="actions">
+                <button type="button" class="btn-circle btn-play" title="播放"
+                        onclick="playAllAndJumpTo(this)">
+                    <i class="fa-solid fa-play"></i>
+                </button>
+
+                
+                <a href="/music/download?id=3440441479&source=netease&name=%e6%99%b4%e5%a4%a9&artist=Jay&album=%E6%99%B4%E5%A4%A9&cover=http%3A%2F%2Fp1.music.126.net%2FgRjIWVVpJu_ogi5hsqotXw%3D%3D%2F109951172952456016.jpg&extra=%7B%22song_id%22%3A%223440441479%22%7D"
+                   id="dl-3440441479" class="btn-circle btn-dl btn-download btn-primary-download" title="保存到本地目录" target="_blank" rel="noopener">
+                    <i class="fa-solid fa-download"></i>
+                </a>
+                
+
+                
+
+                
+                
+                
+                <button type="button" class="btn-circle btn-switch" title="换源"
+                        onclick="switchSource(this)">
+                    <i class="fa-solid fa-arrows-rotate"></i>
+                </button>
+                
+
+                
+                <button type="button" class="btn-circle btn-fav" title="收藏到自制歌单"
+                        onclick="openAddToCollectionModal(this)">
+                    <i class="fa-regular fa-heart"></i>
+                </button>
+                
+
+                <div class="action-more">
+                    <button type="button" class="btn-circle action-more-toggle" title="更多操作"
+                            aria-label="更多歌曲操作" aria-haspopup="menu" aria-expanded="false"
+                            onclick="toggleSongActionMenu(this, event)">
+                        <i class="fa-solid fa-ellipsis" aria-hidden="true"></i>
+                    </button>
+                    <div class="action-more-menu" role="menu" hidden>
+                        
+                        <a href="/music/download?id=3440441479&source=netease&name=%e6%99%b4%e5%a4%a9&artist=Jay&album=%E6%99%B4%E5%A4%A9&cover=http%3A%2F%2Fp1.music.126.net%2FgRjIWVVpJu_ogi5hsqotXw%3D%3D%2F109951172952456016.jpg&extra=%7B%22song_id%22%3A%223440441479%22%7D"
+                           id="browser-dl-3440441479" class="btn-circle btn-dl btn-browser-download" title="浏览器下载" target="_blank" rel="noopener">
+                            <i class="fa-solid fa-cloud-arrow-down"></i>
+                        </a>
+                        
+
+                        <a href="/music/download_lrc?id=3440441479&source=netease&name=%e6%99%b4%e5%a4%a9&artist=Jay&album=%e6%99%b4%e5%a4%a9&duration=112&extra=%7B%22song_id%22%3A%223440441479%22%7D"
+                           id="lrc-3440441479" class="btn-circle btn-dl btn-lyric" title="下载歌词" target="_blank" rel="noopener">
+                            <i class="fa-solid fa-file-lines"></i>
+                        </a>
+
+                        
+                            
+                            <a href="/music/download_cover?url=http%3a%2f%2fp1.music.126.net%2fgRjIWVVpJu_ogi5hsqotXw%3d%3d%2f109951172952456016.jpg&name=%e6%99%b4%e5%a4%a9&artist=Jay"
+                               class="btn-circle btn-dl btn-cover" title="下载封面" target="_blank" rel="noopener">
+                                <i class="fa-regular fa-image"></i>
+                            </a>
+                            
+                        
+
+                        
+                    </div>
+                </div>
+                
+            </div>
+        </li>
+        
+        
+        
+        
+        
+        <li class="song-card"
+            data-id="3443412579"
+            data-source="netease"
+            data-album-id=""
+            data-album="晴天"
+            data-duration="252"
+            data-name="晴天"
+            data-artist="舟子"
+            data-cover="http://p1.music.126.net/zaNwH72abhQkMgBhvuawDA==/109951174041028100.jpg"
+            data-sort-size=""
+            data-sort-bitrate=""
+            data-extra='{&#34;song_id&#34;:&#34;3443412579&#34;}'>
+
+            <div class="checkbox-wrapper">
+                <input type="checkbox" class="song-checkbox" onclick="event.stopPropagation(); updateBatchToolbar();">
+            </div>
+
+            <div class="cover-wrapper">
+                
+                    <img src="http://p1.music.126.net/zaNwH72abhQkMgBhvuawDA==/109951174041028100.jpg" alt="晴天" loading="lazy" onerror="this.onerror=null;this.src='data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 120 120%22%3E%3Crect width=%22120%22 height=%22120%22 rx=%2216%22 fill=%22%23eef2f5%22/%3E%3Ccircle cx=%2260%22 cy=%2260%22 r=%2234%22 fill=%22none%22 stroke=%22%23cbd5e1%22 stroke-width=%222%22/%3E%3Ccircle cx=%2260%22 cy=%2260%22 r=%2211%22 fill=%22%2310b981%22/%3E%3C/svg%3E'">
+                
+            </div>
+            <div class="song-info">
+                <h3>
+                    
+                        <a href="https://music.163.com/#/song?id=3443412579" target="_blank" class="song-title-link" title="打开原始链接">晴天</a>
+                    
+                </h3>
+                <div class="artist-line">
+                    <i class="fa-regular fa-user artist-icon"></i>
+                    
+                    
+                        
+                            
+                            <a href="/music/search?q=%E8%88%9F%E5%AD%90&type=song&exact_artist=%E8%88%9F%E5%AD%90&sources=netease" class="meta-link artist-link">舟子</a>
+                        
+                    
+                    
+                        <span class="meta-separator">&middot;</span>
+                        
+                            <a href="/music/album_jump?name=%E6%99%B4%E5%A4%A9&artist=%E8%88%9F%E5%AD%90&source=netease" class="meta-link album-link">晴天</a>
+                        
+                    
+                    
+                </div>
+                <div class="tags">
+                    <span class="tag tag-src">netease</span>
+                    <span class="tag tag-duration">04:12</span>
+                    <span class="tag tag-loading" id="size-3443412579">-</span>
+                    <span class="tag tag-loading" id="bitrate-3443412579">-</span>
+                </div>
+            </div>
+
+            <div class="actions">
+                <button type="button" class="btn-circle btn-play" title="播放"
+                        onclick="playAllAndJumpTo(this)">
+                    <i class="fa-solid fa-play"></i>
+                </button>
+
+                
+                <a href="/music/download?id=3443412579&source=netease&name=%e6%99%b4%e5%a4%a9&artist=%e8%88%9f%e5%ad%90&album=%E6%99%B4%E5%A4%A9&cover=http%3A%2F%2Fp1.music.126.net%2FzaNwH72abhQkMgBhvuawDA%3D%3D%2F109951174041028100.jpg&extra=%7B%22song_id%22%3A%223443412579%22%7D"
+                   id="dl-3443412579" class="btn-circle btn-dl btn-download btn-primary-download" title="保存到本地目录" target="_blank" rel="noopener">
+                    <i class="fa-solid fa-download"></i>
+                </a>
+                
+
+                
+
+                
+                
+                
+                <button type="button" class="btn-circle btn-switch" title="换源"
+                        onclick="switchSource(this)">
+                    <i class="fa-solid fa-arrows-rotate"></i>
+                </button>
+                
+
+                
+                <button type="button" class="btn-circle btn-fav" title="收藏到自制歌单"
+                        onclick="openAddToCollectionModal(this)">
+                    <i class="fa-regular fa-heart"></i>
+                </button>
+                
+
+                <div class="action-more">
+                    <button type="button" class="btn-circle action-more-toggle" title="更多操作"
+                            aria-label="更多歌曲操作" aria-haspopup="menu" aria-expanded="false"
+                            onclick="toggleSongActionMenu(this, event)">
+                        <i class="fa-solid fa-ellipsis" aria-hidden="true"></i>
+                    </button>
+                    <div class="action-more-menu" role="menu" hidden>
+                        
+                        <a href="/music/download?id=3443412579&source=netease&name=%e6%99%b4%e5%a4%a9&artist=%e8%88%9f%e5%ad%90&album=%E6%99%B4%E5%A4%A9&cover=http%3A%2F%2Fp1.music.126.net%2FzaNwH72abhQkMgBhvuawDA%3D%3D%2F109951174041028100.jpg&extra=%7B%22song_id%22%3A%223443412579%22%7D"
+                           id="browser-dl-3443412579" class="btn-circle btn-dl btn-browser-download" title="浏览器下载" target="_blank" rel="noopener">
+                            <i class="fa-solid fa-cloud-arrow-down"></i>
+                        </a>
+                        
+
+                        <a href="/music/download_lrc?id=3443412579&source=netease&name=%e6%99%b4%e5%a4%a9&artist=%e8%88%9f%e5%ad%90&album=%e6%99%b4%e5%a4%a9&duration=252&extra=%7B%22song_id%22%3A%223443412579%22%7D"
+                           id="lrc-3443412579" class="btn-circle btn-dl btn-lyric" title="下载歌词" target="_blank" rel="noopener">
+                            <i class="fa-solid fa-file-lines"></i>
+                        </a>
+
+                        
+                            
+                            <a href="/music/download_cover?url=http%3a%2f%2fp1.music.126.net%2fzaNwH72abhQkMgBhvuawDA%3d%3d%2f109951174041028100.jpg&name=%e6%99%b4%e5%a4%a9&artist=%e8%88%9f%e5%ad%90"
+                               class="btn-circle btn-dl btn-cover" title="下载封面" target="_blank" rel="noopener">
+                                <i class="fa-regular fa-image"></i>
+                            </a>
+                            
+                        
+
+                        
+                    </div>
+                </div>
+                
+            </div>
+        </li>
+        
+        
+        
+        
+        
+        <li class="song-card"
+            data-id="2653714443"
+            data-source="netease"
+            data-album-id=""
+            data-album="晴天 (女声版)"
+            data-duration="268"
+            data-name="晴天 (女声版))"
+            data-artist="GYBeat"
+            data-cover="http://p1.music.126.net/umcqPPGdBpDVT8jHzHydJg==/109951173212027336.jpg"
+            data-sort-size=""
+            data-sort-bitrate=""
+            data-extra='{&#34;song_id&#34;:&#34;2653714443&#34;}'>
+
+            <div class="checkbox-wrapper">
+                <input type="checkbox" class="song-checkbox" onclick="event.stopPropagation(); updateBatchToolbar();">
+            </div>
+
+            <div class="cover-wrapper">
+                
+                    <img src="http://p1.music.126.net/umcqPPGdBpDVT8jHzHydJg==/109951173212027336.jpg" alt="晴天 (女声版))" loading="lazy" onerror="this.onerror=null;this.src='data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 120 120%22%3E%3Crect width=%22120%22 height=%22120%22 rx=%2216%22 fill=%22%23eef2f5%22/%3E%3Ccircle cx=%2260%22 cy=%2260%22 r=%2234%22 fill=%22none%22 stroke=%22%23cbd5e1%22 stroke-width=%222%22/%3E%3Ccircle cx=%2260%22 cy=%2260%22 r=%2211%22 fill=%22%2310b981%22/%3E%3C/svg%3E'">
+                
+            </div>
+            <div class="song-info">
+                <h3>
+                    
+                        <a href="https://music.163.com/#/song?id=2653714443" target="_blank" class="song-title-link" title="打开原始链接">晴天 (女声版))</a>
+                    
+                </h3>
+                <div class="artist-line">
+                    <i class="fa-regular fa-user artist-icon"></i>
+                    
+                    
+                        
+                            
+                            <a href="/music/search?q=GYBeat&type=song&exact_artist=GYBeat&sources=netease" class="meta-link artist-link">GYBeat</a>
+                        
+                    
+                    
+                        <span class="meta-separator">&middot;</span>
+                        
+                            <a href="/music/album_jump?name=%E6%99%B4%E5%A4%A9&#43;%28%E5%A5%B3%E5%A3%B0%E7%89%88%29&artist=GYBeat&source=netease" class="meta-link album-link">晴天 (女声版)</a>
+                        
+                    
+                    
+                </div>
+                <div class="tags">
+                    <span class="tag tag-src">netease</span>
+                    <span class="tag tag-duration">04:28</span>
+                    <span class="tag tag-loading" id="size-2653714443">-</span>
+                    <span class="tag tag-loading" id="bitrate-2653714443">-</span>
+                </div>
+            </div>
+
+            <div class="actions">
+                <button type="button" class="btn-circle btn-play" title="播放"
+                        onclick="playAllAndJumpTo(this)">
+                    <i class="fa-solid fa-play"></i>
+                </button>
+
+                
+                <a href="/music/download?id=2653714443&source=netease&name=%e6%99%b4%e5%a4%a9%20%28%e5%a5%b3%e5%a3%b0%e7%89%88%29%29&artist=GYBeat&album=%E6%99%B4%E5%A4%A9&#43;%28%E5%A5%B3%E5%A3%B0%E7%89%88%29&cover=http%3A%2F%2Fp1.music.126.net%2FumcqPPGdBpDVT8jHzHydJg%3D%3D%2F109951173212027336.jpg&extra=%7B%22song_id%22%3A%222653714443%22%7D"
+                   id="dl-2653714443" class="btn-circle btn-dl btn-download btn-primary-download" title="保存到本地目录" target="_blank" rel="noopener">
+                    <i class="fa-solid fa-download"></i>
+                </a>
+                
+
+                
+
+                
+                
+                
+                <button type="button" class="btn-circle btn-switch" title="换源"
+                        onclick="switchSource(this)">
+                    <i class="fa-solid fa-arrows-rotate"></i>
+                </button>
+                
+
+                
+                <button type="button" class="btn-circle btn-fav" title="收藏到自制歌单"
+                        onclick="openAddToCollectionModal(this)">
+                    <i class="fa-regular fa-heart"></i>
+                </button>
+                
+
+                <div class="action-more">
+                    <button type="button" class="btn-circle action-more-toggle" title="更多操作"
+                            aria-label="更多歌曲操作" aria-haspopup="menu" aria-expanded="false"
+                            onclick="toggleSongActionMenu(this, event)">
+                        <i class="fa-solid fa-ellipsis" aria-hidden="true"></i>
+                    </button>
+                    <div class="action-more-menu" role="menu" hidden>
+                        
+                        <a href="/music/download?id=2653714443&source=netease&name=%e6%99%b4%e5%a4%a9%20%28%e5%a5%b3%e5%a3%b0%e7%89%88%29%29&artist=GYBeat&album=%E6%99%B4%E5%A4%A9&#43;%28%E5%A5%B3%E5%A3%B0%E7%89%88%29&cover=http%3A%2F%2Fp1.music.126.net%2FumcqPPGdBpDVT8jHzHydJg%3D%3D%2F109951173212027336.jpg&extra=%7B%22song_id%22%3A%222653714443%22%7D"
+                           id="browser-dl-2653714443" class="btn-circle btn-dl btn-browser-download" title="浏览器下载" target="_blank" rel="noopener">
+                            <i class="fa-solid fa-cloud-arrow-down"></i>
+                        </a>
+                        
+
+                        <a href="/music/download_lrc?id=2653714443&source=netease&name=%e6%99%b4%e5%a4%a9%20%28%e5%a5%b3%e5%a3%b0%e7%89%88%29%29&artist=GYBeat&album=%e6%99%b4%e5%a4%a9%20%28%e5%a5%b3%e5%a3%b0%e7%89%88%29&duration=268&extra=%7B%22song_id%22%3A%222653714443%22%7D"
+                           id="lrc-2653714443" class="btn-circle btn-dl btn-lyric" title="下载歌词" target="_blank" rel="noopener">
+                            <i class="fa-solid fa-file-lines"></i>
+                        </a>
+
+                        
+                            
+                            <a href="/music/download_cover?url=http%3a%2f%2fp1.music.126.net%2fumcqPPGdBpDVT8jHzHydJg%3d%3d%2f109951173212027336.jpg&name=%e6%99%b4%e5%a4%a9%20%28%e5%a5%b3%e5%a3%b0%e7%89%88%29%29&artist=GYBeat"
+                               class="btn-circle btn-dl btn-cover" title="下载封面" target="_blank" rel="noopener">
+                                <i class="fa-regular fa-image"></i>
+                            </a>
+                            
+                        
+
+                        
+                    </div>
+                </div>
+                
+            </div>
+        </li>
+        
+    </ul>
+
+    
+
+
+</div>
+
+
+<div id="cookieModal" class="modal-overlay settings-modal-overlay" style="z-index: 1001;">
+    <div class="modal settings-modal">
+        <div class="modal-header">
+            <div>
+                <h3>系统设置</h3>
+                <p class="settings-modal-subtitle">分类管理播放体验、下载同步与平台 Cookie</p>
+            </div>
+            <div class="modal-close" onclick="closeSystemConfig()"><i class="fa-solid fa-xmark"></i></div>
+        </div>
+        <div class="modal-body settings-modal-body">
+            <div class="settings-tabs" role="tablist" aria-label="设置分类">
+                <button type="button" id="settings-tab-general" class="settings-tab is-active" role="tab" aria-selected="true" aria-controls="settings-panel-general" data-settings-tab="general">
+                    <i class="fa-solid fa-sliders"></i> 常规
+                </button>
+                <button type="button" id="settings-tab-download" class="settings-tab" role="tab" aria-selected="false" aria-controls="settings-panel-download" data-settings-tab="download" tabindex="-1">
+                    <i class="fa-solid fa-download"></i> 下载与同步
+                </button>
+                <button type="button" id="settings-tab-cookies" class="settings-tab" role="tab" aria-selected="false" aria-controls="settings-panel-cookies" data-settings-tab="cookies" tabindex="-1">
+                    <i class="fa-solid fa-cookie-bite"></i> 平台 Cookie
+                </button>
+            </div>
+
+            <section id="settings-panel-general" class="settings-tab-panel" role="tabpanel" aria-labelledby="settings-tab-general" data-settings-panel="general">
+                <div class="cookie-item setting-item">
+                    <label class="setting-toggle" for="setting-floating-lyrics">
+                        <input type="checkbox" id="setting-floating-lyrics">
+                        <span class="setting-switch" aria-hidden="true"></span>
+                        <span class="setting-toggle-text">播放音乐时显示悬浮歌词</span>
+                    </label>
+                    <p class="setting-hint">关闭后，播放音乐时不显示底部悬浮歌词。</p>
+                </div>
+                <div class="cookie-item setting-item">
+                    <label class="setting-toggle" for="setting-normalize-playback-volume">
+                        <input type="checkbox" id="setting-normalize-playback-volume">
+                        <span class="setting-switch" aria-hidden="true"></span>
+                        <span class="setting-toggle-text">播放时统一音量（响度均衡）</span>
+                    </label>
+                    <p class="setting-hint">自动检测不同音源的响度差异并平滑增益补偿（内置防破音限幅），减少切歌时忽大忽小的情况。</p>
+                </div>
+                <div class="cookie-item setting-item appearance-settings">
+                    <div class="settings-section-heading">
+                        <span class="settings-section-icon"><i class="fa-solid fa-palette"></i></span>
+                        <span>
+                            <strong>外观</strong>
+                            <small>主题与颜色即时预览，保存后应用到所有页面</small>
+                        </span>
+                    </div>
+                    <div class="appearance-settings-grid">
+                        <label for="setting-theme-mode">
+                            主题模式
+                            <select id="setting-theme-mode">
+                                <option value="light">浅色</option>
+                                <option value="dark">深色</option>
+                                <option value="system">跟随系统</option>
+                            </select>
+                        </label>
+                        <label for="setting-accent-color">
+                            主色
+                            <span class="color-setting-row">
+                                <input type="color" id="setting-accent-color" value="#10b981" aria-label="自定义主色">
+                                <span class="color-setting-value" id="setting-accent-color-value">#10b981</span>
+                            </span>
+                        </label>
+                        <label for="setting-lyric-highlight-color">
+                            歌词高亮色
+                            <span class="color-setting-row">
+                                <input type="color" id="setting-lyric-highlight-color" value="#10b981" aria-label="自定义歌词高亮色">
+                                <span class="color-setting-value" id="setting-lyric-highlight-color-value">#10b981</span>
+                            </span>
+                        </label>
+                    </div>
+                    <div class="accent-presets" aria-label="主色预设">
+                        <button type="button" class="accent-preset" data-accent-preset="#10b981" aria-label="翡翠绿" aria-pressed="true" style="--swatch:#10b981"></button>
+                        <button type="button" class="accent-preset" data-accent-preset="#3b82f6" aria-label="海蓝" aria-pressed="false" style="--swatch:#3b82f6"></button>
+                        <button type="button" class="accent-preset" data-accent-preset="#8b5cf6" aria-label="紫罗兰" aria-pressed="false" style="--swatch:#8b5cf6"></button>
+                        <button type="button" class="accent-preset" data-accent-preset="#f97316" aria-label="暖橙" aria-pressed="false" style="--swatch:#f97316"></button>
+                        <button type="button" class="accent-preset" data-accent-preset="#ec4899" aria-label="玫红" aria-pressed="false" style="--swatch:#ec4899"></button>
+                    </div>
+                </div>
+                <div class="cookie-item setting-item lyric-appearance-settings">
+                    <div class="settings-section-heading">
+                        <span class="settings-section-icon"><i class="fa-solid fa-font"></i></span>
+                        <span>
+                            <strong>歌词字体</strong>
+                            <small>同时应用到播放器歌词和底部悬浮歌词</small>
+                        </span>
+                    </div>
+                    <div class="lyric-appearance-controls">
+                        <label for="setting-lyric-font-family">
+                            字体
+                            <select id="setting-lyric-font-family">
+                                <option value="system">系统默认</option>
+                                <option value="sans">现代黑体</option>
+                                <option value="serif">宋体 / 衬线</option>
+                                <option value="yahei">微软雅黑</option>
+                                <option value="pingfang">苹方</option>
+                                <option value="source-han">思源黑体 / Noto Sans CJK</option>
+                                <option value="lxgw">霞鹜文楷 / 楷体</option>
+                            </select>
+                        </label>
+                        <label for="setting-lyric-font-size">
+                            字号 <output id="setting-lyric-font-size-value" for="setting-lyric-font-size">24 px</output>
+                            <input type="range" id="setting-lyric-font-size" min="14" max="48" step="1" value="24">
+                        </label>
+                    </div>
+                    <div id="setting-lyric-font-preview" class="lyric-font-preview" aria-live="polite">
+                        示例歌词 · 让每一句都清晰可见
+                    </div>
+                </div>
+                <div class="cookie-item setting-item shortcut-settings">
+                    <div class="settings-section-heading">
+                        <span class="settings-section-icon"><i class="fa-solid fa-keyboard"></i></span>
+                        <span>
+                            <strong>应用内全局快捷键</strong>
+                            <small>焦点不在输入框且未打开弹窗时生效</small>
+                        </span>
+                    </div>
+                    <div class="shortcut-settings-list">
+                        <div class="shortcut-setting-row">
+                            <label for="setting-shortcut-play-pause">播放 / 暂停</label>
+                            <div class="shortcut-capture-control">
+                                <input type="text" id="setting-shortcut-play-pause" data-shortcut-input readonly autocomplete="off" placeholder="未设置">
+                                <button type="button" class="shortcut-clear-btn" data-shortcut-clear="setting-shortcut-play-pause" title="清除播放 / 暂停快捷键"><i class="fa-solid fa-xmark"></i></button>
+                            </div>
+                        </div>
+                        <div class="shortcut-setting-row">
+                            <label for="setting-shortcut-previous">上一首</label>
+                            <div class="shortcut-capture-control">
+                                <input type="text" id="setting-shortcut-previous" data-shortcut-input readonly autocomplete="off" placeholder="未设置">
+                                <button type="button" class="shortcut-clear-btn" data-shortcut-clear="setting-shortcut-previous" title="清除上一首快捷键"><i class="fa-solid fa-xmark"></i></button>
+                            </div>
+                        </div>
+                        <div class="shortcut-setting-row">
+                            <label for="setting-shortcut-next">下一首</label>
+                            <div class="shortcut-capture-control">
+                                <input type="text" id="setting-shortcut-next" data-shortcut-input readonly autocomplete="off" placeholder="未设置">
+                                <button type="button" class="shortcut-clear-btn" data-shortcut-clear="setting-shortcut-next" title="清除下一首快捷键"><i class="fa-solid fa-xmark"></i></button>
+                            </div>
+                        </div>
+                        <div class="shortcut-setting-row">
+                            <label for="setting-shortcut-seek-back">后退 10 秒</label>
+                            <div class="shortcut-capture-control">
+                                <input type="text" id="setting-shortcut-seek-back" data-shortcut-input readonly autocomplete="off" placeholder="未设置">
+                                <button type="button" class="shortcut-clear-btn" data-shortcut-clear="setting-shortcut-seek-back" title="清除后退快捷键"><i class="fa-solid fa-xmark"></i></button>
+                            </div>
+                        </div>
+                        <div class="shortcut-setting-row">
+                            <label for="setting-shortcut-seek-forward">前进 10 秒</label>
+                            <div class="shortcut-capture-control">
+                                <input type="text" id="setting-shortcut-seek-forward" data-shortcut-input readonly autocomplete="off" placeholder="未设置">
+                                <button type="button" class="shortcut-clear-btn" data-shortcut-clear="setting-shortcut-seek-forward" title="清除前进快捷键"><i class="fa-solid fa-xmark"></i></button>
+                            </div>
+                        </div>
+                    </div>
+                    <p id="setting-shortcut-status" class="setting-hint shortcut-settings-hint" aria-live="polite">点击输入框后按下组合键；Backspace / Delete 清空，Esc 取消。PageUp / PageDown 保留给列表翻页。</p>
+                </div>
+                <div class="cookie-item">
+                    <label for="setting-web-page-size">Web 每页条数</label>
+                    <select id="setting-web-page-size" aria-label="Web 每页条数">
+                        <option value="30">30 条/页</option>
+                        <option value="50" selected>50 条/页（默认）</option>
+                        <option value="100">100 条/页</option>
+                        <option value="200">200 条/页</option>
+                        <option value="300">300 条/页</option>
+                        <option value="400">400 条/页</option>
+                        <option value="500">500 条/页</option>
+                    </select>
+                    <p class="setting-hint" style="margin-left: 0;">搜索结果列表每页显示的歌曲数量，默认 50。</p>
+                </div>
+                <div class="cookie-item">
+                    <label for="setting-cli-page-size">CLI 每页条数</label>
+                    <input type="number" id="setting-cli-page-size" min="1" max="200" step="1" placeholder="默认 20">
+                    <p class="setting-hint" style="margin-left: 0;">用于 TUI 分页显示，默认 20。</p>
+                </div>
+                <div class="cookie-item setting-item">
+                    <label class="setting-toggle" for="setting-auto-switch-invalid-sources">
+                        <input type="checkbox" id="setting-auto-switch-invalid-sources">
+                        <span class="setting-switch" aria-hidden="true"></span>
+                        <span class="setting-toggle-text">自动选择无效音源并批量换源</span>
+                    </label>
+                    <p class="setting-hint">音乐列表检测完成后，会自动选中当前列表全部无效歌曲并执行批量换源，默认开启。</p>
+                </div>
+                <div id="desktop-lan-settings-section" class="cookie-item setting-item desktop-lan-settings" style="display: none;">
+                    <div class="settings-section-heading">
+                        <span class="settings-section-icon"><i class="fa-solid fa-wifi"></i></span>
+                        <span>
+                            <strong>桌面常驻与局域网远程控制</strong>
+                            <small>托盘常驻、开机启动与同局域网浏览器遥控</small>
+                        </span>
+                    </div>
+                    <div id="windows-desktop-settings-group" class="desktop-lan-subsettings" style="display: none;">
+                        <label class="setting-toggle" for="setting-close-to-tray">
+                            <input type="checkbox" id="setting-close-to-tray">
+                            <span class="setting-switch" aria-hidden="true"></span>
+                            <span class="setting-toggle-text">关闭窗口时最小化到右下角系统托盘</span>
+                        </label>
+                        <p class="setting-hint">点击关闭按钮后软件保持在后台运行，可点击右下角托盘图标重新打开或右键退出。</p>
+                        <label class="setting-toggle" for="setting-auto-start">
+                            <input type="checkbox" id="setting-auto-start">
+                            <span class="setting-switch" aria-hidden="true"></span>
+                            <span class="setting-toggle-text">随 Windows 开机自动启动</span>
+                        </label>
+                        <p class="setting-hint">登录 Windows 时自动运行 music-dl。</p>
+                        <label class="setting-toggle" for="setting-start-minimized">
+                            <input type="checkbox" id="setting-start-minimized">
+                            <span class="setting-switch" aria-hidden="true"></span>
+                            <span class="setting-toggle-text">启动时自动最小化到系统托盘</span>
+                        </label>
+                        <p class="setting-hint">开机自启或手动启动后直接隐藏到任务栏右下角托盘，不弹出主窗口。</p>
+                    </div>
+                    <label class="setting-toggle" for="setting-lan-control-enabled">
+                        <input type="checkbox" id="setting-lan-control-enabled">
+                        <span class="setting-switch" aria-hidden="true"></span>
+                        <span class="setting-toggle-text">允许同局域网设备通过浏览器远程控制</span>
+                    </label>
+                    <p class="setting-hint">开启后，同一 Wi-Fi / 局域网下的手机或电脑浏览器输入下方 IP+端口即可遥控当前设备的播放与点歌（保存后即时生效）。</p>
+                    <div id="setting-lan-control-urls" class="lan-control-urls" style="display: none;"></div>
+                </div>
+                <button type="button" class="cookie-item setting-item setting-link-row" onclick="openAboutAppModal()">
+                    <span class="setting-link-icon"><i class="fa-solid fa-circle-info"></i></span>
+                    <span class="setting-link-body">
+                        <span class="setting-link-title">关于 go-music-dl</span>
+                        <span class="setting-link-desc">查看当前版本并检查 GitHub 是否有新版</span>
+                    </span>
+                    <i class="fa-solid fa-chevron-right setting-link-chevron" aria-hidden="true"></i>
+                </button>
+                <div class="cookie-item setting-item">
+                    <label class="setting-toggle" for="setting-vg-change-cover">
+                        <input type="checkbox" id="setting-vg-change-cover">
+                        <span class="setting-switch" aria-hidden="true"></span>
+                        <span class="setting-toggle-text">显示“更换封面/背景”按钮</span>
+                    </label>
+                    <p class="setting-hint">控制视频生成弹窗中的本地封面/背景替换入口，默认隐藏。</p>
+                </div>
+                <div class="cookie-item setting-item">
+                    <label class="setting-toggle" for="setting-vg-change-audio">
+                        <input type="checkbox" id="setting-vg-change-audio">
+                        <span class="setting-switch" aria-hidden="true"></span>
+                        <span class="setting-toggle-text">显示“更换音频”按钮</span>
+                    </label>
+                    <p class="setting-hint">控制视频生成弹窗中的本地音频替换入口，默认隐藏。</p>
+                </div>
+                <div class="cookie-item setting-item">
+                    <label class="setting-toggle" for="setting-vg-change-lyric">
+                        <input type="checkbox" id="setting-vg-change-lyric">
+                        <span class="setting-switch" aria-hidden="true"></span>
+                        <span class="setting-toggle-text">显示“更换歌词”按钮</span>
+                    </label>
+                    <p class="setting-hint">控制视频生成弹窗中的本地歌词替换入口，默认隐藏。</p>
+                </div>
+                <div class="cookie-item setting-item">
+                    <label class="setting-toggle" for="setting-vg-export-video">
+                        <input type="checkbox" id="setting-vg-export-video">
+                        <span class="setting-switch" aria-hidden="true"></span>
+                        <span class="setting-toggle-text">显示“导出视频”按钮</span>
+                    </label>
+                    <p class="setting-hint">控制视频生成弹窗中的导出视频入口，默认隐藏。</p>
+                </div>
+            </section>
+
+            <section id="settings-panel-download" class="settings-tab-panel" role="tabpanel" aria-labelledby="settings-tab-download" data-settings-panel="download" hidden>
+                <div class="cookie-item setting-item">
+                    <label class="setting-toggle" for="setting-embed-download">
+                        <input type="checkbox" id="setting-embed-download">
+                        <span class="setting-switch" aria-hidden="true"></span>
+                        <span class="setting-toggle-text">下载时内嵌元数据（封面、歌词）</span>
+                    </label>
+                    <p class="setting-hint">影响“保存到本地目录”和“浏览器下载”两种方式；播放始终使用流式下载，不内嵌元数据。</p>
+                </div>
+                <div class="cookie-item">
+                    <label>默认音质</label>
+                    <div id="setting-audio-quality-sources" class="audio-quality-source-list"
+                         data-source-order="netease,qq,kugou,kuwo,migu,soda,apple,spotify,qianqian,joox,bilibili,fivesing,jamendo,local"
+                         aria-describedby="setting-default-audio-quality-hint"></div>
+                    <p id="setting-default-audio-quality-hint" class="setting-hint" style="margin-left: 0;">全部音质档位始终显示；灰色档位表示当前 Cookie 不可用。单曲缺少所选档位时会自动向下回退到可播放档位。</p>
+                </div>
+                <div class="cookie-item setting-item">
+                    <label class="setting-toggle" for="setting-download-lyrics-to-local">
+                        <input type="checkbox" id="setting-download-lyrics-to-local">
+                        <span class="setting-switch" aria-hidden="true"></span>
+                        <span class="setting-toggle-text">保存音乐时同时生成同名 LRC</span>
+                    </label>
+                    <p class="setting-hint">开启后保存音乐会在音频同目录生成标准 LRC，歌词按钮也会直接保存到本地目录；关闭时保留浏览器下载。已有同名歌词不会被覆盖。</p>
+                </div>
+                <div class="cookie-item">
+                    <label for="setting-download-dir">本地下载目录</label>
+                    <div class="download-dir-control">
+                        <select id="setting-download-dir-preset" aria-label="本地下载目录预设" aria-describedby="setting-download-dir-hint">
+                            <option value="data/downloads">PC 默认：data/downloads</option>
+                            <option value="downloads">PC 简洁：downloads</option>
+                            <option value="D:/Music/Downloads">PC 示例：D:/Music/Downloads</option>
+                            <option value="/home/appuser/data">Docker 默认：/home/appuser/data</option>
+                            <option value="/sdcard/Music">Android 默认：/sdcard/Music</option>
+                            <option value="/storage/emulated/0/Music">Android 兼容：/storage/emulated/0/Music</option>
+                            <option value="/sdcard/Download">Android 下载：/sdcard/Download</option>
+                            <option value="__custom__">自定义目录...</option>
+                        </select>
+                        <div style="display:flex;gap:6px;align-items:center;">
+                            <input type="text" id="setting-download-dir" aria-describedby="setting-download-dir-hint" placeholder="例如: data/downloads、D:/Music/Downloads 或 /sdcard/Music" style="flex:1;">
+                            <button type="button" class="btn-pill" onclick="pickDownloadFolder()" title="选择文件夹" style="white-space:nowrap;font-size:12px;padding:4px 10px;">
+                                <i class="fa-solid fa-folder-open"></i>
+                            </button>
+                            <button type="button" class="btn-pill" onclick="openDownloadDirectory()" title="打开已保存的下载目录" style="white-space:nowrap;font-size:12px;padding:4px 10px;">
+                                <i class="fa-solid fa-arrow-up-right-from-square"></i>
+                            </button>
+                        </div>
+                    </div>
+                    <p id="setting-download-dir-hint" class="setting-hint" style="margin-left: 0;">选择预设会自动填入路径，也可以手填相对目录或绝对目录。Docker 部署推荐 <code>/home/appuser/data</code>。</p>
+                </div>
+                <div class="cookie-item">
+                    <label for="setting-download-filename-template">音乐文件名模板</label>
+                    <input type="text" id="setting-download-filename-template" placeholder="{artist} - {name}">
+                    <p class="setting-hint" style="margin-left: 0;">支持 <code>{name}</code>、<code>{artist}</code>、<code>{album_artist}</code>、<code>{album}</code>、<code>{source}</code>、<code>{id}</code>、<code>{ext}</code>。专辑艺人不可用时自动使用普通艺人；未写 <code>{ext}</code> 时会自动追加扩展名；可用 <code>/</code> 或 <code>\</code> 创建相对子目录，例如 <code>{album_artist}/{album}/{name} - {artist}.{ext}</code>。</p>
+                </div>
+                <div class="cookie-item">
+                    <label for="setting-download-tip-duration">下载提示显示时长</label>
+                    <select id="setting-download-tip-duration" aria-label="下载提示显示时长">
+                        <option value="3">3 秒</option>
+                        <option value="5">5 秒</option>
+                        <option value="8" selected>8 秒（默认）</option>
+                        <option value="10">10 秒</option>
+                        <option value="15">15 秒</option>
+                        <option value="30">30 秒</option>
+                    </select>
+                    <p class="setting-hint" style="margin-left: 0;">下载完成、失败和批量下载提示会自动关闭，仍可随时手动关闭。</p>
+                </div>
+                <div class="cookie-item setting-item">
+                    <label class="setting-toggle" for="setting-auto-cache-on-play">
+                        <input type="checkbox" id="setting-auto-cache-on-play">
+                        <span class="setting-switch" aria-hidden="true"></span>
+                        <span class="setting-toggle-text">播放时自动缓存本地音乐</span>
+                    </label>
+                    <p class="setting-hint">开启后，在线歌曲开始播放时会后台保存到本地下载目录；默认关闭，避免持续占用储存空间。</p>
+                </div>
+                <div class="cookie-item setting-item search-filter-settings">
+                    <div class="settings-section-heading">
+                        <span class="settings-section-icon"><i class="fa-solid fa-filter"></i></span>
+                        <span>
+                            <strong>搜索结果清理</strong>
+                            <small>在分页和批量操作之前过滤不需要的版本</small>
+                        </span>
+                    </div>
+                    <label class="setting-toggle" for="setting-filter-version-keywords">
+                        <input type="checkbox" id="setting-filter-version-keywords">
+                        <span class="setting-switch" aria-hidden="true"></span>
+                        <span class="setting-toggle-text">按歌名关键词过滤版本</span>
+                    </label>
+                    <p class="setting-hint">匹配歌名中包含关键词的歌曲，不区分英文大小写。</p>
+                </div>
+                <div class="cookie-item">
+                    <label for="setting-version-filter-keywords">版本关键词</label>
+                    <input type="text" id="setting-version-filter-keywords" value="Live, Remix, Demo" maxlength="240" aria-describedby="setting-version-filter-keywords-hint" placeholder="Live, Remix, Demo">
+                    <p id="setting-version-filter-keywords-hint" class="setting-hint" style="margin-left: 0;">可用中文逗号、英文逗号、分号或换行分隔，例如：Live，Remix；Demo。</p>
+                </div>
+                <div class="cookie-item setting-item">
+                    <label class="setting-toggle" for="setting-filter-short-tracks">
+                        <input type="checkbox" id="setting-filter-short-tracks">
+                        <span class="setting-switch" aria-hidden="true"></span>
+                        <span class="setting-toggle-text">过滤试听版和 60 秒及以下歌曲</span>
+                    </label>
+                    <p class="setting-hint">同时识别平台返回的试听 / VIP 播放限制；时长未知（0 秒）的正常条目会保留。</p>
+                </div>
+                <div class="cookie-item setting-item">
+                    <label class="setting-toggle" for="setting-normalize-chinese-variants">
+                        <input type="checkbox" id="setting-normalize-chinese-variants">
+                        <span class="setting-switch" aria-hidden="true"></span>
+                        <span class="setting-toggle-text">下载文件名统一为简体中文</span>
+                    </label>
+                    <p class="setting-hint">会清理歌名、歌手和专辑中的零宽字符，并把繁体转为简体。下载去重始终做该归一化，避免“久石让 / 久石讓”重复下载。</p>
+                </div>
+                <button type="button" class="cookie-item setting-item setting-link-row" onclick="openDownloadRecordsModal()">
+                    <span class="setting-link-icon"><i class="fa-solid fa-download"></i></span>
+                    <span class="setting-link-body">
+                        <span class="setting-link-title">下载记录</span>
+                        <span class="setting-link-desc">查看下载任务历史（成功 / 跳过 / 失败）</span>
+                    </span>
+                    <i class="fa-solid fa-chevron-right setting-link-chevron" aria-hidden="true"></i>
+                </button>
+                <div class="cookie-item setting-item">
+                    <label class="setting-toggle" for="setting-webdav-enabled">
+                        <input type="checkbox" id="setting-webdav-enabled">
+                        <span class="setting-switch" aria-hidden="true"></span>
+                        <span class="setting-toggle-text">下载时同步到 WebDAV</span>
+                    </label>
+                    <p class="setting-hint">保存到本地目录或浏览器下载时，同时上传到已配置的 WebDAV。</p>
+                </div>
+                <div id="webdav-settings-fields" style="display: none;">
+                    <div class="cookie-item">
+                        <label for="setting-webdav-url">WebDAV 地址</label>
+                        <input type="url" id="setting-webdav-url" placeholder="http://127.0.0.1:18081/dav" autocomplete="off">
+                        <p class="setting-hint" style="margin-left: 0;">测试示例：<code>http://127.0.0.1:18081/dav</code>，不需要域名。</p>
+                    </div>
+                    <div class="cookie-item">
+                        <label for="setting-webdav-username">用户名</label>
+                        <input type="text" id="setting-webdav-username" autocomplete="username">
+                    </div>
+                    <div class="cookie-item">
+                        <label for="setting-webdav-password">密码</label>
+                        <input type="password" id="setting-webdav-password" autocomplete="new-password" placeholder="留空则保留已保存密码">
+                        <p class="setting-hint" style="margin-left: 0;">密码只保存在服务器配置中，不会回显到页面。</p>
+                    </div>
+                    <div class="cookie-item">
+                        <label for="setting-webdav-dir">远端目录</label>
+                        <input type="text" id="setting-webdav-dir" value="music-dl" placeholder="music-dl">
+                        <p class="setting-hint" style="margin-left: 0;">上传到 WebDAV 下的子目录，默认 <code>music-dl</code>。</p>
+                    </div>
+                </div>
+            </section>
+
+            <section id="settings-panel-cookies" class="settings-tab-panel" role="tabpanel" aria-labelledby="settings-tab-cookies" data-settings-panel="cookies" hidden>
+                <p class="settings-panel-hint">Cookie 只保存在当前服务器的配置库中。平台登录后通常可获得更完整的音质和歌单信息。</p>
+                <div class="cookie-capture-guide">
+                    <strong>手动获取 Cookie：</strong>先在新标签页登录下方平台，按 <kbd>F12</kbd> 打开开发者工具并切到“网络”，刷新页面后选择同域请求，在“请求标头”中复制完整的 <code>Cookie</code> 值。只粘贴冒号后的值，不要带 <code>Cookie:</code> 前缀。
+                </div>
+                <div class="cookie-list">
+                    
+                    
+                    <div class="cookie-item">
+                        <label>netease</label>
+                        <div class="cookie-input-row">
+                            <input type="text" id="cookie-netease" placeholder="在此粘贴 Cookie..." aria-describedby="cookie-hint-netease">
+                            
+                            
+                            <button type="button" class="cookie-qr-btn" onclick="startQRLogin('netease')"><i class="fa-solid fa-qrcode"></i> 扫码</button>
+                            
+                            
+                        </div>
+                        
+                        <p id="cookie-hint-netease" class="setting-hint cookie-source-hint">
+                            手动获取：登录 <a href="https://music.163.com" target="_blank" rel="noopener noreferrer">网易云音乐</a>，在开发者工具“网络”面板筛选 <code>music.163.com</code> 的请求并复制完整 Cookie。登录后打开任意歌曲或歌单页面，筛选同域请求。
+                        </p>
+                        
+                    </div>
+                    
+                    
+                    
+                    <div class="cookie-item">
+                        <label>qq</label>
+                        <div class="cookie-input-row">
+                            <input type="text" id="cookie-qq" placeholder="在此粘贴 Cookie..." aria-describedby="cookie-hint-qq">
+                            
+                            
+                            <button type="button" class="cookie-qr-btn" onclick="startQRLogin('qq')"><i class="fa-brands fa-qq"></i> QQ扫码</button>
+                            
+                            
+                            <button type="button" class="cookie-qr-btn cookie-qr-btn-wx" onclick="startQRLogin('qq_wx')"><i class="fa-brands fa-weixin"></i> 微信扫码</button>
+                            
+                            
+                        </div>
+                        
+                        <p id="cookie-hint-qq" class="setting-hint cookie-source-hint">
+                            手动获取：登录 <a href="https://y.qq.com" target="_blank" rel="noopener noreferrer">QQ音乐</a>，在开发者工具“网络”面板筛选 <code>u.y.qq.com</code> 的请求并复制完整 Cookie。登录并播放一首歌后筛选该域请求；也可使用右侧 QQ / 微信扫码登录。
+                        </p>
+                        
+                    </div>
+                    
+                    
+                    
+                    <div class="cookie-item">
+                        <label>kugou</label>
+                        <div class="cookie-input-row">
+                            <input type="text" id="cookie-kugou" placeholder="在此粘贴 Cookie..." aria-describedby="cookie-hint-kugou">
+                            
+                            
+                            <button type="button" class="cookie-qr-btn" onclick="startQRLogin('kugou')"><i class="fa-solid fa-qrcode"></i> 扫码</button>
+                            
+                            
+                        </div>
+                        
+                        <p id="cookie-hint-kugou" class="setting-hint cookie-source-hint">
+                            手动获取：登录 <a href="https://www.kugou.com" target="_blank" rel="noopener noreferrer">酷狗音乐</a>，在开发者工具“网络”面板筛选 <code>www.kugou.com</code> 的请求并复制完整 Cookie。登录后打开任意歌单或播放页，筛选 /api/ 请求。
+                        </p>
+                        
+                    </div>
+                    
+                    
+                    
+                    <div class="cookie-item">
+                        <label>kuwo</label>
+                        <div class="cookie-input-row">
+                            <input type="text" id="cookie-kuwo" placeholder="在此粘贴 Cookie..." aria-describedby="cookie-hint-kuwo">
+                            
+                            
+                            
+                        </div>
+                        
+                        <p id="cookie-hint-kuwo" class="setting-hint cookie-source-hint">
+                            手动获取：登录 <a href="https://www.kuwo.cn" target="_blank" rel="noopener noreferrer">酷我音乐</a>，在开发者工具“网络”面板筛选 <code>www.kuwo.cn</code> 的请求并复制完整 Cookie。登录并播放一首歌，筛选同域请求。
+                        </p>
+                        
+                    </div>
+                    
+                    
+                    
+                    <div class="cookie-item">
+                        <label>migu</label>
+                        <div class="cookie-input-row">
+                            <input type="text" id="cookie-migu" placeholder="在此粘贴 Cookie..." aria-describedby="cookie-hint-migu">
+                            
+                            
+                            
+                        </div>
+                        
+                        <p id="cookie-hint-migu" class="setting-hint cookie-source-hint">
+                            手动获取：登录 <a href="https://music.migu.cn" target="_blank" rel="noopener noreferrer">咪咕音乐</a>，在开发者工具“网络”面板筛选 <code>music.migu.cn</code> 的请求并复制完整 Cookie。登录并播放一首歌，筛选同域的音乐接口请求。
+                        </p>
+                        
+                    </div>
+                    
+                    
+                    
+                    <div class="cookie-item">
+                        <label>soda</label>
+                        <div class="cookie-input-row">
+                            <input type="text" id="cookie-soda" placeholder="在此粘贴 Cookie..." aria-describedby="cookie-hint-soda">
+                            
+                            
+                            
+                        </div>
+                        
+                        <p id="cookie-hint-soda" class="setting-hint cookie-source-hint">
+                            手动获取：登录 <a href="https://www.qishui.com" target="_blank" rel="noopener noreferrer">汽水音乐</a>，在开发者工具“网络”面板筛选 <code>api.qishui.com</code> 的请求并复制完整 Cookie。登录并播放一首歌，筛选 api.qishui.com/luna/ 请求；扫码登录成功后也会自动保存 Cookie。
+                        </p>
+                        
+                    </div>
+                    
+                    
+                    
+                    <div class="cookie-item">
+                        <label>apple</label>
+                        <div class="cookie-input-row">
+                            <input type="text" id="cookie-apple" placeholder="在此粘贴 Cookie..." aria-describedby="cookie-hint-apple">
+                            
+                            
+                            
+                        </div>
+                        
+                        <p id="cookie-hint-apple" class="setting-hint cookie-source-hint">
+                            手动获取：登录 <a href="https://music.apple.com" target="_blank" rel="noopener noreferrer">Apple Music</a>，在开发者工具“网络”面板筛选 <code>amp-api.music.apple.com</code> 的请求并复制完整 Cookie。登录后播放一首歌并刷新页面，筛选该域请求；Cookie 中至少应包含 media-user-token。
+                        </p>
+                        
+                    </div>
+                    
+                    
+                    
+                    <div class="cookie-item">
+                        <label>spotify</label>
+                        <div class="cookie-input-row">
+                            <input type="text" id="cookie-spotify" placeholder="在此粘贴 Cookie..." aria-describedby="cookie-hint-spotify">
+                            
+                            
+                            
+                        </div>
+                        
+                        <p id="cookie-hint-spotify" class="setting-hint cookie-source-hint">
+                            手动获取：登录 <a href="https://open.spotify.com" target="_blank" rel="noopener noreferrer">Spotify</a>，在开发者工具“网络”面板筛选 <code>api.spotify.com</code> 的请求并复制完整 Cookie。No credentials are required for song, album, and playlist search, public link parsing, charts, or lyrics. Searches use Spotify&#39;s anonymous Web Player when no credentials are configured. Optional official JSON: {&#34;client_id&#34;:&#34;...&#34;,&#34;client_secret&#34;:&#34;...&#34;,&#34;refresh_token&#34;:&#34;...&#34;,&#34;market&#34;:&#34;US&#34;}; personal playlists still require OAuth. Full tracks remain DRM protected and only public previews can be played or downloaded.
+                        </p>
+                        
+                    </div>
+                    
+                    
+                    
+                    <div class="cookie-item">
+                        <label>qianqian</label>
+                        <div class="cookie-input-row">
+                            <input type="text" id="cookie-qianqian" placeholder="在此粘贴 Cookie..." aria-describedby="cookie-hint-qianqian">
+                            
+                            
+                            
+                        </div>
+                        
+                        <p id="cookie-hint-qianqian" class="setting-hint cookie-source-hint">
+                            手动获取：登录 <a href="https://music.taihe.com" target="_blank" rel="noopener noreferrer">千千音乐</a>，在开发者工具“网络”面板筛选 <code>music.taihe.com</code> 的请求并复制完整 Cookie。登录并播放一首歌，筛选同域请求。
+                        </p>
+                        
+                    </div>
+                    
+                    
+                    
+                    <div class="cookie-item">
+                        <label>joox</label>
+                        <div class="cookie-input-row">
+                            <input type="text" id="cookie-joox" placeholder="在此粘贴 Cookie..." aria-describedby="cookie-hint-joox">
+                            
+                            
+                            
+                        </div>
+                        
+                        <p id="cookie-hint-joox" class="setting-hint cookie-source-hint">
+                            手动获取：登录 <a href="https://www.joox.com" target="_blank" rel="noopener noreferrer">JOOX</a>，在开发者工具“网络”面板筛选 <code>www.joox.com</code> 的请求并复制完整 Cookie。登录并播放一首歌，筛选同域请求。
+                        </p>
+                        
+                    </div>
+                    
+                    
+                    
+                    <div class="cookie-item">
+                        <label>bilibili</label>
+                        <div class="cookie-input-row">
+                            <input type="text" id="cookie-bilibili" placeholder="在此粘贴 Cookie..." aria-describedby="cookie-hint-bilibili">
+                            
+                            
+                            <button type="button" class="cookie-qr-btn" onclick="startQRLogin('bilibili')"><i class="fa-solid fa-qrcode"></i> 扫码</button>
+                            
+                            
+                        </div>
+                        
+                        <p id="cookie-hint-bilibili" class="setting-hint cookie-source-hint">
+                            手动获取：登录 <a href="https://www.bilibili.com" target="_blank" rel="noopener noreferrer">Bilibili</a>，在开发者工具“网络”面板筛选 <code>api.bilibili.com</code> 的请求并复制完整 Cookie。登录并播放任意视频或音频，筛选该域请求；Cookie 中通常包含 SESSDATA。
+                        </p>
+                        
+                    </div>
+                    
+                    
+                    
+                    <div class="cookie-item">
+                        <label>fivesing</label>
+                        <div class="cookie-input-row">
+                            <input type="text" id="cookie-fivesing" placeholder="在此粘贴 Cookie..." aria-describedby="cookie-hint-fivesing">
+                            
+                            
+                            
+                        </div>
+                        
+                        <p id="cookie-hint-fivesing" class="setting-hint cookie-source-hint">
+                            手动获取：登录 <a href="https://5sing.kugou.com" target="_blank" rel="noopener noreferrer">5sing</a>，在开发者工具“网络”面板筛选 <code>5sing.kugou.com</code> 的请求并复制完整 Cookie。登录后打开歌曲或歌单页面，筛选同域请求。
+                        </p>
+                        
+                    </div>
+                    
+                    
+                    
+                    <div class="cookie-item">
+                        <label>jamendo</label>
+                        <div class="cookie-input-row">
+                            <input type="text" id="cookie-jamendo" placeholder="在此粘贴 Cookie..." aria-describedby="cookie-hint-jamendo">
+                            
+                            
+                            
+                        </div>
+                        
+                        <p id="cookie-hint-jamendo" class="setting-hint cookie-source-hint">
+                            手动获取：登录 <a href="https://www.jamendo.com" target="_blank" rel="noopener noreferrer">Jamendo (CC)</a>，在开发者工具“网络”面板筛选 <code>www.jamendo.com</code> 的请求并复制完整 Cookie。普通试听通常不需要 Cookie；需要账号态时登录后筛选同域请求。
+                        </p>
+                        
+                    </div>
+                    
+                    
+                    
+                    
+                </div>
+                <div class="settings-panel-subtitle">汽水音乐整曲取流（会员音质）</div>
+                <p class="settings-panel-hint">
+                    汽水会员曲目的整曲流走 App 端点，需要 Cookie + 应用级签名头（x-helios / x-medusa）。
+                    默认使用本机签名器：随用随起调用汽水官方客户端的 bdms.node，不需要任何常驻服务（装过客户端即自动可用）。
+                    下面的地址留空即用本机签名器；填了地址则改用远程签名服务（参考 sodam 的 <code>/sign</code>）；
+                    两者都不可用时才走公开接口（免费整曲，会员曲目为试听片段）。
+                </p>
+                <p class="setting-hint" id="setting-soda-local-signer-state" style="margin-left: 0;"></p>
+                <div class="cookie-item">
+                    <label for="setting-soda-client-dir">汽水音乐安装目录（可选）</label>
+                    <input type="text" id="setting-soda-client-dir" placeholder="例如 C:\Users\你\AppData\Local\Programs\Soda Music\3.1.0" autocomplete="off" spellcheck="false">
+                    <p class="setting-hint" style="margin-left: 0;">填写包含 <code>SodaMusic.exe</code> 和 <code>resources\app.asar.unpacked\bdms.node</code> 的版本目录；留空自动探测默认位置。环境变量 <code>QISHUI_CLIENT_DIR</code> 优先于此处设置。</p>
+                </div>
+                <div class="cookie-item">
+                    <label for="setting-soda-signer-url">远程签名服务地址（可选）</label>
+                    <input type="url" id="setting-soda-signer-url" placeholder="留空 = 使用本机签名器" autocomplete="off">
+                    <p class="setting-hint" style="margin-left: 0;">远程签名器会看到本次请求的完整请求头（含 Cookie），请只指向自己信任的实例。</p>
+                </div>
+                <div class="cookie-item">
+                    <label for="setting-soda-signer-token">签名服务 Token</label>
+                    <input type="password" id="setting-soda-signer-token" placeholder="留空则保留已保存的 Token" autocomplete="new-password">
+                </div>
+            </section>
+
+            <div class="settings-save-bar">
+                <button type="button" id="settings-save-button" class="btn-save" onclick="saveCookies()">保存设置</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div id="scheduledPlaybackModal" class="modal-overlay scheduled-playback-overlay">
+    <div class="modal scheduled-playback-modal" role="dialog" aria-modal="true" aria-labelledby="scheduled-playback-title" aria-describedby="scheduled-playback-description">
+        <div class="modal-header">
+            <div>
+                <h3 id="scheduled-playback-title"><i class="fa-solid fa-stopwatch" aria-hidden="true"></i> 定时停止</h3>
+                <p id="scheduled-playback-description" class="scheduled-playback-subtitle">到指定时间自动暂停播放，保留当前播放清单</p>
+            </div>
+            <button type="button" class="modal-close" onclick="closeScheduledPlaybackModal()" aria-label="关闭定时停止设置">
+                <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+            </button>
+        </div>
+        <form id="scheduled-playback-form" class="modal-body scheduled-playback-body" onsubmit="return saveScheduledPlayback(event)">
+            <div class="scheduled-playback-status" aria-live="polite">
+                <span class="scheduled-playback-status-icon"><i class="fa-solid fa-stopwatch" aria-hidden="true"></i></span>
+                <span>
+                    <strong id="scheduled-playback-status-title">尚未设置定时停止</strong>
+                    <small id="scheduled-playback-status-copy">选择时间后，播放器会在到点时自动暂停，播放清单会保留。</small>
+                </span>
+            </div>
+
+            <div class="scheduled-playback-fields">
+                <label for="scheduled-playback-time">
+                    停止时间
+                    <input type="time" id="scheduled-playback-time" step="60" required>
+                </label>
+            </div>
+
+            <div class="scheduled-playback-presets" aria-label="快速设置停止时间">
+                <button type="button" class="btn-pill" data-scheduled-playback-minutes="5" aria-pressed="false">5 分钟后</button>
+                <button type="button" class="btn-pill" data-scheduled-playback-minutes="15" aria-pressed="false">15 分钟后</button>
+                <button type="button" class="btn-pill" data-scheduled-playback-minutes="30" aria-pressed="false">30 分钟后</button>
+                <button type="button" class="btn-pill" data-scheduled-playback-minutes="60" aria-pressed="false">1 小时后</button>
+            </div>
+
+            <div id="scheduled-playback-active" class="scheduled-playback-active" hidden>
+                <span>
+                    <strong id="scheduled-playback-active-target"></strong>
+                    <small id="scheduled-playback-active-countdown"></small>
+                </span>
+                <button type="button" class="btn-pill btn-pill-danger" onclick="cancelScheduledPlayback()">
+                    <i class="fa-solid fa-ban" aria-hidden="true"></i> 取消定时
+                </button>
+            </div>
+
+            <p class="setting-hint scheduled-playback-hint">
+                定时任务保存在当前设备，刷新页面后会恢复。网页或桌面端需要保持运行；若所选时间已经过去，将在明天同一时间暂停。
+            </p>
+
+            <div class="scheduled-playback-actions">
+                <button type="button" class="btn-pill" onclick="closeScheduledPlaybackModal()">关闭</button>
+                <button type="submit" class="btn-pill btn-pill-primary">
+                    <i class="fa-solid fa-check" aria-hidden="true"></i> 设置停止
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div id="appUpdateModal" class="modal-overlay" style="z-index: 1008;">
+    <div class="modal app-update-modal">
+        <div class="modal-header">
+            <div>
+                <h3 id="appUpdateTitle">检查更新</h3>
+                <p id="appUpdateSummary" class="app-update-summary">正在读取 GitHub 版本信息</p>
+            </div>
+            <div class="modal-close" onclick="closeUpdateModal()"><i class="fa-solid fa-xmark"></i></div>
+        </div>
+        <div class="modal-body">
+            <span id="updateCheckStatus" class="setting-inline-status"></span>
+            <div class="update-modal-actions">
+                <button type="button" class="btn-pill btn-pill-dl" onclick="closeUpdateModal()">关闭</button>
+                <button type="button" id="appUpdateOpenRepoBtn" class="btn-pill btn-pill-primary" onclick="openLatestUpdatePage('release')"><i class="fa-solid fa-arrow-up-right-from-square"></i> 打开发布页</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div id="qrLoginModal" class="modal-overlay" style="z-index: 1007;">
+    <div class="modal qr-login-modal">
+        <div class="modal-header">
+            <h3 id="qrLoginTitle">扫码登录</h3>
+            <div class="modal-close" onclick="closeQRLoginModal()"><i class="fa-solid fa-xmark"></i></div>
+        </div>
+        <div class="modal-body">
+            <div class="qr-login-card">
+                <div class="qr-login-frame">
+                    <canvas id="qrLoginCanvas" width="260" height="260"></canvas>
+                    <img id="qrLoginImage" class="qr-login-image" alt="扫码登录二维码">
+                    <div id="qrLoginLoading" class="qr-login-loading">正在生成二维码...</div>
+                </div>
+                <div id="qrLoginStatus" class="qr-login-status">请稍候</div>
+                <div id="qrLoginSMSPanel" class="qr-login-sms" style="display: none;">
+                    <div class="qr-login-sms-row">
+                        <input id="qrLoginSMSCode" class="qr-login-sms-input" type="text" inputmode="numeric" maxlength="8" placeholder="输入验证码">
+                        <button id="qrLoginSendSMSBtn" type="button" class="btn-pill btn-pill-primary" onclick="sendSodaSMSCode()">发送验证码</button>
+                    </div>
+                    <button id="qrLoginValidateSMSBtn" type="button" class="btn-pill btn-pill-dl qr-login-sms-submit" onclick="validateSodaSMSCode()">确认登录</button>
+                </div>
+                <div class="qr-login-actions">
+                    <button type="button" class="btn-pill btn-pill-primary" onclick="restartQRLogin()"><i class="fa-solid fa-rotate-right"></i> 刷新二维码</button>
+                    <button type="button" class="btn-pill btn-pill-dl" onclick="closeQRLoginModal()">关闭</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div id="editCollectionModal" class="modal-overlay" style="z-index: 1005;">
+    <div class="modal" style="max-width: 400px;">
+        <div class="modal-header">
+            <h3 id="editColTitle">新建歌单</h3>
+            <div class="modal-close" onclick="document.getElementById('editCollectionModal').style.display='none'"><i class="fa-solid fa-xmark"></i></div>
+        </div>
+        <div class="modal-body">
+            <input type="hidden" id="editColId">
+            <div class="cookie-item">
+                <label>歌单名称 <span style="color:#e53e3e;">*</span></label>
+                <input type="text" id="editColName" placeholder="例如: 睡前听的歌" maxlength="30">
+            </div>
+            <div class="cookie-item">
+                <label>描述</label>
+                <input type="text" id="editColDesc" placeholder="简单描述一下...">
+            </div>
+            <div class="cookie-item">
+                <label>封面图片 (URL)</label>
+                <input type="text" id="editColCover" placeholder="留空则自动生成随机封面">
+            </div>
+            <button type="button" class="btn-save" onclick="saveCollection()">保存歌单</button>
+        </div>
+    </div>
+</div>
+
+<div id="addToCollectionModal" class="modal-overlay" style="z-index: 10010;">
+    <div class="modal" style="max-width: 400px;">
+        <div class="modal-header">
+            <h3>收藏到我的歌单</h3>
+            <div class="modal-close" onclick="document.getElementById('addToCollectionModal').style.display='none'"><i class="fa-solid fa-xmark"></i></div>
+        </div>
+        <div class="modal-body">
+            <div style="margin-bottom: 15px; display: flex; justify-content: space-between; align-items: center;">
+                <span style="font-size: 14px; color: var(--text-sub);">选择或管理歌单</span>
+                <button class="btn-pill btn-pill-primary" style="padding: 6px 12px; font-size: 12px;" onclick="showEditCollectionModal()">
+                    <i class="fa-solid fa-plus"></i> 新建
+                </button>
+            </div>
+            <div id="addColList"></div>
+        </div>
+    </div>
+</div>
+
+<div id="downloadRecordsModal" class="modal-overlay utility-modal-overlay">
+    <div class="modal utility-modal download-records-modal">
+        <div class="modal-header">
+            <div>
+                <h3><i class="fa-solid fa-download"></i> 下载管理</h3>
+                <p class="download-records-subtitle">任务自动保存，重启后继续；中断歌曲会重新下载。</p>
+            </div>
+            <div class="modal-close" onclick="closeDownloadRecordsModal()"><i class="fa-solid fa-xmark"></i></div>
+        </div>
+        <div class="modal-body">
+            <div class="queue-tabs" role="tablist" aria-label="下载管理">
+                <button type="button" role="tab" data-download-tab="queue" aria-selected="true" onclick="switchDownloadManagerTab('queue')">下载队列</button>
+                <button type="button" role="tab" data-download-tab="history" aria-selected="false" onclick="switchDownloadManagerTab('history')">历史记录</button>
+            </div>
+            <section id="download-queue-panel">
+                <div id="download-queue-summary" aria-live="polite"></div>
+                <div class="utility-modal-toolbar queue-toolbar">
+                    <div class="queue-filter">
+                        <label for="download-queue-filter">显示任务</label>
+                        <select id="download-queue-filter" onchange="downloadQueueFilter=this.value;loadDownloadQueue(1)"><option value="">全部</option><option value="active">等待与下载中</option><option value="success">成功</option><option value="skipped">跳过</option><option value="failed">失败</option><option value="canceled">已取消</option></select>
+                    </div>
+                    <div class="utility-modal-actions queue-toolbar-actions">
+                        <button type="button" class="btn-pill queue-refresh" onclick="loadDownloadQueue()"><i class="fa-solid fa-rotate-right" aria-hidden="true"></i> 刷新</button>
+                        <button type="button" class="btn-pill btn-pill-danger" onclick="clearDownloadQueue()"><i class="fa-solid fa-trash-can" aria-hidden="true"></i> 清空任务</button>
+                    </div>
+                </div>
+                <p class="queue-note">关闭此面板不会停止下载。重启应用后自动恢复等待任务；此处显示任务状态和总体进度。</p>
+                <p id="download-queue-error" role="status"></p>
+                <div id="download-queue-list" class="utility-modal-list"></div>
+                <nav id="download-queue-pagination" class="utility-modal-pagination" aria-label="下载队列分页"></nav>
+            </section>
+            <section id="download-history-panel" hidden>
+            <div class="utility-modal-toolbar download-records-toolbar">
+                <span id="download-records-count" class="utility-modal-count download-records-count">加载中...</span>
+                <div class="utility-modal-actions download-records-actions">
+                    <button type="button" class="btn-pill btn-pill-danger" onclick="clearDownloadRecords()">
+                        <i class="fa-solid fa-trash-can"></i> 清空记录
+                    </button>
+                </div>
+            </div>
+            <div id="download-records-list" class="utility-modal-list download-records-list"></div>
+            <nav id="download-records-pagination" class="utility-modal-pagination" aria-label="下载记录分页"></nav>
+            </section>
+        </div>
+    </div>
+</div>
+
+
+<div id="playbackHistoryModal" class="modal-overlay utility-modal-overlay">
+    <div class="modal utility-modal playback-history-modal">
+        <div class="modal-header">
+            <div>
+                <h3><i class="fa-solid fa-clock"></i> 播放历史</h3>
+                <p class="utility-modal-subtitle">此设备最近播放过的歌曲</p>
+            </div>
+            <div class="modal-close" onclick="closePlaybackHistoryModal()"><i class="fa-solid fa-xmark"></i></div>
+        </div>
+        <div class="modal-body">
+            <div class="utility-modal-toolbar">
+                <span id="playback-history-count" class="utility-modal-count">暂无播放记录</span>
+                <div class="utility-modal-actions">
+                    <button type="button" class="btn-pill btn-pill-danger" onclick="clearPlaybackHistory()">
+                        <i class="fa-solid fa-trash-can"></i> 清空历史
+                    </button>
+                </div>
+            </div>
+            <div id="playback-history-list" class="utility-modal-list playback-history-list"></div>
+            <nav id="playback-history-pagination" class="utility-modal-pagination" aria-label="播放历史分页"></nav>
+        </div>
+    </div>
+</div>
+
+
+
+<div id="aplayer"></div>
+<script src="/music/vendor/aplayer/APlayer.min.js"></script>
+
+<script>
+    window.API_ROOT = "\/music";
+    window.sakanaInstance = null;
+
+    function initSakanaWidget() {
+        if (window.innerWidth > 768) {
+            window.sakanaInstance = new SakanaWidget().mount('#sakana-widget');
+        }
+    }
+</script>
+
+<script src="/music/app.js"></script>
+
+<div id="vg-modal" class="vg-overlay">
+    <div id="vg-bg" class="vg-bg-layer">
+        <img id="vg-bg-img" class="vg-bg-content is-image" src="">
+        <video id="vg-bg-video" class="vg-bg-content" autoplay loop muted style="display:none;"></video>
+    </div>
+
+    <div class="vg-close" onclick="VideoGen.close()"><i class="fa-solid fa-xmark"></i></div>
+
+    <div class="vg-container" id="vg-ui-container">
+        <div class="vg-left">
+            <div class="vg-disc-container" id="vg-disc-container">
+                <div class="vg-visualizer" id="vg-visualizer"></div>
+                <div class="vg-disc-wrap">
+                    <div class="vg-cover-container" id="vg-cover-container">
+                        <img id="vg-cover-img" class="vg-cover-content" src="">
+                        <video id="vg-cover-video" class="vg-cover-content" autoplay loop muted style="display:none;"></video>
+                    </div>
+                </div>
+            </div>
+
+            <div class="vg-info">
+                <div id="vg-title" class="vg-title"></div>
+                <div id="vg-artist" class="vg-artist"></div>
+                <div class="vg-progress-wrapper">
+                    <span id="vg-time-current">00:00</span>
+                    <input type="range" id="vg-seek-bar" class="vg-seek-bar" value="0" step="0.1" min="0" max="100">
+                    <span id="vg-time-total">00:00</span>
+                </div>
+                <div class="vg-playback-row">
+                    <div class="vg-ctrl-icon" onclick="VideoGen.playPrev()" title="上一首"><i class="fa-solid fa-backward-step"></i></div>
+                    <div class="vg-ctrl-icon vg-play-center" onclick="VideoGen.togglePlay()" title="播放/暂停">
+                        <i id="vg-play-toggle-icon" class="fa-solid fa-play"></i>
+                    </div>
+                    <div class="vg-ctrl-icon" onclick="VideoGen.playNext()" title="下一首"><i class="fa-solid fa-forward-step"></i></div>
+
+                    <div class="vg-vol-group">
+                        <i class="fa-solid fa-volume-high vg-ctrl-icon" id="vg-vol-icon" onclick="VideoGen.toggleMute()" title="静音/恢复"></i>
+                        <input type="range" id="vg-volume-bar" class="vg-seek-bar" value="70" step="1" min="0" max="100">
+                        <span id="vg-vol-text" class="vg-vol-text">70%</span>
+                    </div>
+
+                    <div class="vg-speed-group">
+                        <button type="button" id="vg-speed-button" class="vg-speed-button" onclick="VideoGen.toggleSpeedMenu(event)" title="播放速度">1x</button>
+                        <div id="vg-speed-menu" class="vg-speed-menu" hidden></div>
+                    </div>
+
+                    <div class="vg-track-actions" aria-label="当前歌曲操作">
+                        <button type="button" id="vg-favorite-button" class="vg-track-action" onclick="VideoGen.favoriteCurrent()" title="收藏当前歌曲" aria-label="收藏当前歌曲">
+                            <i class="fa-regular fa-heart" aria-hidden="true"></i>
+                        </button>
+                        <a id="vg-download-button" class="vg-track-action" href="#" target="_blank" rel="noopener" title="下载当前歌曲" aria-label="下载当前歌曲">
+                            <i class="fa-solid fa-download" aria-hidden="true"></i>
+                        </a>
+                    </div>
+                </div>
+            </div>
+
+            <div class="vg-controls" id="vg-controls">
+                <div id="vg-feature-change-cover" data-vg-setting="vgChangeCover" style="display:none;">
+                    <input type="file" id="vg-file-input" accept="image/*,video/mp4" style="display:none;" onchange="VideoGen.handleFileSelect(this)">
+                    <button class="vg-btn-icon" onclick="document.getElementById('vg-file-input').click()" title="更换封面/背景">
+                        <i class="fa-regular fa-image"></i>
+                    </button>
+                </div>
+
+                <div id="vg-feature-change-audio" data-vg-setting="vgChangeAudio" style="display:none;">
+                    <input type="file" id="vg-audio-input" accept="audio/*" style="display:none;" onchange="VideoGen.handleAudioSelect(this)">
+                    <button class="vg-btn-icon" onclick="document.getElementById('vg-audio-input').click()" title="更换本地音频 (仅限网页预览)">
+                        <i class="fa-solid fa-music"></i>
+                    </button>
+                </div>
+
+                <div id="vg-feature-change-lyric" data-vg-setting="vgChangeLyric" style="display:none;">
+                    <input type="file" id="vg-lyric-input" accept=".lrc,.txt" style="display:none;" onchange="VideoGen.handleLyricSelect(this)">
+                    <button class="vg-btn-icon" onclick="document.getElementById('vg-lyric-input').click()" title="更换本地歌词 (.lrc)">
+                        <i class="fa-solid fa-file-lines"></i>
+                    </button>
+                </div>
+
+                <div id="vg-feature-export-video" data-vg-setting="vgExportVideo" style="display:none;">
+                    <button class="vg-btn-gen" onclick="VideoGen.startRendering()">
+                        <i class="fa-solid fa-clapperboard"></i> 导出视频
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <div class="vg-right">
+            <div class="vg-lyrics-header">LYRICS PREVIEW</div>
+            <div id="vg-lyrics" class="vg-lyrics-box"></div>
+        </div>
+    </div>
+
+    <div id="vg-status-loading" class="vg-status">
+        <div style="font-size:30px; margin-bottom:10px;"><i class="fa-solid fa-compact-disc fa-spin"></i></div>
+        <h3 id="vg-status-text">正在分析音频...</h3>
+        <div class="vg-progress-bar"><div id="vg-progress-fill" class="vg-progress-fill"></div></div>
+        <p id="vg-status-sub" style="opacity:0.7; font-size:12px; margin-top:10px;">渲染期间不会影响当前音乐播放</p>
+    </div>
+
+    <div id="vg-status-success" class="vg-status">
+        <div style="font-size: 60px; color: #48bb78; margin-bottom: 20px;"><i class="fa-solid fa-circle-check"></i></div>
+        <h3>生成成功！</h3>
+        <div style="display:flex; gap:15px; margin-top:30px;">
+            <a id="vg-dl-link" href="#" target="_blank" class="vg-btn-gen" download>
+                <i class="fa-solid fa-download"></i> 点击下载
+            </a>
+            <button onclick="VideoGen.reset()" class="vg-btn-gen">返回</button>
+        </div>
+    </div>
+</div>
+
+<script src="/music/videogen.js"></script>
+
+<div id="sakana-container" class="sakana-container">
+    <div id="sakana-widget"></div>
+</div>
+
+<script async onload="initSakanaWidget()" src="/music/vendor/sakana/sakana.min.js"></script>
+
+</body>
+</html>

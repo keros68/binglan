@@ -2237,6 +2237,145 @@
                                         </StackPanel>
                                     </local:SettingsRow>
                                 </local:SettingsGroup>
+                                <StackPanel x:Name="SelectedMusicPanel" Margin="0,12,0,0" Visibility="Collapsed">
+                                    <TextBlock Style="{StaticResource CaptionStyle}"
+                                               Text="播放器（本地文件 + 在线搜索点播；在线曲目经本机跟班取流，仍由本卡播放）"/>
+                                    <Grid Margin="0,8,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Margin="0,0,10,0"
+                                                   VerticalAlignment="Center"
+                                                   Style="{StaticResource CaptionStyle}"
+                                                   Text="默认音乐文件夹"/>
+                                        <TextBox x:Name="MusicDefaultFolderTextBox"
+                                                 Grid.Column="1"
+                                                 MinWidth="220"
+                                                 AutomationProperties.Name="默认音乐文件夹"
+                                                 local:SettingsSearch.EntryName="音乐默认文件夹"
+                                                 local:SettingsSearch.Keywords="音乐 文件夹 默认 路径"
+                                                 LostFocus="MusicDefaultFolderTextBox_LostFocus"/>
+                                    </Grid>
+                                    <Grid Margin="0,8,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock VerticalAlignment="Center"
+                                                   Style="{StaticResource CaptionStyle}"
+                                                   Text="显示歌词（同目录同名 .lrc）"/>
+                                        <CheckBox x:Name="MusicLyricsToggle"
+                                                  Grid.Column="1"
+                                                  Style="{StaticResource ToggleSwitchStyle}"
+                                                  AutomationProperties.Name="显示歌词"
+                                                  local:SettingsSearch.EntryName="音乐显示歌词"
+                                                  local:SettingsSearch.Keywords="音乐 歌词 lrc 显示"
+                                                  Checked="MusicLyricsToggle_Changed"
+                                                  Unchecked="MusicLyricsToggle_Changed"/>
+                                    </Grid>
+                                    <TextBlock x:Name="MusicNowPlayingText"
+                                               Margin="0,10,0,0"
+                                               TextWrapping="Wrap"
+                                               Style="{StaticResource CaptionStyle}"
+                                               Text=""/>
+                                    <TextBlock Margin="0,14,0,0"
+                                               Style="{StaticResource CaptionStyle}"
+                                               Text="在线音乐（go-music-dl 跟班）"/>
+                                    <TextBlock x:Name="MusicOnlineStatusText"
+                                               Margin="0,6,0,0"
+                                               TextWrapping="Wrap"
+                                               Style="{StaticResource CaptionStyle}"
+                                               Text=""/>
+                                    <Grid Margin="0,8,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock VerticalAlignment="Center"
+                                                   Style="{StaticResource CaptionStyle}"
+                                                   Text="在线音乐总开关（关时不拉起跟班，卡片只剩本地播放）"/>
+                                        <CheckBox x:Name="MusicOnlineEnabledToggle"
+                                                  Grid.Column="1"
+                                                  Style="{StaticResource ToggleSwitchStyle}"
+                                                  AutomationProperties.Name="在线音乐总开关"
+                                                  local:SettingsSearch.EntryName="在线音乐总开关"
+                                                  local:SettingsSearch.Keywords="音乐 在线 跟班 开关 搜索 点播"
+                                                  Checked="MusicOnlineEnabledToggle_Changed"
+                                                  Unchecked="MusicOnlineEnabledToggle_Changed"/>
+                                    </Grid>
+                                    <TextBlock Margin="0,10,0,0"
+                                               Style="{StaticResource CaptionStyle}"
+                                               Text="搜索平台（开关决定搜不搜，上/下移决定出结果的先后；跟班本地库不列）"/>
+                                    <StackPanel x:Name="MusicOnlineSourcesHost" Margin="0,4,0,0"/>
+                                    <Grid Margin="0,10,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Margin="0,0,10,0"
+                                                   VerticalAlignment="Center"
+                                                   Style="{StaticResource CaptionStyle}"
+                                                   Text="默认音质"/>
+                                        <ComboBox x:Name="MusicOnlineQualityComboBox"
+                                                  Grid.Column="1"
+                                                  MinWidth="220"
+                                                  HorizontalAlignment="Left"
+                                                  AutomationProperties.Name="在线音乐默认音质"
+                                                  local:SettingsSearch.EntryName="在线音乐默认音质"
+                                                  local:SettingsSearch.Keywords="音乐 在线 音质 码率"
+                                                  SelectionChanged="MusicOnlineQualityComboBox_SelectionChanged"/>
+                                    </Grid>
+                                    <TextBlock Margin="0,4,0,0"
+                                               TextWrapping="Wrap"
+                                               Style="{StaticResource CaptionStyle}"
+                                               Text="跟班暂不支持指定音质，以实际返回为准（结果行与点播时显示真实码率/试听）。"/>
+                                    <TextBlock Margin="0,14,0,0"
+                                               Style="{StaticResource CaptionStyle}"
+                                               Text="平台账号（登录态每次打开本页实时查，不存假状态）"/>
+                                    <TextBlock x:Name="MusicAccountStatusText"
+                                               Margin="0,6,0,0"
+                                               TextWrapping="Wrap"
+                                               Style="{StaticResource CaptionStyle}"
+                                               Text=""/>
+                                    <StackPanel x:Name="MusicAccountActionPanel" Margin="0,8,0,0" Visibility="Collapsed">
+                                        <Button x:Name="MusicOpenLoginButton"
+                                                Padding="12,5"
+                                                HorizontalAlignment="Left"
+                                                Content="打开账号登录"
+                                                AutomationProperties.Name="打开账号登录"
+                                                Click="MusicOpenLoginButton_Click"/>
+                                    </StackPanel>
+                                    <StackPanel x:Name="MusicSourcesPanel" Margin="0,8,0,0" Visibility="Collapsed">
+                                        <StackPanel x:Name="MusicSourcesHost"/>
+                                        <Expander x:Name="MusicMoreLoginFold"
+                                                  Margin="0,10,0,0"
+                                                  IsExpanded="False"
+                                                  Style="{StaticResource SettingsFoldStyle}"
+                                                  AutomationProperties.Name="更多登录方式">
+                                            <Expander.Header>
+                                                <StackPanel>
+                                                    <TextBlock Style="{StaticResource FoldTitleStyle}" Text="更多登录方式"/>
+                                                    <TextBlock Style="{StaticResource CaptionStyle}" Text="QQ 的微信扫码；汽水等没有可用扫码的平台用粘贴 Cookie 登录"/>
+                                                </StackPanel>
+                                            </Expander.Header>
+                                            <!-- 展开区内边距（2026-12-02 晚排版对齐）：折叠卡头部
+                                                 Padding 为 18,14（SettingsFoldHeaderStyle），内容区
+                                                 原 Margin 左右为 0、平台行贴卡边。现左右各 18 与头部
+                                                 文字同一轴线，上 8 下 10 留呼吸；行本身的 Margin
+                                                 (0,3,0,3) 与按钮基线由 BuildMusicQrRow /
+                                                 BuildMusicPasteCookieRow 与上方扫码区共用同一套
+                                                 构建器，本处不另设数值，天然一致。 -->
+                                            <StackPanel x:Name="MusicMoreLoginHost" Margin="18,8,18,10"/>
+                                        </Expander>
+                                    </StackPanel>
+                                    <TextBlock x:Name="MusicAccountMessageText"
+                                               Margin="0,8,0,0"
+                                               TextWrapping="Wrap"
+                                               Style="{StaticResource CaptionStyle}"
+                                               Text=""
+                                               Visibility="Collapsed"/>
+                                </StackPanel>
                                 <StackPanel x:Name="FileBoxViewModePanel"
                                             Visibility="Collapsed"
                                             local:SettingsSearch.Scope="FileBox"
