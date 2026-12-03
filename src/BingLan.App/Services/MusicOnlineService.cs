@@ -289,14 +289,20 @@ public sealed class MusicOnlineService : IDisposable
                 onSourceFailed?.Invoke(source, ex);
                 return;
             }
-            MusicSearchMergeDelta delta;
             lock (gate)
             {
-                delta = merger.MergeBatch(tracks);
-            }
-            if (!delta.IsEmpty)
-            {
-                onSourceResults?.Invoke(source, delta);
+                var delta = merger.MergeBatch(tracks);
+                // The delta callback must fire INSIDE the gate (Codex
+                // review on this PR): invoked outside, parallel sources
+                // delivered deltas in arrival order rather than merge
+                // order, and the UI applying them in callback order
+                // could misplace rows or duplicate them. Merge logic
+                // itself is unchanged — only the delivery is serialized
+                // with the merge it belongs to.
+                if (!delta.IsEmpty)
+                {
+                    onSourceResults?.Invoke(source, delta);
+                }
             }
         });
         await Task.WhenAll(tasks);
