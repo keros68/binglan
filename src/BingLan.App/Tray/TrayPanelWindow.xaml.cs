@@ -422,6 +422,9 @@ internal sealed partial class TrayPanelWindow : Window
         button.PreviewMouseRightButtonUp += async (_, e) =>
         {
             e.Handled = true;
+            // The hover tooltip would otherwise stay on screen and sit on top of the menu the
+            // click is about to open; the tray does not show a tooltip while a menu is up.
+            button.ToolTip = null;
             await InvokeAsync(identity, contextMenu: true, button);
         };
         button.PreviewKeyDown += async (_, e) =>
