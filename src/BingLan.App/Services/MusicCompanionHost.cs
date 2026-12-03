@@ -388,7 +388,17 @@ public sealed class MusicCompanionHost : IDisposable
                     }
                     try
                     {
-                        log?.WriteLine(line);
+                        // The setup-token line is a credential: it is
+                        // captured into memory above, but it must never
+                        // land in the plaintext stdout log (Codex review
+                        // on this PR) — anyone reading
+                        // music-dl-stdout.log could otherwise replay it
+                        // against the setup endpoint and claim the
+                        // companion's admin account. Redact that line
+                        // (and any later line echoing the token value)
+                        // on its way to disk; the in-memory capture is
+                        // unaffected.
+                        log?.WriteLine(RedactSetupToken(line));
                     }
                     catch (Exception ex) when (ex is IOException or ObjectDisposedException)
                     {
@@ -435,6 +445,26 @@ public sealed class MusicCompanionHost : IDisposable
                 }
             }
         });
+    }
+
+    /// <summary>
+    /// The line as it may be written to the plaintext stdout log: the
+    /// setup-token line keeps its prefix (so the log still shows a token
+    /// was issued) but never the token value, and any other line echoing
+    /// the currently captured token value has it scrubbed too.
+    /// </summary>
+    private string RedactSetupToken(string line)
+    {
+        if (line.StartsWith(SetupTokenLinePrefix, StringComparison.Ordinal))
+        {
+            return SetupTokenLinePrefix + " <redacted>";
+        }
+        var token = SetupToken;
+        if (!string.IsNullOrEmpty(token) && line.Contains(token, StringComparison.Ordinal))
+        {
+            return line.Replace(token, "<redacted>", StringComparison.Ordinal);
+        }
+        return line;
     }
 
     private void StopStdoutPump()
