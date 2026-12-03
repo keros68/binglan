@@ -173,7 +173,8 @@ internal static class CardMotionAnimator
 }
 
 /// <summary>
-/// 在透明分层窗口内执行卡片正文的折叠与展开过渡，避免逐帧调整 HWND 窗口大小产生边缘抖动。
+/// 在透明分层窗口内执行卡片正文的折叠与展开过渡：只动画裁剪区域，正文保持最终布局，
+/// 避免逐帧重排 HWND 内的内容。
 /// </summary>
 internal sealed class CardFoldAnimator
 {
@@ -182,12 +183,14 @@ internal sealed class CardFoldAnimator
     private int _flight;
     private bool _isAnimating;
     private IReadOnlyList<UIElement> _trackedElements = [];
+    private RectangleGeometry? _clipGeometry;
+    private System.Windows.Media.Effects.Effect? _suspendedEffect;
+    private bool _hasSuspendedEffect;
 
     internal CardFoldAnimator(WidgetWindowBase window, Grid bodySurface)
     {
         _window = window;
         _bodySurface = bodySurface;
-        _bodySurface.SizeChanged += BodySurface_SizeChanged;
         _window.Closed += Window_Closed;
     }
 
@@ -206,15 +209,21 @@ internal sealed class CardFoldAnimator
             return;
         }
 
-        var startHeight = _isAnimating && _bodySurface.ActualHeight > 0d
+        var startHeight = _bodySurface.ActualHeight > 0d
             ? _bodySurface.ActualHeight
-            : _bodySurface.ActualHeight > 0d
-                ? _bodySurface.ActualHeight
-                : _window.ActualHeight > 0d
-                    ? _window.ActualHeight
-                    : _window.Height;
+            : _window.ActualHeight > 0d
+                ? _window.ActualHeight
+                : _window.Height;
 
         if (!double.IsFinite(startHeight) || startHeight <= collapsedHeight + 0.5d)
+        {
+            Snap();
+            onCollapsedCommitted();
+            return;
+        }
+
+        var width = BodyWidth();
+        if (!double.IsFinite(width) || width <= 1d)
         {
             Snap();
             onCollapsedCommitted();
@@ -225,10 +234,12 @@ internal sealed class CardFoldAnimator
         var flight = ++_flight;
         _isAnimating = true;
         _trackedElements = bodyElements;
+        SuspendEffect();
 
+        // The body keeps its current layout for the whole transition and only the clip moves,
+        // so a box with dozens of tiles never re-flows its content on every frame.
         _bodySurface.VerticalAlignment = anchorBottom ? VerticalAlignment.Bottom : VerticalAlignment.Top;
         _bodySurface.Height = startHeight;
-        UpdateBodyClip(_bodySurface.ActualWidth > 0d ? _bodySurface.ActualWidth : _window.ActualWidth, startHeight);
 
         var duration = new Duration(CardMotionRules.ResolveFoldDuration(
             CardMotionAnimator.Motion,
@@ -242,7 +253,11 @@ internal sealed class CardFoldAnimator
                 new DoubleAnimation(startOpacity, 0d, duration) { EasingFunction = CardMotionAnimator.CreateEase() });
         }
 
-        var heightAnim = new DoubleAnimation(startHeight, collapsedHeight, duration)
+        var clip = PrepareClip(width, startHeight, startHeight, anchorBottom);
+        var heightAnim = new RectAnimation(
+            clip.Rect,
+            ClipRect(width, startHeight, collapsedHeight, anchorBottom),
+            duration)
         {
             EasingFunction = CardMotionAnimator.CreateEase()
         };
@@ -255,7 +270,7 @@ internal sealed class CardFoldAnimator
             Snap();
             onCollapsedCommitted();
         };
-        _bodySurface.BeginAnimation(FrameworkElement.HeightProperty, heightAnim);
+        clip.BeginAnimation(RectangleGeometry.RectProperty, heightAnim);
     }
 
     internal void BeginExpand(
@@ -270,12 +285,13 @@ internal sealed class CardFoldAnimator
             return;
         }
 
+        var width = BodyWidth();
         var wasAnimating = _isAnimating;
         var startHeight = wasAnimating && _bodySurface.ActualHeight > 0d
             ? Math.Clamp(_bodySurface.ActualHeight, collapsedHeight, Math.Max(collapsedHeight, targetHeight))
             : collapsedHeight;
 
-        if (!double.IsFinite(targetHeight) || targetHeight <= startHeight + 0.5d)
+        if (!double.IsFinite(targetHeight) || !double.IsFinite(width) || width <= 1d || targetHeight <= startHeight + 0.5d)
         {
             Snap();
             return;
@@ -290,10 +306,12 @@ internal sealed class CardFoldAnimator
         var flight = ++_flight;
         _isAnimating = true;
         _trackedElements = bodyElements;
+        SuspendEffect();
 
+        // The body is laid out at its final height straight away; the transition is a clip that
+        // opens from the anchored edge, which keeps the whole reveal on the compositor.
         _bodySurface.VerticalAlignment = anchorBottom ? VerticalAlignment.Bottom : VerticalAlignment.Top;
-        _bodySurface.Height = startHeight;
-        UpdateBodyClip(_bodySurface.ActualWidth > 0d ? _bodySurface.ActualWidth : _window.ActualWidth, startHeight);
+        _bodySurface.Height = targetHeight;
 
         var duration = new Duration(CardMotionRules.ResolveFoldDuration(
             CardMotionAnimator.Motion,
@@ -310,7 +328,11 @@ internal sealed class CardFoldAnimator
                 });
         }
 
-        var heightAnim = new DoubleAnimation(startHeight, targetHeight, duration)
+        var clip = PrepareClip(width, targetHeight, startHeight, anchorBottom);
+        var heightAnim = new RectAnimation(
+            clip.Rect,
+            ClipRect(width, targetHeight, targetHeight, anchorBottom),
+            duration)
         {
             EasingFunction = CardMotionAnimator.CreateEase()
         };
@@ -321,17 +343,18 @@ internal sealed class CardFoldAnimator
                 Snap();
             }
         };
-        _bodySurface.BeginAnimation(FrameworkElement.HeightProperty, heightAnim);
+        clip.BeginAnimation(RectangleGeometry.RectProperty, heightAnim);
     }
 
     internal void Snap()
     {
         _flight++;
         _isAnimating = false;
-        _bodySurface.BeginAnimation(FrameworkElement.HeightProperty, null);
+        _clipGeometry?.BeginAnimation(RectangleGeometry.RectProperty, null);
+        _bodySurface.Clip = null;
         _bodySurface.Height = double.NaN;
         _bodySurface.VerticalAlignment = VerticalAlignment.Stretch;
-        _bodySurface.Clip = null;
+        RestoreEffect();
 
         foreach (var element in _trackedElements)
         {
@@ -341,33 +364,66 @@ internal sealed class CardFoldAnimator
         _trackedElements = [];
     }
 
-    private void BodySurface_SizeChanged(object sender, SizeChangedEventArgs e)
+    private double BodyWidth()
     {
-        if (!_isAnimating)
+        var width = _bodySurface.ActualWidth > 0d ? _bodySurface.ActualWidth : _window.ActualWidth;
+        if (width <= 1d && _window.Width > 0d)
         {
-            return;
+            width = _window.Width;
         }
-        UpdateBodyClip(e.NewSize.Width, e.NewSize.Height);
+        return width;
     }
 
-    private void UpdateBodyClip(double width, double height)
+    private static Rect ClipRect(double width, double totalHeight, double clipHeight, bool anchorBottom)
     {
-        if (!double.IsFinite(width) || !double.IsFinite(height) || width <= 0d || height <= 0d)
+        var height = Math.Max(0d, Math.Min(totalHeight, clipHeight));
+        var top = anchorBottom ? Math.Max(0d, totalHeight - height) : 0d;
+        return new Rect(0d, top, Math.Max(0d, width), height);
+    }
+
+    private RectangleGeometry PrepareClip(double width, double totalHeight, double clipHeight, bool anchorBottom)
+    {
+        var radius = Math.Min(_window.WidgetCornerRadius, Math.Min(width, totalHeight) / 2d);
+        var geometry = _clipGeometry ??= new RectangleGeometry();
+        geometry.RadiusX = Math.Max(0d, radius);
+        geometry.RadiusY = Math.Max(0d, radius);
+        geometry.Rect = ClipRect(width, totalHeight, clipHeight, anchorBottom);
+        _bodySurface.Clip = geometry;
+        return geometry;
+    }
+
+    // The card shadow is a blur over the whole surface; re-blurring it on every frame of the
+    // transition is what used to make the fold feel heavy. It comes back when the fold lands.
+    private void SuspendEffect()
+    {
+        if (_hasSuspendedEffect)
         {
-            _bodySurface.Clip = null;
             return;
         }
 
-        var radius = Math.Min(_window.WidgetCornerRadius, Math.Min(width, height) / 2d);
-        _bodySurface.Clip = radius <= 0d
-            ? null
-            : new RectangleGeometry(new Rect(0d, 0d, width, height), radius, radius);
+        _suspendedEffect = _bodySurface.Effect;
+        _hasSuspendedEffect = true;
+        _bodySurface.Effect = null;
+    }
+
+    private void RestoreEffect()
+    {
+        if (!_hasSuspendedEffect)
+        {
+            return;
+        }
+
+        _hasSuspendedEffect = false;
+        if (_bodySurface.Effect is null)
+        {
+            _bodySurface.Effect = _suspendedEffect;
+        }
+        _suspendedEffect = null;
     }
 
     private void Window_Closed(object? sender, EventArgs e)
     {
         Snap();
-        _bodySurface.SizeChanged -= BodySurface_SizeChanged;
         _window.Closed -= Window_Closed;
     }
 }

@@ -15,7 +15,6 @@ public partial class FileBoxWindow
     private bool _isPeekRevealed;
     private bool _isSettingsRevealed;
     private bool _isMergeHighlightVisible;
-    private bool _isOccludedByExpandedBox;
     private long _overlapRecencyOrder;
     private CardShadow _effectiveCardShadow = CardShadow.None;
 
@@ -23,31 +22,17 @@ public partial class FileBoxWindow
 
     internal bool IsIdleHiddenVisual => _isIdleHiddenVisual;
 
-    internal bool IsOccludedByExpandedBox => _isOccludedByExpandedBox;
-
     internal bool IsIdleHideTimerRunning => _idleHideTimer.IsEnabled;
 
     internal void TouchOverlapRecency() => _overlapRecencyOrder = System.Diagnostics.Stopwatch.GetTimestamp();
 
     internal void NotifyOverlapLayoutChanged() => OverlapLayoutChanged?.Invoke(this);
 
-    internal void SetOccludedByExpandedBox(bool occluded)
-    {
-        if (_isOccludedByExpandedBox == occluded)
-        {
-            return;
-        }
+    // Expanded boxes hide the cards they cover through the shared WidgetWindowBase state, so
+    // file boxes, weather cards and notes all come back the same way when the box closes.
+    protected override FrameworkElement? OcclusionVisual => WindowContentRoot;
 
-        _isOccludedByExpandedBox = occluded;
-        if (WindowContentRoot is not null)
-        {
-            // Keep Window.IsVisible true and placement untouched; hiding the root visual inside
-            // this AllowsTransparency window makes all pixels alpha=0 (click-through and invisible)
-            // without altering persisted state, desktop-layer ownership or Alt+Tab.
-            WindowContentRoot.Visibility = occluded ? Visibility.Hidden : Visibility.Visible;
-            WindowContentRoot.IsHitTestVisible = !occluded;
-        }
-    }
+    internal override bool CanBeOccludedByExpandedBox => !IsEdgeDocked && !IsUnclaimedDesktop;
 
     internal FileBoxOverlapEntry? TryCreateOverlapEntry()
     {

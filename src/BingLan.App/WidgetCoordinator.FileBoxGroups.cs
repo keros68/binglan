@@ -11,6 +11,8 @@ public sealed partial class WidgetCoordinator
     private FileBoxWindow? _dragMergeTarget;
     private (FileBoxWindow Box, int CursorX, int CursorY)? _pendingEdgeDockRelease;
     private bool _refreshingFileBoxOverlap;
+    private bool _overlapRefreshPending;
+    private System.Windows.Threading.DispatcherTimer? _overlapRefreshTimer;
 
     private FileBoxWindow? FindFileBoxWindow(Guid boxId) =>
         _windows.OfType<FileBoxWindow>()
@@ -90,12 +92,87 @@ public sealed partial class WidgetCoordinator
             return;
         }
 
+        // Hiding or restoring the cards under a box repaints whole windows. Doing that while the
+        // box is folding makes the fold stutter, so the fold owns the frame budget and the
+        // occlusion pass runs once when it lands.
+        if (_windows.OfType<FileBoxWindow>().Any(box => box.IsFoldAnimating))
+        {
+            ScheduleOverlapRefreshAfterFold();
+            return;
+        }
+
+        if (_overlapRefreshPending)
+        {
+            return;
+        }
+
+        var dispatcher = System.Windows.Application.Current?.Dispatcher
+            ?? System.Windows.Threading.Dispatcher.CurrentDispatcher;
+        if (dispatcher.HasShutdownStarted)
+        {
+            return;
+        }
+
+        // Window moves, resizes and focus changes arrive in bursts; one pending pass covers them
+        // all instead of enumerating every window on each notification.
+        _overlapRefreshPending = true;
+        dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, new Action(() =>
+        {
+            _overlapRefreshPending = false;
+            ApplyOverlapOcclusion();
+        }));
+    }
+
+    private void ScheduleOverlapRefreshAfterFold()
+    {
+        if (_overlapRefreshTimer is not null)
+        {
+            return;
+        }
+
+        var dispatcher = System.Windows.Application.Current?.Dispatcher
+            ?? System.Windows.Threading.Dispatcher.CurrentDispatcher;
+        if (dispatcher.HasShutdownStarted)
+        {
+            return;
+        }
+
+        var timer = new System.Windows.Threading.DispatcherTimer(
+            System.Windows.Threading.DispatcherPriority.Background,
+            dispatcher)
+        {
+            Interval = TimeSpan.FromMilliseconds(60)
+        };
+        timer.Tick += (_, _) =>
+        {
+            if (_windows.OfType<FileBoxWindow>().Any(box => box.IsFoldAnimating && box.IsLoaded))
+            {
+                return;
+            }
+
+            timer.Stop();
+            _overlapRefreshTimer = null;
+            RefreshFileBoxOverlapOcclusion();
+        };
+        _overlapRefreshTimer = timer;
+        timer.Start();
+    }
+
+    private void ApplyOverlapOcclusion()
+    {
+        if (_refreshingFileBoxOverlap)
+        {
+            return;
+        }
+
         _refreshingFileBoxOverlap = true;
         try
         {
             var boxes = _windows.OfType<FileBoxWindow>().ToList();
             if (boxes.Count == 0)
             {
+                // The last box is gone; nothing may stay hidden behind it.
+                ApplyCardOcclusion(boxes);
                 return;
             }
 
@@ -113,10 +190,66 @@ public sealed partial class WidgetCoordinator
             {
                 box.SetOccludedByExpandedBox(occludedIds.Contains(box.State.Id));
             }
+
+            ApplyCardOcclusion(boxes);
         }
         finally
         {
             _refreshingFileBoxOverlap = false;
+        }
+    }
+
+    /// <summary>
+    /// Hides the other desktop cards (weather, quick entry, notes, todos) that an expanded file
+    /// box covers. The box itself and the cards it shares a window with are excluded, as are
+    /// cards the user is working with right now.
+    /// </summary>
+    private void ApplyCardOcclusion(IReadOnlyList<FileBoxWindow> boxes)
+    {
+        var occluders = new List<(BingLan.Core.Dock.PixelRect Bounds, FileBoxWindow Box)>(boxes.Count);
+        foreach (var box in boxes)
+        {
+            if (box.State.IsCollapsed
+                || !box.IsVisible
+                || box.IsEdgeDocked
+                || box.IsUnclaimedDesktop
+                || box.IsFoldAnimating
+                || box.WindowHandle == 0
+                || !BingLan.App.Interop.DockNativeMethods.GetWindowRect(box.WindowHandle, out var rect))
+            {
+                continue;
+            }
+
+            var bounds = new BingLan.Core.Dock.PixelRect(rect.Left, rect.Top, rect.Right, rect.Bottom);
+            if (bounds.HasArea)
+            {
+                occluders.Add((bounds, box));
+            }
+        }
+
+        foreach (var window in _windows)
+        {
+            if (window is FileBoxWindow || !window.CanBeOccludedByExpandedBox)
+            {
+                continue;
+            }
+
+            var visible = window.IsVisible && window.IsLoaded && !window.IsOcclusionInteractionActive;
+            if (!visible
+                || window.WindowHandle == 0
+                || !BingLan.App.Interop.DockNativeMethods.GetWindowRect(window.WindowHandle, out var targetRect)
+                || targetRect.Right <= targetRect.Left
+                || targetRect.Bottom <= targetRect.Top)
+            {
+                window.SetOccludedByExpandedBox(false);
+                continue;
+            }
+
+            var target = new BingLan.Core.Dock.PixelRect(targetRect.Left, targetRect.Top, targetRect.Right, targetRect.Bottom);
+            var dpi = System.Windows.Media.VisualTreeHelper.GetDpi(window);
+            var covered = occluders.Any(occluder =>
+                WidgetOcclusionRules.IsCoveredByExpandedBox(occluder.Bounds, target, dpi.DpiScaleX, dpi.DpiScaleY));
+            window.SetOccludedByExpandedBox(covered);
         }
     }
 
