@@ -1322,7 +1322,8 @@ public partial class IceBlueDockWindow : Window
 
     private async Task OpenQuickLinkMenuAsync()
     {
-        switch (await ShellSurfaceService.OpenQuickLinkMenuAsync())
+        var result = await ShellSurfaceService.OpenQuickLinkMenuAsync();
+        switch (result)
         {
             case ShellSurfaceResult.ElevatedForeground:
                 CommandFailed?.Invoke("当前前台是管理员程序，Windows 不允许向它发送快捷键。请先切换到其他窗口再试。");
@@ -1330,6 +1331,31 @@ public partial class IceBlueDockWindow : Window
             case ShellSurfaceResult.Failed:
                 CommandFailed?.Invoke("无法打开 Windows 系统快捷菜单，请稍后重试。");
                 break;
+            case ShellSurfaceResult.Opened:
+                await WatchQuickLinkPopupAsync();
+                break;
+        }
+    }
+
+    /// <summary>
+    /// The Win+X flyout is an Explorer XAML popup that does not always take the foreground
+    /// and is not topmost, so the topmost dock paints over its lower part. Keep the dock on
+    /// screen and hold the menu above it instead: every time the dock or a badge raises the
+    /// dock, the popup is promoted again, so an attention badge can never cover the menu.
+    /// </summary>
+    private async Task WatchQuickLinkPopupAsync()
+    {
+        for (var attempt = 0; attempt < 400 && !_closing; attempt++)
+        {
+            await Task.Delay(120);
+            if (_closing) break;
+            if (!ShellSurfaceNativeMethods.TryGetVisibleExplorerTaskbarPopup(out var popup))
+            {
+                if (attempt < 3) continue; // Explorer creates the popup a moment later.
+                break;
+            }
+
+            ShellSurfaceNativeMethods.RaiseAboveTopmost(popup);
         }
     }
 

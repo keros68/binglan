@@ -582,6 +582,39 @@ internal static class ShellSurfaceNativeMethods
     internal static bool IsExplorerTaskbarPopup(nint window, string className) =>
         IsTaskbarPopupClass(className) && BingLan.Core.Dock.ShellSurfaceWindows.IsExplorer(ProcessNameOf(window));
 
+    /// <summary>
+    /// Whether Explorer currently shows a taskbar popup (Win+X, the tray overflow, the
+    /// taskbar jump list). The Win+X flyout does not always take the foreground, so the
+    /// dock cannot rely on the foreground rules alone to notice it is on top of it.
+    /// </summary>
+    internal static bool TryGetVisibleExplorerTaskbarPopup(out nint popup)
+    {
+        nint found = 0;
+        DockNativeMethods.EnumWindows((window, _) =>
+        {
+            if (!DockNativeMethods.IsWindowVisible(window) || NativeMethods.IsWindowCloaked(window)) return true;
+            if (!IsExplorerTaskbarPopup(window, ClassNameOf(window))) return true;
+            if (!DockNativeMethods.GetWindowRect(window, out var rect)
+                || rect.Right <= rect.Left || rect.Bottom <= rect.Top) return true;
+            found = window;
+            return false;
+        }, 0);
+        popup = found;
+        return found != 0;
+    }
+
+    /// <summary>
+    /// Promotes an Explorer popup to the top of the topmost band. The dock is topmost and
+    /// would otherwise paint over a Win+X flyout the moment it takes its own raise; moving
+    /// the menu up keeps it where the user expects while the dock stays visible.
+    /// </summary>
+    internal static bool RaiseAboveTopmost(nint window)
+    {
+        if (window == 0 || !DockNativeMethods.IsWindow(window)) return false;
+        const uint flags = NativeMethods.SwpNoMove | NativeMethods.SwpNoSize | NativeMethods.SwpNoActivate;
+        return NativeMethods.SetWindowPos(window, DockNativeMethods.HwndTopmost, 0, 0, 0, 0, flags);
+    }
+
     private static bool IsTaskbarPopupClass(string className) =>
         BingLan.Core.Dock.ShellSurfaceWindows.IsTaskbarPopup(className);
 
