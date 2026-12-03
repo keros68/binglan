@@ -266,8 +266,11 @@ internal sealed class CardFoldAnimator
             {
                 return;
             }
-            Snap();
+
+            // 先把窗口收成标题条，再撤裁剪和缓存。反过来的话会有一帧窗口还是全高、裁剪已经撤掉，
+            // 整张卡片会“重新展开一次”再收回去——就是那个弹跳。
             onCollapsedCommitted();
+            Snap();
         };
         StartClipAnimation(clip, heightAnim, flight);
     }

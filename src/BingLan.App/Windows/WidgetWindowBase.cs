@@ -67,6 +67,7 @@ public class WidgetWindowBase : Window
     /// <summary>The element that carries the whole card; hiding it leaves an empty window.</summary>
     protected virtual FrameworkElement? OcclusionVisual => Content as FrameworkElement;
 
+
     /// <summary>Whether an expanded neighbor may temporarily hide this card.</summary>
     internal virtual bool CanBeOccludedByExpandedBox => true;
 
@@ -1487,7 +1488,7 @@ public class WidgetWindowBase : Window
             BlurRadius = blurRadius,
             ShadowDepth = shadowDepth,
             Opacity = opacity,
-            Color = Colors.Black
+            Color = Colors.Black,
         };
         effect.Freeze();
         return effect;

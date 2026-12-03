@@ -410,6 +410,18 @@
                 </Style>
             </Border.Style>
         </Border>
+        <!-- 卡片投影。窗口客户区就是卡片本身，外侧的模糊会被裁掉，能看见的只有透过半透明
+             底色压在卡片背后的那层暗色，所以这里用一块纯色圆角底片代替实时模糊——
+             重绘时不再需要按卡片面积做模糊，展开/收起收尾那次重绘不会把窗口拖空。 -->
+        <Border x:Name="CardShadowPlate"
+                IsHitTestVisible="False"
+                Opacity="{Binding Opacity, ElementName=BodySurface}"
+                CornerRadius="{Binding SurfaceCornerRadius, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}">
+            <Border x:Name="CardShadowPlateFill"
+                    Background="#000000"
+                    Opacity="0"
+                    CornerRadius="{Binding SurfaceCornerRadius, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"/>
+        </Border>
         <!-- 平时全透明模式下的不可见命中层（Alpha=1/255），保证鼠标移入和拖入文件时窗口不被系统点击穿透。 -->
         <Border x:Name="IdleHitSurface"
                 Background="#01FFFFFF"

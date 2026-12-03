@@ -94,11 +94,22 @@ public partial class FileBoxWindow
             return;
         }
 
-        // Route the card shadow onto BodySurface rather than the window root so fading BodySurface
-        // to opacity 0 while idle leaves no lingering shadow halo over the #01FFFFFF hit surface.
-        BodySurface.Effect = AccessibilityThemeManager.IsHighContrastEnabled || IsFramelessVisual
-            ? null
-            : CreateCardShadowEffect(shadow);
+        // 卡片窗口的客户区就是卡片本身，投影画在卡片外侧会被窗口裁掉，实际能看见的只有透过
+        // 半透明底色压在卡片背后的那层暗色。但把 DropShadowEffect 挂在正文上，每帧都要按卡片面积
+        // 重新模糊一遍，展开/收起动画收尾那次重绘会因此被拖到 60–100ms，窗口在那几帧里是空的
+        // （就是那下“闪”）。改用一块纯色圆角底片还原那层暗色，重绘不再需要模糊。
+        BodySurface.Effect = null;
+        if (CardShadowPlateFill is not null)
+        {
+            CardShadowPlateFill.Opacity = AccessibilityThemeManager.IsHighContrastEnabled || IsFramelessVisual
+                ? 0d
+                : shadow switch
+                {
+                    CardShadow.Soft => 0.08d,
+                    CardShadow.Strong => 0.14d,
+                    _ => 0d
+                };
+        }
     }
 
     protected override void OnSelectionChanged(bool isSelected)
