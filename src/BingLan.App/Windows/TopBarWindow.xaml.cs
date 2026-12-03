@@ -3833,6 +3833,36 @@ public sealed partial class TopBarWindow : Window
         TopBarClockStyle style = TopBarClockStyle.Full) =>
         TopBarModuleRules.FormatClock(DateTime.Now, use24HourClock, showDate, showLunarDate, style);
 
+    /// <summary>
+    /// How many attention indicators fit without crowding the side modules or the centred
+    /// search entry. The module has no fixed slot, so the count follows the clear room the two
+    /// sides leave; anything beyond it is reported by the overflow text as before.
+    /// </summary>
+    private int AttentionCapacity(int count)
+    {
+        if (count <= 0) return 0;
+        var surface = Surface.ActualWidth > 0d ? Surface.ActualWidth : ActualWidth;
+        if (surface <= 0d) return Math.Min(count, 6);
+        var otherRight = 0d;
+        foreach (UIElement child in RightModules.Children)
+        {
+            if (!ReferenceEquals(child, _attentionPanel) && child is FrameworkElement element)
+            {
+                otherRight += element.ActualWidth;
+            }
+        }
+
+        // The right side may only take the room the left modules and the centred search entry
+        // leave over: the search entry keeps its own minimum and shrinks by rule, never by
+        // being painted over by an indicator.
+        var room = surface - Math.Max(0d, LeftModules.ActualWidth) - otherRight
+            - TopBarSearchRules.MinCenteredEntryWidth - TopBarSearchRules.CenteredEntryMargin;
+        if (room <= 0d) return 1;
+        var item = TopBarRules.EffectiveAttentionStyle(_state) == TopBarAttentionStyle.IconOnly ? 40d : 150d;
+        var capacity = (int)Math.Floor(room / item);
+        return Math.Clamp(capacity, 1, Math.Min(count, TopBarState.MaximumAttentionApps));
+    }
+
     private void RefreshAttention()
     {
         if (_closing)
@@ -3864,7 +3894,7 @@ public sealed partial class TopBarWindow : Window
             var groups = WindowGrouping.Group(running);
             var (shown, overflow) = TopBarAttentionQueue.ResolveDisplay(
                 _attention.OrderedWindows,
-                TopBarState.MaximumAttentionApps);
+                AttentionCapacity(_attention.OrderedWindows.Count));
 
             _attentionPanel.Children.Clear();
             foreach (var window in shown)

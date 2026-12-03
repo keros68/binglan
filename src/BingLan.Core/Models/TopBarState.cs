@@ -136,9 +136,10 @@ public sealed class TopBarState
     public const double DefaultHeightDip = 32d;
     public const double MinimumHeightDip = 24d;
     public const double MaximumHeightDip = 48d;
-    // Every application that is waiting for attention gets its own indicator: a user with a
-    // dual-started WeChat needs both accounts visible, so there is no cap.
-    public const int MaximumAttentionApps = int.MaxValue;
+    // Safety ceiling only: the bar shows as many indicators as the room beside the centred
+    // search entry allows (see TopBarWindow.AttentionCapacity), so two accounts of one app and
+    // a second messenger still get their own indicator on a wide screen.
+    public const int MaximumAttentionApps = 12;
     public const string DefaultSurfaceColor = "#1E1F24";
     public const double DefaultSurfaceOpacity = 0.82d;
     // Win-key combos are owned by the system and Edge on stock Windows 11 (Win+Shift+F

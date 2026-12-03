@@ -422,9 +422,7 @@ internal sealed partial class TrayPanelWindow : Window
         button.PreviewMouseRightButtonUp += async (_, e) =>
         {
             e.Handled = true;
-            // The hover tooltip would otherwise stay on screen and sit on top of the menu the
-            // click is about to open; the tray does not show a tooltip while a menu is up.
-            button.ToolTip = null;
+            SuppressHoverToolTip(button);
             await InvokeAsync(identity, contextMenu: true, button);
         };
         button.PreviewKeyDown += async (_, e) =>
@@ -434,6 +432,31 @@ internal sealed partial class TrayPanelWindow : Window
             await InvokeAsync(identity, contextMenu: true, button);
         };
         return button;
+    }
+
+    /// <summary>
+    /// Hides the hover tooltip of a tile while its context menu is on screen. Disabling the
+    /// tooltip service closes a bubble that is already open (clearing the text alone leaves
+    /// it painted over the menu); text and service come back shortly after, so the next
+    /// hover still names the app, the way the Windows tray behaves.
+    /// </summary>
+    private void SuppressHoverToolTip(Button button)
+    {
+        var toolTip = button.ToolTip;
+        var enabled = ToolTipService.GetIsEnabled(button);
+        ToolTipService.SetIsEnabled(button, false);
+        if (toolTip is not null) button.ToolTip = null;
+        var restore = new System.Windows.Threading.DispatcherTimer(System.Windows.Threading.DispatcherPriority.Background, Dispatcher)
+        {
+            Interval = TimeSpan.FromMilliseconds(1200)
+        };
+        restore.Tick += (_, _) =>
+        {
+            restore.Stop();
+            button.ToolTip = toolTip;
+            ToolTipService.SetIsEnabled(button, enabled);
+        };
+        restore.Start();
     }
 
     private void UpdateEntry(Button button, TrayPanelEntry entry, bool hasAttention = false)
