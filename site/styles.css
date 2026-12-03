@@ -288,11 +288,6 @@ code {
   color: var(--ink-muted);
 }
 
-.hero-kicker [data-release-version] {
-  color: var(--accent);
-  font-weight: 600;
-}
-
 .hero-title {
   margin: 0;
   font-size: clamp(1.85rem, 3.05vw, 3.1rem);
