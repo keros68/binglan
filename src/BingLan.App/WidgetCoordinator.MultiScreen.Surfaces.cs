@@ -55,6 +55,7 @@ public sealed partial class WidgetCoordinator
     private void ApplyScreenSurfaceChanges()
     {
         _topBar.Apply();
+        _ = SyncTopBarDesktopIconsSuppressionAsync();
         _dock.Apply();
         RefreshInformationCardVisibility();
         UpdateSamplingMode();

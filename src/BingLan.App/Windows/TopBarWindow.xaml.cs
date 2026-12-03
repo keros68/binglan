@@ -244,6 +244,8 @@ public sealed partial class TopBarWindow : Window
     };
     private DockAutoHideState _autoHide = new();
     private readonly TopBarAttentionQueue _attention = new();
+    private int _lastAttentionCapacity = -1;
+    private bool _attentionCapacitySyncPending;
     private readonly Dictionary<nint, (string Name, string? ExecutablePath)> _attentionMeta = [];
     private readonly Dictionary<string, ImageSource?> _attentionIcons = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _attentionIconsLoading = new(StringComparer.OrdinalIgnoreCase);
@@ -409,9 +411,21 @@ public sealed partial class TopBarWindow : Window
         // The centred search box must not sit on top of the side modules when they
         // leave little room: every size change on the bar or either module group
         // re-clamps the box width around the true centre.
-        Surface.SizeChanged += (_, _) => UpdateSearchHostWidth();
-        LeftModules.SizeChanged += (_, _) => UpdateSearchHostWidth();
-        RightModules.SizeChanged += (_, _) => UpdateSearchHostWidth();
+        Surface.SizeChanged += (_, _) =>
+        {
+            UpdateSearchHostWidth();
+            ScheduleAttentionCapacitySync();
+        };
+        LeftModules.SizeChanged += (_, _) =>
+        {
+            UpdateSearchHostWidth();
+            ScheduleAttentionCapacitySync();
+        };
+        RightModules.SizeChanged += (_, _) =>
+        {
+            UpdateSearchHostWidth();
+            ScheduleAttentionCapacitySync();
+        };
         BuildContextMenu();
     }
 
@@ -3938,6 +3952,34 @@ public sealed partial class TopBarWindow : Window
             TopBarState.MaximumAttentionApps);
     }
 
+    private void ScheduleAttentionCapacitySync()
+    {
+        if (_closing
+            || _attentionCapacitySyncPending
+            || _attention.OrderedWindows.Count == 0
+            || !TopBarRules.IsModuleOn(_state.Modules, TopBarModuleKind.Attention)
+            || Dispatcher.HasShutdownStarted)
+        {
+            return;
+        }
+
+        _attentionCapacitySyncPending = true;
+        Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+        {
+            _attentionCapacitySyncPending = false;
+            if (_closing || _attention.OrderedWindows.Count == 0)
+            {
+                return;
+            }
+
+            var nextCapacity = AttentionCapacity(_attention.OrderedWindows.Count);
+            if (nextCapacity != _lastAttentionCapacity)
+            {
+                RefreshAttention();
+            }
+        }));
+    }
+
     private void RefreshAttention()
     {
         if (_closing)
@@ -3967,9 +4009,11 @@ public sealed partial class TopBarWindow : Window
                 _attentionMeta.Remove(stale);
             }
             var groups = WindowGrouping.Group(running);
+            var capacity = AttentionCapacity(_attention.OrderedWindows.Count);
+            _lastAttentionCapacity = capacity;
             var (shown, overflow) = TopBarAttentionQueue.ResolveDisplay(
                 _attention.OrderedWindows,
-                AttentionCapacity(_attention.OrderedWindows.Count));
+                capacity);
 
             _attentionPanel.Children.Clear();
             foreach (var window in shown)

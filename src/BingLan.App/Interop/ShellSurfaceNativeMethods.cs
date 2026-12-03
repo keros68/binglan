@@ -598,13 +598,12 @@ internal static class ShellSurfaceNativeMethods
     }
 
     /// <summary>
-    /// Finds a visible Explorer taskbar popup (such as the Win+X quick-link menu), preferring
-    /// popups not present in <paramref name="excluded"/>.
+    /// Finds a newly opened visible Explorer taskbar popup (such as the Win+X quick-link menu)
+    /// that was not present in <paramref name="excluded"/>.
     /// </summary>
     internal static bool TryGetVisibleExplorerTaskbarPopup(out nint popup, IReadOnlySet<nint>? excluded = null)
     {
-        nint preferred = 0;
-        nint fallback = 0;
+        nint found = 0;
         DockNativeMethods.EnumWindows((window, _) =>
         {
             if (!IsVisibleExplorerTaskbarPopup(window))
@@ -612,20 +611,32 @@ internal static class ShellSurfaceNativeMethods
                 return true;
             }
 
-            if (excluded is null || !excluded.Contains(window))
+            if (excluded is not null && excluded.Contains(window))
             {
-                preferred = window;
-                return false;
+                return true;
             }
 
-            if (fallback == 0)
-            {
-                fallback = window;
-            }
-            return true;
+            found = window;
+            return false;
         }, 0);
-        popup = preferred != 0 ? preferred : fallback;
+        popup = found;
         return popup != 0;
+    }
+
+    internal static bool IsTopmost(nint window) =>
+        window != 0
+        && DockNativeMethods.IsWindow(window)
+        && (NativeMethods.GetExStyleOf(window) & NativeMethods.WsExTopmost) != 0;
+
+    internal static bool RestoreNoTopmost(nint window)
+    {
+        if (window == 0 || !DockNativeMethods.IsWindow(window))
+        {
+            return false;
+        }
+
+        const uint flags = NativeMethods.SwpNoMove | NativeMethods.SwpNoSize | NativeMethods.SwpNoActivate;
+        return NativeMethods.SetWindowPos(window, DockNativeMethods.HwndNoTopmost, 0, 0, 0, 0, flags);
     }
 
     internal static bool IsVisibleExplorerTaskbarPopup(nint window)

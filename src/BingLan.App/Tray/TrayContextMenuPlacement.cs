@@ -133,7 +133,9 @@ internal static class TrayContextMenuPlacement
             // so the tray panel stays open beneath it instead of closing on focus loss.
             SetTrackedMenu(existingMenus[0]);
             var existing = invoke();
-            return existing == "context-requested" ? "context-opened" : existing;
+            return existing == "context-requested"
+                ? (IsTrackedMenuOpen() ? "context-opened" : "context-unconfirmed")
+                : existing;
         }
 
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
@@ -615,7 +617,7 @@ internal static class TrayContextMenuPlacement
                         || Interop.NativeMethods.IsWindowCloaked(window)
                         || Native.GetWindowThreadProcessId(window, out var processId) == 0
                         || processId == ownProcess
-                        || !IsMenuShapedPopup(window, anchor.Scale))
+                        || !IsLikelyUnclaimedContextMenu(window, anchor.Scale))
                     {
                         return true;
                     }
@@ -641,10 +643,11 @@ internal static class TrayContextMenuPlacement
 
                 if (placedAny)
                 {
-                    // One short quiet pass catches dual-instance apps that spawn a helper popup
-                    // immediately before the actual menu, then exits to avoid grabbing later popups.
-                    if (++quietPasses >= 1) return true;
-                    await Task.Delay(100, stop.Token).ConfigureAwait(false);
+                    // Observe one quiet 120ms pass after placing a popup so dual-instance apps
+                    // that spawn a helper popup right before the real menu are still caught.
+                    if (quietPasses >= 1) return true;
+                    quietPasses++;
+                    await Task.Delay(120, stop.Token).ConfigureAwait(false);
                     continue;
                 }
 
@@ -653,6 +656,25 @@ internal static class TrayContextMenuPlacement
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
         return placedAny;
+    }
+
+    private static bool IsLikelyUnclaimedContextMenu(nint window, double dpiScale)
+    {
+        if (!IsMenuShapedPopup(window, dpiScale))
+        {
+            return false;
+        }
+
+        var style = (long)GetWindowLongPtrW(window, GwlStyle);
+        if ((style & WsCaption) != 0)
+        {
+            return false;
+        }
+
+        var extendedStyle = (long)GetWindowLongPtrW(window, GwlExStyle);
+        return Native.ClassName(window) == "#32768"
+            || (extendedStyle & (WsExTopmost | WsExToolWindow)) != 0
+            || (style & WsPopup) != 0;
     }
 
     private static List<nint> MenuWindows(TrayContextMenuOwner owner)

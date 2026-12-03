@@ -310,6 +310,8 @@ public static class TopBarTests
         Assert(tightCenteredCap == 1, $"居中搜索对称余量紧张时退回至少 1 条（实测 {tightCenteredCap}）");
         var nonCenteredCap = TopBarAttentionQueue.ComputeDisplayCapacity(8, 1280, 520, 100, centeredSearchActive: false, iconOnly: false);
         Assert(nonCenteredCap == 4, $"无居中搜索时可利用对侧余量显示更多提醒（实测 {nonCenteredCap}）");
+        var overflowAwareCap = TopBarAttentionQueue.ComputeDisplayCapacity(5, 1920, 768, 100, centeredSearchActive: true, iconOnly: true);
+        Assert(overflowAwareCap == 3, $"溢出显示 +N 时应扣除徽标宽度避免挤压搜索框（实测 {overflowAwareCap}）");
 
         // 同一应用的多个隐藏消息窗口闪烁时合并为一条，激活该应用的可见主窗口后一并清除。
         var dedupQueue = new TopBarAttentionQueue();

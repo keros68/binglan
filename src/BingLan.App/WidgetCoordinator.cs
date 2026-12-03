@@ -1532,6 +1532,9 @@ public sealed partial class WidgetCoordinator : IDisposable
         if (window is not FileBoxWindow)
         {
             window.IsKeyboardFocusWithinChanged += (_, _) => RefreshFileBoxOverlapOcclusion();
+            window.LocationChanged += (_, _) => RefreshFileBoxOverlapOcclusion();
+            window.SizeChanged += (_, _) => RefreshFileBoxOverlapOcclusion();
+            window.IsVisibleChanged += (_, _) => RefreshFileBoxOverlapOcclusion();
             window.Closed += (_, _) => RefreshFileBoxOverlapOcclusion();
         }
         window.OrganizeDesktopRequested += () => _ = OrganizeDesktopAsync();

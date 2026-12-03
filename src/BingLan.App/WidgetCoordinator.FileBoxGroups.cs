@@ -92,6 +92,9 @@ public sealed partial class WidgetCoordinator
         window.Closed += (_, _) => RefreshFileBoxOverlapOcclusion();
     }
 
+    private bool AnyFoldInFlight() =>
+        _windows.OfType<FileBoxWindow>().Any(box => box.IsFoldAnimating && box.IsLoaded);
+
     private void RefreshFileBoxOverlapOcclusion()
     {
         if (_refreshingFileBoxOverlap || _isExiting)
@@ -101,7 +104,7 @@ public sealed partial class WidgetCoordinator
 
         // Hiding or restoring cards under a box repaints whole windows; defer until active
         // fold transitions land so the animation keeps a smooth frame budget.
-        if (_windows.OfType<FileBoxWindow>().Any(box => box.IsFoldAnimating))
+        if (AnyFoldInFlight())
         {
             ScheduleOverlapRefreshAfterFold();
             return;
@@ -158,7 +161,7 @@ public sealed partial class WidgetCoordinator
                 return;
             }
 
-            if (_windows.OfType<FileBoxWindow>().Any(box => box.IsFoldAnimating && box.IsLoaded))
+            if (AnyFoldInFlight())
             {
                 return;
             }
@@ -219,11 +222,12 @@ public sealed partial class WidgetCoordinator
     /// </summary>
     private void ApplyCardOcclusion(IReadOnlyList<FileBoxWindow> boxes)
     {
-        var occluders = new List<(BingLan.Core.Dock.PixelRect Bounds, FileBoxWindow Box)>(boxes.Count);
+        var occluders = new List<(BingLan.Core.Dock.PixelRect Bounds, FileBoxWindow Box, nint Handle)>(boxes.Count);
         foreach (var box in boxes)
         {
             if (box.State.IsCollapsed
                 || !box.IsVisible
+                || box.IsOccludedByExpandedBox
                 || box.IsEdgeDocked
                 || box.IsUnclaimedDesktop
                 || box.IsFoldAnimating
@@ -238,10 +242,11 @@ public sealed partial class WidgetCoordinator
             var bounds = new BingLan.Core.Dock.PixelRect(rect.Left, rect.Top, rect.Right, rect.Bottom);
             if (bounds.HasArea)
             {
-                occluders.Add((bounds, box));
+                occluders.Add((bounds, box, box.WindowHandle));
             }
         }
 
+        var zOrder = occluders.Count > 0 ? CaptureCardZOrder() : null;
         foreach (var window in _windows)
         {
             if (window is FileBoxWindow || !window.CanBeOccludedByExpandedBox)
@@ -263,10 +268,59 @@ public sealed partial class WidgetCoordinator
 
             var target = new BingLan.Core.Dock.PixelRect(targetRect.Left, targetRect.Top, targetRect.Right, targetRect.Bottom);
             var dpi = System.Windows.Media.VisualTreeHelper.GetDpi(window);
+            var targetZ = 0;
+            var hasTargetZ = zOrder is not null && zOrder.TryGetValue(window.WindowHandle, out targetZ);
             var covered = occluders.Any(occluder =>
-                WidgetOcclusionRules.IsCoveredByExpandedBox(occluder.Bounds, target, dpi.DpiScaleX, dpi.DpiScaleY));
+            {
+                if (hasTargetZ
+                    && zOrder!.TryGetValue(occluder.Handle, out var occluderZ)
+                    && occluderZ >= targetZ)
+                {
+                    // A card intentionally stacked above the expanded box is not covered by it.
+                    return false;
+                }
+
+                return WidgetOcclusionRules.IsCoveredByExpandedBox(
+                    occluder.Bounds,
+                    target,
+                    dpi.DpiScaleX,
+                    dpi.DpiScaleY);
+            });
             window.SetOccludedByExpandedBox(covered);
         }
+    }
+
+    private Dictionary<nint, int> CaptureCardZOrder()
+    {
+        var tracked = new HashSet<nint>();
+        foreach (var window in _windows)
+        {
+            if (window.WindowHandle is var handle && handle != 0)
+            {
+                tracked.Add(handle);
+            }
+        }
+
+        var order = new Dictionary<nint, int>(tracked.Count);
+        if (tracked.Count == 0)
+        {
+            return order;
+        }
+
+        var index = 0;
+        BingLan.App.Interop.DockNativeMethods.EnumWindows((handle, _) =>
+        {
+            if (tracked.Contains(handle))
+            {
+                order[handle] = index++;
+                if (order.Count == tracked.Count)
+                {
+                    return false;
+                }
+            }
+            return true;
+        }, 0);
+        return order;
     }
 
     private void OnFileBoxDragMoveEvaluated(FileBoxWindow dragged, PixelRect bounds, bool altHeld)

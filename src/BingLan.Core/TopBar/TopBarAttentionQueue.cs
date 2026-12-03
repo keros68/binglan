@@ -123,8 +123,19 @@ public sealed class TopBarAttentionQueue
         }
 
         var itemWidth = iconOnly ? 40d : 150d;
-        var capacity = (int)Math.Floor(room / itemWidth);
-        return Math.Clamp(capacity, 1, Math.Min(pendingCount, maxCeiling));
+        var limit = Math.Min(pendingCount, maxCeiling);
+        var capacity = Math.Clamp((int)Math.Floor(room / itemWidth), 1, limit);
+        if (capacity < pendingCount)
+        {
+            // Reserve room for the "+N" overflow badge so the badge itself never crowds the
+            // centered search entry when indicators overflow.
+            const double overflowBadgeWidth = 32d;
+            var roomWithOverflow = room - overflowBadgeWidth;
+            capacity = roomWithOverflow <= 0d
+                ? 1
+                : Math.Clamp((int)Math.Floor(roomWithOverflow / itemWidth), 1, limit);
+        }
+        return capacity;
     }
 
     private bool RemoveDeadHandles(HashSet<nint> dead)

@@ -132,13 +132,14 @@ public partial class InformationWidgetWindow : WidgetWindowBase
     protected override void OnSourceInitialized(EventArgs e)
     {
         base.OnSourceInitialized(e);
-        if (_componentKind == DesktopComponentKind.AudioVisualizer
-            && _spectrumWheelSource is null
-            && WindowHandle is var handle
-            && handle != 0)
+        if (_componentKind == DesktopComponentKind.AudioVisualizer && _spectrumWheelSource is null)
         {
-            _spectrumWheelSource = HwndSource.FromHwnd(handle);
-            _spectrumWheelSource?.AddHook(SpectrumWheelForwardHook);
+            var handle = new WindowInteropHelper(this).Handle;
+            if (handle != 0)
+            {
+                _spectrumWheelSource = HwndSource.FromHwnd(handle);
+                _spectrumWheelSource?.AddHook(SpectrumWheelForwardHook);
+            }
         }
     }
 
@@ -406,6 +407,7 @@ public partial class InformationWidgetWindow : WidgetWindowBase
     {
         if (msg == WmMouseWheel
             && _componentKind == DesktopComponentKind.AudioVisualizer
+            && !IsWidgetLocked
             && !IsDraggingOrResizing
             && TryForwardSpectrumWheelBelow(hwnd, wParam, lParam))
         {
@@ -486,7 +488,8 @@ public partial class InformationWidgetWindow : WidgetWindowBase
                 || NativeMethods.IsWindowCloaked(candidate)
                 || !DockNativeMethods.GetWindowRect(candidate, out var rect)
                 || screenX < rect.Left || screenX >= rect.Right
-                || screenY < rect.Top || screenY >= rect.Bottom)
+                || screenY < rect.Top || screenY >= rect.Bottom
+                || !card.IsScreenPointInsideHitArea(screenX, screenY))
             {
                 continue;
             }
@@ -511,6 +514,49 @@ public partial class InformationWidgetWindow : WidgetWindowBase
         }
 
         var hit = VisualTreeHelper.HitTest(card, localPoint)?.VisualHit;
+        if (hit is null)
+        {
+            return false;
+        }
+
+        // Dispatch through WPF's PreviewMouseWheel / MouseWheel routing on the hit element first
+        // so card-specific handlers (e.g. TodoWidgetWindow drag guards and week-peek handlers)
+        // keep full control before falling back to direct ScrollViewer offset adjustment.
+        IInputElement? inputTarget = null;
+        for (DependencyObject? node = hit; node is not null; node = GetParentObject(node))
+        {
+            if (node is IInputElement element)
+            {
+                inputTarget = element;
+                break;
+            }
+        }
+
+        if (inputTarget is not null)
+        {
+            var previewArgs = new MouseWheelEventArgs(Mouse.PrimaryDevice, Environment.TickCount, wheelDelta)
+            {
+                RoutedEvent = Mouse.PreviewMouseWheelEvent,
+                Source = inputTarget
+            };
+            inputTarget.RaiseEvent(previewArgs);
+            if (previewArgs.Handled)
+            {
+                return true;
+            }
+
+            var bubbleArgs = new MouseWheelEventArgs(Mouse.PrimaryDevice, Environment.TickCount, wheelDelta)
+            {
+                RoutedEvent = Mouse.MouseWheelEvent,
+                Source = inputTarget
+            };
+            inputTarget.RaiseEvent(bubbleArgs);
+            if (bubbleArgs.Handled)
+            {
+                return true;
+            }
+        }
+
         for (DependencyObject? current = hit; current is not null; current = GetParentObject(current))
         {
             if (current is not ScrollViewer scrollViewer || scrollViewer.ScrollableHeight <= 0d)

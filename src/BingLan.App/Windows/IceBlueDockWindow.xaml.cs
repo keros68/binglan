@@ -1378,9 +1378,10 @@ public partial class IceBlueDockWindow : Window
         }
 
         var token = cts.Token;
+        nint trackedPopup = 0;
+        var promotedFromNonTopmost = false;
         try
         {
-            nint trackedPopup = 0;
             for (var waitAttempt = 0; waitAttempt < 12 && !_closing && !token.IsCancellationRequested; waitAttempt++)
             {
                 await Task.Delay(120, token);
@@ -1401,6 +1402,7 @@ public partial class IceBlueDockWindow : Window
                 return;
             }
 
+            promotedFromNonTopmost = !ShellSurfaceNativeMethods.IsTopmost(trackedPopup);
             for (var keepAttempt = 0; keepAttempt < 200 && !_closing && !token.IsCancellationRequested; keepAttempt++)
             {
                 if (!ShellSurfaceNativeMethods.IsVisibleExplorerTaskbarPopup(trackedPopup))
@@ -1417,6 +1419,10 @@ public partial class IceBlueDockWindow : Window
         }
         finally
         {
+            if (promotedFromNonTopmost && trackedPopup != 0)
+            {
+                ShellSurfaceNativeMethods.RestoreNoTopmost(trackedPopup);
+            }
             if (Interlocked.CompareExchange(ref _quickLinkWatchCts, null, cts) == cts)
             {
                 cts.Dispose();

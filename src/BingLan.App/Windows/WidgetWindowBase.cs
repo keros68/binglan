@@ -2448,6 +2448,23 @@ public class WidgetWindowBase : Window
     protected virtual bool IsHitTestPointInside(Point point) =>
         !_isOccludedByExpandedBox && IsInsideRoundedSurface(point);
 
+    internal bool IsScreenPointInsideHitArea(int screenX, int screenY)
+    {
+        if (!IsVisible || _isOccludedByExpandedBox)
+        {
+            return false;
+        }
+
+        try
+        {
+            return IsHitTestPointInside(PointFromScreen(new Point(screenX, screenY)));
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
+        }
+    }
+
     private nint HandleHitTest(nint lParam, ref bool handled)
     {
         handled = true;
