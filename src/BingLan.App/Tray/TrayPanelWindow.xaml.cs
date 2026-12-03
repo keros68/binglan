@@ -545,6 +545,14 @@ internal sealed partial class TrayPanelWindow : Window
         _offerNativeTrayAfterAction = false;
         _actionMessage = null;
         UpdateStatus();
+        TrayContextMenuPlacement.DismissTrackedMenu();
+        if (contextMenu)
+        {
+            // Grant foreground handoff while TrayPanelWindow still holds the foreground lock so
+            // target apps calling SetForegroundWindow + TrackPopupMenu (KB135788) receive real
+            // foreground activation and dismiss cleanly when the user clicks outside the menu.
+            Services.ShellLauncher.AllowLaunchedForeground();
+        }
         string? result = null;
         try
         {

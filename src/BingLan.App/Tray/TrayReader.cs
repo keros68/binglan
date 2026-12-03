@@ -606,6 +606,7 @@ internal static class TrayReader
                 }
                 if (contextMenu)
                 {
+                    Services.ShellLauncher.AllowLaunchedForeground();
                     var contextOwner = menuAnchor.HasValue ? TrayIconArtwork.ResolveContextMenuOwner(fresh, displayedEntry, currentEntries) : null;
                     return await TrayContextMenuPlacement.InvokeAsync(contextOwner, menuAnchor, () =>
                     {

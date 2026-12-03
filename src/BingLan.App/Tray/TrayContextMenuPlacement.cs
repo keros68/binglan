@@ -29,6 +29,27 @@ internal static class TrayContextMenuPlacement
 
     internal static void ClearTrackedMenu() => Interlocked.Exchange(ref _trackedMenu, 0);
 
+    /// <summary>
+    /// Politely cancels a previously tracked tray menu (via WM_CANCELMODE) before the user
+    /// invokes another tray icon so two menus never stack on top of each other.
+    /// </summary>
+    internal static void DismissTrackedMenu()
+    {
+        var previous = (nint)Interlocked.Exchange(ref _trackedMenu, 0);
+        if (previous == 0 || !IsWindow(previous) || !Native.IsWindowVisible(previous)) return;
+        const uint wmCancelMode = 0x001F;
+        if (Native.ClassName(previous) == "#32768")
+        {
+            var thread = Native.GetWindowThreadProcessId(previous, out _);
+            var info = new GuiThreadInfo { Size = (uint)Marshal.SizeOf<GuiThreadInfo>() };
+            if (thread != 0 && GetGUIThreadInfo(thread, ref info) && info.MenuOwner != 0)
+            {
+                PostMessageW(info.MenuOwner, wmCancelMode, 0, 0);
+            }
+        }
+        PostMessageW(previous, wmCancelMode, 0, 0);
+    }
+
     /// <summary>True while the specific menu window opened by the latest tray context click is still visible.</summary>
     internal static bool IsTrackedMenuOpen()
     {
@@ -589,6 +610,8 @@ internal static class TrayContextMenuPlacement
     private static extern nint GetForegroundWindow();
     [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool IsWindow(nint window);
+    [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool PostMessageW(nint window, uint message, nint wParam, nint lParam);
     [DllImport("user32.dll")]
     private static extern nint GetWindowLongPtrW(nint window, int index);
     [DllImport("user32.dll")]
