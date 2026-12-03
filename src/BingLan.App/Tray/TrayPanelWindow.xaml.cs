@@ -26,6 +26,7 @@ internal sealed partial class TrayPanelWindow : Window
     private bool _offerHiddenIconRetry;
     private bool _invoking;
     private bool _requestingContextMenu;
+    private uint _contextMenuProcessId;
     private bool _offerNativeTrayAfterAction;
     private bool _closed;
     private string? _readMessage;
@@ -34,6 +35,18 @@ internal sealed partial class TrayPanelWindow : Window
     private readonly bool _anchored;
     internal bool PreferMenuAbove { get; set; }
     internal bool IsRequestingContextMenu => _requestingContextMenu;
+
+    /// <summary>
+    /// The panel holds itself open while an application menu is on screen, the way the
+    /// Windows tray overflow does. Closing it as soon as the menu takes focus leaves the
+    /// menu floating on its own and makes the tray feel like it vanished.
+    /// </summary>
+    internal bool IsContextMenuOpen => _requestingContextMenu
+        || TrayContextMenuPlacement.IsTrackedMenuOpen()
+        || (_contextMenuProcessId != 0 && IsAnyContextMenuOpen());
+
+    private bool IsAnyContextMenuOpen() =>
+        TrayContextMenuPlacement.IsAnyMenuOpenFor(_contextMenuProcessId);
     internal Action? OpenWindowsTray { get; init; }
     internal Func<IReadOnlySet<uint>>? ReadAttentionProcessIds { get; init; }
     internal bool IsLoadingHiddenIcons => _loadingHiddenIcons;
@@ -495,11 +508,48 @@ internal sealed partial class TrayPanelWindow : Window
         return darkSurface ? Brushes.WhiteSmoke : Brushes.DarkSlateGray;
     }
 
+    /// <summary>
+    /// Waits for the opened menu to appear and then disappear, and only then closes the
+    /// panel. Without this the panel stays open after the user dismisses the menu.
+    /// </summary>
+    private async Task DismissWithContextMenuAsync(uint processId)
+    {
+        var token = _lifetime.Token;
+        var seen = false;
+        for (var attempt = 0; attempt < 240; attempt++)
+        {
+            if (token.IsCancellationRequested) return;
+            try
+            {
+                await Task.Delay(50, token);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+            if (_closed || token.IsCancellationRequested) return;
+            if (TrayContextMenuPlacement.IsTrackedMenuOpen()
+                || TrayContextMenuPlacement.IsAnyMenuOpenFor(processId))
+            {
+                seen = true;
+                // A menu that opens over this panel (360 draws a full menu right on top of
+                // the grid) must not be covered by it, so keep the panel just below the menu.
+                TrayContextMenuPlacement.KeepBelowTrackedMenu(
+                    new System.Windows.Interop.WindowInteropHelper(this).Handle);
+                continue;
+            }
+            if (!seen && attempt < 20) continue;
+            if (!IsActive) Close();
+            return;
+        }
+    }
+
     private async Task InvokeAsync(TrayIdentity identity, bool contextMenu = false, Button? source = null)
     {
         if (_invoking || _closed || _loadingHiddenIcons) return;
         _invoking = true;
         _requestingContextMenu = contextMenu;
+        _contextMenuProcessId = 0;
         _offerNativeTrayAfterAction = false;
         _actionMessage = null;
         UpdateStatus();
@@ -507,6 +557,10 @@ internal sealed partial class TrayPanelWindow : Window
         try
         {
             var displayedEntry = _shown?.FirstOrDefault(entry => entry.Identity == identity);
+            if (contextMenu && displayedEntry is { OwnerProcessId: not 0 })
+            {
+                _contextMenuProcessId = displayedEntry.OwnerProcessId;
+            }
             TrayMenuAnchor? anchor = null;
             if (contextMenu && source is { IsVisible: true })
             {
@@ -546,10 +600,17 @@ internal sealed partial class TrayPanelWindow : Window
                 Services.RuntimeDiagnostics.Record("Tray", $"invoke context={contextMenu} result={result}");
             }
             if (_closed) return;
-            if (_anchored && result is ("invoked" or "context-opened"))
+            // A left click launches the app, so the panel has done its job. A context menu
+            // stays on screen: keep the panel behind it and dismiss it later with the menu,
+            // the same way the Windows tray overflow behaves.
+            if (_anchored && result == "invoked")
             {
                 Close();
                 return;
+            }
+            if (result == "context-opened")
+            {
+                _ = DismissWithContextMenuAsync(_contextMenuProcessId);
             }
             if (result == "element-unavailable")
             {
