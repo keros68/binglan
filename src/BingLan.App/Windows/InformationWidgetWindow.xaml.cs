@@ -1,8 +1,11 @@
 using System.Globalization;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
+using BingLan.App.Interop;
 using BingLan.Core.Models;
 using BingLan.Core.Services;
 using Microsoft.Win32;
@@ -27,6 +30,7 @@ public partial class InformationWidgetWindow : WidgetWindowBase
     private bool _weatherInFlight;
     private bool _systemEventsHooked;
     private AudioSpectrumView? _spectrumView;
+    private HwndSource? _spectrumWheelSource;
 
     public InformationWidgetWindow(
         InformationWidgetState state,
@@ -67,6 +71,11 @@ public partial class InformationWidgetWindow : WidgetWindowBase
                 _systemEventsHooked = false;
                 SystemEvents.TimeChanged -= OnSystemTimeChanged;
                 SystemEvents.PowerModeChanged -= OnPowerModeChanged;
+            }
+            if (_spectrumWheelSource is not null)
+            {
+                _spectrumWheelSource.RemoveHook(SpectrumWheelForwardHook);
+                _spectrumWheelSource = null;
             }
         };
 
@@ -119,6 +128,19 @@ public partial class InformationWidgetWindow : WidgetWindowBase
 
     public InformationWidgetState State { get; }
     public DesktopComponentKind? ComponentKind => _componentKind;
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        if (_componentKind == DesktopComponentKind.AudioVisualizer
+            && _spectrumWheelSource is null
+            && WindowHandle is var handle
+            && handle != 0)
+        {
+            _spectrumWheelSource = HwndSource.FromHwnd(handle);
+            _spectrumWheelSource?.AddHook(SpectrumWheelForwardHook);
+        }
+    }
 
     protected override void ApplyEffectiveCardShadow(CardShadow shadow)
     {
@@ -377,6 +399,148 @@ public partial class InformationWidgetWindow : WidgetWindowBase
     }
 
     public void SetAudioSpectrumSuspended(bool suspended) => _spectrumView?.SetSuspended(suspended);
+
+    private const int WmMouseWheel = 0x020A;
+
+    private nint SpectrumWheelForwardHook(nint hwnd, int msg, nint wParam, nint lParam, ref bool handled)
+    {
+        if (msg == WmMouseWheel
+            && _componentKind == DesktopComponentKind.AudioVisualizer
+            && !IsDraggingOrResizing
+            && TryForwardSpectrumWheelBelow(hwnd, wParam, lParam))
+        {
+            handled = true;
+        }
+        return 0;
+    }
+
+    /// <summary>
+    /// In unlocked audio-spectrum mode, the window keeps a 1/255 alpha drag hit surface across
+    /// its full rect, which intercepts mouse-wheel input aimed at overlapping desktop cards
+    /// underneath. Forward wheel scrolling directly to the first visible card below in Win32
+    /// z-order so neighbouring cards remain scrollable without losing drag/resize on the spectrum.
+    /// </summary>
+    private bool TryForwardSpectrumWheelBelow(nint self, nint wParam, nint lParam)
+    {
+        var packed = lParam.ToInt64();
+        var x = unchecked((short)(packed & 0xFFFF));
+        var y = unchecked((short)((packed >> 16) & 0xFFFF));
+        var delta = unchecked((short)((wParam.ToInt64() >> 16) & 0xFFFF));
+        if (delta == 0)
+        {
+            return false;
+        }
+
+        var below = FindTopCardBelow(self, x, y, out var targetHandle);
+        if (below is not null && TryScrollCardAtScreenPoint(below, x, y, delta))
+        {
+            return true;
+        }
+
+        return targetHandle != 0
+            && DockNativeMethods.PostMessageW(targetHandle, (uint)WmMouseWheel, wParam, lParam);
+    }
+
+    private WidgetWindowBase? FindTopCardBelow(nint self, int screenX, int screenY, out nint targetHandle)
+    {
+        targetHandle = 0;
+        var app = System.Windows.Application.Current;
+        if (app is null)
+        {
+            return null;
+        }
+
+        var cardsByHandle = new Dictionary<nint, WidgetWindowBase>();
+        foreach (Window window in app.Windows)
+        {
+            if (window is not WidgetWindowBase card
+                || ReferenceEquals(card, this)
+                || !card.IsVisible
+                || card.IsOccludedByExpandedBox)
+            {
+                continue;
+            }
+
+            var handle = card.WindowHandle;
+            if (handle != 0)
+            {
+                cardsByHandle[handle] = card;
+            }
+        }
+
+        if (cardsByHandle.Count == 0)
+        {
+            return null;
+        }
+
+        for (var candidate = NativeMethods.GetWindow(self, NativeMethods.GwHwndNext);
+             candidate != 0;
+             candidate = NativeMethods.GetWindow(candidate, NativeMethods.GwHwndNext))
+        {
+            if (!cardsByHandle.TryGetValue(candidate, out var card))
+            {
+                continue;
+            }
+
+            if (!DockNativeMethods.IsWindowVisible(candidate)
+                || NativeMethods.IsWindowCloaked(candidate)
+                || !DockNativeMethods.GetWindowRect(candidate, out var rect)
+                || screenX < rect.Left || screenX >= rect.Right
+                || screenY < rect.Top || screenY >= rect.Bottom)
+            {
+                continue;
+            }
+
+            targetHandle = candidate;
+            return card;
+        }
+
+        return null;
+    }
+
+    private static bool TryScrollCardAtScreenPoint(WidgetWindowBase card, int screenX, int screenY, int wheelDelta)
+    {
+        Point localPoint;
+        try
+        {
+            localPoint = card.PointFromScreen(new Point(screenX, screenY));
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
+        }
+
+        var hit = VisualTreeHelper.HitTest(card, localPoint)?.VisualHit;
+        for (DependencyObject? current = hit; current is not null; current = GetParentObject(current))
+        {
+            if (current is not ScrollViewer scrollViewer || scrollViewer.ScrollableHeight <= 0d)
+            {
+                continue;
+            }
+
+            var scrollLines = Math.Max(1, SystemParameters.WheelScrollLines);
+            var step = scrollViewer.CanContentScroll
+                ? (wheelDelta / 120d) * scrollLines
+                : (wheelDelta / 120d) * scrollLines * 16d;
+            var targetOffset = Math.Clamp(scrollViewer.VerticalOffset - step, 0d, scrollViewer.ScrollableHeight);
+            if (Math.Abs(targetOffset - scrollViewer.VerticalOffset) > 0.01d)
+            {
+                scrollViewer.ScrollToVerticalOffset(targetOffset);
+            }
+            return true;
+        }
+
+        return false;
+    }
+
+    private static DependencyObject? GetParentObject(DependencyObject child)
+    {
+        if (child is Visual or System.Windows.Media.Media3D.Visual3D)
+        {
+            return VisualTreeHelper.GetParent(child);
+        }
+        return LogicalTreeHelper.GetParent(child);
+    }
 
     private void ApplyClockLayout(
         DesktopComponentState timeDate,
