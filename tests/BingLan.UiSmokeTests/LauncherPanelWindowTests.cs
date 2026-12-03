@@ -44,6 +44,7 @@ internal static class LauncherPanelWindowTests
             PurposeCategoriesAndOverrides(ShowFromUser, pump, until);
             ContinuousGridAndIcons(ShowFromUser, pump, until);
             SendToFileBox(ShowFromUser, pump, until);
+            RunAsAdministratorMenuAndShortcut(ShowFromUser, pump, until);
             FavoriteModesAndFileBrowseEnhancements(ShowFromUser, pump, until);
             MissingAndValidTargets(ShowFromUser, pump, until);
             ClosedLoadCannotRepopulate(ShowFromUser, pump, until);
@@ -866,6 +867,114 @@ internal static class LauncherPanelWindowTests
             panel.Close();
             box.Close();
             File.Delete(path);
+        }
+    }
+
+    private static void RunAsAdministratorMenuAndShortcut(Action<Window> show, Action pump, Action<Func<bool>, string> until)
+    {
+        var root = Path.Combine(Path.GetTempPath(), "BingLan-LauncherAdmin-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        var exePath = Path.Combine(root, "tool.exe");
+        var txtPath = Path.Combine(root, "note.txt");
+        var subDir = Path.Combine(root, "docs");
+        File.WriteAllText(exePath, string.Empty);
+        File.WriteAllText(txtPath, "hello");
+        Directory.CreateDirectory(subDir);
+
+        var appEntry = new LauncherPanelEntry(
+            new TopBarSearchCandidate(TopBarSearchItemKind.App, "运维工具", "tool.exe", exePath),
+            "开始菜单",
+            new DockPinnedApp { DisplayName = "运维工具", ExecutablePath = exePath });
+        var uwpEntry = new LauncherPanelEntry(
+            new TopBarSearchCandidate(TopBarSearchItemKind.App, "商店计算器", "Calculator",
+                @"shell:AppsFolder\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"),
+            "开始菜单",
+            new DockPinnedApp
+            {
+                DisplayName = "商店计算器",
+                AppUserModelId = "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"
+            });
+        var fileEntry = new LauncherPanelEntry(
+            new TopBarSearchCandidate(TopBarSearchItemKind.File, "说明文档", "note.txt", txtPath), "桌面");
+        var folderEntry = new LauncherPanelEntry(
+            new TopBarSearchCandidate(TopBarSearchItemKind.Folder, "资料目录", "docs", subDir), "桌面");
+
+        var snapshot = new LauncherPanelSnapshot([appEntry, uwpEntry, fileEntry, folderEntry], [], false);
+        var opened = new List<(LauncherPanelEntry Entry, bool Locate)>();
+        var elevated = new List<LauncherPanelEntry>();
+        var panel = new LauncherPanelWindow(
+            () => Task.FromResult(snapshot),
+            (entry, locate) => opened.Add((entry, locate)),
+            () => [],
+            (_, _) => Task.FromResult("完成"),
+            0,
+            MonitorCatalog.GetAll().First(),
+            runAsAdministrator: entry => elevated.Add(entry));
+        try
+        {
+            show(panel);
+            Click(panel, "TabAppsButton");
+            until(() => panel.VisibleEntries.Count == 2, "管理员启动验收应载入两个应用入口");
+
+            SelectResult(panel, uwpEntry);
+            Press(panel, Key.Apps);
+            pump();
+            var uwpMenu = OpenMenu(panel);
+            Assert(!uwpMenu.Items.OfType<MenuItem>().Any(item => Equals(item.Header, "以管理员身份运行")),
+                "纯 UWP 应用右键菜单不得显示以管理员身份运行");
+            Press(panel, Key.Escape);
+            pump();
+
+            Click(panel, "TabFilesButton");
+            until(() => panel.VisibleEntries.Count == 2, "文件页应载入文档与文件夹入口");
+            SelectResult(panel, fileEntry);
+            Press(panel, Key.Apps);
+            pump();
+            var fileMenu = OpenMenu(panel);
+            Assert(!fileMenu.Items.OfType<MenuItem>().Any(item => Equals(item.Header, "以管理员身份运行")),
+                "普通文档右键菜单不得显示以管理员身份运行");
+            Press(panel, Key.Escape);
+            pump();
+
+            var runAdminSelection = typeof(LauncherPanelWindow).GetMethod(
+                "OpenSelectionAsAdministratorAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            var blockedTask = (Task)runAdminSelection.Invoke(panel, null)!;
+            until(() => blockedTask.IsCompleted, "对普通文档触发提权快捷键应快速结束");
+            Assert(elevated.Count == 0 && opened.Count == 0,
+                "对普通文档触发 Ctrl+Shift+Enter 不得启动或提权");
+            Assert(Require<TextBlock>(panel, "StatusText").Text.Contains("不支持以管理员身份运行"),
+                "对不支持提权的项目按 Ctrl+Shift+Enter 应给出状态反馈");
+
+            SelectResult(panel, folderEntry);
+            Press(panel, Key.Apps);
+            pump();
+            var folderMenu = OpenMenu(panel);
+            Assert(!folderMenu.Items.OfType<MenuItem>().Any(item => Equals(item.Header, "以管理员身份运行")),
+                "文件夹右键菜单不得显示以管理员身份运行");
+            Press(panel, Key.Escape);
+            pump();
+
+            Click(panel, "TabAppsButton");
+            until(() => panel.VisibleEntries.Count == 2, "切回应用页应恢复应用列表");
+            SelectResult(panel, appEntry);
+            Press(panel, Key.Apps);
+            pump();
+            var appMenu = OpenMenu(panel);
+            var headers = appMenu.Items.OfType<MenuItem>().Select(item => item.Header?.ToString()).ToList();
+            Assert(headers.Count >= 2 && headers[0] == "打开" && headers[1] == "以管理员身份运行",
+                "Win32 应用右键菜单应在打开下方紧接显示以管理员身份运行");
+            var runAsAdminItem = appMenu.Items.OfType<MenuItem>().Single(item => Equals(item.Header, "以管理员身份运行"));
+            Assert(runAsAdminItem.InputGestureText == "Ctrl+Shift+Enter",
+                "以管理员身份运行菜单项应标注 Ctrl+Shift+Enter 快捷键");
+            runAsAdminItem.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            until(() => elevated.Count == 1, "点击以管理员身份运行应触发提权启动回调");
+            Assert(elevated[0].Key == appEntry.Key && opened.Count == 0,
+                "以管理员身份运行应只调用提权回调，不调用普通打开");
+        }
+        finally
+        {
+            if (panel.IsLoaded) panel.Close();
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
         }
     }
 

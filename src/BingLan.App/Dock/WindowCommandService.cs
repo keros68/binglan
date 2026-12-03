@@ -640,6 +640,58 @@ internal static class WindowCommandService
         return await StartAsync(executablePath, app.DisplayName, app.Arguments, launch.WorkingDirectory);
     }
 
+    internal static async Task<WindowCommandResult> LaunchAsAdministratorAsync(DockPinnedApp app)
+    {
+        var targetPath = LauncherElevationRules.ResolveElevatedTargetPath(
+            TopBarSearchItemKind.App,
+            app,
+            candidatePath: null);
+        if (targetPath is null)
+        {
+            return new WindowCommandResult(false, $"{app.DisplayName} 不支持以管理员身份运行");
+        }
+
+        var arguments = DockPinRules.IsPathPin(app) ? null : app.Arguments;
+        var preferredWorkingDirectory = DockPinRules.IsPathPin(app) ? null : app.WorkingDirectory;
+        return await StartElevatedFileAsync(targetPath, app.DisplayName, arguments, preferredWorkingDirectory);
+    }
+
+    internal static Task<WindowCommandResult> StartAsAdministratorAsync(string path, string displayName)
+    {
+        if (!LauncherElevationRules.SupportsRunAs(path))
+        {
+            return Task.FromResult(new WindowCommandResult(false, $"{displayName} 不支持以管理员身份运行"));
+        }
+
+        return StartElevatedFileAsync(path.Trim(), displayName, arguments: null, preferredWorkingDirectory: null);
+    }
+
+    private static async Task<WindowCommandResult> StartElevatedFileAsync(
+        string targetPath,
+        string displayName,
+        string? arguments,
+        string? preferredWorkingDirectory)
+    {
+        var launch = await Task.Run(() =>
+        {
+            if (!File.Exists(targetPath))
+            {
+                return (Exists: false, WorkingDirectory: (string?)null);
+            }
+
+            var workingDirectory = preferredWorkingDirectory is { } folder && Directory.Exists(folder)
+                ? folder
+                : Path.GetDirectoryName(targetPath);
+            return (Exists: true, WorkingDirectory: workingDirectory);
+        });
+        if (!launch.Exists)
+        {
+            return new WindowCommandResult(false, $"找不到 {displayName} 的程序文件");
+        }
+
+        return await StartAsync(targetPath, displayName, arguments, launch.WorkingDirectory, runAsAdministrator: true);
+    }
+
     // A pinned folder opens in Explorer and a file in its default program.
     private static async Task<WindowCommandResult> OpenPathAsync(DockPinnedApp item)
     {
@@ -1723,16 +1775,31 @@ internal static class WindowCommandService
         string target,
         string displayName,
         string? arguments = null,
-        string? workingDirectory = null)
+        string? workingDirectory = null,
+        bool runAsAdministrator = false)
     {
-        var failure = await ShellLauncher.StartAsync(new ProcessStartInfo(target)
+        var startInfo = new ProcessStartInfo(target)
         {
             UseShellExecute = true,
             Arguments = arguments ?? string.Empty,
             WorkingDirectory = workingDirectory ?? string.Empty
-        });
-        return failure is null
-            ? new WindowCommandResult(true, $"已启动 {displayName}")
-            : new WindowCommandResult(false, $"无法启动 {displayName}：{failure.Message}");
+        };
+        if (runAsAdministrator)
+        {
+            startInfo.Verb = "runas";
+        }
+
+        var failure = await ShellLauncher.StartAsync(startInfo);
+        if (failure is null)
+        {
+            return new WindowCommandResult(true, $"已启动 {displayName}");
+        }
+        if (runAsAdministrator && failure is Win32Exception win32
+            && LauncherElevationRules.IsUacCancelled(win32.NativeErrorCode))
+        {
+            return new WindowCommandResult(true, string.Empty);
+        }
+
+        return new WindowCommandResult(false, $"无法启动 {displayName}：{failure.Message}");
     }
 }

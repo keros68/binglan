@@ -56,6 +56,7 @@ public partial class LauncherPanelWindow : Window
     private static readonly SemaphoreSlim IconGate = new(4, 4);
     private readonly Func<Task<LauncherPanelSnapshot>> _loadSnapshot;
     private readonly Action<LauncherPanelEntry, bool> _openTarget;
+    private readonly Action<LauncherPanelEntry>? _runAsAdministrator;
     private readonly Func<IReadOnlyList<(Guid Id, string Title)>> _readFileBoxes;
     private readonly Func<Guid, string, Task<string>> _sendToFileBox;
     private readonly Func<LauncherPanelEntry, string>? _pinToDock;
@@ -119,10 +120,12 @@ public partial class LauncherPanelWindow : Window
         Func<IDictionary<string, LauncherAppCategory>>? readCategoryOverrides = null,
         LauncherPreferencesState? preferences = null,
         Func<LauncherPanelEntry, string>? unpinFromDock = null,
-        LauncherMainTab? initialTab = null)
+        LauncherMainTab? initialTab = null,
+        Action<LauncherPanelEntry>? runAsAdministrator = null)
     {
         _loadSnapshot = loadSnapshot;
         _openTarget = openTarget;
+        _runAsAdministrator = runAsAdministrator;
         _readFileBoxes = readFileBoxes;
         _sendToFileBox = sendToFileBox;
         _pinToDock = pinToDock;
@@ -1104,7 +1107,14 @@ public partial class LauncherPanelWindow : Window
                 args.Handled = true;
                 break;
             case Key.Return when inSearch || inResults:
-                _ = OpenSelectionAsync(Keyboard.Modifiers == ModifierKeys.Control);
+                if (Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift))
+                {
+                    _ = OpenSelectionAsAdministratorAsync();
+                }
+                else
+                {
+                    _ = OpenSelectionAsync(Keyboard.Modifiers == ModifierKeys.Control);
+                }
                 args.Handled = true;
                 break;
             case Key.Space when Keyboard.Modifiers == ModifierKeys.None && !inSearch
@@ -1448,6 +1458,17 @@ public partial class LauncherPanelWindow : Window
             var open = new MenuItem { Header = "打开" };
             open.Click += (_, _) => QueueOpen(row.Entry, locate: false);
             menu.Items.Add(open);
+
+            if (CanRunAsAdministrator(row.Entry))
+            {
+                var runAsAdmin = new MenuItem
+                {
+                    Header = "以管理员身份运行",
+                    InputGestureText = "Ctrl+Shift+Enter"
+                };
+                runAsAdmin.Click += (_, _) => QueueOpen(row.Entry, locate: false, runAsAdministrator: true);
+                menu.Items.Add(runAsAdmin);
+            }
         }
         if (LocalPath(row.Entry) is { } localPath)
         {
@@ -1561,6 +1582,11 @@ public partial class LauncherPanelWindow : Window
         && LocalPath(entry) is { Length: > 0 } path
         && !path.StartsWith(@"\\", StringComparison.Ordinal);
 
+    private bool CanRunAsAdministrator(LauncherPanelEntry entry) =>
+        _runAsAdministrator is not null
+        && LauncherElevationRules.CanRunAsAdministrator(
+            entry.Candidate.Kind, entry.Pinned, entry.Candidate.Path);
+
     private static string? SendPath(LauncherPanelEntry entry)
     {
         var path = LocalPath(entry);
@@ -1585,7 +1611,13 @@ public partial class LauncherPanelWindow : Window
         QueueOpen(entry, locate, searchVersion);
     }
 
-    private async Task OpenSelectionAsync(bool locate)
+    private Task OpenSelectionAsync(bool locate) =>
+        OpenSelectionCoreAsync(locate, runAsAdministrator: false);
+
+    private Task OpenSelectionAsAdministratorAsync() =>
+        OpenSelectionCoreAsync(locate: false, runAsAdministrator: true);
+
+    private async Task OpenSelectionCoreAsync(bool locate, bool runAsAdministrator)
     {
         if (_closed || _dismissing || _composing || _snapshot is null) return;
         _debounce.Stop();
@@ -1598,26 +1630,44 @@ public partial class LauncherPanelWindow : Window
         }
         await _searchRowsReady;
         if (!IsActivationCurrent(version) || _renderedSearchVersion != version) return;
-        if (ResultsList.SelectedItem is PanelRow selected) ActivateEntry(selected.Entry, locate, version);
+        if (ResultsList.SelectedItem is not PanelRow selected) return;
+        if (runAsAdministrator)
+        {
+            if (!CanRunAsAdministrator(selected.Entry))
+            {
+                if (_runAsAdministrator is not null)
+                {
+                    SetStatusText("此项目不支持以管理员身份运行");
+                }
+                return;
+            }
+            QueueOpen(selected.Entry, locate: false, version, runAsAdministrator: true);
+            return;
+        }
+        ActivateEntry(selected.Entry, locate, version);
     }
 
     private bool IsActivationCurrent(int? version) =>
         !_closed && !_dismissing && (version is null || (!_composing && version == _searchVersion));
 
-    private void QueueOpen(LauncherPanelEntry entry, bool locate, int? searchVersion = null)
+    private void QueueOpen(LauncherPanelEntry entry, bool locate, int? searchVersion = null, bool runAsAdministrator = false)
     {
-        Dispatcher.BeginInvoke(() => _ = OpenAsync(entry, locate, searchVersion), DispatcherPriority.Input);
+        Dispatcher.BeginInvoke(() => _ = OpenAsync(entry, locate, searchVersion, runAsAdministrator), DispatcherPriority.Input);
     }
 
-    private async Task OpenAsync(LauncherPanelEntry entry, bool locate, int? searchVersion = null)
+    private async Task OpenAsync(LauncherPanelEntry entry, bool locate, int? searchVersion = null, bool runAsAdministrator = false)
     {
         if (!IsActivationCurrent(searchVersion) || _openingTarget) return;
-        var path = LocalPath(entry);
+        var elevatedPath = runAsAdministrator
+            ? LauncherElevationRules.ResolveElevatedTargetPath(entry.Candidate.Kind, entry.Pinned, entry.Candidate.Path)
+            : null;
+        if (runAsAdministrator && (_runAsAdministrator is null || elevatedPath is null)) return;
+        var path = elevatedPath ?? LocalPath(entry);
         if (locate && path is null) return;
         _openingTarget = true;
         try
         {
-            if (path is not null && (locate || string.IsNullOrWhiteSpace(entry.Pinned?.AppUserModelId))
+            if (path is not null && (locate || runAsAdministrator || string.IsNullOrWhiteSpace(entry.Pinned?.AppUserModelId))
                 && !await CheckLocalTargetAsync(path)) return;
             if (!IsActivationCurrent(searchVersion)) return;
             if (!locate && _saveOrganizer is not null && !string.IsNullOrWhiteSpace(entry.Candidate.Path))
@@ -1631,7 +1681,14 @@ public partial class LauncherPanelWindow : Window
             {
                 ClosePanel(restoreForeground: false);
             }
-            _openTarget(entry, locate);
+            if (runAsAdministrator)
+            {
+                _runAsAdministrator!(entry);
+            }
+            else
+            {
+                _openTarget(entry, locate);
+            }
         }
         catch (OperationCanceledException) { }
         finally { _openingTarget = false; }

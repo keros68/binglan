@@ -1,5 +1,6 @@
 using BingLan.Core.Dock;
 using BingLan.Core.Models;
+using BingLan.Core.TopBar;
 
 namespace BingLan.SmokeTests;
 
@@ -19,6 +20,7 @@ internal static class LauncherIdentityTests
         TestAppearancePreservesIceBlueStyle();
         TestFavoritePreferencesAndFileSize();
         TestPinCopy();
+        TestElevationRules();
     }
 
     private static void TestChromeAndProfileGrouping()
@@ -316,6 +318,100 @@ internal static class LauncherIdentityTests
             && clone.WorkingDirectory == source.WorkingDirectory
             && clone.IconFile == source.IconFile,
             "DockPinRules.Copy 应生成独立实例并复制全部属性");
+    }
+
+    private static void TestElevationRules()
+    {
+        var win32Pin = new DockPinnedApp
+        {
+            DisplayName = "终端工具",
+            ExecutablePath = @"C:\Tools\demo.exe",
+            AppUserModelId = "Vendor.Demo"
+        };
+        Check(LauncherElevationRules.ResolveElevatedTargetPath(TopBarSearchItemKind.App, win32Pin, win32Pin.ExecutablePath)
+            == @"C:\Tools\demo.exe",
+            "带本地 Win32 可执行路径的应用（含 AUMID）应支持以管理员身份运行");
+
+        var pureUwpPin = new DockPinnedApp
+        {
+            DisplayName = "计算器",
+            AppUserModelId = "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"
+        };
+        Check(!LauncherElevationRules.CanRunAsAdministrator(
+            TopBarSearchItemKind.App, pureUwpPin, @"shell:AppsFolder\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"),
+            "无本地可执行路径的纯商店应用不应显示以管理员身份运行");
+        Check(!LauncherElevationRules.CanRunAsAdministrator(
+            TopBarSearchItemKind.App, pureUwpPin, @"C:\Tools\fallback.exe"),
+            "有 DockPinnedApp 但缺少 TargetPath/ExecutablePath 时不得回退到候选路径提权");
+
+        var protectedPackagePin = new DockPinnedApp
+        {
+            DisplayName = "受保护应用",
+            ExecutablePath = @"C:\Program Files\WindowsApps\Vendor.App_1.0\app.exe"
+        };
+        Check(!LauncherElevationRules.CanRunAsAdministrator(
+            TopBarSearchItemKind.App, protectedPackagePin, protectedPackagePin.ExecutablePath),
+            "受保护的 WindowsApps 包目录二进制不应显示以管理员身份运行");
+        Check(!LauncherElevationRules.SupportsRunAs(@"D:\WindowsApps\Vendor.App_1.0\app.exe"),
+            "其他盘符下的受保护 WindowsApps 包目录也不应支持直接 runas");
+
+        Check(LauncherElevationRules.SupportsRunAs(@"C:\Users\demo\AppData\Local\Microsoft\WindowsApps\wt.exe"),
+            "用户级 Microsoft\\WindowsApps 应用执行别名（如 wt.exe）应支持以管理员身份运行");
+
+        var frameHostPin = new DockPinnedApp
+        {
+            DisplayName = "宿主",
+            ExecutablePath = @"C:\Windows\System32\ApplicationFrameHost.exe"
+        };
+        Check(!LauncherElevationRules.CanRunAsAdministrator(
+            TopBarSearchItemKind.App, frameHostPin, frameHostPin.ExecutablePath),
+            "ApplicationFrameHost.exe 不应显示以管理员身份运行");
+
+        foreach (var path in new[]
+        {
+            @"C:\Tools\tool.exe",
+            @"C:\Tools\legacy.com",
+            @"C:\Tools\build.bat",
+            @"C:\Tools\deploy.cmd",
+            @"C:\Windows\System32\services.msc",
+            @"C:\Tools\setup.msi",
+            @"C:\Tools\shortcut.lnk"
+        })
+        {
+            Check(LauncherElevationRules.CanRunAsAdministrator(TopBarSearchItemKind.File, null, path),
+                $"可执行文件/脚本/快捷方式应支持以管理员身份运行：{path}");
+        }
+
+        foreach (var path in new[]
+        {
+            @"C:\Docs\notes.txt",
+            @"C:\Docs\report.pdf",
+            @"C:\Desktop\steam.url",
+            @"C:\Desktop\app.appref-ms",
+            @"shell:MyComputerFolder",
+            @"relative\tool.exe",
+            @"C:\Tools\folder\"
+        })
+        {
+            Check(!LauncherElevationRules.CanRunAsAdministrator(TopBarSearchItemKind.File, null, path),
+                $"普通文件、链接或非本地路径不应支持以管理员身份运行：{path}");
+        }
+
+        Check(!LauncherElevationRules.CanRunAsAdministrator(TopBarSearchItemKind.Folder, null, @"C:\Tools\fake.exe"),
+            "文件夹即使名称以 .exe 结尾也不应显示以管理员身份运行");
+
+        var pathPinBatch = new DockPinnedApp { DisplayName = "批处理", TargetPath = @"C:\Tools\run.bat" };
+        Check(LauncherElevationRules.ResolveElevatedTargetPath(TopBarSearchItemKind.File, pathPinBatch, pathPinBatch.TargetPath)
+            == @"C:\Tools\run.bat",
+            "指向可执行脚本的路径固定项应支持以管理员身份运行");
+
+        var pathPinDoc = new DockPinnedApp { DisplayName = "文档", TargetPath = @"C:\Docs\readme.md" };
+        Check(!LauncherElevationRules.CanRunAsAdministrator(TopBarSearchItemKind.File, pathPinDoc, pathPinDoc.TargetPath),
+            "指向普通文档的路径固定项不应支持以管理员身份运行");
+
+        Check(LauncherElevationRules.IsUacCancelled(1223), "Win32 ERROR_CANCELLED (1223) 应识别为用户取消 UAC");
+        Check(!LauncherElevationRules.IsUacCancelled(5) && !LauncherElevationRules.IsUacCancelled(0),
+            "其他错误码不应误判为取消 UAC");
     }
 
     private static void Check(bool condition, string message)

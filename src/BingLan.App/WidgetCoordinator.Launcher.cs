@@ -73,7 +73,8 @@ public sealed partial class WidgetCoordinator
             ReadLauncherSnapshotAsync, OpenLauncherTarget, ReadLauncherFileBoxes,
             SendLauncherPathToFileBoxAsync, foreground, monitor, _state.LauncherAppearance, _state.Style,
             PinLauncherEntry, () => _state.LauncherGroups, ScheduleSave, () => _state.LauncherAppCategoryOverrides,
-            _state.LauncherPreferences, unpinFromDock: UnpinLauncherEntry, initialTab: targetTab);
+            _state.LauncherPreferences, unpinFromDock: UnpinLauncherEntry, initialTab: targetTab,
+            runAsAdministrator: RunLauncherTargetAsAdministrator);
         _launcherPanel = panel;
         panel.Closed += (_, _) =>
         {
@@ -224,6 +225,29 @@ public sealed partial class WidgetCoordinator
             if (!_isExiting)
             {
                 _trayIcon.ShowBalloonTip(3000, "冰蓝总览卡", "打开目标时发生异常。", TrayTipKind.Warning);
+            }
+        }
+    }
+
+    private async void RunLauncherTargetAsAdministrator(LauncherPanelEntry entry)
+    {
+        try
+        {
+            var candidate = entry.Candidate;
+            var result = entry.Pinned is { } pin
+                ? await WindowCommandService.LaunchAsAdministratorAsync(pin)
+                : await WindowCommandService.StartAsAdministratorAsync(candidate.Path, candidate.DisplayName);
+            if (!result.Succeeded && !_isExiting)
+            {
+                _trayIcon.ShowBalloonTip(3000, "冰蓝总览卡", result.Message, TrayTipKind.Info);
+            }
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            StartupLog.WriteCrash("WidgetCoordinator.RunLauncherTargetAsAdministrator", exception);
+            if (!_isExiting)
+            {
+                _trayIcon.ShowBalloonTip(3000, "冰蓝总览卡", "以管理员身份启动目标时发生异常。", TrayTipKind.Warning);
             }
         }
     }
