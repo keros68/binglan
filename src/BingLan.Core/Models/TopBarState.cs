@@ -146,7 +146,10 @@ public sealed class TopBarState
     public const double DefaultHeightDip = 32d;
     public const double MinimumHeightDip = 24d;
     public const double MaximumHeightDip = 48d;
-    public const int MaximumAttentionApps = 3;
+    // Safety ceiling only: TopBarWindow sizes visible indicators from the clear room beside
+    // the centered search entry (TopBarAttentionQueue.ComputeDisplayCapacity), so multi-account
+    // messengers keep individual indicators on wide displays without crowding the search entry.
+    public const int MaximumAttentionApps = 12;
     public const string DefaultSurfaceColor = "#1E1F24";
     public const double DefaultSurfaceOpacity = 0.82d;
     // Win-key combos are owned by the system and Edge on stock Windows 11 (Win+Shift+F

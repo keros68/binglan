@@ -300,6 +300,17 @@ public static class TopBarTests
         (shown, overflow) = TopBarAttentionQueue.ResolveDisplay([], 3);
         Assert(shown.Count == 0 && overflow == 0, "空队列无溢出");
 
+        // 动态提醒容量应遵守居中搜索框对称约束，不挤塌居中搜索条，且不超过安全上限。
+        Assert(TopBarAttentionQueue.ComputeDisplayCapacity(0, 1920, 200, 200, true, true) == 0, "无提醒时容量为 0");
+        Assert(TopBarAttentionQueue.ComputeDisplayCapacity(8, 1920, 300, 200, true, true) == 8,
+            "宽屏居中搜索图标样式可展示全部 8 条提醒");
+        Assert(TopBarAttentionQueue.ComputeDisplayCapacity(20, 3840, 200, 200, true, true) == TopBarState.MaximumAttentionApps,
+            "超大屏幕受安全上限 MaximumAttentionApps 约束");
+        var tightCenteredCap = TopBarAttentionQueue.ComputeDisplayCapacity(8, 1280, 520, 100, true, iconOnly: false);
+        Assert(tightCenteredCap == 1, $"居中搜索对称余量紧张时退回至少 1 条（实测 {tightCenteredCap}）");
+        var nonCenteredCap = TopBarAttentionQueue.ComputeDisplayCapacity(8, 1280, 520, 100, centeredSearchActive: false, iconOnly: false);
+        Assert(nonCenteredCap == 4, $"无居中搜索时可利用对侧余量显示更多提醒（实测 {nonCenteredCap}）");
+
         // 同一应用的多个隐藏消息窗口闪烁时合并为一条，激活该应用的可见主窗口后一并清除。
         var dedupQueue = new TopBarAttentionQueue();
         Assert(dedupQueue.Flashed(9001, 42), "隐藏消息窗口首次闪烁入队");

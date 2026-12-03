@@ -15,6 +15,13 @@ internal sealed partial class TrayPanelWindow : Window
     private static readonly TimeSpan LoadingPromptDelay = TimeSpan.FromMilliseconds(300);
     private readonly CancellationTokenSource _lifetime = new();
     private readonly List<Button> _entryButtons = [];
+    private readonly Dictionary<Button, SuppressedToolTipState> _suppressedToolTips = [];
+
+    private sealed class SuppressedToolTipState(object? originalToolTip, System.Windows.Threading.DispatcherTimer timer)
+    {
+        public object? OriginalToolTip { get; set; } = originalToolTip;
+        public System.Windows.Threading.DispatcherTimer Timer { get; } = timer;
+    }
     private TrayPanelEntry[]? _shown;
     private HashSet<int> _highlightedIndices = [];
     private IReadOnlySet<uint>? _focusedAttentionProcessIds;
@@ -93,6 +100,7 @@ internal sealed partial class TrayPanelWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         _closed = true;
+        ClearSuppressedToolTips();
         TrayContextMenuPlacement.CancelPending();
         _lifetime.Cancel();
         _lifetime.Dispose();
@@ -272,6 +280,7 @@ internal sealed partial class TrayPanelWindow : Window
             var focusedIndex = _entryButtons.FindIndex(button => button.IsKeyboardFocused);
             var focusedIdentity = focusedIndex >= 0 ? _shown?[focusedIndex].Identity : null;
             Entries.Children.Clear();
+            ClearSuppressedToolTips();
             _entryButtons.Clear();
             for (var i = 0; i < entries.Length; i++)
             {
@@ -422,6 +431,7 @@ internal sealed partial class TrayPanelWindow : Window
         button.PreviewMouseRightButtonUp += async (_, e) =>
         {
             e.Handled = true;
+            SuppressHoverToolTip(button);
             await InvokeAsync(identity, contextMenu: true, button);
         };
         button.PreviewKeyDown += async (_, e) =>
@@ -433,12 +443,73 @@ internal sealed partial class TrayPanelWindow : Window
         return button;
     }
 
+    /// <summary>
+    /// Temporarily dismisses a tile's hover tooltip when its context menu opens so the tooltip
+    /// does not paint over the menu. Repeated right-clicks extend the suppression timer without
+    /// losing the original tooltip content.
+    /// </summary>
+    private void SuppressHoverToolTip(Button button)
+    {
+        if (_suppressedToolTips.TryGetValue(button, out var existing))
+        {
+            existing.Timer.Stop();
+            existing.Timer.Start();
+            return;
+        }
+
+        var original = button.ToolTip;
+        ToolTipService.SetIsEnabled(button, false);
+        if (original is not null)
+        {
+            button.ToolTip = null;
+        }
+
+        var timer = new System.Windows.Threading.DispatcherTimer(
+            System.Windows.Threading.DispatcherPriority.Background,
+            Dispatcher)
+        {
+            Interval = TimeSpan.FromMilliseconds(1200)
+        };
+        var state = new SuppressedToolTipState(original, timer);
+        _suppressedToolTips[button] = state;
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            if (_suppressedToolTips.Remove(button, out var current))
+            {
+                if (button.ToolTip is null)
+                {
+                    button.ToolTip = current.OriginalToolTip;
+                }
+                ToolTipService.SetIsEnabled(button, true);
+            }
+        };
+        timer.Start();
+    }
+
+    private void ClearSuppressedToolTips()
+    {
+        foreach (var entry in _suppressedToolTips.Values)
+        {
+            entry.Timer.Stop();
+        }
+        _suppressedToolTips.Clear();
+    }
+
     private void UpdateEntry(Button button, TrayPanelEntry entry, bool hasAttention = false)
     {
         var name = entry.Name.Trim();
         var location = entry.Source == "existing-overflow" ? "折叠区" : "常显区";
         var label = name.Length == 0 ? "未命名的托盘图标" : name;
-        button.ToolTip = hasAttention ? $"{label} · 有新消息提醒\n{location}" : $"{label}\n{location}";
+        var tooltipText = hasAttention ? $"{label} · 有新消息提醒\n{location}" : $"{label}\n{location}";
+        if (_suppressedToolTips.TryGetValue(button, out var suppressed))
+        {
+            suppressed.OriginalToolTip = tooltipText;
+        }
+        else
+        {
+            button.ToolTip = tooltipText;
+        }
         AutomationProperties.SetName(button, hasAttention ? $"{label}（有新消息提醒）" : label);
         UIElement visual;
         var image = entry.Thumbnail;

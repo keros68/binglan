@@ -3907,6 +3907,37 @@ public sealed partial class TopBarWindow : Window
         TopBarClockStyle style = TopBarClockStyle.Full) =>
         TopBarModuleRules.FormatClock(DateTime.Now, use24HourClock, showDate, showLunarDate, style);
 
+    private int AttentionCapacity(int count)
+    {
+        if (count <= 0)
+        {
+            return 0;
+        }
+
+        var surface = Surface.ActualWidth > 0d ? Surface.ActualWidth : ActualWidth;
+        var hostSide = ReferenceEquals(_attentionPanel.Parent, LeftModules) ? LeftModules : RightModules;
+        var oppositeSide = ReferenceEquals(hostSide, LeftModules) ? RightModules : LeftModules;
+        var otherSameSide = 0d;
+        foreach (UIElement child in hostSide.Children)
+        {
+            if (!ReferenceEquals(child, _attentionPanel) && child is FrameworkElement element)
+            {
+                otherSameSide += Math.Max(0d, element.ActualWidth);
+            }
+        }
+
+        var centeredSearchActive = !IsCapsule
+            && TopBarRules.EffectiveSearchPlacement(_state) == TopBarSearchPlacement.CenterBar;
+        return TopBarAttentionQueue.ComputeDisplayCapacity(
+            count,
+            surface,
+            otherSameSide,
+            EffectiveSideWidthForCenteredSearch(oppositeSide),
+            centeredSearchActive,
+            TopBarRules.EffectiveAttentionStyle(_state) == TopBarAttentionStyle.IconOnly,
+            TopBarState.MaximumAttentionApps);
+    }
+
     private void RefreshAttention()
     {
         if (_closing)
@@ -3938,7 +3969,7 @@ public sealed partial class TopBarWindow : Window
             var groups = WindowGrouping.Group(running);
             var (shown, overflow) = TopBarAttentionQueue.ResolveDisplay(
                 _attention.OrderedWindows,
-                TopBarState.MaximumAttentionApps);
+                AttentionCapacity(_attention.OrderedWindows.Count));
 
             _attentionPanel.Children.Clear();
             foreach (var window in shown)

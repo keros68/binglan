@@ -72,6 +72,7 @@ public partial class IceBlueDockWindow : Window
     private (bool Start, bool Launcher, bool Desktop, bool TaskView, bool QuickSettings) _renderedCommandButtons;
     private nint _handle;
     private bool _closing;
+    private CancellationTokenSource? _quickLinkWatchCts;
     internal bool IsClosingOrClosed => _closing;
     private bool _isChangingVisibilityByApp;
     private bool _refreshRunning;
@@ -889,6 +890,7 @@ public partial class IceBlueDockWindow : Window
     private void OnClosing(object? sender, CancelEventArgs e)
     {
         _closing = true;
+        CancelQuickLinkWatch();
         InvalidatePendingInvocations();
         if (_openMenu is { } menu)
         {
@@ -1327,6 +1329,8 @@ public partial class IceBlueDockWindow : Window
 
     private async Task OpenQuickLinkMenuAsync()
     {
+        CancelQuickLinkWatch();
+        var beforePopups = ShellSurfaceNativeMethods.SnapshotVisibleExplorerTaskbarPopups();
         switch (await ShellSurfaceService.OpenQuickLinkMenuAsync())
         {
             case ShellSurfaceResult.ElevatedForeground:
@@ -1335,6 +1339,88 @@ public partial class IceBlueDockWindow : Window
             case ShellSurfaceResult.Failed:
                 CommandFailed?.Invoke("无法打开 Windows 系统快捷菜单，请稍后重试。");
                 break;
+            case ShellSurfaceResult.Opened:
+                await WatchQuickLinkPopupAsync(beforePopups);
+                break;
+        }
+    }
+
+    private void CancelQuickLinkWatch()
+    {
+        var previous = Interlocked.Exchange(ref _quickLinkWatchCts, null);
+        if (previous is null)
+        {
+            return;
+        }
+
+        try
+        {
+            previous.Cancel();
+        }
+        finally
+        {
+            previous.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// The Win+X flyout is an Explorer XAML popup that does not always take the foreground
+    /// or enter the topmost band, so the topmost dock can paint over its lower edge. Capture
+    /// the specific opened popup and keep only that handle above the dock until it closes.
+    /// </summary>
+    private async Task WatchQuickLinkPopupAsync(IReadOnlySet<nint> beforePopups)
+    {
+        var cts = new CancellationTokenSource();
+        var previous = Interlocked.Exchange(ref _quickLinkWatchCts, cts);
+        if (previous is not null)
+        {
+            try { previous.Cancel(); } finally { previous.Dispose(); }
+        }
+
+        var token = cts.Token;
+        try
+        {
+            nint trackedPopup = 0;
+            for (var waitAttempt = 0; waitAttempt < 12 && !_closing && !token.IsCancellationRequested; waitAttempt++)
+            {
+                await Task.Delay(120, token);
+                if (_closing || token.IsCancellationRequested)
+                {
+                    return;
+                }
+
+                if (ShellSurfaceNativeMethods.TryGetVisibleExplorerTaskbarPopup(out var found, beforePopups))
+                {
+                    trackedPopup = found;
+                    break;
+                }
+            }
+
+            if (trackedPopup == 0)
+            {
+                return;
+            }
+
+            for (var keepAttempt = 0; keepAttempt < 200 && !_closing && !token.IsCancellationRequested; keepAttempt++)
+            {
+                if (!ShellSurfaceNativeMethods.IsVisibleExplorerTaskbarPopup(trackedPopup))
+                {
+                    break;
+                }
+
+                ShellSurfaceNativeMethods.RaiseAboveTopmost(trackedPopup);
+                await Task.Delay(150, token);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        finally
+        {
+            if (Interlocked.CompareExchange(ref _quickLinkWatchCts, null, cts) == cts)
+            {
+                cts.Dispose();
+            }
         }
     }
 
