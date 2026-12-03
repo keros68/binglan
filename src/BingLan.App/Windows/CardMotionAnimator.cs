@@ -230,7 +230,6 @@ internal sealed class CardFoldAnimator
             return;
         }
 
-        var wasAnimating = _isAnimating;
         var flight = ++_flight;
         _isAnimating = true;
         _trackedElements = bodyElements;
@@ -240,17 +239,17 @@ internal sealed class CardFoldAnimator
         // so a box with dozens of tiles never re-flows its content on every frame.
         _bodySurface.VerticalAlignment = anchorBottom ? VerticalAlignment.Bottom : VerticalAlignment.Top;
         _bodySurface.Height = startHeight;
+        CacheBodyOnce();
 
         var duration = new Duration(CardMotionRules.ResolveFoldDuration(
             CardMotionAnimator.Motion,
             CardMotionAnimator.AreSystemAnimationsEnabled()));
+        // 正文整体做透明度过渡会让 WPF 每帧把整棵正文（几十个磁贴和图标）重新合成一层再混合，
+        // 在分层窗口里这一帧的开销远大于裁剪本身，所以正文只在裁剪边缘处进出，不再整体淡入淡出。
         foreach (var element in bodyElements)
         {
-            var startOpacity = wasAnimating ? element.Opacity : 1d;
+            element.BeginAnimation(UIElement.OpacityProperty, null);
             element.Opacity = 1d;
-            element.BeginAnimation(
-                UIElement.OpacityProperty,
-                new DoubleAnimation(startOpacity, 0d, duration) { EasingFunction = CardMotionAnimator.CreateEase() });
         }
 
         var clip = PrepareClip(width, startHeight, startHeight, anchorBottom);
@@ -297,12 +296,6 @@ internal sealed class CardFoldAnimator
             return;
         }
 
-        var initialOpacities = new double[bodyElements.Count];
-        for (var i = 0; i < bodyElements.Count; i++)
-        {
-            initialOpacities[i] = wasAnimating ? bodyElements[i].Opacity : 0d;
-        }
-
         var flight = ++_flight;
         _isAnimating = true;
         _trackedElements = bodyElements;
@@ -312,20 +305,16 @@ internal sealed class CardFoldAnimator
         // opens from the anchored edge, which keeps the whole reveal on the compositor.
         _bodySurface.VerticalAlignment = anchorBottom ? VerticalAlignment.Bottom : VerticalAlignment.Top;
         _bodySurface.Height = targetHeight;
+        CacheBodyOnce();
 
         var duration = new Duration(CardMotionRules.ResolveFoldDuration(
             CardMotionAnimator.Motion,
             CardMotionAnimator.AreSystemAnimationsEnabled()));
-        for (var i = 0; i < bodyElements.Count; i++)
+        // 同折叠：正文不做整层透明过渡，露出的部分直接由裁剪决定。
+        foreach (var element in bodyElements)
         {
-            var element = bodyElements[i];
+            element.BeginAnimation(UIElement.OpacityProperty, null);
             element.Opacity = 1d;
-            element.BeginAnimation(
-                UIElement.OpacityProperty,
-                new DoubleAnimation(initialOpacities[i], 1d, duration)
-                {
-                    EasingFunction = CardMotionAnimator.CreateEase()
-                });
         }
 
         var clip = PrepareClip(width, targetHeight, startHeight, anchorBottom);
@@ -352,6 +341,7 @@ internal sealed class CardFoldAnimator
         _isAnimating = false;
         _clipGeometry?.BeginAnimation(RectangleGeometry.RectProperty, null);
         _bodySurface.Clip = null;
+        _bodySurface.CacheMode = null;
         _bodySurface.Height = double.NaN;
         _bodySurface.VerticalAlignment = VerticalAlignment.Stretch;
         RestoreEffect();
@@ -362,6 +352,24 @@ internal sealed class CardFoldAnimator
             element.Opacity = 1d;
         }
         _trackedElements = [];
+    }
+
+    // 分层窗口在软件渲染路径上每帧要把整个窗口重画一遍，正文越复杂这一帧越贵。过渡期间把
+    // 正文烘成一张位图缓存，后续每帧只需要按裁剪区域搬运像素，不再重画磁贴、文字和底色。
+    private void CacheBodyOnce()
+    {
+        if (_bodySurface.CacheMode is BitmapCache)
+        {
+            return;
+        }
+
+        var dpi = VisualTreeHelper.GetDpi(_window);
+        _bodySurface.CacheMode = new BitmapCache
+        {
+            RenderAtScale = Math.Max(1d, dpi.DpiScaleX),
+            EnableClearType = true,
+            SnapsToDevicePixels = false
+        };
     }
 
     private double BodyWidth()
@@ -392,6 +400,8 @@ internal sealed class CardFoldAnimator
         return geometry;
     }
 
+    // The card shadow is a blur over the whole surface; re-blurring it on every frame of the
+    // transition is what used to make the fold feel heavy. It comes back when the fold lands.
     // The card shadow is a blur over the whole surface; re-blurring it on every frame of the
     // transition is what used to make the fold feel heavy. It comes back when the fold lands.
     private void SuspendEffect()
