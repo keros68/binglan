@@ -79,6 +79,8 @@ public partial class IceBlueDockWindow : Window
     private bool _menuOpen;
     private bool _hintOpen;
     private bool _revealPending;
+    private int _revealPendingGeneration;
+    private string? _revealPendingItemKey;
     private string? _revealPendingKey;
     private bool _suppressedBySystemMenu;
     private bool _hiddenBySmartHide;
@@ -1928,10 +1930,12 @@ public partial class IceBlueDockWindow : Window
         var launchTarget = item.LaunchTarget;
         // A rapid second click on the same tray-resident app while its wake/confirm loop is still
         // in flight must not cancel the in-flight BeginInvocation() and swallow both clicks.
-        if (_revealPending
-            && item.Group is null
-            && !string.IsNullOrWhiteSpace(_revealPendingKey)
-            && string.Equals(_revealPendingKey, launchTarget?.ExecutablePath, StringComparison.OrdinalIgnoreCase))
+        if (TrayAppRevealRules.ShouldIgnoreRapidRepeatClick(
+                _revealPending,
+                _revealPendingItemKey,
+                _revealPendingKey,
+                item.Key,
+                launchTarget?.ExecutablePath))
         {
             return;
         }
@@ -2006,7 +2010,7 @@ public partial class IceBlueDockWindow : Window
             var targetPin = launchTarget ?? CreateTransientRevealPin(item, latest.ExecutablePath, displayName);
             if (targetPin is not null)
             {
-                await RevealOrLaunchWithAttentionAsync(targetPin, latest, latestInstancePids, anchor, generation, cancellationToken);
+                await RevealOrLaunchWithAttentionAsync(item.Key, targetPin, latest, latestInstancePids, anchor, generation, cancellationToken);
             }
             else
             {
@@ -2085,20 +2089,23 @@ public partial class IceBlueDockWindow : Window
             return;
         }
 
-        // A second click while a tray app is being raised would send its toggle
-        // hotkey again and hide the window that is just coming back.
-        if (_revealPending)
+        // A second click while the same invocation is still raising a tray app is ignored;
+        // a newer generation supersedes any previous cancelled wake cleanly.
+        if (_revealPending && _revealPendingGeneration == generation)
         {
             return;
         }
 
         _revealPending = true;
+        _revealPendingGeneration = generation;
+        _revealPendingItemKey = item.Key;
         _revealPendingKey = launchTarget.ExecutablePath;
         try
         {
             var revealResult = await WindowCommandService.RevealOrLaunchAsync(
                 launchTarget,
-                launchCooldown: _launchCooldown);
+                launchCooldown: _launchCooldown,
+                cancellationToken: cancellationToken);
             if (!IsInvocationCurrent(generation))
             {
                 return;
@@ -2113,6 +2120,19 @@ public partial class IceBlueDockWindow : Window
                     $"target={targetExe} path=DirectTray pids={directTrayPids.Count} result={(woke ? "ok" : "fallback")}");
                 if (woke)
                 {
+                    return;
+                }
+                if (!IsInvocationCurrent(generation))
+                {
+                    return;
+                }
+                var monitorHandle = _appBar?.Monitor?.MonitorHandle ?? 0;
+                if ((TryOpenTrayWithAttention?.Invoke(monitorHandle, directTrayPids)
+                        ?? TryOpenTrayForApplication?.Invoke(monitorHandle)) == true)
+                {
+                    Services.RuntimeDiagnostics.Record(
+                        "Dock.Wake",
+                        $"target={targetExe} path=OpenTrayPanel pids={directTrayPids.Count}");
                     return;
                 }
             }
@@ -2131,8 +2151,12 @@ public partial class IceBlueDockWindow : Window
         }
         finally
         {
-            _revealPending = false;
-            _revealPendingKey = null;
+            if (_revealPendingGeneration == generation)
+            {
+                _revealPending = false;
+                _revealPendingItemKey = null;
+                _revealPendingKey = null;
+            }
         }
     }
 
@@ -2233,7 +2257,8 @@ public partial class IceBlueDockWindow : Window
         }
         if (item.Pinned is { } pinned)
         {
-            return groups.FirstOrDefault(group => DockPinRules.Matches(pinned, group));
+            return groups.FirstOrDefault(group => DockPinRules.Matches(pinned, group))
+                ?? groups.FirstOrDefault(group => DockPinRules.MatchesLauncherStub(pinned, group));
         }
         return null;
     }
@@ -2249,6 +2274,7 @@ public partial class IceBlueDockWindow : Window
     }
 
     private async Task RevealOrLaunchWithAttentionAsync(
+        string itemKey,
         DockPinnedApp targetPin,
         AttentionEntry latest,
         IReadOnlySet<uint> instanceProcessIds,
@@ -2256,19 +2282,22 @@ public partial class IceBlueDockWindow : Window
         int generation,
         CancellationToken cancellationToken)
     {
-        if (_revealPending)
+        if (_revealPending && _revealPendingGeneration == generation)
         {
             return;
         }
 
         _revealPending = true;
+        _revealPendingGeneration = generation;
+        _revealPendingItemKey = itemKey;
         _revealPendingKey = targetPin.ExecutablePath;
         try
         {
             var result = await WindowCommandService.RevealOrLaunchAsync(
                 targetPin,
                 preferredProcessId: latest.ProcessId != 0 ? latest.ProcessId : null,
-                launchCooldown: _launchCooldown);
+                launchCooldown: _launchCooldown,
+                cancellationToken: cancellationToken);
             if (result.NoLiveWindows && _attention.Discard(latest))
             {
                 RefreshAttentionBadges();
@@ -2314,8 +2343,12 @@ public partial class IceBlueDockWindow : Window
         }
         finally
         {
-            _revealPending = false;
-            _revealPendingKey = null;
+            if (_revealPendingGeneration == generation)
+            {
+                _revealPending = false;
+                _revealPendingItemKey = null;
+                _revealPendingKey = null;
+            }
         }
     }
 
@@ -2938,6 +2971,7 @@ public partial class IceBlueDockWindow : Window
         var result = WindowCommandService.CloseSingle(window);
         if (!result.Succeeded)
         {
+            _windowPreview.Close();
             ReportWithAnchor(result, anchor);
             return false;
         }
@@ -3925,7 +3959,12 @@ public partial class IceBlueDockWindow : Window
         var shouldYield = temporaryTaskbarReveal
             || (!ShellSurfaceService.IsShellMenuInteractionActive
                 && isSystemSurface
-                && DockVacateRules.ShouldYieldToSystemSurface(surfaceKind, surfaceBounds, monitor.Bounds, bounds)
+                && DockVacateRules.ShouldYieldToSystemSurface(
+                    surfaceKind,
+                    surfaceBounds,
+                    monitor.Bounds,
+                    bounds,
+                    ShellSurfaceService.IsSilentTrayBootstrapActive)
                 && (surfaceKind != SystemSurfaceKind.Taskbar || TaskbarCoversDock()));
         if (YieldToSystemMenu(shouldYield)) return;
         var useLastApplication = isSystemSurface && surfaceKind is SystemSurfaceKind.Taskbar or SystemSurfaceKind.TaskbarPopup;
@@ -4051,6 +4090,7 @@ public partial class IceBlueDockWindow : Window
                 edge);
             if (reservedYield)
             {
+                _windowPreview.Close();
                 StopMagnification(animateReturn: false);
             }
             _appBar.SetFullScreenDetected(reservedYield);
@@ -4171,6 +4211,7 @@ public partial class IceBlueDockWindow : Window
         if (active)
         {
             CloseActionHint();
+            _windowPreview.Close();
             _yieldReleaseTimer.Stop();
             if (_suppressedBySystemMenu)
             {
@@ -4301,6 +4342,7 @@ public partial class IceBlueDockWindow : Window
             "Dock.Hide",
             $"begin morph={MorphEnabled} trueFullScreen={_trueFullScreenForeground} handleAllowed={_handleAllowed}");
         CloseActionHint();
+        _windowPreview.Close();
         StopMagnification(animateReturn: false);
         if (!MorphEnabled
             || _trueFullScreenForeground

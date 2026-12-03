@@ -1715,6 +1715,12 @@ public class WidgetWindowBase : Window
         Func<BingLan.Core.Dock.PixelRect, BingLan.Core.Dock.PixelRect?> targetFor,
         string? layout = null)
     {
+        if (!KeepDragOutOfReservedEdges)
+        {
+            _displacedFrom = null;
+            return;
+        }
+
         // A work area can change without moving the window, so centre again here.
         ApplyHorizontalCentering();
         layout ??= WindowScreenRecovery.CurrentLayout();
@@ -1824,7 +1830,8 @@ public class WidgetWindowBase : Window
 
     private void EnsureTaskbarSafeBounds(bool preferClampHeight = false, bool keepTopFixedOnBottom = false)
     {
-        if (_source is null ||
+        if (!KeepDragOutOfReservedEdges ||
+            _source is null ||
             _source.IsDisposed ||
             _isApplyingTaskbarSafeBounds ||
             WindowState != WindowState.Normal)
@@ -1958,6 +1965,7 @@ public class WidgetWindowBase : Window
         {
             if (!ReferenceEquals(other, this)
                 && other.IsVisible
+                && other is not FileBoxWindow { IsOccludedByExpandedBox: true }
                 && other._source is { } source
                 && DockNativeMethods.GetWindowRect(source.Handle, out var bounds))
             {
@@ -2174,8 +2182,8 @@ public class WidgetWindowBase : Window
             Right = snapped.Right,
             Bottom = snapped.Bottom
         };
-        TaskbarEdgeGuard.ConstrainRect(ref target);
         DragPointerBounds = new BingLan.Core.Dock.PixelRect(target.Left, target.Top, target.Right, target.Bottom);
+        TaskbarEdgeGuard.ConstrainRect(ref target);
         if (KeepDragOutOfReservedEdges && _moveSession is { } moveSession)
         {
             var kept = BingLan.Core.Dock.PlacementResolver.KeepDragOutOfReservedEdges(

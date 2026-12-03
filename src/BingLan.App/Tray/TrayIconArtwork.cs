@@ -510,6 +510,11 @@ internal static class TrayIconArtwork
             var running = ReadRunningProcesses(snapshots);
             var located = LocateRegisteredIcons(snapshots, running);
             var matches = MatchLocatedForEntry(entry, located);
+            if (matches.Length == 0 && entry.Source == "existing-overflow")
+            {
+                var firstLine = Normalize(FirstLine(entry.Name));
+                matches = ResolveCachedOverflowMatches(entry, firstLine, located, taskbarClaimedRegistrationKeys: null);
+            }
             var (pid, _) = ResolveUniqueOwnerIdentity(entry, matches, owner: null);
             return pid != 0 && targetProcessIds.Contains(pid);
         }

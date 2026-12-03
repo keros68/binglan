@@ -2932,7 +2932,9 @@ public partial class SettingsWindow : Window
         CopyDiagnosticSummaryButton.IsEnabled = false;
         try
         {
-            var summary = await Task.Run(_maintenance.BuildDiagnosticSummary);
+            var summary = _maintenance.BuildDiagnosticSummaryAsync is { } buildAsync
+                ? await buildAsync()
+                : await Task.Run(_maintenance.BuildDiagnosticSummary);
             if (_isClosed)
             {
                 return;
@@ -2986,7 +2988,14 @@ public partial class SettingsWindow : Window
         try
         {
             var targetPath = dialog.FileName;
-            await Task.Run(() => _maintenance.ExportDiagnosticBundle(targetPath));
+            if (_maintenance.ExportDiagnosticBundleAsync is { } exportAsync)
+            {
+                await exportAsync(targetPath);
+            }
+            else
+            {
+                await Task.Run(() => _maintenance.ExportDiagnosticBundle(targetPath));
+            }
             if (_isClosed)
             {
                 return;
@@ -3017,7 +3026,9 @@ public partial class SettingsWindow : Window
         EmailDiagnosticFeedbackButton.IsEnabled = false;
         try
         {
-            var summary = await Task.Run(_maintenance.BuildDiagnosticSummary);
+            var summary = _maintenance.BuildDiagnosticSummaryAsync is { } buildAsync
+                ? await buildAsync()
+                : await Task.Run(_maintenance.BuildDiagnosticSummary);
             if (_isClosed)
             {
                 return;

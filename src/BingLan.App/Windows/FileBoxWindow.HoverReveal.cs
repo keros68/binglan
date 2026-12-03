@@ -64,6 +64,7 @@ public partial class FileBoxWindow
         var dpi = System.Windows.Media.VisualTreeHelper.GetDpi(this);
         var interacting = IsDraggingOrResizing
             || IsTitleEditing
+            || IsKeyboardFocusWithin
             || _modalDialogDepth > 0
             || _isTileOrFileDragActive
             || _externalDragOver
@@ -87,7 +88,11 @@ public partial class FileBoxWindow
     private void InitializeHoverReveal()
     {
         _idleHideTimer.Tick += (_, _) => OnIdleHideTimerTick();
-        IsKeyboardFocusWithinChanged += (_, _) => RefreshHoverRevealState();
+        IsKeyboardFocusWithinChanged += (_, _) =>
+        {
+            RefreshHoverRevealState();
+            NotifyOverlapLayoutChanged();
+        };
         ApplyHoverRevealVisual(animate: false);
     }
 

@@ -132,7 +132,7 @@ public sealed class AppUpdater : IDisposable
             UpdateCheckResult result;
             try
             {
-                result = await _service.CheckAsync();
+                result = await _service.CheckAsync(verifyMirrorUpToDateWithOrigin: manual);
             }
             catch (Exception exception)
             {

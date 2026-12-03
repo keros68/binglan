@@ -1,6 +1,15 @@
 namespace BingLan.Core.TopBar;
 
-public readonly record struct TrayAttentionCandidate(int Index, uint ProcessId, string? ExecutablePath);
+public readonly record struct TrayAttentionCandidate(int Index, uint ProcessId, string? ExecutablePath, string? Name = null);
+
+/// <summary>
+/// Precomputed instance PIDs and candidate application labels (resolved off the UI thread)
+/// used to highlight a uniquely matching GUID-only orphan tray icon (OwnerProcessId == 0)
+/// when an alerting instance owns no PID-bound icon in the panel.
+/// </summary>
+public readonly record struct TrayAttentionOrphanHint(
+    IReadOnlySet<uint> InstanceProcessIds,
+    IReadOnlyList<string> Labels);
 
 /// <summary>
 /// Matches active flashing/attention process IDs to tray panel icons so multi-instance apps
@@ -48,7 +57,8 @@ public static class TrayAttentionMatchRules
     public static HashSet<int> FindHighlightedIndices(
         IReadOnlyList<TrayAttentionCandidate> candidates,
         IReadOnlySet<uint>? attentionProcessIds,
-        IReadOnlySet<string>? attentionExecutables = null)
+        IReadOnlySet<string>? attentionExecutables = null,
+        IReadOnlyList<TrayAttentionOrphanHint>? orphanHints = null)
     {
         ArgumentNullException.ThrowIfNull(candidates);
         var highlighted = new HashSet<int>();
@@ -93,6 +103,89 @@ public static class TrayAttentionMatchRules
             }
         }
 
+        if (orphanHints is { Count: > 0 })
+        {
+            foreach (var hint in orphanHints)
+            {
+                if (hint.Labels is null || hint.Labels.Count == 0)
+                {
+                    continue;
+                }
+
+                var instanceAlreadyMatched = hint.InstanceProcessIds is { Count: > 0 } instancePids
+                    && candidates.Any(candidate =>
+                        candidate.ProcessId != 0
+                        && highlighted.Contains(candidate.Index)
+                        && instancePids.Contains(candidate.ProcessId));
+                if (instanceAlreadyMatched)
+                {
+                    continue;
+                }
+
+                var uniqueOrphanIndex = -1;
+                var ambiguous = false;
+                foreach (var candidate in candidates)
+                {
+                    if (candidate.ProcessId != 0 || highlighted.Contains(candidate.Index))
+                    {
+                        continue;
+                    }
+                    if (!MatchesAnyAttentionLabel(candidate.Name, hint.Labels))
+                    {
+                        continue;
+                    }
+                    if (uniqueOrphanIndex >= 0)
+                    {
+                        ambiguous = true;
+                        break;
+                    }
+                    uniqueOrphanIndex = candidate.Index;
+                }
+
+                if (!ambiguous && uniqueOrphanIndex >= 0)
+                {
+                    highlighted.Add(uniqueOrphanIndex);
+                }
+            }
+        }
+
         return highlighted;
+    }
+
+    /// <summary>
+    /// Matches a tray tooltip label with a word/delimiter boundary so e.g. "微信" matches
+    /// "微信", "微信: 张三" or "微信 - 2条新消息", but never "微信输入法".
+    /// </summary>
+    public static bool MatchesAttentionLabel(string? entryName, string? label)
+    {
+        if (string.IsNullOrWhiteSpace(entryName) || string.IsNullOrWhiteSpace(label))
+        {
+            return false;
+        }
+        var trimmedEntry = entryName.Trim();
+        var trimmedLabel = label.Trim();
+        if (trimmedLabel.Length < 2 || !trimmedEntry.StartsWith(trimmedLabel, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+        if (trimmedEntry.Length == trimmedLabel.Length)
+        {
+            return true;
+        }
+        var next = trimmedEntry[trimmedLabel.Length];
+        return char.IsWhiteSpace(next)
+            || next is ':' or '：' or '-' or '—' or '–' or '(' or '（' or '[' or '【' or '/';
+    }
+
+    private static bool MatchesAnyAttentionLabel(string? entryName, IReadOnlyList<string> labels)
+    {
+        for (var i = 0; i < labels.Count; i++)
+        {
+            if (MatchesAttentionLabel(entryName, labels[i]))
+            {
+                return true;
+            }
+        }
+        return false;
     }
 }

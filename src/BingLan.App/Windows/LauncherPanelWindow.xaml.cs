@@ -1626,6 +1626,7 @@ public partial class LauncherPanelWindow : Window
                 _saveOrganizer();
             }
             LaunchedTarget = true;
+            ShellLauncher.AllowLaunchedForeground();
             if (!_isPinned)
             {
                 ClosePanel(restoreForeground: false);

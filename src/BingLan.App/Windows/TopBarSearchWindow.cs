@@ -1065,6 +1065,7 @@ internal sealed class TopBarSearchWindow : Window
             && _entryLookup.TryGetValue(candidate, out var entry))
         {
             _openingResult = true;
+            ShellLauncher.AllowLaunchedForeground();
             RequestClose();
             _openEntry(entry);
             return;
@@ -1089,6 +1090,7 @@ internal sealed class TopBarSearchWindow : Window
             return;
         }
         _openingResult = true;
+        ShellLauncher.AllowLaunchedForeground();
         RequestClose();
         _ = ShellLauncher.StartAsync(start);
     }

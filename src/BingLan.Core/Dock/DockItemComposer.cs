@@ -93,7 +93,7 @@ public static class DockItemComposer
                 continue;
             }
             if (hiddenApps is { Count: > 0 }
-                && hiddenApps.Any(hidden => DockPinRules.Matches(hidden, group)))
+                && hiddenApps.Any(hidden => DockPinRules.Matches(hidden, group) || DockPinRules.MatchesLauncherStub(hidden, group)))
             {
                 continue;
             }
@@ -359,6 +359,7 @@ public static class DockPinRules
             var squirrelTarget = DockQuitRules.ExtractSquirrelStartExecutable(stubPin);
             return squirrelTarget is null
                 ? DockQuitRules.IsSubfolderStubPair(stubPath, targetExecutable)
+                    || IsKnownWindowHostPair(stubPath, targetExecutable)
                 : Path.GetDirectoryName(stubPath) is { Length: > 0 } directory
                     && DockQuitRules.MatchesSquirrelTarget(directory, squirrelTarget, targetExecutable);
         }
@@ -518,7 +519,7 @@ public static class DockPinRules
                 && DockQuitRules.MatchesSquirrelTarget(directory, squirrelTarget, executable);
     }
 
-    private static bool IsKnownWindowHostPair(string pinnedPath, string windowPath)
+    internal static bool IsKnownWindowHostPair(string pinnedPath, string windowPath)
     {
         if (!WindowHostExecutableNames.TryGetValue(Path.GetFileName(pinnedPath), out var hostName)
             || !string.Equals(Path.GetFileName(windowPath), hostName, StringComparison.OrdinalIgnoreCase)

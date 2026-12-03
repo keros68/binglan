@@ -289,10 +289,19 @@ internal sealed class TopBarHost : IDisposable
         var windows = _windows.Values.ToArray();
         _windows.Clear();
         _window = null;
-        _environment.StopPeripheralBattery();
+        TeardownIsolation.RunStep(
+            "PeripheralBattery",
+            _environment.StopPeripheralBattery,
+            static (step, exception) => Services.StartupLog.WriteCrash($"TopBarHost.Close.{step}", exception));
         foreach (var window in windows)
         {
-            if (!window.IsClosingOrClosed) window.Close();
+            TeardownIsolation.RunStep(
+                "Window",
+                () =>
+                {
+                    if (!window.IsClosingOrClosed) window.Close();
+                },
+                static (step, exception) => Services.StartupLog.WriteCrash($"TopBarHost.Close.{step}", exception));
         }
     }
 }

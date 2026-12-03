@@ -663,8 +663,13 @@ internal static class WindowCommandService
     internal static async Task<WindowCommandResult> RevealOrLaunchAsync(
         DockPinnedApp app,
         uint? preferredProcessId = null,
-        DockLaunchCooldown? launchCooldown = null)
+        DockLaunchCooldown? launchCooldown = null,
+        CancellationToken cancellationToken = default)
     {
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return new WindowCommandResult(false, string.Empty);
+        }
         if (DockPinRules.IsPathPin(app))
         {
             return await OpenPathAsync(app);
@@ -702,6 +707,10 @@ internal static class WindowCommandService
         }
 
         var hierarchy = await Task.Run(() => RunningProcessHierarchy(executablePath!));
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return new WindowCommandResult(false, string.Empty);
+        }
         var processIds = hierarchy.Where(entry => entry.IsIdentityVerified).Select(entry => entry.ProcessId).ToHashSet();
 
         // If a specific flashing instance was targeted (e.g. from the top bar or dock attention),
@@ -776,6 +785,10 @@ internal static class WindowCommandService
                 return await LaunchAsync(app);
         }
 
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return new WindowCommandResult(false, string.Empty);
+        }
         if (hotkey is null || !ShellSurfaceNativeMethods.SendChord(ModifierKeysOf(hotkey), (ushort)hotkey.VirtualKey))
         {
             return WindowCommandResult.TrayRevealFailed(app.DisplayName, directTrayProcessIds);
@@ -784,7 +797,14 @@ internal static class WindowCommandService
         var deadline = Environment.TickCount64 + (long)TrayAppRevealRules.RevealTimeout.TotalMilliseconds;
         while (Environment.TickCount64 < deadline)
         {
-            await Task.Delay(100);
+            try
+            {
+                await Task.Delay(100, cancellationToken);
+            }
+            catch (OperationCanceledException)
+            {
+                return new WindowCommandResult(false, string.Empty);
+            }
             if (FindShownWindow(instancePids ?? processIds) != 0)
             {
                 return new WindowCommandResult(true, $"已唤回 {app.DisplayName}");

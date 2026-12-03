@@ -782,6 +782,11 @@ public sealed partial class TopBarWindow : Window
         var className = new StringBuilder(64);
         DockNativeMethods.GetClassNameW(window, className, className.Capacity);
         var foreground = DockNativeMethods.GetForegroundWindow();
+        if (foreground != 0
+            && (DockNativeMethods.IsIconic(foreground) || !DockNativeMethods.IsWindowVisible(foreground)))
+        {
+            foreground = 0;
+        }
         var foregroundMinimized = foreground != 0 && DockNativeMethods.IsIconic(foreground);
         if (!AttentionFlashRules.ShouldRecordFlash(
                 window,
@@ -4383,6 +4388,7 @@ public sealed partial class TopBarWindow : Window
             var activeWindow = DockNativeMethods.GetForegroundWindow();
             if (activeWindow != 0
                 && !DockNativeMethods.IsIconic(activeWindow)
+                && DockNativeMethods.IsWindowVisible(activeWindow)
                 && _attention.Cleared(activeWindow, EffectiveAttentionProcessId(activeWindow)))
             {
                 RefreshAttention();

@@ -74,6 +74,8 @@ Run("Dock 智能隐藏的延迟与最大化立即收起", DockSmartHideTests.Run
 Run("顶端信息条模型、持久化与编排", TopBarTests.Run);
 Run("托盘折叠区按需加载、同进程去重、降级和焦点", TestTrayOverflowBootstrap);
 Run("顶栏托盘左键按完全隐藏状态选择面板", TestTrayButtonRules);
+Run("退出与会话收尾单步异常隔离不阻断后续任务栏恢复", TestTeardownIsolation);
+Run("托盘孤儿消息角标消除法与词边界匹配规则", TestTrayAttentionOrphanMatching);
 Run("Win11 原生托盘折叠区重定位几何与跨屏重夹紧规则", TrayOverflowPlacementTests.Run);
 Run("托盘图标标签、动态提示、中文短名与版本信息匹配", TestTrayArtworkMatching);
 Run("顶栏搜索匹配、热键与 v29 迁移", TopBarSearchTests.Run);
@@ -3485,6 +3487,83 @@ static void TestTodoViewPlacementRules()
     var (lWeekLeft, lWeekTop) = TodoViewPlacementRules.ComputeToggledPosition(leftList, 520, 460, work);
     Assert(Math.Abs(lWeekLeft - 40) < 0.01 && Math.Abs(lWeekTop - 100) < 0.01,
         "左侧待办展开周历应保持左沿不动并向右展开");
+}
+
+static void TestTeardownIsolation()
+{
+    var executed = new List<string>();
+    var loggedErrors = new List<string>();
+    var failureCount = TeardownIsolation.RunAll(
+        [
+            ("Step1", () => executed.Add("Step1")),
+            ("TaskbarFullHide", () =>
+            {
+                executed.Add("TaskbarFullHide");
+                throw new InvalidOperationException("simulated full-hide dispose failure");
+            }),
+            ("TaskbarAdapter", () => executed.Add("TaskbarAdapter")),
+            ("Shutdown", () => executed.Add("Shutdown"))
+        ],
+        (step, _) => loggedErrors.Add(step));
+
+    Assert(failureCount == 1, $"应统计到 1 步失败，实际 {failureCount}");
+    Assert(executed.SequenceEqual(["Step1", "TaskbarFullHide", "TaskbarAdapter", "Shutdown"]),
+        $"单步异常不应阻断后续任务栏恢复与退出步骤，实际执行：{string.Join(",", executed)}");
+    Assert(loggedErrors.SequenceEqual(["TaskbarFullHide"]),
+        $"应精确记录失败步骤名，实际：{string.Join(",", loggedErrors)}");
+
+    var oomPropagated = false;
+    try
+    {
+        TeardownIsolation.RunStep("Oom", () => throw new OutOfMemoryException("oom"));
+    }
+    catch (OutOfMemoryException)
+    {
+        oomPropagated = true;
+    }
+    Assert(oomPropagated, "OutOfMemoryException 不得被收尾隔离吞掉");
+}
+
+static void TestTrayAttentionOrphanMatching()
+{
+    Assert(TrayAttentionMatchRules.MatchesAttentionLabel("微信", "微信"), "完全相等应匹配");
+    Assert(TrayAttentionMatchRules.MatchesAttentionLabel("微信 - 2 条新消息", "微信"), "短横分隔状态应匹配");
+    Assert(TrayAttentionMatchRules.MatchesAttentionLabel("企业微信: 方波", "企业微信"), "冒号分隔账号应匹配");
+    Assert(!TrayAttentionMatchRules.MatchesAttentionLabel("微信输入法", "微信"), "词边界保护：微信不得误匹配微信输入法");
+    Assert(!TrayAttentionMatchRules.MatchesAttentionLabel("微信开发者工具", "微信"), "词边界保护：微信不得误匹配微信开发者工具");
+
+    // 双开微信：账号 1 有 PID，账号 2 为 GUID-only 孤儿图标；相邻还有微信输入法与企业微信。
+    var candidates = new TrayAttentionCandidate[]
+    {
+        new(0, 1001, @"C:\Weixin\Weixin.exe", "微信"),
+        new(1, 0, null, "微信 - 新消息"),
+        new(2, 0, null, "微信输入法"),
+        new(3, 0, null, "企业微信: 方波")
+    };
+    var orphanHints = new TrayAttentionOrphanHint[]
+    {
+        new(new HashSet<uint> { 1001 }, ["微信", "Weixin"]),
+        new(new HashSet<uint> { 2002 }, ["微信", "Weixin"]),
+        new(new HashSet<uint> { 3003 }, ["企业微信", "WXWork"])
+    };
+    var highlighted = TrayAttentionMatchRules.FindHighlightedIndices(
+        candidates,
+        new HashSet<uint> { 1001, 2002, 3003 },
+        orphanHints: orphanHints);
+    Assert(highlighted.SetEquals([0, 1, 3]),
+        $"双开微信与企业微信应唯一点亮且不误亮微信输入法，实际：{string.Join(",", highlighted)}");
+
+    // 歧义保护：存在两个未绑定“微信”孤儿图标时，宁漏不错。
+    var ambiguousCandidates = new TrayAttentionCandidate[]
+    {
+        new(0, 0, null, "微信"),
+        new(1, 0, null, "微信: 账号2")
+    };
+    var ambiguousHighlighted = TrayAttentionMatchRules.FindHighlightedIndices(
+        ambiguousCandidates,
+        new HashSet<uint> { 2002 },
+        orphanHints: [new TrayAttentionOrphanHint(new HashSet<uint> { 2002 }, ["微信"])]);
+    Assert(ambiguousHighlighted.Count == 0, "多于一个未绑定同名孤儿图标时不得模糊点亮");
 }
 
 static void Assert(bool condition, string message)

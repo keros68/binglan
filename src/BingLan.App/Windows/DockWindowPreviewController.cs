@@ -183,7 +183,9 @@ internal sealed class DockWindowPreviewController : IDisposable
         }
 
         var liveWindows = item.Group.Windows
-            .Where(window => DockNativeMethods.IsWindow(window.Handle) && DockNativeMethods.IsWindowVisible(window.Handle))
+            .Where(window => DockNativeMethods.IsWindow(window.Handle)
+                && DockNativeMethods.IsWindowVisible(window.Handle)
+                && !NativeMethods.IsWindowCloaked(window.Handle))
             .ToArray();
         if (!DockPreviewRules.ShouldKeepPreviewOpenAfterClose(liveWindows.Length))
         {
@@ -263,7 +265,9 @@ internal sealed class DockWindowPreviewController : IDisposable
         }
 
         var liveWindows = item.Group.Windows
-            .Where(window => DockNativeMethods.IsWindow(window.Handle) && DockNativeMethods.IsWindowVisible(window.Handle))
+            .Where(window => DockNativeMethods.IsWindow(window.Handle)
+                && DockNativeMethods.IsWindowVisible(window.Handle)
+                && !NativeMethods.IsWindowCloaked(window.Handle))
             .ToArray();
         if (!DockPreviewRules.ShouldKeepPreviewOpenAfterClose(liveWindows.Length))
         {

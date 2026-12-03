@@ -316,6 +316,19 @@ internal sealed class DockWindowPreviewWindow : Window
         _isShowing = false;
     }
 
+    protected override void OnClosed(EventArgs e)
+    {
+        UnregisterThumbnails();
+        if (_source is not null)
+        {
+            _source.RemoveHook(WindowProc);
+            _source = null;
+        }
+        _handle = 0;
+        _isShowing = false;
+        base.OnClosed(e);
+    }
+
     internal void DestroyPreview()
     {
         HidePreview();
@@ -903,6 +916,7 @@ internal sealed class DockWindowPreviewWindow : Window
             }
 
             nint thumbHandle = 0;
+            var registered = false;
             try
             {
                 if (NativeMethods.DwmRegisterThumbnail(_handle, slot.SourceWindow, out thumbHandle) != 0
@@ -912,9 +926,12 @@ internal sealed class DockWindowPreviewWindow : Window
                 }
 
                 if (NativeMethods.DwmQueryThumbnailSourceSize(thumbHandle, out var sourceSize) != 0
-                    || !DockPreviewRules.IsUsableThumbnailSourceSize(sourceSize.Width, sourceSize.Height, slot.IsMinimized))
+                    || !DockPreviewRules.IsUsableThumbnailSourceSize(
+                        sourceSize.Width,
+                        sourceSize.Height,
+                        slot.IsMinimized,
+                        _currentDpiScale))
                 {
-                    NativeMethods.DwmUnregisterThumbnail(thumbHandle);
                     continue;
                 }
 
@@ -939,7 +956,6 @@ internal sealed class DockWindowPreviewWindow : Window
 
                 if (NativeMethods.DwmUpdateThumbnailProperties(thumbHandle, ref props) != 0)
                 {
-                    NativeMethods.DwmUnregisterThumbnail(thumbHandle);
                     continue;
                 }
 
@@ -952,14 +968,25 @@ internal sealed class DockWindowPreviewWindow : Window
                     slot.FallbackElement.Visibility = Visibility.Collapsed;
                 }
                 _thumbnails.Add(new ThumbnailRegistration(thumbHandle, slot.SourceWindow));
+                registered = true;
             }
             catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
             {
-                if (thumbHandle != 0)
-                {
-                    NativeMethods.DwmUnregisterThumbnail(thumbHandle);
-                }
                 return;
+            }
+            finally
+            {
+                if (!registered && thumbHandle != 0)
+                {
+                    try
+                    {
+                        NativeMethods.DwmUnregisterThumbnail(thumbHandle);
+                    }
+                    catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
+                    {
+                        // DWM unavailable.
+                    }
+                }
             }
         }
     }

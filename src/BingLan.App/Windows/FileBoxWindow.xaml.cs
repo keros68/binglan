@@ -161,6 +161,7 @@ public partial class FileBoxWindow : WidgetWindowBase
             }
             RefreshAutoCollapseTimer();
             RefreshHoverRevealState();
+            NotifyOverlapLayoutChanged();
         };
         DragLeave += (_, _) =>
         {
@@ -175,6 +176,7 @@ public partial class FileBoxWindow : WidgetWindowBase
             RefreshAutoCollapseTimer();
             RefreshHoverExpandTimer();
             RefreshHoverRevealState();
+            NotifyOverlapLayoutChanged();
         };
         Loaded += FileBoxWindow_Loaded;
         PreviewKeyDown += FileBoxWindow_PreviewKeyDown;
@@ -348,6 +350,10 @@ public partial class FileBoxWindow : WidgetWindowBase
 
     protected override bool IsHitTestPointInside(System.Windows.Point point)
     {
+        if (_isOccludedByExpandedBox)
+        {
+            return false;
+        }
         if (IsEdgeDocked && !IsEdgeDockExpanded && State.EdgeDockSide is { } side)
         {
             var width = ActualWidth;
@@ -809,6 +815,7 @@ public partial class FileBoxWindow : WidgetWindowBase
         RefreshTabStripLayout();
         RefreshAutoCollapseTimer();
         RefreshHoverRevealState();
+        NotifyOverlapLayoutChanged();
         if (_initialIconLoadStarted)
         {
             return;
@@ -1159,6 +1166,7 @@ public partial class FileBoxWindow : WidgetWindowBase
         _singleClickFileTiles.Remove(button);
         _isTileOrFileDragActive = true;
         RefreshAutoCollapseTimer();
+        NotifyOverlapLayoutChanged();
         DragOutStarted?.Invoke();
         try
         {
@@ -1175,6 +1183,7 @@ public partial class FileBoxWindow : WidgetWindowBase
             _isTileOrFileDragActive = false;
             RefreshAutoCollapseTimer();
             RefreshHoverRevealState();
+            NotifyOverlapLayoutChanged();
             DragOutEnded?.Invoke();
         }
     }

@@ -103,6 +103,10 @@ Run("微信共享热键区分已退出进程与未能读取身份的运行进程
 Run("Dock 结束应用：同目录托盘宿主/子进程/启动器联动清理与系统/多应用安全边界", TestDockQuitProcessTreeAndSafety);
 Run("Dock 管理员窗口按需辅助规则：决策状态机、管道校验、Schema v75 迁移与主题隔离", TestElevatedWindowControlRulesAndPersistence);
 Run("Dock 悬停窗口预览规则：双段延迟、放大避让、四边夹紧、紧凑列表降级、动态桥接与 Schema v76 迁移", TestDockHoverWindowPreviewRulesAndPersistence);
+Run("静默托盘首次补齐期间 Dock 不对瞬态任务栏或折叠区让位，但保留全局系统菜单让位", TestSilentTrayBootstrapDockYieldSuppression);
+Run("Dock 托盘闭环唤醒防连点自取消：覆盖双开微信、启动器路径差异与跨应用取代", TestRapidRepeatClickProtectionRules);
+Run("Steam 跨模块归属一致性：SameApp、先隐藏后固定、隐藏过滤与后台运行小点", TestSteamCrossModuleConsistency);
+Run("Dock 悬停预览高 DPI 最小化标题栏存根阈值过滤", TestDockPreviewHighDpiMinimizedStubThreshold);
 
 if (failures.Count > 0)
 {
@@ -5166,6 +5170,122 @@ static void TestDockHoverWindowPreviewRulesAndPersistence()
             Directory.Delete(temp, true);
         }
     }
+}
+
+static void TestSilentTrayBootstrapDockYieldSuppression()
+{
+    var monitor = new PixelRect(0, 0, 1920, 1080);
+    var dock = new PixelRect(600, 1010, 1320, 1076);
+    var taskbar = new PixelRect(0, 1032, 1920, 1080);
+    var overlappingOverflow = new PixelRect(1100, 820, 1360, 1032);
+
+    Assert(DockVacateRules.ShouldYieldToSystemSurface(
+            SystemSurfaceKind.Taskbar, taskbar, monitor, dock, silentTrayBootstrapActive: false),
+        "常规模式下与 Dock 重叠的任务栏应触发让位");
+    Assert(DockVacateRules.ShouldYieldToSystemSurface(
+            SystemSurfaceKind.TaskbarPopup, overlappingOverflow, monitor, dock, silentTrayBootstrapActive: false),
+        "常规模式下与 Dock 重叠的原生托盘折叠区应触发让位");
+
+    Assert(!DockVacateRules.ShouldYieldToSystemSurface(
+            SystemSurfaceKind.Taskbar, taskbar, monitor, dock, silentTrayBootstrapActive: true),
+        "静默托盘首次补齐期间瞬态出现的任务栏不得令 Dock 闪隐");
+    Assert(!DockVacateRules.ShouldYieldToSystemSurface(
+            SystemSurfaceKind.TaskbarPopup, overlappingOverflow, monitor, dock, silentTrayBootstrapActive: true),
+        "静默托盘首次补齐期间瞬态出现的原生折叠区不得令 Dock 闪隐");
+
+    Assert(DockVacateRules.ShouldYieldToSystemSurface(
+            SystemSurfaceKind.GlobalSystemMenu, default, monitor, dock, silentTrayBootstrapActive: true),
+        "静默托盘补齐期间全局系统菜单仍应保持让位");
+}
+
+static void TestRapidRepeatClickProtectionRules()
+{
+    Assert(!TrayAppRevealRules.ShouldIgnoreRapidRepeatClick(
+            revealPending: false,
+            pendingItemKey: "exe:C:\\Program Files\\Tencent\\Weixin\\Weixin.exe",
+            pendingExecutablePath: @"C:\Program Files\Tencent\Weixin\Weixin.exe",
+            clickedItemKey: "exe:C:\\Program Files\\Tencent\\Weixin\\Weixin.exe",
+            clickedExecutablePath: @"C:\Program Files\Tencent\Weixin\Weixin.exe"),
+        "无在途唤醒时不得忽略点击");
+
+    Assert(TrayAppRevealRules.ShouldIgnoreRapidRepeatClick(
+            revealPending: true,
+            pendingItemKey: "exe:C:\\Program Files\\Tencent\\Weixin\\Weixin.exe",
+            pendingExecutablePath: @"C:\Program Files\Tencent\Weixin\4.1.15\Weixin.exe",
+            clickedItemKey: "exe:C:\\Program Files\\Tencent\\Weixin\\Weixin.exe",
+            clickedExecutablePath: @"C:\Program Files\Tencent\Weixin\Weixin.exe"),
+        "同一 Dock 项（含双开微信或启动器子目录路径差异）连点应忽略而非取消在途唤醒");
+
+    Assert(TrayAppRevealRules.ShouldIgnoreRapidRepeatClick(
+            revealPending: true,
+            pendingItemKey: "pin:qq",
+            pendingExecutablePath: @"C:\Program Files\Tencent\QQNT\QQ.exe",
+            clickedItemKey: "exe:qq",
+            clickedExecutablePath: @"c:\program files\tencent\qqnt\qq.exe"),
+        "相同可执行路径（忽略大小写）连点应忽略");
+
+    Assert(!TrayAppRevealRules.ShouldIgnoreRapidRepeatClick(
+            revealPending: true,
+            pendingItemKey: "exe:C:\\Program Files\\Tencent\\QQNT\\QQ.exe",
+            pendingExecutablePath: @"C:\Program Files\Tencent\QQNT\QQ.exe",
+            clickedItemKey: "exe:C:\\Program Files\\Tencent\\Weixin\\Weixin.exe",
+            clickedExecutablePath: @"C:\Program Files\Tencent\Weixin\Weixin.exe"),
+        "唤醒应用 A 途中点击不同应用 B 不得被拦截");
+}
+
+static void TestSteamCrossModuleConsistency()
+{
+    var steamPin = new DockPinnedApp
+    {
+        DisplayName = "Steam",
+        ExecutablePath = @"D:\Games\Steam\steam.exe"
+    };
+    var helperPin = new DockPinnedApp
+    {
+        DisplayName = "steamwebhelper",
+        ExecutablePath = @"D:\Games\Steam\bin\cef\cef.win64\steamwebhelper.exe"
+    };
+    var otherDirHelperPin = new DockPinnedApp
+    {
+        DisplayName = "steamwebhelper",
+        ExecutablePath = @"E:\Other\bin\cef\cef.win64\steamwebhelper.exe"
+    };
+
+    Assert(DockPinRules.SameApp(steamPin, helperPin), "同目录下 steam.exe 与 steamwebhelper.exe 应判为同一应用");
+    Assert(DockPinRules.SameApp(helperPin, steamPin), "SameApp 对 steamwebhelper.exe 与 steam.exe 应对称");
+    Assert(!DockPinRules.SameApp(steamPin, otherDirHelperPin), "不同目录下的 steamwebhelper.exe 不应误判为同一应用");
+
+    var state = new DockState();
+    DockPinRules.Hide(state, helperPin);
+    Assert(state.HiddenApps.Count == 1, "应记录隐藏的 steamwebhelper 项");
+    DockPinRules.Pin(state, steamPin);
+    Assert(state.HiddenApps.Count == 0, "固定 steam.exe 时应自动清除已隐藏的 steamwebhelper 项");
+    Assert(!DockPinRules.Hide(state, helperPin), "已固定 steam.exe 时不应再把同目录 steamwebhelper 写入隐藏列表");
+
+    // 隐藏 steam.exe 后，运行中的 steamwebhelper 窗口组也应被隐藏过滤。
+    var helperGroup = new WindowGroup(
+        "exe:d:\\games\\steam\\bin\\cef\\cef.win64\\steamwebhelper.exe",
+        "Steam",
+        [new TrackedWindow(0x9001, 4200, "Steam", null, @"D:\Games\Steam\bin\cef\cef.win64\steamwebhelper.exe", true, false)]);
+    var composed = DockItemComposer.Compose([], [helperGroup], [steamPin]);
+    Assert(composed.Count == 0, "隐藏 steam.exe 后不应在 Dock 运行区再显示同目录 steamwebhelper 分组");
+
+    // 后台运行小点匹配器：仅剩 steamwebhelper 运行时也能认领到已固定的 steam.exe。
+    var matcher = new DockBackgroundPinMatcher([steamPin]);
+    var matchedKeys = matcher.Match([], [new RunningAppProcess(@"D:\Games\Steam\bin\cef\cef.win64\steamwebhelper.exe", null)]);
+    Assert(matchedKeys.Contains(DockPinRules.IdentityKey(steamPin)),
+        "后台小点匹配器应把 steamwebhelper 归属到同目录 steam.exe 固定项");
+}
+
+static void TestDockPreviewHighDpiMinimizedStubThreshold()
+{
+    Assert(!DockPreviewRules.IsUsableThumbnailSourceSize(0, 200, isMinimized: false, dpiScale: 1d), "零宽缩略图应拒绝");
+    Assert(!DockPreviewRules.IsUsableThumbnailSourceSize(200, 0, isMinimized: false, dpiScale: 1d), "零高缩略图应拒绝");
+    Assert(!DockPreviewRules.IsUsableThumbnailSourceSize(160, 28, isMinimized: true, dpiScale: 1d), "100% DPI 下 160x28 最小化存根应拒绝");
+    Assert(!DockPreviewRules.IsUsableThumbnailSourceSize(240, 42, isMinimized: true, dpiScale: 1.5d), "150% DPI 下 240x42 最小化存根应拒绝");
+    Assert(!DockPreviewRules.IsUsableThumbnailSourceSize(320, 56, isMinimized: true, dpiScale: 2d), "200% DPI 下 320x56 最小化存根应拒绝");
+    Assert(DockPreviewRules.IsUsableThumbnailSourceSize(1280, 720, isMinimized: true, dpiScale: 2d), "200% DPI 下完整 DWM 保留画面应接受");
+    Assert(DockPreviewRules.IsUsableThumbnailSourceSize(160, 28, isMinimized: false, dpiScale: 1d), "非最小化小窗口不应被存根规则误拒");
 }
 
 static void AssertEqual<T>(T expected, T actual, string message)

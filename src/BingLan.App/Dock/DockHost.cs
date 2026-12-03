@@ -1,6 +1,7 @@
 using BingLan.App.Windows;
 using BingLan.Core.Dock;
 using BingLan.Core.Models;
+using BingLan.Core.Services;
 
 namespace BingLan.App.Dock;
 
@@ -174,8 +175,17 @@ internal sealed class DockHost : IDisposable
 
     public void Dispose()
     {
-        Close();
-        _elevatedHelper.Dispose();
+        try
+        {
+            Close();
+        }
+        finally
+        {
+            TeardownIsolation.RunStep(
+                "ElevatedHelper",
+                _elevatedHelper.Dispose,
+                static (step, exception) => Services.StartupLog.WriteCrash($"DockHost.Dispose.{step}", exception));
+        }
     }
 
     private void SyncElevatedHelperPolicy()
@@ -292,7 +302,13 @@ internal sealed class DockHost : IDisposable
         _windows.Clear();
         foreach (var window in windows)
         {
-            if (!window.IsClosingOrClosed) window.Close();
+            TeardownIsolation.RunStep(
+                "Window",
+                () =>
+                {
+                    if (!window.IsClosingOrClosed) window.Close();
+                },
+                static (step, exception) => Services.StartupLog.WriteCrash($"DockHost.Close.{step}", exception));
         }
     }
 }

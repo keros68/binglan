@@ -19,6 +19,7 @@ internal sealed partial class TrayPanelWindow : Window
     private HashSet<int> _highlightedIndices = [];
     private IReadOnlySet<uint>? _focusedAttentionProcessIds;
     private HashSet<uint> _expandedLiveAttentionProcessIds = [];
+    private List<BingLan.Core.TopBar.TrayAttentionOrphanHint> _expandedOrphanHints = [];
     private bool _resolvingAttentionInstances;
     private bool _refreshing;
     private int _refreshVersion;
@@ -34,6 +35,7 @@ internal sealed partial class TrayPanelWindow : Window
     private readonly bool _anchored;
     internal bool PreferMenuAbove { get; set; }
     internal bool IsRequestingContextMenu => _requestingContextMenu;
+    internal bool IsContextMenuOpen => _requestingContextMenu || TrayContextMenuPlacement.IsTrackedMenuOpen();
     internal Action? OpenWindowsTray { get; init; }
     internal Func<IReadOnlySet<uint>>? ReadAttentionProcessIds { get; init; }
     internal bool IsLoadingHiddenIcons => _loadingHiddenIcons;
@@ -41,6 +43,7 @@ internal sealed partial class TrayPanelWindow : Window
     internal void SetFocusedAttentionProcessIds(IReadOnlySet<uint>? processIds)
     {
         _focusedAttentionProcessIds = processIds;
+        _ = ExpandLiveAttentionProcessIdsAsync();
         if (_shown is not null)
         {
             ApplyAttentionHighlights(_shown);
@@ -90,6 +93,7 @@ internal sealed partial class TrayPanelWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         _closed = true;
+        TrayContextMenuPlacement.CancelPending();
         _lifetime.Cancel();
         _lifetime.Dispose();
         base.OnClosed(e);
@@ -301,12 +305,20 @@ internal sealed partial class TrayPanelWindow : Window
 
     private async Task ExpandLiveAttentionProcessIdsAsync()
     {
-        if (_closed || _resolvingAttentionInstances || ReadAttentionProcessIds is null)
+        if (_closed || _resolvingAttentionInstances)
         {
             return;
         }
-        var raw = ReadAttentionProcessIds.Invoke();
-        if (raw.Count == 0)
+        var seeds = new HashSet<uint>();
+        if (_focusedAttentionProcessIds is { Count: > 0 } focused)
+        {
+            seeds.UnionWith(focused);
+        }
+        if (ReadAttentionProcessIds?.Invoke() is { Count: > 0 } live)
+        {
+            seeds.UnionWith(live);
+        }
+        if (seeds.Count == 0)
         {
             return;
         }
@@ -315,21 +327,32 @@ internal sealed partial class TrayPanelWindow : Window
         try
         {
             var token = _lifetime.Token;
-            var seedPids = raw.ToArray();
-            var expanded = await Task.Run(() =>
+            var seedPids = seeds.ToArray();
+            var (expanded, orphanHints) = await Task.Run(() =>
             {
                 var all = new HashSet<uint>(seedPids);
+                var hints = new List<BingLan.Core.TopBar.TrayAttentionOrphanHint>();
                 foreach (var pid in seedPids)
                 {
                     if (token.IsCancellationRequested) break;
                     if (pid == 0) continue;
                     var resolved = Dock.WindowCommandService.ResolveInstanceProcessIds(pid);
+                    resolved.Add(pid);
                     all.UnionWith(resolved);
+
+                    var executablePath = Dock.WindowCatalog.ExecutablePathOf(pid);
+                    if (string.IsNullOrWhiteSpace(executablePath)) continue;
+                    var labels = AttentionLabelCandidates(executablePath);
+                    if (labels.Length > 0)
+                    {
+                        hints.Add(new BingLan.Core.TopBar.TrayAttentionOrphanHint(resolved, labels));
+                    }
                 }
-                return all;
+                return (all, hints);
             }, token);
             if (_closed) return;
             _expandedLiveAttentionProcessIds = expanded;
+            _expandedOrphanHints = orphanHints;
             if (_shown is not null)
             {
                 ApplyAttentionHighlights(_shown);
@@ -343,6 +366,22 @@ internal sealed partial class TrayPanelWindow : Window
         {
             _resolvingAttentionInstances = false;
         }
+    }
+
+    private static string[] AttentionLabelCandidates(string executablePath)
+    {
+        var labels = new List<string>(3);
+        void Add(string? value)
+        {
+            var trimmed = value?.Trim();
+            if (string.IsNullOrEmpty(trimmed) || trimmed.Length < 2) return;
+            if (!labels.Contains(trimmed, StringComparer.OrdinalIgnoreCase)) labels.Add(trimmed);
+        }
+
+        Add(Dock.DockAppResolver.GetFileDescription(executablePath));
+        Add(TrayLocalAliases.ReadPeMetadata(executablePath).Product);
+        Add(System.IO.Path.GetFileNameWithoutExtension(executablePath));
+        return labels.ToArray();
     }
 
     private HashSet<int> ComputeHighlightedIndices(TrayPanelEntry[] entries)
@@ -366,9 +405,12 @@ internal sealed partial class TrayPanelWindow : Window
         }
 
         var candidates = entries
-            .Select((entry, index) => new BingLan.Core.TopBar.TrayAttentionCandidate(index, entry.OwnerProcessId, entry.ExecutablePath))
+            .Select((entry, index) => new BingLan.Core.TopBar.TrayAttentionCandidate(index, entry.OwnerProcessId, entry.ExecutablePath, entry.Name))
             .ToArray();
-        return BingLan.Core.TopBar.TrayAttentionMatchRules.FindHighlightedIndices(candidates, activePids);
+        return BingLan.Core.TopBar.TrayAttentionMatchRules.FindHighlightedIndices(
+            candidates,
+            activePids,
+            orphanHints: _expandedOrphanHints);
     }
 
     private Button CreateEntry(TrayPanelEntry entry, bool hasAttention)
@@ -546,10 +588,14 @@ internal sealed partial class TrayPanelWindow : Window
                 Services.RuntimeDiagnostics.Record("Tray", $"invoke context={contextMenu} result={result}");
             }
             if (_closed) return;
-            if (_anchored && result is ("invoked" or "context-opened"))
+            if (_anchored && result == "invoked")
             {
                 Close();
                 return;
+            }
+            if (_anchored && result == "context-opened")
+            {
+                _ = DismissWithContextMenuAsync();
             }
             if (result == "element-unavailable")
             {
@@ -578,6 +624,45 @@ internal sealed partial class TrayPanelWindow : Window
                 _offerNativeTrayAfterAction = contextMenu && result != "element-unavailable" && _actionMessage is not null;
                 UpdateStatus();
             }
+        }
+    }
+
+    /// <summary>
+    /// Keeps the anchored tray panel open behind a tracked context menu (mirroring the native
+    /// Windows tray overflow) and closes the panel as soon as the menu dismisses without focus
+    /// returning to the panel.
+    /// </summary>
+    private async Task DismissWithContextMenuAsync()
+    {
+        var token = _lifetime.Token;
+        var seen = false;
+        var unseenAttempts = 0;
+        while (!token.IsCancellationRequested && !_closed)
+        {
+            try
+            {
+                await Task.Delay(50, token);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+            if (_closed || token.IsCancellationRequested) return;
+            if (TrayContextMenuPlacement.IsTrackedMenuOpen())
+            {
+                seen = true;
+                TrayContextMenuPlacement.KeepBelowTrackedMenu(new WindowInteropHelper(this).Handle);
+                continue;
+            }
+            if (!seen && ++unseenAttempts < 20)
+            {
+                continue;
+            }
+            if (!IsActive)
+            {
+                Close();
+            }
+            return;
         }
     }
 }

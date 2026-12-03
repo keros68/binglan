@@ -93,6 +93,7 @@ public partial class FileBoxWindow
             MergeDropOverlay.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
         }
         RefreshHoverRevealState();
+        NotifyOverlapLayoutChanged();
     }
 
     internal void SetHoverSwitchTabs(bool enabled)
@@ -777,6 +778,7 @@ public partial class FileBoxWindow
         RefreshAutoCollapseTimer();
         RefreshHoverExpandTimer();
         RefreshHoverRevealState();
+        NotifyOverlapLayoutChanged();
         return restoreCollapse;
     }
 

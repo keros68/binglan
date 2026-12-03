@@ -25,6 +25,7 @@ internal static class ShellSurfaceService
     private static int _openingStart;
     private static int _openingShutdownDialog;
     private static int _shellMenuInteraction;
+    private static int _silentTrayBootstrap;
     private static int _watchingQuickSettings;
     private static long _quickSettingsClosedAt;
     private static long _startMenuClosedAt;
@@ -41,6 +42,32 @@ internal static class ShellSurfaceService
     /// resume as soon as the transition ends.
     /// </summary>
     internal static bool IsShellMenuInteractionActive => Volatile.Read(ref _shellMenuInteraction) != 0;
+
+    /// <summary>
+    /// True while the BingLan tray panel is silently syncing hidden Explorer overflow
+    /// icons without intentionally showing the native taskbar. Suppresses transient Dock
+    /// yields caused by Explorer briefly exposing the taskbar or overflow popup.
+    /// </summary>
+    internal static bool IsSilentTrayBootstrapActive => Volatile.Read(ref _silentTrayBootstrap) != 0;
+
+    internal static IDisposable BeginSilentTrayBootstrapScope()
+    {
+        Interlocked.Increment(ref _silentTrayBootstrap);
+        return new SilentTrayBootstrapLease();
+    }
+
+    private sealed class SilentTrayBootstrapLease : IDisposable
+    {
+        private int _disposed;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) == 0)
+            {
+                Interlocked.Decrement(ref _silentTrayBootstrap);
+            }
+        }
+    }
 
     internal static Task<Taskbar.TaskbarFullHideController.Reveal?> RevealTaskbarAsync() =>
         PrepareTaskbar?.Invoke() ?? Task.FromResult<Taskbar.TaskbarFullHideController.Reveal?>(null);

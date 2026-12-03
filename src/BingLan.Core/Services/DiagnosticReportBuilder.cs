@@ -162,11 +162,35 @@ public static partial class DiagnosticReportBuilder
 
     private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
 
+    [GeneratedRegex(@"(?<prefix>[A-Za-z]:[\\/]+Users[\\/]+)[^\\/\r\n""'<>|]+(?=[\\/])", RegexOptions.IgnoreCase)]
+    private static partial Regex WindowsUserProfileSegmentRegex();
+
     [GeneratedRegex(@"(?<prefix>[A-Za-z]:[\\/]+Users[\\/]+)[^\\/\r\n\s""'<>|]+", RegexOptions.IgnoreCase)]
     private static partial Regex WindowsUserProfileRegex();
 
+    [GeneratedRegex(@"(?<prefix>[A-Za-z]:[\\/]+Documents and Settings[\\/]+)[^\\/\r\n""'<>|]+(?=[\\/])", RegexOptions.IgnoreCase)]
+    private static partial Regex LegacyUserProfileSegmentRegex();
+
     [GeneratedRegex(@"(?<prefix>[A-Za-z]:[\\/]+Documents and Settings[\\/]+)[^\\/\r\n\s""'<>|]+", RegexOptions.IgnoreCase)]
     private static partial Regex LegacyUserProfileRegex();
+
+    [GeneratedRegex(@"(?<quote>[""'])(?<prefix><USER_DIR>|[A-Za-z]:[\\/]+(?:Users|Documents and Settings)[\\/]+<USER>)[\\/][^""'\r\n]+(?=\k<quote>)", RegexOptions.IgnoreCase)]
+    private static partial Regex QuotedUserSubPathRegex();
+
+    [GeneratedRegex(@"(?<prefix><USER_DIR>|[A-Za-z]:[\\/]+(?:Users|Documents and Settings)[\\/]+<USER>)[\\/][^\r\n\s""'<>|，。；：！？]+", RegexOptions.IgnoreCase)]
+    private static partial Regex UserSubPathRegex();
+
+    [GeneratedRegex(@"(?<quote>[""'])[A-Za-z]:[\\/][^""'\r\n]+(?=\k<quote>)", RegexOptions.IgnoreCase)]
+    private static partial Regex QuotedLocalPathRegex();
+
+    [GeneratedRegex(@"(?<![A-Za-z0-9_])[A-Za-z]:[\\/][^\r\n\s""'<>|，。；：！？]+", RegexOptions.IgnoreCase)]
+    private static partial Regex LocalPathRegex();
+
+    [GeneratedRegex(@"(?<quote>[""'])\\\\[^\\/\r\n\s""'<>|]+[\\/][^""'\r\n]+(?=\k<quote>)")]
+    private static partial Regex QuotedUncPathRegex();
+
+    [GeneratedRegex(@"\\\\[^\\/\r\n\s""'<>|]+[\\/][^\r\n\s""'<>|，。；：！？]+")]
+    private static partial Regex UncPathRegex();
 
     [GeneratedRegex(@"^\[\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}")]
     private static partial Regex CrashEntryHeaderRegex();
@@ -212,8 +236,18 @@ public static partial class DiagnosticReportBuilder
             }
         }
 
+        result = WindowsUserProfileSegmentRegex().Replace(result, "${prefix}<USER>");
         result = WindowsUserProfileRegex().Replace(result, "${prefix}<USER>");
+        result = LegacyUserProfileSegmentRegex().Replace(result, "${prefix}<USER>");
         result = LegacyUserProfileRegex().Replace(result, "${prefix}<USER>");
+        result = QuotedUserSubPathRegex().Replace(result, "${quote}${prefix}\\<PATH>");
+        result = UserSubPathRegex().Replace(result, "${prefix}\\<PATH>");
+        result = QuotedUncPathRegex().Replace(result, "${quote}<UNC_PATH>");
+        result = UncPathRegex().Replace(result, "<UNC_PATH>");
+        result = QuotedLocalPathRegex().Replace(result, match =>
+            match.Value.Contains("<USER>", StringComparison.Ordinal) ? match.Value : $"{match.Groups["quote"].Value}<LOCAL_PATH>");
+        result = LocalPathRegex().Replace(result, match =>
+            match.Value.Contains("<USER>", StringComparison.Ordinal) ? match.Value : "<LOCAL_PATH>");
 
         var cleaned = new StringBuilder(result.Length);
         foreach (var ch in result)
@@ -590,15 +624,32 @@ public static partial class DiagnosticReportBuilder
         while (low < high)
         {
             var mid = (low + high + 1) / 2;
-            var candidate = text[..mid];
+            var safeMid = mid > 0 && char.IsHighSurrogate(text[mid - 1]) ? mid - 1 : mid;
+            if (safeMid == low)
+            {
+                // A surrogate pair starts at `low`; test taking the whole pair together.
+                if (mid < text.Length && char.IsLowSurrogate(text[mid]))
+                {
+                    safeMid = mid + 1;
+                }
+                else
+                {
+                    break;
+                }
+            }
+            var candidate = text[..safeMid];
             if (Uri.EscapeDataString(candidate).Length <= maxEncodedLength)
             {
-                low = mid;
+                low = safeMid;
             }
             else
             {
                 high = mid - 1;
             }
+        }
+        if (low > 0 && char.IsHighSurrogate(text[low - 1]))
+        {
+            low--;
         }
         return text[..low];
     }

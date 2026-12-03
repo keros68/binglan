@@ -54,6 +54,7 @@ public sealed class UpdateService
     private static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan MaxMirrorTimeout = TimeSpan.FromSeconds(4);
     private static readonly TimeSpan MaxTagApiTimeout = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan DefaultPrimaryDownloadIdleTimeout = TimeSpan.FromSeconds(30);
     public static readonly TimeSpan DefaultRateLimitCooldown = TimeSpan.FromMinutes(15);
     private static readonly TimeSpan DefaultPooledConnectionLifetime = TimeSpan.FromMinutes(15);
     private const long MaxValidUnixTimeSeconds = 253402300799L;
@@ -321,7 +322,11 @@ public sealed class UpdateService
         return new UpdateRelease(version, ReadString(root, "body")?.Trim() ?? string.Empty, page, installer);
     }
 
-    public async Task<UpdateCheckResult> CheckAsync(CancellationToken cancellationToken = default)
+    public TimeSpan PrimaryDownloadIdleTimeout { get; set; } = DefaultPrimaryDownloadIdleTimeout;
+
+    public async Task<UpdateCheckResult> CheckAsync(
+        CancellationToken cancellationToken = default,
+        bool verifyMirrorUpToDateWithOrigin = false)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(CheckTimeout);
@@ -329,6 +334,15 @@ public sealed class UpdateService
         {
             if (await TryCheckViaMirrorAsync(cancellationToken, timeout.Token).ConfigureAwait(false) is { } mirrorResult)
             {
+                if (mirrorResult.Status == UpdateCheckStatus.UpToDate && verifyMirrorUpToDateWithOrigin)
+                {
+                    var originRelease = await TryVerifyNewerReleaseFromOriginAsync(cancellationToken, timeout.Token)
+                        .ConfigureAwait(false);
+                    if (originRelease is not null)
+                    {
+                        return originRelease;
+                    }
+                }
                 return mirrorResult;
             }
 
@@ -376,9 +390,22 @@ public sealed class UpdateService
             throw new UpdateDownloadException("下载地址不受信任");
         }
 
+        var hasTrustedFallback = asset.FallbackDownloadUrl is { } configuredFallback
+            && IsTrustedDownloadUri(configuredFallback)
+            && configuredFallback != asset.DownloadUrl;
+        var primaryIdleTimeout = hasTrustedFallback && PrimaryDownloadIdleTimeout > TimeSpan.Zero
+            ? PrimaryDownloadIdleTimeout
+            : (TimeSpan?)null;
+
         try
         {
-            return await DownloadFromUriAsync(asset.DownloadUrl, asset, directory, progress, cancellationToken)
+            return await DownloadFromUriAsync(
+                    asset.DownloadUrl,
+                    asset,
+                    directory,
+                    progress,
+                    cancellationToken,
+                    primaryIdleTimeout)
                 .ConfigureAwait(false);
         }
         catch (UntrustedDownloadRedirectException)
@@ -393,7 +420,13 @@ public sealed class UpdateService
             progress?.Report(0);
             try
             {
-                return await DownloadFromUriAsync(fallbackUrl, asset, directory, progress, cancellationToken)
+                return await DownloadFromUriAsync(
+                        fallbackUrl,
+                        asset,
+                        directory,
+                        progress,
+                        cancellationToken,
+                        idleTimeout: null)
                     .ConfigureAwait(false);
             }
             catch (UntrustedDownloadRedirectException)
@@ -410,9 +443,18 @@ public sealed class UpdateService
         UpdateAsset asset,
         string directory,
         IProgress<double>? progress,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        TimeSpan? idleTimeout)
     {
         string? path = null;
+        using var idleCts = idleTimeout is { } idle
+            ? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken)
+            : null;
+        if (idleCts is not null && idleTimeout is { } initialIdle)
+        {
+            idleCts.CancelAfter(initialIdle);
+        }
+        var effectiveToken = idleCts?.Token ?? cancellationToken;
         try
         {
             if (!IsTrustedDownloadUri(downloadUri))
@@ -426,7 +468,7 @@ public sealed class UpdateService
             var (trustedResponse, untrustedRedirect) = await SendWithTrustedRedirectsAsync(
                 HttpMethod.Get,
                 downloadUri,
-                cancellationToken).ConfigureAwait(false);
+                effectiveToken).ConfigureAwait(false);
             if (untrustedRedirect)
             {
                 throw new UntrustedDownloadRedirectException();
@@ -441,7 +483,7 @@ public sealed class UpdateService
                 UpdateCheckResult failure;
                 try
                 {
-                    failure = await BuildFailureFromResponseAsync(response, cancellationToken).ConfigureAwait(false);
+                    failure = await BuildFailureFromResponseAsync(response, effectiveToken).ConfigureAwait(false);
                 }
                 catch (IOException)
                 {
@@ -453,7 +495,7 @@ public sealed class UpdateService
             Stream source;
             try
             {
-                source = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+                source = await response.Content.ReadAsStreamAsync(effectiveToken).ConfigureAwait(false);
             }
             catch (IOException)
             {
@@ -468,10 +510,14 @@ public sealed class UpdateService
                 long total = 0;
                 while (true)
                 {
+                    if (idleCts is not null && idleTimeout is { } stepIdle)
+                    {
+                        idleCts.CancelAfter(stepIdle);
+                    }
                     int read;
                     try
                     {
-                        read = await source.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
+                        read = await source.ReadAsync(buffer, effectiveToken).ConfigureAwait(false);
                     }
                     catch (IOException)
                     {
@@ -573,6 +619,38 @@ public sealed class UpdateService
             return release.Installer is not null
                 ? new UpdateCheckResult(UpdateCheckStatus.Available, release, null)
                 : null;
+        }
+        catch (OperationCanceledException) when (callerToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception) when (exception is OperationCanceledException
+            or HttpRequestException
+            or IOException
+            or JsonException)
+        {
+            return null;
+        }
+    }
+
+    private async Task<UpdateCheckResult?> TryVerifyNewerReleaseFromOriginAsync(
+        CancellationToken callerToken,
+        CancellationToken timeoutToken)
+    {
+        var probeBudget = TimeSpan.FromTicks(Math.Min(MaxMirrorTimeout.Ticks, Math.Max(1, CheckTimeout.Ticks / 3)));
+        using var probeTimeout = CancellationTokenSource.CreateLinkedTokenSource(timeoutToken);
+        probeTimeout.CancelAfter(probeBudget);
+
+        try
+        {
+            var discovery = await TryDiscoverLatestReleaseAsync(callerToken, probeTimeout.Token)
+                .ConfigureAwait(false);
+            if (discovery.Discovered is not { } latest || latest.Version <= CurrentVersion)
+            {
+                return null;
+            }
+
+            return await ResolveNewerReleaseAsync(latest, callerToken, timeoutToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (callerToken.IsCancellationRequested)
         {

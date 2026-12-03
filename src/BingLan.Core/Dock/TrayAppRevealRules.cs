@@ -479,6 +479,37 @@ public static class TrayAppRevealRules
         && completedAttempts > 0
         && completedAttempts < DirectTrayWakeMaxAttempts;
 
+    /// <summary>
+    /// Returns whether a rapid repeat click on the same Dock item while its tray-resident wake
+    /// loop is still in flight should be ignored rather than cancelling the active wake and
+    /// swallowing both clicks. Matches by Dock item key (covering dual-instance apps with both
+    /// a visible window and a flashing tray instance, as well as transient launcher-stub pins)
+    /// or by executable path; clicking a different app returns false so it can supersede.
+    /// </summary>
+    public static bool ShouldIgnoreRapidRepeatClick(
+        bool revealPending,
+        string? pendingItemKey,
+        string? pendingExecutablePath,
+        string? clickedItemKey,
+        string? clickedExecutablePath)
+    {
+        if (!revealPending)
+        {
+            return false;
+        }
+
+        if (!string.IsNullOrWhiteSpace(pendingItemKey)
+            && !string.IsNullOrWhiteSpace(clickedItemKey)
+            && string.Equals(pendingItemKey, clickedItemKey, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        return !string.IsNullOrWhiteSpace(pendingExecutablePath)
+            && !string.IsNullOrWhiteSpace(clickedExecutablePath)
+            && string.Equals(pendingExecutablePath, clickedExecutablePath, StringComparison.OrdinalIgnoreCase);
+    }
+
     public static string FormatMultiInstanceTrayHint(string displayName) =>
         $"检测到多个 {displayName} 驻留托盘，请从系统托盘点对应图标";
 

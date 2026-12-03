@@ -100,17 +100,27 @@ public static class DockPreviewRules
 
     /// <summary>
     /// Rejects empty thumbnail source sizes and tiny iconic titlebar stubs (for example
-    /// 160x28 when DWM has no saved surface for a minimized Win32 window).
+    /// 160x28 DIP when DWM has no saved surface for a minimized Win32 window, scaled by DPI).
     /// </summary>
-    public static bool IsUsableThumbnailSourceSize(int sourceWidthPx, int sourceHeightPx, bool isMinimized)
+    public static bool IsUsableThumbnailSourceSize(
+        int sourceWidthPx,
+        int sourceHeightPx,
+        bool isMinimized,
+        double dpiScale = 1d)
     {
         if (sourceWidthPx <= 0 || sourceHeightPx <= 0)
         {
             return false;
         }
-        if (isMinimized && sourceWidthPx <= 160 && sourceHeightPx <= 48)
+        if (isMinimized)
         {
-            return false;
+            var scale = NormalizeScale(dpiScale);
+            var maxStubWidthPx = (int)Math.Ceiling(160d * scale);
+            var maxStubHeightPx = (int)Math.Ceiling(48d * scale);
+            if (sourceWidthPx <= maxStubWidthPx && sourceHeightPx <= maxStubHeightPx)
+            {
+                return false;
+            }
         }
         return true;
     }

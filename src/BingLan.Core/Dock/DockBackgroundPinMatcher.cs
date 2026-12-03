@@ -224,7 +224,8 @@ public sealed class DockBackgroundPinMatcher
             {
                 if ((pin.HasAppId && !allowAppIdFallback) || !(pin.SquirrelTarget is { } target
                     ? DockQuitRules.MatchesSquirrelTarget(directory, target, executable)
-                    : DockQuitRules.IsSubfolderStubPair(pin.Path, executable)))
+                    : DockQuitRules.IsSubfolderStubPair(pin.Path, executable)
+                        || DockPinRules.IsKnownWindowHostPair(pin.Path, executable)))
                 {
                     continue;
                 }

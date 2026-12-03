@@ -9,6 +9,7 @@ internal static class DiagnosticReportTests
     {
         TestRingBufferCapacityAndOrder();
         TestSanitizeTextRemovesUserNamesAndControlChars();
+        TestSanitizeTextRedactsLocalPathsSpacesAndSurrogates();
         TestSummarizeCrashLogKeepsRecentBoundedBlocks();
         TestFormatSummaryAndMailtoLengthBound();
         TestExportZipWhitelistAndSanitization();
@@ -49,6 +50,54 @@ internal static class DiagnosticReportTests
             "脱敏结果不应包含控制字符");
         Check(sanitized.Contains("第二行", StringComparison.Ordinal),
             "脱敏不应破坏正常中文与换行");
+    }
+
+    private static void TestSanitizeTextRedactsLocalPathsSpacesAndSurrogates()
+    {
+        var raw =
+            "System.IO.IOException: C:\\Users\\John Smith\\Documents\\机密合同.docx locked\n"
+            + "读取失败：C:\\Users\\SecretAlice\\Desktop\\私人清单.pdf\n"
+            + "本地路径：D:\\公司机密\\2026财务报表.xlsx 与 \"E:\\My Projects\\secret plan.txt\"\n"
+            + "网络共享：\\\\192.168.1.10\\finance\\薪资表.xlsx\n"
+            + "正常保留：https://github.com/keros68/binglan target=QQ.exe";
+        var sanitized = DiagnosticReportBuilder.SanitizeText(raw, userProfilePath: @"C:\Users\SecretAlice");
+
+        Check(!sanitized.Contains("John", StringComparison.OrdinalIgnoreCase)
+            && !sanitized.Contains("Smith", StringComparison.OrdinalIgnoreCase),
+            $"含空格用户名未完整脱敏：{sanitized}");
+        Check(!sanitized.Contains("机密合同", StringComparison.Ordinal)
+            && !sanitized.Contains("私人清单", StringComparison.Ordinal),
+            $"用户目录下私人文件名未脱敏：{sanitized}");
+        Check(!sanitized.Contains("公司机密", StringComparison.Ordinal)
+            && !sanitized.Contains("2026财务报表", StringComparison.Ordinal)
+            && !sanitized.Contains("My Projects", StringComparison.Ordinal)
+            && !sanitized.Contains("secret plan", StringComparison.Ordinal),
+            $"非 Users 盘符路径未脱敏：{sanitized}");
+        Check(!sanitized.Contains("192.168.1.10", StringComparison.Ordinal)
+            && !sanitized.Contains("finance", StringComparison.OrdinalIgnoreCase)
+            && !sanitized.Contains("薪资表", StringComparison.Ordinal),
+            $"UNC 路径未脱敏：{sanitized}");
+        Check(sanitized.Contains("https://github.com/keros68/binglan", StringComparison.Ordinal)
+            && sanitized.Contains("target=QQ.exe", StringComparison.Ordinal),
+            $"正常 URL 与诊断字段不应被误脱敏：{sanitized}");
+
+        var emojiHeavy = string.Concat(Enumerable.Repeat("\U0001F680测", 400));
+        var mailto = DiagnosticReportBuilder.BuildMailtoUri("0.9.3", emojiHeavy);
+        var decodedBody = Uri.UnescapeDataString(mailto.Split("&body=", 2)[1]);
+        Check(mailto.Length <= 1850, $"含 emoji 的 mailto 长度应受限，实际 {mailto.Length}");
+        for (var i = 0; i < decodedBody.Length; i++)
+        {
+            if (char.IsHighSurrogate(decodedBody[i]))
+            {
+                Check(i + 1 < decodedBody.Length && char.IsLowSurrogate(decodedBody[i + 1]),
+                    "截断后的 mailto 正文不应包含孤立高代理字符");
+                i++;
+            }
+            else
+            {
+                Check(!char.IsLowSurrogate(decodedBody[i]), "截断后的 mailto 正文不应包含孤立低代理字符");
+            }
+        }
     }
 
     private static void TestSummarizeCrashLogKeepsRecentBoundedBlocks()

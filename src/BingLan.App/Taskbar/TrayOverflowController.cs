@@ -161,6 +161,7 @@ internal sealed class TrayOverflowController : IDisposable
             _lateBootstrapCleanup = null;
         }
         CancelPendingReclamp();
+        using var silentBootstrapScope = bootstrap ? ShellSurfaceService.BeginSilentTrayBootstrapScope() : null;
         var opened = false;
         var inputSent = false;
         Task<string>? pendingOpen = null;
@@ -308,6 +309,8 @@ internal sealed class TrayOverflowController : IDisposable
             token.ThrowIfCancellationRequested();
             if (focus is not null && (!focus.IsCurrentExplorer || !focus.CanOpen(useFocusedElement: false)))
                 return "focus-changed";
+            if (bootstrap && TaskbarEdgeGuard.FullHideOwnsTaskbars)
+                return "button-missing";
             if (anchored && TrayReader.ReadExplorerProcessId() != _explorerProcessId)
                 return "taskbar-missing";
             // Win+B injected toward an elevated window would be dropped without an error.
@@ -759,7 +762,8 @@ internal sealed class TrayOverflowController : IDisposable
                 if (IsVisible)
                 {
                     _ownsPanel = true;
-                    await CloseOwnedPanelCoreAsync(focus, revealTaskbar: true);
+                    using var lateSilentScope = ShellSurfaceService.BeginSilentTrayBootstrapScope();
+                    await CloseOwnedPanelCoreAsync(focus, revealTaskbar: false, acquireSilentLease: true);
                     return;
                 }
                 if (_ownsPanel || Environment.TickCount64 >= deadline) return;
@@ -1097,12 +1101,12 @@ internal sealed class TrayOverflowController : IDisposable
         return await CloseOwnedPanelCoreAsync(null, revealTaskbar: false);
     }
 
-    private async Task<bool> CloseOwnedPanelCoreAsync(BootstrapFocus? focus, bool revealTaskbar)
+    private async Task<bool> CloseOwnedPanelCoreAsync(BootstrapFocus? focus, bool revealTaskbar, bool acquireSilentLease = false)
     {
         if (focus is null) CancelPendingReclamp();
         if (IsVisible && (focus is null || focus.IsCurrentExplorer))
         {
-            var silentClose = focus is null && !revealTaskbar;
+            var silentClose = !revealTaskbar && (focus is null || acquireSilentLease);
             using var silentLease = silentClose ? await ShellSurfaceService.PrepareNativeTrayOverflowAsync() : null;
             if (!silentClose || silentLease is not { Ready: false })
             {

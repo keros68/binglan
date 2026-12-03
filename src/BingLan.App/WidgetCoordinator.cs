@@ -1177,7 +1177,7 @@ public sealed partial class WidgetCoordinator : IDisposable
 
     internal void OnQueryEndSession()
     {
-        if (_isExiting)
+        if (_isExiting || _exitRequested || _sessionEndedHandled)
         {
             return;
         }
@@ -1203,24 +1203,25 @@ public sealed partial class WidgetCoordinator : IDisposable
 
     private void FinalizeSessionEnd()
     {
-        if (_isExiting || _sessionEndedHandled)
+        if (_isExiting || _exitRequested || _sessionEndedHandled)
         {
             return;
         }
 
+        _isExiting = true;
         _sessionEndedHandled = true;
         _sessionEndingPending = false;
         // Each step is isolated so a failure never skips the taskbar restore below.
         try
         {
-            RunSessionEndStep("MarkSessionEnding", Dock.DockCompositionBackdrop.MarkSessionEnding);
-            RunSessionEndStep("StopTimers", () =>
+            RunTeardownStep("WidgetCoordinator.FinalizeSessionEnd", "MarkSessionEnding", Dock.DockCompositionBackdrop.MarkSessionEnding);
+            RunTeardownStep("WidgetCoordinator.FinalizeSessionEnd", "StopTimers", () =>
             {
                 _saveTimer.Stop();
                 StopIdleMemoryTrimTimer();
             });
-            RunSessionEndStep("Save", SaveNow);
-            RunSessionEndStep("CleanDesktop", () =>
+            RunTeardownStep("WidgetCoordinator.FinalizeSessionEnd", "Save", SaveNow);
+            RunTeardownStep("WidgetCoordinator.FinalizeSessionEnd", "CleanDesktop", () =>
             {
                 if (_cleanDesktop.IsActive && _state.CleanDesktopEnabled && _startup.IsEnabled())
                 {
@@ -1231,12 +1232,12 @@ public sealed partial class WidgetCoordinator : IDisposable
                     _cleanDesktop.Dispose();
                 }
             });
-            RunSessionEndStep("Launcher", () =>
+            RunTeardownStep("WidgetCoordinator.FinalizeSessionEnd", "Launcher", () =>
             {
                 if (_launcherPanel is { IsClosingOrClosed: false } panel) panel.Close();
             });
-            RunSessionEndStep("Dock", _dock.Dispose);
-            RunSessionEndStep("TopBar", _topBar.Dispose);
+            RunTeardownStep("WidgetCoordinator.FinalizeSessionEnd", "Dock", _dock.Dispose);
+            RunTeardownStep("WidgetCoordinator.FinalizeSessionEnd", "TopBar", _topBar.Dispose);
         }
         finally
         {
@@ -1244,17 +1245,8 @@ public sealed partial class WidgetCoordinator : IDisposable
         }
     }
 
-    private static void RunSessionEndStep(string step, Action action)
-    {
-        try
-        {
-            action();
-        }
-        catch (Exception exception) when (exception is not OutOfMemoryException)
-        {
-            StartupLog.WriteCrash($"WidgetCoordinator.FinalizeSessionEnd.{step}", exception);
-        }
-    }
+    private static void RunTeardownStep(string scope, string step, Action action) =>
+        TeardownIsolation.RunStep(step, action, (name, exception) => StartupLog.WriteCrash($"{scope}.{name}", exception));
 
     public void Dispose()
     {
@@ -1262,44 +1254,62 @@ public sealed partial class WidgetCoordinator : IDisposable
         {
             FinalizeSessionEnd();
         }
-        var canCaptureSecondaryPlacement = !WindowScreenRecovery.IsLayoutTransitioning()
-            && MonitorIdentityResolver.HasMultipleMonitors();
-        DisposeMultiScreenHost(capturePlacement: canCaptureSecondaryPlacement);
-        if (!_isExiting)
-        {
-            SaveNow();
-        }
+        var shouldSaveBeforeExit = !_isExiting;
         _isExiting = true;
-        StopIdleMemoryTrimTimer();
-        _saveTimer.Stop();
-        _trayIcon.Visible = false;
-        _trayIcon.Dispose();
-        _launcherPanel?.Close();
-        CloseLegacyRootNoticeWindow();
-        _settingsWindow?.Close();
-        _settingsWindow = null;
-        SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
-        WindowScreenRecovery.LayoutChanged -= OnDisplayLayoutChanged;
-        AccessibilityThemeManager.HighContrastChanged -= OnHighContrastChanged;
-        _saveTimer.Stop();
-        _displayLayoutDebounceTimer?.Stop();
-        _peek.Dispose();
-        _fullScreenWatcher.Changed -= OnFullScreenWatcherChanged;
-        _fullScreenWatcher.Dispose();
-        _desktopSurfaceWatcher.Dispose();
-        StopDesktopDoubleClickWatcher();
-        _hotkeys.Dispose();
-        _mappingWatcher.Dispose();
-        _edgeDock.Dispose();
-        _dock.Dispose();
-        _taskbarMinimizeFocusGuard.Dispose();
-        _cornerReveal.Dispose();
+        RunTeardownStep("WidgetCoordinator.Dispose", "MultiScreenHost", () =>
+        {
+            var canCaptureSecondaryPlacement = !WindowScreenRecovery.IsLayoutTransitioning()
+                && MonitorIdentityResolver.HasMultipleMonitors();
+            DisposeMultiScreenHost(capturePlacement: canCaptureSecondaryPlacement);
+        });
+        if (shouldSaveBeforeExit)
+        {
+            RunTeardownStep("WidgetCoordinator.Dispose", "Save", SaveNow);
+        }
+        RunTeardownStep("WidgetCoordinator.Dispose", "Timers", () =>
+        {
+            StopIdleMemoryTrimTimer();
+            _saveTimer.Stop();
+            _displayLayoutDebounceTimer?.Stop();
+        });
+        RunTeardownStep("WidgetCoordinator.Dispose", "TrayIcon", () =>
+        {
+            _trayIcon.Visible = false;
+            _trayIcon.Dispose();
+        });
+        RunTeardownStep("WidgetCoordinator.Dispose", "Launcher", () =>
+        {
+            if (_launcherPanel is { IsClosingOrClosed: false } panel) panel.Close();
+        });
+        RunTeardownStep("WidgetCoordinator.Dispose", "LegacyRootNotice", CloseLegacyRootNoticeWindow);
+        RunTeardownStep("WidgetCoordinator.Dispose", "SettingsWindow", () =>
+        {
+            _settingsWindow?.Close();
+            _settingsWindow = null;
+        });
+        RunTeardownStep("WidgetCoordinator.Dispose", "SystemEvents", () =>
+        {
+            SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
+            WindowScreenRecovery.LayoutChanged -= OnDisplayLayoutChanged;
+            AccessibilityThemeManager.HighContrastChanged -= OnHighContrastChanged;
+            _fullScreenWatcher.Changed -= OnFullScreenWatcherChanged;
+        });
+        RunTeardownStep("WidgetCoordinator.Dispose", "Peek", _peek.Dispose);
+        RunTeardownStep("WidgetCoordinator.Dispose", "FullScreenWatcher", _fullScreenWatcher.Dispose);
+        RunTeardownStep("WidgetCoordinator.Dispose", "DesktopSurfaceWatcher", _desktopSurfaceWatcher.Dispose);
+        RunTeardownStep("WidgetCoordinator.Dispose", "DesktopDoubleClick", StopDesktopDoubleClickWatcher);
+        RunTeardownStep("WidgetCoordinator.Dispose", "Hotkeys", _hotkeys.Dispose);
+        RunTeardownStep("WidgetCoordinator.Dispose", "MappingWatcher", _mappingWatcher.Dispose);
+        RunTeardownStep("WidgetCoordinator.Dispose", "EdgeDock", _edgeDock.Dispose);
+        RunTeardownStep("WidgetCoordinator.Dispose", "Dock", _dock.Dispose);
+        RunTeardownStep("WidgetCoordinator.Dispose", "TaskbarMinimizeFocusGuard", _taskbarMinimizeFocusGuard.Dispose);
+        RunTeardownStep("WidgetCoordinator.Dispose", "CornerReveal", _cornerReveal.Dispose);
         DisposeTaskbar();
-        _cleanDesktop.Dispose();
-        _updater.Dispose();
-        _topBar.Dispose();
-        _trayOverflow?.Dispose();
-        _performanceSampler.Dispose();
+        RunTeardownStep("WidgetCoordinator.Dispose", "CleanDesktop", _cleanDesktop.Dispose);
+        RunTeardownStep("WidgetCoordinator.Dispose", "Updater", _updater.Dispose);
+        RunTeardownStep("WidgetCoordinator.Dispose", "TopBar", _topBar.Dispose);
+        RunTeardownStep("WidgetCoordinator.Dispose", "TrayOverflow", () => _trayOverflow?.Dispose());
+        RunTeardownStep("WidgetCoordinator.Dispose", "PerformanceSampler", _performanceSampler.Dispose);
     }
 
     private bool IsPrimaryTodo(TodoWidgetState state) =>
@@ -2074,7 +2084,17 @@ public sealed partial class WidgetCoordinator : IDisposable
                 SetDiagnosticRecordingEnabled = enabled =>
                     RuntimeDiagnostics.SetDetailedRecordingEnabled(enabled, BuildDiagnosticEnvironmentSnapshot()),
                 BuildDiagnosticSummary = () => RuntimeDiagnostics.BuildSummary(BuildDiagnosticEnvironmentSnapshot()),
+                BuildDiagnosticSummaryAsync = () =>
+                {
+                    var snapshot = BuildDiagnosticEnvironmentSnapshot();
+                    return Task.Run(() => RuntimeDiagnostics.BuildSummary(snapshot));
+                },
                 ExportDiagnosticBundle = path => RuntimeDiagnostics.ExportBundle(path, BuildDiagnosticEnvironmentSnapshot()),
+                ExportDiagnosticBundleAsync = path =>
+                {
+                    var snapshot = BuildDiagnosticEnvironmentSnapshot();
+                    return Task.Run(() => RuntimeDiagnostics.ExportBundle(path, snapshot));
+                },
                 CreateBackup = () =>
                 {
                     CaptureAll();
@@ -3264,15 +3284,18 @@ public sealed partial class WidgetCoordinator : IDisposable
 
     private void DisposeTaskbar()
     {
-        _topBar.ShellRecovered -= RetryInitialTaskbarRecovery;
-        _topBar.AvailabilityChanged -= SyncTaskbarWithTopBar;
-        ShellSurfaceService.PrepareTaskbar = null;
-        ShellSurfaceService.PrepareQuickLinkMenu = null;
-        ShellSurfaceService.PrepareStartMenu = null;
-        ShellSurfaceService.PrepareNativeTrayOverflow = null;
-        ShellSurfaceService.PrepareHiddenTaskbarInput = null;
-        _taskbarFullHide.Dispose();
-        _taskbar.Dispose();
+        RunTeardownStep("WidgetCoordinator.DisposeTaskbar", "DetachCallbacks", () =>
+        {
+            _topBar.ShellRecovered -= RetryInitialTaskbarRecovery;
+            _topBar.AvailabilityChanged -= SyncTaskbarWithTopBar;
+            ShellSurfaceService.PrepareTaskbar = null;
+            ShellSurfaceService.PrepareQuickLinkMenu = null;
+            ShellSurfaceService.PrepareStartMenu = null;
+            ShellSurfaceService.PrepareNativeTrayOverflow = null;
+            ShellSurfaceService.PrepareHiddenTaskbarInput = null;
+        });
+        RunTeardownStep("WidgetCoordinator.DisposeTaskbar", "TaskbarFullHide", _taskbarFullHide.Dispose);
+        RunTeardownStep("WidgetCoordinator.DisposeTaskbar", "TaskbarAdapter", _taskbar.Dispose);
     }
 
     private void OnTaskbarStatusChanged()
@@ -4595,47 +4618,76 @@ public sealed partial class WidgetCoordinator : IDisposable
 
     private async Task ExitAsync()
     {
-        if (_isExiting || _exitRequested)
+        if (_isExiting || _exitRequested || _sessionEndedHandled)
         {
             return;
         }
         _exitRequested = true;
         _sessionEndingPending = false;
-        _cleanDesktop.CancelKeepHiddenForReboot();
-        var trayClosed = await CloseTrayOverflowAsync();
-        if (trayClosed != "closed")
+        RunTeardownStep("WidgetCoordinator.ExitAsync", "CancelKeepHiddenForReboot", _cleanDesktop.CancelKeepHiddenForReboot);
+        try
         {
-            StartupLog.Write($"退出时托盘面板状态：{trayClosed}");
+            var trayClosed = await CloseTrayOverflowAsync();
+            if (trayClosed != "closed")
+            {
+                StartupLog.Write($"退出时托盘面板状态：{trayClosed}");
+            }
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            StartupLog.WriteCrash("WidgetCoordinator.ExitAsync.CloseTrayOverflow", exception);
+        }
+        if (_sessionEndedHandled)
+        {
+            return;
         }
         _isExiting = true;
-        _saveTimer.Stop();
-        CloseLegacyRootNoticeWindow();
-        _settingsWindow?.Close();
-        _settingsWindow = null;
-        var canCaptureSecondaryPlacement = !WindowScreenRecovery.IsLayoutTransitioning()
-            && MonitorIdentityResolver.HasMultipleMonitors();
-        DisposeMultiScreenHost(capturePlacement: canCaptureSecondaryPlacement);
-        SaveNow();
-        _launcherPanel?.Close();
-        _peek.Dispose();
-        StopDesktopDoubleClickWatcher();
-        _hotkeys.Dispose();
-        _mappingWatcher.Dispose();
-        _dock.Dispose();
-        _taskbarMinimizeFocusGuard.Dispose();
-        _cornerReveal.Dispose();
-        DisposeTaskbar();
-        _cleanDesktop.Dispose();
-        _updater.Dispose();
-        _topBar.Dispose();
-        foreach (var window in _windows.ToList())
+        try
         {
-            window.CanClose = true;
-            window.Close();
+            RunTeardownStep("WidgetCoordinator.ExitAsync", "StopSaveTimer", _saveTimer.Stop);
+            RunTeardownStep("WidgetCoordinator.ExitAsync", "LegacyRootNotice", CloseLegacyRootNoticeWindow);
+            RunTeardownStep("WidgetCoordinator.ExitAsync", "SettingsWindow", () =>
+            {
+                _settingsWindow?.Close();
+                _settingsWindow = null;
+            });
+            RunTeardownStep("WidgetCoordinator.ExitAsync", "MultiScreenHost", () =>
+            {
+                var canCaptureSecondaryPlacement = !WindowScreenRecovery.IsLayoutTransitioning()
+                    && MonitorIdentityResolver.HasMultipleMonitors();
+                DisposeMultiScreenHost(capturePlacement: canCaptureSecondaryPlacement);
+            });
+            RunTeardownStep("WidgetCoordinator.ExitAsync", "Save", SaveNow);
+            RunTeardownStep("WidgetCoordinator.ExitAsync", "Launcher", () =>
+            {
+                if (_launcherPanel is { IsClosingOrClosed: false } panel) panel.Close();
+            });
+            RunTeardownStep("WidgetCoordinator.ExitAsync", "Peek", _peek.Dispose);
+            RunTeardownStep("WidgetCoordinator.ExitAsync", "DesktopDoubleClick", StopDesktopDoubleClickWatcher);
+            RunTeardownStep("WidgetCoordinator.ExitAsync", "Hotkeys", _hotkeys.Dispose);
+            RunTeardownStep("WidgetCoordinator.ExitAsync", "MappingWatcher", _mappingWatcher.Dispose);
+            RunTeardownStep("WidgetCoordinator.ExitAsync", "Dock", _dock.Dispose);
+            RunTeardownStep("WidgetCoordinator.ExitAsync", "TaskbarMinimizeFocusGuard", _taskbarMinimizeFocusGuard.Dispose);
+            RunTeardownStep("WidgetCoordinator.ExitAsync", "CornerReveal", _cornerReveal.Dispose);
+            DisposeTaskbar();
+            RunTeardownStep("WidgetCoordinator.ExitAsync", "CleanDesktop", _cleanDesktop.Dispose);
+            RunTeardownStep("WidgetCoordinator.ExitAsync", "Updater", _updater.Dispose);
+            RunTeardownStep("WidgetCoordinator.ExitAsync", "TopBar", _topBar.Dispose);
+            foreach (var window in _windows.ToList())
+            {
+                RunTeardownStep("WidgetCoordinator.ExitAsync", "WidgetWindow", () =>
+                {
+                    window.CanClose = true;
+                    window.Close();
+                });
+            }
+            _windows.Clear();
+            RunTeardownStep("WidgetCoordinator.ExitAsync", "TrayIcon", () => _trayIcon.Visible = false);
         }
-        _windows.Clear();
-        _trayIcon.Visible = false;
-        System.Windows.Application.Current.Shutdown();
+        finally
+        {
+            RunTeardownStep("WidgetCoordinator.ExitAsync", "Shutdown", () => System.Windows.Application.Current?.Shutdown());
+        }
     }
 
     private TrayIconHost BuildTrayIcon(bool interactiveQa)
@@ -5452,7 +5504,9 @@ public sealed partial class WidgetCoordinator : IDisposable
                     new TrackedWindow(attentionWindow, processId, "窗口", null, null, false, restore),
                     restore,
                     flashOnFailure: false);
-                if (directResult.Succeeded)
+                if (directResult.Succeeded
+                    || !directResult.NoLiveWindows
+                    || directResult.BlockedByElevation != WindowElevationStatus.Normal)
                 {
                     return;
                 }

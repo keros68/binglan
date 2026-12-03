@@ -257,14 +257,21 @@ public static class DockVacateRules
     /// The taskbar and its local popups only need the space they actually occupy.
     /// A screen-sized popup host provides no usable popup bounds. Global menus
     /// (Start, Search, Quick Settings) keep their dedicated yield behavior.
+    /// During a silent background tray-overflow bootstrap, transient Explorer taskbar
+    /// or overflow-popup focus/visibility spikes must not make the Dock flicker away.
     /// </summary>
     public static bool ShouldYieldToSystemSurface(
-        SystemSurfaceKind surfaceKind, PixelRect surfaceBounds, PixelRect monitorBounds, PixelRect dockBounds) =>
+        SystemSurfaceKind surfaceKind,
+        PixelRect surfaceBounds,
+        PixelRect monitorBounds,
+        PixelRect dockBounds,
+        bool silentTrayBootstrapActive = false) =>
         surfaceKind switch
         {
             SystemSurfaceKind.GlobalSystemMenu => true,
-            SystemSurfaceKind.Taskbar => surfaceBounds.Intersects(dockBounds),
-            SystemSurfaceKind.TaskbarPopup => surfaceBounds.Intersects(dockBounds)
+            SystemSurfaceKind.Taskbar => !silentTrayBootstrapActive && surfaceBounds.Intersects(dockBounds),
+            SystemSurfaceKind.TaskbarPopup => !silentTrayBootstrapActive
+                && surfaceBounds.Intersects(dockBounds)
                 && !CoversMonitor(surfaceBounds, monitorBounds),
             _ => false
         };
