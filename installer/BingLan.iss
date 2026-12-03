@@ -2,7 +2,7 @@
 ; installer\obj\publish and passes the version with /DAppVersion=x.y.z.
 
 #ifndef AppVersion
-  #define AppVersion "0.9.4"
+  #define AppVersion "0.9.5"
 #endif
 
 [Setup]
@@ -78,7 +78,7 @@ Name: "{autodesktop}\冰蓝桌面"; Filename: "{app}\BingLan.exe"; Tasks: deskto
 ; The app's single startup entry; the app can switch it off. Uninstall removes it in
 ; CurUninstallStepChanged, only while it still starts this installation.
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; \
-    ValueName: "BingLan"; ValueData: """{app}\BingLan.exe"""; Tasks: startup; Check: KeepsStartupChoice
+    ValueName: "BingLan"; ValueData: """{app}\BingLan.exe"" --startup"; Tasks: startup; Check: KeepsStartupChoice
 
 [Run]
 Filename: "{app}\BingLan.exe"; Description: "启动冰蓝桌面"; Flags: nowait postinstall skipifsilent; Check: IsVerifiedInstallation
@@ -586,7 +586,8 @@ begin
     if RegQueryStringValue(HKCU, RunKey, 'BingLan', StartupCommand) then
     begin
       StringChangeEx(StartupCommand, '"', '', True);
-      if CompareText(Trim(StartupCommand), ExePath) = 0 then
+      if (CompareText(Trim(StartupCommand), ExePath) = 0)
+         or (CompareText(Trim(StartupCommand), ExePath + ' --startup') = 0) then
         RegDeleteValue(HKCU, RunKey, 'BingLan');
     end;
   end;

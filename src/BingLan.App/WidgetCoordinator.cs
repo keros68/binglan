@@ -168,6 +168,8 @@ public sealed partial class WidgetCoordinator : IDisposable
                 "冰蓝 Dock",
                 message,
                 TrayTipKind.Info));
+        _dock.IsInteractiveQa = interactiveQa;
+        _dock.AppSettingsRequested += OpenSettings;
         _dock.LauncherRequested += ToggleLauncherPanel;
         _dock.IsLauncherEnabled = () => _state.LauncherEnabled;
         _dock.ReadFileBoxes = ReadLauncherFileBoxes;
@@ -251,6 +253,7 @@ public sealed partial class WidgetCoordinator : IDisposable
 
     public void Start()
     {
+        _startup.UpgradeLegacyCommandIfEnabled();
         _trayIcon.Visible = true;
         _cardRuntimeStarted = true;
         EnsureUnclaimedDesktopBox();
@@ -2039,7 +2042,7 @@ public sealed partial class WidgetCoordinator : IDisposable
             {
                 _settingsWindow.ShowWidgetSettings(target);
             }
-            _settingsWindow.Activate();
+            BringSettingsWindowToForeground(_settingsWindow);
             return;
         }
 
@@ -2277,7 +2280,21 @@ public sealed partial class WidgetCoordinator : IDisposable
             settings.ShowWidgetSettings(target);
         }
         settings.Show();
-        settings.Activate();
+        BringSettingsWindowToForeground(settings);
+    }
+
+    private static void BringSettingsWindowToForeground(SettingsWindow window)
+    {
+        var handle = new System.Windows.Interop.WindowInteropHelper(window).Handle;
+        if (handle != 0)
+        {
+            if (DockNativeMethods.IsIconic(handle))
+            {
+                NativeMethods.ShowWindow(handle, DockNativeMethods.SwRestore);
+            }
+            _ = DockNativeMethods.SetForegroundWindow(handle);
+        }
+        window.Activate();
     }
 
     private void ApplyDesktopExperience(DesktopExperienceState experience) =>
@@ -4613,6 +4630,16 @@ public sealed partial class WidgetCoordinator : IDisposable
 
     /// <summary>A newer start asked this instance to make way; same path as the tray's Exit.</summary>
     internal void RequestExit() => Exit();
+
+    /// <summary>A second launch asked this running instance to surface its settings window.</summary>
+    internal void RequestOpenSettings()
+    {
+        if (_isExiting || _exitRequested || _sessionEndedHandled)
+        {
+            return;
+        }
+        OpenSettings();
+    }
 
     private async void Exit() => await ExitAsync();
 

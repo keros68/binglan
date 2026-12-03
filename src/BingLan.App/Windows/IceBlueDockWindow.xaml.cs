@@ -14,6 +14,7 @@ using BingLan.App.Interop;
 using BingLan.App.Services;
 using BingLan.Core.Dock;
 using BingLan.Core.Models;
+using BingLan.Core.Services;
 using Button = System.Windows.Controls.Button;
 using DataObject = System.Windows.DataObject;
 using DragDropEffects = System.Windows.DragDropEffects;
@@ -380,7 +381,9 @@ public partial class IceBlueDockWindow : Window
     internal Func<ScreenSurfacePreferences?>? GetOrCreateScreenPreferences { get; init; }
 
     internal event Action? SettingsRequested;
+    internal event Action? AppSettingsRequested;
     internal event Action? LauncherRequested;
+    internal bool IsInteractiveQa { get; init; }
     internal bool LauncherEnabled { get; set; } = true;
 
     internal Func<IReadOnlyList<(Guid Id, string Title)>>? ReadFileBoxes { get; init; }
@@ -2089,6 +2092,12 @@ public partial class IceBlueDockWindow : Window
             return;
         }
 
+        if (IsCurrentAppLaunchTarget(launchTarget))
+        {
+            OpenAppSettingsFromDock();
+            return;
+        }
+
         // A second click while the same invocation is still raising a tray app is ignored;
         // a newer generation supersedes any previous cancelled wake cleanly.
         if (_revealPending && _revealPendingGeneration == generation)
@@ -2438,9 +2447,33 @@ public partial class IceBlueDockWindow : Window
     private async void LaunchNewInstance(DockItem item, string name)
     {
         var pin = item.Pinned ?? DockAppResolver.CreatePin(item, name);
+        if (IsCurrentAppLaunchTarget(pin))
+        {
+            OpenAppSettingsFromDock();
+            return;
+        }
         Report(pin is not null
             ? await WindowCommandService.LaunchAsync(pin)
             : new WindowCommandResult(false, $"{name} 不支持从 Dock 启动新实例"));
+    }
+
+    private bool IsCurrentAppLaunchTarget(DockPinnedApp? target) =>
+        SingleInstanceActivationRules.IsCurrentExecutableLaunchTarget(
+            target,
+            Environment.ProcessPath,
+            IsInteractiveQa,
+            App.CurrentHasPreviewMarker);
+
+    private void OpenAppSettingsFromDock()
+    {
+        if (AppSettingsRequested is not null)
+        {
+            AppSettingsRequested.Invoke();
+        }
+        else
+        {
+            SettingsRequested?.Invoke();
+        }
     }
 
     private ScaleTransform AddHoverZoom(Button button, UIElement icon)

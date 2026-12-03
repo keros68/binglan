@@ -1,4 +1,5 @@
 using System.IO;
+using System.IO.MemoryMappedFiles;
 using System.Windows;
 
 namespace BingLan.App;
@@ -10,6 +11,7 @@ public partial class App : System.Windows.Application
     private const string ProductionInstanceName = "Local\\BingLan.Desktop.Production";
     private const string InteractiveQaInstanceName = "Local\\BingLan.Desktop.InteractiveQa";
     internal const string PreviewMarkerFileName = "BingLan.preview";
+    internal static bool CurrentHasPreviewMarker { get; private set; }
     public const string WaitForPreviousInstanceSwitch = "--wait-for-previous";
     public const string UnelevatedHandoffSwitchPrefix = "--unelevated-handoff=";
     public const string WaitForPreviousPidSwitchPrefix = "--wait-pid=";
@@ -20,11 +22,18 @@ public partial class App : System.Windows.Application
     public const string ReplaceInstanceSwitch = "--replace";
     private static readonly TimeSpan PreviousInstanceTimeout = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan HandoffWaitMaxTimeout = TimeSpan.FromSeconds(45);
+    private static readonly TimeSpan ActivateSignalRetryTimeout = TimeSpan.FromMilliseconds(500);
+    private static readonly TimeSpan ActivateSignalRetryInterval = TimeSpan.FromMilliseconds(25);
 
+    private readonly object _activateGate = new();
     private WidgetCoordinator? _coordinator;
     private SingleInstanceGate? _singleInstanceGate;
     private EventWaitHandle? _exitSignal;
     private RegisteredWaitHandle? _exitWait;
+    private EventWaitHandle? _activateSignal;
+    private RegisteredWaitHandle? _activateWait;
+    private MemoryMappedFile? _instancePidMap;
+    private bool _pendingActivateRequest;
     private bool _startupCompleted;
 
     protected override void OnStartup(StartupEventArgs e)
@@ -57,6 +66,7 @@ public partial class App : System.Windows.Application
             {
                 return;
             }
+            CurrentHasPreviewMarker = HasPreviewMarker(AppContext.BaseDirectory);
             var interactiveQa = UsesInteractiveQa(AppContext.BaseDirectory, e.Args);
             var dataDirectory = interactiveQa
                 ? Path.Combine(Path.GetTempPath(), "BingLanWidgets-InteractiveQa")
@@ -93,13 +103,32 @@ public partial class App : System.Windows.Application
                     replace || e.Args.Contains(WaitForPreviousInstanceSwitch, StringComparer.OrdinalIgnoreCase),
                     waitForPreviousPid))
             {
+                if (Core.Services.SingleInstanceActivationRules.ShouldSignalRunningInstance(e.Args))
+                {
+                    SignalRunningInstanceToActivate(instanceName);
+                }
                 Shutdown();
                 return;
             }
+            PublishInstancePid(instanceName);
+            ListenForActivateSignal(instanceName);
             // The coordinator recovers the taskbar before applying its saved mode.
             _coordinator = new WidgetCoordinator(interactiveQa, dataDirectory, showOnboarding: true);
             _coordinator.Start();
-            _startupCompleted = true;
+            var openAfterStartup = false;
+            lock (_activateGate)
+            {
+                _startupCompleted = true;
+                if (_pendingActivateRequest)
+                {
+                    _pendingActivateRequest = false;
+                    openAfterStartup = true;
+                }
+            }
+            if (openAfterStartup)
+            {
+                Dispatcher.BeginInvoke(() => _coordinator?.RequestOpenSettings());
+            }
             if (interactiveQa && e.Args.Contains("--open-launcher", StringComparer.OrdinalIgnoreCase))
             {
                 Dispatcher.BeginInvoke(_coordinator.ToggleLauncherPanel,
@@ -115,9 +144,13 @@ public partial class App : System.Windows.Application
         }
     }
 
+    internal static bool HasPreviewMarker(string executableDirectory) =>
+        !string.IsNullOrWhiteSpace(executableDirectory)
+        && File.Exists(Path.Combine(executableDirectory, PreviewMarkerFileName));
+
     internal static bool UsesInteractiveQa(string executableDirectory, string[] arguments) =>
         arguments.Contains("--interactive-qa", StringComparer.OrdinalIgnoreCase)
-        || File.Exists(Path.Combine(executableDirectory, PreviewMarkerFileName));
+        || HasPreviewMarker(executableDirectory);
 
     private void RegisterCrashHandlers()
     {
@@ -265,8 +298,116 @@ public partial class App : System.Windows.Application
             executeOnlyOnce: true);
     }
 
+    private static void SignalRunningInstanceToActivate(string instanceName)
+    {
+        var signalName = Core.Services.SingleInstanceActivationRules.ActivateSignalName(instanceName);
+        var deadline = DateTime.UtcNow + ActivateSignalRetryTimeout;
+        while (true)
+        {
+            try
+            {
+                if (EventWaitHandle.TryOpenExisting(signalName, out var signal))
+                {
+                    using (signal)
+                    {
+                        var ownerPid = TryReadRunningInstancePid(instanceName);
+                        if (ownerPid != 0)
+                        {
+                            _ = Interop.DockNativeMethods.AllowSetForegroundWindow(ownerPid);
+                        }
+                        signal.Set();
+                        return;
+                    }
+                }
+            }
+            catch (Exception exception) when (exception is UnauthorizedAccessException
+                or WaitHandleCannotBeOpenedException
+                or IOException)
+            {
+                System.Diagnostics.Debug.WriteLine($"唤醒已运行实例失败：{exception}");
+                return;
+            }
+
+            if (DateTime.UtcNow >= deadline)
+            {
+                return;
+            }
+            Thread.Sleep(ActivateSignalRetryInterval);
+        }
+    }
+
+    private void PublishInstancePid(string instanceName)
+    {
+        try
+        {
+            var mapName = Core.Services.SingleInstanceActivationRules.OwnerPidMapName(instanceName);
+            _instancePidMap = MemoryMappedFile.CreateOrOpen(mapName, sizeof(int));
+            using var accessor = _instancePidMap.CreateViewAccessor(0, sizeof(int), MemoryMappedFileAccess.Write);
+            accessor.Write(0, Environment.ProcessId);
+        }
+        catch (Exception exception) when (exception is UnauthorizedAccessException or IOException)
+        {
+            System.Diagnostics.Debug.WriteLine($"发布运行实例 PID 失败：{exception}");
+        }
+    }
+
+    private static uint TryReadRunningInstancePid(string instanceName)
+    {
+        try
+        {
+            var mapName = Core.Services.SingleInstanceActivationRules.OwnerPidMapName(instanceName);
+            using var map = MemoryMappedFile.OpenExisting(mapName, MemoryMappedFileRights.Read);
+            using var accessor = map.CreateViewAccessor(0, sizeof(int), MemoryMappedFileAccess.Read);
+            var pid = accessor.ReadInt32(0);
+            return pid > 0 && pid != Environment.ProcessId ? (uint)pid : 0;
+        }
+        catch (Exception exception) when (exception is FileNotFoundException
+            or UnauthorizedAccessException
+            or IOException)
+        {
+            return 0;
+        }
+    }
+
+    // The running instance owns the activate signal; a normal second launch sets it to open Settings.
+    // Created right after acquiring the mutex so relaunches during startup are queued rather than lost.
+    private void ListenForActivateSignal(string instanceName)
+    {
+        _activateSignal = new EventWaitHandle(
+            false,
+            EventResetMode.AutoReset,
+            Core.Services.SingleInstanceActivationRules.ActivateSignalName(instanceName));
+        _activateWait = ThreadPool.RegisterWaitForSingleObject(
+            _activateSignal,
+            (_, _) =>
+            {
+                var dispatchNow = false;
+                lock (_activateGate)
+                {
+                    if (_startupCompleted)
+                    {
+                        dispatchNow = true;
+                    }
+                    else
+                    {
+                        _pendingActivateRequest = true;
+                    }
+                }
+                if (dispatchNow)
+                {
+                    Dispatcher.BeginInvoke(() => _coordinator?.RequestOpenSettings());
+                }
+            },
+            null,
+            Timeout.Infinite,
+            executeOnlyOnce: false);
+    }
+
     protected override void OnExit(ExitEventArgs e)
     {
+        _activateWait?.Unregister(null);
+        _activateSignal?.Dispose();
+        _instancePidMap?.Dispose();
         _exitWait?.Unregister(null);
         _exitSignal?.Dispose();
         Services.UiDiagnostics.Stop();
