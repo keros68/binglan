@@ -461,7 +461,9 @@ public partial class MusicWidgetWindow : WidgetWindowBase
         MusicService.RemoveTrackAt(State, index);
         if (wasCurrent)
         {
-            _engine.Stop();
+            // Stop alone keeps the deleted track loaded in the player;
+            // a later play press would resurrect it (Codex review).
+            _engine.StopAndClear();
         }
         _engine.OnPlaylistEdited();
         RebuildPlaylist();

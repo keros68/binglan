@@ -247,6 +247,22 @@ internal sealed class MusicPlaybackEngine : IDisposable
         _isPlaying = false;
     }
 
+    /// <summary>
+    /// Stops playback AND unloads the media. <see cref="Stop"/> alone
+    /// leaves <see cref="MediaPlayer.Source"/> in place, so a following
+    /// play press resumes the loaded media — right for an ordinary stop,
+    /// wrong when the loaded track has just been deleted from the
+    /// playlist (Codex review on this PR): the deleted song would play
+    /// again while the card already shows another track. Callers that
+    /// remove the current track use this instead; every other Stop
+    /// caller keeps the resume-from-Source semantics.
+    /// </summary>
+    public void StopAndClear()
+    {
+        _player.Close();
+        _isPlaying = false;
+    }
+
     private void OnMediaEnded(object? sender, EventArgs e) => PlayNext(autoAdvance: true);
 
     private void OnMediaOpened(object? sender, EventArgs e)
