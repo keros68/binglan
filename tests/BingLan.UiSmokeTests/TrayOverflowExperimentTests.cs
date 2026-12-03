@@ -243,6 +243,23 @@ internal static class TrayOverflowExperimentTests
             && !TrayContextMenuPlacement.MatchesKnownAppPopupOwner("MenuWnd", 101, 0)
             && !TrayContextMenuPlacement.MatchesKnownAppPopupOwner("MenuWnd", 0, 0),
             "云音乐通用菜单类必须具有属于同一已注册进程的窗口所有者");
+        const long wsPopup = 0x80000000L;
+        const long wsThickFrame = 0x00040000L;
+        const long wsMinMax = 0x00030000L;
+        const long wsExTool = 0x00000080L;
+        const long wsExApp = 0x00040000L;
+        Assert(TrayContextMenuPlacement.IsMenuShapedPopupMetrics(
+                "Chrome_WidgetWin_1", wsPopup | wsThickFrame | wsMinMax, wsExTool, false,
+                256, 868, 3840, 2034, 1.75),
+            "Electron 窄条托盘菜单（如 QQ Chrome_WidgetWin_1）即使带框架样式位也应允许归位");
+        Assert(!TrayContextMenuPlacement.IsMenuShapedPopupMetrics(
+                "Chrome_WidgetWin_1", wsPopup | wsThickFrame | wsMinMax, wsExTool, false,
+                1400, 900, 3840, 2034, 1.75),
+            "Electron 宽主窗不得被误识别为托盘菜单");
+        Assert(!TrayContextMenuPlacement.IsMenuShapedPopupMetrics(
+                "Chrome_WidgetWin_1", wsPopup, wsExApp | wsExTool, false,
+                256, 400, 3840, 2034, 1.75),
+            "带 WS_EX_APPWINDOW 的窗口不得被当作托盘菜单搬动");
         var systemOwner = new TrayContextMenuOwner((nint)100, 101, StandardMenusOnly: true);
         Assert(TrayContextMenuPlacement.AllowsMenuClass(systemOwner, "#32768")
             && TrayContextMenuPlacement.MatchesStandardMenuOwner(systemOwner, (nint)100)
