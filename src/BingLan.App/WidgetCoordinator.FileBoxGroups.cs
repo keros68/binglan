@@ -219,10 +219,13 @@ public sealed partial class WidgetCoordinator
     /// Temporarily hides non-file-box desktop cards (weather, quick entry, notes, todos) that an
     /// expanded, visible file box covers by at least half their area, while keeping actively
     /// dragged, focused, or selected cards visible.
+    /// Desktop cards are pinned via KeepOnDesktopLayer (HWND_BOTTOM), so clicking or dragging a
+    /// file box sinks it behind static sibling cards in Win32 z-order; match FileBoxOverlapRules
+    /// by using geometric coverage plus interaction state rather than raw z-order.
     /// </summary>
     private void ApplyCardOcclusion(IReadOnlyList<FileBoxWindow> boxes)
     {
-        var occluders = new List<(BingLan.Core.Dock.PixelRect Bounds, FileBoxWindow Box, nint Handle)>(boxes.Count);
+        var occluders = new List<(BingLan.Core.Dock.PixelRect Bounds, FileBoxWindow Box)>(boxes.Count);
         foreach (var box in boxes)
         {
             if (box.State.IsCollapsed
@@ -242,11 +245,10 @@ public sealed partial class WidgetCoordinator
             var bounds = new BingLan.Core.Dock.PixelRect(rect.Left, rect.Top, rect.Right, rect.Bottom);
             if (bounds.HasArea)
             {
-                occluders.Add((bounds, box, box.WindowHandle));
+                occluders.Add((bounds, box));
             }
         }
 
-        var zOrder = occluders.Count > 0 ? CaptureCardZOrder() : null;
         foreach (var window in _windows)
         {
             if (window is FileBoxWindow || !window.CanBeOccludedByExpandedBox)
@@ -268,59 +270,14 @@ public sealed partial class WidgetCoordinator
 
             var target = new BingLan.Core.Dock.PixelRect(targetRect.Left, targetRect.Top, targetRect.Right, targetRect.Bottom);
             var dpi = System.Windows.Media.VisualTreeHelper.GetDpi(window);
-            var targetZ = 0;
-            var hasTargetZ = zOrder is not null && zOrder.TryGetValue(window.WindowHandle, out targetZ);
             var covered = occluders.Any(occluder =>
-            {
-                if (hasTargetZ
-                    && zOrder!.TryGetValue(occluder.Handle, out var occluderZ)
-                    && occluderZ >= targetZ)
-                {
-                    // A card intentionally stacked above the expanded box is not covered by it.
-                    return false;
-                }
-
-                return WidgetOcclusionRules.IsCoveredByExpandedBox(
+                WidgetOcclusionRules.IsCoveredByExpandedBox(
                     occluder.Bounds,
                     target,
                     dpi.DpiScaleX,
-                    dpi.DpiScaleY);
-            });
+                    dpi.DpiScaleY));
             window.SetOccludedByExpandedBox(covered);
         }
-    }
-
-    private Dictionary<nint, int> CaptureCardZOrder()
-    {
-        var tracked = new HashSet<nint>();
-        foreach (var window in _windows)
-        {
-            if (window.WindowHandle is var handle && handle != 0)
-            {
-                tracked.Add(handle);
-            }
-        }
-
-        var order = new Dictionary<nint, int>(tracked.Count);
-        if (tracked.Count == 0)
-        {
-            return order;
-        }
-
-        var index = 0;
-        BingLan.App.Interop.DockNativeMethods.EnumWindows((handle, _) =>
-        {
-            if (tracked.Contains(handle))
-            {
-                order[handle] = index++;
-                if (order.Count == tracked.Count)
-                {
-                    return false;
-                }
-            }
-            return true;
-        }, 0);
-        return order;
     }
 
     private void OnFileBoxDragMoveEvaluated(FileBoxWindow dragged, PixelRect bounds, bool altHeld)
