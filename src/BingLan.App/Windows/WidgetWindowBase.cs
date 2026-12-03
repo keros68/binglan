@@ -55,6 +55,49 @@ public class WidgetWindowBase : Window
     private DragState? _drag;
     internal BingLan.Core.Dock.PixelRect? LastDragStartBounds { get; private set; }
 
+    private bool _isOccludedByExpandedBox;
+
+    /// <summary>
+    /// Whether an expanded file box currently covers this card. The card is hidden for the
+    /// session only: placement, visibility state and desktop-layer ownership stay untouched,
+    /// and the visual comes back the moment the box no longer covers it.
+    /// </summary>
+    internal bool IsOccludedByExpandedBox => _isOccludedByExpandedBox;
+
+    /// <summary>The element that carries the whole card; hiding it leaves an empty window.</summary>
+    protected virtual FrameworkElement? OcclusionVisual => Content as FrameworkElement;
+
+    /// <summary>Whether an expanded neighbor may temporarily hide this card.</summary>
+    internal virtual bool CanBeOccludedByExpandedBox => true;
+
+    /// <summary>A card the user is moving, editing or typing into never disappears under a box.</summary>
+    internal bool IsOcclusionInteractionActive =>
+        IsDraggingOrResizing || IsKeyboardFocusWithin || IsWidgetSelected;
+
+    internal void SetOccludedByExpandedBox(bool occluded)
+    {
+        if (_isOccludedByExpandedBox == occluded)
+        {
+            return;
+        }
+
+        _isOccludedByExpandedBox = occluded;
+        if (OcclusionVisual is { } visual)
+        {
+            // Keep Window.IsVisible true and placement untouched; hiding the root visual inside
+            // this AllowsTransparency window makes all pixels alpha=0 (click-through, invisible)
+            // without altering persisted state, desktop-layer ownership or Alt+Tab.
+            visual.Visibility = occluded ? Visibility.Hidden : Visibility.Visible;
+            visual.IsHitTestVisible = !occluded;
+        }
+
+        OnOcclusionChanged(occluded);
+    }
+
+    internal virtual void OnOcclusionChanged(bool occluded)
+    {
+    }
+
     internal void ClearLastDragStartBounds() => LastDragStartBounds = null;
 
     // Where the pointer has the card during a move, before reserved screen edges hold it
@@ -2402,7 +2445,8 @@ public class WidgetWindowBase : Window
         return result.Bounds;
     }
 
-    protected virtual bool IsHitTestPointInside(Point point) => IsInsideRoundedSurface(point);
+    protected virtual bool IsHitTestPointInside(Point point) =>
+        !_isOccludedByExpandedBox && IsInsideRoundedSurface(point);
 
     private nint HandleHitTest(nint lParam, ref bool handled)
     {

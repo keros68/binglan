@@ -1293,6 +1293,7 @@ public sealed partial class WidgetCoordinator : IDisposable
         RunTeardownStep("WidgetCoordinator.Dispose", "Timers", () =>
         {
             StopIdleMemoryTrimTimer();
+            StopOverlapRefreshTimer();
             _saveTimer.Stop();
             _displayLayoutDebounceTimer?.Stop();
         });
@@ -1526,7 +1527,13 @@ public sealed partial class WidgetCoordinator : IDisposable
             {
                 candidate.ApplySelection(ReferenceEquals(candidate, selected));
             }
+            RefreshFileBoxOverlapOcclusion();
         };
+        if (window is not FileBoxWindow)
+        {
+            window.IsKeyboardFocusWithinChanged += (_, _) => RefreshFileBoxOverlapOcclusion();
+            window.Closed += (_, _) => RefreshFileBoxOverlapOcclusion();
+        }
         window.OrganizeDesktopRequested += () => _ = OrganizeDesktopAsync();
         window.OpenAppSettingsRequested += OpenSettings;
         window.DeleteRequested += DeleteWidget;
@@ -1639,10 +1646,7 @@ public sealed partial class WidgetCoordinator : IDisposable
                 edgeDockCandidate.CursorY);
         }
 
-        if (window is FileBoxWindow)
-        {
-            RefreshFileBoxOverlapOcclusion();
-        }
+        RefreshFileBoxOverlapOcclusion();
     }
 
     private void OnWindowStateChanged(WidgetWindowBase window)
@@ -4879,7 +4883,11 @@ public sealed partial class WidgetCoordinator : IDisposable
         _isExiting = true;
         try
         {
-            RunTeardownStep("WidgetCoordinator.ExitAsync", "StopSaveTimer", _saveTimer.Stop);
+            RunTeardownStep("WidgetCoordinator.ExitAsync", "StopSaveTimer", () =>
+            {
+                StopOverlapRefreshTimer();
+                _saveTimer.Stop();
+            });
             RunTeardownStep("WidgetCoordinator.ExitAsync", "LegacyRootNotice", CloseLegacyRootNoticeWindow);
             RunTeardownStep("WidgetCoordinator.ExitAsync", "SettingsWindow", () =>
             {

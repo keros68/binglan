@@ -11,6 +11,15 @@ public sealed partial class WidgetCoordinator
     private FileBoxWindow? _dragMergeTarget;
     private (FileBoxWindow Box, int CursorX, int CursorY)? _pendingEdgeDockRelease;
     private bool _refreshingFileBoxOverlap;
+    private bool _overlapRefreshPending;
+    private System.Windows.Threading.DispatcherTimer? _overlapRefreshTimer;
+
+    private void StopOverlapRefreshTimer()
+    {
+        _overlapRefreshTimer?.Stop();
+        _overlapRefreshTimer = null;
+        _overlapRefreshPending = false;
+    }
 
     private FileBoxWindow? FindFileBoxWindow(Guid boxId) =>
         _windows.OfType<FileBoxWindow>()
@@ -85,7 +94,86 @@ public sealed partial class WidgetCoordinator
 
     private void RefreshFileBoxOverlapOcclusion()
     {
-        if (_refreshingFileBoxOverlap)
+        if (_refreshingFileBoxOverlap || _isExiting)
+        {
+            return;
+        }
+
+        // Hiding or restoring cards under a box repaints whole windows; defer until active
+        // fold transitions land so the animation keeps a smooth frame budget.
+        if (_windows.OfType<FileBoxWindow>().Any(box => box.IsFoldAnimating))
+        {
+            ScheduleOverlapRefreshAfterFold();
+            return;
+        }
+
+        if (_overlapRefreshPending)
+        {
+            return;
+        }
+
+        var dispatcher = System.Windows.Application.Current?.Dispatcher
+            ?? System.Windows.Threading.Dispatcher.CurrentDispatcher;
+        if (dispatcher.HasShutdownStarted)
+        {
+            return;
+        }
+
+        _overlapRefreshPending = true;
+        dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, new Action(() =>
+        {
+            _overlapRefreshPending = false;
+            if (!_isExiting)
+            {
+                ApplyOverlapOcclusion();
+            }
+        }));
+    }
+
+    private void ScheduleOverlapRefreshAfterFold()
+    {
+        if (_overlapRefreshTimer is not null || _isExiting)
+        {
+            return;
+        }
+
+        var dispatcher = System.Windows.Application.Current?.Dispatcher
+            ?? System.Windows.Threading.Dispatcher.CurrentDispatcher;
+        if (dispatcher.HasShutdownStarted)
+        {
+            return;
+        }
+
+        var timer = new System.Windows.Threading.DispatcherTimer(
+            System.Windows.Threading.DispatcherPriority.Background,
+            dispatcher)
+        {
+            Interval = TimeSpan.FromMilliseconds(60)
+        };
+        timer.Tick += (_, _) =>
+        {
+            if (_isExiting)
+            {
+                StopOverlapRefreshTimer();
+                return;
+            }
+
+            if (_windows.OfType<FileBoxWindow>().Any(box => box.IsFoldAnimating && box.IsLoaded))
+            {
+                return;
+            }
+
+            timer.Stop();
+            _overlapRefreshTimer = null;
+            RefreshFileBoxOverlapOcclusion();
+        };
+        _overlapRefreshTimer = timer;
+        timer.Start();
+    }
+
+    private void ApplyOverlapOcclusion()
+    {
+        if (_refreshingFileBoxOverlap || _isExiting)
         {
             return;
         }
@@ -96,6 +184,8 @@ public sealed partial class WidgetCoordinator
             var boxes = _windows.OfType<FileBoxWindow>().ToList();
             if (boxes.Count == 0)
             {
+                // The last box is gone; ensure no card remains occluded.
+                ApplyCardOcclusion(boxes);
                 return;
             }
 
@@ -113,10 +203,69 @@ public sealed partial class WidgetCoordinator
             {
                 box.SetOccludedByExpandedBox(occludedIds.Contains(box.State.Id));
             }
+
+            ApplyCardOcclusion(boxes);
         }
         finally
         {
             _refreshingFileBoxOverlap = false;
+        }
+    }
+
+    /// <summary>
+    /// Temporarily hides non-file-box desktop cards (weather, quick entry, notes, todos) that an
+    /// expanded, visible file box covers by at least half their area, while keeping actively
+    /// dragged, focused, or selected cards visible.
+    /// </summary>
+    private void ApplyCardOcclusion(IReadOnlyList<FileBoxWindow> boxes)
+    {
+        var occluders = new List<(BingLan.Core.Dock.PixelRect Bounds, FileBoxWindow Box)>(boxes.Count);
+        foreach (var box in boxes)
+        {
+            if (box.State.IsCollapsed
+                || !box.IsVisible
+                || box.IsEdgeDocked
+                || box.IsUnclaimedDesktop
+                || box.IsFoldAnimating
+                || box.IsIdleHiddenVisual
+                || box.IsDraggingOrResizing
+                || box.WindowHandle == 0
+                || !BingLan.App.Interop.DockNativeMethods.GetWindowRect(box.WindowHandle, out var rect))
+            {
+                continue;
+            }
+
+            var bounds = new BingLan.Core.Dock.PixelRect(rect.Left, rect.Top, rect.Right, rect.Bottom);
+            if (bounds.HasArea)
+            {
+                occluders.Add((bounds, box));
+            }
+        }
+
+        foreach (var window in _windows)
+        {
+            if (window is FileBoxWindow || !window.CanBeOccludedByExpandedBox)
+            {
+                continue;
+            }
+
+            var visible = window.IsVisible && window.IsLoaded && !window.IsOcclusionInteractionActive;
+            if (!visible
+                || occluders.Count == 0
+                || window.WindowHandle == 0
+                || !BingLan.App.Interop.DockNativeMethods.GetWindowRect(window.WindowHandle, out var targetRect)
+                || targetRect.Right <= targetRect.Left
+                || targetRect.Bottom <= targetRect.Top)
+            {
+                window.SetOccludedByExpandedBox(false);
+                continue;
+            }
+
+            var target = new BingLan.Core.Dock.PixelRect(targetRect.Left, targetRect.Top, targetRect.Right, targetRect.Bottom);
+            var dpi = System.Windows.Media.VisualTreeHelper.GetDpi(window);
+            var covered = occluders.Any(occluder =>
+                WidgetOcclusionRules.IsCoveredByExpandedBox(occluder.Bounds, target, dpi.DpiScaleX, dpi.DpiScaleY));
+            window.SetOccludedByExpandedBox(covered);
         }
     }
 

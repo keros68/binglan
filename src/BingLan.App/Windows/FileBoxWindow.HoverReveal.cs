@@ -15,7 +15,6 @@ public partial class FileBoxWindow
     private bool _isPeekRevealed;
     private bool _isSettingsRevealed;
     private bool _isMergeHighlightVisible;
-    private bool _isOccludedByExpandedBox;
     private long _overlapRecencyOrder;
     private CardShadow _effectiveCardShadow = CardShadow.None;
 
@@ -23,31 +22,17 @@ public partial class FileBoxWindow
 
     internal bool IsIdleHiddenVisual => _isIdleHiddenVisual;
 
-    internal bool IsOccludedByExpandedBox => _isOccludedByExpandedBox;
-
     internal bool IsIdleHideTimerRunning => _idleHideTimer.IsEnabled;
 
     internal void TouchOverlapRecency() => _overlapRecencyOrder = System.Diagnostics.Stopwatch.GetTimestamp();
 
     internal void NotifyOverlapLayoutChanged() => OverlapLayoutChanged?.Invoke(this);
 
-    internal void SetOccludedByExpandedBox(bool occluded)
-    {
-        if (_isOccludedByExpandedBox == occluded)
-        {
-            return;
-        }
+    // Expanded boxes hide the cards they cover through the shared WidgetWindowBase state, so
+    // file boxes, weather cards and notes all come back the same way when the box closes.
+    protected override FrameworkElement? OcclusionVisual => WindowContentRoot;
 
-        _isOccludedByExpandedBox = occluded;
-        if (WindowContentRoot is not null)
-        {
-            // Keep Window.IsVisible true and placement untouched; hiding the root visual inside
-            // this AllowsTransparency window makes all pixels alpha=0 (click-through and invisible)
-            // without altering persisted state, desktop-layer ownership or Alt+Tab.
-            WindowContentRoot.Visibility = occluded ? Visibility.Hidden : Visibility.Visible;
-            WindowContentRoot.IsHitTestVisible = !occluded;
-        }
-    }
+    internal override bool CanBeOccludedByExpandedBox => !IsEdgeDocked && !IsUnclaimedDesktop;
 
     internal FileBoxOverlapEntry? TryCreateOverlapEntry()
     {
@@ -109,11 +94,22 @@ public partial class FileBoxWindow
             return;
         }
 
-        // Route the card shadow onto BodySurface rather than the window root so fading BodySurface
-        // to opacity 0 while idle leaves no lingering shadow halo over the #01FFFFFF hit surface.
-        BodySurface.Effect = AccessibilityThemeManager.IsHighContrastEnabled || IsFramelessVisual
-            ? null
-            : CreateCardShadowEffect(shadow);
+        // 卡片窗口的客户区就是卡片本身，投影画在卡片外侧会被窗口裁掉，实际可见的是透过
+        // 半透明底色压在卡片背后的暗色层。把 DropShadowEffect 挂在正文上每帧都要按整卡面积
+        // 重新模糊，会拖慢展开/收起收尾重绘；改用位于 BodySurface 内部的圆角底片还原暗色层，
+        // 既随 BodySurface 同步裁剪与淡入淡出，又省去逐帧模糊开销。
+        BodySurface.Effect = null;
+        if (CardShadowPlateFill is not null)
+        {
+            CardShadowPlateFill.Opacity = AccessibilityThemeManager.IsHighContrastEnabled || IsFramelessVisual
+                ? 0d
+                : shadow switch
+                {
+                    CardShadow.Soft => 0.08d,
+                    CardShadow.Strong => 0.14d,
+                    _ => 0d
+                };
+        }
     }
 
     protected override void OnSelectionChanged(bool isSelected)

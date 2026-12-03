@@ -90,6 +90,23 @@ internal static class FileBoxOverlapTests
         ]);
         Assert(highDpiAboveThreshold.Count == 1 && highDpiAboveThreshold.Contains(bottomId),
             "150% 缩放下 20px 重叠达到阈值应触发遮挡隐藏");
+
+        // 9. 普通桌面卡片被展开收纳盒遮挡规则（WidgetOcclusionRules）：要求达到最小重叠且覆盖面积 >= 50%
+        var boxRect = new PixelRect(100, 100, 460, 400);
+        Assert(!WidgetOcclusionRules.IsCoveredByExpandedBox(boxRect, new PixelRect(500, 100, 700, 300), 1d, 1d),
+            "不相交的卡片不应隐藏");
+        Assert(!WidgetOcclusionRules.IsCoveredByExpandedBox(boxRect, new PixelRect(400, 100, 600, 300), 1d, 1d),
+            "仅覆盖 30% 面积的擦边卡片不应隐藏");
+        Assert(WidgetOcclusionRules.IsCoveredByExpandedBox(boxRect, new PixelRect(360, 100, 560, 300), 1d, 1d),
+            "覆盖面积达到 50% 的卡片应暂时隐藏");
+        Assert(!WidgetOcclusionRules.IsCoveredByExpandedBox(boxRect, new PixelRect(448, 100, 468, 110), 1d, 1d),
+            "重叠高度低于最小阈值时不应隐藏");
+        Assert(WidgetOcclusionRules.IsCoveredByExpandedBox(boxRect, new PixelRect(200, 200, 220, 210), 1d, 1d),
+            "完全落入收纳盒内的小尺寸卡片（100% 覆盖）应隐藏");
+        Assert(!WidgetOcclusionRules.IsCoveredByExpandedBox(boxRect, new PixelRect(100, 100, 100, 200), 1d, 1d),
+            "零面积卡片不应判定为覆盖");
+        Assert(WidgetOcclusionRules.IsCoveredByExpandedBox(boxRect, new PixelRect(200, 150, 400, 350), double.NaN, 0d),
+            "异常 DPI 参数回退 1x 缩放且不抛异常");
     }
 
     private static FileBoxOverlapEntry Entry(

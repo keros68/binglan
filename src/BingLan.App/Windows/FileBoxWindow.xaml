@@ -431,6 +431,12 @@
             <Grid.RenderTransform>
                 <TranslateTransform x:Name="EdgeDockSlideTransform"/>
             </Grid.RenderTransform>
+            <!-- 卡片投影底片置于 BodySurface 内最底层，保证随 BodySurface.Clip 折叠裁剪及空闲全透明同步淡出。 -->
+            <Border x:Name="CardShadowPlateFill"
+                    IsHitTestVisible="False"
+                    Background="#000000"
+                    Opacity="0"
+                    CornerRadius="{Binding SurfaceCornerRadius, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"/>
             <Grid x:Name="BodyContentHost">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"/>

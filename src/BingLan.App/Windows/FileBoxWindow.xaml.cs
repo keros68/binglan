@@ -350,7 +350,7 @@ public partial class FileBoxWindow : WidgetWindowBase
 
     protected override bool IsHitTestPointInside(System.Windows.Point point)
     {
-        if (_isOccludedByExpandedBox)
+        if (IsOccludedByExpandedBox)
         {
             return false;
         }
