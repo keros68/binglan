@@ -2,7 +2,6 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Text;
-using BingLan.App.Interop;
 
 namespace BingLan.App.TopBar;
 
@@ -40,35 +39,19 @@ internal static class BatteryHubCli
 
         try
         {
-            if (!IsLocalDrive(configuredPath)) return null;
+            if (!LocalFileSecurity.IsLocalDrive(configuredPath)) return null;
             using var file = File.OpenHandle(configuredPath, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
 
             // Check the file after resolving links as well as the configured drive.
-            const string windowsPathPrefix = @"\\?\";
-            var buffer = new StringBuilder(260);
-            var length = NativeMethods.GetFinalPathNameByHandleW(file, buffer, (uint)buffer.Capacity, 0);
-            if (length >= buffer.Capacity && length <= 32768)
-            {
-                buffer.EnsureCapacity((int)length);
-                length = NativeMethods.GetFinalPathNameByHandleW(file, buffer, (uint)buffer.Capacity, 0);
-            }
-            if (length <= windowsPathPrefix.Length || length >= buffer.Capacity
-                || !buffer.ToString().StartsWith(windowsPathPrefix, StringComparison.Ordinal))
-            {
-                return null;
-            }
-
-            var finalPath = GetConfiguredPath(buffer.ToString(windowsPathPrefix.Length, (int)length - windowsPathPrefix.Length));
-            return finalPath is not null && IsLocalDrive(finalPath) ? finalPath : null;
+            var resolved = LocalFileSecurity.TryGetFinalLocalPath(file);
+            var finalPath = GetConfiguredPath(resolved);
+            return finalPath is not null && LocalFileSecurity.IsLocalDrive(finalPath) ? finalPath : null;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
         {
             return null;
         }
     }
-
-    private static bool IsLocalDrive(string path) =>
-        new DriveInfo(Path.GetPathRoot(path)!).DriveType is DriveType.Fixed or DriveType.Removable or DriveType.Ram;
 
     internal static Task<string?> ReadAsync(string executablePath, CancellationToken cancellationToken) =>
         Task.Run(() => ScanAsync(executablePath, cancellationToken), cancellationToken);

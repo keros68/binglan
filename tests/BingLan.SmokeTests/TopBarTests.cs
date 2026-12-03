@@ -50,13 +50,23 @@ public static class TopBarTests
         Assert(state.SurfaceColor == TopBarState.DefaultSurfaceColor, "默认表面色");
         Assert(!state.FollowCardLook, "默认深色菜单栏外观，不跟随卡片");
         Assert(Math.Abs(state.Height - TopBarState.DefaultHeightDip) < 0.001d, "默认高度");
+        Assert(!state.HideWhenDesktopIconsVisible, "显示桌面图标时隐藏顶栏默认关闭");
+        Assert(state.PeripheralBatterySource == PeripheralBatterySource.BatteryHub, "外设电量数据源默认 BatteryHub");
+        Assert(TopBarRules.ModuleLabel(TopBarModuleKind.Power) == "电源", "电源模块标签应为电源");
+        Assert(TopBarRules.DefaultRightOrder[^2] == TopBarModuleKind.Clock
+            && TopBarRules.DefaultRightOrder[^1] == TopBarModuleKind.Power,
+            "电源模块默认排在右侧时钟之后");
         foreach (var kind in TopBarRules.ModuleOrder)
         {
-            // Fusion extension: the peripheral-battery module is opt-in (it needs the
-            // optional engine DLL), so it is the one module that defaults to off.
+            // Fusion extension: the peripheral-battery module is opt-in, and power is opt-in.
             if (kind == TopBarModuleKind.PeripheralBattery)
             {
                 Assert(!TopBarRules.IsModuleOn(state.Modules, kind), "外设电量模块默认关闭（融合扩展，需手动开启）");
+                continue;
+            }
+            if (kind == TopBarModuleKind.Power)
+            {
+                Assert(!TopBarRules.IsModuleOn(state.Modules, kind), "电源模块默认关闭（按需开启）");
                 continue;
             }
             Assert(TopBarRules.IsModuleOn(state.Modules, kind), $"模块 {kind} 默认开启");
@@ -64,6 +74,7 @@ public static class TopBarTests
 
         state.VisibilityMode = (TopBarVisibilityMode)99;
         state.DisplayMode = (TopBarDisplayMode)99;
+        state.PeripheralBatterySource = (PeripheralBatterySource)99;
         state.SurfaceOpacity = 5d;
         state.SurfaceColor = "not-a-color";
         state.Height = 500d;
@@ -72,6 +83,7 @@ public static class TopBarTests
         TopBarRules.Normalize(state);
         Assert(state.VisibilityMode == TopBarVisibilityMode.ReserveTopEdge, "未知显示方式回退预留");
         Assert(state.DisplayMode == TopBarDisplayMode.FullWidth, "未知布局回退整条");
+        Assert(state.PeripheralBatterySource == PeripheralBatterySource.BatteryHub, "未知外设数据源回退 BatteryHub");
         Assert(Math.Abs(state.SurfaceOpacity - 1d) < 0.001d, "不透明度钳制到 1");
         Assert(Math.Abs(state.Height - TopBarState.MaximumHeightDip) < 0.001d, "高度钳制到上限");
         Assert(state.Modules is not null, "模块开关缺失时补默认");
@@ -79,6 +91,8 @@ public static class TopBarTests
         TopBarRules.SetModule(state.Modules!, TopBarModuleKind.Volume, false);
         Assert(!TopBarRules.IsModuleOn(state.Modules!, TopBarModuleKind.Volume), "模块开关可关闭");
         Assert(TopBarRules.IsModuleOn(state.Modules!, TopBarModuleKind.Clock), "其他模块不受影响");
+        TopBarRules.SetModule(state.Modules!, TopBarModuleKind.Power, true);
+        Assert(TopBarRules.IsModuleOn(state.Modules!, TopBarModuleKind.Power), "电源模块开关可开启");
     }
 
     private static void TestFrostedScrimRule()
@@ -107,7 +121,10 @@ public static class TopBarTests
             state.TopBar.ShowAtBottom = true;
             state.TopBar.DisplayMode = TopBarDisplayMode.Capsule;
             state.TopBar.BatteryHubExecutablePath = @"C:\Tools\BatteryHub\BatteryHub.exe";
+            state.TopBar.PeripheralBatterySource = PeripheralBatterySource.MyFinderCache;
+            state.TopBar.HideWhenDesktopIconsVisible = true;
             TopBarRules.SetModule(state.TopBar.Modules, TopBarModuleKind.Network, false);
+            TopBarRules.SetModule(state.TopBar.Modules, TopBarModuleKind.Power, true);
             state.TodoWidgets.Add(new TodoWidgetState
             {
                 Items =
@@ -126,7 +143,12 @@ public static class TopBarTests
             Assert(reloaded.TopBar.DisplayMode == TopBarDisplayMode.Capsule, "胶囊布局持久化");
             Assert(reloaded.TopBar.BatteryHubExecutablePath == state.TopBar.BatteryHubExecutablePath,
                 "外设电量程序路径可从本机配置恢复");
+            Assert(reloaded.TopBar.PeripheralBatterySource == PeripheralBatterySource.MyFinderCache,
+                "外设电量数据源持久化");
+            Assert(reloaded.TopBar.HideWhenDesktopIconsVisible,
+                "显示桌面图标时隐藏顶栏开关持久化");
             Assert(!TopBarRules.IsModuleOn(reloaded.TopBar.Modules, TopBarModuleKind.Network), "模块开关持久化");
+            Assert(TopBarRules.IsModuleOn(reloaded.TopBar.Modules, TopBarModuleKind.Power), "电源模块开关持久化");
 
             var v67 = JsonSerializer.SerializeToNode(state)!;
             v67["SchemaVersion"] = 67;
@@ -851,12 +873,15 @@ public static class TopBarTests
         TopBarRules.SetModule(state.TopBar.Modules, TopBarModuleKind.InputMethod, false);
         TopBarRules.SetModule(state.TopBar.Modules, TopBarModuleKind.TrayOverflow, false);
         TopBarRules.SetModule(state.TopBar.Modules, TopBarModuleKind.PeripheralBattery, true);
+        TopBarRules.SetModule(state.TopBar.Modules, TopBarModuleKind.Power, true);
         state.TopBar.FollowCardLook = false;
         state.TopBar.SurfaceColor = "#112233";
         state.TopBar.SurfaceOpacity = 0.5d;
         state.TopBar.ShowWifiName = true;
         state.TopBar.NetworkIconOnly = true;
         state.TopBar.BatteryHubExecutablePath = @"C:\Tools\BatteryHub\BatteryHub.exe";
+        state.TopBar.PeripheralBatterySource = PeripheralBatterySource.MyFinderCache;
+        state.TopBar.HideWhenDesktopIconsVisible = true;
         state.Dock.PinnedApps.Clear();
 
         var area = new ThemeArea(0, 0, 1920, 1040);
@@ -866,10 +891,11 @@ public static class TopBarTests
         Assert(!package.Bindings.TopBarModules!.InputMethod, "导出模块开关");
         Assert(!package.Bindings.TopBarModules.TrayOverflow, "导出托盘入口开关");
         Assert(package.Bindings.TopBarModules.PeripheralBattery, "导出外设电量模块开关");
+        Assert(package.Bindings.TopBarModules.Power, "导出电源模块开关");
         Assert(!package.Bindings.TopBarFollowCardLook, "导出自定义外观");
         Assert(package.Bindings.TopBarSurfaceColor == "#112233", "导出自定义颜色");
 
-        // 主题不含显示器标识与本机隐私开关 ShowWifiName。
+        // 主题不含显示器标识与本机隐私开关 ShowWifiName 等个人设置。
         var json = JsonSerializer.Serialize(package);
         Assert(!json.Contains("DISPLAY"), "主题不携带显示器标识");
         Assert(!json.Contains(state.TopBar.MonitorDeviceName ?? "null-marker"), "无显示器名");
@@ -878,22 +904,32 @@ public static class TopBarTests
         Assert(!json.Contains("BatteryHub.exe", StringComparison.OrdinalIgnoreCase)
             && !json.Contains(nameof(TopBarState.BatteryHubExecutablePath), StringComparison.Ordinal),
             "主题不携带本机外设电量程序路径");
+        Assert(!json.Contains(nameof(TopBarState.HideWhenDesktopIconsVisible), StringComparison.Ordinal),
+            "主题不携带显示桌面图标时隐藏顶栏本机设置");
+        Assert(!json.Contains(nameof(TopBarState.PeripheralBatterySource), StringComparison.Ordinal)
+            && !json.Contains(nameof(PeripheralBatterySource.MyFinderCache), StringComparison.Ordinal),
+            "主题不携带外设电量本机数据源设置");
 
         var target = new TopBarState();
         target.MonitorDeviceName = "\\\\.\\DISPLAY7";
         target.ShowWifiName = false;
         target.NetworkIconOnly = false;
         target.BatteryHubExecutablePath = @"D:\Tools\BatteryHub\BatteryHub.exe";
+        target.PeripheralBatterySource = PeripheralBatterySource.BatteryHub;
+        target.HideWhenDesktopIconsVisible = false;
         ThemeRules.ApplyTopBar(package, target);
         Assert(target.IsEnabled, "导入顶栏开关");
         Assert(target.VisibilityMode == TopBarVisibilityMode.SmartHide, "导入显示方式");
         Assert(!TopBarRules.IsModuleOn(target.Modules, TopBarModuleKind.InputMethod), "导入模块开关");
         Assert(!target.Modules.TrayOverflow, "导入保留托盘入口开关");
         Assert(target.Modules.PeripheralBattery, "导入外设电量模块开关");
+        Assert(target.Modules.Power, "导入电源模块开关");
         Assert(target.MonitorDeviceName == "\\\\.\\DISPLAY7", "导入不动显示器");
         Assert(target.ShowWifiName == false, "导入不动本机 ShowWifiName 设置");
         Assert(target.NetworkIconOnly == false, "导入不动本机 NetworkIconOnly 设置");
         Assert(target.BatteryHubExecutablePath == @"D:\Tools\BatteryHub\BatteryHub.exe", "导入主题保留本机外设电量程序路径");
+        Assert(target.PeripheralBatterySource == PeripheralBatterySource.BatteryHub, "导入主题保留本机外设电量数据源");
+        Assert(!target.HideWhenDesktopIconsVisible, "导入主题保留本机显示桌面图标隐藏设置");
 
         // 旧主题（无顶栏字段）导入：关闭顶栏、保留本机模块开关。
         var legacy = JsonSerializer.SerializeToNode(package)!;
@@ -966,6 +1002,39 @@ public static class TopBarTests
             "重复模块以左侧优先");
         Assert(cleanLeft.Count + cleanRight.Count == TopBarRules.DefaultLeftOrder.Count + TopBarRules.DefaultRightOrder.Count,
             "缺失的可排序模块应自动补齐");
+
+        // 老用户已保存自定义顺序不含新增的 Power 模块时，应保留原有相对顺序并将 Power 补齐到右侧末尾
+        var legacyOrderState = new TopBarState
+        {
+            LeftOrder = [TopBarModuleKind.Weather, TopBarModuleKind.TodoSummary, TopBarModuleKind.Performance],
+            RightOrder =
+            [
+                TopBarModuleKind.Clock,
+                TopBarModuleKind.Battery,
+                TopBarModuleKind.PeripheralBattery,
+                TopBarModuleKind.Network,
+                TopBarModuleKind.Volume,
+                TopBarModuleKind.TrayOverflow,
+                TopBarModuleKind.InputMethod,
+                TopBarModuleKind.Attention
+            ]
+        };
+        TopBarRules.Normalize(legacyOrderState);
+        var (migratedLeft, migratedRight) = TopBarRules.ResolveOrder(legacyOrderState);
+        Assert(migratedLeft.SequenceEqual([TopBarModuleKind.Weather, TopBarModuleKind.TodoSummary, TopBarModuleKind.Performance]),
+            "旧自定义左侧顺序应原样保留");
+        Assert(migratedRight.Take(8).SequenceEqual(
+            [
+                TopBarModuleKind.Clock,
+                TopBarModuleKind.Battery,
+                TopBarModuleKind.PeripheralBattery,
+                TopBarModuleKind.Network,
+                TopBarModuleKind.Volume,
+                TopBarModuleKind.TrayOverflow,
+                TopBarModuleKind.InputMethod,
+                TopBarModuleKind.Attention
+            ]) && migratedRight[^1] == TopBarModuleKind.Power,
+            "旧自定义右侧顺序应原样保留，并将新增的电源模块追加到右侧末尾");
 
         // 允许清空一侧（非 null 空列表）
         var allRight = new TopBarState();

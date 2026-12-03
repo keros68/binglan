@@ -72,6 +72,7 @@ Run("三种桌面模式编排 Dock 与任务栏", TestDesktopModes);
 Run("Dock 与悬浮图标形变动效规格", DockMorphTests.Run);
 Run("Dock 智能隐藏的延迟与最大化立即收起", DockSmartHideTests.Run);
 Run("顶端信息条模型、持久化与编排", TopBarTests.Run);
+Run("顶栏多原因抑制与桌面图标可见自动隐藏规则", TopBarVisibilityTests.Run);
 Run("托盘折叠区按需加载、同进程去重、降级和焦点", TestTrayOverflowBootstrap);
 Run("顶栏托盘左键按完全隐藏状态选择面板", TestTrayButtonRules);
 Run("退出与会话收尾单步异常隔离不阻断后续任务栏恢复", TestTeardownIsolation);
@@ -174,6 +175,7 @@ Run("外设电量服务：CLI 数组解析、并发取消、刷新间隔与陈�
 Run("诊断摘要格式化、脱敏规则、邮件链接长度上限与完整日志白名单打包", DiagnosticReportTests.RunAll);
 Run("继承 RedirectionGuard 时的重新启动判定与命令行拼接", RedirectionGuardRelaunchTests.Run);
 Run("单实例再次启动唤醒设置与 Dock 自启动识别", SingleInstanceActivationTests.Run);
+Run("顶栏电源动作文案映射、能力判定与两步确认状态机", PowerActionTests.Run);
 
 if (failures.Count > 0)
 {

@@ -601,7 +601,8 @@ public static class ThemeRules
         Search = source.Search,
         TrayOverflow = source.TrayOverflow,
         Clock = source.Clock,
-        PeripheralBattery = source.PeripheralBattery
+        PeripheralBattery = source.PeripheralBattery,
+        Power = source.Power
     };
 
     private static string CleanName(string? name) =>

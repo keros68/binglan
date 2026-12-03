@@ -87,6 +87,12 @@ public enum TopBarNetworkDisplayMode
     IconAndWifiName
 }
 
+public enum PeripheralBatterySource
+{
+    BatteryHub = 0,
+    MyFinderCache = 1
+}
+
 /// <summary>The top bar's read-only modules, in display order. The search box sits in
 /// the bar's centre regardless of this order; its kind is here so it shares the module
 /// switch machinery with the rest.</summary>
@@ -104,7 +110,9 @@ public enum TopBarModuleKind
     Search,
     TrayOverflow,
     // 外设电量追加在末尾以免既有枚举值漂移。
-    PeripheralBattery
+    PeripheralBattery,
+    // 电源按钮追加在末尾以免既有枚举值漂移。
+    Power
 }
 
 public sealed class TopBarModuleSwitches
@@ -120,8 +128,10 @@ public sealed class TopBarModuleSwitches
     public bool Clock { get; set; } = true;
     public bool Search { get; set; } = true;
     public bool TrayOverflow { get; set; } = true;
-    // 外设电量需要配置本机 BatteryHub，默认关闭。
+    // 外设电量需要配置本机数据源，默认关闭。
     public bool PeripheralBattery { get; set; }
+    // 电源按钮默认关闭，由用户按需开启。
+    public bool Power { get; set; }
 
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? ExtensionData { get; set; }
@@ -213,6 +223,13 @@ public sealed class TopBarState
     /// <summary>Path to the local BatteryHub executable. Theme packages omit this setting.</summary>
     public string? BatteryHubExecutablePath { get; set; }
 
+    /// <summary>Data source for the peripheral battery module. Machine-local; never exported with a theme.</summary>
+    public PeripheralBatterySource PeripheralBatterySource { get; set; } = PeripheralBatterySource.BatteryHub;
+
+    /// <summary>Whether to hide the top bar while Windows desktop icons are visible (paused when
+    /// taskbar full-hide is configured/active per TASKBAR-13). Machine-local; never exported with a theme.</summary>
+    public bool HideWhenDesktopIconsVisible { get; set; }
+
     /// <summary>Custom search URL template with a <c>{0}</c> query placeholder used when
     /// <see cref="SearchEngine"/> is <c>"custom"</c>. Machine-local; never exported with a theme.</summary>
     public string? SearchCustomUrl { get; set; }
@@ -269,7 +286,8 @@ public static class TopBarRules
         TopBarModuleKind.TrayOverflow,
         TopBarModuleKind.InputMethod,
         TopBarModuleKind.Attention,
-        TopBarModuleKind.Clock
+        TopBarModuleKind.Clock,
+        TopBarModuleKind.Power
     ];
 
     public static bool IsOrderable(TopBarModuleKind kind) =>
@@ -513,6 +531,7 @@ public static class TopBarRules
         TopBarModuleKind.Search => "搜索",
         TopBarModuleKind.TrayOverflow => "系统托盘",
         TopBarModuleKind.PeripheralBattery => "外设电量",
+        TopBarModuleKind.Power => "电源",
         _ => kind.ToString()
     };
 
@@ -807,6 +826,7 @@ public static class TopBarRules
         TopBarModuleKind.Search => switches.Search,
         TopBarModuleKind.TrayOverflow => switches.TrayOverflow,
         TopBarModuleKind.PeripheralBattery => switches.PeripheralBattery,
+        TopBarModuleKind.Power => switches.Power,
         _ => false
     };
 
@@ -826,6 +846,7 @@ public static class TopBarRules
             case TopBarModuleKind.Search: switches.Search = on; break;
             case TopBarModuleKind.TrayOverflow: switches.TrayOverflow = on; break;
             case TopBarModuleKind.PeripheralBattery: switches.PeripheralBattery = on; break;
+            case TopBarModuleKind.Power: switches.Power = on; break;
         }
     }
 
@@ -848,6 +869,10 @@ public static class TopBarRules
         if (!Enum.IsDefined(state.DisplayMode))
         {
             state.DisplayMode = TopBarDisplayMode.FullWidth;
+        }
+        if (!Enum.IsDefined(state.PeripheralBatterySource))
+        {
+            state.PeripheralBatterySource = PeripheralBatterySource.BatteryHub;
         }
         if (state.VolumeStyle is { } volumeStyle && !Enum.IsDefined(volumeStyle))
         {

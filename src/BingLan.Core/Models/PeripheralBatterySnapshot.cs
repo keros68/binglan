@@ -19,7 +19,7 @@ public enum PeripheralBatteryStatus
     NotConfigured
 }
 
-/// <summary>A BatteryHub CLI reading; -1 means no known percentage.</summary>
+/// <summary>A peripheral battery reading; -1 means no known percentage.</summary>
 public sealed record PeripheralDevice(
     string Key,
     string Name,
@@ -28,13 +28,16 @@ public sealed record PeripheralDevice(
     int Percent,
     bool Charging,
     bool Asleep,
-    bool Connected);
+    bool Connected,
+    bool IsCachedReading = false,
+    bool IsApproximate = false);
 
 public sealed record PeripheralBatterySnapshot(
     PeripheralBatteryStatus Status,
     IReadOnlyList<PeripheralDevice> Devices,
     DateTimeOffset? UpdatedAt,
-    string? ErrorMessage = null)
+    string? ErrorMessage = null,
+    bool IsCachedSource = false)
 {
     public static readonly PeripheralBatterySnapshot Empty =
         new(PeripheralBatteryStatus.NoData, Array.Empty<PeripheralDevice>(), null);

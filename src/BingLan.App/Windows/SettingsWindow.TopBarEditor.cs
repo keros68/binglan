@@ -606,8 +606,12 @@ public partial class SettingsWindow
                 break;
             case TopBarModuleKind.PeripheralBattery:
                 TopBarPeripheralBatteryPanel.Visibility = Visibility.Visible;
-                TopBarBatteryHubPathText.Text = state.BatteryHubExecutablePath ?? "尚未配置";
-                TopBarBatteryHubClearButton.IsEnabled = !string.IsNullOrWhiteSpace(state.BatteryHubExecutablePath);
+                SelectComboByTag(TopBarPeripheralSourceComboBox, state.PeripheralBatterySource.ToString());
+                UpdatePeripheralBatterySourceUi(state);
+                break;
+            case TopBarModuleKind.Power:
+                TopBarSelectedModuleNote.Text = "显示电源图标，点击弹出睡眠、重启、关机与更多电源选项（重启与关机需二次确认）。";
+                TopBarSelectedModuleNote.Visibility = Visibility.Visible;
                 break;
             case TopBarModuleKind.InputMethod:
                 PopulateStyleCombo(
@@ -834,6 +838,84 @@ public partial class SettingsWindow
         ApplyTopBarChange($"已更新“{TopBarRules.ModuleLabel(_selectedTopBarModule)}”显示样式");
     }
 
+    private int _myFinderProbeVersion;
+
+    private void UpdatePeripheralBatterySourceUi(TopBarState state)
+    {
+        var isMyFinder = state.PeripheralBatterySource == PeripheralBatterySource.MyFinderCache;
+        TopBarBatteryHubSection.Visibility = isMyFinder ? Visibility.Collapsed : Visibility.Visible;
+        TopBarMyFinderSection.Visibility = isMyFinder ? Visibility.Visible : Visibility.Collapsed;
+        TopBarBatteryHubPathText.Text = state.BatteryHubExecutablePath ?? "尚未配置";
+        TopBarBatteryHubClearButton.IsEnabled = !string.IsNullOrWhiteSpace(state.BatteryHubExecutablePath);
+        TopBarMyFinderDetectedHintText.Visibility = Visibility.Collapsed;
+        TopBarMyFinderStatusText.Text = "状态：正在检查本机缓存文件…";
+        TopBarMyFinderPathText.Text = MyFinderBatteryCacheReader.GetCacheFilePath() ?? "无法解析本机 AppData 路径";
+        _ = RefreshMyFinderCacheProbeAsync(state);
+    }
+
+    private async Task<bool> RefreshMyFinderCacheProbeAsync(TopBarState state)
+    {
+        var version = ++_myFinderProbeVersion;
+        var hasMyFinderCache = await Task.Run(MyFinderBatteryCacheReader.HasCacheFile);
+        if (!IsLoaded || _isClosed || version != _myFinderProbeVersion || !ReferenceEquals(state, _topBarState))
+        {
+            return hasMyFinderCache;
+        }
+
+        var isMyFinder = state.PeripheralBatterySource == PeripheralBatterySource.MyFinderCache;
+        TopBarMyFinderDetectedHintText.Visibility = !isMyFinder && hasMyFinderCache
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        TopBarMyFinderStatusText.Text = hasMyFinderCache
+            ? "状态：已检测到本机 MyFinder 缓存文件"
+            : "状态：未检测到缓存文件，请确认 MyFinder 正在运行";
+        return hasMyFinderCache;
+    }
+
+    private void TopBarPeripheralSource_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loadingTopBar || _updatingTopBarVisualEditor || _topBarState is not { } state
+            || TopBarPeripheralSourceComboBox.SelectedItem is not ComboBoxItem { Tag: string tag })
+        {
+            return;
+        }
+
+        var nextSource = string.Equals(tag, "MyFinderCache", StringComparison.OrdinalIgnoreCase)
+            ? PeripheralBatterySource.MyFinderCache
+            : PeripheralBatterySource.BatteryHub;
+        if (state.PeripheralBatterySource == nextSource)
+        {
+            return;
+        }
+
+        state.PeripheralBatterySource = nextSource;
+        UpdatePeripheralBatterySourceUi(state);
+        ApplyTopBarChange(nextSource == PeripheralBatterySource.MyFinderCache
+            ? "已切换外设电量来源为本机 MyFinder 缓存"
+            : "已切换外设电量来源为 BatteryHub");
+    }
+
+    private async void TopBarMyFinderReload_Click(object sender, RoutedEventArgs e)
+    {
+        if (_topBarState is not { } state)
+        {
+            return;
+        }
+
+        var started = _maintenance.ForceRefreshPeripheralBattery?.Invoke() == true;
+        var hasCache = await RefreshMyFinderCacheProbeAsync(state);
+        if (!IsLoaded || _isClosed || !ReferenceEquals(state, _topBarState))
+        {
+            return;
+        }
+
+        TopBarStatusText.Text = !started
+            ? "顶栏外设电量未启用或当前已隐藏，显示顶栏后将自动读取"
+            : hasCache
+                ? "已请求重新读取 MyFinder 缓存"
+                : "未检测到本机 MyFinder 缓存文件";
+    }
+
     private async void TopBarBatteryHubChoose_Click(object sender, RoutedEventArgs e)
     {
         if (_topBarState is not { } state)
@@ -928,6 +1010,7 @@ public partial class SettingsWindow
         TopBarModuleKind.Search => "搜索",
         TopBarModuleKind.TrayOverflow => "托盘",
         TopBarModuleKind.PeripheralBattery => "外设",
+        TopBarModuleKind.Power => "电源",
         _ => kind.ToString()
     };
 
@@ -945,6 +1028,7 @@ public partial class SettingsWindow
         TopBarModuleKind.Search => "\uE721",
         TopBarModuleKind.TrayOverflow => "\uE70E",
         TopBarModuleKind.PeripheralBattery => "\uE83F",
+        TopBarModuleKind.Power => "\uE7E8",
         _ => "\uE713"
     };
 
