@@ -10,6 +10,16 @@ public enum LauncherMainTab
     Groups = 2
 }
 
+/// <summary>Which tab the overview card opens on when no hotkey asks for a specific one.</summary>
+public enum LauncherDefaultTab
+{
+    /// <summary>Back to where the user last was.</summary>
+    Last = 0,
+    Apps = 1,
+    Files = 2,
+    Groups = 3
+}
+
 public enum LauncherFavoriteMode
 {
     FollowDock = 0,
@@ -84,6 +94,13 @@ public sealed class LauncherPreferencesState
     public const int MaxOpenCounts = 200;
 
     public LauncherMainTab LastTab { get; set; } = LauncherMainTab.Apps;
+    public LauncherDefaultTab DefaultTab { get; set; } = LauncherDefaultTab.Last;
+
+    /// <summary>
+    /// Fills free slots of the Apps page's "常用" row with the apps opened most often from
+    /// the card, after the user's own favourites.
+    /// </summary>
+    public bool AutoFrequentApps { get; set; } = true;
     public bool ShowRecentFiles { get; set; } = true;
     public bool AppsSortByName { get; set; }
     public bool FilesSortByModified { get; set; }
@@ -104,6 +121,10 @@ public sealed class LauncherPreferencesState
         if (!Enum.IsDefined(LastTab))
         {
             LastTab = LauncherMainTab.Apps;
+        }
+        if (!Enum.IsDefined(DefaultTab))
+        {
+            DefaultTab = LauncherDefaultTab.Last;
         }
         if (!Enum.IsDefined(FavoriteMode))
         {
@@ -147,6 +168,15 @@ public sealed class LauncherPreferencesState
         }
         OpenCounts = cleanedCounts;
     }
+
+    /// <summary>The tab a plain open of the card starts on.</summary>
+    public LauncherMainTab ResolveStartTab() => DefaultTab switch
+    {
+        LauncherDefaultTab.Apps => LauncherMainTab.Apps,
+        LauncherDefaultTab.Files => LauncherMainTab.Files,
+        LauncherDefaultTab.Groups => LauncherMainTab.Groups,
+        _ => LastTab
+    };
 
     public static string? NormalizeFolderPath(string? path)
     {

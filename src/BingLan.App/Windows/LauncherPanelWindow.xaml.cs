@@ -140,7 +140,8 @@ public partial class LauncherPanelWindow : Window
         _preferences.Normalize();
         // Direct-jump hotkeys (e.g. LauncherFiles) open the requested tab without overwriting
         // LastTab so the regular launcher hotkey still returns to the user's own last tab.
-        _activeTab = initialTab ?? _preferences.LastTab;
+        // A plain open starts on the tab the user picked as default, or the last one.
+        _activeTab = initialTab ?? _preferences.ResolveStartTab();
         _filter = _browseFilter = FilterForTab(_activeTab);
         _style = style ?? new DesktopStyleState();
         InitializeComponent();

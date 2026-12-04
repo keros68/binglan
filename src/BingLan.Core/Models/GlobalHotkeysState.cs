@@ -13,7 +13,8 @@ public enum GlobalHotkeyKind
     QuickTodo = 3,
     ToggleDesktopIcons = 4,
     LauncherFiles = 5,
-    ToggleGameMode = 6
+    ToggleGameMode = 6,
+    LauncherGroups = 7
 }
 
 public enum GlobalHotkeyConflictSource
@@ -51,6 +52,7 @@ public sealed class GlobalHotkeysState
     public string ToggleDesktopIcons { get; set; } = string.Empty;
     public string LauncherFiles { get; set; } = string.Empty;
     public string ToggleGameMode { get; set; } = string.Empty;
+    public string LauncherGroups { get; set; } = string.Empty;
 
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? ExtensionData { get; set; }
@@ -73,6 +75,7 @@ public static class GlobalHotkeyRules
         GlobalHotkeyKind.ToggleDesktopIcons => "临时切回原生桌面图标",
         GlobalHotkeyKind.LauncherFiles => "打开常用文件夹",
         GlobalHotkeyKind.ToggleGameMode => "开关免打扰（游戏模式）",
+        GlobalHotkeyKind.LauncherGroups => "打开我的分组",
         _ => "快捷键"
     };
 
@@ -88,6 +91,7 @@ public static class GlobalHotkeyRules
             GlobalHotkeyKind.ToggleDesktopIcons => state.ToggleDesktopIcons,
             GlobalHotkeyKind.LauncherFiles => state.LauncherFiles,
             GlobalHotkeyKind.ToggleGameMode => state.ToggleGameMode,
+            GlobalHotkeyKind.LauncherGroups => state.LauncherGroups,
             _ => string.Empty
         };
     }
@@ -122,6 +126,9 @@ public static class GlobalHotkeyRules
                 break;
             case GlobalHotkeyKind.ToggleGameMode:
                 state.ToggleGameMode = normalized;
+                break;
+            case GlobalHotkeyKind.LauncherGroups:
+                state.LauncherGroups = normalized;
                 break;
         }
     }
@@ -198,6 +205,7 @@ public static class GlobalHotkeyRules
         state.ToggleDesktopIcons = Coerce(state.ToggleDesktopIcons, string.Empty, allowEmpty: true);
         state.LauncherFiles = Coerce(state.LauncherFiles, string.Empty, allowEmpty: true);
         state.ToggleGameMode = Coerce(state.ToggleGameMode, string.Empty, allowEmpty: true);
+        state.LauncherGroups = Coerce(state.LauncherGroups, string.Empty, allowEmpty: true);
 
         // Two internal slots must never register the same combination; earlier slots win.
         var claimed = new HashSet<TopBarHotkeyBinding>();

@@ -15,6 +15,7 @@ public partial class SettingsWindow
     private void LoadGlobalHotkeys()
     {
         RefreshGlobalHotkeyRow(GlobalHotkeyKind.LauncherFiles);
+        RefreshGlobalHotkeyRow(GlobalHotkeyKind.LauncherGroups);
         RefreshGlobalHotkeyRow(GlobalHotkeyKind.PeekFileBoxes);
         RefreshGlobalHotkeyRow(GlobalHotkeyKind.ToggleWidgets);
         RefreshGlobalHotkeyRow(GlobalHotkeyKind.QuickTodo);
@@ -26,6 +27,7 @@ public partial class SettingsWindow
     private (Button? Button, TextBlock? Hint) ResolveGlobalHotkeyControls(GlobalHotkeyKind kind) => kind switch
     {
         GlobalHotkeyKind.LauncherFiles => (LauncherFilesHotkeyButton, LauncherFilesHotkeyHint),
+        GlobalHotkeyKind.LauncherGroups => (LauncherGroupsHotkeyButton, LauncherGroupsHotkeyHint),
         GlobalHotkeyKind.PeekFileBoxes => (PeekBoxesHotkeyButton, PeekBoxesHotkeyHint),
         GlobalHotkeyKind.ToggleWidgets => (ToggleWidgetsHotkeyButton, ToggleWidgetsHotkeyHint),
         GlobalHotkeyKind.QuickTodo => (QuickTodoHotkeyButton, QuickTodoHotkeyHint),

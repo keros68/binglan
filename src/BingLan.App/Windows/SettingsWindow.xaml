@@ -2671,6 +2671,28 @@
                                       Checked="LauncherEverything_Changed"
                                       Unchecked="LauncherEverything_Changed"/>
                         </local:SettingsRow>
+                        <local:SettingsRow x:Name="LauncherDefaultTabRow" Header="总览卡默认打开"
+                                           Description="按快捷键或点入口打开总览卡时先看哪一页；选“上次停留”会回到你上次用的页"
+                                           local:SettingsSearch.Keywords="冰蓝总览卡 默认页 默认打开 我的分组 应用 文件 上次停留 标签页">
+                            <ComboBox x:Name="LauncherDefaultTabComboBox"
+                                      Width="210"
+                                      AutomationProperties.Name="冰蓝总览卡默认打开的页"
+                                      SelectionChanged="LauncherDefaultTab_Changed">
+                                <ComboBoxItem Content="上次停留的页"/>
+                                <ComboBoxItem Content="应用"/>
+                                <ComboBoxItem Content="文件"/>
+                                <ComboBoxItem Content="我的分组"/>
+                            </ComboBox>
+                        </local:SettingsRow>
+                        <local:SettingsRow x:Name="LauncherAutoFrequentRow" Header="「常用」自动补齐"
+                                           Description="应用页顶部的「常用」一行还有空位时，用你在总览卡里打开最多的应用补上（至少打开过 2 次），排在你收藏的后面"
+                                           local:SettingsSearch.Keywords="冰蓝总览卡 常用 自动补齐 最常用 打开次数 推荐">
+                            <CheckBox x:Name="LauncherAutoFrequentCheckBox"
+                                      AutomationProperties.Name="冰蓝总览卡常用自动补齐"
+                                      Style="{StaticResource ToggleSwitchStyle}"
+                                      Checked="LauncherAutoFrequent_Changed"
+                                      Unchecked="LauncherAutoFrequent_Changed"/>
+                        </local:SettingsRow>
                     </local:SettingsGroup>
 
                     <Expander x:Name="LauncherMoreFold"
@@ -2825,7 +2847,7 @@
                                         <StackPanel Orientation="Horizontal">
                                             <Slider x:Name="DockIconSizeSlider"
                                                     Width="200"
-                                                    Minimum="32"
+                                                    Minimum="24"
                                                     Maximum="64"
                                                     TickFrequency="4"
                                                     IsSnapToTickEnabled="True"
@@ -4071,6 +4093,34 @@
                                         Padding="10,5"
                                         Content="清空"
                                         AutomationProperties.Name="清空常用文件夹快捷键"
+                                        Click="GlobalHotkeyClear_Click"/>
+                            </StackPanel>
+                        </local:SettingsRow>
+                        <local:SettingsRow Header="打开我的分组"
+                                           Description="不回桌面直接打开总览卡的「我的分组」页（默认不设）"
+                                           local:SettingsSearch.Keywords="我的分组 分组 总览卡 快捷键 常用应用">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock x:Name="LauncherGroupsHotkeyHint"
+                                           MaxWidth="160"
+                                           VerticalAlignment="Center"
+                                           Margin="0,0,8,0"
+                                           Foreground="{DynamicResource IceMutedInkBrush}"
+                                           FontSize="11"
+                                           TextWrapping="Wrap"/>
+                                <Button x:Name="LauncherGroupsHotkeyButton"
+                                        Tag="LauncherGroups"
+                                        MinWidth="140"
+                                        Padding="14,5"
+                                        FontFamily="{StaticResource UiFont}"
+                                        AutomationProperties.Name="打开我的分组快捷键"
+                                        Click="GlobalHotkey_Click"
+                                        PreviewKeyDown="GlobalHotkey_PreviewKeyDown"
+                                        LostKeyboardFocus="GlobalHotkey_LostKeyboardFocus"/>
+                                <Button Tag="LauncherGroups"
+                                        Margin="6,0,0,0"
+                                        Padding="10,5"
+                                        Content="清空"
+                                        AutomationProperties.Name="清空我的分组快捷键"
                                         Click="GlobalHotkeyClear_Click"/>
                             </StackPanel>
                         </local:SettingsRow>

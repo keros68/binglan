@@ -2258,6 +2258,18 @@ public sealed partial class WidgetCoordinator : IDisposable
                     _state.LauncherPreferences.UseEverything = enabled;
                     ScheduleSave();
                 },
+                GetLauncherDefaultTab = () => _state.LauncherPreferences.DefaultTab,
+                SetLauncherDefaultTab = tab =>
+                {
+                    _state.LauncherPreferences.DefaultTab = tab;
+                    ScheduleSave();
+                },
+                IsLauncherAutoFrequentApps = () => _state.LauncherPreferences.AutoFrequentApps,
+                SetLauncherAutoFrequentApps = enabled =>
+                {
+                    _state.LauncherPreferences.AutoFrequentApps = enabled;
+                    ScheduleSave();
+                },
                 GetLauncherFavoriteMode = () => _state.LauncherPreferences.FavoriteMode,
                 SetLauncherFavoriteMode = mode =>
                 {
@@ -2741,7 +2753,8 @@ public sealed partial class WidgetCoordinator : IDisposable
         }
 
         // Both panels can change foreground focus across monitors, including when closing each other.
-        if ((kind is GlobalHotkeyKind.Launcher or GlobalHotkeyKind.LauncherFiles or GlobalHotkeyKind.PeekFileBoxes)
+        if ((kind is GlobalHotkeyKind.Launcher or GlobalHotkeyKind.LauncherFiles
+                or GlobalHotkeyKind.LauncherGroups or GlobalHotkeyKind.PeekFileBoxes)
             && IsTrueFullScreenInFront())
         {
             return;
@@ -2762,6 +2775,13 @@ public sealed partial class WidgetCoordinator : IDisposable
                     _peek.End(restoreForeground: false);
                 }
                 ToggleLauncherPanelForTab(LauncherMainTab.Files);
+                break;
+            case GlobalHotkeyKind.LauncherGroups:
+                if (_peek.IsActive)
+                {
+                    _peek.End(restoreForeground: false);
+                }
+                ToggleLauncherPanelForTab(LauncherMainTab.Groups);
                 break;
             case GlobalHotkeyKind.PeekFileBoxes:
                 if (_launcherPanel is { } openPanel)

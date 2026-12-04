@@ -39,6 +39,16 @@ public partial class SettingsWindow
                 LauncherEverythingCheckBox.IsChecked = _maintenance.IsLauncherUseEverything();
                 LauncherEverythingCheckBox.IsEnabled = enabled;
             }
+            if (LauncherDefaultTabComboBox is not null)
+            {
+                LauncherDefaultTabComboBox.SelectedIndex = (int)_maintenance.GetLauncherDefaultTab();
+                LauncherDefaultTabComboBox.IsEnabled = enabled;
+            }
+            if (LauncherAutoFrequentCheckBox is not null)
+            {
+                LauncherAutoFrequentCheckBox.IsChecked = _maintenance.IsLauncherAutoFrequentApps();
+                LauncherAutoFrequentCheckBox.IsEnabled = enabled;
+            }
             if (LauncherFavoriteModeComboBox is not null)
             {
                 LauncherFavoriteModeComboBox.SelectedIndex = (int)_maintenance.GetLauncherFavoriteMode();
@@ -81,6 +91,23 @@ public partial class SettingsWindow
         if (_loadingLauncherEnabled) return;
 
         _maintenance.SetLauncherUseEverything(LauncherEverythingCheckBox.IsChecked == true);
+        LoadLauncherEnabled();
+    }
+
+    private void LauncherDefaultTab_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loadingLauncherEnabled || LauncherDefaultTabComboBox is null) return;
+        var index = LauncherDefaultTabComboBox.SelectedIndex;
+        if (!Enum.IsDefined((LauncherDefaultTab)index)) return;
+        _maintenance.SetLauncherDefaultTab((LauncherDefaultTab)index);
+        LoadLauncherEnabled();
+    }
+
+    private void LauncherAutoFrequent_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loadingLauncherEnabled) return;
+
+        _maintenance.SetLauncherAutoFrequentApps(LauncherAutoFrequentCheckBox.IsChecked == true);
         LoadLauncherEnabled();
     }
 

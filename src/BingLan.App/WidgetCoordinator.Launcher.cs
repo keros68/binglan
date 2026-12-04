@@ -44,6 +44,11 @@ public sealed partial class WidgetCoordinator
                 open.NavigateToFilesCommonPlaces();
                 return;
             }
+            if (targetTab == LauncherMainTab.Groups && !open.IsAtGroups)
+            {
+                open.NavigateToGroups();
+                return;
+            }
             open.Dismiss(restoreForeground: true);
             return;
         }

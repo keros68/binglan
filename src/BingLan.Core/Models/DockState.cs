@@ -55,7 +55,7 @@ public sealed class DockPinnedApp
 
 public sealed class DockState
 {
-    public const double MinimumIconSize = 32d;
+    public const double MinimumIconSize = 24d;
     public const double MaximumIconSize = 64d;
     public const double DefaultIconSize = 40d;
     public const double MinimumBottomGapDip = 0d;

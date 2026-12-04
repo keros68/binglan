@@ -74,7 +74,7 @@ internal sealed class GlobalHotkeyHost : IDisposable
         {
             var enabled = (!suspendAll || GlobalHotkeyRules.IsExemptFromSuspension(kind)) && kind switch
             {
-                GlobalHotkeyKind.Launcher or GlobalHotkeyKind.LauncherFiles => launcherEnabled,
+                GlobalHotkeyKind.Launcher or GlobalHotkeyKind.LauncherFiles or GlobalHotkeyKind.LauncherGroups => launcherEnabled,
                 GlobalHotkeyKind.ToggleDesktopIcons => cleanDesktopEnabled,
                 _ => true
             };
@@ -186,7 +186,7 @@ internal sealed class GlobalHotkeyHost : IDisposable
         {
             var enabled = (!_lastSuspendAll || GlobalHotkeyRules.IsExemptFromSuspension(kind)) && kind switch
             {
-                GlobalHotkeyKind.Launcher or GlobalHotkeyKind.LauncherFiles => _lastLauncherEnabled,
+                GlobalHotkeyKind.Launcher or GlobalHotkeyKind.LauncherFiles or GlobalHotkeyKind.LauncherGroups => _lastLauncherEnabled,
                 GlobalHotkeyKind.ToggleDesktopIcons => _lastCleanDesktopEnabled,
                 _ => true
             };

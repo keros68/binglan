@@ -15,6 +15,7 @@ internal static class QuickAccessAndHotkeysTests
         TestFullScreenAvoidanceRules();
         TestSchemaV56MigrationAndRoundTrip();
         TestPinnedFoldersAndOpenCounts();
+        TestLauncherDefaultTabAndFrequentApps();
         TestSearchFrequencyBoost();
         TestFileBoxAutoCollapsePinnedOpen();
     }
@@ -29,8 +30,17 @@ internal static class QuickAccessAndHotkeysTests
             && (int)GlobalHotkeyKind.QuickTodo == 3
             && (int)GlobalHotkeyKind.ToggleDesktopIcons == 4
             && (int)GlobalHotkeyKind.LauncherFiles == 5
-            && (int)GlobalHotkeyKind.ToggleGameMode == 6,
-            "新增快捷键必须追加在末尾且不改变 0–5 编号");
+            && (int)GlobalHotkeyKind.ToggleGameMode == 6
+            && (int)GlobalHotkeyKind.LauncherGroups == 7,
+            "新增快捷键必须追加在末尾且不改变 0–6 编号");
+        Assert(state.LauncherGroups.Length == 0
+            && GlobalHotkeyRules.DisplayName(GlobalHotkeyKind.LauncherGroups) == "打开我的分组",
+            "「打开我的分组」快捷键默认不设");
+        GlobalHotkeyRules.Set(state, GlobalHotkeyKind.LauncherGroups, "ctrl+alt+g");
+        Assert(GlobalHotkeyRules.Get(state, GlobalHotkeyKind.LauncherGroups) == "Ctrl+Alt+G"
+            && GlobalHotkeyRules.FindInternalConflict(state, GlobalHotkeyKind.LauncherFiles, "Ctrl+Alt+G") == GlobalHotkeyKind.LauncherGroups,
+            "「打开我的分组」可设置，并参与快捷键冲突检查");
+        GlobalHotkeyRules.Set(state, GlobalHotkeyKind.LauncherGroups, string.Empty);
         Assert(state.Launcher == "Ctrl+Alt+F", "默认总览卡热键为 Ctrl+Alt+F");
         Assert(state.PeekFileBoxes == "Ctrl+Alt+Space", "默认速览分组盒热键为 Ctrl+Alt+Space");
         Assert(state.ToggleWidgets == string.Empty
@@ -214,6 +224,28 @@ internal static class QuickAccessAndHotkeysTests
         {
             Directory.Delete(dir, true);
         }
+    }
+
+    private static void TestLauncherDefaultTabAndFrequentApps()
+    {
+        var prefs = new LauncherPreferencesState { LastTab = LauncherMainTab.Files };
+        Assert(prefs.DefaultTab == LauncherDefaultTab.Last && prefs.ResolveStartTab() == LauncherMainTab.Files,
+            "默认页未指定时回到上次停留的页");
+        prefs.DefaultTab = LauncherDefaultTab.Groups;
+        Assert(prefs.ResolveStartTab() == LauncherMainTab.Groups, "指定默认页后不再看上次停留");
+        prefs.DefaultTab = (LauncherDefaultTab)99;
+        prefs.Normalize();
+        Assert(prefs.DefaultTab == LauncherDefaultTab.Last, "无效的默认页回到上次停留");
+        Assert(new LauncherPreferencesState().AutoFrequentApps, "常用自动补齐默认开启");
+
+        var counts = new Dictionary<string, int> { ["a"] = 1, ["b"] = 5, ["c"] = 3, ["d"] = 3, ["e"] = 0 };
+        var picked = LauncherFrequentRules.PickAutomatic(
+            new[] { "a", "b", "c", "d", "e" }, name => counts[name], freeSlots: 3);
+        Assert(picked.SequenceEqual(["b", "c", "d"]),
+            "按打开次数从高到低补位，次数相同保持原顺序，只打开过一次的不算常用");
+        Assert(LauncherFrequentRules.PickAutomatic(new[] { "b" }, name => counts[name], freeSlots: 0).Count == 0
+            && LauncherFrequentRules.PickAutomatic(new[] { "a", "e" }, name => counts[name], freeSlots: 5).Count == 0,
+            "没有空位或没有达到次数的应用时不补");
     }
 
     private static void TestPinnedFoldersAndOpenCounts()

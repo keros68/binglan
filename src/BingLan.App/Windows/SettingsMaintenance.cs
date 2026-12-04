@@ -154,6 +154,11 @@ public sealed class SettingsMaintenance
     public Action<bool> SetLauncherShowRecentFiles { get; init; } = _ => { };
     public Func<bool> IsLauncherUseEverything { get; init; } = () => false;
     public Action<bool> SetLauncherUseEverything { get; init; } = _ => { };
+    public Func<BingLan.Core.Models.LauncherDefaultTab> GetLauncherDefaultTab { get; init; } =
+        () => BingLan.Core.Models.LauncherDefaultTab.Last;
+    public Action<BingLan.Core.Models.LauncherDefaultTab> SetLauncherDefaultTab { get; init; } = _ => { };
+    public Func<bool> IsLauncherAutoFrequentApps { get; init; } = () => true;
+    public Action<bool> SetLauncherAutoFrequentApps { get; init; } = _ => { };
     public Func<BingLan.Core.Models.LauncherFavoriteMode> GetLauncherFavoriteMode { get; init; } =
         () => BingLan.Core.Models.LauncherFavoriteMode.FollowDock;
     public Action<BingLan.Core.Models.LauncherFavoriteMode> SetLauncherFavoriteMode { get; init; } = _ => { };
