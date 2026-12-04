@@ -11,6 +11,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Interop;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using BingLan.App.Dock;
 using BingLan.App;
 using BingLan.App.Interop;
@@ -477,6 +478,7 @@ internal static class TopBarWindowTests
         var foreground = new Window { Width = 320, Height = 180, ShowInTaskbar = false };
         var look = TopBarSearchLook.FromPalette(TopBarSearchLookRules.ResolveForTopBar(new DesktopStyleState(), BarState()));
         var popup = new TopBarSearchWindow(look, TopBarSearchRowRules.BingEngine, 360, 80, null, everythingEnabled: false);
+        void DrainDeactivation() => popup.Dispatcher.Invoke(static () => { }, DispatcherPriority.ApplicationIdle);
         try
         {
             foreground.Show();
@@ -489,12 +491,12 @@ internal static class TopBarWindowTests
             var onDeactivated = typeof(TopBarSearchWindow).GetMethod("CloseUnlessOpeningResult",
                 BindingFlags.Instance | BindingFlags.NonPublic)!;
             onDeactivated.Invoke(popup, null);
-            pump();
+            DrainDeactivation();
             Assert(popup.IsVisible, "搜索框已经处于前台时，较早的失焦回调不得关闭它");
 
             nint foregroundHandle = new WindowInteropHelper(foreground).Handle;
             ForceForeground(foregroundHandle);
-            Assert(WaitUntil(pump, () => !popup.IsVisible && GetForegroundWindow() == foregroundHandle),
+            Assert(WaitUntil(DrainDeactivation, () => !popup.IsVisible && GetForegroundWindow() == foregroundHandle),
                 "焦点确实切到其他窗口时，搜索框应正常关闭");
         }
         finally
