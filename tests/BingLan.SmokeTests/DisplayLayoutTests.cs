@@ -75,8 +75,8 @@ internal static class DisplayLayoutTests
             File.WriteAllText(store.StatePath, "{\"SchemaVersion\":22}");
             File.Delete(store.StatePath + ".bak");
             var automation = store.Load();
-            Check(automation.SchemaVersion == AppState.CurrentSchemaVersion && !automation.FileBoxAutomationEnabled,
-                "v22 迁移应默认关闭分组盒自动刷新");
+            Check(automation.SchemaVersion == AppState.CurrentSchemaVersion && automation.FileBoxAutomationEnabled,
+                "v22 迁移后分组盒自动刷新跟随新默认（开启）");
         }
         finally
         {

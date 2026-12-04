@@ -1632,6 +1632,19 @@ public partial class SettingsWindow : Window
     /// Opens the components page with one kind selected, for deep links from surfaces
     /// that show a card's data without the card itself, like the top bar.
     /// </summary>
+    public void ShowUnclaimedDesktopSettings()
+    {
+        SelectNavigationPage("Components");
+        ShowPage("Components");
+        RefreshComponentList();
+        if (DesktopComponentList.ItemsSource is IEnumerable<DesktopComponentSettingsEntry> entries
+            && entries.FirstOrDefault(entry => entry.IsUnclaimedDesktop) is { } unclaimed)
+        {
+            DesktopComponentList.SelectedItem = unclaimed;
+            ScrollSelectedComponentIntoView(unclaimed);
+        }
+    }
+
     public void ShowComponentSettings(DesktopComponentKind kind)
     {
         var previousSelection = _selectedComponentEntry;
@@ -2855,6 +2868,7 @@ public partial class SettingsWindow : Window
         }
 
         _maintenance.SetFileBoxAutomation(FileBoxAutomationCheckBox.IsChecked == true);
+        RefreshUnclaimedDesktopSettings();
     }
 
     private void FileBoxDeleteOriginalsCheckBox_Changed(object sender, RoutedEventArgs e)

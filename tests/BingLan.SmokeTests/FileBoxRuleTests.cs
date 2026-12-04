@@ -205,6 +205,19 @@ internal static class FileBoxRuleTests
             Assert(FileMappingService.Remove(manual, moving.Id), "转移后映射应能移除");
             Assert(FileMappingService.DistributePreparedAutomatically(recreated, [collector], boxes).ByBox.Count == 0,
                 "转移后的路径不能在后续刷新中返回来源盒");
+            Assert(FileMappingService.CollectGoneAutoCollectionExclusions(collector.AutoCollectExcludedPaths).Count == 0,
+                "原文件还在时排除记录保留");
+            File.Delete(removed);
+            var goneExclusions = FileMappingService.CollectGoneAutoCollectionExclusions(
+                boxes.SelectMany(box => box.AutoCollectExcludedPaths));
+            Assert(FileMappingService.RemoveAutoCollectionExclusions(boxes, goneExclusions) >= 1
+                && boxes.All(box => !box.AutoCollectExcludedPaths.Contains(removed, StringComparer.OrdinalIgnoreCase)),
+                "原文件消失后清掉排除记录");
+            File.WriteAllText(removed, "同名新文件");
+            Assert(FileMappingService.DistributePreparedAutomatically(
+                        FileMappingService.PrepareAutomaticDesktopEntries([removed]), [collector], boxes)
+                    .ByBox[collector.Id].SequenceEqual([removed]),
+                "同名新文件应重新被自动收纳");
             Assert(File.ReadAllText(curated) == "原文件保留" && File.ReadAllText(fresh) == "原文件保留",
                 "移除、重新添加与自动分类只操作映射，不得修改原文件");
         }

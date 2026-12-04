@@ -115,7 +115,12 @@ internal static class UnclaimedDesktopTests
         File.SetAttributes(keep, FileAttributes.Normal);
         Refresh();
 
-        var state = new AppState { CleanDesktopEnabled = true, FileBoxes = [view, ordinary] };
+        var state = new AppState
+        {
+            CleanDesktopEnabled = true,
+            FileBoxAutomationEnabled = false,
+            FileBoxes = [view, ordinary]
+        };
         Assert(UnclaimedDesktopRules.ShouldWatchMappings(state)
             && UnclaimedDesktopRules.IsAutomationEffective(state)
             && !UnclaimedDesktopRules.ShouldAutoCollectIntoOrdinaryBoxes(state)
@@ -320,6 +325,20 @@ internal static class UnclaimedDesktopTests
         state.CleanDesktopEnabled = true;
         state.UnclaimedDesktopEnabled = true;
         UnclaimedDesktopRules.Dismiss(state, view);
+
+        var hintState = new AppState
+        {
+            FileBoxAutomationEnabled = false,
+            FileBoxes = [new FileBoxState { CollectExtensions = [".xlsx"] }]
+        };
+        Assert(new AppState().FileBoxAutomationEnabled && !UnclaimedDesktopRules.ShouldShowAutoCollectHint(new AppState()),
+            "新装默认开启自动归位且不弹升级提示");
+        Assert(UnclaimedDesktopRules.ShouldShowAutoCollectHint(hintState), "仍关闭自动归位且有盒子能接收时提示一次");
+        hintState.FileBoxAutoCollectHintShown = true;
+        Assert(!UnclaimedDesktopRules.ShouldShowAutoCollectHint(hintState), "提示过或用户自己切换过就不再提示");
+        hintState.FileBoxAutoCollectHintShown = false;
+        hintState.FileBoxes = [new FileBoxState()];
+        Assert(!UnclaimedDesktopRules.ShouldShowAutoCollectHint(hintState), "没有盒子设置收纳规则时不打扰");
 
         UnclaimedDesktopRules.SetEnabled(state, false);
         Assert(state.UnclaimedDesktopDismissedPaths.Count == 0, "切换开关清除暂时隐藏记录");

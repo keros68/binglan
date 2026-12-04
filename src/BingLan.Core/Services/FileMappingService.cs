@@ -343,6 +343,19 @@ public static class FileMappingService
         return gone;
     }
 
+    /// <summary>
+    /// Paths a box refuses to auto-collect because the user took that file out of it. The
+    /// refusal is about one file: once it is gone, a new file with the same name (a fresh
+    /// "新建 Microsoft Excel 工作表.xlsx") is another file and must be collected again.
+    /// </summary>
+    public static IReadOnlySet<string> CollectGoneAutoCollectionExclusions(IEnumerable<string> excludedPaths) =>
+        excludedPaths.Where(path => IsGone(path)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    public static int RemoveAutoCollectionExclusions(IEnumerable<FileBoxState> boxes, IReadOnlySet<string> paths) =>
+        paths.Count == 0
+            ? 0
+            : boxes.Sum(box => box.AutoCollectExcludedPaths.RemoveAll(paths.Contains));
+
     /// <summary>Extensions of in-progress downloads and temp files; not collected yet.</summary>
     private static readonly HashSet<string> PartialDownloadExtensions = new(
         [".crdownload", ".part", ".partial", ".download", ".tmp", ".opdownload"],

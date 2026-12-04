@@ -74,6 +74,17 @@ public static class UnclaimedDesktopRules
     }
 
     /// <summary>
+    /// Whether to tell the user, once, that new desktop files stay in the unclaimed area
+    /// because automatic filing is off while some box could take them. Fresh installs start
+    /// with it on, so only a profile that kept it off is asked.
+    /// </summary>
+    public static bool ShouldShowAutoCollectHint(AppState state) =>
+        !state.FileBoxAutoCollectHintShown && !state.FileBoxAutomationEnabled
+        && state.FileBoxes.Any(box => !box.IsUnclaimedDesktop
+            && (box.CollectFolders || box.CollectExtensions.Count > 0
+                || box.DesktopCategory != DesktopGroupCategory.None));
+
+    /// <summary>
     /// Whether filesystem watching should run to keep the unclaimed-desktop area in sync
     /// and clear mappings whose originals were deleted.
     /// </summary>

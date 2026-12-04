@@ -41,6 +41,11 @@ public partial class SettingsWindow
             UnclaimedPanelStatusRow.Description = status.Detail;
             UnclaimedPanelShowNowButton.Visibility = temporarilyHidden
                 ? Visibility.Visible : Visibility.Collapsed;
+            var autoCollect = _maintenance.IsFileBoxAutomationEnabled();
+            UnclaimedPanelAutoCollectCheckBox.IsChecked = autoCollect;
+            UnclaimedPanelAutoCollectRow.Description = autoCollect
+                ? "新出现的桌面文件按各个盒子勾选的文件类型自动放进去，没有盒子要的才留在未归类。只记路径，不移动原文件"
+                : "已关闭：所有新文件都先留在未归类，需要点盒子里的「自动整理」手动归位。打开后会按各个盒子勾选的文件类型自动放进去";
             UnclaimedPanelEnabledRow.IsEnabled = cleanDesktop;
             UnclaimedPanelEnabledCheckBox.IsChecked = enabled;
             UnclaimedPanelFramelessRow.IsEnabled = cleanDesktop && enabled;
@@ -91,6 +96,18 @@ public partial class SettingsWindow
         {
             _maintenance.SetUnclaimedDesktopEnabled(UnclaimedPanelEnabledCheckBox.IsChecked == true);
         }
+    }
+
+    private void UnclaimedPanelAutoCollectCheckBox_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loadingUnclaimedDesktop)
+        {
+            return;
+        }
+
+        _maintenance.SetFileBoxAutomation(UnclaimedPanelAutoCollectCheckBox.IsChecked == true);
+        LoadFileBoxAutomation();
+        RefreshUnclaimedDesktopSettings();
     }
 
     private void UnclaimedPanelFramelessCheckBox_Changed(object sender, RoutedEventArgs e)

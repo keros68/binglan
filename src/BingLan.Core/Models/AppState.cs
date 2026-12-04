@@ -71,9 +71,16 @@ public sealed class AppState
     /// <summary>
     /// Whether file boxes watch the desktop and mapped folders: new desktop items join
     /// existing boxes and mappings whose originals were deleted are cleared on their own.
-    /// Off by default; while off, organising still clears gone mappings.
+    /// On by default so a new file lands in the box whose types it matches; while off,
+    /// new items wait in the unclaimed area and organising still clears gone mappings.
     /// </summary>
-    public bool FileBoxAutomationEnabled { get; set; }
+    public bool FileBoxAutomationEnabled { get; set; } = true;
+
+    /// <summary>
+    /// Set once the user has been told, or has chosen for themselves, whether new desktop
+    /// files move into their boxes on their own. Keeps the upgrade notice to a single showing.
+    /// </summary>
+    public bool FileBoxAutoCollectHintShown { get; set; }
 
     /// <summary>
     /// Whether file boxes offer moving an item's original to the Recycle Bin. Off by

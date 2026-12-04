@@ -1548,6 +1548,15 @@
                                                     AutomationProperties.Name="现在显示未归类文件"
                                                     Click="UnclaimedDesktopShowNow_Click"/>
                                         </local:SettingsRow>
+                                        <local:SettingsRow x:Name="UnclaimedPanelAutoCollectRow"
+                                                           Header="新文件自动放进对应的盒子"
+                                                           local:SettingsSearch.Keywords="自动刷新 自动收纳 自动归类 新文件 新建 Excel 未归类 文件收纳盒自动刷新">
+                                            <CheckBox x:Name="UnclaimedPanelAutoCollectCheckBox"
+                                                      AutomationProperties.Name="新文件自动放进对应的盒子"
+                                                      Style="{StaticResource ToggleSwitchStyle}"
+                                                      Checked="UnclaimedPanelAutoCollectCheckBox_Changed"
+                                                      Unchecked="UnclaimedPanelAutoCollectCheckBox_Changed"/>
+                                        </local:SettingsRow>
                                         <local:SettingsRow x:Name="UnclaimedPanelEnabledRow"
                                                            Header="显示未归类（未收纳）文件"
                                                            Description="尚未放进收纳盒的桌面项目显示在未归类区"

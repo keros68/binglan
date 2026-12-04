@@ -463,6 +463,21 @@ public sealed partial class WidgetCoordinator : IDisposable
                 ProcessElevationWarningRules.StartupBalloonMessage,
                 TrayTipKind.Warning);
         }
+        else if (!_interactiveQa && UnclaimedDesktopRules.ShouldShowAutoCollectHint(_state))
+        {
+            _state.FileBoxAutoCollectHintShown = true;
+            ScheduleSave();
+            _balloonClicked = () =>
+            {
+                OpenSettings("Components");
+                _settingsWindow?.ShowUnclaimedDesktopSettings();
+            };
+            _trayIcon.ShowBalloonTip(
+                8000,
+                "新文件自动放进对应的盒子",
+                "新版默认按各盒勾选的类型自动归位，你的设置里这项仍是关闭的，新文件会先留在“未归类”。点击查看并决定是否打开。",
+                TrayTipKind.Info);
+        }
         _updater.Start();
         ScheduleIdleMemoryTrim(StartupMemoryTrimDelay);
     }
@@ -4291,13 +4306,15 @@ public sealed partial class WidgetCoordinator : IDisposable
                 var revision = _fileBoxAutomationRevision;
                 var items = _state.FileBoxes.Where(box => !box.IsUnclaimedDesktop)
                     .SelectMany(box => box.Items).Select(item => (item.Id, item.Path)).ToArray();
+                var excluded = _state.FileBoxes.SelectMany(box => box.AutoCollectExcludedPaths).Distinct().ToArray();
                 var readDesktop = _state.CleanDesktopEnabled;
-                var (gonePaths, parents, desktop) = await Task.Run(() =>
+                var (gonePaths, parents, desktop, goneExclusions) = await Task.Run(() =>
                 {
                     var desktop = readDesktop ? FileMappingService.ReadDesktopEntries(DesktopDirectories()) : null;
                     return (FileMappingService.CollectGonePaths(items),
                         FileMappingService.CollectExistingParentDirectories(items.Select(item => item.Path)),
-                        desktop);
+                        desktop,
+                        FileMappingService.CollectGoneAutoCollectionExclusions(excluded));
                 });
                 if (_isExiting || !UnclaimedDesktopRules.IsAutomationEffective(_state))
                 {
@@ -4306,6 +4323,11 @@ public sealed partial class WidgetCoordinator : IDisposable
                 if (revision != _fileBoxAutomationRevision)
                 {
                     continue;
+                }
+
+                if (FileMappingService.RemoveAutoCollectionExclusions(_state.FileBoxes, goneExclusions) > 0)
+                {
+                    ScheduleSave();
                 }
 
                 if (gonePaths.Count > 0)
@@ -4355,6 +4377,7 @@ public sealed partial class WidgetCoordinator : IDisposable
 
         _fileBoxAutomationRevision++;
         _state.FileBoxAutomationEnabled = enabled;
+        _state.FileBoxAutoCollectHintShown = true;
         ApplyFileBoxAutomation();
         ScheduleSave();
     }
