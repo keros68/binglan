@@ -193,7 +193,7 @@
                     <StackPanel>
                         <!-- 图片文件悬停时显示放大预览；读到图片前不占位。 -->
                         <Image MaxWidth="480" MaxHeight="480" Margin="0,0,0,6"
-                               Stretch="Uniform"
+                               Stretch="Uniform" StretchDirection="DownOnly"
                                RenderOptions.BitmapScalingMode="HighQuality"
                                Source="{Binding PreviewImage}">
                             <Image.Style>
@@ -817,5 +817,12 @@
                 </Border.Style>
             </Border>
         </Grid>
+        <!-- 未归类纯图标态下标题栏位置的不可见命中层（Alpha=1/255）：全透明像素会被系统点击穿透，
+             指针停在这里才能收到鼠标消息并让边框与工具栏显形。 -->
+        <Border x:Name="UnclaimedTitleHitStrip"
+                Height="48"
+                VerticalAlignment="Top"
+                Background="#01FFFFFF"
+                Visibility="Collapsed"/>
     </Grid>
 </local:WidgetWindowBase>

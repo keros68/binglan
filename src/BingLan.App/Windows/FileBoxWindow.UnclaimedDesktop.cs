@@ -41,7 +41,7 @@ public partial class FileBoxWindow
     };
 
     /// <summary>The invisible title-bar zone that brings the frame back when the pointer rests on it.</summary>
-    private const double UnclaimedTitleStripDip = 48d;
+    private const double UnclaimedTitleStripDip = 48d; // 与 UnclaimedTitleHitStrip 的高度一致
 
     private bool IsInUnclaimedTitleStrip(System.Windows.Point point) =>
         point.Y >= 0d && point.Y <= UnclaimedTitleStripDip && point.X >= 0d && point.X <= ActualWidth;
@@ -220,6 +220,7 @@ public partial class FileBoxWindow
         if (IsFramelessVisual != framelessIdle)
         {
             IsFramelessVisual = framelessIdle;
+            UnclaimedTitleHitStrip.Visibility = framelessIdle ? Visibility.Visible : Visibility.Collapsed;
             ApplyEffectiveCardShadow(_effectiveCardShadow);
             if (framelessIdle)
             {
