@@ -54,13 +54,14 @@ public static class DockLayoutMetrics
             return preferredIconSize;
         }
 
+        var floor = Math.Min(MinIconDip, preferredIconSize);
         var cells = availableLengthDip - (2 * AxisPaddingDip) - dividersDip;
-        if (cells <= itemCount * ItemCell(MinIconDip))
+        if (cells <= itemCount * ItemCell(floor))
         {
-            return MinIconDip;
+            return floor;
         }
 
         var fitted = Math.Floor((cells / itemCount) - (ItemCellDip - DefaultIconDip));
-        return Math.Clamp(fitted, MinIconDip, Math.Max(MinIconDip, preferredIconSize));
+        return Math.Clamp(fitted, floor, preferredIconSize);
     }
 }

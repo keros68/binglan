@@ -1224,6 +1224,14 @@ static void TestContentLengthBounds()
         preferred,
         DockLayoutMetrics.FitIconSize(0, 0, 300d, preferred),
         "没有应用时保持首选大小");
+    AssertEqual(
+        24d,
+        DockLayoutMetrics.FitIconSize(4, 0, fewAvailable, 24d),
+        "首选图标设为 24 时不应被自动缩放拉大到 28");
+    AssertEqual(
+        24d,
+        DockLayoutMetrics.FitIconSize(many, 0, 300d, 24d),
+        "首选图标设为 24 且空间拥挤时应保持 24");
 
     var capped = FloatingDockGeometry.ClampExtent(
         (int)DockLayoutMetrics.ContentLengthForItems(500),

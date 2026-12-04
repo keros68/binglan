@@ -4053,9 +4053,9 @@ public partial class IceBlueDockWindow : Window
         var preferred = _state.AutoIconSize
             ? DockLayoutMetrics.FitIconSize(cellCount, dividersDip, availableDip, _state.IconSize)
             : _state.IconSize;
-        // Even at the minimum icon size not everything fits: keep the overflow button and
+        // Even at the effective icon size not everything fits: keep the overflow button and
         // scroll along the dock axis instead of hiding apps for good.
-        _dockOverflowing = DockLayoutMetrics.ContentLengthForItems(cellCount, DockLayoutMetrics.MinIconDip) + dividersDip
+        _dockOverflowing = DockLayoutMetrics.ContentLengthForItems(cellCount, preferred) + dividersDip
             > availableDip;
         if (_effectiveIconSize != preferred)
         {
