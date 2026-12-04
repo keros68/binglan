@@ -97,6 +97,17 @@ public partial class FileBoxWindow
                 ClearSelection();
             }
         };
+        if (IsUnclaimedDesktop)
+        {
+            // 图标容器生成之后再算一次遮挡，新出现的图标才不会盖在展开的盒子上。
+            FileList.ItemContainerGenerator.StatusChanged += (_, _) =>
+            {
+                if (FileList.ItemContainerGenerator.Status == System.Windows.Controls.Primitives.GeneratorStatus.ContainersGenerated)
+                {
+                    NotifyOverlapLayoutChanged();
+                }
+            };
+        }
         _framelessHoverWatch.Tick += (_, _) =>
         {
             if (!IsFramelessVisual)
@@ -302,6 +313,44 @@ public partial class FileBoxWindow
                 frameless.IsEnabled = !IsEdgeDocked && !State.HideWhenIdle;
             }
         };
+    }
+
+    /// <summary>
+    /// Hides the icons an expanded file box covers, like the other desktop cards, so they never
+    /// draw on top of the box. Icons stay while the pointer is on this box or while one is dragged.
+    /// </summary>
+    internal void ApplyIconOcclusion(IReadOnlyList<BingLan.Core.Dock.PixelRect> occluders)
+    {
+        if (!IsUnclaimedDesktop)
+        {
+            return;
+        }
+
+        var dpi = System.Windows.Media.VisualTreeHelper.GetDpi(this);
+        var interacting = IsMouseOver || IsOcclusionInteractionActive || _isTileOrFileDragActive;
+        foreach (var tile in _items)
+        {
+            if (FileList.ItemContainerGenerator.ContainerFromItem(tile) is not FrameworkElement container)
+            {
+                continue;
+            }
+
+            var covered = false;
+            if (!interacting && occluders.Count > 0 && container.IsVisible
+                && container.ActualWidth > 0 && container.ActualHeight > 0)
+            {
+                var origin = container.PointToScreen(new System.Windows.Point(0, 0));
+                var rect = new BingLan.Core.Dock.PixelRect(
+                    (int)origin.X, (int)origin.Y,
+                    (int)(origin.X + container.ActualWidth * dpi.DpiScaleX),
+                    (int)(origin.Y + container.ActualHeight * dpi.DpiScaleY));
+                covered = occluders.Any(occluder =>
+                    WidgetOcclusionRules.IsCoveredByExpandedBox(occluder, rect, dpi.DpiScaleX, dpi.DpiScaleY));
+            }
+
+            container.Opacity = covered ? 0d : 1d;
+            container.IsHitTestVisible = !covered;
+        }
     }
 
     internal void RefreshDesktopReconciledItems(FileBoxState tab)
