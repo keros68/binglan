@@ -60,7 +60,7 @@ internal static class TopBarNativeMethods
     internal static extern nint ImmGetDefaultIMEWnd(nint window);
 
     internal const int WmImeControl = 0x0283;
-    internal const int ImcGetConversionMode = 0x0005;
+    internal const int ImcGetConversionMode = 0x0001;
     internal const int SmtoAbortIfHung = 0x0002;
 
     [DllImport("user32.dll", SetLastError = true)]

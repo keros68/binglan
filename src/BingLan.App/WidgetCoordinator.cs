@@ -2171,6 +2171,7 @@ public sealed partial class WidgetCoordinator : IDisposable
                 PinBoundApp = PinBoundApp,
                 IsCleanDesktopEnabled = () => _state.CleanDesktopEnabled,
                 ReadUnclaimedDesktopSettings = ReadUnclaimedDesktopSettings,
+                ReadUnclaimedDesktopStatus = ReadUnclaimedDesktopStatus,
                 SetUnclaimedDesktopEnabled = SetUnclaimedDesktopEnabled,
                 SetUnclaimedDesktopFrameless = SetUnclaimedDesktopFrameless,
                 ShowUnclaimedDesktopNow = ShowUnclaimedDesktopNow,

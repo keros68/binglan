@@ -17,6 +17,9 @@ public sealed partial class WidgetCoordinator
         (_state.UnclaimedDesktopEnabled, _state.UnclaimedDesktopFrameless,
             UnclaimedDesktopRules.IsTemporarilyHidden(_state, UnclaimedDesktopBox));
 
+    private (string Short, string Detail) ReadUnclaimedDesktopStatus() =>
+        UnclaimedDesktopRules.DescribeStatus(_state, UnclaimedDesktopBox);
+
     private void SetUnclaimedDesktopFrameless(bool frameless)
     {
         if (frameless == _state.UnclaimedDesktopFrameless)

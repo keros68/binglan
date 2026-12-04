@@ -180,6 +180,7 @@ public sealed class SettingsMaintenance
     public Func<bool> IsCleanDesktopEnabled { get; init; } = () => false;
 
     public Func<(bool Enabled, bool Frameless, bool TemporarilyHidden)> ReadUnclaimedDesktopSettings { get; init; } = () => (true, true, false);
+    public Func<(string Short, string Detail)> ReadUnclaimedDesktopStatus { get; init; } = () => ("显示中", string.Empty);
 
     public Action<bool> SetUnclaimedDesktopEnabled { get; init; } = _ => { };
 

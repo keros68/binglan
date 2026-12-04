@@ -36,6 +36,16 @@ public partial class SettingsWindow
             FileBoxUnclaimedFramelessRow.Visibility = showFramelessRow;
             FileBoxUnclaimedFramelessRow.IsEnabled = cleanDesktop && enabled;
             FileBoxUnclaimedFramelessCheckBox.IsChecked = frameless;
+
+            var status = _maintenance.ReadUnclaimedDesktopStatus();
+            UnclaimedPanelStatusRow.Description = status.Detail;
+            UnclaimedPanelShowNowButton.Visibility = temporarilyHidden
+                ? Visibility.Visible : Visibility.Collapsed;
+            UnclaimedPanelEnabledRow.IsEnabled = cleanDesktop;
+            UnclaimedPanelEnabledCheckBox.IsChecked = enabled;
+            UnclaimedPanelFramelessRow.IsEnabled = cleanDesktop && enabled;
+            UnclaimedPanelFramelessCheckBox.IsChecked = frameless;
+            UnclaimedPanelCleanDesktopRow.Visibility = cleanDesktop ? Visibility.Collapsed : Visibility.Visible;
         }
         finally
         {
@@ -72,6 +82,22 @@ public partial class SettingsWindow
         if (!_loadingUnclaimedDesktop)
         {
             _maintenance.SetUnclaimedDesktopFrameless(FileBoxUnclaimedFramelessCheckBox.IsChecked == true);
+        }
+    }
+
+    private void UnclaimedPanelEnabledCheckBox_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!_loadingUnclaimedDesktop)
+        {
+            _maintenance.SetUnclaimedDesktopEnabled(UnclaimedPanelEnabledCheckBox.IsChecked == true);
+        }
+    }
+
+    private void UnclaimedPanelFramelessCheckBox_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!_loadingUnclaimedDesktop)
+        {
+            _maintenance.SetUnclaimedDesktopFrameless(UnclaimedPanelFramelessCheckBox.IsChecked == true);
         }
     }
 

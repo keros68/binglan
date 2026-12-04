@@ -233,7 +233,10 @@
             <Grid>
                 <Grid.RowDefinitions><RowDefinition Height="44" /><RowDefinition Height="*" /></Grid.RowDefinitions>
                 <Grid Width="44" Height="44" VerticalAlignment="Top">
-                    <Border CornerRadius="12" Background="{DynamicResource FloatingGlassControlBrush}" />
+                    <!-- 底板只给没有真实图标的字形占位用；真实图标自带形状，不再垫一层。 -->
+                    <Border CornerRadius="12" Background="{DynamicResource FloatingGlassControlBrush}">
+                        <Border.Style><Style TargetType="Border"><Setter Property="Visibility" Value="Collapsed" /><Style.Triggers><DataTrigger Binding="{Binding Icon}" Value="{x:Null}"><Setter Property="Visibility" Value="Visible" /></DataTrigger></Style.Triggers></Style></Border.Style>
+                    </Border>
                     <TextBlock Text="{Binding Glyph}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="30" Foreground="{DynamicResource FloatingGlassInkBrush}" VerticalAlignment="Center" HorizontalAlignment="Center">
                         <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed" /><Style.Triggers><DataTrigger Binding="{Binding Icon}" Value="{x:Null}"><Setter Property="Visibility" Value="Visible" /></DataTrigger></Style.Triggers></Style></TextBlock.Style>
                     </TextBlock>
@@ -455,7 +458,7 @@
                                     <Condition Property="IsSelected" Value="True" />
                                     <Condition Property="Tag"><Condition.Value><sys:Boolean>True</sys:Boolean></Condition.Value></Condition>
                                 </MultiTrigger.Conditions>
-                                <Setter TargetName="Tile" Property="BorderBrush" Value="{DynamicResource FloatingGlassFocusBrush}" />
+                                <Setter TargetName="Tile" Property="Background" Value="{DynamicResource FloatingGlassSelectedBrush}" />
                             </MultiTrigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>

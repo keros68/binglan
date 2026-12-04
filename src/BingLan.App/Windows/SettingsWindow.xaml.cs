@@ -553,6 +553,21 @@ public partial class SettingsWindow : Window
         _selectedComponentEntry = entry;
         UpdateSettingsRevealedFileBox(entry.Window as FileBoxWindow);
         ScrollSelectedComponentIntoView(entry);
+        UnclaimedDesktopPanel.Visibility = entry.IsUnclaimedDesktop ? Visibility.Visible : Visibility.Collapsed;
+        if (entry.IsUnclaimedPlaceholder)
+        {
+            SelectedWidgetAppearanceHost.Content = null;
+            FileBoxCollectPanel.Visibility = Visibility.Collapsed;
+            FileBoxDesktopHintPanel.Visibility = Visibility.Collapsed;
+            BuiltInComponentHeaderBar.Visibility = Visibility.Collapsed;
+            BuiltInComponentEditorPanel.Visibility = Visibility.Collapsed;
+            SelectedWidgetHeaderBar.Visibility = Visibility.Collapsed;
+            SelectedWidgetEditorPanel.Visibility = Visibility.Collapsed;
+            UpdateMoveScreenControls(null);
+            RefreshUnclaimedDesktopSettings();
+            ComponentDetailsScrollViewer.ScrollToTop();
+            return;
+        }
         if (entry.Kind is { } kind)
         {
             SelectedWidgetAppearanceHost.Content = null;
@@ -4990,7 +5005,20 @@ public partial class SettingsWindow : Window
         entries.AddRange(windows
             .Where(window => !TryGetDesktopComponentKind(window, out _))
             .Select(CreateWidgetEntry));
+        if (!_widgetProvider().OfType<FileBoxWindow>().Any(box => box.IsUnclaimedDesktop))
+        {
+            entries.Add(new DesktopComponentSettingsEntry(
+                UnclaimedDesktopRules.Title,
+                "未归类文件",
+                _maintenance.ReadUnclaimedDesktopStatus().Short,
+                null,
+                null)
+            {
+                IsUnclaimedPlaceholder = true
+            });
+        }
 
+        var previousWasUnclaimed = _selectedComponentEntry?.IsUnclaimedDesktop == true;
         DesktopComponentList.ItemsSource = entries;
         if (entries.Any(entry => entry.Window is FileBoxWindow))
         {
@@ -4998,6 +5026,10 @@ public partial class SettingsWindow : Window
         }
         var selected = preferredWindow is not null
             ? entries.FirstOrDefault(entry => ReferenceEquals(entry.Window, preferredWindow))
+            : null;
+        // The unclaimed box comes and goes as a window; the selection stays on it.
+        selected ??= previousWasUnclaimed && preferredKind is null
+            ? entries.FirstOrDefault(entry => entry.IsUnclaimedDesktop)
             : null;
         selected ??= preferredKind is { } requestedKind
             ? entries.FirstOrDefault(entry => entry.Kind == requestedKind)
@@ -5324,6 +5356,12 @@ public partial class SettingsWindow : Window
         public string Status { get; } = status;
         public DesktopComponentKind? Kind { get; } = kind;
         public WidgetWindowBase? Window { get; } = window;
+
+        /// <summary>The unclaimed-desktop box has no window while off, empty or temporarily hidden.</summary>
+        public bool IsUnclaimedPlaceholder { get; init; }
+
+        public bool IsUnclaimedDesktop =>
+            IsUnclaimedPlaceholder || Window is FileBoxWindow { IsUnclaimedDesktop: true };
 
         public event PropertyChangedEventHandler? PropertyChanged;
     }

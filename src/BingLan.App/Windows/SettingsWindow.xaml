@@ -1534,6 +1534,50 @@
                                       Grid.Row="1"
                                       Style="{StaticResource PageScrollStyle}">
                             <StackPanel Margin="0,0,6,8">
+                                <StackPanel x:Name="UnclaimedDesktopPanel"
+                                            Visibility="Collapsed"
+                                            Margin="0,0,0,16">
+                                    <TextBlock Style="{StaticResource SectionHeaderStyle}" Margin="2,4,0,10" Text="未归类文件"/>
+                                    <local:SettingsGroup>
+                                        <local:SettingsRow x:Name="UnclaimedPanelStatusRow"
+                                                           Header="当前状态"
+                                                           local:SettingsSearch.Keywords="未归类 未收纳 暂时隐藏 现在显示 找不到 消失">
+                                            <Button x:Name="UnclaimedPanelShowNowButton"
+                                                    Content="现在显示"
+                                                    Visibility="Collapsed"
+                                                    AutomationProperties.Name="现在显示未归类文件"
+                                                    Click="UnclaimedDesktopShowNow_Click"/>
+                                        </local:SettingsRow>
+                                        <local:SettingsRow x:Name="UnclaimedPanelEnabledRow"
+                                                           Header="显示未归类（未收纳）文件"
+                                                           Description="尚未放进收纳盒的桌面项目显示在未归类区"
+                                                           local:SettingsSearch.Keywords="未归类 未收纳 显示 隐藏 开关">
+                                            <CheckBox x:Name="UnclaimedPanelEnabledCheckBox"
+                                                      AutomationProperties.Name="显示未归类文件"
+                                                      Style="{StaticResource ToggleSwitchStyle}"
+                                                      Checked="UnclaimedPanelEnabledCheckBox_Changed"
+                                                      Unchecked="UnclaimedPanelEnabledCheckBox_Changed"/>
+                                        </local:SettingsRow>
+                                        <local:SettingsRow x:Name="UnclaimedPanelFramelessRow"
+                                                           Style="{StaticResource NestedSettingsRowStyle}"
+                                                           Header="仅显示未收纳图标（隐藏底纹和边框）"
+                                                           Description="未收纳文件直接显示在壁纸上，拖拽或右键图标可显示边框并整理"
+                                                           local:SettingsSearch.Keywords="未归类 未收纳 无底纹 透明 仅显示图标">
+                                            <CheckBox x:Name="UnclaimedPanelFramelessCheckBox"
+                                                      AutomationProperties.Name="未归类文件隐藏底纹和边框"
+                                                      Style="{StaticResource ToggleSwitchStyle}"
+                                                      Checked="UnclaimedPanelFramelessCheckBox_Changed"
+                                                      Unchecked="UnclaimedPanelFramelessCheckBox_Changed"/>
+                                        </local:SettingsRow>
+                                        <local:SettingsRow x:Name="UnclaimedPanelCleanDesktopRow"
+                                                           Header="桌面上的原图标"
+                                                           Description="未归类区随「隐藏 Windows 桌面图标」出现；退出冰蓝桌面时自动恢复"
+                                                           local:SettingsSearch.Keywords="清爽桌面 隐藏桌面图标 桌面图标">
+                                            <Button Content="前往隐藏桌面图标"
+                                                    Click="GoToCleanDesktop_Click"/>
+                                        </local:SettingsRow>
+                                    </local:SettingsGroup>
+                                </StackPanel>
                                 <StackPanel x:Name="BuiltInComponentEditorPanel"
                                             local:SettingsSearch.Scope="Builtin"
                                             local:SettingsSearch.Title="信息卡片">

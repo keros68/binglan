@@ -48,6 +48,32 @@ public static class UnclaimedDesktopRules
         && view is { Items.Count: > 0 } && !ShouldShowWindow(state, view);
 
     /// <summary>
+    /// Why the unclaimed-desktop box is or is not on screen, as a short list label and a
+    /// sentence for the settings panel. The box has no window while it is off, empty or
+    /// temporarily hidden, so the settings list shows this text in its place.
+    /// </summary>
+    public static (string Short, string Detail) DescribeStatus(AppState state, FileBoxState? view)
+    {
+        if (!state.CleanDesktopEnabled)
+        {
+            return ("未启用", "需先开启「隐藏 Windows 桌面图标」，未归类区才会出现。");
+        }
+        if (!state.UnclaimedDesktopEnabled)
+        {
+            return ("已关闭", "已关闭显示。打开下方开关后，未收纳的桌面项目会重新出现。");
+        }
+        if (view is not { Items.Count: > 0 })
+        {
+            return ("暂无文件", "桌面上没有未归类的文件，出现新文件时会自动显示。");
+        }
+        if (IsTemporarilyHidden(state, view))
+        {
+            return ("已暂时隐藏", "已暂时隐藏。有新的未归类文件时会再次出现，也可以点「现在显示」。");
+        }
+        return ("显示中", "未归类区正在显示。");
+    }
+
+    /// <summary>
     /// Whether filesystem watching should run to keep the unclaimed-desktop area in sync
     /// and clear mappings whose originals were deleted.
     /// </summary>

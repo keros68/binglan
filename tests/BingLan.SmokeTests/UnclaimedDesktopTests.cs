@@ -308,6 +308,18 @@ internal static class UnclaimedDesktopTests
         Reconcile();
         Assert(UnclaimedDesktopRules.IsTemporarilyHidden(state, view),
             "保存时先删后写不应让已暂时隐藏的项目唤回盒子");
+        Assert(UnclaimedDesktopRules.DescribeStatus(state, view).Short == "已暂时隐藏",
+            "已暂时隐藏时设置里写明原因");
+        UnclaimedDesktopRules.ClearDismissed(state);
+        Assert(UnclaimedDesktopRules.DescribeStatus(state, view).Short == "显示中", "未隐藏时状态为显示中");
+        Assert(UnclaimedDesktopRules.DescribeStatus(state, new FileBoxState()).Short == "暂无文件", "无文件时状态为暂无文件");
+        state.UnclaimedDesktopEnabled = false;
+        Assert(UnclaimedDesktopRules.DescribeStatus(state, view).Short == "已关闭", "关闭开关时状态为已关闭");
+        state.CleanDesktopEnabled = false;
+        Assert(UnclaimedDesktopRules.DescribeStatus(state, view).Short == "未启用", "未隐藏桌面图标时状态为未启用");
+        state.CleanDesktopEnabled = true;
+        state.UnclaimedDesktopEnabled = true;
+        UnclaimedDesktopRules.Dismiss(state, view);
 
         UnclaimedDesktopRules.SetEnabled(state, false);
         Assert(state.UnclaimedDesktopDismissedPaths.Count == 0, "切换开关清除暂时隐藏记录");
