@@ -159,9 +159,9 @@ public sealed class TodoWidgetState
 
     /// <summary>
     /// Whether incomplete to-dos from earlier calendar days automatically carry over into
-    /// today's list until completed or deleted. Off by default.
+    /// today's list until completed or deleted. On by default; cards saved earlier keep their stored choice.
     /// </summary>
-    public bool CarryOverIncomplete { get; set; }
+    public bool CarryOverIncomplete { get; set; } = true;
 
     /// <summary>Whether the card is folded up to its title bar.</summary>
     public bool IsCollapsed { get; set; }

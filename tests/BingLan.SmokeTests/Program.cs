@@ -34,6 +34,7 @@ Run("倒数日字段持久化与 v39 迁移", TestTodoCountdownPersistence);
 Run("待办临期判定、今日排列与关联文件", TestTodoDueSoonAndLinks);
 Run("待办截止时间与分钟倒计时", TestTodoDeadlines);
 Run("常驻待办与未完成待办跨天保留", TestTodoPersistentAndCarryOver);
+Run("待办周报文本", TestTodoWeeklyReport);
 if (Environment.GetEnvironmentVariable("BINGLAN_TODO_LEGACY_SAMPLE_PATH") is { Length: > 0 })
 {
     Run("真实待办副本日期迁移", TestLegacyTodoSampleMigration);
@@ -1317,7 +1318,7 @@ static void TestTodoPersistentAndCarryOver()
     var today = new DateTime(2026, 11, 25);
     var yesterday = today.AddDays(-1);
     var tomorrow = today.AddDays(1);
-    var widget = new TodoWidgetState();
+    var widget = new TodoWidgetState { CarryOverIncomplete = false };
 
     var pinned = TodoService.Add(widget, "买猫粮", yesterday);
     var plainPast = TodoService.Add(widget, "昨日未完成", yesterday);
@@ -1363,8 +1364,8 @@ static void TestTodoPersistentAndCarryOver()
         var store = new LocalStateStore(temp);
         File.WriteAllText(store.StatePath, """{ "SchemaVersion": 63, "TodoWidgets": [{ "Items": [{ "Text": "旧待办" }] }] }""");
         var migrated = store.Load();
-        Assert(!migrated.TodoWidgets[0].CarryOverIncomplete && !migrated.TodoWidgets[0].Items[0].IsPersistent,
-            "旧数据升级后跨天保留与单条常驻应默认关闭");
+        Assert(migrated.TodoWidgets[0].CarryOverIncomplete && !migrated.TodoWidgets[0].Items[0].IsPersistent,
+            "缺少该字段的旧数据升级后跨天保留随新默认开启，单条常驻保持关闭");
 
         var saved = new AppState { TodoWidgets = [widget] };
         store.Save(saved);
@@ -1378,6 +1379,39 @@ static void TestTodoPersistentAndCarryOver()
     {
         Directory.Delete(temp, true);
     }
+}
+
+static void TestTodoWeeklyReport()
+{
+    var monday = new DateTime(2026, 11, 30);
+    var widget = new TodoWidgetState();
+    TodoItemState Item(string text, DateTime? date, bool done, TodoItemKind kind = TodoItemKind.Todo, int order = 0) =>
+        new() { Text = text, Date = date, IsCompleted = done, Kind = kind, Order = order };
+    widget.Items =
+    [
+        Item("写方案", monday.AddDays(1), true, order: 1),
+        Item("改  图\n表", monday, true, order: 0),
+        Item("评审", monday.AddDays(2), false, order: 2),
+        Item("上周遗留", monday.AddDays(-3), false, order: 3),
+        Item("上周已完成", monday.AddDays(-3), true, order: 4),
+        Item("下周事项", monday.AddDays(8), false, order: 5),
+        Item("例会", monday.AddDays(1), false, TodoItemKind.Event, order: 6),
+        Item("无日期旧数据", null, false, order: 7)
+    ];
+
+    var report = TodoReportRules.BuildWeeklyReport(widget, monday);
+    var lines = report.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).ToList();
+    Assert(lines[0] == "# 周报（2026-11-30 ~ 2026-12-06）", "周报标题应含起止日期");
+    Assert(lines.Contains("## 已完成（2）") && lines.Contains("## 未完成（1）") && lines.Contains("## 往期遗留（1）"),
+        "周报应分已完成、未完成和往期遗留三段并带数量");
+    Assert(lines.IndexOf("- 11-30 周一 改 图 表") < lines.IndexOf("- 12-01 周二 写方案"), "同一段内应按日期排序且文本折成单行");
+    Assert(lines.Contains("- 12-02 周三 评审") && lines.Contains("- 11-27 周五 上周遗留"), "未完成与遗留应列出日期和星期");
+    Assert(!report.Contains("下周事项") && !report.Contains("例会") && !report.Contains("无日期旧数据") && !report.Contains("上周已完成"),
+        "未来日期、行程、无日期和往期已完成的条目不应进入周报");
+
+    var empty = TodoReportRules.BuildWeeklyReport(new TodoWidgetState(), monday);
+    Assert(empty.EndsWith("本周没有待办记录。", StringComparison.Ordinal), "没有记录时应给出空周提示");
+    Assert(new TodoWidgetState().CarryOverIncomplete, "新待办卡片应默认开启未完成跨天保留");
 }
 
 static void TestLegacyTodoSampleMigration()

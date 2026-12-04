@@ -2506,6 +2506,44 @@ public partial class TodoWidgetWindow : WidgetWindowBase
         _lastMovedItem = item;
         _lastMovedFrom = from;
         _lastMovedOrder = previousOrder;
+        MoveToastUndoButton.Visibility = Visibility.Visible;
+        MoveToastText.Text = message;
+        MoveToast.Visibility = Visibility.Visible;
+        _moveToastTimer ??= new DispatcherTimer { Interval = TimeSpan.FromSeconds(3.5) };
+        _moveToastTimer.Tick -= HideMoveToast;
+        _moveToastTimer.Tick += HideMoveToast;
+        _moveToastTimer.Stop();
+        _moveToastTimer.Start();
+    }
+
+    protected override void PopulateContextMenu(System.Windows.Controls.ContextMenu menu)
+    {
+        var thisWeek = new System.Windows.Controls.MenuItem { Header = "复制本周周报" };
+        thisWeek.Click += (_, _) => CopyWeeklyReport(weeksBack: 0);
+        var lastWeek = new System.Windows.Controls.MenuItem { Header = "复制上周周报" };
+        lastWeek.Click += (_, _) => CopyWeeklyReport(weeksBack: 1);
+        menu.Items.Add(new System.Windows.Controls.Separator());
+        menu.Items.Add(thisWeek);
+        menu.Items.Add(lastWeek);
+    }
+
+    private void CopyWeeklyReport(int weeksBack)
+    {
+        CaptureState();
+        var weekStart = WeeklyCalendarRules.WeekStartOf(DateTime.Today, State.WeekStartsOnSunday).AddDays(-7 * weeksBack);
+        var report = TodoReportRules.BuildWeeklyReport(State, weekStart);
+        string message;
+        try
+        {
+            System.Windows.Clipboard.SetText(report);
+            message = weeksBack == 0 ? "已复制本周周报" : "已复制上周周报";
+        }
+        catch (System.Runtime.InteropServices.ExternalException)
+        {
+            message = "剪贴板正被占用，请稍后重试";
+        }
+
+        MoveToastUndoButton.Visibility = Visibility.Collapsed;
         MoveToastText.Text = message;
         MoveToast.Visibility = Visibility.Visible;
         _moveToastTimer ??= new DispatcherTimer { Interval = TimeSpan.FromSeconds(3.5) };

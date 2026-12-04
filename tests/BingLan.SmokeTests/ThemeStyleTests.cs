@@ -1805,6 +1805,7 @@ internal static class ThemeStyleTests
         var todoWidget = new TodoWidgetState
         {
             WeeklyView = false,
+            CarryOverIncomplete = false,
             Items =
             [
                 new TodoItemState { Text = "机密待办一", Date = today, Kind = TodoItemKind.Todo },
