@@ -223,6 +223,7 @@ internal static class MemoryOptimizationTests
             // GetOrLoadSync must NOT drop an active concurrent GetOrLoadAsync Inflight entry.
             halfA.Freeze();
             halfB.Freeze();
+            LauncherIconCacheTests.Run();
             Check(!string.Equals(LauncherIconCache.KeyForFileBoxPath(@"C:\test.exe"), "C:\\test.exe\0\0", StringComparison.Ordinal),
                 "FileBox 缓存键命名空间应与总览卡可能含 48px DockAppResolver 的键隔离");
 

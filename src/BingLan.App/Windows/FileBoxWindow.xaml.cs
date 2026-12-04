@@ -2626,7 +2626,13 @@ public partial class FileBoxWindow : WidgetWindowBase
 
         var token = _closeCts.Token;
         var snapshots = tiles
-            .Select(tile => (Tile: tile, tile.Mapping, NeedIcon: forceReloadIcon || (loadMissingIcons && tile.Icon is null)))
+            .Select(tile =>
+            {
+                var needIcon = forceReloadIcon || (loadMissingIcons && tile.Icon is null);
+                var iconRequest = needIcon ? tile.BeginIconProbe() : 0;
+                var statusRequest = tile.BeginStatusProbe();
+                return (Tile: tile, tile.Mapping, NeedIcon: needIcon, IconRequest: iconRequest, StatusRequest: statusRequest);
+            })
             .ToArray();
 
         try
@@ -2638,13 +2644,13 @@ public partial class FileBoxWindow : WidgetWindowBase
             return;
         }
 
-        (FileTile Tile, bool IsMissing, ImageSource? Icon, bool HasIconUpdate)[] results;
+        (FileTile Tile, bool IsMissing, ImageSource? Icon, bool HasIconUpdate, long IconRequest, long StatusRequest)[] results;
         try
         {
             results = await Task.Run(() =>
             {
-                var computed = new List<(FileTile, bool, ImageSource?, bool)>(snapshots.Length);
-                foreach (var (tile, mapping, needIcon) in snapshots)
+                var computed = new List<(FileTile, bool, ImageSource?, bool, long, long)>(snapshots.Length);
+                foreach (var (tile, mapping, needIcon, iconRequest, statusRequest) in snapshots)
                 {
                     if (token.IsCancellationRequested)
                     {
@@ -2666,7 +2672,7 @@ public partial class FileBoxWindow : WidgetWindowBase
                             icon = null;
                         }
                     }
-                    computed.Add((tile, isMissing, icon, needIcon));
+                    computed.Add((tile, isMissing, icon, needIcon, iconRequest, statusRequest));
                 }
                 return computed.ToArray();
             }, token);
@@ -2685,13 +2691,9 @@ public partial class FileBoxWindow : WidgetWindowBase
             return;
         }
 
-        foreach (var (tile, isMissing, icon, hasIconUpdate) in results)
+        foreach (var (tile, isMissing, icon, hasIconUpdate, iconRequest, statusRequest) in results)
         {
-            tile.IsMissing = isMissing;
-            if (hasIconUpdate)
-            {
-                tile.Icon = icon;
-            }
+            tile.ApplyProbeResult(isMissing, icon, hasIconUpdate, iconRequest, statusRequest);
         }
     }
 
@@ -3150,6 +3152,25 @@ public partial class FileBoxWindow : WidgetWindowBase
         public string Path { get; }
         public bool IsShellEntry { get; }
         public string SourceLabel { get; }
+
+        private long _iconRequest;
+        private long _statusRequest;
+
+        internal long BeginIconProbe() => ++_iconRequest;
+        internal long BeginStatusProbe() => ++_statusRequest;
+
+        internal void ApplyProbeResult(bool isMissing, ImageSource? icon, bool hasIconUpdate, long iconRequest, long statusRequest)
+        {
+            if (statusRequest == _statusRequest)
+            {
+                IsMissing = isMissing;
+            }
+            // A completed batch may reach the UI after a newer one-tile refresh.
+            if (hasIconUpdate && iconRequest == _iconRequest)
+            {
+                Icon = icon;
+            }
+        }
 
         private string _name;
         public string Name => _name;

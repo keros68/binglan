@@ -17,9 +17,15 @@ internal static class LauncherIconCache
     private static readonly Dictionary<string, CacheEntry> Icons = new(StringComparer.OrdinalIgnoreCase);
     private static readonly LinkedList<string> AccessOrder = new();
     private static readonly Dictionary<string, Task<ImageSource?>> Inflight = new(StringComparer.OrdinalIgnoreCase);
+    // Tokens live only while loaders are active, so repeatedly refreshing distinct keys leaves no history.
+    private static readonly Dictionary<string, LoadGeneration> ActiveLoads = new(StringComparer.OrdinalIgnoreCase);
     private static System.Threading.Timer? _idleTrimTimer;
     private static bool _idleTrimArmed;
-    private static long _generation;
+
+    private sealed class LoadGeneration
+    {
+        public int ActiveCount { get; set; }
+    }
 
     private sealed class CacheEntry(ImageSource icon, LinkedListNode<string> node, long lastAccessedTick)
     {
@@ -69,7 +75,7 @@ internal static class LauncherIconCache
     /// </summary>
     internal static ImageSource? GetOrLoadSync(string key, Func<ImageSource?> loader)
     {
-        long generation;
+        LoadGeneration generation;
         lock (Gate)
         {
             if (Icons.TryGetValue(key, out var found))
@@ -77,13 +83,22 @@ internal static class LauncherIconCache
                 TouchLocked(found, Environment.TickCount64);
                 return found.Icon;
             }
-            generation = _generation;
+            generation = BeginLoadLocked(key);
         }
 
-        var loaded = loader();
-        if (loaded is System.Windows.Freezable { IsFrozen: false, CanFreeze: true } freezable)
+        ImageSource? loaded;
+        try
         {
-            freezable.Freeze();
+            loaded = loader();
+            if (loaded is System.Windows.Freezable { IsFrozen: false, CanFreeze: true } freezable)
+            {
+                freezable.Freeze();
+            }
+        }
+        catch
+        {
+            _ = StoreIcon(key, null, generation);
+            throw;
         }
         return StoreIcon(key, loaded, generation);
     }
@@ -95,7 +110,7 @@ internal static class LauncherIconCache
     internal static Task<ImageSource?> GetOrLoadAsync(string key, Func<Task<ImageSource?>> loader)
     {
         TaskCompletionSource<ImageSource?> created;
-        long generation;
+        LoadGeneration generation;
         lock (Gate)
         {
             if (Icons.TryGetValue(key, out var found))
@@ -107,7 +122,7 @@ internal static class LauncherIconCache
             {
                 return existing;
             }
-            generation = _generation;
+            generation = BeginLoadLocked(key);
             created = new TaskCompletionSource<ImageSource?>(TaskCreationOptions.RunContinuationsAsynchronously);
             Inflight[key] = created.Task;
         }
@@ -120,7 +135,7 @@ internal static class LauncherIconCache
         string key,
         Func<Task<ImageSource?>> loader,
         TaskCompletionSource<ImageSource?> tcs,
-        long generation)
+        LoadGeneration generation)
     {
         ImageSource? resolved = null;
         try
@@ -138,20 +153,22 @@ internal static class LauncherIconCache
         }
     }
 
-    private static ImageSource? StoreIcon(string key, ImageSource? icon, long expectedGeneration)
+    private static LoadGeneration BeginLoadLocked(string key)
     {
-        if (icon is null)
+        if (!ActiveLoads.TryGetValue(key, out var generation))
         {
-            return null;
+            generation = new LoadGeneration();
+            ActiveLoads[key] = generation;
         }
+        generation.ActiveCount++;
+        return generation;
+    }
 
+    private static ImageSource? StoreIcon(string key, ImageSource? icon, LoadGeneration expectedGeneration)
+    {
         lock (Gate)
         {
-            if (expectedGeneration != _generation)
-            {
-                return icon;
-            }
-            return StoreIconLocked(key, icon);
+            return CompleteLoadLocked(key, icon, expectedGeneration);
         }
     }
 
@@ -159,7 +176,7 @@ internal static class LauncherIconCache
         string key,
         Task<ImageSource?> expectedTask,
         ImageSource? icon,
-        long expectedGeneration)
+        LoadGeneration expectedGeneration)
     {
         lock (Gate)
         {
@@ -167,12 +184,22 @@ internal static class LauncherIconCache
             {
                 Inflight.Remove(key);
             }
-            if (icon is null || expectedGeneration != _generation)
-            {
-                return icon;
-            }
-            return StoreIconLocked(key, icon);
+            return CompleteLoadLocked(key, icon, expectedGeneration);
         }
+    }
+
+    private static ImageSource? CompleteLoadLocked(string key, ImageSource? icon, LoadGeneration expectedGeneration)
+    {
+        if (!ActiveLoads.TryGetValue(key, out var current) || !ReferenceEquals(current, expectedGeneration))
+        {
+            // An older caller may still display its own result, but it cannot repopulate the cache.
+            return Icons.TryGetValue(key, out var fresh) ? fresh.Icon : icon;
+        }
+        if (--current.ActiveCount == 0)
+        {
+            ActiveLoads.Remove(key);
+        }
+        return icon is null ? null : StoreIconLocked(key, icon);
     }
 
     private static ImageSource StoreIconLocked(string key, ImageSource icon)
@@ -203,6 +230,8 @@ internal static class LauncherIconCache
     {
         lock (Gate)
         {
+            ActiveLoads.Remove(key);
+            Inflight.Remove(key);
             if (Icons.Remove(key, out var existing))
             {
                 AccessOrder.Remove(existing.Node);
@@ -218,7 +247,7 @@ internal static class LauncherIconCache
     {
         lock (Gate)
         {
-            _generation++;
+            ActiveLoads.Clear();
             Icons.Clear();
             AccessOrder.Clear();
             Inflight.Clear();

@@ -25,6 +25,7 @@ internal sealed class CleanDesktopAdapter : IDisposable
     private static readonly TimeSpan TakeoverCheckInterval = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan ExitRestoreTimeout = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan MachineLockTimeout = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan VisibilityQueryTimeout = TimeSpan.FromSeconds(2);
     private static readonly SemaphoreSlim ShellGate = new(1, 1);
 
     // Shared with the --restore-taskbar process, so an uninstall or update restore never
@@ -138,7 +139,7 @@ internal sealed class CleanDesktopAdapter : IDisposable
         {
             return IsActive ? DesktopIconsVisibility.Hidden : DesktopIconsVisibility.Visible;
         }
-        return await RunShellStaAsync(() =>
+        return await ReadVisibilityWithTimeoutAsync(() =>
         {
             try
             {
@@ -152,7 +153,7 @@ internal sealed class CleanDesktopAdapter : IDisposable
                 // Explorer may be restarting; keep failure distinct from visible icons.
                 return DesktopIconsVisibility.Unknown;
             }
-        }, cancellationToken).ConfigureAwait(false);
+        }, VisibilityQueryTimeout, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -546,6 +547,25 @@ internal sealed class CleanDesktopAdapter : IDisposable
         finally
         {
             ShellGate.Release();
+        }
+    }
+
+    internal static async Task<DesktopIconsVisibility> ReadVisibilityWithTimeoutAsync(
+        Func<DesktopIconsVisibility> read,
+        TimeSpan timeout,
+        CancellationToken cancellationToken = default)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(timeout);
+        try
+        {
+            // Explorer may outlive the read deadline. The worker keeps ShellGate until it exits,
+            // while requests that time out in the queue never start a second Shell call.
+            return await RunShellStaAsync(read, deadline.Token).WaitAsync(deadline.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (deadline.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            return DesktopIconsVisibility.Unknown;
         }
     }
 
