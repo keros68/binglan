@@ -67,10 +67,12 @@ public static class TaskbarCompatibility
             return new(false, "对比度主题开启时保持系统默认外观");
         }
 
-        // 26300.9711 passed the XAML lifecycle checks. On 26300.9974 Explorer
-        // fail-fasts during diagnostics root enumeration on preview replacement.
+        // 26300.9711 and 26300.9974 passed the XAML lifecycle checks (visual effect, normal
+        // exit, host kill and Explorer restart). Other 26300 revisions are unverified:
+        // an earlier adapter made Explorer fail-fast on 26300.9974, so a revision that
+        // was not checked, or cannot be read, falls back to window blur.
         if (mode == TaskbarMode.Transparent && environment.WindowsBuild == 26300
-            && environment.WindowsUpdateRevision != 9711)
+            && environment.WindowsUpdateRevision is not (9711 or 9974))
         {
             return new(true, "此 Windows 修订版暂用模糊，以保持资源管理器稳定", TaskbarMode.Blur);
         }

@@ -2803,10 +2803,11 @@ static void TestTaskbarCompatibility()
         ready with { WindowsBuild = 26300, WindowsUpdateRevision = 9711 }) is { IsSupported: true, SubstituteMode: null },
         "已验证的 26300.9711 应支持 XAML 透明");
     var affected = ready with { WindowsBuild = 26300, WindowsUpdateRevision = 9974 };
-    Assert(TaskbarCompatibility.Assess(TaskbarMode.Transparent, affected).SubstituteMode == TaskbarMode.Blur
-        && TaskbarCompatibility.Assess(TaskbarMode.Transparent, affected with { WindowsUpdateRevision = null }).SubstituteMode == TaskbarMode.Blur
+    Assert(TaskbarCompatibility.Assess(TaskbarMode.Transparent, affected) is { IsSupported: true, SubstituteMode: null },
+        "真机验证过的 26300.9974 应支持 XAML 透明");
+    Assert(TaskbarCompatibility.Assess(TaskbarMode.Transparent, affected with { WindowsUpdateRevision = null }).SubstituteMode == TaskbarMode.Blur
         && TaskbarCompatibility.Assess(TaskbarMode.Transparent, affected with { WindowsUpdateRevision = 9975 }).SubstituteMode == TaskbarMode.Blur,
-        "26300.9974、未验证或无法确认的 26300 修订号应使用窗口模糊");
+        "未验证或无法确认的 26300 修订号应使用窗口模糊");
     Assert(TaskbarCompatibility.Assess(TaskbarMode.SmartHide, affected).SubstituteMode is null
         && TaskbarCompatibility.Assess(TaskbarMode.SystemDefault, affected).SubstituteMode is null,
         "原生任务栏的其他模式不需要 XAML 会话");
