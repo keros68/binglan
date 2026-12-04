@@ -1217,7 +1217,7 @@
                     </Grid.ColumnDefinitions>
                     <StackPanel>
                         <TextBlock Style="{StaticResource PageTitleStyle}" Text="桌面卡片"/>
-                        <TextBlock x:Name="ComponentsPageSubtitle" Style="{StaticResource PageSubtitleStyle}" Text="选择一张卡片，在右侧调整显示、内容和外观；修改立即生效。"/>
+                        <TextBlock x:Name="ComponentsPageSubtitle" Style="{StaticResource PageSubtitleStyle}" Text="选择卡片在右侧调整，修改立即生效。"/>
                     </StackPanel>
                     <StackPanel x:Name="ComponentCreationButtons" Grid.Column="1" VerticalAlignment="Bottom" Margin="16,0,0,6" Orientation="Horizontal">
                         <Button x:Name="AddTodoButton" AutomationProperties.Name="新建待办便签" Click="AddTodo_Click">
@@ -1370,7 +1370,7 @@
                                 <TextBlock x:Name="SelectedComponentCaptionText"
                                            Margin="0,2,0,0"
                                            Style="{StaticResource CaptionStyle}"
-                                           Text="未锁定时可直接拖动桌面空白区。"/>
+                                           Text="未锁定时可拖动桌面空白区。"/>
                                 <Grid x:Name="BuiltInComponentTitleRow"
                                       Margin="0,10,0,0"
                                       Visibility="Collapsed"
@@ -1467,7 +1467,7 @@
                                 <TextBlock x:Name="SelectedWidgetCaptionText"
                                            Margin="0,2,0,0"
                                            Style="{StaticResource CaptionStyle}"
-                                           Text="未锁定时可直接拖动空白区；修改名称后立即同步到桌面卡片。"/>
+                                           Text="未锁定时可拖动空白区；改名后立即同步。"/>
                                 <Grid x:Name="SelectedWidgetTitleRow" Margin="0,10,0,0">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="Auto"/>
@@ -1559,7 +1559,6 @@
                                         </local:SettingsRow>
                                         <local:SettingsRow x:Name="UnclaimedPanelEnabledRow"
                                                            Header="显示未归类（未收纳）文件"
-                                                           Description="尚未放进收纳盒的桌面项目显示在未归类区"
                                                            local:SettingsSearch.Keywords="未归类 未收纳 显示 隐藏 开关">
                                             <CheckBox x:Name="UnclaimedPanelEnabledCheckBox"
                                                       AutomationProperties.Name="显示未归类文件"
@@ -1570,7 +1569,7 @@
                                         <local:SettingsRow x:Name="UnclaimedPanelFramelessRow"
                                                            Style="{StaticResource NestedSettingsRowStyle}"
                                                            Header="仅显示未收纳图标（隐藏底纹和边框）"
-                                                           Description="未收纳文件直接显示在壁纸上，拖拽或右键图标可显示边框并整理"
+                                                           Description="拖拽或右键图标可显示边框并整理"
                                                            local:SettingsSearch.Keywords="未归类 未收纳 无底纹 透明 仅显示图标">
                                             <CheckBox x:Name="UnclaimedPanelFramelessCheckBox"
                                                       AutomationProperties.Name="未归类文件隐藏底纹和边框"
@@ -1580,7 +1579,7 @@
                                         </local:SettingsRow>
                                         <local:SettingsRow x:Name="UnclaimedPanelCleanDesktopRow"
                                                            Header="桌面上的原图标"
-                                                           Description="未归类区随「隐藏 Windows 桌面图标」出现；退出冰蓝桌面时自动恢复"
+                                                           Description="开启「隐藏 Windows 桌面图标」后显示未归类区，退出时恢复"
                                                            local:SettingsSearch.Keywords="清爽桌面 隐藏桌面图标 桌面图标">
                                             <Button Content="前往隐藏桌面图标"
                                                     Click="GoToCleanDesktop_Click"/>
@@ -1616,7 +1615,6 @@
                                                      local:SettingsSearch.Title="音频频谱">
                                     <local:SettingsRow x:Name="SpectrumStyleRow"
                                                        Header="频谱样式"
-                                                       Description="静音时显示一条细线，播放时音柱向上伸展"
                                                        local:SettingsSearch.Keywords="频谱 音频 样式 细线 音柱 镜像 曲线">
                                         <ComboBox x:Name="SpectrumStyleSelector"
                                                   Width="160"
@@ -1629,7 +1627,6 @@
                                     </local:SettingsRow>
                                     <local:SettingsRow x:Name="SpectrumBarWidthRow"
                                                        Header="柱宽"
-                                                       Description="数值越小，柱体越细"
                                                        local:SettingsSearch.Keywords="频谱 音频 柱宽 宽度 粗细">
                                         <StackPanel Orientation="Horizontal">
                                             <Slider x:Name="SpectrumBarWidthSlider"
@@ -1653,7 +1650,6 @@
                                     </local:SettingsRow>
                                     <local:SettingsRow x:Name="SpectrumBaselineRow"
                                                        Header="静音底线"
-                                                       Description="没有声音时显示的横线"
                                                        local:SettingsSearch.Keywords="频谱 音频 底线 白线 细线 静音 隐藏">
                                         <CheckBox x:Name="SpectrumBaselineCheckBox"
                                                   AutomationProperties.Name="显示频谱静音底线"
@@ -1687,7 +1683,7 @@
                                             local:SettingsSearch.Title="时间与问候">
                                     <TextBlock Style="{StaticResource SectionHeaderStyle}" Text="时间与问候"/>
                                     <local:SettingsGroup>
-                                        <local:SettingsRow Header="问候称呼" Description="显示在问候语里的名字" local:SettingsSearch.Keywords="名字 昵称">
+                                        <local:SettingsRow Header="问候称呼" local:SettingsSearch.Keywords="名字 昵称">
                                             <TextBox x:Name="GreetingNameEditor"
                                                      Width="220"
                                                      AutomationProperties.Name="问候称呼"
@@ -1721,7 +1717,6 @@
                                         </local:SettingsRow>
                                         <local:SettingsRow x:Name="ShowClockLunarDateRow"
                                                            Header="显示农历"
-                                                           Description="在日期旁显示农历月份与日期"
                                                            local:SettingsSearch.Keywords="时间 时钟 日期 农历 阴历">
                                             <CheckBox x:Name="ShowClockLunarDateCheckBox"
                                                       AutomationProperties.Name="显示农历"
@@ -1731,7 +1726,7 @@
                                         </local:SettingsRow>
                                         <local:SettingsRow x:Name="ClockLayoutRow"
                                                            Header="时钟版式"
-                                                           Description="选择时钟排版样式；已手动选择的字体、字号与文字颜色会继续保留"
+                                                           Description="切换时保留已设的字体、字号与颜色"
                                                            local:SettingsSearch.Keywords="时钟 预设 排版 经典 极简大数字 日期海报 纵向数字">
                                             <ComboBox x:Name="ClockLayoutSelector"
                                                       Width="168"
@@ -1745,7 +1740,6 @@
                                         </local:SettingsRow>
                                         <local:SettingsRow x:Name="ClockAlignmentRow"
                                                            Header="水平对齐"
-                                                           Description="调整时间和日期在卡片内的位置"
                                                            local:SettingsSearch.Keywords="时钟 时间日期 居中 左对齐 水平对齐 日期海报">
                                             <ComboBox x:Name="ClockAlignmentSelector"
                                                       Width="168"
@@ -1760,8 +1754,7 @@
                                     <TextBlock x:Name="DisplaySettingsStatusText"
                                                Margin="2,6,0,0"
                                                AutomationProperties.LiveSetting="Polite"
-                                               Style="{StaticResource CaptionStyle}"
-                                               Text="修改后立即生效"/>
+                                               Style="{StaticResource CaptionStyle}"/>
                                 </StackPanel>
 
                                 <StackPanel x:Name="WeatherContentSettingsCard"
@@ -1830,14 +1823,13 @@
                                             <TextBlock Grid.Row="4"
                                                        Margin="0,12,0,0"
                                                        Style="{StaticResource CaptionStyle}">
-                                                <Run Text="优先查内置城市库。预报按所选城市查询。"/>
-                                                <Run Text="在线地名来自 "/>
+                                                <Run Text="优先查内置库；地名来自 "/>
                                                 <Hyperlink NavigateUri="https://www.geonames.org/" RequestNavigate="CityAttribution_RequestNavigate">GeoNames</Hyperlink>
-                                                <Run Text="，由 "/>
+                                                <Run Text="，搜索与预报由 "/>
                                                 <Hyperlink NavigateUri="https://open-meteo.com/" RequestNavigate="CityAttribution_RequestNavigate">Open-Meteo</Hyperlink>
-                                                <Run Text=" 提供城市搜索（"/>
+                                                <Run Text="（"/>
                                                 <Hyperlink NavigateUri="https://creativecommons.org/licenses/by/4.0/" RequestNavigate="CityAttribution_RequestNavigate">CC BY 4.0</Hyperlink>
-                                                <Run Text="）和天气预报。备用地名数据 © "/>
+                                                <Run Text="）提供；备用数据 © "/>
                                                 <Hyperlink NavigateUri="https://www.openstreetmap.org/copyright" RequestNavigate="CityAttribution_RequestNavigate">OpenStreetMap 贡献者</Hyperlink>
                                                 <Run Text="。"/>
                                             </TextBlock>
@@ -1865,7 +1857,7 @@
                                         <StackPanel>
                                             <TextBlock Margin="0,0,0,10"
                                                        Style="{StaticResource CaptionStyle}"
-                                                       Text="选中一项后可换图标、改名称和位置；位置可以是文件夹、程序或文件。最多 12 个。"/>
+                                                       Text="选中条目后可编辑，最多 12 个。"/>
                                             <ListBox x:Name="QuickPlaceList"
                                                      MaxHeight="210"
                                                      AutomationProperties.Name="快捷入口列表"
@@ -1963,7 +1955,7 @@
                                     <TextBlock Style="{StaticResource SectionHeaderStyle}" Text="周历"/>
                                     <local:SettingsGroup>
                                         <local:SettingsRow Header="周历显示周数"
-                                                           Description="周历视图一次展示几周（1~5 周，默认 4 周），修改立即生效"
+                                                           Description="默认 4 周"
                                                            local:SettingsSearch.Keywords="日历 周">
                                             <ComboBox x:Name="TodoWeekCountPicker"
                                                       Width="160"
@@ -1977,7 +1969,6 @@
                                             </ComboBox>
                                         </local:SettingsRow>
                                         <local:SettingsRow Header="每周起始日"
-                                                           Description="选择周历第一列从周一开始还是周日开始，修改立即生效"
                                                            local:SettingsSearch.Keywords="日历 周 周一 周日 星期 起始">
                                             <ComboBox x:Name="TodoWeekStartPicker"
                                                       Width="160"
@@ -1988,7 +1979,7 @@
                                             </ComboBox>
                                         </local:SettingsRow>
                                         <local:SettingsRow Header="未完成待办跨天保留"
-                                                           Description="开启后前几天未完成的待办会自动留在今日列表，直到勾选完成或删除；也可在单条待办右键勾选“跨天常驻”"
+                                                           Description="开启后未完成项自动留到今日；右键单条待办也可设“跨天常驻”"
                                                            local:SettingsSearch.Keywords="永久待办 常驻待办 跨天 顺延 过期 未完成 保留 今日列表">
                                             <CheckBox x:Name="TodoCarryOverCheckBox"
                                                       AutomationProperties.Name="未完成待办跨天保留"
@@ -2062,7 +2053,7 @@
                                                 </Grid.ColumnDefinitions>
                                                 <TextBlock VerticalAlignment="Center"
                                                            Style="{StaticResource CaptionStyle}"
-                                                           Text="默认跟随全局外观，需要时在此给这张卡片单独设置"/>
+                                                           Text="默认跟随全局外观，可在此单独设置"/>
                                                 <Button x:Name="ComponentViewGlobalAppearanceButton"
                                                         Grid.Column="1"
                                                         Margin="12,0,0,0"
@@ -2073,15 +2064,13 @@
                                             </Grid>
                                         </Border>
                                         <local:SettingsRow x:Name="ComponentFollowSharedLookRow"
-                                                           Header="恢复跟随全局外观"
-                                                           Description="这张卡片的颜色改回外观样式页的设置">
+                                                           Header="恢复跟随全局外观">
                                             <Button x:Name="ComponentFollowSharedLookButton"
                                                     Content="恢复跟随"
                                                     AutomationProperties.Name="这张卡片恢复跟随全局外观"
                                                     Click="ComponentFollowSharedLook_Click"/>
                                         </local:SettingsRow>
                                         <local:SettingsRow x:Name="ComponentMaterialRow" Header="这张卡片的外观"
-                                                           Description="选“纯透明（无底板）”去掉背景板，文字直接浮在壁纸上"
                                                            local:SettingsSearch.Keywords="无底板 裸文字 透明 玻璃">
                                             <Border Style="{StaticResource SegmentHostStyle}">
                                                 <StackPanel Orientation="Horizontal">
@@ -2298,7 +2287,6 @@
                                     <local:SettingsGroup>
                                         <local:SettingsRow x:Name="FileBoxViewModeRow"
                                                            Header="显示为"
-                                                           Description="把常用文件归类放桌面上，只记路径不搬原文件。列表每行一个项目更省空间；图标用大图便于辨认，切换不影响映射内容"
                                                            local:SettingsSearch.Keywords="桌面分组盒 分组盒 文件盒 文件收纳盒 围栏 Fences 视图 图标 列表">
                                             <Border Style="{StaticResource SegmentHostStyle}">
                                                 <StackPanel Orientation="Horizontal">
@@ -2316,7 +2304,7 @@
                                             </Border>
                                         </local:SettingsRow>
                                         <local:SettingsRow Header="鼠标离开后自动收起"
-                                                           Description="开启后展开文件收纳盒，鼠标移开满设定时间自动收起成标题条；在盒内悬停、打开菜单或对话框时不收起，收起后点标题条即可展开"
+                                                           Description="移开后收起为标题条，点标题条可展开"
                                                            local:SettingsSearch.Keywords="桌面分组盒 分组盒 文件盒 文件收纳盒 围栏 Fences 自动收起 折叠 抽屉 5秒 立即收起">
                                             <CheckBox x:Name="FileBoxAutoCollapseCheckBox"
                                                       AutomationProperties.Name="鼠标离开后自动收起"
@@ -2326,7 +2314,6 @@
                                         </local:SettingsRow>
                                         <local:SettingsRow x:Name="FileBoxAutoCollapseDelayRow"
                                                            Header="自动收起时间"
-                                                           Description="鼠标离开文件收纳盒后等待多久收起；“移开即收（0.5 秒）”兼顾干脆收回与防误触"
                                                            Visibility="Collapsed"
                                                            local:SettingsSearch.Keywords="自动收起时间 延迟 立即收起 移开即收 0.5秒 1秒 3秒 5秒 10秒">
                                             <ComboBox x:Name="FileBoxAutoCollapseDelayComboBox"
@@ -2341,7 +2328,6 @@
                                             </ComboBox>
                                         </local:SettingsRow>
                                         <local:SettingsRow Header="鼠标悬停标题栏自动展开"
-                                                           Description="收纳盒折叠成标题条后，鼠标悬停在标题栏片刻自动展开，无需点击；搭配“鼠标离开后自动收起”可实现抽屉式自动展开与收回"
                                                            local:SettingsSearch.Keywords="桌面分组盒 分组盒 文件盒 文件收纳盒 围栏 Fences 悬停展开 鼠标悬停 自动展开 标题栏 抽屉">
                                             <CheckBox x:Name="FileBoxHoverExpandCheckBox"
                                                       AutomationProperties.Name="鼠标悬停标题栏自动展开"
@@ -2350,7 +2336,7 @@
                                                       Unchecked="FileBoxHoverExpand_Changed"/>
                                         </local:SettingsRow>
                                         <local:SettingsRow Header="向上展开（标题栏在底部）"
-                                                           Description="折叠和展开时，标题栏保持在同一位置"
+                                                           Description="展开和折叠时标题栏位置不变"
                                                            local:SettingsSearch.Keywords="收纳盒 展开方向 向上 底部标题 抽屉">
                                             <CheckBox x:Name="FileBoxExpandUpwardCheckBox"
                                                       AutomationProperties.Name="向上展开（标题栏在底部）"
@@ -2360,7 +2346,7 @@
                                         </local:SettingsRow>
                                         <local:SettingsRow x:Name="FileBoxHideWhenIdleRow"
                                                            Header="平时全透明（移入显示）"
-                                                           Description="开启后平时整个文件收纳盒完全透明，鼠标移入或拖入文件时平滑显示；按“临时浮起文件收纳盒”快捷键或在设置中选中时也会显现"
+                                                           Description="拖入文件、按“临时浮起文件收纳盒”快捷键或在设置中选中时也会显示"
                                                            local:SettingsSearch.Keywords="桌面分组盒 文件收纳盒 全透明 透明 平时隐藏 移入显示 悬停显示 酷呆">
                                             <CheckBox x:Name="FileBoxHideWhenIdleCheckBox"
                                                       AutomationProperties.Name="平时全透明（移入显示）"
@@ -2370,7 +2356,6 @@
                                         </local:SettingsRow>
                                         <local:SettingsRow x:Name="FileBoxIdleHideDelayRow"
                                                            Header="移出后隐藏延迟"
-                                                           Description="鼠标离开文件收纳盒后等待多久重新隐藏"
                                                            Visibility="Collapsed"
                                                            local:SettingsSearch.Keywords="隐藏延迟 全透明 移入显示 0.2秒 0.5秒 1秒 2秒">
                                             <ComboBox x:Name="FileBoxIdleHideDelayComboBox"
@@ -2385,7 +2370,7 @@
                                         </local:SettingsRow>
                                         <local:SettingsRow x:Name="FileBoxEdgeDockRow"
                                                            Header="贴边隐藏"
-                                                           Description="吸附到屏幕左右外侧边收成细色条，鼠标移到屏幕边缘自动滑出、移开收回；未锁定时把收纳盒拖到屏幕左右边缘松手也可直接贴边（按住 Alt 跳过）"
+                                                           Description="贴靠屏幕左右边缘，移入滑出；拖到边缘可贴边，按住 Alt 跳过"
                                                            local:SettingsSearch.Keywords="贴边隐藏 靠边隐藏 屏幕边缘 桌面边缘 自动隐藏 侧边 抽屉 文件收纳盒 分组盒 酷呆">
                                             <CheckBox x:Name="FileBoxEdgeDockCheckBox"
                                                       AutomationProperties.Name="贴边隐藏"
@@ -2395,7 +2380,7 @@
                                         </local:SettingsRow>
                                         <local:SettingsRow x:Name="FileBoxGroupTabsRow"
                                                            Header="组合标签页"
-                                                           Description="切换标签页以分别设置各页的名称、视图与自动整理规则"
+                                                           Description="切换标签页后可分别调整该页设置"
                                                            Visibility="Collapsed"
                                                            local:SettingsSearch.Keywords="组合盒子 组合收纳盒 标签页 合并 移出 拆分 酷呆">
                                             <StackPanel Orientation="Horizontal">
@@ -2415,7 +2400,6 @@
                                         </local:SettingsRow>
                                         <local:SettingsRow x:Name="FileBoxHoverSwitchTabsRow"
                                                            Header="悬停标签自动切换"
-                                                           Description="开启后鼠标移到左侧标签上即可直接切换分类，无需点击"
                                                            Visibility="Collapsed"
                                                            local:SettingsSearch.Keywords="组合盒子 标签页 悬停切换 自动切换">
                                             <CheckBox x:Name="FileBoxHoverSwitchTabsCheckBox"
@@ -2426,7 +2410,7 @@
                                         </local:SettingsRow>
                                         <local:SettingsRow x:Name="FileBoxMergeIntoRow"
                                                            Header="合并到其他收纳盒"
-                                                           Description="把当前收纳盒作为标签页并入另一个盒子；也可直接把盒子拖到另一个盒子中央松手合并"
+                                                           Description="作为标签页并入目标收纳盒；也可拖到另一收纳盒中央合并"
                                                            Visibility="Collapsed"
                                                            local:SettingsSearch.Keywords="组合盒子 合并收纳盒 标签页 酷呆">
                                             <StackPanel Orientation="Horizontal">
@@ -2440,7 +2424,7 @@
                                             </StackPanel>
                                         </local:SettingsRow>
                                         <local:SettingsRow Header="桌面上的原图标"
-                                                           Description="收纳只记路径不搬原文件。要隐藏 Windows 桌面图标，请开启“隐藏 Windows 桌面图标”；退出冰蓝桌面时自动恢复"
+                                                           Description="收纳只记路径，不移动原文件；隐藏的桌面图标在退出时恢复"
                                                            local:SettingsSearch.Keywords="清爽桌面 隐藏桌面图标 桌面图标">
                                             <Button x:Name="GoToCleanDesktopButton"
                                                     Content="前往隐藏桌面图标"
@@ -2456,7 +2440,7 @@
                                     <Expander.Header>
                                         <StackPanel>
                                             <TextBlock Style="{StaticResource FoldTitleStyle}" Text="更多选项"/>
-                                            <TextBlock Style="{StaticResource CaptionStyle}" Text="自动整理收纳与原文件选项"/>
+                                            <TextBlock Style="{StaticResource CaptionStyle}" Text="自动整理与原文件"/>
                                         </StackPanel>
                                     </Expander.Header>
                                     <StackPanel>
@@ -2469,7 +2453,7 @@
                                                 <StackPanel>
                                                     <TextBlock Margin="0,0,0,10"
                                                                Style="{StaticResource CaptionStyle}"
-                                                               Text="点击文件收纳盒底部的“自动整理”时，桌面上这些类型的项目会放进这个盒子。几个盒子都勾选同一类型时，放进列表中靠前的盒子。"/>
+                                                               Text="点“自动整理”时收纳所选类型；多个盒子同选时放进列表中靠前的盒子。"/>
                                                     <WrapPanel x:Name="FileBoxCollectTypes"/>
                                                     <StackPanel Margin="0,10,0,0" Orientation="Horizontal">
                                                         <TextBlock Width="92" VerticalAlignment="Center" Text="其他扩展名"/>
@@ -2492,7 +2476,7 @@
                                             </StackPanel>
                                             <local:SettingsRow x:Name="FileBoxAutomationRow"
                                                                Header="文件收纳盒自动刷新"
-                                                               Description="自动收纳符合规则的新桌面项目，只记路径不搬原文件；关闭时新项目留在桌面或「未归类」区"
+                                                               Description="自动收纳符合规则的新文件；关闭后留在桌面或「未归类」区"
                                                                local:SettingsSearch.Keywords="桌面分组盒 分组盒 文件盒 文件收纳盒 围栏 Fences 分组盒自动刷新 收纳 刷新">
                                                 <CheckBox x:Name="FileBoxAutomationCheckBox"
                                                           AutomationProperties.Name="文件收纳盒自动刷新"
@@ -2501,7 +2485,7 @@
                                                           Unchecked="FileBoxAutomationCheckBox_Changed"/>
                                             </local:SettingsRow>
                                             <local:SettingsRow Header="允许从文件收纳盒删除原文件"
-                                                               Description="默认关闭；每次删除前确认，并移入回收站；对所有文件收纳盒生效"
+                                                               Description="默认关闭；删除前确认并移入回收站，对所有文件收纳盒生效"
                                                                local:SettingsSearch.Keywords="桌面分组盒 分组盒 文件盒 文件收纳盒 围栏 Fences 允许从分组盒删除原文件 删除 回收站">
                                                 <CheckBox x:Name="FileBoxDeleteOriginalsCheckBox"
                                                           AutomationProperties.Name="允许从文件收纳盒删除原文件"
@@ -2511,7 +2495,7 @@
                                             </local:SettingsRow>
                                             <local:SettingsRow x:Name="FileBoxUnclaimedRow"
                                                                Header="显示未归类（未收纳）文件"
-                                                               Description="开启「隐藏 Windows 桌面图标」后默认显示尚未放进收纳盒的桌面项目"
+                                                               Description="开启「隐藏 Windows 桌面图标」后默认显示"
                                                                local:SettingsSearch.Keywords="未归类 未收纳 桌面图标 文件收纳盒 透明板块">
                                                 <CheckBox x:Name="FileBoxUnclaimedCheckBox"
                                                           AutomationProperties.Name="文件收纳盒页显示未归类文件"
@@ -2522,7 +2506,7 @@
                                             <local:SettingsRow x:Name="FileBoxUnclaimedFramelessRow"
                                                                Style="{StaticResource NestedSettingsRowStyle}"
                                                                Header="仅显示未收纳图标（隐藏底纹和边框）"
-                                                               Description="默认开启：未收纳文件直接显示在壁纸上，拖拽或右键图标可显示边框并整理"
+                                                               Description="默认开启；拖拽或右键图标可显示边框并整理"
                                                                local:SettingsSearch.Keywords="未归类 未收纳 无底纹 透明 透明板块 仅显示图标">
                                                 <CheckBox x:Name="FileBoxUnclaimedFramelessCheckBox"
                                                           AutomationProperties.Name="文件收纳盒页未归类文件隐藏底纹和边框"
@@ -2555,7 +2539,7 @@
                                                 </Grid.ColumnDefinitions>
                                                 <TextBlock VerticalAlignment="Center"
                                                            Style="{StaticResource CaptionStyle}"
-                                                           Text="默认跟随全局外观，需要时在此给这张卡片单独设置"/>
+                                                           Text="默认跟随全局外观，可在此单独设置"/>
                                                 <Button x:Name="SelectedWidgetViewGlobalAppearanceButton"
                                                         Grid.Column="1"
                                                         Margin="12,0,0,0"
@@ -2566,8 +2550,7 @@
                                             </Grid>
                                         </Border>
                                         <local:SettingsRow x:Name="SelectedWidgetFollowSharedLookRow"
-                                                           Header="恢复跟随全局外观"
-                                                           Description="这张卡片的颜色改回外观样式页的设置">
+                                                           Header="恢复跟随全局外观">
                                             <Button x:Name="SelectedWidgetFollowSharedLookButton"
                                                     Content="恢复跟随"
                                                     AutomationProperties.Name="这张卡片恢复跟随全局外观"
@@ -2583,8 +2566,7 @@
                                 <TextBlock x:Name="ComponentSettingsStatusText"
                                            Margin="2,10,0,0"
                                            AutomationProperties.LiveSetting="Polite"
-                                           Style="{StaticResource CaptionStyle}"
-                                           Text="修改后立即生效"/>
+                                           Style="{StaticResource CaptionStyle}"/>
                             </StackPanel>
                         </ScrollViewer>
                     </Grid>
