@@ -146,7 +146,6 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <DataTrigger Binding="{Binding IsActive}" Value="True">
-                                <Setter TargetName="TabSurface" Property="Background" Value="{DynamicResource CardInteractiveSelectedBrush}"/>
                                 <Setter TargetName="TabLabel" Property="Opacity" Value="1"/>
                                 <Setter TargetName="TabLabel" Property="FontWeight" Value="SemiBold"/>
                                 <Setter TargetName="ActiveIndicator" Property="Visibility" Value="Visible"/>
@@ -229,7 +228,7 @@
                     <!-- 选中高亮垫在内容之下，与悬停/焦点背景互不争用同一属性。 -->
                     <Border x:Name="SelectionHighlight"
                             Grid.RowSpan="2"
-                            Background="{DynamicResource CardInteractiveSelectedBrush}"
+                            Background="Transparent"
                             BorderBrush="{DynamicResource CardSelectionBorderBrush}"
                             BorderThickness="1.5"
                             CornerRadius="{Binding ItemCornerRadius, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
@@ -328,7 +327,7 @@
                 <Grid>
                     <!-- 选中高亮垫在内容之下，与悬停/焦点背景互不争用同一属性。 -->
                     <Border x:Name="SelectionHighlight"
-                            Background="{DynamicResource CardInteractiveSelectedBrush}"
+                            Background="Transparent"
                             BorderBrush="{DynamicResource CardSelectionBorderBrush}"
                             BorderThickness="1.5"
                             CornerRadius="{Binding ItemCornerRadius, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"

@@ -826,6 +826,45 @@ internal static class UpdateServiceTests
             $"tag API 限流且降级失败时必须保留 RetryAfterUtc={resetUtc}，实际={partialResult.RetryAfterUtc}");
     }
 
+    internal static void TestLeftoverCleanup()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "BingLan-LeftoverTest-" + Guid.NewGuid().ToString("N"));
+        var downloads = Path.Combine(root, "dl");
+        var logs = Path.Combine(root, "logs");
+        Directory.CreateDirectory(downloads);
+        Directory.CreateDirectory(logs);
+        try
+        {
+            var stranger = Path.Combine(downloads, "notes.txt");
+            File.WriteAllText(stranger, "keep");
+            File.WriteAllText(Path.Combine(downloads, "BingLan-Setup-0.9.7.exe"), "old");
+            File.WriteAllText(Path.Combine(downloads, "BingLan-Setup-0.9.8.exe"), "new");
+            var start = DateTime.UtcNow.AddHours(-10);
+            for (var i = 0; i < 5; i++)
+            {
+                var log = Path.Combine(logs, $"update-install-{i}.log");
+                File.WriteAllText(log, "log");
+                File.SetLastWriteTimeUtc(log, start.AddHours(i));
+            }
+            File.WriteAllText(Path.Combine(logs, "startup.log"), "keep");
+
+            var removed = UpdateLeftoverCleaner.Clean(downloads, logs);
+            Check(removed == 6, "清掉 2 个安装包和 4 份较旧的安装日志");
+            Check(!Directory.EnumerateFiles(downloads, "BingLan-Setup-*.exe").Any() && File.Exists(stranger),
+                "安装包全部清理，其他文件不动");
+            Check(Directory.EnumerateFiles(logs, "update-install-*.log").Select(Path.GetFileName).Order()
+                    .SequenceEqual(["update-install-4.log"])
+                && File.Exists(Path.Combine(logs, "startup.log")),
+                "只保留最新 1 份安装日志，其他日志不动");
+            Check(UpdateLeftoverCleaner.Clean(Path.Combine(root, "missing"), Path.Combine(root, "missing2")) == 0,
+                "目录不存在时安静跳过");
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
     internal static void TestVerifiedDownload()
     {
         var directory = Path.Combine(Path.GetTempPath(), $"BingLan-update-{Guid.NewGuid():N}");

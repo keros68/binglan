@@ -105,6 +105,7 @@ Run("PR-2 核心回归：休眠误报消除与纵向双屏任务栏上界约束"
 Run("更新版本号与每日检查节奏", UpdateServiceTests.TestVersionAndSchedule);
 Run("更新发布信息解析与安全过滤", UpdateServiceTests.TestReleaseParsing);
 Run("检查更新结果与请求内容（离线桩）", UpdateServiceTests.TestCheck);
+Run("更新后清理下载的安装包与旧安装日志", UpdateServiceTests.TestLeftoverCleanup);
 Run("更新安装包大小与 SHA-256 校验", UpdateServiceTests.TestVerifiedDownload);
 Run("更新设置 v20 迁移与保存", UpdateServiceTests.TestStateMigration);
 Run("更新检查 302 发现零 API 调用与 HEAD 回退", UpdateServiceTests.TestRedirectDiscoverySkipsApiWhenUpToDate);

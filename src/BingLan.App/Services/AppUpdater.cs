@@ -96,7 +96,10 @@ public sealed class AppUpdater : IDisposable
         }
         _timer.Start();
         _ = CheckIfDueAsync();
+        _ = Task.Run(() => UpdateLeftoverCleaner.Clean(UpdateDownloadDirectory, StartupLog.DataDirectory));
     }
+
+    private static string UpdateDownloadDirectory => Path.Combine(Path.GetTempPath(), "BingLanUpdate");
 
     public Task CheckNowAsync() => CheckAsync(manual: true);
 
@@ -240,7 +243,7 @@ public sealed class AppUpdater : IDisposable
                 using var timeout = new CancellationTokenSource(DownloadTimeout);
                 path = await _service.DownloadAsync(
                     installer,
-                    Path.Combine(Path.GetTempPath(), "BingLanUpdate"),
+                    UpdateDownloadDirectory,
                     progress,
                     timeout.Token);
             }
