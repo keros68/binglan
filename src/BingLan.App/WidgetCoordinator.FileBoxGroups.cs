@@ -249,6 +249,12 @@ public sealed partial class WidgetCoordinator
             }
         }
 
+        var occluderBounds = occluders.Select(occluder => occluder.Bounds).ToList();
+        foreach (var box in boxes.Where(box => box.IsUnclaimedDesktop))
+        {
+            box.ApplyIconOcclusion(occluderBounds);
+        }
+
         foreach (var window in _windows)
         {
             if (window is FileBoxWindow || !window.CanBeOccludedByExpandedBox)
