@@ -1147,6 +1147,49 @@ public partial class FileBoxWindow : WidgetWindowBase
     // A tile can be dragged out to external apps/Dock (copy or link only; Move is never
     // offered so dragging out cannot move original files on disk), or dropped onto another
     // BingLan file box to transfer (or Ctrl-drag to copy) its mapping directly.
+    // 放大预览只在悬停提示打开期间存在，关闭即释放，不进图标缓存。
+    private const int PreviewThumbnailPixels = 480;
+    private CancellationTokenSource? _previewCts;
+    private FileTile? _previewTile;
+
+    private void FileTile_ToolTipOpening(object sender, ToolTipEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: FileTile tile })
+        {
+            return;
+        }
+
+        ReleasePreview();
+        var cts = _previewCts = new CancellationTokenSource();
+        _previewTile = tile;
+        _ = LoadPreviewAsync(tile, cts);
+    }
+
+    private void FileTile_ToolTipClosing(object sender, ToolTipEventArgs e) => ReleasePreview();
+
+    private void ReleasePreview()
+    {
+        _previewCts?.Cancel();
+        _previewCts = null;
+        if (_previewTile is { } tile)
+        {
+            tile.PreviewImage = null;
+            _previewTile = null;
+        }
+    }
+
+    private async Task LoadPreviewAsync(FileTile tile, CancellationTokenSource cts)
+    {
+        var path = tile.Path;
+        var image = await Task.Run(() => CanDrawThumbnail(path)
+            ? ShellIconProvider.LoadRasterImageFile(path, PreviewThumbnailPixels, cropToSquare: false)
+            : null);
+        if (!cts.IsCancellationRequested && ReferenceEquals(_previewCts, cts))
+        {
+            tile.PreviewImage = image;
+        }
+    }
+
     private void FileTile_PreviewMouseMove(object sender, System.Windows.Input.MouseEventArgs e)
     {
         if (_tileDragStart is not { } start
@@ -3133,6 +3176,23 @@ public partial class FileBoxWindow : WidgetWindowBase
                 }
                 _isMissing = value;
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsMissing)));
+            }
+        }
+
+        private ImageSource? _previewImage;
+
+        /// <summary>The enlarged picture shown in the hover tip; only set while the tip is open.</summary>
+        public ImageSource? PreviewImage
+        {
+            get => _previewImage;
+            internal set
+            {
+                if (ReferenceEquals(_previewImage, value))
+                {
+                    return;
+                }
+                _previewImage = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PreviewImage)));
             }
         }
 

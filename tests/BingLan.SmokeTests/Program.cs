@@ -37,6 +37,7 @@ Run("常驻待办与未完成待办跨天保留", TestTodoPersistentAndCarryOver
 Run("待办周报文本", TestTodoWeeklyReport);
 Run("文件盒与总览卡图标大小档位", TestIconSizeLevels);
 Run("文件盒图片缩略图的取舍规则", TestFileBoxThumbnailRules);
+Run("图片 EXIF 方向换算", TestImageOrientationRules);
 if (Environment.GetEnvironmentVariable("BINGLAN_TODO_LEGACY_SAMPLE_PATH") is { Length: > 0 })
 {
     Run("真实待办副本日期迁移", TestLegacyTodoSampleMigration);
@@ -1381,6 +1382,18 @@ static void TestTodoPersistentAndCarryOver()
     {
         Directory.Delete(temp, true);
     }
+}
+
+static void TestImageOrientationRules()
+{
+    Assert(ImageOrientationRules.FromExif(null).IsUpright && ImageOrientationRules.FromExif(1).IsUpright
+        && ImageOrientationRules.FromExif(99).IsUpright, "缺失、正常或未知的方向不应旋转");
+    Assert(ImageOrientationRules.FromExif(6) == new ImageOrientation(90, false, false), "方向 6 应顺时针转 90 度");
+    Assert(ImageOrientationRules.FromExif(8) == new ImageOrientation(270, false, false), "方向 8 应顺时针转 270 度");
+    Assert(ImageOrientationRules.FromExif(3) == new ImageOrientation(180, false, false), "方向 3 应转 180 度");
+    Assert(ImageOrientationRules.FromExif(2).FlipHorizontal && ImageOrientationRules.FromExif(4).FlipVertical, "方向 2、4 应分别水平、垂直镜像");
+    Assert(ImageOrientationRules.FromExif(5) == new ImageOrientation(270, true, false)
+        && ImageOrientationRules.FromExif(7) == new ImageOrientation(90, true, false), "方向 5、7 应先镜像再旋转");
 }
 
 static void TestFileBoxThumbnailRules()
