@@ -6,6 +6,59 @@ using BingLan.Core.Themes;
 /// <summary>Starting up with a state file or theme package that cannot be used as is.</summary>
 internal static class StateRecoveryTests
 {
+    internal static void TestInvalidFileMappingPathRecovery(bool hasBackup)
+    {
+        var temp = Directory.CreateTempSubdirectory("BingLan-file-mapping-recovery-");
+        try
+        {
+            var store = new LocalStateStore(temp.FullName);
+            const string offlinePath = @"Q:\Offline\保留.docx";
+            const string backupNote = "备份便签";
+            const string primaryNote = "主文件便签";
+            var expectedNote = hasBackup ? backupNote : primaryNote;
+            var backupPath = store.StatePath + ".bak";
+            string? validBackup = null;
+            if (hasBackup)
+            {
+                store.Save(new AppState
+                {
+                    NoteWidgets = [new NoteWidgetState { Content = backupNote }],
+                    FileBoxes = [new FileBoxState { Items = [new FileMappingState { Path = offlinePath }] }]
+                });
+                File.Move(store.StatePath, backupPath);
+                validBackup = File.ReadAllText(backupPath);
+            }
+
+            var invalidState = $$"""
+                {
+                  "SchemaVersion": {{AppState.CurrentSchemaVersion}},
+                  "NoteWidgets": [{"Content":"{{primaryNote}}"}],
+                  "FileBoxes": [
+                    {"Items":[{"Path":"Q:\\Offline\\保留.docx"},{"Path":null}]},
+                    {"ScreenKey":"secondary", "Items":[{"Path":""},{"Path":"  "}]}
+                  ]
+                }
+                """;
+            File.WriteAllText(store.StatePath, invalidState);
+
+            var recovered = store.Load();
+            Check(recovered.NoteWidgets.Single().Content == expectedNote
+                && recovered.FileBoxes.SelectMany(box => box.Items).Select(item => item.Path).SequenceEqual([offlinePath]),
+                "应恢复有效便签和文件映射，保留指向离线磁盘的路径");
+            store.Save(recovered);
+            var reopened = new LocalStateStore(temp.FullName).Load();
+            Check(reopened.NoteWidgets.Single().Content == expectedNote
+                && reopened.FileBoxes.SelectMany(box => box.Items).Select(item => item.Path).SequenceEqual([offlinePath]),
+                "保存后重新打开仍应保留恢复的数据");
+            Check(store.ListBackups().Any(path => File.ReadAllText(path) == invalidState), "原始坏文件应完整留档");
+            Check(!hasBackup || File.ReadAllText(backupPath) == validBackup, "保存时不得用坏主文件覆盖有效备份");
+        }
+        finally
+        {
+            temp.Delete(recursive: true);
+        }
+    }
+
     internal static void TestUnreadableStateStartsFromDefaults()
     {
         TestIncompatiblePrimaryPreservesBackup();

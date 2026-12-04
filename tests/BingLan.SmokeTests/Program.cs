@@ -168,6 +168,8 @@ Run("备份列表摘要", BackupSummaryTests.TestBackupIsDescribed);
 Run("备份可以删除且目录外被拒绝", BackupSummaryTests.TestBackupCanBeDeleted);
 Run("新建卡片标题不重名", BackupSummaryTests.TestNewCardTitlesAreUnique);
 Run("无法读取的状态文件以默认状态启动并留存", StateRecoveryTests.TestUnreadableStateStartsFromDefaults);
+Run("无效文件映射路径恢复且保留有效备份", () => StateRecoveryTests.TestInvalidFileMappingPathRecovery(hasBackup: true));
+Run("没有备份时保留其他可用配置和文件映射", () => StateRecoveryTests.TestInvalidFileMappingPathRecovery(hasBackup: false));
 Run("待办折叠状态迁移与持久化", StateRecoveryTests.TestTodoCollapseStateMigratesAndPersists);
 Run("像素尺寸过大的 PNG 被拒绝", StateRecoveryTests.TestHugePngIsRejected);
 Run("读取 Rainmeter 皮肤的字体、颜色和底板", RainmeterLookTests.TestPerformanceSkinLook);
