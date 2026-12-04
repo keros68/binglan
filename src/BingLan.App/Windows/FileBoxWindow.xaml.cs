@@ -21,6 +21,8 @@ public partial class FileBoxWindow : WidgetWindowBase
 {
     private const string MyComputerEntry = "shell:MyComputerFolder";
     private const string RecycleBinEntry = "shell:RecycleBinFolder";
+    // 磁贴画到 43 DIP，225% 缩放约 96 物理像素；留点余量，别把整张大图读进内存。
+    private const int TileThumbnailPixels = 128;
     private static readonly SemaphoreSlim ProbeLimiter = new(2, 2);
 
     private readonly ObservableCollection<FileTile> _items;
@@ -2628,14 +2630,22 @@ public partial class FileBoxWindow : WidgetWindowBase
     }
 
     private static ImageSource? LoadSharedIcon(string path) =>
-        LauncherIconCache.GetOrLoadSync(LauncherIconCache.KeyForFileBoxPath(path), () => ShellIconProvider.GetIcon(path));
+        LauncherIconCache.GetOrLoadSync(LauncherIconCache.KeyForFileBoxPath(path), () => LoadTileIcon(path));
+
+    // 收纳盒磁贴太小，光靠图标分不出是哪张图，所以图片文件直接画缩略图；
+    // 其他文件、以及解不出来的图片仍旧走系统图标。
+    private static ImageSource? LoadTileIcon(string path) =>
+        (LauncherFileCategoryRules.Classify(path, isFolder: false) is LauncherFileCategory.Image
+            ? ShellIconProvider.LoadRasterImageFile(path, TileThumbnailPixels, cropToSquare: true)
+            : null)
+        ?? ShellIconProvider.GetIcon(path);
 
     private static ImageSource? ReloadSharedIcon(string path)
     {
         var key = LauncherIconCache.KeyForFileBoxPath(path);
         LauncherIconCache.Remove(key);
         ShellIconProvider.InvalidateIconForPath(path);
-        return LauncherIconCache.GetOrLoadSync(key, () => ShellIconProvider.GetIcon(path));
+        return LoadSharedIcon(path);
     }
 
     private static IReadOnlyDictionary<string, ImageSource?> LoadIcons(
