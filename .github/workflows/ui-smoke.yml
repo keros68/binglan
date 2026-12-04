@@ -4,6 +4,10 @@ name: 正式包升级验收
 on:
   workflow_dispatch:
     inputs:
+      previous_version:
+        description: Published version to upgrade from
+        default: '0.9.10'
+        required: true
       candidate_version:
         description: Candidate version
         default: '0.9.13'
@@ -28,9 +32,10 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+          PREVIOUS_VERSION: ${{ inputs.previous_version }}
           CANDIDATE_VERSION: ${{ inputs.candidate_version }}
           CANDIDATE_BUILD_RUN: ${{ inputs.candidate_build_run }}
-        run: ./scripts/Test-ReleasePackageUpgrade.ps1 -ToVersion $env:CANDIDATE_VERSION -CandidateBuildRun $env:CANDIDATE_BUILD_RUN
+        run: ./scripts/Test-ReleasePackageUpgrade.ps1 -FromVersion $env:PREVIOUS_VERSION -ToVersion $env:CANDIDATE_VERSION -CandidateBuildRun $env:CANDIDATE_BUILD_RUN
 
       - name: 保存验收日志
         if: always()
