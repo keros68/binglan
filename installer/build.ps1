@@ -1,6 +1,6 @@
 ﻿# Builds the self-contained installer and portable archive, or the framework-dependent archive.
 param(
-    [string]$Version = "0.9.11",
+    [string]$Version = "0.9.12",
     [switch]$FrameworkDependentPortable
 )
 $ErrorActionPreference = "Stop"
