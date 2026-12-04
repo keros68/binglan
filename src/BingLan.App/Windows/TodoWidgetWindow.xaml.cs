@@ -121,6 +121,8 @@ public partial class TodoWidgetWindow : WidgetWindowBase
 
     internal bool IsFoldAnimating => _foldAnimator.IsAnimating;
 
+    internal override bool IsBodyCacheInUse => IsFoldAnimating;
+
     protected override System.Windows.Controls.TextBox? TitleEditorBox => TitleEditor;
 
     public override bool ApplyWidgetTitle(string? title, IEnumerable<string>? otherSameKindTitles = null)

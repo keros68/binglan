@@ -99,6 +99,13 @@ internal static class RedirectionGuardRelaunchTests
 
         Assert(!RedirectionGuardRelaunchRules.ShouldRelaunch(
                 redirectionTrustEnforced: true,
+                isElevated: false,
+                isGuardImage: false,
+                arguments: [RedirectionGuardRelaunchRules.RestoreTaskbarGuardSwitch, "7b22536368656d6156657273696f6e223a317d"]),
+            "原生守护回调的 --restore-taskbar-guard 恢复命令不应触发重启脱离");
+
+        Assert(!RedirectionGuardRelaunchRules.ShouldRelaunch(
+                redirectionTrustEnforced: true,
                 isElevated: true,
                 isGuardImage: false,
                 arguments: Array.Empty<string>()),

@@ -450,12 +450,21 @@ internal static class TrayContextMenuPlacement
         if (!IsCurrent(owner)) return 0;
         var candidate = FindNewPopupOf(owner.ProcessId, ownerPath, before, anchor.Scale);
         if (candidate == 0) return 0;
+        var candidateThread = Native.GetWindowThreadProcessId(candidate, out var candidatePid);
+        var candidateClass = Native.ClassName(candidate);
+        if (candidateThread == 0 || candidatePid == 0 || string.IsNullOrEmpty(candidateClass)) return 0;
         if (!PlaceGenericMenu(candidate, anchor)) return 0;
-        _ = TrackGenericMenuAsync(candidate, anchor, version);
+        _ = TrackGenericMenuAsync(candidate, candidatePid, candidateThread, candidateClass, anchor, version);
         return candidate;
     }
 
-    private static async Task TrackGenericMenuAsync(nint menu, TrayMenuAnchor anchor, long version)
+    private static async Task TrackGenericMenuAsync(
+        nint menu,
+        uint expectedProcessId,
+        uint expectedThreadId,
+        string expectedClassName,
+        TrayMenuAnchor anchor,
+        long version)
     {
         try
         {
@@ -463,7 +472,13 @@ internal static class TrayContextMenuPlacement
             {
                 await Task.Delay(25).ConfigureAwait(false);
                 if (Volatile.Read(ref _requestVersion) != version) return;
-                if (menu == 0 || !IsWindow(menu) || !Native.IsWindowVisible(menu) || Interop.NativeMethods.IsWindowCloaked(menu))
+                if (menu == 0
+                    || !IsWindow(menu)
+                    || !Native.IsWindowVisible(menu)
+                    || Interop.NativeMethods.IsWindowCloaked(menu)
+                    || Native.GetWindowThreadProcessId(menu, out var currentProcessId) != expectedThreadId
+                    || currentProcessId != expectedProcessId
+                    || !string.Equals(Native.ClassName(menu), expectedClassName, StringComparison.Ordinal))
                     return;
                 PlaceGenericMenu(menu, anchor);
             }
@@ -600,6 +615,7 @@ internal static class TrayContextMenuPlacement
     {
         var ownProcess = (uint)Environment.ProcessId;
         var handled = new HashSet<nint>();
+        uint claimedProcessId = 0;
         var placedAny = false;
         var quietPasses = 0;
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
@@ -608,32 +624,67 @@ internal static class TrayContextMenuPlacement
         {
             while (!stop.IsCancellationRequested && Volatile.Read(ref _requestVersion) == version)
             {
-                var candidates = new List<nint>();
+                var candidates = new List<(nint Window, uint ProcessId, uint ThreadId, string ClassName)>();
                 Native.EnumWindows((window, _) =>
                 {
+                    var threadId = Native.GetWindowThreadProcessId(window, out var processId);
                     if (before.Contains(window)
                         || handled.Contains(window)
                         || !Native.IsWindowVisible(window)
                         || Interop.NativeMethods.IsWindowCloaked(window)
-                        || Native.GetWindowThreadProcessId(window, out var processId) == 0
+                        || threadId == 0
+                        || processId == 0
                         || processId == ownProcess
+                        || (claimedProcessId != 0 && processId != claimedProcessId)
                         || !IsLikelyUnclaimedContextMenu(window, anchor.Scale))
                     {
                         return true;
                     }
-                    candidates.Add(window);
+                    var className = Native.ClassName(window);
+                    if (string.IsNullOrEmpty(className))
+                    {
+                        return true;
+                    }
+                    candidates.Add((window, processId, threadId, className));
                     return true;
                 }, 0);
 
-                foreach (var candidate in candidates)
+                // If unrelated processes open popups in the exact same tick before any process is claimed,
+                // refuse to guess which window belongs to the clicked icon.
+                if (claimedProcessId == 0 && candidates.Count > 1)
                 {
-                    handled.Add(candidate);
-                    SetTrackedMenu(candidate);
-                    PlaceGenericMenu(candidate, anchor);
-                    _ = TrackGenericMenuAsync(candidate, anchor, version);
+                    var firstPid = candidates[0].ProcessId;
+                    if (candidates.Any(c => c.ProcessId != firstPid))
+                    {
+                        foreach (var ambiguous in candidates)
+                        {
+                            handled.Add(ambiguous.Window);
+                        }
+                        candidates.Clear();
+                    }
                 }
 
-                if (candidates.Count > 0)
+                var placedThisPass = false;
+                foreach (var candidate in candidates)
+                {
+                    handled.Add(candidate.Window);
+                    if (!PlaceGenericMenu(candidate.Window, anchor))
+                    {
+                        continue;
+                    }
+                    claimedProcessId = candidate.ProcessId;
+                    SetTrackedMenu(candidate.Window);
+                    _ = TrackGenericMenuAsync(
+                        candidate.Window,
+                        candidate.ProcessId,
+                        candidate.ThreadId,
+                        candidate.ClassName,
+                        anchor,
+                        version);
+                    placedThisPass = true;
+                }
+
+                if (placedThisPass)
                 {
                     placedAny = true;
                     quietPasses = 0;

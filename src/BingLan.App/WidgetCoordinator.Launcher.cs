@@ -17,6 +17,7 @@ public sealed partial class WidgetCoordinator
 {
     private static readonly TimeSpan LauncherToggleDismissDelay = TimeSpan.FromMilliseconds(300);
     private static readonly TimeSpan LauncherAppCacheLifetime = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan LauncherIdleReleaseThreshold = TimeSpan.FromMinutes(2);
     private LauncherPanelWindow? _launcherPanel;
     private long? _launcherLostFocusAt;
     private Task<(DockPinnedApp Pin, string? Folder, string? Shortcut)[]>? _launcherApps;
@@ -116,6 +117,24 @@ public sealed partial class WidgetCoordinator
         _topBar.Apply();
         SyncGlobalHotkeys();
         ScheduleSave();
+    }
+
+    internal void TrimIdleLauncherCache()
+    {
+        if (_launcherPanel is not null || _launcherAppsRefresh is not null || _launcherApps is not { IsCompleted: true })
+        {
+            return;
+        }
+
+        var elapsed = DateTimeOffset.Now - _launcherAppsAt;
+        if (elapsed >= LauncherIdleReleaseThreshold)
+        {
+            _launcherApps = null;
+            _launcherAppsAt = default;
+            return;
+        }
+
+        ScheduleIdleMemoryTrim(LauncherIdleReleaseThreshold - elapsed + TimeSpan.FromSeconds(1));
     }
 
     private Task<(DockPinnedApp Pin, string? Folder, string? Shortcut)[]> ReadLauncherAppsAsync()

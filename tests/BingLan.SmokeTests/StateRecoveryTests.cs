@@ -14,6 +14,7 @@ internal static class StateRecoveryTests
         TestRestoreBacksUpCurrentSession();
         TestDeferredSnapshotsStayOrdered();
         TestLatestFutureArchiveSurvivesPruning();
+        TestRedundantSavePreservesDistinctBackup();
         var temp = Path.Combine(Path.GetTempPath(), $"BingLan-state-recovery-{Guid.NewGuid():N}");
         try
         {
@@ -111,6 +112,59 @@ internal static class StateRecoveryTests
             {
                 Directory.Delete(temp, true);
             }
+        }
+    }
+
+    private static void TestRedundantSavePreservesDistinctBackup()
+    {
+        var temp = Directory.CreateTempSubdirectory("BingLan-redundant-save-");
+        try
+        {
+            var store = new LocalStateStore(temp.FullName);
+            var state = LocalStateStore.CreateDefault();
+            state.NoteWidgets.Add(new NoteWidgetState { Content = "上一版不同内容" });
+            store.Save(state);
+
+            state.NoteWidgets[0].Content = "当前最新内容";
+            store.Save(state);
+
+            var backupPath = store.StatePath + ".bak";
+            var distinctBackup = File.ReadAllText(backupPath);
+            var verifyDir = Path.Combine(temp.FullName, "verify");
+            Directory.CreateDirectory(verifyDir);
+            var backupReader = new LocalStateStore(verifyDir);
+            File.Copy(backupPath, backupReader.StatePath, overwrite: true);
+            Check(backupReader.Load().NoteWidgets.Single().Content == "上一版不同内容",
+                "第二次修改保存后 .bak 应记录上一份不同状态");
+
+            // Simulate repeated startup/shutdown SaveNow and deferred saves with unchanged content.
+            store.Save(state);
+            store.SaveDeferred(state).GetAwaiter().GetResult();
+            new LocalStateStore(temp.FullName).Save(state);
+
+            File.Copy(backupPath, backupReader.StatePath, overwrite: true);
+            Check(File.ReadAllText(backupPath) == distinctBackup
+                && backupReader.Load().NoteWidgets.Single().Content == "上一版不同内容",
+                "内容完全相同时重复保存不应覆盖上一份有差异的有效 .bak 备份");
+
+            // Explicit manual backup must still create a timestamped backup entry.
+            var manual = store.CreateBackup(state);
+            File.Copy(manual, backupReader.StatePath, overwrite: true);
+            Check(File.Exists(manual) && backupReader.Load().NoteWidgets.Single().Content == "当前最新内容",
+                "显式手动备份在内容未变时仍应正常生成备份文件");
+
+            // A readable older-schema .bak with distinct content must also survive redundant saves.
+            File.WriteAllText(
+                backupPath,
+                """{"SchemaVersion":44,"NoteWidgets":[{"Content":"旧版可恢复内容"}]}""");
+            store.Save(state);
+            File.Copy(backupPath, backupReader.StatePath, overwrite: true);
+            Check(backupReader.Load().NoteWidgets.Single().Content == "旧版可恢复内容",
+                "内容完全相同时重复保存不应覆盖可迁移读取的旧版有效 .bak 备份");
+        }
+        finally
+        {
+            temp.Delete(true);
         }
     }
 

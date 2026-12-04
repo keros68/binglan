@@ -21,21 +21,37 @@ internal static class TaskbarEdgeGuard
 
     internal sealed record NativeTaskbarLayout(DockEdge Edge, CoreRect Bounds, bool AutoHidden, nint Window = 0);
 
-    // Shared by the top bar's placement and foreground checks. Half a second bounds
-    // enumeration cost; owning layout notifications invalidate before repositioning.
+    // Shared by the top bar's placement, passive focus guard and foreground checks. Half a
+    // second bounds enumeration cost; owning layout notifications invalidate before repositioning.
+    private static readonly object NativeLayoutsGate = new();
     private static readonly Dictionary<CoreRect, (long ReadAt, NativeTaskbarLayout? Layout)> NativeLayouts = [];
 
-    internal static void InvalidateNativeTaskbarLayout(CoreRect monitor) => NativeLayouts.Remove(monitor);
+    internal static void InvalidateNativeTaskbarLayout(CoreRect monitor)
+    {
+        lock (NativeLayoutsGate)
+        {
+            NativeLayouts.Remove(monitor);
+        }
+    }
 
-    internal static void InvalidateNativeTaskbarLayouts() => NativeLayouts.Clear();
+    internal static void InvalidateNativeTaskbarLayouts()
+    {
+        lock (NativeLayoutsGate)
+        {
+            NativeLayouts.Clear();
+        }
+    }
 
     internal static bool FullHideOwnsTaskbars { get; set; }
 
     internal static NativeTaskbarLayout? GetNativeTaskbarLayout(CoreRect monitor)
     {
         var now = Environment.TickCount64;
-        if (NativeLayouts.TryGetValue(monitor, out var cached) && now - cached.ReadAt < 500)
-            return cached.Layout;
+        lock (NativeLayoutsGate)
+        {
+            if (NativeLayouts.TryGetValue(monitor, out var cached) && now - cached.ReadAt < 500)
+                return cached.Layout;
+        }
 
         NativeTaskbarLayout? layout = null;
         foreach (var window in TaskbarAdapter.FindTaskbars())
@@ -71,8 +87,11 @@ internal static class TaskbarEdgeGuard
             }
         }
         // Display arrangements are few; discard old monitor keys after reconfiguration.
-        if (NativeLayouts.Count > 32) NativeLayouts.Clear();
-        NativeLayouts[monitor] = (now, layout);
+        lock (NativeLayoutsGate)
+        {
+            if (NativeLayouts.Count > 32) NativeLayouts.Clear();
+            NativeLayouts[monitor] = (now, layout);
+        }
         return layout;
     }
 

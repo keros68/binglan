@@ -32,6 +32,7 @@ public sealed class LocalStateStore
     private byte[]? _deferredSnapshot;
     private Task<Exception?>? _deferredWriter;
     private byte[]? _lastSavedState;
+    private byte[]? _lastValidBackupState;
     private (byte[] Bytes, string Path)? _stateArchive;
     private bool _loadedFromUnavailableState;
 
@@ -263,12 +264,34 @@ public sealed class LocalStateStore
             }
 
             var bytes = getSnapshot();
+            if (rotateCurrentPrimary
+                && primary.SchemaVersion == AppState.CurrentSchemaVersion
+                && !primary.MigratedDates
+                && primary.Bytes is not null
+                && bytes.AsSpan().SequenceEqual(primary.Bytes))
+            {
+                var existingBackup = ReadStateFile(backupPath, _lastValidBackupState);
+                if (existingBackup.Status == StateFileStatus.Valid
+                    && existingBackup.SchemaVersion <= AppState.CurrentSchemaVersion)
+                {
+                    _lastSavedState = primary.Bytes;
+                    _lastValidBackupState = existingBackup.SchemaVersion == AppState.CurrentSchemaVersion
+                        && !existingBackup.MigratedDates
+                        ? existingBackup.Bytes
+                        : null;
+                    return;
+                }
+            }
+
             Directory.CreateDirectory(DataDirectory);
             File.WriteAllBytes(temporaryPath, bytes);
 
             if (rotateCurrentPrimary)
             {
                 File.Replace(temporaryPath, StatePath, backupPath, ignoreMetadataErrors: true);
+                _lastValidBackupState = primary.SchemaVersion == AppState.CurrentSchemaVersion && !primary.MigratedDates
+                    ? primary.Bytes
+                    : null;
             }
             else
             {
@@ -278,14 +301,17 @@ public sealed class LocalStateStore
                     var temporaryBackupPath = backupPath + ".tmp";
                     File.WriteAllBytes(temporaryBackupPath, migrated);
                     File.Move(temporaryBackupPath, backupPath, true);
+                    _lastValidBackupState = migrated;
                 }
                 else if (migrationBackup.Status == StateFileStatus.Invalid)
                 {
                     WriteBackup("widgets-unreadable", migrationBackup.Bytes!);
+                    _lastValidBackupState = null;
                 }
                 else if (migrationBackup.SchemaVersion > AppState.CurrentSchemaVersion)
                 {
                     ArchiveState(NewerSchemaBackup, migrationBackup.Bytes!);
+                    _lastValidBackupState = null;
                 }
                 File.Move(temporaryPath, StatePath, true);
             }

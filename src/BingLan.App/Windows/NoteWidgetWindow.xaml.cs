@@ -22,6 +22,7 @@ public partial class NoteWidgetWindow : WidgetWindowBase
     private readonly DispatcherTimer _changeTimer;
     private bool _isApplyingTypography;
     private bool _isSyncingTitle;
+    private bool _fontCatalogLoaded;
 
     public NoteWidgetWindow(NoteWidgetState state)
     {
@@ -35,7 +36,6 @@ public partial class NoteWidgetWindow : WidgetWindowBase
         TitleEditor.Text = state.Title;
         BodyEditor.Text = NoteService.ToEditorText(state.Content);
 
-        BodyFontPicker.ItemsSource = InstalledFontCatalog.Names;
         foreach (var size in FontSizePresets)
         {
             BodyFontSizePicker.Items.Add(size);
@@ -146,9 +146,14 @@ public partial class NoteWidgetWindow : WidgetWindowBase
 
     private void FormatToggle_Click(object sender, RoutedEventArgs e)
     {
-        FormatBar.Visibility = FormatBar.Visibility == Visibility.Visible
+        var nextVisibility = FormatBar.Visibility == Visibility.Visible
             ? Visibility.Collapsed
             : Visibility.Visible;
+        if (nextVisibility == Visibility.Visible)
+        {
+            EnsureFontPickerCatalogLoaded();
+        }
+        FormatBar.Visibility = nextVisibility;
     }
 
     private void TitleEditor_TextChanged(object sender, TextChangedEventArgs e)
@@ -194,6 +199,10 @@ public partial class NoteWidgetWindow : WidgetWindowBase
                 _ => TextAlignment.Left
             };
 
+            if (!_fontCatalogLoaded)
+            {
+                BodyFontPicker.ItemsSource = new[] { resolvedFamily };
+            }
             BodyFontPicker.SelectedItem = resolvedFamily;
             BodyFontSizePicker.Text = typography.FontSize.ToString("0.#");
             BodyColorEditor.Text = typography.Color;
@@ -220,6 +229,30 @@ public partial class NoteWidgetWindow : WidgetWindowBase
     {
         ApplyBodyTypography();
         NotifyStateChanged();
+    }
+
+    private void BodyFontPicker_DropDownOpened(object sender, EventArgs e) =>
+        EnsureFontPickerCatalogLoaded();
+
+    private void EnsureFontPickerCatalogLoaded()
+    {
+        if (_fontCatalogLoaded)
+        {
+            return;
+        }
+
+        _fontCatalogLoaded = true;
+        _isApplyingTypography = true;
+        try
+        {
+            var current = BodyFontPicker.SelectedItem as string ?? InstalledFontCatalog.Resolve(State.BodyTypography.FontFamily);
+            BodyFontPicker.ItemsSource = InstalledFontCatalog.Names;
+            BodyFontPicker.SelectedItem = current;
+        }
+        finally
+        {
+            _isApplyingTypography = false;
+        }
     }
 
     private void BodyFontPicker_SelectionChanged(object sender, SelectionChangedEventArgs e)

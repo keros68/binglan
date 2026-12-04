@@ -32,6 +32,7 @@ internal static class MemoryOptimizationTests
         TestRemovedFileBoxIconLifetime();
         TestTodoSharedContextMenuDisconnectedViewsAndSelectionRoundTrip(show, pump, until);
         TestLazySettingsFontPreservationOverlaysBackdropAndGcPolicy(show, pump, until);
+        TestFileBoxDragCacheLazyNoteFontsAndDeselectionEvent(show, pump, until);
     }
 
     internal static void TestRemovedFileBoxIconLifetime()
@@ -624,6 +625,64 @@ internal static class MemoryOptimizationTests
         finally
         {
             settings.Close();
+            pump();
+        }
+    }
+
+    private static void TestFileBoxDragCacheLazyNoteFontsAndDeselectionEvent(
+        Action<Window> show,
+        Action pump,
+        Action<Func<bool>, string> until)
+    {
+        var boxState = new FileBoxState
+        {
+            Title = "缓存释放盒",
+            Placement = new WindowPlacement { Left = 240, Top = 240, Width = 300, Height = 260 }
+        };
+        var box = new FileBoxWindow(boxState);
+        show(box);
+        try
+        {
+            var boxContent = box.Content as UIElement
+                ?? throw new InvalidOperationException("分组盒内容应为 UIElement");
+            Check(boxContent.CacheMode is null, "静止分组盒不应常驻外层 BitmapCache");
+            Check(box.BeginDrag(900, 500), "分组盒应能开始移动拖拽");
+            box.DragTo(920, 510);
+            Check(boxContent.CacheMode is BitmapCache, "分组盒拖拽期间应开启外层 BitmapCache");
+            box.EndDrag();
+            until(() => boxContent.CacheMode is null, "分组盒拖拽结束后应释放外层 BitmapCache");
+
+            var selectionEvents = new List<bool>();
+            box.SelectionChanged += (_, selected) => selectionEvents.Add(selected);
+            box.ApplySelection(true);
+            box.ApplySelection(false);
+            Check(selectionEvents.Count == 2 && selectionEvents[0] && !selectionEvents[1],
+                "选中与取消选中均应触发 SelectionChanged 以刷新重叠遮挡态");
+        }
+        finally
+        {
+            box.CanClose = true;
+            box.Close();
+            pump();
+        }
+
+        var note = new NoteWidgetWindow(NoteService.CreateDefaultWidget());
+        show(note);
+        try
+        {
+            var fontPicker = Require<ComboBox>(note, "BodyFontPicker");
+            Check(fontPicker.Items.Count <= 2,
+                $"便签未展开排版栏时不应预加载全量系统字体列表（当前 {fontPicker.Items.Count} 项）");
+            var formatToggle = Require<Button>(note, "FormatToggle");
+            formatToggle.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            pump();
+            Check(fontPicker.Items.Count > 5 && fontPicker.Items.Contains("Segoe UI"),
+                "展开便签排版栏后应立即补齐完整可选字体列表");
+        }
+        finally
+        {
+            note.CanClose = true;
+            note.Close();
             pump();
         }
     }

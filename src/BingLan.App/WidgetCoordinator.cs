@@ -1546,6 +1546,13 @@ public sealed partial class WidgetCoordinator : IDisposable
         };
         if (window is not FileBoxWindow)
         {
+            window.SelectionChanged += (_, isSelected) =>
+            {
+                if (!isSelected)
+                {
+                    RefreshFileBoxOverlapOcclusion();
+                }
+            };
             window.IsKeyboardFocusWithinChanged += (_, _) => RefreshFileBoxOverlapOcclusion();
             window.LocationChanged += (_, _) => RefreshFileBoxOverlapOcclusion();
             window.SizeChanged += (_, _) => RefreshFileBoxOverlapOcclusion();

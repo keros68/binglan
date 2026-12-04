@@ -11,6 +11,7 @@ namespace BingLan.Core.Services;
 public static class RedirectionGuardRelaunchRules
 {
     public const string RelaunchedSwitch = "--redirection-guard-relaunched";
+    public const string RestoreTaskbarGuardSwitch = "--restore-taskbar-guard";
     private const string RestoreTaskbarSwitch = "--restore-taskbar";
 
     public static bool ShouldRelaunch(
@@ -29,7 +30,8 @@ public static class RedirectionGuardRelaunchRules
             foreach (var argument in arguments)
             {
                 if (string.Equals(argument, RelaunchedSwitch, StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(argument, RestoreTaskbarSwitch, StringComparison.OrdinalIgnoreCase))
+                    || string.Equals(argument, RestoreTaskbarSwitch, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(argument, RestoreTaskbarGuardSwitch, StringComparison.OrdinalIgnoreCase))
                 {
                     return false;
                 }

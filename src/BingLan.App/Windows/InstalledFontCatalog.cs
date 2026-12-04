@@ -31,7 +31,16 @@ internal static class InstalledFontCatalog
     private static readonly Lazy<IReadOnlyList<string>> InstalledNames =
         new(LoadInstalledNames);
 
+    private static readonly (string Name, string FileName)[] KnownSystemUiFonts =
+    [
+        (WidgetAppearanceRules.DefaultTitleFontFamily, "msyh.ttc"),
+        ("Segoe UI Variable Text", "SegUIVar.ttf"),
+        ("Segoe UI", "segoeui.ttf")
+    ];
+
     public static IReadOnlyList<string> Names => InstalledNames.Value;
+
+    internal static bool IsSystemFontCatalogLoaded => InstalledNames.IsValueCreated;
 
     /// <summary>The names of the fonts shipped with the app.</summary>
     public static IReadOnlyList<string> BundledNames { get; } = Bundled.Select(font => font.Name).ToArray();
@@ -45,6 +54,31 @@ internal static class InstalledFontCatalog
             ? LegacyGoogleSansReplacement
             : name;
 
+    private static string? TryResolveKnownSystemUiFont(string? candidate)
+    {
+        if (string.IsNullOrWhiteSpace(candidate))
+        {
+            return null;
+        }
+
+        var fontsFolder = Environment.GetFolderPath(Environment.SpecialFolder.Fonts);
+        if (string.IsNullOrWhiteSpace(fontsFolder))
+        {
+            return null;
+        }
+
+        foreach (var (name, fileName) in KnownSystemUiFonts)
+        {
+            if (string.Equals(name, candidate, StringComparison.CurrentCultureIgnoreCase)
+                && System.IO.File.Exists(System.IO.Path.Combine(fontsFolder, fileName)))
+            {
+                return name;
+            }
+        }
+
+        return null;
+    }
+
     public static string Resolve(string? requested)
     {
         requested = MapLegacyName(requested);
@@ -53,6 +87,25 @@ internal static class InstalledFontCatalog
         if (bundledExact is not null)
         {
             return bundledExact;
+        }
+
+        if (!InstalledNames.IsValueCreated)
+        {
+            if (TryResolveKnownSystemUiFont(requested) is { } knownExact)
+            {
+                return knownExact;
+            }
+
+            if (string.IsNullOrWhiteSpace(requested))
+            {
+                foreach (var (fallbackName, _) in KnownSystemUiFonts)
+                {
+                    if (TryResolveKnownSystemUiFont(fallbackName) is { } knownFallback)
+                    {
+                        return knownFallback;
+                    }
+                }
+            }
         }
 
         var exact = Names.FirstOrDefault(

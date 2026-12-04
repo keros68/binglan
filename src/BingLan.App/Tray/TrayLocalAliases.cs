@@ -63,6 +63,26 @@ internal static class TrayLocalAliases
         ReadStartMenuAliases(),
         ReadAppModelAliases());
 
+    internal static void TrimIdleCaches()
+    {
+        PeMetadataCache.Clear();
+        IndirectStringCache.Clear();
+        lock (CacheGate)
+        {
+            _muiFriendlyNames = new(StringComparer.OrdinalIgnoreCase);
+            _muiCacheTick = 0;
+            _uninstallIndex = PathAliasIndex.Empty;
+            _uninstallCacheTick = 0;
+            if (Volatile.Read(ref _startMenuRefreshing) == 0)
+            {
+                _startMenuIndex = PathAliasIndex.Empty;
+                _startMenuCacheTick = 0;
+            }
+            _appModelByRoot = new(StringComparer.OrdinalIgnoreCase);
+            _appModelCacheTick = 0;
+        }
+    }
+
     internal static bool IsLocalFilePath(string path)
     {
         if (path.Length < 3 || !Path.IsPathFullyQualified(path)) return false;

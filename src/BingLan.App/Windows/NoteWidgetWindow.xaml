@@ -154,6 +154,7 @@
                               VerticalContentAlignment="Center"
                               FontSize="{StaticResource CardFont.Caption}"
                               ToolTip="正文字体"
+                              DropDownOpened="BodyFontPicker_DropDownOpened"
                               SelectionChanged="BodyFontPicker_SelectionChanged"/>
                     <ComboBox x:Name="BodyFontSizePicker"
                               Width="50"

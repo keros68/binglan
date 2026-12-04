@@ -695,11 +695,21 @@ public class WidgetWindowBase : Window
         _placement = placement;
     }
 
+    internal event Action<WidgetWindowBase, bool>? SelectionChanged;
+
+    /// <summary>Whether a subclass animation currently owns the root Content's CacheMode.</summary>
+    internal virtual bool IsBodyCacheInUse => false;
+
     public void ApplySelection(bool isSelected)
     {
+        var wasSelected = IsWidgetSelected;
         _selectedByFocus = false;
         SetValue(IsWidgetSelectedPropertyKey, isSelected);
         OnSelectionChanged(isSelected);
+        if (wasSelected != isSelected)
+        {
+            SelectionChanged?.Invoke(this, isSelected);
+        }
     }
 
     public void ApplyWidgetLock(bool isLocked)
@@ -2356,7 +2366,7 @@ public class WidgetWindowBase : Window
     private void EnableDragBitmapCache()
     {
         _dragCacheReleaseTimer?.Stop();
-        if (Content is UIElement content && content.CacheMode is null)
+        if (!IsBodyCacheInUse && Content is UIElement content && content.CacheMode is null)
         {
             content.CacheMode = new System.Windows.Media.BitmapCache { SnapsToDevicePixels = true };
         }
@@ -2364,7 +2374,7 @@ public class WidgetWindowBase : Window
 
     private void ScheduleDragBitmapCacheRelease()
     {
-        if (Content is not UIElement { CacheMode: not null })
+        if (IsBodyCacheInUse || Content is not UIElement { CacheMode: not null })
         {
             return;
         }
@@ -2377,7 +2387,7 @@ public class WidgetWindowBase : Window
                 (_, _) =>
                 {
                     _dragCacheReleaseTimer?.Stop();
-                    if (_drag is null && Content is UIElement content)
+                    if (_drag is null && !IsBodyCacheInUse && Content is UIElement content)
                     {
                         content.CacheMode = null;
                     }
@@ -2393,7 +2403,7 @@ public class WidgetWindowBase : Window
     {
         _dragCacheReleaseTimer?.Stop();
         _dragCacheReleaseTimer = null;
-        if (Content is UIElement content)
+        if (!IsBodyCacheInUse && Content is UIElement content)
         {
             content.CacheMode = null;
         }

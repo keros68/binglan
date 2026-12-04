@@ -188,23 +188,37 @@ jobs:
           CHECKSUMS="SHA256SUMS.txt"
           PREFIX="s3://${R2_BUCKET}/releases/${TAG}"
 
-          # 先上传版本产物，全部就绪后再更新 latest.json，避免出现清单先行但安装包 404 的窗口
-          aws s3 cp "dist/${INSTALLER}" "${PREFIX}/${INSTALLER}" \
-            --endpoint-url "${R2_ENDPOINT}" \
-            --content-type "application/vnd.microsoft.portable-executable" \
-            --cache-control "public, max-age=31536000, immutable"
-
-          if [[ -f "dist/${PORTABLE}" ]]; then
-            aws s3 cp "dist/${PORTABLE}" "${PREFIX}/${PORTABLE}" \
+          # 若同标签的 SHA256SUMS.txt 与目标二进制产物均已在 R2 且清单完全一致（例如发布时同时触发
+          # published + edited，或仅修改了发布说明文案），跳过重复上传百兆安装包与免安装版，仅刷新 latest.json；
+          # 若远端缺失任一二进制文件，手动重跑仍会自动补齐。
+          PORTABLE_READY="true"
+          if [[ -f "dist/${PORTABLE}" ]] && ! aws s3 ls "${PREFIX}/${PORTABLE}" --endpoint-url "${R2_ENDPOINT}" >/dev/null 2>&1; then
+            PORTABLE_READY="false"
+          fi
+          if [[ "${PORTABLE_READY}" == "true" ]] \
+             && aws s3 ls "${PREFIX}/${INSTALLER}" --endpoint-url "${R2_ENDPOINT}" >/dev/null 2>&1 \
+             && aws s3 cp "${PREFIX}/${CHECKSUMS}" dist/remote-checksums.txt --endpoint-url "${R2_ENDPOINT}" >/dev/null 2>&1 \
+             && cmp -s "dist/${CHECKSUMS}" dist/remote-checksums.txt; then
+            echo "R2 已存在完整一致的 ${TAG} 发行产物，跳过二进制重复上传。"
+          else
+            # 先上传版本产物，全部就绪后再更新 latest.json，避免出现清单先行但安装包 404 的窗口
+            aws s3 cp "dist/${INSTALLER}" "${PREFIX}/${INSTALLER}" \
               --endpoint-url "${R2_ENDPOINT}" \
-              --content-type "application/zip" \
+              --content-type "application/vnd.microsoft.portable-executable" \
+              --cache-control "public, max-age=31536000, immutable"
+
+            if [[ -f "dist/${PORTABLE}" ]]; then
+              aws s3 cp "dist/${PORTABLE}" "${PREFIX}/${PORTABLE}" \
+                --endpoint-url "${R2_ENDPOINT}" \
+                --content-type "application/zip" \
+                --cache-control "public, max-age=31536000, immutable"
+            fi
+
+            aws s3 cp "dist/${CHECKSUMS}" "${PREFIX}/${CHECKSUMS}" \
+              --endpoint-url "${R2_ENDPOINT}" \
+              --content-type "text/plain; charset=utf-8" \
               --cache-control "public, max-age=31536000, immutable"
           fi
-
-          aws s3 cp "dist/${CHECKSUMS}" "${PREFIX}/${CHECKSUMS}" \
-            --endpoint-url "${R2_ENDPOINT}" \
-            --content-type "text/plain; charset=utf-8" \
-            --cache-control "public, max-age=31536000, immutable"
 
           if [[ "${IS_LATEST}" == "true" ]]; then
             aws s3 cp "dist/latest.json" "s3://${R2_BUCKET}/latest.json" \

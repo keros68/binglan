@@ -16,6 +16,7 @@
     <TieredPGO>false</TieredPGO>
     <TrayContextNativeOutput>$(BaseIntermediateOutputPath)tray-context/$(Configuration)/$(RuntimeIdentifier)</TrayContextNativeOutput>
     <ElevatedWindowHelperOutput>$(BaseIntermediateOutputPath)elevated-window-helper/$(Configuration)/$(RuntimeIdentifier)</ElevatedWindowHelperOutput>
+    <TaskbarGuardNativeOutput>$(BaseIntermediateOutputPath)taskbar-guard/$(Configuration)/$(RuntimeIdentifier)</TaskbarGuardNativeOutput>
   </PropertyGroup>
   <ItemGroup>
     <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="5" />
@@ -35,6 +36,8 @@
              Link="BingLan.TrayContextNative.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="$(ElevatedWindowHelperOutput)/BingLan.ElevatedWindowHelper.exe"
              Link="BingLan.ElevatedWindowHelper.exe" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(TaskbarGuardNativeOutput)/BingLan.TaskbarGuard.exe"
+             Link="BingLan.TaskbarGuard.exe" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <Target Name="BuildTaskbarXaml" BeforeTargets="PrepareForBuild"
           Inputs="..\BingLan.Taskbar.Xaml\TaskbarXaml.cpp;..\BingLan.Taskbar.Xaml\build.ps1"
@@ -75,13 +78,12 @@
       <FileWrites Include="$(_ElevatedHelperMetadataFile)" />
     </ItemGroup>
   </Target>
-  <!-- A second apphost name shares the managed application and runtime files. -->
-  <Target Name="CopyTaskbarGuardToOutput" AfterTargets="CopyFilesToOutputDirectory"
-          Condition="'$(UseAppHost)' == 'true'">
-    <Copy SourceFiles="$(TargetDir)BingLan.exe" DestinationFiles="$(TargetDir)BingLan.TaskbarGuard.exe" SkipUnchangedFiles="true" />
-  </Target>
-  <Target Name="CopyTaskbarGuardToPublish" AfterTargets="Publish"
-          Condition="'$(UseAppHost)' == 'true'">
-    <Copy SourceFiles="$(PublishDir)BingLan.exe" DestinationFiles="$(PublishDir)BingLan.TaskbarGuard.exe" SkipUnchangedFiles="true" />
+  <!-- Lightweight native Win32 taskbar guard avoids a second .NET runtime resident process while full-hide is active. -->
+  <Target Name="BuildTaskbarGuardNative" BeforeTargets="PrepareForBuild"
+          Condition="'$(DesignTimeBuild)' != 'true'"
+          Inputs="Taskbar/native/TaskbarGuard.cpp;Taskbar/native/build.ps1"
+          Outputs="$(TaskbarGuardNativeOutput)/BingLan.TaskbarGuard.exe">
+    <Exec Command="pwsh -NoProfile -File &quot;$(MSBuildProjectDirectory)/Taskbar/native/build.ps1&quot; -OutputDirectory &quot;$(TaskbarGuardNativeOutput)&quot;"
+          WorkingDirectory="$(MSBuildProjectDirectory)" />
   </Target>
 </Project>

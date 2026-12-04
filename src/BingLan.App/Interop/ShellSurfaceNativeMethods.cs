@@ -628,15 +628,62 @@ internal static class ShellSurfaceNativeMethods
         && DockNativeMethods.IsWindow(window)
         && (NativeMethods.GetExStyleOf(window) & NativeMethods.WsExTopmost) != 0;
 
-    internal static bool RestoreNoTopmost(nint window)
+    internal static bool RestoreNoTopmost(
+        nint window,
+        uint expectedThreadId = 0,
+        uint expectedProcessId = 0,
+        string? expectedClassName = null)
     {
         if (window == 0 || !DockNativeMethods.IsWindow(window))
         {
             return false;
         }
 
+        if (expectedProcessId != 0)
+        {
+            var threadId = DockNativeMethods.GetWindowThreadProcessId(window, out var processId);
+            if (processId != expectedProcessId || (expectedThreadId != 0 && threadId != expectedThreadId))
+            {
+                return false;
+            }
+        }
+
+        if (!string.IsNullOrEmpty(expectedClassName)
+            && !string.Equals(ClassNameOf(window), expectedClassName, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
         const uint flags = NativeMethods.SwpNoMove | NativeMethods.SwpNoSize | NativeMethods.SwpNoActivate;
         return NativeMethods.SetWindowPos(window, DockNativeMethods.HwndNoTopmost, 0, 0, 0, 0, flags);
+    }
+
+    internal static bool TryCapturePopupIdentity(
+        nint window,
+        out uint threadId,
+        out uint processId,
+        out string className)
+    {
+        threadId = DockNativeMethods.GetWindowThreadProcessId(window, out processId);
+        className = threadId != 0 && processId != 0 ? ClassNameOf(window) : string.Empty;
+        return threadId != 0 && processId != 0 && !string.IsNullOrEmpty(className);
+    }
+
+    internal static bool IsSameVisibleExplorerTaskbarPopup(
+        nint window,
+        uint expectedThreadId,
+        uint expectedProcessId,
+        string expectedClassName)
+    {
+        if (expectedThreadId == 0 || expectedProcessId == 0 || string.IsNullOrEmpty(expectedClassName))
+        {
+            return false;
+        }
+
+        return DockNativeMethods.GetWindowThreadProcessId(window, out var processId) == expectedThreadId
+            && processId == expectedProcessId
+            && string.Equals(ClassNameOf(window), expectedClassName, StringComparison.Ordinal)
+            && IsVisibleExplorerTaskbarPopup(window);
     }
 
     internal static bool IsVisibleExplorerTaskbarPopup(nint window)

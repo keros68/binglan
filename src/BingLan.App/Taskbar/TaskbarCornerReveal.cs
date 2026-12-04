@@ -325,7 +325,11 @@ internal sealed class TaskbarCornerReveal : IDisposable
             return;
         }
         // Explorer restarts with a new process; re-hook when it changed.
-        DockNativeMethods.GetWindowThreadProcessId(tray, out var processId);
+        if (DockNativeMethods.GetWindowThreadProcessId(tray, out var processId) == 0 || processId == 0)
+        {
+            Unhook();
+            return;
+        }
         if (processId == _explorerProcessId && _showHook != 0 && _locationHook != 0 && _foregroundHook != 0) return;
         Unhook();
         _explorerProcessId = processId;

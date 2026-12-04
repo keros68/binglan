@@ -1379,6 +1379,9 @@ public partial class IceBlueDockWindow : Window
 
         var token = cts.Token;
         nint trackedPopup = 0;
+        uint trackedThreadId = 0;
+        uint trackedProcessId = 0;
+        string? trackedClassName = null;
         var promotedFromNonTopmost = false;
         try
         {
@@ -1402,10 +1405,25 @@ public partial class IceBlueDockWindow : Window
                 return;
             }
 
-            promotedFromNonTopmost = !ShellSurfaceNativeMethods.IsTopmost(trackedPopup);
-            for (var keepAttempt = 0; keepAttempt < 200 && !_closing && !token.IsCancellationRequested; keepAttempt++)
+            if (!ShellSurfaceNativeMethods.TryCapturePopupIdentity(
+                    trackedPopup,
+                    out trackedThreadId,
+                    out trackedProcessId,
+                    out var capturedClassName))
             {
-                if (!ShellSurfaceNativeMethods.IsVisibleExplorerTaskbarPopup(trackedPopup))
+                trackedPopup = 0;
+                return;
+            }
+            trackedClassName = capturedClassName;
+
+            promotedFromNonTopmost = !ShellSurfaceNativeMethods.IsTopmost(trackedPopup);
+            while (!_closing && !token.IsCancellationRequested)
+            {
+                if (!ShellSurfaceNativeMethods.IsSameVisibleExplorerTaskbarPopup(
+                        trackedPopup,
+                        trackedThreadId,
+                        trackedProcessId,
+                        trackedClassName))
                 {
                     break;
                 }
@@ -1419,9 +1437,13 @@ public partial class IceBlueDockWindow : Window
         }
         finally
         {
-            if (promotedFromNonTopmost && trackedPopup != 0)
+            if (promotedFromNonTopmost && trackedPopup != 0 && trackedClassName is not null)
             {
-                ShellSurfaceNativeMethods.RestoreNoTopmost(trackedPopup);
+                ShellSurfaceNativeMethods.RestoreNoTopmost(
+                    trackedPopup,
+                    trackedThreadId,
+                    trackedProcessId,
+                    trackedClassName);
             }
             if (Interlocked.CompareExchange(ref _quickLinkWatchCts, null, cts) == cts)
             {

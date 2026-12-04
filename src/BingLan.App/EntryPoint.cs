@@ -1,9 +1,11 @@
 using System.ComponentModel;
 using System.Security;
+using System.Text;
 using BingLan.App.Interop;
 using BingLan.App.Services;
 using BingLan.App.Taskbar;
 using BingLan.Core.Services;
+using BingLan.Core.Taskbar;
 
 namespace BingLan.App;
 
@@ -16,6 +18,13 @@ internal static class EntryPoint
             System.IO.Path.GetFileName(Environment.ProcessPath),
             TaskbarFullHideRecovery.GuardImageName,
             StringComparison.OrdinalIgnoreCase);
+
+        if (args.Length >= 1
+            && string.Equals(args[0], RedirectionGuardRelaunchRules.RestoreTaskbarGuardSwitch, StringComparison.OrdinalIgnoreCase))
+        {
+            var known = args.Length >= 2 ? TryDecodeHexJournal(args[1]) : null;
+            return TaskbarFullHideRecovery.Restore(known, attempts: 30) ? 0 : 1;
+        }
 
         if (TryRelaunchOutsideRedirectionGuard(args, isGuardImage))
         {
@@ -71,6 +80,24 @@ internal static class EntryPoint
         {
             StartupLog.WriteCrash("RedirectionGuardRelaunch", exception);
             return false;
+        }
+    }
+
+    private static TaskbarFullHideJournal? TryDecodeHexJournal(string hex)
+    {
+        if (string.IsNullOrWhiteSpace(hex) || (hex.Length & 1) != 0 || hex.Length > 131072)
+        {
+            return null;
+        }
+
+        try
+        {
+            var bytes = Convert.FromHexString(hex);
+            return TaskbarFullHideJournal.Parse(Encoding.UTF8.GetString(bytes));
+        }
+        catch (FormatException)
+        {
+            return null;
         }
     }
 }

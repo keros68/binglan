@@ -55,7 +55,7 @@ pwsh -NoProfile -File .\installer\build.ps1 -Version 0.9.9 -FrameworkDependentPo
 | 依赖 | 自有原生 C++/WinRT 组件 `BingLan.Composition.dll`（编译期使用 Windows SDK 头文件，无托管 WinRT 投影包） |
 | 用途 | Windows Composition 背景画刷与圆角几何裁剪；Dock 和隐藏把手共用一个适配实现 |
 | 许可证 | 项目自有代码；构建期引用 [Windows SDK 许可](https://aka.ms/WinSDKLicenseURL)，程序目录附带第三方组件说明 |
-| 打包体积 | `BingLan.Composition.dll` 约 150 KB（静态链接 `/MT`）；自包含发布目录约 136.8 MB |
+| 打包体积 | `BingLan.Composition.dll` 约 150 KB（静态链接 `/MT`）；自包含安装目录约 152.8 MB（不含卸载程序约 140.6 MB） |
 | 运行时成本 | 玻璃可见时由系统合成层处理实时背景；动画期间跟随 WPF 渲染节拍提交几何，智能隐藏时隐藏并复用合成背板（显示器、DPI、DWM 变化或休眠恢复时重建） |
 | 可替代方案 | 原半透明 WPF 表面；WCA 实验无法同时满足裁剪与形变需求，正式版不使用 WCA |
 | 兼容与回退 | Windows 11、系统透明效果开启时尝试创建；Windows 10、高对比度、透明效果关闭或合成失败时恢复半透明表面 |
@@ -65,7 +65,7 @@ pwsh -NoProfile -File .\installer\build.ps1 -Version 0.9.9 -FrameworkDependentPo
 | 依赖 | Inno Setup 6.7.3（构建工具，不随应用分发） |
 | 用途 | 生成安装程序：文件安装、快捷方式、启动项、卸载和数据保留询问 |
 | 许可证 | Inno Setup License：允许包括商业用途在内的任何用途；官方请求商业用户购买许可证，但不强制，个人和非商业使用免费 |
-| 打包体积 | 安装程序约 44.7 MB，主要体积为自包含 .NET 10 WPF 运行时 |
+| 打包体积 | 安装程序约 45.8 MB，主要体积为自包含 .NET 10 WPF 运行时 |
 | 运行时成本 | 无，Inno Setup 只在构建时使用 |
 | 可替代方案 | MSI（开发机上 Windows Installer 对按用户安装报错 2503，无法使用）；依赖框架的发布（安装包约 1 MB，但需先安装 .NET 10 桌面运行时）；MSIX（需要代码签名证书） |
 
