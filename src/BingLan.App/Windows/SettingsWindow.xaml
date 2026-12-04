@@ -2304,7 +2304,7 @@
                                             </Border>
                                         </local:SettingsRow>
                                         <local:SettingsRow x:Name="FileBoxIconSizeRow"
-                                                           Header="图标大小"
+                                                           Header="图标尺寸"
                                                            local:SettingsSearch.Keywords="桌面分组盒 分组盒 文件盒 文件收纳盒 围栏 Fences 图标大小 图标 大小 缩放">
                                             <ComboBox x:Name="FileBoxIconSizeComboBox"
                                                       Width="180"
@@ -2679,7 +2679,7 @@
                                 <ComboBoxItem Content="我的分组"/>
                             </ComboBox>
                         </local:SettingsRow>
-                        <local:SettingsRow x:Name="LauncherIconSizeRow" Header="图标大小"
+                        <local:SettingsRow x:Name="LauncherIconSizeRow" Header="图标尺寸"
                                            local:SettingsSearch.Keywords="冰蓝总览卡 图标大小 图标 大小 缩放 大图标 小图标">
                             <ComboBox x:Name="LauncherIconSizeComboBox"
                                       Width="210"
