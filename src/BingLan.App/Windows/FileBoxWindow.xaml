@@ -213,10 +213,15 @@
                             <Trigger Property="IsPressed" Value="True">
                                 <Setter TargetName="TileSurface" Property="Background" Value="{DynamicResource CardInteractivePressedBrush}"/>
                             </Trigger>
-                            <Trigger Property="IsKeyboardFocused" Value="True">
+                            <!-- 已选中的条目由内侧选中框表示，不再叠加外圈键盘焦点框。 -->
+                            <MultiDataTrigger>
+                                <MultiDataTrigger.Conditions>
+                                    <Condition Binding="{Binding IsKeyboardFocused, RelativeSource={RelativeSource TemplatedParent}}" Value="True"/>
+                                    <Condition Binding="{Binding IsSelected}" Value="False"/>
+                                </MultiDataTrigger.Conditions>
                                 <Setter TargetName="TileSurface" Property="BorderBrush" Value="{DynamicResource CardFocusBorderBrush}"/>
                                 <Setter TargetName="TileSurface" Property="BorderThickness" Value="1.5"/>
-                            </Trigger>
+                            </MultiDataTrigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Button.Template>
@@ -317,10 +322,15 @@
                             <Trigger Property="IsPressed" Value="True">
                                 <Setter TargetName="RowSurface" Property="Background" Value="{DynamicResource CardInteractivePressedBrush}"/>
                             </Trigger>
-                            <Trigger Property="IsKeyboardFocused" Value="True">
+                            <!-- 已选中的条目由内侧选中框表示，不再叠加外圈键盘焦点框。 -->
+                            <MultiDataTrigger>
+                                <MultiDataTrigger.Conditions>
+                                    <Condition Binding="{Binding IsKeyboardFocused, RelativeSource={RelativeSource TemplatedParent}}" Value="True"/>
+                                    <Condition Binding="{Binding IsSelected}" Value="False"/>
+                                </MultiDataTrigger.Conditions>
                                 <Setter TargetName="RowSurface" Property="BorderBrush" Value="{DynamicResource CardFocusBorderBrush}"/>
                                 <Setter TargetName="RowSurface" Property="BorderThickness" Value="1.5"/>
-                            </Trigger>
+                            </MultiDataTrigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Button.Template>

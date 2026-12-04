@@ -450,7 +450,6 @@
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="Tile" Property="Background" Value="{DynamicResource LauncherTileHoverBrush}" />
-                                <Setter TargetName="Tile" Property="BorderBrush" Value="{DynamicResource FloatingGlassControlBorderBrush}" />
                             </Trigger>
                             <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Tile" Property="BorderBrush" Value="{DynamicResource FloatingGlassFocusBrush}" /></Trigger>
                             <MultiTrigger>
