@@ -12,7 +12,15 @@ namespace BingLan.App.Windows;
 public sealed class TileGridPanel : Panel
 {
     /// <summary>The narrowest a tile, including its margin, may become.</summary>
-    public double MinTileWidth { get; set; } = 66d;
+    public static readonly DependencyProperty MinTileWidthProperty = DependencyProperty.Register(
+        nameof(MinTileWidth), typeof(double), typeof(TileGridPanel),
+        new FrameworkPropertyMetadata(66d, FrameworkPropertyMetadataOptions.AffectsMeasure | FrameworkPropertyMetadataOptions.AffectsArrange));
+
+    public double MinTileWidth
+    {
+        get => (double)GetValue(MinTileWidthProperty);
+        set => SetValue(MinTileWidthProperty, value);
+    }
 
     private int Columns(double width) =>
         double.IsInfinity(width) || width <= 0d

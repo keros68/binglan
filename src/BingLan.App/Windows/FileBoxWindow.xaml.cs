@@ -704,9 +704,31 @@ public partial class FileBoxWindow : WidgetWindowBase
         NotifyStateChanged();
     }
 
+    internal void SetIconSize(IconSizeLevel level)
+    {
+        level = IconSizeRules.Normalize(level);
+        if (State.IconSize == level)
+        {
+            return;
+        }
+        State.IconSize = level;
+        ApplyIconSize();
+        NotifyStateChanged();
+    }
+
+    private void ApplyIconSize()
+    {
+        var level = State.IconSize;
+        Resources["FileTileIconSize"] = IconSizeRules.FileBoxIcon(level);
+        Resources["FileTileHeight"] = IconSizeRules.FileBoxTileHeight(level);
+        Resources["FileTileMinWidth"] = IconSizeRules.FileBoxTileMinWidth(level);
+        Resources["FileTileIconRow"] = new GridLength(IconSizeRules.FileBoxIconRow(level));
+    }
+
     /// <summary>Applies the item template and panel that match the box's view mode.</summary>
     private void ApplyViewMode()
     {
+        ApplyIconSize();
         var list = State.ViewMode == FileBoxViewMode.List;
         FileList.ItemTemplate = (DataTemplate)FindResource(list ? "FileRowTemplate" : "FileTileTemplate");
         FileList.ItemsPanel = (System.Windows.Controls.ItemsPanelTemplate)FindResource(

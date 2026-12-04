@@ -381,7 +381,7 @@ public partial class LauncherPanelWindow
         var items = new List<object>();
         var width = Width - PanelContentGrid.Margin.Left - PanelContentGrid.Margin.Right - BrowseNavigation.Width
             - NavigationSurface.Margin.Right - SystemParameters.VerticalScrollBarWidth;
-        var pinnedLimit = Math.Clamp((int)(width / LauncherGridPanel.TileWidth), 1, 8);
+        var pinnedLimit = Math.Clamp((int)(width / IconSizeRules.LauncherTileWidth(_preferences.IconSize)), 1, 8);
         var common = new List<PanelRow>();
         if (_preferences.FavoriteMode != LauncherFavoriteMode.Off)
         {
@@ -637,7 +637,7 @@ public partial class LauncherPanelWindow
         {
             _iconLoadQueued = false;
             if (_closed || _dismissing || ResultViewport is not { } viewport) return;
-            var buffer = IsListViewActive() ? LauncherGridPanel.ListRowHeight * 2 : LauncherGridPanel.TileHeight;
+            var buffer = IsListViewActive() ? LauncherGridPanel.ListRowHeight * 2 : IconSizeRules.LauncherTileHeight(_preferences.IconSize);
             var top = viewport.VerticalOffset;
             var bottom = top + viewport.ViewportHeight + buffer;
             var rows = TilePositions().Where(tile => tile.Bounds.Bottom > top && tile.Bounds.Top < bottom)

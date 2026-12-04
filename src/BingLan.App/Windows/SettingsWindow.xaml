@@ -2303,6 +2303,18 @@
                                                 </StackPanel>
                                             </Border>
                                         </local:SettingsRow>
+                                        <local:SettingsRow x:Name="FileBoxIconSizeRow"
+                                                           Header="图标大小"
+                                                           local:SettingsSearch.Keywords="桌面分组盒 分组盒 文件盒 文件收纳盒 围栏 Fences 图标大小 图标 大小 缩放">
+                                            <ComboBox x:Name="FileBoxIconSizeComboBox"
+                                                      Width="180"
+                                                      AutomationProperties.Name="文件收纳盒图标大小"
+                                                      SelectionChanged="FileBoxIconSize_Changed">
+                                                <ComboBoxItem Content="小" Tag="1"/>
+                                                <ComboBoxItem Content="标准（默认）" Tag="0"/>
+                                                <ComboBoxItem Content="大" Tag="2"/>
+                                            </ComboBox>
+                                        </local:SettingsRow>
                                         <local:SettingsRow Header="鼠标离开后自动收起"
                                                            Description="移开后收起为标题条，点标题条可展开"
                                                            local:SettingsSearch.Keywords="桌面分组盒 分组盒 文件盒 文件收纳盒 围栏 Fences 自动收起 折叠 抽屉 5秒 立即收起">
@@ -2665,6 +2677,17 @@
                                 <ComboBoxItem Content="应用"/>
                                 <ComboBoxItem Content="文件"/>
                                 <ComboBoxItem Content="我的分组"/>
+                            </ComboBox>
+                        </local:SettingsRow>
+                        <local:SettingsRow x:Name="LauncherIconSizeRow" Header="图标大小"
+                                           local:SettingsSearch.Keywords="冰蓝总览卡 图标大小 图标 大小 缩放 大图标 小图标">
+                            <ComboBox x:Name="LauncherIconSizeComboBox"
+                                      Width="210"
+                                      AutomationProperties.Name="冰蓝总览卡图标大小"
+                                      SelectionChanged="LauncherIconSize_Changed">
+                                <ComboBoxItem Content="小" Tag="1"/>
+                                <ComboBoxItem Content="标准（默认）" Tag="0"/>
+                                <ComboBoxItem Content="大" Tag="2"/>
                             </ComboBox>
                         </local:SettingsRow>
                         <local:SettingsRow x:Name="LauncherAutoFrequentRow" Header="「常用」自动补齐"

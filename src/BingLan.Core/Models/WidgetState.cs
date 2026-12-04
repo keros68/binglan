@@ -476,6 +476,9 @@ public sealed class FileBoxState
     /// <summary>Whether mappings show as tiles or as a compact list; tiles by default.</summary>
     public FileBoxViewMode ViewMode { get; set; }
 
+    /// <summary>How large the tile view draws icons; the standard size by default.</summary>
+    public IconSizeLevel IconSize { get; set; }
+
     /// <summary>The height to unfold to, in DIPs; 0 while it has never been folded.</summary>
     public double ExpandedHeight { get; set; }
 

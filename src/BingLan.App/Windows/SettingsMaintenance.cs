@@ -157,6 +157,9 @@ public sealed class SettingsMaintenance
     public Func<BingLan.Core.Models.LauncherDefaultTab> GetLauncherDefaultTab { get; init; } =
         () => BingLan.Core.Models.LauncherDefaultTab.Last;
     public Action<BingLan.Core.Models.LauncherDefaultTab> SetLauncherDefaultTab { get; init; } = _ => { };
+    public Func<BingLan.Core.Models.IconSizeLevel> GetLauncherIconSize { get; init; } =
+        () => BingLan.Core.Models.IconSizeLevel.Standard;
+    public Action<BingLan.Core.Models.IconSizeLevel> SetLauncherIconSize { get; init; } = _ => { };
     public Func<bool> IsLauncherAutoFrequentApps { get; init; } = () => true;
     public Action<bool> SetLauncherAutoFrequentApps { get; init; } = _ => { };
     public Func<BingLan.Core.Models.LauncherFavoriteMode> GetLauncherFavoriteMode { get; init; } =

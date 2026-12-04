@@ -70,6 +70,9 @@ public partial class LauncherPanelWindow : Window
     private readonly DockGlassSurface _glass;
     private readonly LauncherAppearanceState _appearance;
     private readonly LauncherPreferencesState _preferences;
+
+    /// <summary>The icon size level the tile grid binds to.</summary>
+    public IconSizeLevel IconSizeLevel { get; private set; }
     private readonly DesktopStyleState _style;
     private CancellationTokenSource? _searchCancellation;
     private Task _searchRowsReady = Task.CompletedTask;
@@ -138,6 +141,7 @@ public partial class LauncherPanelWindow : Window
         _appearance = appearance ?? new LauncherAppearanceState();
         _preferences = preferences ?? new LauncherPreferencesState();
         _preferences.Normalize();
+        IconSizeLevel = _preferences.IconSize;
         // Direct-jump hotkeys (e.g. LauncherFiles) open the requested tab without overwriting
         // LastTab so the regular launcher hotkey still returns to the user's own last tab.
         // A plain open starts on the tab the user picked as default, or the last one.
@@ -145,6 +149,7 @@ public partial class LauncherPanelWindow : Window
         _filter = _browseFilter = FilterForTab(_activeTab);
         _style = style ?? new DesktopStyleState();
         InitializeComponent();
+        Resources["LauncherIconSize"] = IconSizeRules.LauncherIcon(IconSizeLevel);
         _glass = new DockGlassSurface(this, PanelSurface, "FloatingGlassSurfaceBrush",
             "FloatingGlassBorderBrush", "FloatingGlassPanelBrush", fullTintOpacity: true);
         NewGroupButton.Visibility = saveOrganizer is null ? Visibility.Collapsed : Visibility.Visible;

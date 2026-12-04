@@ -96,6 +96,9 @@ public sealed class LauncherPreferencesState
     public LauncherMainTab LastTab { get; set; } = LauncherMainTab.Apps;
     public LauncherDefaultTab DefaultTab { get; set; } = LauncherDefaultTab.Last;
 
+    /// <summary>How large the tile view draws icons; the standard size by default.</summary>
+    public IconSizeLevel IconSize { get; set; }
+
     /// <summary>
     /// Fills free slots of the Apps page's "常用" row with the apps opened most often from
     /// the card, after the user's own favourites.
@@ -126,6 +129,7 @@ public sealed class LauncherPreferencesState
         {
             DefaultTab = LauncherDefaultTab.Last;
         }
+        IconSize = IconSizeRules.Normalize(IconSize);
         if (!Enum.IsDefined(FavoriteMode))
         {
             FavoriteMode = LauncherFavoriteMode.FollowDock;

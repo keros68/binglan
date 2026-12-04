@@ -2271,6 +2271,12 @@ public sealed partial class WidgetCoordinator : IDisposable
                     _state.LauncherPreferences.DefaultTab = tab;
                     ScheduleSave();
                 },
+                GetLauncherIconSize = () => _state.LauncherPreferences.IconSize,
+                SetLauncherIconSize = level =>
+                {
+                    _state.LauncherPreferences.IconSize = level;
+                    ScheduleSave();
+                },
                 IsLauncherAutoFrequentApps = () => _state.LauncherPreferences.AutoFrequentApps,
                 SetLauncherAutoFrequentApps = enabled =>
                 {

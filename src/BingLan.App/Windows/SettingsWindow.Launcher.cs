@@ -44,6 +44,11 @@ public partial class SettingsWindow
                 LauncherDefaultTabComboBox.SelectedIndex = (int)_maintenance.GetLauncherDefaultTab();
                 LauncherDefaultTabComboBox.IsEnabled = enabled;
             }
+            if (LauncherIconSizeComboBox is not null)
+            {
+                SelectIconSize(LauncherIconSizeComboBox, _maintenance.GetLauncherIconSize());
+                LauncherIconSizeComboBox.IsEnabled = enabled;
+            }
             if (LauncherAutoFrequentCheckBox is not null)
             {
                 LauncherAutoFrequentCheckBox.IsChecked = _maintenance.IsLauncherAutoFrequentApps();
@@ -102,6 +107,22 @@ public partial class SettingsWindow
         _maintenance.SetLauncherDefaultTab((LauncherDefaultTab)index);
         LoadLauncherEnabled();
     }
+
+    private void LauncherIconSize_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loadingLauncherEnabled || ReadIconSize(LauncherIconSizeComboBox) is not { } level) return;
+        _maintenance.SetLauncherIconSize(level);
+    }
+
+    private static void SelectIconSize(System.Windows.Controls.ComboBox comboBox, IconSizeLevel level) =>
+        comboBox.SelectedItem = comboBox.Items.OfType<System.Windows.Controls.ComboBoxItem>()
+            .FirstOrDefault(item => item.Tag is string tag && tag == ((int)IconSizeRules.Normalize(level)).ToString());
+
+    private static IconSizeLevel? ReadIconSize(System.Windows.Controls.ComboBox? comboBox) =>
+        comboBox?.SelectedItem is System.Windows.Controls.ComboBoxItem { Tag: string tag } && int.TryParse(tag, out var value)
+            && Enum.IsDefined((IconSizeLevel)value)
+            ? (IconSizeLevel)value
+            : null;
 
     private void LauncherAutoFrequent_Changed(object sender, RoutedEventArgs e)
     {

@@ -35,6 +35,7 @@ Run("待办临期判定、今日排列与关联文件", TestTodoDueSoonAndLinks)
 Run("待办截止时间与分钟倒计时", TestTodoDeadlines);
 Run("常驻待办与未完成待办跨天保留", TestTodoPersistentAndCarryOver);
 Run("待办周报文本", TestTodoWeeklyReport);
+Run("文件盒与总览卡图标大小档位", TestIconSizeLevels);
 if (Environment.GetEnvironmentVariable("BINGLAN_TODO_LEGACY_SAMPLE_PATH") is { Length: > 0 })
 {
     Run("真实待办副本日期迁移", TestLegacyTodoSampleMigration);
@@ -1374,6 +1375,50 @@ static void TestTodoPersistentAndCarryOver()
             && reloaded.Items.Single(x => x.Id == pinned.Id).IsPersistent
             && !reloaded.Items.Single(x => x.Id == plainPast.Id).IsPersistent,
             "跨天保留开关与单条常驻标记应在保存重载后保留");
+    }
+    finally
+    {
+        Directory.Delete(temp, true);
+    }
+}
+
+static void TestIconSizeLevels()
+{
+    Assert(IconSizeRules.LauncherIcon(IconSizeLevel.Standard) == 44d
+        && IconSizeRules.LauncherTileWidth(IconSizeLevel.Standard) == 110d
+        && IconSizeRules.LauncherTileHeight(IconSizeLevel.Standard) == 95d
+        && IconSizeRules.FileBoxIcon(IconSizeLevel.Standard) == 43d
+        && IconSizeRules.FileBoxTileHeight(IconSizeLevel.Standard) == 82d
+        && IconSizeRules.FileBoxTileMinWidth(IconSizeLevel.Standard) == 66d,
+        "标准档必须等于升级前的固定尺寸");
+    foreach (var pair in new (Func<IconSizeLevel, double> Size, string Name)[]
+    {
+        (IconSizeRules.LauncherIcon, "总览卡图标"), (IconSizeRules.LauncherTileWidth, "总览卡格宽"),
+        (IconSizeRules.LauncherTileHeight, "总览卡格高"), (IconSizeRules.FileBoxIcon, "文件盒图标"),
+        (IconSizeRules.FileBoxTileHeight, "文件盒格高"), (IconSizeRules.FileBoxTileMinWidth, "文件盒最小格宽")
+    })
+    {
+        Assert(pair.Size(IconSizeLevel.Small) < pair.Size(IconSizeLevel.Standard)
+            && pair.Size(IconSizeLevel.Standard) < pair.Size(IconSizeLevel.Large),
+            $"{pair.Name}应按 小 < 标准 < 大 递增");
+    }
+    Assert(IconSizeRules.LauncherIcon((IconSizeLevel)99) == 44d, "无效档位应回到标准");
+    Assert(new FileBoxState().IconSize == IconSizeLevel.Standard && new LauncherPreferencesState().IconSize == IconSizeLevel.Standard,
+        "图标大小默认应为标准档");
+
+    var temp = Path.Combine(Path.GetTempPath(), $"BingLan-iconsize-{Guid.NewGuid():N}");
+    Directory.CreateDirectory(temp);
+    try
+    {
+        var store = new LocalStateStore(temp);
+        var state = new AppState();
+        state.FileBoxes.Add(new FileBoxState { IconSize = IconSizeLevel.Large });
+        state.LauncherPreferences.IconSize = IconSizeLevel.Small;
+        store.Save(state);
+        var reloaded = store.Load();
+        Assert(reloaded.FileBoxes.Single().IconSize == IconSizeLevel.Large
+            && reloaded.LauncherPreferences.IconSize == IconSizeLevel.Small,
+            "图标大小应在保存重载后保留");
     }
     finally
     {

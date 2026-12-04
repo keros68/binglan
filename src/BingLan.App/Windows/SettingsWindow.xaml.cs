@@ -1746,6 +1746,7 @@ public partial class SettingsWindow : Window
             var list = box.State.ViewMode == FileBoxViewMode.List;
             FileBoxTilesRadio.IsChecked = !list;
             FileBoxListRadio.IsChecked = list;
+            SelectIconSize(FileBoxIconSizeComboBox, box.State.IconSize);
             FileBoxAutoCollapseCheckBox.IsChecked = box.State.AutoCollapse;
             FileBoxHoverExpandCheckBox.IsChecked = box.State.HoverExpand;
             FileBoxHoverExpandCheckBox.IsEnabled = !box.IsEdgeDocked;
@@ -2015,6 +2016,18 @@ public partial class SettingsWindow : Window
             ComponentSettingsStatusText.Text =
                 $"“{box.State.Title}”自动收起时间已设为 {FileBoxAutoCollapseRules.FormatShortDelay(seconds)}";
         }
+    }
+
+    private void FileBoxIconSize_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loadingViewMode || _selectedComponentEntry?.Window is not FileBoxWindow box
+            || ReadIconSize(FileBoxIconSizeComboBox) is not { } level)
+        {
+            return;
+        }
+
+        box.SetIconSize(level);
+        ComponentSettingsStatusText.Text = $"已保存“{box.State.Title}”的图标大小";
     }
 
     private void FileBoxViewMode_Changed(object sender, RoutedEventArgs e)

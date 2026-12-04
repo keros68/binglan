@@ -2,6 +2,7 @@
                         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                         xmlns:local="clr-namespace:BingLan.App.Windows"
+                        xmlns:sys="clr-namespace:System;assembly=System.Runtime"
                         Title="文件收纳盒"
                         Width="366"
                         Height="306"
@@ -18,8 +19,13 @@
                         FontFamily="{StaticResource UiFont}"
                         Foreground="{DynamicResource PrimaryTextBrush}">
     <local:WidgetWindowBase.Resources>
+        <!-- 图标大小档位的默认值（标准）；实际数值由 ApplyViewMode 按所选档位写入。 -->
+        <sys:Double x:Key="FileTileIconSize">43</sys:Double>
+        <sys:Double x:Key="FileTileHeight">82</sys:Double>
+        <sys:Double x:Key="FileTileMinWidth">66</sys:Double>
+        <GridLength x:Key="FileTileIconRow">45</GridLength>
         <ItemsPanelTemplate x:Key="FileTilePanelTemplate">
-            <local:TileGridPanel/>
+            <local:TileGridPanel MinTileWidth="{DynamicResource FileTileMinWidth}"/>
         </ItemsPanelTemplate>
         <ItemsPanelTemplate x:Key="FileListPanelTemplate">
             <StackPanel Orientation="Vertical"/>
@@ -195,7 +201,7 @@
                     <ControlTemplate TargetType="Button">
                         <Border x:Name="TileSurface"
                                 Tag="Interactive"
-                                Height="82"
+                                Height="{DynamicResource FileTileHeight}"
                                 Padding="4,3,4,2"
                                 Background="Transparent"
                                 BorderBrush="{DynamicResource WidgetControlBorderBrush}"
@@ -227,7 +233,7 @@
                 </Button.Template>
                 <Grid>
                     <Grid.RowDefinitions>
-                        <RowDefinition Height="45"/>
+                        <RowDefinition Height="{DynamicResource FileTileIconRow}"/>
                         <RowDefinition Height="*"/>
                     </Grid.RowDefinitions>
                     <!-- 选中高亮垫在内容之下，与悬停/焦点背景互不争用同一属性。 -->
@@ -240,8 +246,8 @@
                             IsHitTestVisible="False"
                             Visibility="Collapsed"/>
                     <Image x:Name="TileIcon"
-                           Width="43"
-                           Height="43"
+                           Width="{DynamicResource FileTileIconSize}"
+                           Height="{DynamicResource FileTileIconSize}"
                            RenderOptions.BitmapScalingMode="HighQuality"
                            Source="{Binding Icon}"
                            Stretch="Uniform"/>

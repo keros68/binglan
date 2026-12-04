@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
+using BingLan.Core.Models;
 
 namespace BingLan.App.Windows;
 
@@ -17,6 +18,11 @@ public sealed class LauncherGridPanel : VirtualizingPanel, IScrollInfo
         nameof(IsListMode), typeof(bool), typeof(LauncherGridPanel),
         new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.AffectsMeasure));
 
+    public static readonly DependencyProperty SizeLevelProperty = DependencyProperty.Register(
+        nameof(SizeLevel), typeof(IconSizeLevel), typeof(LauncherGridPanel),
+        new FrameworkPropertyMetadata(IconSizeLevel.Standard, FrameworkPropertyMetadataOptions.AffectsMeasure,
+            (panel, _) => ((LauncherGridPanel)panel)._layoutWidth = -1));
+
     internal const double TileWidth = 110;
     internal const double TileHeight = 95;
     internal const double ListRowHeight = 46;
@@ -28,6 +34,15 @@ public sealed class LauncherGridPanel : VirtualizingPanel, IScrollInfo
     private Size _extent;
     private Size _viewport;
     private double _offset;
+
+    public IconSizeLevel SizeLevel
+    {
+        get => (IconSizeLevel)GetValue(SizeLevelProperty);
+        set => SetValue(SizeLevelProperty, value);
+    }
+
+    private double CurrentTileWidth => IconSizeRules.LauncherTileWidth(SizeLevel);
+    private double CurrentTileHeight => IconSizeRules.LauncherTileHeight(SizeLevel);
 
     public bool IsListMode
     {
@@ -75,13 +90,13 @@ public sealed class LauncherGridPanel : VirtualizingPanel, IScrollInfo
     protected override Size MeasureOverride(Size availableSize)
     {
         if (ItemsControl.GetItemsOwner(this) is not { } owner) return default;
-        var width = double.IsInfinity(availableSize.Width) ? TileWidth : Math.Max(0, availableSize.Width);
+        var width = double.IsInfinity(availableSize.Width) ? CurrentTileWidth : Math.Max(0, availableSize.Width);
         if (_layoutWidth != width || _layoutListMode != IsListMode || _bounds.Count != owner.Items.Count) BuildLayout(owner, width);
         _viewport = new Size(width, double.IsInfinity(availableSize.Height) ? _extent.Height : Math.Max(0, availableSize.Height));
         _offset = Math.Clamp(_offset, 0, Math.Max(0, ExtentHeight - ViewportHeight));
         ScrollOwner?.InvalidateScrollInfo();
 
-        var buffer = IsListMode ? ListRowHeight : TileHeight;
+        var buffer = IsListMode ? ListRowHeight : CurrentTileHeight;
         var top = _offset - buffer;
         var bottom = _offset + ViewportHeight + buffer;
         var needed = new HashSet<int>();
@@ -158,7 +173,7 @@ public sealed class LauncherGridPanel : VirtualizingPanel, IScrollInfo
             _extent = new Size(width, y);
             return;
         }
-        var columns = Math.Max(1, (int)(width / TileWidth));
+        var columns = Math.Max(1, (int)(width / CurrentTileWidth));
         // Share the leftover width across the columns so the grid fills the row evenly
         // instead of leaving a gap on the right edge.
         var tileWidth = width / columns;
@@ -168,21 +183,21 @@ public sealed class LauncherGridPanel : VirtualizingPanel, IScrollInfo
         {
             if (item is LauncherPanelSection)
             {
-                if (column != 0) top += TileHeight;
+                if (column != 0) top += CurrentTileHeight;
                 column = 0;
                 _bounds.Add(new Rect(0, top, width, SectionHeight));
                 top += SectionHeight;
                 continue;
             }
 
-            _bounds.Add(new Rect(column * tileWidth, top, tileWidth, TileHeight));
+            _bounds.Add(new Rect(column * tileWidth, top, tileWidth, CurrentTileHeight));
             if (++column == columns)
             {
                 column = 0;
-                top += TileHeight;
+                top += CurrentTileHeight;
             }
         }
-        _extent = new Size(width, top + (column == 0 ? 0 : TileHeight));
+        _extent = new Size(width, top + (column == 0 ? 0 : CurrentTileHeight));
     }
 
     protected override void BringIndexIntoView(int index)

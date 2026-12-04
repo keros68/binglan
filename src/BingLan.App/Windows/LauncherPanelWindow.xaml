@@ -10,6 +10,7 @@
         PreviewKeyDown="OnPanelKeyDown" PreviewMouseDown="OnPanelMouseDown" Deactivated="OnPanelDeactivated">
     <Window.Resources>
         <SolidColorBrush x:Key="LauncherLabelPlateBrush" Color="Transparent" />
+        <sys:Double x:Key="LauncherIconSize">44</sys:Double>
         <Style TargetType="TextBlock">
             <Setter Property="Effect" Value="{DynamicResource LauncherTextShadowEffect}" />
         </Style>
@@ -232,7 +233,7 @@
         <DataTemplate x:Key="TileItemTemplate">
             <Grid>
                 <Grid.RowDefinitions><RowDefinition Height="44" /><RowDefinition Height="*" /></Grid.RowDefinitions>
-                <Grid Width="44" Height="44" VerticalAlignment="Top">
+                <Grid Width="{DynamicResource LauncherIconSize}" Height="{DynamicResource LauncherIconSize}" VerticalAlignment="Top">
                     <!-- 底板只给没有真实图标的字形占位用；真实图标自带形状，不再垫一层。 -->
                     <Border CornerRadius="12" Background="{DynamicResource FloatingGlassControlBrush}">
                         <Border.Style><Style TargetType="Border"><Setter Property="Visibility" Value="Collapsed" /><Style.Triggers><DataTrigger Binding="{Binding Icon}" Value="{x:Null}"><Setter Property="Visibility" Value="Visible" /></DataTrigger></Style.Triggers></Style></Border.Style>
@@ -785,7 +786,7 @@
                                 </ScrollViewer>
                             </ControlTemplate>
                         </ListBox.Template>
-                        <ListBox.ItemsPanel><ItemsPanelTemplate><local:LauncherGridPanel ClipToBounds="True" /></ItemsPanelTemplate></ListBox.ItemsPanel>
+                        <ListBox.ItemsPanel><ItemsPanelTemplate><local:LauncherGridPanel ClipToBounds="True" SizeLevel="{Binding IconSizeLevel, RelativeSource={RelativeSource AncestorType=Window}}" /></ItemsPanelTemplate></ListBox.ItemsPanel>
                     </ListBox>
                     <TextBlock x:Name="EmptyHint" Grid.Row="2" Text="没有匹配项目" Visibility="Collapsed"
                                Foreground="{DynamicResource FloatingGlassMutedBrush}" HorizontalAlignment="Center"
