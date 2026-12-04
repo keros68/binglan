@@ -397,6 +397,7 @@ internal static class Program
         Run("顶端信息条的窗口样式、模块与点击深链", () => TopBarWindowTests.Run(Pump), failures);
         Run("顶栏搜索重新激活后忽略排队的失焦关闭", () => TopBarWindowTests.SearchPopupIgnoresStaleDeactivation(Pump), failures);
         Run("Explorer 图标查询超时不积压重复调用", BugFixRegressionTests.TestDesktopVisibilityTimeoutKeepsShellSerialized, failures);
+        Run("文件盒旧批次不能覆盖手动刷新的图标", FileTileProbeTests.Run, failures);
         Run("BatteryHub 本机可执行路径验证", TopBarWindowTests.PeripheralBatteryLocalPath, failures);
         Run("启动面板浏览、搜索、启动参数与失效文件", () => LauncherPanelWindowTests.Run(ShowAndPump, Pump, PumpUntil), failures);
         Run("主题导入对话框显示名称与预览图", TestThemeImportDialogShowsNameAndPreview, failures);

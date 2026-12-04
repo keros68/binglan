@@ -15,6 +15,8 @@ internal static class LauncherIconCacheTests
             TestSyncRefresh(oldIcon, newIcon, oldCompletesFirst: true);
             TestSyncRefresh(oldIcon, newIcon, oldCompletesFirst: false);
             TestRepeatedRefresh(oldIcon, newIcon);
+            TestClearKeepsOutstandingCaller(oldIcon, newIcon);
+            TestFailedLoadCanRetry(newIcon);
         }
         finally
         {
@@ -37,7 +39,7 @@ internal static class LauncherIconCacheTests
         if (oldCompletesFirst)
         {
             oldGate.SetResult(oldIcon);
-            Check(Await(oldLoad) is null, "被刷新取消的旧结果应在新图标就绪前失效");
+            Check(ReferenceEquals(Await(oldLoad), oldIcon), "旧调用方仍应收到自己的结果");
             Check(!LauncherIconCache.TryGet(key, out _), "旧任务先完成不得回填缓存");
         }
         freshGate.SetResult(newIcon);
@@ -72,7 +74,7 @@ internal static class LauncherIconCacheTests
             if (oldCompletesFirst)
             {
                 finish.Set();
-                Check(Await(oldLoad) is null, "失效的同步提取应在新图标就绪前返回空值");
+                Check(ReferenceEquals(Await(oldLoad), oldIcon), "同步旧调用方仍应收到自己的结果");
                 Check(!LauncherIconCache.TryGet("refresh-mixed", out _), "旧同步任务先完成不得回填缓存");
             }
             var fresh = LauncherIconCache.GetOrLoadAsync("refresh-mixed", () => Task.FromResult<ImageSource?>(newIcon));
@@ -107,6 +109,31 @@ internal static class LauncherIconCacheTests
             gates[index].SetResult(oldIcon);
             Check(ReferenceEquals(Await(loads[index]), newIcon), "重复刷新后的过期任务应沿用新图标");
         }
+    }
+
+    private static void TestClearKeepsOutstandingCaller(ImageSource oldIcon, ImageSource newIcon)
+    {
+        LauncherIconCache.Clear();
+        const string key = "clear-active";
+        var gate = new TaskCompletionSource<ImageSource?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var outstanding = LauncherIconCache.GetOrLoadAsync(key, () => gate.Task);
+        LauncherIconCache.Clear();
+        gate.SetResult(oldIcon);
+        Check(ReferenceEquals(Await(outstanding), oldIcon) && !LauncherIconCache.TryGet(key, out _),
+            "全局清理不得中断旧调用方，也不得让旧加载回填缓存");
+        Check(ReferenceEquals(Await(LauncherIconCache.GetOrLoadAsync(key, () => Task.FromResult<ImageSource?>(newIcon))), newIcon),
+            "全局清理后应正常装入新图标");
+    }
+
+    private static void TestFailedLoadCanRetry(ImageSource newIcon)
+    {
+        LauncherIconCache.Clear();
+        const string key = "retry-failed";
+        var failure = LauncherIconCache.GetOrLoadAsync(key,
+            () => Task.FromException<ImageSource?>(new InvalidOperationException("Icon load failed")));
+        Check(Await(failure) is null && !LauncherIconCache.TryGet(key, out _), "失败的图标提取不得占用缓存");
+        var retry = LauncherIconCache.GetOrLoadAsync(key, () => Task.FromResult<ImageSource?>(newIcon));
+        Check(ReferenceEquals(Await(retry), newIcon), "失败的图标提取应释放任务，允许重试");
     }
 
     private static ImageSource? Await(Task<ImageSource?> task) =>

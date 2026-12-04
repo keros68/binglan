@@ -192,7 +192,8 @@ internal static class LauncherIconCache
     {
         if (!ActiveLoads.TryGetValue(key, out var current) || !ReferenceEquals(current, expectedGeneration))
         {
-            return Icons.TryGetValue(key, out var fresh) ? fresh.Icon : null;
+            // An older caller may still display its own result, but it cannot repopulate the cache.
+            return Icons.TryGetValue(key, out var fresh) ? fresh.Icon : icon;
         }
         if (--current.ActiveCount == 0)
         {
