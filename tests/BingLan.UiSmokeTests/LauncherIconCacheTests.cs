@@ -116,12 +116,16 @@ internal static class LauncherIconCacheTests
         LauncherIconCache.Clear();
         const string key = "clear-active";
         var gate = new TaskCompletionSource<ImageSource?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var freshGate = new TaskCompletionSource<ImageSource?>(TaskCreationOptions.RunContinuationsAsynchronously);
         var outstanding = LauncherIconCache.GetOrLoadAsync(key, () => gate.Task);
         LauncherIconCache.Clear();
+        var fresh = LauncherIconCache.GetOrLoadAsync(key, () => freshGate.Task);
+        Check(!ReferenceEquals(fresh, outstanding), "全局清理后，同键的新请求应开启新的提取");
         gate.SetResult(oldIcon);
         Check(ReferenceEquals(Await(outstanding), oldIcon) && !LauncherIconCache.TryGet(key, out _),
             "全局清理不得中断旧调用方，也不得让旧加载回填缓存");
-        Check(ReferenceEquals(Await(LauncherIconCache.GetOrLoadAsync(key, () => Task.FromResult<ImageSource?>(newIcon))), newIcon),
+        freshGate.SetResult(newIcon);
+        Check(ReferenceEquals(Await(fresh), newIcon),
             "全局清理后应正常装入新图标");
     }
 
