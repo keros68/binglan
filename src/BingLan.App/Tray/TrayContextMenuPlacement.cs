@@ -20,6 +20,34 @@ internal static class TrayContextMenuPlacement
         GwOwner = 4;
     private static long _requestVersion;
     private static long _trackedMenu;
+    // 本次请求发起前的全部顶层窗口快照由调用链显式传递，避免并发请求互相污染
+
+    // 排查开关：设置环境变量 BINGLAN_TRAY_DIAG=1 时把托盘菜单定位过程写入 %TEMP%\traydiag.log
+    private static readonly bool DiagEnabled = Environment.GetEnvironmentVariable("BINGLAN_TRAY_DIAG") == "1";
+    private static readonly object _diagLock = new();
+    private static readonly HashSet<string> _diagSeen = new();
+
+    internal static void Diag(string message)
+    {
+        if (!DiagEnabled) return;
+        try
+        {
+            lock (_diagLock)
+            {
+                File.AppendAllText(Path.Combine(Path.GetTempPath(), "traydiag.log"),
+                    $"{DateTime.Now:HH:mm:ss.fff} {message}{Environment.NewLine}");
+            }
+        }
+        catch { }
+    }
+
+    private static void DiagOnce(string key, string message)
+    {
+        if (!DiagEnabled) return;   // 关闭诊断时不留键，避免窗口句柄字符串无限累积
+        lock (_diagLock) { if (!_diagSeen.Add(key)) return; }
+        Diag(message);
+    }
+
 
     internal static void CancelPending()
     {
@@ -110,6 +138,10 @@ internal static class TrayContextMenuPlacement
         var version = Interlocked.Increment(ref _requestVersion);
         cancellation.ThrowIfCancellationRequested();
         if (anchor is null) return invoke();
+        if (DiagEnabled)
+            Diag($"InvokeAsync 开始 anchor={anchor.Value.Bounds} scale={anchor.Value.Scale:F3} preferAbove={anchor.Value.PreferAbove} " +
+                 $"owner={(owner is null ? "null" : $"win=0x{owner.Window:X} pid={owner.ProcessId} stdOnly={owner.StandardMenusOnly} obs={owner.ObservationExecutablePath}")} " +
+                 $"isCurrent={(owner is null ? "n/a" : IsCurrent(owner).ToString())}");
         if (owner is { Window: 0, ProcessId: 0, ObservationExecutablePath: { } observationPath }
             && TrayIconArtwork.IsGuidMenuObservationIdentity(observationPath, owner.ObservationIconGuid)
             && TrayIconArtwork.IsCurrentGuidMenuObservation(owner))
@@ -121,12 +153,15 @@ internal static class TrayContextMenuPlacement
             // visible top-level windows before invoking, then place and track only newly
             // appearing menu-shaped popups.
             var beforeTopLevel = VisibleTopLevelWindows();
+            Diag($"走 Unclaimed 分支 beforeTopLevel={beforeTopLevel.Count}");
             var unclaimedResult = invoke();
+            Diag($"Unclaimed invoke 返回 {unclaimedResult}");
             if (unclaimedResult != "context-requested") return unclaimedResult;
             return await WatchUnclaimedMenuAsync(anchor.Value, beforeTopLevel, version, cancellation).ConfigureAwait(false)
                 ? "context-opened" : "context-unconfirmed";
         }
         var existingMenus = MenuWindows(owner);
+        Diag($"走 WatchAsync 分支 ownerPid={owner.ProcessId} existingMenus={existingMenus.Count}");
         if (existingMenus.Count != 0)
         {
             // A vendor menu that ignored WM_CANCELMODE is still on screen; keep tracking it
@@ -142,8 +177,10 @@ internal static class TrayContextMenuPlacement
         stop.CancelAfter(TrayReader.OperationTimeout);
         var ownerPath = ReadProcessPath(owner.ProcessId);
         var before = VisibleWindowsOf(owner.ProcessId, ownerPath);
+        // 点击前的全量顶层窗口快照，只用于跨进程兜底时区分“本次新建”，与 before 同时采集
+        var beforeAll = AllTopLevelWindows();
         long invokeCompletedTick = 0;
-        var watch = WatchAsync(owner, ownerPath, anchor.Value, before, () => Volatile.Read(ref invokeCompletedTick), version, stop.Token);
+        var watch = WatchAsync(owner, ownerPath, anchor.Value, before, beforeAll, () => Volatile.Read(ref invokeCompletedTick), version, stop.Token);
         try
         {
             var result = invoke();
@@ -161,7 +198,7 @@ internal static class TrayContextMenuPlacement
             // vendor popup finished rendering right at the watch boundary.
             if (!owner.StandardMenusOnly && Volatile.Read(ref _requestVersion) == version)
             {
-                var genericMenu = TryPlaceGenericMenu(owner, ownerPath, anchor.Value, before, version);
+                var genericMenu = TryPlaceGenericMenu(owner, ownerPath, anchor.Value, before, beforeAll, version);
                 if (genericMenu != 0)
                 {
                     SetTrackedMenu(genericMenu);
@@ -170,7 +207,7 @@ internal static class TrayContextMenuPlacement
 
                 // Some vendor menus refuse external moves (e.g. 360). Track the newly opened
                 // menu so the tray panel yields Z-order below it instead of clipping it.
-                var unmovablePopup = FindNewPopupOf(owner.ProcessId, ownerPath, before, anchor.Value.Scale);
+                var unmovablePopup = FindNewPopupOf(owner.ProcessId, ownerPath, before, beforeAll, anchor.Value.Scale);
                 if (unmovablePopup != 0)
                 {
                     SetTrackedMenu(unmovablePopup);
@@ -268,6 +305,7 @@ internal static class TrayContextMenuPlacement
         string? ownerPath,
         TrayMenuAnchor anchor,
         HashSet<nint> before,
+        HashSet<nint> beforeAll,
         Func<long> readInvokeCompletedTick,
         long version,
         CancellationToken cancellation)
@@ -275,6 +313,7 @@ internal static class TrayContextMenuPlacement
         // A single new root is eligible during this request. Multiple roots can be submenus.
         nint observedMenu = 0;
         Size? movedSize = null;
+        long menuGrace = 0;
         try
         {
             while (!cancellation.IsCancellationRequested && Volatile.Read(ref _requestVersion) == version && IsCurrent(owner))
@@ -287,11 +326,28 @@ internal static class TrayContextMenuPlacement
                     observedMenu = menu;
                     var thread = Native.GetWindowThreadProcessId(menu, out var processId);
                     if (processId != owner.ProcessId) return 0;
+                    DiagOnce($"watch-menu-{menu}", $"WatchAsync 发现菜单 hwnd=0x{menu:X} class={Native.ClassName(menu)} fg=0x{GetForegroundWindow():X} ex=0x{(long)GetWindowLongPtrW(menu, GwlExStyle):X} pid={processId}");
                     if (!CanPlace(menu, thread, owner))
                     {
+                        DiagOnce($"watch-cantplace-{menu}", $"  CanPlace=false fgMatch={GetForegroundWindow() == menu} toolwindow={((long)GetWindowLongPtrW(menu, GwlExStyle) & WsExToolWindow) != 0}");
+                        // A menu that appeared after our click belongs to this request even when the
+                        // vendor's thread reports no menu owner (worker-thread popups, WinUI hosts).
+                        // Give the strict predicate a short grace period, then place it anyway.
+                        if (!before.Contains(menu))
+                        {
+                            var now = Environment.TickCount64;
+                            if (menuGrace == 0) menuGrace = now;
+                            else if (now - menuGrace >= 150)
+                            {
+                                Diag($"  CanPlace 长期为 false，按新出现菜单直接放置 hwnd=0x{menu:X} class={Native.ClassName(menu)}");
+                                if (PlaceGenericMenu(menu, anchor)) return menu;
+                                menuGrace = now;
+                            }
+                        }
                         await Task.Delay(10, cancellation).ConfigureAwait(false);
                         continue;
                     }
+                    menuGrace = 0;
                     var dpi = TrayIconArtwork.SetThreadDpiAwarenessContext(-4);
                     try
                     {
@@ -334,7 +390,7 @@ internal static class TrayContextMenuPlacement
                     var invokeDone = readInvokeCompletedTick();
                     if (invokeDone != 0 && Environment.TickCount64 - invokeDone >= 60)
                     {
-                        var genericMenu = TryPlaceGenericMenu(owner, ownerPath, anchor, before, version);
+                        var genericMenu = TryPlaceGenericMenu(owner, ownerPath, anchor, before, beforeAll, version);
                         if (genericMenu != 0)
                         {
                             return genericMenu;
@@ -345,6 +401,7 @@ internal static class TrayContextMenuPlacement
             }
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
+        Diag($"WatchAsync 结束 observedMenu=0x{observedMenu:X}");
         return 0;
     }
 
@@ -417,6 +474,25 @@ internal static class TrayContextMenuPlacement
         return !version.IsEmpty && !version.ContainsAnyExceptInRange('0', '9');
     }
 
+    /// <summary>
+    /// Popup-shaped windows that belong to the shell, an input method or another transient
+    /// chrome element. They are never a tray icon's context menu, and letting them into the
+    /// candidate set makes the ambiguity guard discard the real menu.
+    /// </summary>
+    internal static bool IsNonMenuChrome(string className)
+    {
+        if (className.Length == 0) return true;
+        // Input method candidate lists / composition windows (Microsoft IME, Sogou, Oime...).
+        if (className.StartsWith("Oime", StringComparison.Ordinal)) return true;
+        if (className is "IME" or "MSCTFIME UI") return true;
+        return className is "tooltips_class32" or "sysdragimage" or "ForegroundHitTestWindow"
+            or "DragWindow" or "NotifyIconOverflowWindow" or "TopLevelWindowForOverflowXamlIsland"
+            or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd" or "Progman" or "WorkerW"
+            or "TaskListThumbnailWnd" or "MultitaskingViewFrame" or "XamlExplorerHostIslandWindow"
+            or "Windows.UI.Core.CoreWindow" or "ApplicationFrameWindow" or "Shell_InputSwitchTopLevelWindow"
+            or "LegacyIContextMenuStateWindow";
+    }
+
     private static bool MatchesOwnerProcess(uint candidatePid, uint expectedPid, string? expectedExecutablePath) =>
         candidatePid != 0
         && (candidatePid == expectedPid
@@ -445,15 +521,24 @@ internal static class TrayContextMenuPlacement
         string? ownerPath,
         TrayMenuAnchor anchor,
         HashSet<nint> before,
+        HashSet<nint> beforeAll,
         long version)
     {
         if (!IsCurrent(owner)) return 0;
-        var candidate = FindNewPopupOf(owner.ProcessId, ownerPath, before, anchor.Scale);
+        var candidate = FindNewPopupOf(owner.ProcessId, ownerPath, before, beforeAll, anchor.Scale, allowForeign: true);
+        Diag($"TryPlaceGenericMenu ownerPid={owner.ProcessId} path={ownerPath} candidate=0x{candidate:X}");
         if (candidate == 0) return 0;
         var candidateThread = Native.GetWindowThreadProcessId(candidate, out var candidatePid);
         var candidateClass = Native.ClassName(candidate);
         if (candidateThread == 0 || candidatePid == 0 || string.IsNullOrEmpty(candidateClass)) return 0;
-        if (!PlaceGenericMenu(candidate, anchor)) return 0;
+        if (!PlaceGenericMenu(candidate, anchor))
+        {
+            // Unmovable vendor menu: track it so the panel yields beneath it.
+            if (!Native.IsWindowVisible(candidate)) return 0;
+            Diag($"TryPlaceGenericMenu 拒绝移动，改为跟踪 hwnd=0x{candidate:X}");
+            _ = TrackGenericMenuAsync(candidate, candidatePid, candidateThread, candidateClass, anchor, version, relocate: false);
+            return candidate;
+        }
         _ = TrackGenericMenuAsync(candidate, candidatePid, candidateThread, candidateClass, anchor, version);
         return candidate;
     }
@@ -464,7 +549,8 @@ internal static class TrayContextMenuPlacement
         uint expectedThreadId,
         string expectedClassName,
         TrayMenuAnchor anchor,
-        long version)
+        long version,
+        bool relocate = true)
     {
         try
         {
@@ -480,7 +566,7 @@ internal static class TrayContextMenuPlacement
                     || currentProcessId != expectedProcessId
                     || !string.Equals(Native.ClassName(menu), expectedClassName, StringComparison.Ordinal))
                     return;
-                PlaceGenericMenu(menu, anchor);
+                if (relocate) PlaceGenericMenu(menu, anchor);
             }
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
@@ -495,7 +581,10 @@ internal static class TrayContextMenuPlacement
         try
         {
             if (!GetWindowRect(menu, out var bounds) || bounds.Right <= bounds.Left || bounds.Bottom <= bounds.Top)
+            {
+                Diag($"    Place 取窗口矩形失败 hwnd=0x{menu:X}");
                 return false;
+            }
             var tile = ScreenRect.From(anchor.Bounds);
             var monitor = MonitorFromRect(ref tile, MonitorDefaultToNearest);
             var screen = new MonitorInfo { Size = (uint)Marshal.SizeOf<MonitorInfo>() };
@@ -504,8 +593,12 @@ internal static class TrayContextMenuPlacement
             var position = Place(anchor.Bounds, size, screen.WorkArea.ToRect(), 4 * anchor.Scale, anchor.PreferAbove);
             var x = (int)Math.Round(position.X);
             var y = (int)Math.Round(position.Y);
+            Diag($"    Place hwnd=0x{menu:X} 当前={bounds.Left},{bounds.Top} {size.Width}x{size.Height} 目标={x},{y} 工作区={screen.WorkArea.Left},{screen.WorkArea.Top} {screen.WorkArea.Right - screen.WorkArea.Left}x{screen.WorkArea.Bottom - screen.WorkArea.Top} tile={anchor.Bounds}");
             if (Math.Abs(bounds.Left - x) <= 1 && Math.Abs(bounds.Top - y) <= 1) return true;
-            return SetWindowPos(menu, 0, x, y, 0, 0, SwpNoSize | SwpNoZOrder | SwpNoActivate | SwpAsyncWindowPos);
+            var moved = SetWindowPos(menu, 0, x, y, 0, 0, SwpNoSize | SwpNoZOrder | SwpNoActivate | SwpAsyncWindowPos);
+            var err = Marshal.GetLastWin32Error();
+            Diag($"    SetWindowPos => {moved} err={err}");
+            return moved;
         }
         finally
         {
@@ -513,7 +606,8 @@ internal static class TrayContextMenuPlacement
         }
     }
 
-    private static nint FindNewPopupOf(uint processId, string? executablePath, HashSet<nint> before, double dpiScale)
+    private static nint FindNewPopupOf(uint processId, string? executablePath, HashSet<nint> before,
+        HashSet<nint> beforeAll, double dpiScale, bool allowForeign = false)
     {
         nint found = 0;
         Native.EnumWindows((window, _) =>
@@ -523,11 +617,33 @@ internal static class TrayContextMenuPlacement
                 || Interop.NativeMethods.IsWindowCloaked(window)
                 || Native.GetWindowThreadProcessId(window, out var ownerId) == 0
                 || !MatchesOwnerProcess(ownerId, processId, executablePath)
-                || !IsMenuShapedPopup(window, dpiScale))
+                || !(Native.ClassName(window) == "#32768" || IsMenuShapedPopup(window, dpiScale)))
             {
                 return true;
             }
             found = window;
+            return false;
+        }, 0);
+        if (found != 0 || !allowForeign) return found;
+
+        // Some vendors host their tray menu in a different process than the registered icon
+        // owner (helper processes, WinUI islands). Fall back to any new strict menu candidate.
+        var ownProcess = (uint)Environment.ProcessId;
+        var snapshot = beforeAll;
+        Native.EnumWindows((window, _) =>
+        {
+            if (before.Contains(window)
+                || snapshot.Contains(window)
+                || !Native.IsWindowVisible(window)
+                || Interop.NativeMethods.IsWindowCloaked(window)
+                || !(Native.ClassName(window) == "#32768" || IsStrictMenuCandidate(window, dpiScale))
+                || Native.GetWindowThreadProcessId(window, out var windowProcessId) == 0
+                || windowProcessId == ownProcess)
+            {
+                return true;
+            }
+            found = window;
+            Diag($"FindNewPopupOf 跨进程兜底命中 hwnd=0x{window:X} pid={windowProcessId} class={Native.ClassName(window)} (期望pid={processId})");
             return false;
         }, 0);
         return found;
@@ -568,9 +684,7 @@ internal static class TrayContextMenuPlacement
         double dpiScale)
     {
         if ((style & WsChild) != 0 || (extendedStyle & WsExAppWindow) != 0) return false;
-        // Tooltips, drag images and IME helper windows are popup-shaped but are not context menus.
-        if (className is "tooltips_class32" or "sysdragimage" or "ForegroundHitTestWindow" or "IME" or "MSCTFIME UI")
-            return false;
+        if (IsNonMenuChrome(className)) return false;
         if (width < 60 || height < 24 || workAreaWidth <= 0 || workAreaHeight <= 0) return false;
         var scale = double.IsFinite(dpiScale) && dpiScale > 0 ? dpiScale : 1d;
         var hasPopupRole = (style & WsPopup) != 0
@@ -605,6 +719,46 @@ internal static class TrayContextMenuPlacement
         return windows;
     }
 
+    private static HashSet<nint> AllTopLevelWindows()
+    {
+        var windows = new HashSet<nint>();
+        Native.EnumWindows((window, _) => { windows.Add(window); return true; }, 0);
+        return windows;
+    }
+
+    /// <summary>
+    /// Chooses between popups that appeared in the same tick. Only genuinely competing menus
+    /// (strong menu classes from different processes) stay ambiguous and are dropped; weak
+    /// look-alikes such as input-method candidate lists never veto the real menu.
+    /// </summary>
+    private static List<(nint Window, uint ProcessId, uint ThreadId, string ClassName, bool Strong)>
+        ResolveAmbiguousCandidates(List<(nint Window, uint ProcessId, uint ThreadId, string ClassName, bool Strong)> candidates,
+            long pass)
+    {
+        static int DistinctProcesses(IEnumerable<(nint Window, uint ProcessId, uint ThreadId, string ClassName, bool Strong)> list) =>
+            list.Select(candidate => candidate.ProcessId).Distinct().Count();
+
+        var strong = candidates.Where(candidate => candidate.Strong).ToList();
+        if (strong.Count > 1)
+        {
+            if (DistinctProcesses(strong) > 1)
+            {
+                Diag($"  [{pass}] 多个强菜单分属不同进程，放弃本轮: " +
+                     string.Join("; ", strong.Select(c => $"0x{c.Window:X}/pid{c.ProcessId}/{c.ClassName}")));
+                return [];
+            }
+            return strong;
+        }
+        if (strong.Count == 1) return strong;
+        if (DistinctProcesses(candidates) > 1)
+        {
+            Diag($"  [{pass}] 弱候选分属不同进程，放弃本轮: " +
+                 string.Join("; ", candidates.Select(c => $"0x{c.Window:X}/pid{c.ProcessId}/{c.ClassName}")));
+            return [];
+        }
+        return candidates;
+    }
+
     /// <summary>
     /// Waits briefly for the menu of a tray icon that cannot be resolved to an owning process,
     /// places newly created menu-shaped popups under the tile, and tracks them so the tray panel
@@ -618,13 +772,16 @@ internal static class TrayContextMenuPlacement
         uint claimedProcessId = 0;
         var placedAny = false;
         var quietPasses = 0;
+        var pass = 0;
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         stop.CancelAfter(TimeSpan.FromMilliseconds(1500));
+        Diag($"WatchUnclaimed 启动 ownPid={ownProcess} before={before.Count} scale={anchor.Scale:F3}");
         try
         {
             while (!stop.IsCancellationRequested && Volatile.Read(ref _requestVersion) == version)
             {
-                var candidates = new List<(nint Window, uint ProcessId, uint ThreadId, string ClassName)>();
+                pass++;
+                var candidates = new List<(nint Window, uint ProcessId, uint ThreadId, string ClassName, bool Strong)>();
                 Native.EnumWindows((window, _) =>
                 {
                     var threadId = Native.GetWindowThreadProcessId(window, out var processId);
@@ -635,41 +792,67 @@ internal static class TrayContextMenuPlacement
                         || threadId == 0
                         || processId == 0
                         || processId == ownProcess
-                        || (claimedProcessId != 0 && processId != claimedProcessId)
-                        || !IsLikelyUnclaimedContextMenu(window, anchor.Scale))
+                        || (claimedProcessId != 0 && processId != claimedProcessId))
                     {
                         return true;
                     }
                     var className = Native.ClassName(window);
-                    if (string.IsNullOrEmpty(className))
+                    if (string.IsNullOrEmpty(className)) return true;
+                    // A classic Win32 menu tracking window (#32768) created after our click is
+                    // unambiguous: shape heuristics (shadow frames, transient 0x0 rects, caption
+                    // styles during creation) must not veto it.
+                    var nativeMenu = className == "#32768";
+                    var strong = nativeMenu || IsLikelyUnclaimedContextMenu(window, anchor.Scale);
+                    if (!strong && !IsStrictMenuCandidate(window, anchor.Scale))
                     {
+                        var style0 = (long)GetWindowLongPtrW(window, GwlStyle);
+                        var ex0 = (long)GetWindowLongPtrW(window, GwlExStyle);
+                        GetWindowRect(window, out var rect0);
+                        DiagOnce($"rej{window}", $"  [{pass}] 拒绝 hwnd=0x{window:X} pid={processId} class={className} " +
+                            $"style=0x{style0:X} ex=0x{ex0:X} rect={rect0.Left},{rect0.Top} {rect0.Right - rect0.Left}x{rect0.Bottom - rect0.Top}");
                         return true;
                     }
-                    candidates.Add((window, processId, threadId, className));
+                    candidates.Add((window, processId, threadId, className, strong));
                     return true;
                 }, 0);
 
-                // If unrelated processes open popups in the exact same tick before any process is claimed,
-                // refuse to guess which window belongs to the clicked icon.
+                if (candidates.Count != 0 || pass <= 2)
+                    Diag($"  [{pass}] 候选={candidates.Count} " + string.Join("; ", candidates.Select(c => $"hwnd=0x{c.Window:X} pid={c.ProcessId} class={c.ClassName} strong={c.Strong}")));
+
                 if (claimedProcessId == 0 && candidates.Count > 1)
                 {
-                    var firstPid = candidates[0].ProcessId;
-                    if (candidates.Any(c => c.ProcessId != firstPid))
-                    {
-                        foreach (var ambiguous in candidates)
-                        {
-                            handled.Add(ambiguous.Window);
-                        }
-                        candidates.Clear();
-                    }
+                    candidates = ResolveAmbiguousCandidates(candidates, pass);
                 }
 
                 var placedThisPass = false;
                 foreach (var candidate in candidates)
                 {
-                    handled.Add(candidate.Window);
-                    if (!PlaceGenericMenu(candidate.Window, anchor))
+                    if (!candidate.Strong)
                     {
+                        // 未知类名只能靠形状判定，因此额外要求它属于当前前台进程：否则可能只是
+                        // 同一瞬间弹出的无关工具窗口，被搬到图标旁反而干扰用户。
+                        var foreground = GetForegroundWindow();
+                        if (foreground != 0 && Native.GetWindowThreadProcessId(foreground, out var foregroundProcessId) != 0
+                            && foregroundProcessId != candidate.ProcessId)
+                        {
+                            Diag($"  [{pass}] 跳过弱候选 hwnd=0x{candidate.Window:X} pid={candidate.ProcessId} class={candidate.ClassName} 前台pid={foregroundProcessId}");
+                            continue;
+                        }
+                    }
+                    handled.Add(candidate.Window);
+                    var placed = PlaceGenericMenu(candidate.Window, anchor);
+                    Diag($"  [{pass}] 尝试放置 hwnd=0x{candidate.Window:X} pid={candidate.ProcessId} class={candidate.ClassName} => {placed}");
+                    if (!placed)
+                    {
+                        // Some vendor menus (e.g. 360) refuse external moves. Track the menu so the
+                        // panel yields beneath it instead of retrying and reporting a failure.
+                        if (!Native.IsWindowVisible(candidate.Window)) continue;
+                        Diag($"  [{pass}] 拒绝移动，改为跟踪 hwnd=0x{candidate.Window:X}");
+                        claimedProcessId = candidate.ProcessId;
+                        SetTrackedMenu(candidate.Window);
+                        _ = TrackGenericMenuAsync(candidate.Window, candidate.ProcessId, candidate.ThreadId,
+                            candidate.ClassName, anchor, version, relocate: false);
+                        placedThisPass = true;
                         continue;
                     }
                     claimedProcessId = candidate.ProcessId;
@@ -707,6 +890,38 @@ internal static class TrayContextMenuPlacement
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
         return placedAny;
+    }
+
+    /// <summary>Strong menu signals: the classic Win32 menu class or a Qt/vendor menu host.</summary>
+    private static bool IsStrongMenuClass(string className) =>
+        className == "#32768" || IsQtPopup(className) || IsKnownAppPopupClass(className);
+
+    /// <summary>
+    /// Last-resort candidate for vendors whose menu host class is not whitelisted (WinUI
+    /// flyouts, custom DirectUI menus such as Windows Security). Deliberately strict so a
+    /// real document window opened by a right click is never mistaken for its menu.
+    /// </summary>
+    private static bool IsStrictMenuCandidate(nint window, double dpiScale)
+    {
+        if (!IsMenuShapedPopup(window, dpiScale)) return false;
+        var className = Native.ClassName(window);
+        if (IsNonMenuChrome(className)) return false;
+        var style = (long)GetWindowLongPtrW(window, GwlStyle);
+        var extendedStyle = (long)GetWindowLongPtrW(window, GwlExStyle);
+        if ((style & (WsCaption | WsThickFrame | WsChild)) != 0 || (extendedStyle & WsExAppWindow) != 0) return false;
+        // A menu is always a tool popup; a document window is not.
+        if ((extendedStyle & (WsExToolWindow | WsExTopmost)) == 0) return false;
+        var owner = GetWindow(window, GwOwner);
+        if (owner != 0 && Native.ClassName(owner) is "Shell_TrayWnd" or "Shell_SecondaryTrayWnd") return false;
+        if (!GetWindowRect(window, out var bounds)) return false;
+        var width = bounds.Right - bounds.Left;
+        var height = bounds.Bottom - bounds.Top;
+        var monitor = MonitorFromRect(ref bounds, MonitorDefaultToNearest);
+        var screen = new MonitorInfo { Size = (uint)Marshal.SizeOf<MonitorInfo>() };
+        if (!GetMonitorInfoW(monitor, ref screen)) return false;
+        var workWidth = screen.WorkArea.Right - screen.WorkArea.Left;
+        var workHeight = screen.WorkArea.Bottom - screen.WorkArea.Top;
+        return workWidth > 0 && workHeight > 0 && width <= workWidth * 0.45 && height <= workHeight * 0.7;
     }
 
     private static bool IsLikelyUnclaimedContextMenu(nint window, double dpiScale)
