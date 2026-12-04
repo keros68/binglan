@@ -36,6 +36,7 @@ Run("待办截止时间与分钟倒计时", TestTodoDeadlines);
 Run("常驻待办与未完成待办跨天保留", TestTodoPersistentAndCarryOver);
 Run("待办周报文本", TestTodoWeeklyReport);
 Run("文件盒与总览卡图标大小档位", TestIconSizeLevels);
+Run("文件盒图片缩略图的取舍规则", TestFileBoxThumbnailRules);
 if (Environment.GetEnvironmentVariable("BINGLAN_TODO_LEGACY_SAMPLE_PATH") is { Length: > 0 })
 {
     Run("真实待办副本日期迁移", TestLegacyTodoSampleMigration);
@@ -1380,6 +1381,23 @@ static void TestTodoPersistentAndCarryOver()
     {
         Directory.Delete(temp, true);
     }
+}
+
+static void TestFileBoxThumbnailRules()
+{
+    Assert(FileBoxThumbnailRules.ShouldDecode(".JPG", FileAttributes.Normal, 1024), "普通小图片应画缩略图");
+    Assert(!FileBoxThumbnailRules.ShouldDecode(".jpg", FileAttributes.Offline, 1024), "云端占位文件不应为缩略图被下载");
+    Assert(!FileBoxThumbnailRules.ShouldDecode(".png", (FileAttributes)0x400000, 1024), "按需下载的占位文件应保留系统图标");
+    Assert(!FileBoxThumbnailRules.ShouldDecode(".png", FileAttributes.Normal, FileBoxThumbnailRules.MaximumBytes + 1), "超过大小上限的图片应保留系统图标");
+    Assert(FileBoxThumbnailRules.ShouldDecode(".png", FileAttributes.Normal, FileBoxThumbnailRules.MaximumBytes), "正好等于上限的图片仍可画缩略图");
+    Assert(!FileBoxThumbnailRules.ShouldDecode(".psd", FileAttributes.Normal, 1024)
+        && !FileBoxThumbnailRules.ShouldDecode(".cr2", FileAttributes.Normal, 1024)
+        && !FileBoxThumbnailRules.ShouldDecode(".svg", FileAttributes.Normal, 1024)
+        && !FileBoxThumbnailRules.ShouldDecode(".docx", FileAttributes.Normal, 1024),
+        "分层、相机原始、矢量和非图片格式应保留系统图标");
+    Assert(!FileBoxThumbnailRules.ShouldDecode(".png", FileAttributes.Directory, 0)
+        && !FileBoxThumbnailRules.ShouldDecode(".png", FileAttributes.Normal, 0),
+        "文件夹和空文件不应取缩略图");
 }
 
 static void TestIconSizeLevels()

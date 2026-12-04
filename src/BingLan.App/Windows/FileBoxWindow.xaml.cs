@@ -21,8 +21,8 @@ public partial class FileBoxWindow : WidgetWindowBase
 {
     private const string MyComputerEntry = "shell:MyComputerFolder";
     private const string RecycleBinEntry = "shell:RecycleBinFolder";
-    // 磁贴画到 43 DIP，225% 缩放约 96 物理像素；留点余量，别把整张大图读进内存。
-    private const int TileThumbnailPixels = 128;
+    // 磁贴最大档 54 DIP，300% 缩放约 162 物理像素；留点余量，别把整张大图读进内存。
+    private const int TileThumbnailPixels = 160;
     private static readonly SemaphoreSlim ProbeLimiter = new(2, 2);
 
     private readonly ObservableCollection<FileTile> _items;
@@ -2655,12 +2655,26 @@ public partial class FileBoxWindow : WidgetWindowBase
         LauncherIconCache.GetOrLoadSync(LauncherIconCache.KeyForFileBoxPath(path), () => LoadTileIcon(path));
 
     // 收纳盒磁贴太小，光靠图标分不出是哪张图，所以图片文件直接画缩略图；
-    // 其他文件、以及解不出来的图片仍旧走系统图标。
+    // 其他文件、云端占位文件、过大的图片和解不出来的图片仍旧走系统图标。
     private static ImageSource? LoadTileIcon(string path) =>
-        (LauncherFileCategoryRules.Classify(path, isFolder: false) is LauncherFileCategory.Image
+        (CanDrawThumbnail(path)
             ? ShellIconProvider.LoadRasterImageFile(path, TileThumbnailPixels, cropToSquare: true)
             : null)
         ?? ShellIconProvider.GetIcon(path);
+
+    private static bool CanDrawThumbnail(string path)
+    {
+        try
+        {
+            var info = new FileInfo(path);
+            return info.Exists
+                && FileBoxThumbnailRules.ShouldDecode(info.Extension, info.Attributes, info.Length);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return false;
+        }
+    }
 
     private static ImageSource? ReloadSharedIcon(string path)
     {
