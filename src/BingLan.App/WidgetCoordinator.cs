@@ -1552,7 +1552,8 @@ public sealed partial class WidgetCoordinator : IDisposable
             window.IsVisibleChanged += (_, _) => RefreshFileBoxOverlapOcclusion();
             window.Closed += (_, _) => RefreshFileBoxOverlapOcclusion();
         }
-        window.OrganizeDesktopRequested += () => _ = OrganizeDesktopAsync();
+        window.OrganizeDesktopRequested += () =>
+            _ = window is FileBoxWindow fileBox ? OrganizeFromBoxAsync(fileBox) : OrganizeDesktopAsync();
         window.OpenAppSettingsRequested += OpenSettings;
         window.DeleteRequested += DeleteWidget;
         window.ExitRequested += Exit;
@@ -4445,6 +4446,73 @@ public sealed partial class WidgetCoordinator : IDisposable
             }
         }
         return prepared.TemporarilyHiddenPaths;
+    }
+
+    /// <summary>
+    /// The "自动整理" button of one box. A box that has collect rules or a category takes
+    /// only what its own rules match, and only clears its own gone mappings: the other boxes
+    /// are left alone. A box with nothing set yet, and the unclaimed view, run the full
+    /// desktop setup, which is the tray's "一键整理桌面".
+    /// </summary>
+    private async Task OrganizeFromBoxAsync(FileBoxWindow window)
+    {
+        var tabs = window.Tabs.Where(tab => !tab.IsUnclaimedDesktop).ToList();
+        var configured = tabs.Where(tab => tab.CollectFolders || tab.CollectExtensions.Count > 0
+            || tab.DesktopCategory != DesktopGroupCategory.None).Select(tab => tab.Id).ToHashSet();
+        if (configured.Count == 0)
+        {
+            await OrganizeDesktopAsync();
+            return;
+        }
+        if (_isOrganizingDesktop)
+        {
+            return;
+        }
+
+        _isOrganizingDesktop = true;
+        try
+        {
+            CaptureAll();
+            var items = tabs.SelectMany(tab => tab.Items).Select(item => (item.Id, item.Path)).ToArray();
+            var gonePaths = await Task.Run(() => FileMappingService.CollectGonePaths(items));
+            if (_isExiting)
+            {
+                return;
+            }
+            var cleared = gonePaths.Count > 0 ? window.RemoveGoneMappings(gonePaths) : 0;
+
+            var boxes = ScreenProfileAccessor.FilterPrimaryFileBoxes(_state.FileBoxes);
+            var claimed = FileMappingService.ClaimedPaths(_state.FileBoxes);
+            var distribution = await Task.Run(() =>
+                FileMappingService.Distribute(CollectImportableDesktopEntries(), boxes, claimed));
+            var (mine, elsewhere) = FileMappingService.SliceForBoxes(distribution, configured);
+            var added = 0;
+            foreach (var (boxId, paths) in mine)
+            {
+                added += await window.AddMappingsToBoxAsync(boxId, paths);
+            }
+
+            SaveNow();
+            var status = $"整理完成：新增 {added} 项";
+            if (cleared > 0)
+            {
+                status += $"；清除 {cleared} 项已失效映射";
+            }
+            if (elsewhere > 0)
+            {
+                status += $"；另有 {elsewhere} 项不属于本盒，可用托盘“一键整理桌面”整理全部";
+            }
+            window.SetOperationStatus(status);
+        }
+        catch (Exception ex)
+        {
+            window.SetOperationStatus("整理未完成");
+            StartupLog.Write($"自动整理单个收纳盒失败：{ex.GetType().Name}: {ex.Message}");
+        }
+        finally
+        {
+            _isOrganizingDesktop = false;
+        }
     }
 
     private async Task OrganizeDesktopAsync()

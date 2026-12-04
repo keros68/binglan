@@ -567,6 +567,13 @@ public static class TopBarTests
         Assert(TopBarModuleRules.DescribeInputMethod(0x00000409, 0x0401) == "EN", "普通布局不受转换模式影响");
         Assert(TopBarModuleRules.DescribeInputMethod((nint)0xE0010411, 0x0001) == "JA", "非中文 IME 显示语言码");
         Assert(TopBarModuleRules.DescribeInputMethod(0, null) == "键盘", "无布局回退占位文案");
+        Assert(TopBarModuleRules.DescribeInputMethod((nint)0xE0200804, 0x0409, capsLock: true) == "英"
+            && TopBarModuleRules.DescribeInputMethod((nint)0xE0200804, null, capsLock: true) == "英"
+            && TopBarModuleRules.DescribeInputMethod((nint)0xE0080404, 0x0401, capsLock: true) == "英",
+            "中文 IME 开启大写锁定时显示英，不论转换模式");
+        Assert(TopBarModuleRules.DescribeInputMethod(0x00000409, 0x0001, capsLock: true) == "EN"
+            && TopBarModuleRules.DescribeInputMethod((nint)0xE0010411, 0x0001, capsLock: true) == "JA",
+            "大写锁定不影响普通布局和非中文 IME 的语言码");
 
         // 64 位进程下符号扩展的 IMM32 HKL（如 0xFFFFFFFFE0200804）应只取低 32 位查注册表。
         var signExtendedIme = unchecked((nint)0xFFFFFFFFE0200804L);

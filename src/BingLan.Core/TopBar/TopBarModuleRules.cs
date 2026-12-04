@@ -504,9 +504,10 @@ public static class TopBarModuleRules
     /// The taskbar-style short badge for the current input method: the Chinese IME's own
     /// Chinese/English toggle shows "中"/"繁"/"英", every other layout shows its ISO
     /// language code. A missing conversion mode (the IME did not answer) falls back to
-    /// the language code rather than guessing the mode.
+    /// the language code rather than guessing the mode. With Caps Lock on, a Chinese IME
+    /// types upper-case Latin whatever its conversion mode says, so it shows "英".
     /// </summary>
-    public static string DescribeInputMethod(nint keyboardLayout, int? conversionMode)
+    public static string DescribeInputMethod(nint keyboardLayout, int? conversionMode, bool capsLock = false)
     {
         if (keyboardLayout == 0)
         {
@@ -517,6 +518,10 @@ public static class TopBarModuleRules
         // An IME carries a variant in the high word (E0200804); a plain layout does not
         // (00000409), and only IMEs report a conversion mode worth showing.
         var isChineseIme = languageId is 0x0804 or 0x0404 && (keyboardLayout >> 16) != 0;
+        if (isChineseIme && capsLock)
+        {
+            return "英";
+        }
         if (isChineseIme && conversionMode is { } mode)
         {
             var native = (mode & ConversionModeNative) != 0;

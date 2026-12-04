@@ -218,6 +218,19 @@ internal static class FileBoxRuleTests
                         FileMappingService.PrepareAutomaticDesktopEntries([removed]), [collector], boxes)
                     .ByBox[collector.Id].SequenceEqual([removed]),
                 "同名新文件应重新被自动收纳");
+            var appsBox = new FileBoxState { DesktopCategory = DesktopGroupCategory.Applications };
+            var docsBox = new FileBoxState { CollectExtensions = [".txt", ".xlsx"] };
+            var scopedFiles = new[] { "a.exe", "b.xlsx", "c.zzz" }.Select(name => Path.Combine(temp, name)).ToArray();
+            foreach (var file in scopedFiles)
+            {
+                File.WriteAllText(file, "x");
+            }
+            var scoped = FileMappingService.Distribute(scopedFiles, [appsBox, docsBox], new HashSet<string>());
+            var (appsOnly, appsElsewhere) = FileMappingService.SliceForBoxes(scoped, new HashSet<Guid> { appsBox.Id });
+            var (docsOnly, docsElsewhere) = FileMappingService.SliceForBoxes(scoped, new HashSet<Guid> { docsBox.Id });
+            Assert(appsOnly.Keys.SequenceEqual([appsBox.Id]) && appsOnly[appsBox.Id].Count == 1 && appsElsewhere == 2
+                && docsOnly.Keys.SequenceEqual([docsBox.Id]) && docsOnly[docsBox.Id].Count == 1 && docsElsewhere == 2,
+                "单个盒子的自动整理只取分给自己的项目，其余计入“不属于本盒”");
             Assert(File.ReadAllText(curated) == "原文件保留" && File.ReadAllText(fresh) == "原文件保留",
                 "移除、重新添加与自动分类只操作映射，不得修改原文件");
         }

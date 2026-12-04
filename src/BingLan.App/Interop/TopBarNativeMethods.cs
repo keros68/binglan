@@ -110,6 +110,14 @@ internal static class TopBarNativeMethods
     /// <summary>Whether the key or mouse button is physically held down right now.</summary>
     internal static bool IsKeyCurrentlyDown(int key) => (GetAsyncKeyState(key) & 0x8000) != 0;
 
+    internal const int CapsLockKey = 0x14;
+
+    [DllImport("user32.dll")]
+    private static extern short GetKeyState(int key);
+
+    /// <summary>The Caps Lock toggle, not whether the key is held.</summary>
+    internal static bool IsCapsLockOn() => (GetKeyState(CapsLockKey) & 1) != 0;
+
     /// <summary>Reads both current-down (high bit) and pressed-since-last-poll (low bit) in one Win32 call.</summary>
     internal static void ReadKeyState(int key, out bool currentlyDown, out bool pressedSinceLastCheck)
     {

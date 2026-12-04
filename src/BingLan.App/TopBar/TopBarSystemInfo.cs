@@ -231,7 +231,7 @@ internal static class TopBarSystemInfo
 
         var conversionMode = ReadConversionMode(targetWindow != 0 ? targetWindow : foreground);
         return (layout,
-            TopBarModuleRules.DescribeInputMethod(layout, conversionMode),
+            TopBarModuleRules.DescribeInputMethod(layout, conversionMode, TopBarNativeMethods.IsCapsLockOn()),
             LayoutName(layout),
             conversionMode is not null);
     }

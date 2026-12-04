@@ -220,6 +220,21 @@ public static class FileMappingService
             unclaimed.ToDictionary(pair => pair.Key, pair => (IReadOnlyList<string>)pair.Value));
     }
 
+    /// <summary>
+    /// What one box's own "自动整理" may apply from a desktop distribution: the paths routed
+    /// to <paramref name="boxIds"/>, and how many other items belong to other boxes or to
+    /// no box at all and so stay where they are.
+    /// </summary>
+    public static (IReadOnlyDictionary<Guid, IReadOnlyList<string>> Mine, int Elsewhere) SliceForBoxes(
+        DesktopDistribution distribution, IReadOnlySet<Guid> boxIds)
+    {
+        var mine = distribution.ByBox.Where(pair => boxIds.Contains(pair.Key))
+            .ToDictionary(pair => pair.Key, pair => pair.Value);
+        var elsewhere = distribution.ByBox.Where(pair => !boxIds.Contains(pair.Key)).Sum(pair => pair.Value.Count)
+            + distribution.Unclaimed.Sum(pair => pair.Value.Count);
+        return (mine, elsewhere);
+    }
+
     /// <summary>Reads the current file type of desktop notification paths before routing.</summary>
     public static PreparedDesktopEntries PrepareAutomaticDesktopEntries(IEnumerable<string> paths)
     {

@@ -740,7 +740,7 @@
                         Background="{DynamicResource WidgetControlBrush}"
                         BorderBrush="{DynamicResource WidgetControlBorderBrush}"
                         FontSize="{StaticResource CardFont.Caption}"
-                        ToolTip="把桌面项目放进分类盒，并清除已失效项"
+                        ToolTip="把桌面上符合本盒收纳规则的项目放进来，并清除本盒已失效项；盒子还没设置规则时，按类型创建分类盒"
                         Click="AutoOrganize_Click"/>
             </Grid>
             </Grid>
