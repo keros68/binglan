@@ -3,9 +3,18 @@ name: 正式包升级验收
 
 on:
   workflow_dispatch:
+    inputs:
+      candidate_version:
+        description: Candidate version
+        default: '0.9.13'
+        required: true
+      candidate_build_run:
+        description: Successful release build run ID for an unpublished candidate (optional)
+        required: false
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   official-package-upgrade:
@@ -19,7 +28,9 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: ./scripts/Test-ReleasePackageUpgrade.ps1
+          CANDIDATE_VERSION: ${{ inputs.candidate_version }}
+          CANDIDATE_BUILD_RUN: ${{ inputs.candidate_build_run }}
+        run: ./scripts/Test-ReleasePackageUpgrade.ps1 -ToVersion $env:CANDIDATE_VERSION -CandidateBuildRun $env:CANDIDATE_BUILD_RUN
 
       - name: 保存验收日志
         if: always()

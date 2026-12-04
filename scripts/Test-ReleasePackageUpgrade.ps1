@@ -1,6 +1,7 @@
 param(
     [string]$FromVersion = '0.9.10',
-    [string]$ToVersion = '0.9.13'
+    [string]$ToVersion = '0.9.13',
+    [string]$CandidateBuildRun
 )
 
 $ErrorActionPreference = 'Stop'
@@ -34,9 +35,25 @@ function Get-OfficialPackages([string]$Version) {
     $destination = Join-Path $qaRoot "assets-$Version"
     Assert-ScopedPath $destination
     [void][IO.Directory]::CreateDirectory($destination)
-    gh release download "v$Version" --repo keros68/binglan --dir $destination --pattern 'SHA256SUMS.txt' --pattern "BingLan-Setup-$Version.exe" --pattern "BingLan-$Version-portable.zip"
+    if ($Version -eq $ToVersion -and $CandidateBuildRun) {
+        if ($CandidateBuildRun -notmatch '^\d+$') { throw 'Invalid candidate build run ID.' }
+        $candidate = gh run view $CandidateBuildRun --repo keros68/binglan --json name,headBranch,event,conclusion | ConvertFrom-Json
+        if ($LASTEXITCODE -ne 0 -or $candidate.name -ne '发布' -or $candidate.event -ne 'push' -or
+            $candidate.conclusion -ne 'success' -or $candidate.headBranch -ne "v$Version") {
+            throw 'The selected run does not match the successful candidate tag build.'
+        }
+        gh run download $CandidateBuildRun --repo keros68/binglan --dir $destination --pattern "binglan-$Version-*"
+        $source = 'tag build'
+    }
+    else {
+        gh release download "v$Version" --repo keros68/binglan --dir $destination --pattern 'SHA256SUMS.txt' --pattern "BingLan-Setup-$Version.exe" --pattern "BingLan-$Version-portable.zip"
+        $source = 'release'
+    }
     if ($LASTEXITCODE -ne 0) { throw "Could not download official v$Version packages." }
-    $checksums = Get-Content -LiteralPath (Join-Path $destination 'SHA256SUMS.txt')
+    $manifests = @(Get-ChildItem -LiteralPath $destination -Recurse -File -Filter 'SHA256SUMS.txt')
+    if ($manifests.Count -ne 1) { throw "Expected one package checksum manifest for v$Version." }
+    $destination = $manifests[0].DirectoryName
+    $checksums = Get-Content -LiteralPath $manifests[0].FullName
     foreach ($name in @("BingLan-Setup-$Version.exe", "BingLan-$Version-portable.zip")) {
         $entry = @($checksums | Where-Object { $_ -match ('^[0-9a-fA-F]{64}\s+' + [regex]::Escape($name) + '$') })
         if ($entry.Count -ne 1) { throw "Missing checksum for $name" }
@@ -45,7 +62,7 @@ function Get-OfficialPackages([string]$Version) {
             throw "Checksum mismatch for $name"
         }
     }
-    Record-Pass "Official v$Version installer and portable SHA-256 checksums"
+    Record-Pass "Official v$Version $source installer and portable SHA-256 checksums"
     return $destination
 }
 
