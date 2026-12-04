@@ -2358,7 +2358,8 @@
                                                       Checked="FileBoxExpandUpward_Changed"
                                                       Unchecked="FileBoxExpandUpward_Changed"/>
                                         </local:SettingsRow>
-                                        <local:SettingsRow Header="平时全透明（移入显示）"
+                                        <local:SettingsRow x:Name="FileBoxHideWhenIdleRow"
+                                                           Header="平时全透明（移入显示）"
                                                            Description="开启后平时整个文件收纳盒完全透明，鼠标移入或拖入文件时平滑显示；按“临时浮起文件收纳盒”快捷键或在设置中选中时也会显现"
                                                            local:SettingsSearch.Keywords="桌面分组盒 文件收纳盒 全透明 透明 平时隐藏 移入显示 悬停显示 酷呆">
                                             <CheckBox x:Name="FileBoxHideWhenIdleCheckBox"

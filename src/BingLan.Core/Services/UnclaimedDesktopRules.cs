@@ -162,6 +162,8 @@ public static class UnclaimedDesktopRules
         view.TabOrder = 0;
         view.IsActiveTab = false;
         view.HoverSwitchTabs = false;
+        // 平时全透明会把未归类图标一并隐藏；这个视图只通过“仅显示图标”去掉底纹和边框。
+        view.HideWhenIdle = false;
     }
 
     public static (IReadOnlyList<string> Append, IReadOnlyDictionary<Guid, string> Remove) Plan(

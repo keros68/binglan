@@ -1760,6 +1760,7 @@ public partial class SettingsWindow : Window
                     && Math.Abs(option - delaySeconds) < 0.001d)
                 ?? FileBoxAutoCollapseDelayComboBox.Items.OfType<ComboBoxItem>().FirstOrDefault(item => item.Tag as string == "5");
 
+            FileBoxHideWhenIdleRow.Visibility = box.IsUnclaimedDesktop ? Visibility.Collapsed : Visibility.Visible;
             FileBoxHideWhenIdleCheckBox.IsChecked = box.State.HideWhenIdle;
             FileBoxHideWhenIdleCheckBox.IsEnabled = !box.IsEdgeDocked;
             FileBoxIdleHideDelayRow.Visibility = box.State.HideWhenIdle && !box.IsEdgeDocked

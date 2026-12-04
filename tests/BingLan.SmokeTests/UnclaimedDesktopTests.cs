@@ -223,7 +223,7 @@ internal static class UnclaimedDesktopTests
         {
             IsUnclaimedDesktop = true, Title = "旧标题", CollectFolders = true,
             CollectExtensions = [".txt"], GroupId = Guid.NewGuid(), IsActiveTab = true,
-            DesktopCategory = DesktopGroupCategory.Folders, IsHidden = true,
+            DesktopCategory = DesktopGroupCategory.Folders, IsHidden = true, HideWhenIdle = true,
             Placement = new WindowPlacement { Left = 155, Top = 85, Width = 400, Height = 280 }
         };
         state.FileBoxes.Add(view);
@@ -234,7 +234,7 @@ internal static class UnclaimedDesktopTests
         Assert(restored.Id == view.Id && restored.Title == UnclaimedDesktopRules.Title
             && restored.ScreenKey is null && restored.GroupId is null && !restored.IsActiveTab
             && !restored.CollectFolders && restored.CollectExtensions.Count == 0
-            && restored.DesktopCategory == DesktopGroupCategory.None && !restored.IsHidden
+            && restored.DesktopCategory == DesktopGroupCategory.None && !restored.IsHidden && !restored.HideWhenIdle
             && restored.Placement.Left == 155 && restored.Placement.Width == 400,
             "保存后应保留唯一的主屏视图和布局，并清除分类、组合和单卡隐藏设置");
     }
