@@ -29,6 +29,7 @@ public sealed class AppUpdater : IDisposable
     private Version? _notifiedVersion;
     private DateTimeOffset? _retryAfterUtc;
     private bool _needsInstallerRetry;
+    private Task? _cleanupTask;
 
     public AppUpdater(
         UpdateState state,
@@ -96,7 +97,7 @@ public sealed class AppUpdater : IDisposable
         }
         _timer.Start();
         _ = CheckIfDueAsync();
-        _ = Task.Run(() => UpdateLeftoverCleaner.Clean(UpdateDownloadDirectory, StartupLog.DataDirectory));
+        _cleanupTask ??= Task.Run(() => UpdateLeftoverCleaner.Clean(UpdateDownloadDirectory, StartupLog.DataDirectory));
     }
 
     private static string UpdateDownloadDirectory => Path.Combine(Path.GetTempPath(), "BingLanUpdate");
@@ -240,6 +241,10 @@ public sealed class AppUpdater : IDisposable
             string path;
             try
             {
+                if (_cleanupTask is { } cleanup)
+                {
+                    try { await cleanup; } catch { }
+                }
                 using var timeout = new CancellationTokenSource(DownloadTimeout);
                 path = await _service.DownloadAsync(
                     installer,
