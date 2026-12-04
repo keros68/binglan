@@ -1,5 +1,5 @@
 <Project>
   <PropertyGroup>
-    <Version Condition="'$(Version)' == ''">0.9.9</Version>
+    <Version Condition="'$(Version)' == ''">0.9.10</Version>
   </PropertyGroup>
 </Project>
