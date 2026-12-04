@@ -42,6 +42,42 @@ internal static class BugFixRegressionTests
         TestBackgroundWinEventPumpRetiringThreadDoesNotConsumeNewThreadQueue();
     }
 
+    internal static void TestDesktopVisibilityTimeoutKeepsShellSerialized()
+    {
+        using var firstStarted = new ManualResetEventSlim();
+        using var finishFirst = new ManualResetEventSlim();
+        var activeRead = CleanDesktopAdapter.ReadVisibilityWithTimeoutAsync(() =>
+        {
+            firstStarted.Set();
+            finishFirst.Wait();
+            return DesktopIconsVisibility.Hidden;
+        }, TimeSpan.FromMilliseconds(500));
+        var nextReadRan = 0;
+        try
+        {
+            Check(firstStarted.Wait(TimeSpan.FromSeconds(3)), "测试应先让第一个 Shell 查询进入执行");
+            Check(activeRead.WaitAsync(TimeSpan.FromSeconds(3)).GetAwaiter().GetResult() == DesktopIconsVisibility.Unknown,
+                "执行中的 Shell 查询超时后，应向调用方返回未知状态");
+            var queued = CleanDesktopAdapter.ReadVisibilityWithTimeoutAsync(() =>
+            {
+                Interlocked.Increment(ref nextReadRan);
+                return DesktopIconsVisibility.Visible;
+            }, TimeSpan.FromMilliseconds(100));
+            Check(queued.WaitAsync(TimeSpan.FromSeconds(3)).GetAwaiter().GetResult() == DesktopIconsVisibility.Unknown,
+                "Shell 正忙时，排队的查询也应限时返回");
+        }
+        finally
+        {
+            finishFirst.Set();
+        }
+
+        var recovered = CleanDesktopAdapter.ReadVisibilityWithTimeoutAsync(
+            static () => DesktopIconsVisibility.Visible, TimeSpan.FromSeconds(3));
+        Check(recovered.WaitAsync(TimeSpan.FromSeconds(4)).GetAwaiter().GetResult() == DesktopIconsVisibility.Visible
+            && Volatile.Read(ref nextReadRan) == 0,
+            "Shell 恢复后应允许新查询，已经超时的排队查询不得执行");
+    }
+
     private static void TestBackgroundWinEventPumpLifecycle()
     {
         using var pump = new BackgroundWinEventPump();
