@@ -1064,7 +1064,7 @@ internal static class Program
 
     private static void TestTodoTodayCalendarMapping()
     {
-        var state = new TodoWidgetState();
+        var state = new TodoWidgetState { CarryOverIncomplete = false };
         var yesterdayOpen = TodoService.Add(state, "昨日未完成任务", DateTime.Today.AddDays(-1));
         var yesterdayCompleted = TodoService.Add(state, "昨日完成任务", DateTime.Today.AddDays(-1));
         yesterdayCompleted.IsCompleted = true;
