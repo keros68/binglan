@@ -88,6 +88,15 @@ public partial class FileBoxWindow
                 RefreshFramelessVisualState();
             }
         };
+        // 纯图标态下点选只是临时高亮：窗口收不到点在别处的鼠标消息，选中描边不会自己消失，
+        // 所以指针离开图标区域就清掉选中（拖拽进行中不清，以免打断拖出）。
+        MouseLeave += (_, _) =>
+        {
+            if (IsUnclaimedDesktop && IsFramelessVisual && !_isTileOrFileDragActive && !IsDraggingOrResizing)
+            {
+                ClearSelection();
+            }
+        };
         _framelessHoverWatch.Tick += (_, _) =>
         {
             if (!IsFramelessVisual)
