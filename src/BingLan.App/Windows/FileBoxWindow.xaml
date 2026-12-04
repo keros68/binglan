@@ -175,7 +175,7 @@
 
         <!-- 图标视图：大图标在上、名称在下，按宽度折行。 -->
         <DataTemplate x:Key="FileTileTemplate">
-            <Button Height="82"
+            <Button Height="{DynamicResource FileTileHeight}"
                     Margin="1.5"
                     Padding="0"
                     AutomationProperties.Name="{Binding Name}"
@@ -186,16 +186,35 @@
                     PreviewMouseRightButtonDown="FileTile_PreviewMouseRightButtonDown"
                     PreviewMouseMove="FileTile_PreviewMouseMove"
                     Click="FileTile_Click"
+                    ToolTipOpening="FileTile_ToolTipOpening"
+                    ToolTipClosing="FileTile_ToolTipClosing"
                     ContextMenu="{StaticResource FileTileContextMenu}">
                 <Button.ToolTip>
-                    <TextBlock>
-                        <TextBlock.Text>
-                            <MultiBinding StringFormat="{}{0}&#x0a;{1}">
-                                <Binding Path="Name"/>
-                                <Binding Path="Path"/>
-                            </MultiBinding>
-                        </TextBlock.Text>
-                    </TextBlock>
+                    <StackPanel>
+                        <!-- 图片文件悬停时显示放大预览；读到图片前不占位。 -->
+                        <Image MaxWidth="480" MaxHeight="480" Margin="0,0,0,6"
+                               Stretch="Uniform" StretchDirection="DownOnly"
+                               RenderOptions.BitmapScalingMode="HighQuality"
+                               Source="{Binding PreviewImage}">
+                            <Image.Style>
+                                <Style TargetType="Image">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding PreviewImage}" Value="{x:Null}">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Image.Style>
+                        </Image>
+                        <TextBlock>
+                            <TextBlock.Text>
+                                <MultiBinding StringFormat="{}{0}&#x0a;{1}">
+                                    <Binding Path="Name"/>
+                                    <Binding Path="Path"/>
+                                </MultiBinding>
+                            </TextBlock.Text>
+                        </TextBlock>
+                    </StackPanel>
                 </Button.ToolTip>
                 <Button.Template>
                     <ControlTemplate TargetType="Button">
@@ -798,5 +817,12 @@
                 </Border.Style>
             </Border>
         </Grid>
+        <!-- 未归类纯图标态下标题栏位置的不可见命中层（Alpha=1/255）：全透明像素会被系统点击穿透，
+             指针停在这里才能收到鼠标消息并让边框与工具栏显形。 -->
+        <Border x:Name="UnclaimedTitleHitStrip"
+                Height="48"
+                VerticalAlignment="Top"
+                Background="#01FFFFFF"
+                Visibility="Collapsed"/>
     </Grid>
 </local:WidgetWindowBase>

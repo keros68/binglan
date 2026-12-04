@@ -3263,7 +3263,10 @@ internal static class Program
                 {
                     throw new InvalidOperationException($"{viewName}条目缺少文件数据上下文");
                 }
-                if (item.ToolTip is not TextBlock tip)
+                // 图标视图的提示还带图片放大预览，文字放在 StackPanel 里；列表视图仍是单个 TextBlock。
+                var tip = item.ToolTip as TextBlock
+                    ?? (item.ToolTip as StackPanel)?.Children.OfType<TextBlock>().FirstOrDefault();
+                if (tip is null)
                 {
                     throw new InvalidOperationException($"{viewName}条目按钮应设置悬停提示");
                 }

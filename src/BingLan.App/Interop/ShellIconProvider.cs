@@ -7,6 +7,7 @@ using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using BingLan.Core.Models;
 using BingLan.Core.Services;
 
 namespace BingLan.App.Interop;
@@ -368,12 +369,63 @@ internal static class ShellIconProvider
             bitmap.StreamSource = stream;
             bitmap.EndInit();
             bitmap.Freeze();
-            return cropToSquare ? CenterSquare(bitmap) : bitmap;
+            BitmapSource upright = ApplyOrientation(bitmap, ReadExifOrientation(stream));
+            return cropToSquare ? CenterSquare(upright) : upright;
         }
         catch
         {
             return null;
         }
+    }
+
+    // WPF decodes the stored pixels and ignores the EXIF orientation tag, so phone photos taken
+    // upright would show sideways. Only JPEG and TIFF are read; other formats stay as decoded.
+    private static int? ReadExifOrientation(Stream stream)
+    {
+        try
+        {
+            stream.Position = 0;
+            var decoder = BitmapDecoder.Create(stream, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None);
+            var query = decoder switch
+            {
+                JpegBitmapDecoder => "/app1/ifd/{ushort=274}",
+                TiffBitmapDecoder => "/ifd/{ushort=274}",
+                _ => null
+            };
+            return query is not null
+                && decoder.Frames[0].Metadata is BitmapMetadata metadata
+                && metadata.ContainsQuery(query)
+                && metadata.GetQuery(query) is ushort orientation
+                    ? orientation
+                    : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static BitmapSource ApplyOrientation(BitmapSource source, int? exifOrientation)
+    {
+        var orientation = ImageOrientationRules.FromExif(exifOrientation);
+        if (orientation.IsUpright)
+        {
+            return source;
+        }
+
+        var transform = new TransformGroup();
+        if (orientation.FlipHorizontal || orientation.FlipVertical)
+        {
+            transform.Children.Add(new ScaleTransform(orientation.FlipHorizontal ? -1 : 1, orientation.FlipVertical ? -1 : 1));
+        }
+        if (orientation.RotationDegrees != 0)
+        {
+            transform.Children.Add(new RotateTransform(orientation.RotationDegrees));
+        }
+
+        var turned = new TransformedBitmap(source, transform);
+        turned.Freeze();
+        return turned;
     }
 
     private static ImageSource CenterSquare(BitmapSource source)
