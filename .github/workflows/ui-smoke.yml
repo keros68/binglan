@@ -1,6 +1,5 @@
-# 三套测试创建真实 WPF 窗口，在无交互 runner 上可能出现环境性失败。
-# 手动触发，构建成功后三套测试独立执行。
-name: UI 烟雾测试
+# Temporary release-package acceptance workflow on a disposable Windows runner.
+name: 正式包升级验收
 
 on:
   workflow_dispatch:
@@ -9,30 +8,25 @@ permissions:
   contents: read
 
 jobs:
-  ui-smoke:
+  official-package-upgrade:
     runs-on: windows-2025
-    timeout-minutes: 40
+    timeout-minutes: 20
     steps:
       - name: 检出
         uses: actions/checkout@v4
 
-      - name: 安装 .NET SDK
-        uses: actions/setup-dotnet@v4
+      - name: 正式包升级与中断后重试
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./scripts/Test-ReleasePackageUpgrade.ps1
+
+      - name: 保存验收日志
+        if: always()
+        uses: actions/upload-artifact@v4
         with:
-          dotnet-version: 10.0.x
-
-      - name: 构建（Release）
-        id: build
-        run: dotnet build BingLan.slnx -c Release
-
-      - name: WPF UI 烟雾测试
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: dotnet run --project tests/BingLan.UiSmokeTests -c Release --no-build
-
-      - name: 信息卡片测试
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: dotnet run --project tests/BingLan.InformationTests -c Release --no-build
-
-      - name: 便签测试
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: dotnet run --project tests/BingLan.NoteTests -c Release --no-build
+          name: official-package-upgrade
+          path: |
+            ${{ runner.temp }}/BingLan-Verify/PackageUpgrade/*.log
+            ${{ runner.temp }}/BingLan-Verify/PackageUpgrade/results.md
+          retention-days: 3
