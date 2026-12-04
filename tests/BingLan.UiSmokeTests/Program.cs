@@ -329,6 +329,7 @@ internal static class Program
         Run("屏幕阅读器名称、Tab 顺序与实际 DPI 边界", TestAccessibilityAndKeyboardNavigation, failures);
         Run("高对比度系统色切换与冰蓝材质恢复", TestHighContrastThemeSwitch, failures);
         Run("今日列表与周历按日期映射", TestTodoTodayCalendarMapping, failures);
+        Run("待办默认保留昨日未完成事项", TestTodoDefaultCarryOver, failures);
         Run("今日列表拖拽换序即时更新可见切片", TestTodoTodayListDragReorder, failures);
         Run("待办切换按钮标出当前视图", TestTodoViewButtonShowsCurrentView, failures);
         Run("待办卡片收起成标题条并记住展开高度", TestTodoCollapseFoldsToTitleBar, failures);
@@ -1060,6 +1061,30 @@ internal static class Program
         TestTodoAccessibility();
         TestFileBoxAccessibility();
         TestSettingsAccessibility();
+    }
+
+    private static void TestTodoDefaultCarryOver()
+    {
+        var state = new TodoWidgetState();
+        var yesterday = DateTime.Today.AddDays(-1);
+        var item = TodoService.Add(state, "昨日未完成事项", yesterday);
+        var window = new TodoWidgetWindow(state);
+        ShowAndPump(window);
+        try
+        {
+            var list = Require<ItemsControl>(window, "TodoList");
+            var checkbox = FindVisualChildren<CheckBox>(list)
+                .Single(control => control.IsVisible && ReferenceEquals(control.DataContext, item));
+            checkbox.IsChecked = true;
+            Pump();
+            Assert(!list.Items.Contains(item), "完成后应从今日列表移除昨天的未完成事项");
+            Assert(item.IsCompleted && TodoService.ItemsForDate(state, yesterday).Contains(item),
+                "完成后应保留事项在原日历日期的记录");
+        }
+        finally
+        {
+            Close(window);
+        }
     }
 
     private static void TestTodoTodayCalendarMapping()

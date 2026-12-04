@@ -87,6 +87,8 @@ public sealed class LocalStateStore
             if (primary.Status == StateFileStatus.Invalid)
             {
                 TryArchiveState("widgets-unreadable", primary.Bytes!);
+                // With no readable backup, recover the rest of a configuration with incomplete mappings.
+                return ReadStateBytes(primary.Bytes!, recoverMissingMappingPaths: true).State ?? CreateDefault();
             }
             return CreateDefault();
         }
@@ -135,11 +137,16 @@ public sealed class LocalStateStore
             return new(StateFileStatus.Valid, bytes, SchemaVersion: AppState.CurrentSchemaVersion);
         }
 
+        return ReadStateBytes(bytes);
+    }
+
+    private static StateFile ReadStateBytes(byte[] bytes, bool recoverMissingMappingPaths = false)
+    {
         try
         {
             var state = DeserializeState(bytes) ?? throw new JsonException("状态文件没有内容");
             var version = state.SchemaVersion;
-            MigrateAndNormalize(state);
+            MigrateAndNormalize(state, recoverMissingMappingPaths);
             var migratedDates = version <= AppState.CurrentSchemaVersion
                 && MigrateLegacyTodoDates(state, DateTime.Today) > 0;
             // A legacy backup is stored in the current schema. Validate that its normalized
@@ -633,7 +640,7 @@ public sealed class LocalStateStore
         placement.DisplayLayouts ??= [];
     }
 
-    private static void ValidateWidgetState(AppState state)
+    private static void ValidateWidgetState(AppState state, bool recoverMissingMappingPaths)
     {
         ValidateEntries(state.TodoWidgets, nameof(AppState.TodoWidgets));
         ValidateEntries(state.NoteWidgets, nameof(AppState.NoteWidgets));
@@ -662,6 +669,14 @@ public sealed class LocalStateStore
             ValidatePlacement(box.Placement, nameof(AppState.FileBoxes));
             ValidateEntries(box.Items, nameof(FileBoxState.Items));
             box.Items ??= [];
+            if (recoverMissingMappingPaths)
+            {
+                box.Items.RemoveAll(static item => string.IsNullOrWhiteSpace(item.Path));
+            }
+            else if (box.Items.Exists(static item => string.IsNullOrWhiteSpace(item.Path)))
+            {
+                throw new InvalidDataException("文件收纳盒含有缺少路径的映射。");
+            }
         }
 
         ValidateEntries(state.DesktopExperience?.Components, nameof(DesktopExperienceState.Components));
@@ -687,14 +702,14 @@ public sealed class LocalStateStore
     private static int MigrateLegacyTodoDates(AppState state, DateTime fallbackDate) =>
         state.TodoWidgets.Sum(todo => TodoService.MigrateUndatedItems(todo, fallbackDate));
 
-    private static void MigrateAndNormalize(AppState state)
+    private static void MigrateAndNormalize(AppState state, bool recoverMissingMappingPaths = false)
     {
         // A hand-edited file can hold null lists; every step below expects lists.
         state.TodoWidgets ??= [];
         state.NoteWidgets ??= [];
         state.InformationWidgets ??= [];
         state.FileBoxes ??= [];
-        ValidateWidgetState(state);
+        ValidateWidgetState(state, recoverMissingMappingPaths);
 
         if (state.SchemaVersion < 2)
         {
