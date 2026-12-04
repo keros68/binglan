@@ -17,6 +17,9 @@ public sealed class MenuDismissState
 
     public bool IsEscapeArmed => _escapeArmed;
 
+    /// <summary>Why the last poll asked to close, for the diagnostic record.</summary>
+    public string? LastCloseReason { get; private set; }
+
     public void Start(nint initialForeground, bool anyMouseCurrentlyHeld, bool escapeCurrentlyHeld)
     {
         _initialForeground = initialForeground;
@@ -39,8 +42,10 @@ public sealed class MenuDismissState
         newlyArmedMouse = false;
         newlyArmedEscape = false;
 
+        LastCloseReason = null;
         if (systemMenuForeground)
         {
+            LastCloseReason = "system-menu-foreground";
             return true;
         }
 
@@ -54,6 +59,7 @@ public sealed class MenuDismissState
         }
         else if (escapeCurrentlyHeld || escapePressedLatch)
         {
+            LastCloseReason = "escape";
             return true;
         }
 
@@ -67,6 +73,7 @@ public sealed class MenuDismissState
         }
         else if ((anyMouseCurrentlyHeld || anyMousePressedLatch) && !pointerInsideMenu)
         {
+            LastCloseReason = anyMouseCurrentlyHeld ? "mouse-held-outside" : "mouse-latch-outside";
             return true;
         }
 
@@ -76,6 +83,7 @@ public sealed class MenuDismissState
         {
             if (!pointerInsideMenu)
             {
+                LastCloseReason = "foreground-changed";
                 return true;
             }
             _initialForeground = currentForeground;

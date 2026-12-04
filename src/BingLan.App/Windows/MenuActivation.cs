@@ -7,6 +7,7 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
 using BingLan.App.Interop;
+using BingLan.App.Services;
 using BingLan.Core.Dock;
 using BingLan.Core.TopBar;
 using Border = System.Windows.Controls.Border;
@@ -441,6 +442,9 @@ internal sealed class NonActivatingPopupMenu
                 out var newlyArmedMouse,
                 out var newlyArmedEscape))
         {
+            RuntimeDiagnostics.Record(
+                "Menu",
+                $"auto-close reason={_dismissState.LastCloseReason} foregroundClass={ShellSurfaceNativeMethods.ClassNameOf(foreground)} pointerInside={pointerInside}");
             _popup.IsOpen = false;
             return;
         }

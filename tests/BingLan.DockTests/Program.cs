@@ -4026,6 +4026,7 @@ static void TestMenuDismissState()
             out _,
             out _),
         "按 Esc 应立即收起菜单");
+    Assert(escapeState.LastCloseReason == "escape", "收起原因应记为 escape");
 
     var elevatedSwitchState = new MenuDismissState();
     elevatedSwitchState.Start(initialForeground: 100, anyMouseCurrentlyHeld: false, escapeCurrentlyHeld: false);
