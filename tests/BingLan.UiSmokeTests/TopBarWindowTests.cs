@@ -471,6 +471,44 @@ internal static class TopBarWindowTests
         }
     }
 
+    internal static void SearchPopupIgnoresStaleDeactivation(Action pump)
+    {
+        var previousForeground = GetForegroundWindow();
+        var foreground = new Window { Width = 320, Height = 180, ShowInTaskbar = false };
+        var look = TopBarSearchLook.FromPalette(TopBarSearchLookRules.ResolveForTopBar(new DesktopStyleState(), BarState()));
+        var popup = new TopBarSearchWindow(look, TopBarSearchRowRules.BingEngine, 360, 80, null, everythingEnabled: false);
+        try
+        {
+            foreground.Show();
+            popup.Show();
+            pump();
+            ForceForeground(popup.WindowHandle);
+            Assert(WaitUntil(pump, () => popup.IsActive && GetForegroundWindow() == popup.WindowHandle),
+                "搜索框应取得前台和焦点");
+
+            var onDeactivated = typeof(TopBarSearchWindow).GetMethod("CloseUnlessOpeningResult",
+                BindingFlags.Instance | BindingFlags.NonPublic)!;
+            onDeactivated.Invoke(popup, null);
+            pump();
+            Assert(popup.IsVisible, "搜索框已经处于前台时，较早的失焦回调不得关闭它");
+
+            nint foregroundHandle = new WindowInteropHelper(foreground).Handle;
+            ForceForeground(foregroundHandle);
+            Assert(WaitUntil(pump, () => !popup.IsVisible && GetForegroundWindow() == foregroundHandle),
+                "焦点确实切到其他窗口时，搜索框应正常关闭");
+        }
+        finally
+        {
+            popup.RequestClose();
+            foreground.Close();
+            if (previousForeground != 0 && DockNativeMethods.IsWindow(previousForeground))
+            {
+                ForceForeground(previousForeground);
+            }
+            pump();
+        }
+    }
+
     private static void BottomBarAvoidsDockAndOpensCalendarInward(Action<Window> show, Action pump)
     {
         var previousForeground = GetForegroundWindow();

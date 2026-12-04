@@ -395,6 +395,7 @@ internal static class Program
         Run("界面卡顿写入本地日志：卡住时的任务与恢复时长", () => UiDiagnosticsTests.Run(Pump, PumpUntil), failures);
         Run("Dock 最大化状态钩子的过滤与即时通知", () => MaximizeStateWatcherTests.Run(ShowAndPump, Pump, PumpUntil), failures);
         Run("顶端信息条的窗口样式、模块与点击深链", () => TopBarWindowTests.Run(Pump), failures);
+        Run("顶栏搜索重新激活后忽略排队的失焦关闭", () => TopBarWindowTests.SearchPopupIgnoresStaleDeactivation(Pump), failures);
         Run("BatteryHub 本机可执行路径验证", TopBarWindowTests.PeripheralBatteryLocalPath, failures);
         Run("启动面板浏览、搜索、启动参数与失效文件", () => LauncherPanelWindowTests.Run(ShowAndPump, Pump, PumpUntil), failures);
         Run("主题导入对话框显示名称与预览图", TestThemeImportDialogShowsNameAndPreview, failures);

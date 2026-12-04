@@ -1106,7 +1106,14 @@ internal sealed class TopBarSearchWindow : Window
         {
             return;
         }
-        Dispatcher.BeginInvoke(DispatcherPriority.Normal, (Action)RequestClose);
+        Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, () =>
+        {
+            // Activation may have changed again while this close was queued.
+            if (!_openingResult && !IsActive && (_handle == 0 || DockNativeMethods.GetForegroundWindow() != _handle))
+            {
+                RequestClose();
+            }
+        });
     }
 
     private void CancelSearch()
