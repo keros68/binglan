@@ -21,8 +21,9 @@ internal static class TopBarPowerInterop
     private const uint IoctlVideoQuerySupportedBrightness = 0x00230494u;
     private const uint IoctlVideoQueryDisplayBrightness = 0x00230498u;
     private const uint IoctlVideoSetDisplayBrightness = 0x0023049Cu;
-    private const byte DisplayBrightnessPolicyAc = 1;
-    private const byte DisplayBrightnessPolicyDc = 2;
+    // Writing only the AC or only the DC slot is accepted but ignored when the driver
+    // treats the other power source as current, so both slots are always written.
+    private const byte DisplayBrightnessPolicyBoth = 3;
 
     private delegate uint PowerGetEffectiveOverlaySchemeDelegate(out Guid effectiveOverlayPolicyGuid);
     private delegate uint PowerSetActiveOverlaySchemeDelegate(Guid overlaySchemeGuid);
@@ -187,23 +188,11 @@ internal static class TopBarPowerInterop
             {
                 return false;
             }
-            var current = new DisplayBrightness();
-            var hasCurrent = DeviceIoControlQuery(
-                handle,
-                IoctlVideoQueryDisplayBrightness,
-                0,
-                0,
-                out current,
-                (uint)Marshal.SizeOf<DisplayBrightness>(),
-                out _,
-                0);
-            var status = new TopBarNativeMethods.SystemPowerStatus();
-            var onAc = !TopBarNativeMethods.GetSystemPowerStatus(ref status) || status.AcLineStatus == 1;
             var brightness = new DisplayBrightness
             {
-                DisplayPolicy = onAc ? DisplayBrightnessPolicyAc : DisplayBrightnessPolicyDc,
-                AcBrightness = onAc ? level : (hasCurrent ? current.AcBrightness : level),
-                DcBrightness = onAc ? (hasCurrent ? current.DcBrightness : level) : level
+                DisplayPolicy = DisplayBrightnessPolicyBoth,
+                AcBrightness = level,
+                DcBrightness = level
             };
             return DeviceIoControlSet(
                 handle,
