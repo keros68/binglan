@@ -231,6 +231,8 @@ public partial class SettingsWindow : Window
             _initializingNavigation = false;
         }
         Closing += (_, _) => CommitPendingChanges();
+        StateChanged += (_, _) => UpdateSettingsRevealedFileBox(
+            WindowState == WindowState.Minimized ? null : _selectedComponentEntry?.Window as FileBoxWindow);
         Closed += (_, _) => { _isClosed = true; InvalidatePendingReveal(); StopQuickActionTimers(); CancelSearch(); UnsubscribeObservedWidgetTitles(); };
         Deactivated += (_, _) => SettingsSearchPopup.IsOpen = false;
         // Back from Windows' own taskbar or visual-effects settings: show what is there now.
@@ -674,7 +676,8 @@ public partial class SettingsWindow : Window
         SelectedWidgetAppearanceHost.Content = panel;
         UpdateSelectedWidgetHeaderBarState(entry);
         ResetComponentMoreFolds();
-        SelectedWidgetMoreFold.Visibility = fileBox is not null ? Visibility.Visible : Visibility.Collapsed;
+        // 未归类视图的整理与原文件选项都不适用，折叠区里没有内容，不显示空的“更多选项”。
+        SelectedWidgetMoreFold.Visibility = fileBox is { IsUnclaimedDesktop: false } ? Visibility.Visible : Visibility.Collapsed;
         SelectedWidgetOwnLookFold.IsExpanded = UpdateSelectedWidgetOwnLookSummary(entry.Window);
         BuiltInComponentHeaderBar.Visibility = Visibility.Collapsed;
         BuiltInComponentEditorPanel.Visibility = Visibility.Collapsed;
