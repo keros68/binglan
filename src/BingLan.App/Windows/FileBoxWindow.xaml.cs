@@ -375,7 +375,8 @@ public partial class FileBoxWindow : WidgetWindowBase
         }
         if (IsFramelessVisual)
         {
-            return IsInsideFileTileButton(InputHitTest(point) as DependencyObject);
+            return IsInUnclaimedTitleStrip(point)
+                || IsInsideFileTileButton(InputHitTest(point) as DependencyObject);
         }
         return true;
     }

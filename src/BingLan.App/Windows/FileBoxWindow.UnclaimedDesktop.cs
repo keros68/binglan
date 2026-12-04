@@ -32,6 +32,20 @@ public partial class FileBoxWindow
         Interval = TimeSpan.FromMilliseconds(600)
     };
 
+    // 纯图标态下只有图标和标题栏位置可点；指针移出图标后窗口收不到任何鼠标消息，
+    // WPF 会一直认为指针还停在图标上，悬停底色因此残留。指针还在图标上时定时让
+    // WPF 按当前位置重新判断，离开后即恢复。
+    private readonly DispatcherTimer _framelessHoverWatch = new()
+    {
+        Interval = TimeSpan.FromMilliseconds(100)
+    };
+
+    /// <summary>The invisible title-bar zone that brings the frame back when the pointer rests on it.</summary>
+    private const double UnclaimedTitleStripDip = 48d;
+
+    private bool IsInUnclaimedTitleStrip(System.Windows.Point point) =>
+        point.Y >= 0d && point.Y <= UnclaimedTitleStripDip && point.X >= 0d && point.X <= ActualWidth;
+
     internal bool IsFramelessVisual
     {
         get => (bool)GetValue(IsFramelessVisualProperty);
@@ -74,6 +88,34 @@ public partial class FileBoxWindow
                 RefreshFramelessVisualState();
             }
         };
+        _framelessHoverWatch.Tick += (_, _) =>
+        {
+            if (!IsFramelessVisual)
+            {
+                _framelessHoverWatch.Stop();
+                return;
+            }
+            System.Windows.Input.Mouse.Synchronize();
+            if (!IsMouseOver)
+            {
+                _framelessHoverWatch.Stop();
+            }
+        };
+        PreviewMouseMove += (_, e) =>
+        {
+            if (!IsUnclaimedDesktop || !IsFramelessVisual)
+            {
+                return;
+            }
+            if (IsInUnclaimedTitleStrip(e.GetPosition(this)))
+            {
+                RevealUnclaimedChrome();
+            }
+            else if (!_framelessHoverWatch.IsEnabled)
+            {
+                _framelessHoverWatch.Start();
+            }
+        };
         PreviewKeyDown += (_, _) =>
         {
             if (IsUnclaimedDesktop && !_keyboardNavigationActive)
@@ -104,6 +146,7 @@ public partial class FileBoxWindow
     private void DisposeUnclaimedFrameless()
     {
         _framelessHideTimer.Stop();
+        _framelessHoverWatch.Stop();
     }
 
     internal void SetUnclaimedFramelessEnabled(bool enabled)
@@ -178,6 +221,11 @@ public partial class FileBoxWindow
         {
             IsFramelessVisual = framelessIdle;
             ApplyEffectiveCardShadow(_effectiveCardShadow);
+            if (framelessIdle)
+            {
+                // 回到纯图标态时不留选中描边，桌面上只剩图标本身。
+                ClearSelection();
+            }
         }
 
         var pointerInside = IsMouseOver || IsCursorInsideWindow();
