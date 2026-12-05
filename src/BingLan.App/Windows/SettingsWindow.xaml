@@ -2210,6 +2210,16 @@
                                                 </StackPanel>
                                             </local:SettingsRow>
                                         </StackPanel>
+                                        <local:SettingsRow x:Name="PeripheralBatteryHeaderRow"
+                                                           Header="标题栏"
+                                                           Visibility="Collapsed"
+                                                           local:SettingsSearch.Keywords="外设 电量 标题 标题栏 刷新 时间">
+                                            <CheckBox x:Name="PeripheralBatteryHeaderCheckBox"
+                                                      AutomationProperties.Name="显示外设电量卡片的标题栏"
+                                                      Style="{StaticResource ToggleSwitchStyle}"
+                                                      Checked="ComponentToggle_Changed"
+                                                      Unchecked="ComponentToggle_Changed"/>
+                                        </local:SettingsRow>
                                         <local:SettingsRow x:Name="ComponentOpacityRow" Header="玻璃浓度" local:SettingsSearch.Keywords="透明度 不透明">
                                             <StackPanel Orientation="Horizontal">
                                                 <Slider x:Name="SelectedComponentOpacitySlider"
@@ -3489,15 +3499,28 @@
                                                                 Margin="0,4,0,0">
                                                         <local:SettingsRow Header="数据来源"
                                                                            Description="选择本机外设电量来源。来源与路径均仅保存在本机，不随主题导出。"
-                                                                           local:SettingsSearch.Keywords="外设电量 数据源 BatteryHub MyFinder 缓存">
+                                                                           local:SettingsSearch.Keywords="外设电量 数据源 蓝牙 系统设备 BatteryHub MyFinder 缓存">
                                                             <ComboBox x:Name="TopBarPeripheralSourceComboBox"
-                                                                      Width="210"
+                                                                      Width="230"
                                                                       AutomationProperties.Name="外设电量数据来源"
                                                                       SelectionChanged="TopBarPeripheralSource_Changed">
+                                                                <ComboBoxItem Content="本机系统设备（蓝牙/HID，无需工具）" Tag="WindowsDevices"/>
                                                                 <ComboBoxItem Content="BatteryHub.exe" Tag="BatteryHub"/>
                                                                 <ComboBoxItem Content="本机 MyFinder 缓存" Tag="MyFinderCache"/>
                                                             </ComboBox>
                                                         </local:SettingsRow>
+                                                        <StackPanel x:Name="TopBarWindowsDevicesSection" Visibility="Collapsed">
+                                                            <local:SettingsRow Header="系统设备电量"
+                                                                               Description="直接读取 Windows 已采集的蓝牙与 HID 外设电量（与系统设置里显示的一致），新配对的设备会自动出现。">
+                                                                <Button x:Name="TopBarWindowsDevicesReloadButton"
+                                                                        Content="重新读取"
+                                                                        Click="TopBarWindowsDevicesReload_Click"/>
+                                                            </local:SettingsRow>
+                                                            <TextBlock x:Name="TopBarWindowsDevicesStatusText"
+                                                                       Margin="0,4,0,0"
+                                                                       Style="{StaticResource CaptionStyle}"
+                                                                       TextWrapping="Wrap"/>
+                                                        </StackPanel>
                                                         <StackPanel x:Name="TopBarBatteryHubSection">
                                                             <local:SettingsRow Header="BatteryHub 程序"
                                                                                Description="选择本机 BatteryHub.exe 后可读取外设电量。路径仅保存在本机。">

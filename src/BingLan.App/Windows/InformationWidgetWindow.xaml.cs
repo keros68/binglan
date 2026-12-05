@@ -1,9 +1,11 @@
 using System.Globalization;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Shapes;
 using System.Windows.Threading;
 using BingLan.App.Interop;
 using BingLan.Core.Models;
@@ -18,11 +20,22 @@ namespace BingLan.App.Windows;
 
 public partial class InformationWidgetWindow : WidgetWindowBase
 {
+    // The status glyph font Windows itself uses for battery/peripheral icons.
+    private static readonly FontFamily StatusGlyphFont = new("Segoe Fluent Icons, Segoe MDL2 Assets");
+
+    /// <summary>One battery ring plus its label, margins included.</summary>
+    private const double PeripheralBatteryItemWidth = 78d;
+
+    /// <summary>Width the page arrows take on each side while the devices need pages.</summary>
+    private const double PeripheralBatteryArrowWidth = 18d;
+
     private readonly IPerformanceSamplingService _sampler;
     private readonly WeatherService _weather;
     private readonly bool _usesLegacyAppearance;
     private readonly DesktopComponentKind? _componentKind;
     private readonly bool _subscribesSampler;
+    private readonly Func<PeripheralBatterySnapshot>? _peripheralBattery;
+    private readonly Action? _requestPeripheralBatteryRefresh;
     private DesktopExperienceState _experience;
     private readonly DispatcherTimer _ambientTimer;
     private DateTimeOffset? _lastWeatherSuccess;
@@ -31,19 +44,28 @@ public partial class InformationWidgetWindow : WidgetWindowBase
     private bool _systemEventsHooked;
     private AudioSpectrumView? _spectrumView;
     private HwndSource? _spectrumWheelSource;
+    private PeripheralBatterySnapshot? _peripheralBatterySnapshot;
+    private double _peripheralBatteryRowFontSize = 13d;
+    private readonly List<FrameworkElement> _peripheralBatteryItems = [];
+    private double _peripheralBatteryItemExtent = PeripheralBatteryItemWidth;
+    private int _peripheralBatteryPage;
 
     public InformationWidgetWindow(
         InformationWidgetState state,
         IPerformanceSamplingService sampler,
         WeatherService weather,
         DesktopExperienceState? experience = null,
-        DesktopComponentKind? componentKind = null)
+        DesktopComponentKind? componentKind = null,
+        Func<PeripheralBatterySnapshot>? peripheralBattery = null,
+        Action? requestPeripheralBatteryRefresh = null)
     {
         State = state;
         _sampler = sampler;
         _weather = weather;
         _usesLegacyAppearance = experience is null;
         _componentKind = componentKind;
+        _peripheralBattery = peripheralBattery;
+        _requestPeripheralBatteryRefresh = requestPeripheralBatteryRefresh;
         _subscribesSampler = componentKind is null or DesktopComponentKind.Performance;
         _experience = experience ?? CreateExperienceFromLegacyAppearance(state);
         InitializeComponent();
@@ -86,6 +108,7 @@ public partial class InformationWidgetWindow : WidgetWindowBase
 
         UpdateClock(force: true);
         UpdatePerformance(new PerformanceSnapshot(0d, 0d, 0d, 0d, DateTimeOffset.Now));
+        UpdatePeripheralBatteryView(ReadPeripheralBatterySnapshot());
         var cachedWeather = State.HasWeatherLocation
             ? _weather.GetLastSnapshot(
                 State.WeatherCity,
@@ -121,6 +144,11 @@ public partial class InformationWidgetWindow : WidgetWindowBase
                 || (_componentKind is null && !_sampler.IsRunning))
             {
                 MaybeRefreshWeather(false);
+            }
+            if (ShowsPeripheralBattery)
+            {
+                _requestPeripheralBatteryRefresh?.Invoke();
+                UpdatePeripheralBatteryView(ReadPeripheralBatterySnapshot());
             }
             ArmAmbientTimer();
         };
@@ -211,6 +239,7 @@ public partial class InformationWidgetWindow : WidgetWindowBase
         var greeting = experience.GetComponent(DesktopComponentKind.Greeting);
         var performance = experience.GetComponent(DesktopComponentKind.Performance);
         var weather = experience.GetComponent(DesktopComponentKind.Weather);
+        var peripheral = experience.GetComponent(DesktopComponentKind.PeripheralBattery);
         var lowChrome = experience.ActivePreset != DesktopLayoutPreset.GlacierWorkbench;
         var isolatedComponent = _componentKind is { } isolatedKind
             ? experience.GetComponent(isolatedKind)
@@ -224,6 +253,8 @@ public partial class InformationWidgetWindow : WidgetWindowBase
             (_componentKind is null or DesktopComponentKind.Performance);
         var showWeather = weather.IsVisible &&
             (_componentKind is null or DesktopComponentKind.Weather);
+        var showPeripheralBattery = peripheral.IsVisible &&
+            (_componentKind is null or DesktopComponentKind.PeripheralBattery);
 
         ClockPanel.Visibility = showTimeDate || showGreeting
             ? Visibility.Visible
@@ -235,6 +266,14 @@ public partial class InformationWidgetWindow : WidgetWindowBase
             ? Visibility.Visible
             : Visibility.Collapsed;
         WeatherCard.Visibility = showWeather ? Visibility.Visible : Visibility.Collapsed;
+        // The weather row is the one that soaks up leftover height; without weather the
+        // peripheral battery card must sit directly under the performance card instead.
+        WeatherRow.Height = showWeather
+            ? new GridLength(1d, GridUnitType.Star)
+            : new GridLength(0d);
+        PeripheralBatteryCard.Visibility = showPeripheralBattery
+            ? Visibility.Visible
+            : Visibility.Collapsed;
 
         RenderedCardLook? isolatedRender = null;
         if (isolatedComponent is not null)
@@ -249,9 +288,16 @@ public partial class InformationWidgetWindow : WidgetWindowBase
                 ClearValue(FontFamilyProperty);
             }
             MinWidth = 180d;
-            MinHeight = isolatedComponent.Kind == DesktopComponentKind.Weather
-                ? DesktopExperienceRules.CalculateWeatherMinHeight(weather.FontScale, weather.Density)
-                : 72d;
+            MinHeight = isolatedComponent.Kind switch
+            {
+                DesktopComponentKind.Weather =>
+                    DesktopExperienceRules.CalculateWeatherMinHeight(weather.FontScale, weather.Density),
+                DesktopComponentKind.PeripheralBattery => DesktopExperienceRules.CalculatePeripheralBatteryMinHeight(
+                    isolatedComponent.FontScale,
+                    isolatedComponent.Density,
+                    isolatedComponent.ShowPeripheralBatteryHeader),
+                _ => 72d
+            };
             Title = DesktopExperienceRules.GetComponentName(isolatedComponent.Kind);
             isolatedRender = DesktopStyleRules.ResolveRenderedCard(isolatedComponent, CurrentStyle);
             BodySurface.Background = AccessibilityThemeManager.IsHighContrastEnabled
@@ -361,6 +407,50 @@ public partial class InformationWidgetWindow : WidgetWindowBase
         WeatherHumidityText.FontSize = weatherMetaSize;
         WeatherUpdatedText.FontSize = weatherMetaSize;
         WeatherStatusText.FontSize = 11d * weather.FontScale;
+
+        var isIsolatedPeripheral = _componentKind == DesktopComponentKind.PeripheralBattery;
+        var peripheralRender = isIsolatedPeripheral
+            ? null
+            : DesktopStyleRules.ResolveRenderedCard(
+                _usesLegacyAppearance ? WidgetAppearance : peripheral.Appearance,
+                CurrentStyle);
+        var peripheralBackingOpacity = isIsolatedPeripheral
+            ? isolatedRender!.BackgroundOpacity
+            : peripheralRender!.BackgroundOpacity;
+        ApplyTextBrush(
+            PeripheralBatteryCard,
+            GetComponentTextBrush(peripheral),
+            GetComponentSecondaryTextBrush(peripheral, peripheralBackingOpacity));
+        PeripheralBatteryCard.Background = isIsolatedPeripheral
+            ? System.Windows.Media.Brushes.Transparent
+            : AccessibilityThemeManager.IsHighContrastEnabled
+                ? SystemColors.ControlBrush
+                : CreateBrush(peripheralRender!.BackgroundColor, peripheralRender.BackgroundOpacity);
+        var (peripheralBorderBrush, peripheralBorderThickness) = isIsolatedPeripheral
+            ? (System.Windows.Media.Brushes.Transparent, new Thickness(0))
+            : ResolveSurfaceBorder(peripheralRender!.BackgroundColor, peripheralRender.BackgroundOpacity);
+        PeripheralBatteryCard.BorderBrush = peripheralBorderBrush;
+        PeripheralBatteryCard.BorderThickness = peripheralBorderThickness;
+        PeripheralBatteryCard.Effect = isIsolatedPeripheral
+            || AccessibilityThemeManager.IsHighContrastEnabled
+            || BodySurface.Effect is not null
+            ? null
+            : CreateCardShadowEffect(peripheralRender!.EffectiveShadow);
+        PeripheralBatteryCard.CornerRadius = new CornerRadius(peripheral.CornerRadius);
+        PeripheralBatteryCard.Padding = GetCardPadding(peripheral.Density, false);
+        PeripheralBatteryTitleText.FontSize = 15d * peripheral.FontScale;
+        PeripheralBatteryUpdatedText.FontSize = 12d * peripheral.FontScale;
+        PeripheralBatteryStatusText.FontSize = 11d * peripheral.FontScale;
+        _peripheralBatteryRowFontSize = 13d * peripheral.FontScale;
+        // The header can be switched off, which leaves just the rings and their labels;
+        // without it the content centers itself instead of hugging the top edge.
+        PeripheralBatteryHeaderRow.Visibility = peripheral.ShowPeripheralBatteryHeader
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        PeripheralBatteryContent.VerticalAlignment = peripheral.ShowPeripheralBatteryHeader
+            ? VerticalAlignment.Top
+            : VerticalAlignment.Center;
+        UpdatePeripheralBatteryRows();
         UpdateClock();
         RefreshMinimumSizeFloor();
     }
@@ -370,6 +460,7 @@ public partial class InformationWidgetWindow : WidgetWindowBase
         ClockPanel.Visibility = Visibility.Collapsed;
         PerformanceCard.Visibility = Visibility.Collapsed;
         WeatherCard.Visibility = Visibility.Collapsed;
+        PeripheralBatteryCard.Visibility = Visibility.Collapsed;
         SpectrumHost.Visibility = component.IsVisible ? Visibility.Visible : Visibility.Collapsed;
         _spectrumView ??= new AudioSpectrumView();
         SpectrumHost.Content = _spectrumView;
@@ -937,6 +1028,11 @@ public partial class InformationWidgetWindow : WidgetWindowBase
         {
             MaybeRefreshWeather(false);
         }
+        if (ShowsPeripheralBattery)
+        {
+            _requestPeripheralBatteryRefresh?.Invoke();
+            UpdatePeripheralBatteryView(ReadPeripheralBatterySnapshot());
+        }
         ArmAmbientTimer();
     }
 
@@ -1038,6 +1134,313 @@ public partial class InformationWidgetWindow : WidgetWindowBase
         RamBarScale.ScaleX = PerformanceSamplingRules.ClampPercent(snapshot.MemoryPercent) / 100d;
         UploadValueText.Text = PerformanceSamplingRules.FormatRate(snapshot.UploadBytesPerSecond);
         DownloadValueText.Text = PerformanceSamplingRules.FormatRate(snapshot.DownloadBytesPerSecond);
+    }
+
+    /// <summary>Whether this window currently paints the peripheral battery card.</summary>
+    private bool ShowsPeripheralBattery =>
+        _peripheralBattery is not null
+        && (_componentKind is null or DesktopComponentKind.PeripheralBattery)
+        && (_experience?.GetComponent(DesktopComponentKind.PeripheralBattery).IsVisible ?? true);
+
+    /// <summary>For the host: only these windows need a repaint when the reading changes.</summary>
+    internal bool ShowsPeripheralBatteryCard =>
+        ShowsPeripheralBattery && PeripheralBatteryCard?.Visibility == Visibility.Visible;
+
+    private PeripheralBatterySnapshot ReadPeripheralBatterySnapshot() =>
+        _peripheralBattery?.Invoke() ?? PeripheralBatterySnapshot.NotConfigured;
+
+    private void UpdatePeripheralBatteryView(PeripheralBatterySnapshot snapshot)
+    {
+        _peripheralBatterySnapshot = snapshot;
+        PeripheralBatteryUpdatedText.Text = snapshot.UpdatedAt is { } updatedAt
+            ? updatedAt.ToLocalTime().ToString("HH:mm", CultureInfo.CurrentCulture)
+            : string.Empty;
+        var status = PeripheralBatteryStatusTextFor(snapshot);
+        PeripheralBatteryStatusText.Text = status;
+        PeripheralBatteryStatusText.Visibility = status.Length == 0
+            ? Visibility.Collapsed
+            : Visibility.Visible;
+        UpdatePeripheralBatteryRows();
+    }
+
+    /// <summary>Repaints the card from the latest cached reading; the host calls this after a refresh.</summary>
+    public void RefreshPeripheralBatteryCard() => UpdatePeripheralBatteryView(ReadPeripheralBatterySnapshot());
+
+    private static string PeripheralBatteryStatusTextFor(PeripheralBatterySnapshot snapshot)
+    {
+        if (snapshot.Devices.Count > 0)
+        {
+            return snapshot.Status == PeripheralBatteryStatus.Stale && !string.IsNullOrWhiteSpace(snapshot.ErrorMessage)
+                ? snapshot.ErrorMessage
+                : string.Empty;
+        }
+
+        return snapshot.Status switch
+        {
+            PeripheralBatteryStatus.SourceUnavailable or PeripheralBatteryStatus.NotConfigured =>
+                string.IsNullOrWhiteSpace(snapshot.ErrorMessage) ? "暂不可用" : snapshot.ErrorMessage,
+            PeripheralBatteryStatus.Stale => "显示上次数据",
+            _ => "未检测到已连接的外设"
+        };
+    }
+
+    private void UpdatePeripheralBatteryRows()
+    {
+        if (PeripheralBatteryList is null)
+        {
+            return;
+        }
+
+        PeripheralBatteryList.Children.Clear();
+        _peripheralBatteryItems.Clear();
+        _peripheralBatteryPage = Math.Max(_peripheralBatteryPage, 0);
+
+        var snapshot = _peripheralBatterySnapshot;
+        if (snapshot is null)
+        {
+            LayoutPeripheralBatteryPage();
+            return;
+        }
+
+        var component = _experience?.GetComponent(DesktopComponentKind.PeripheralBattery);
+        var primaryBrush = component is null ? WidgetTextBrush : GetComponentTextBrush(component);
+        var secondaryBrush = component is null
+            ? WidgetSecondaryTextBrush
+            : GetComponentSecondaryTextBrush(component, WidgetAppearance.BackgroundOpacity);
+        var scale = Math.Clamp(_peripheralBatteryRowFontSize / 13d, 0.85d, 1.6d);
+        _peripheralBatteryItemExtent = PeripheralBatteryItemWidth * scale;
+
+        foreach (var device in snapshot.Devices)
+        {
+            _peripheralBatteryItems.Add(
+                BuildPeripheralBatteryItem(device, scale, primaryBrush, secondaryBrush));
+        }
+
+        LayoutPeripheralBatteryPage();
+    }
+
+    /// <summary>
+    /// Shows as many whole items as the card is wide. A partly visible ring would read like a
+    /// rendering glitch, so instead of clipping the row the cards page by whole items.
+    /// </summary>
+    private void LayoutPeripheralBatteryPage()
+    {
+        if (PeripheralBatteryList is null || PeripheralBatteryPager is null) return;
+
+        var count = _peripheralBatteryItems.Count;
+        var available = PeripheralBatteryPager.ActualWidth;
+        var extent = _peripheralBatteryItemExtent <= 0d ? PeripheralBatteryItemWidth : _peripheralBatteryItemExtent;
+
+        var perPage = available <= 0d ? count : Math.Max(1, (int)Math.Floor(available / extent));
+        var overflow = count > perPage;
+        if (overflow && available > 0d)
+        {
+            perPage = Math.Max(1, (int)Math.Floor(Math.Max(available - (PeripheralBatteryArrowWidth * 2d), extent) / extent));
+        }
+
+        var pages = Math.Max(1, (int)Math.Ceiling(count / (double)perPage));
+        _peripheralBatteryPage = Math.Clamp(_peripheralBatteryPage, 0, pages - 1);
+
+        PeripheralBatteryList.Children.Clear();
+        for (var index = _peripheralBatteryPage * perPage; index < Math.Min(count, (_peripheralBatteryPage + 1) * perPage); index++)
+        {
+            PeripheralBatteryList.Children.Add(_peripheralBatteryItems[index]);
+        }
+
+        var paged = count > perPage;
+        PeripheralBatteryPrevButton.Visibility = paged && _peripheralBatteryPage > 0
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        PeripheralBatteryNextButton.Visibility = paged && _peripheralBatteryPage < pages - 1
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        PeripheralBatteryList.HorizontalAlignment = HorizontalAlignment.Center;
+    }
+
+    /// <summary>One peripheral: a battery ring with the percentage inside, kind icon and name below.</summary>
+    private static FrameworkElement BuildPeripheralBatteryItem(
+        PeripheralDevice device,
+        double scale,
+        Brush primaryBrush,
+        Brush secondaryBrush)
+    {
+        const double RingThickness = 4.5d;
+
+        var size = DesktopExperienceRules.PeripheralBatteryRingSize * scale;
+        var thickness = RingThickness * scale;
+        var percent = device.Percent;
+
+        var ring = new Grid
+        {
+            Width = size,
+            Height = size,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Background = Brushes.Transparent
+        };
+
+        ring.Children.Add(new Ellipse
+        {
+            Width = size,
+            Height = size,
+            Stroke = secondaryBrush,
+            StrokeThickness = thickness,
+            Opacity = 0.35
+        });
+
+        if (percent >= 0)
+        {
+            if (percent >= 100)
+            {
+                ring.Children.Add(new Ellipse
+                {
+                    Width = size,
+                    Height = size,
+                    Stroke = primaryBrush,
+                    StrokeThickness = thickness
+                });
+            }
+            else if (percent > 0)
+            {
+                ring.Children.Add(new Path
+                {
+                    Data = RingArcGeometry(size, thickness, percent),
+                    Stroke = primaryBrush,
+                    StrokeThickness = thickness,
+                    StrokeStartLineCap = PenLineCap.Round,
+                    StrokeEndLineCap = PenLineCap.Round
+                });
+            }
+        }
+
+        var percentText = new TextBlock
+        {
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            TextAlignment = TextAlignment.Center,
+            FontSize = 12.5d * scale,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = primaryBrush,
+            Text = percent < 0 ? "--" : percent.ToString(CultureInfo.InvariantCulture)
+        };
+        System.Windows.Documents.Typography.SetNumeralAlignment(
+            percentText, FontNumeralAlignment.Tabular);
+        ring.Children.Add(percentText);
+
+        var label = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Margin = new Thickness(0d, 4d * scale, 0d, 0d)
+        };
+        label.Children.Add(new TextBlock
+        {
+            Text = PeripheralBatteryKindGlyph(device.Kind),
+            FontFamily = StatusGlyphFont,
+            FontSize = 10.5d * scale,
+            Foreground = secondaryBrush,
+            VerticalAlignment = VerticalAlignment.Center
+        });
+        label.Children.Add(new TextBlock
+        {
+            Text = ShortPeripheralName(device.Name),
+            FontSize = 10.5d * scale,
+            Margin = new Thickness(3d * scale, 0d, 0d, 0d),
+            Foreground = secondaryBrush,
+            VerticalAlignment = VerticalAlignment.Center
+        });
+
+        var item = new StackPanel
+        {
+            Width = PeripheralBatteryItemWidth - (6d * scale),
+            Margin = new Thickness(3d * scale, 0d, 3d * scale, 0d),
+            HorizontalAlignment = HorizontalAlignment.Center
+        };
+        item.Children.Add(ring);
+        item.Children.Add(label);
+
+        var kindText = PeripheralBatteryKindText(device.Kind);
+        item.ToolTip = percent < 0
+            ? $"{device.Name}（{kindText}）电量未知"
+            : device.Charging
+                ? $"{device.Name}（{kindText}）{percent}% 充电中"
+                : $"{device.Name}（{kindText}）{percent}%";
+        AutomationProperties.SetName(item, item.ToolTip as string);
+        return item;
+    }
+
+    /// <summary>Starts at twelve o'clock and sweeps clockwise, leaving a gap at the top.</summary>
+    private static Geometry RingArcGeometry(double size, double thickness, double percent)
+    {
+        var radius = (size - thickness) / 2d;
+        var center = size / 2d;
+        var sweep = 360d * Math.Clamp(percent, 0d, 100d) / 100d;
+        var start = PointOnCircle(center, radius, -90d);
+        var end = PointOnCircle(center, radius, -90d + sweep);
+
+        var figure = new PathFigure { StartPoint = start, IsClosed = false, IsFilled = false };
+        figure.Segments.Add(new ArcSegment
+        {
+            Point = end,
+            Size = new Size(radius, radius),
+            SweepDirection = SweepDirection.Clockwise,
+            IsLargeArc = sweep > 180d
+        });
+
+        var geometry = new PathGeometry();
+        geometry.Figures.Add(figure);
+        geometry.Freeze();
+        return geometry;
+    }
+
+    private static Point PointOnCircle(double center, double radius, double degrees)
+    {
+        var radians = degrees * Math.PI / 180d;
+        return new Point(center + (radius * Math.Cos(radians)), center + (radius * Math.Sin(radians)));
+    }
+
+    /// <summary>Cards are narrow, so a long name keeps three characters and points at the tooltip.</summary>
+    private static string ShortPeripheralName(string name) =>
+        name.Length <= 3 ? name : string.Concat(name.AsSpan(0, 3), "…");
+
+    private void PeripheralBatteryPager_SizeChanged(object sender, SizeChangedEventArgs e) =>
+        LayoutPeripheralBatteryPage();
+
+    private void PeripheralBatteryPrev_Click(object sender, RoutedEventArgs e)
+    {
+        _peripheralBatteryPage = Math.Max(_peripheralBatteryPage - 1, 0);
+        LayoutPeripheralBatteryPage();
+    }
+
+    private void PeripheralBatteryNext_Click(object sender, RoutedEventArgs e)
+    {
+        _peripheralBatteryPage++;
+        LayoutPeripheralBatteryPage();
+    }
+
+    private static string PeripheralBatteryKindGlyph(PeripheralDeviceKind kind) => kind switch
+    {
+        PeripheralDeviceKind.Mouse => "\uE962",
+        PeripheralDeviceKind.Headset => "\uE95B",
+        PeripheralDeviceKind.Keyboard => "\uE765",
+        PeripheralDeviceKind.Gamepad => "\uE7FC",
+        PeripheralDeviceKind.Phone => "\uE694",
+        _ => "\uE996"
+    };
+
+    private static string PeripheralBatteryKindText(PeripheralDeviceKind kind) => kind switch
+    {
+        PeripheralDeviceKind.Mouse => "鼠标",
+        PeripheralDeviceKind.Headset => "耳机",
+        PeripheralDeviceKind.Keyboard => "键盘",
+        PeripheralDeviceKind.Gamepad => "手柄",
+        PeripheralDeviceKind.Phone => "手机",
+        _ => "外设"
+    };
+
+    private void PeripheralBatteryRefresh_Click(object sender, RoutedEventArgs e)
+    {
+        _requestPeripheralBatteryRefresh?.Invoke();
+        UpdatePeripheralBatteryView(ReadPeripheralBatterySnapshot());
     }
 
     public void RefreshConfiguredValues(bool refreshWeather)

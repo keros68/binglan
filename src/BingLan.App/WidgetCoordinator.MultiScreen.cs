@@ -314,7 +314,9 @@ public sealed partial class WidgetCoordinator
             _performanceSampler,
             _weatherService,
             experience,
-            kind)
+            kind,
+            _topBarEnvironment.ReadPeripheralBattery,
+            _topBarEnvironment.RefreshPeripheralBatteryIfDue)
         {
             ShowInTaskbar = false
         };

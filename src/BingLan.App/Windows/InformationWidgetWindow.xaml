@@ -21,7 +21,8 @@
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
-                <RowDefinition Height="*"/>
+                <RowDefinition x:Name="WeatherRow" Height="*"/>
+                <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
 
             <StackPanel x:Name="ClockPanel" Margin="17,8,17,0">
@@ -266,9 +267,102 @@
                                Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"/>
                 </Grid>
             </Border>
+
+            <Border x:Name="PeripheralBatteryCard"
+                    Grid.Row="3"
+                    Margin="10,8,10,8"
+                    Padding="12,7"
+                    VerticalAlignment="Top"
+                    Background="{DynamicResource WidgetItemSurfaceBrush}"
+                    CornerRadius="{Binding ItemCornerRadius, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}">
+                <StackPanel x:Name="PeripheralBatteryContent">
+                    <Grid x:Name="PeripheralBatteryHeaderRow">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="PeripheralBatteryTitleText"
+                                   Text="外设电量"
+                                   VerticalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis"
+                                   FontSize="{StaticResource CardFont.Subhead}"
+                                   Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"/>
+                        <TextBlock x:Name="PeripheralBatteryUpdatedText"
+                                   Tag="Secondary"
+                                   Grid.Column="1"
+                                   Margin="8,0,2,0"
+                                   VerticalAlignment="Center"
+                                   FontSize="{StaticResource CardFont.Meta}"
+                                   Foreground="{Binding WidgetSecondaryTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"/>
+                        <Button x:Name="PeripheralBatteryRefreshButton"
+                                Grid.Column="2"
+                                Width="24"
+                                Height="22"
+                                Padding="0"
+                                Opacity="0.7"
+                                Background="Transparent"
+                                BorderThickness="0"
+                                FontSize="{StaticResource CardFont.Subhead}"
+                                Content="↻"
+                                ToolTip="立即刷新外设电量"
+                                AutomationProperties.Name="刷新外设电量"
+                                Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                                Click="PeripheralBatteryRefresh_Click"/>
+                    </Grid>
+                    <Grid x:Name="PeripheralBatteryPager"
+                          Margin="0,4,0,0"
+                          SizeChanged="PeripheralBatteryPager_SizeChanged">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <Button x:Name="PeripheralBatteryPrevButton"
+                                Grid.Column="0"
+                                Width="18"
+                                Padding="0"
+                                VerticalAlignment="Center"
+                                Background="Transparent"
+                                BorderThickness="0"
+                                FontSize="14"
+                                Opacity="0.65"
+                                Content="‹"
+                                ToolTip="向前翻"
+                                AutomationProperties.Name="向前翻看外设"
+                                Visibility="Collapsed"
+                                Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                                Click="PeripheralBatteryPrev_Click"/>
+                        <StackPanel x:Name="PeripheralBatteryList"
+                                    Grid.Column="1"
+                                    Orientation="Horizontal"
+                                    HorizontalAlignment="Center"
+                                    VerticalAlignment="Center"/>
+                        <Button x:Name="PeripheralBatteryNextButton"
+                                Grid.Column="2"
+                                Width="18"
+                                Padding="0"
+                                VerticalAlignment="Center"
+                                Background="Transparent"
+                                BorderThickness="0"
+                                FontSize="14"
+                                Opacity="0.65"
+                                Content="›"
+                                ToolTip="向后翻"
+                                AutomationProperties.Name="向后翻看外设"
+                                Visibility="Collapsed"
+                                Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                                Click="PeripheralBatteryNext_Click"/>
+                    </Grid>
+                    <TextBlock x:Name="PeripheralBatteryStatusText"
+                               Margin="0,1,0,0"
+                               TextWrapping="Wrap"
+                               FontSize="{StaticResource CardFont.Caption}"
+                               Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"/>
+                </StackPanel>
+            </Border>
         </Grid>
-        <ContentControl x:Name="SpectrumHost"
-                        Margin="12,8"
+        <ContentControl x:Name="SpectrumHost"                        Margin="12,8"
                         Visibility="Collapsed"
                         HorizontalContentAlignment="Stretch"
                         VerticalContentAlignment="Stretch"

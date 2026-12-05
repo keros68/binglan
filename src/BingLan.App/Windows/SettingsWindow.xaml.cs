@@ -737,6 +737,10 @@ public partial class SettingsWindow : Window
             SpectrumBaselineThicknessText.Text = $"{component.SpectrumBaselineThickness:0.##} px";
             UpdateSpectrumStyleEditor();
             WeatherTopLineCheckBox.IsChecked = component.ShowWeatherTopLine;
+            PeripheralBatteryHeaderRow.Visibility = kind == DesktopComponentKind.PeripheralBattery
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+            PeripheralBatteryHeaderCheckBox.IsChecked = component.ShowPeripheralBatteryHeader;
             SelectedComponentCenteredCheckBox.IsChecked = component.KeepHorizontallyCentered;
             SelectedComponentFontPicker.SelectedItem = fontFamily is { } font
                 ? InstalledFontCatalog.Resolve(font)
@@ -1326,7 +1330,8 @@ public partial class SettingsWindow : Window
         var (minimumWidth, minimumHeight) = GetMinimumComponentSize(
             kind,
             SelectedComponentFontScaleSlider.Value,
-            density);
+            density,
+            component.ShowPeripheralBatteryHeader);
         var fontFamily = SelectedComponentFontPicker.SelectedItem is string font && font != DefaultFontLabel
             ? font
             : null;
@@ -1392,6 +1397,10 @@ public partial class SettingsWindow : Window
             if (kind == DesktopComponentKind.Weather)
             {
                 component.ShowWeatherTopLine = WeatherTopLineCheckBox.IsChecked == true;
+            }
+            if (kind == DesktopComponentKind.PeripheralBattery)
+            {
+                component.ShowPeripheralBatteryHeader = PeripheralBatteryHeaderCheckBox.IsChecked == true;
             }
             if (CanKeepCentered(kind))
             {
@@ -5249,11 +5258,13 @@ public partial class SettingsWindow : Window
     private static (double Width, double Height) GetMinimumComponentSize(
         DesktopComponentKind kind,
         double fontScale = 1d,
-        DesktopInformationDensity density = DesktopInformationDensity.Standard) =>
+        DesktopInformationDensity density = DesktopInformationDensity.Standard,
+        bool showPeripheralBatteryHeader = true) =>
         kind switch
         {
             DesktopComponentKind.Todo => (226d, 166d),
             DesktopComponentKind.Weather => (180d, DesktopExperienceRules.CalculateWeatherMinHeight(fontScale, density)),
+            DesktopComponentKind.PeripheralBattery => (180d, DesktopExperienceRules.CalculatePeripheralBatteryMinHeight(fontScale, density, showPeripheralBatteryHeader)),
             _ => (180d, 72d)
         };
 

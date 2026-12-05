@@ -5,6 +5,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using BingLan.App.TopBar;
 using BingLan.Core.Models;
+using BingLan.Core.Services;
 using BingLan.Core.TopBar;
 
 namespace BingLan.App.Windows;
@@ -842,16 +843,49 @@ public partial class SettingsWindow
 
     private void UpdatePeripheralBatterySourceUi(TopBarState state)
     {
-        var isMyFinder = state.PeripheralBatterySource == PeripheralBatterySource.MyFinderCache;
-        TopBarBatteryHubSection.Visibility = isMyFinder ? Visibility.Collapsed : Visibility.Visible;
+        var source = Enum.IsDefined(state.PeripheralBatterySource)
+            ? state.PeripheralBatterySource
+            : PeripheralBatterySource.BatteryHub;
+        var isMyFinder = source == PeripheralBatterySource.MyFinderCache;
+        var isWindows = source == PeripheralBatterySource.WindowsDevices;
+        TopBarBatteryHubSection.Visibility = source == PeripheralBatterySource.BatteryHub
+            ? Visibility.Visible
+            : Visibility.Collapsed;
         TopBarMyFinderSection.Visibility = isMyFinder ? Visibility.Visible : Visibility.Collapsed;
+        TopBarWindowsDevicesSection.Visibility = isWindows ? Visibility.Visible : Visibility.Collapsed;
         TopBarBatteryHubPathText.Text = state.BatteryHubExecutablePath ?? "尚未配置";
         TopBarBatteryHubClearButton.IsEnabled = !string.IsNullOrWhiteSpace(state.BatteryHubExecutablePath);
         TopBarMyFinderDetectedHintText.Visibility = Visibility.Collapsed;
         TopBarMyFinderStatusText.Text = "状态：正在检查本机缓存文件…";
         TopBarMyFinderPathText.Text = MyFinderBatteryCacheReader.GetCacheFilePath() ?? "无法解析本机 AppData 路径";
+        if (isWindows)
+        {
+            _ = RefreshWindowsDevicesProbeAsync(state);
+        }
         _ = RefreshMyFinderCacheProbeAsync(state);
     }
+
+    private int _windowsDevicesProbeVersion;
+
+    private async Task RefreshWindowsDevicesProbeAsync(TopBarState state)
+    {
+        var version = ++_windowsDevicesProbeVersion;
+        if (TopBarWindowsDevicesStatusText is not { } statusText) return;
+        statusText.Text = "状态：正在读取系统设备电量…";
+        var snapshot = await Task.Run(() => new WindowsPeripheralBatteryReader().Read());
+        if (!IsLoaded || _isClosed || version != _windowsDevicesProbeVersion || !ReferenceEquals(state, _topBarState))
+        {
+            return;
+        }
+
+        statusText.Text = snapshot.Devices.Count == 0
+            ? snapshot.ErrorMessage ?? "状态：系统里暂时没有携带电量上报的外设"
+            : "状态：已读取 " + snapshot.Devices.Count + " 个外设 — " + string.Join("，", snapshot.Devices.Select(device =>
+                $"{device.Name} {PeripheralBatteryService_FormatPercent(device.Percent)}"));
+    }
+
+    private static string PeripheralBatteryService_FormatPercent(int percent) =>
+        percent is >= 0 and <= 100 ? $"{percent}%" : "—";
 
     private async Task<bool> RefreshMyFinderCacheProbeAsync(TopBarState state)
     {
@@ -880,9 +914,12 @@ public partial class SettingsWindow
             return;
         }
 
-        var nextSource = string.Equals(tag, "MyFinderCache", StringComparison.OrdinalIgnoreCase)
-            ? PeripheralBatterySource.MyFinderCache
-            : PeripheralBatterySource.BatteryHub;
+        var nextSource = tag switch
+        {
+            "MyFinderCache" => PeripheralBatterySource.MyFinderCache,
+            "WindowsDevices" => PeripheralBatterySource.WindowsDevices,
+            _ => PeripheralBatterySource.BatteryHub
+        };
         if (state.PeripheralBatterySource == nextSource)
         {
             return;
@@ -890,9 +927,40 @@ public partial class SettingsWindow
 
         state.PeripheralBatterySource = nextSource;
         UpdatePeripheralBatterySourceUi(state);
-        ApplyTopBarChange(nextSource == PeripheralBatterySource.MyFinderCache
-            ? "已切换外设电量来源为本机 MyFinder 缓存"
-            : "已切换外设电量来源为 BatteryHub");
+        ApplyTopBarChange(nextSource switch
+        {
+            PeripheralBatterySource.MyFinderCache => "已切换外设电量来源为本机 MyFinder 缓存",
+            PeripheralBatterySource.WindowsDevices => "已切换外设电量来源为本机系统设备",
+            _ => "已切换外设电量来源为 BatteryHub"
+        });
+    }
+
+    private async void TopBarWindowsDevicesReload_Click(object sender, RoutedEventArgs e)
+    {
+        if (_topBarState is not { } state)
+        {
+            return;
+        }
+
+        var started = _maintenance.ForceRefreshPeripheralBattery?.Invoke() == true;
+        var snapshot = await Task.Run(() => new WindowsPeripheralBatteryReader().Read());
+        if (!IsLoaded || _isClosed)
+        {
+            return;
+        }
+
+        TopBarStatusText.Text = !started
+            ? "顶栏外设电量未启用或当前已隐藏，显示顶栏后将自动读取"
+            : snapshot.Devices.Count == 0
+                ? snapshot.ErrorMessage ?? "系统里暂时没有携带电量上报的外设"
+                : $"已重新读取 {snapshot.Devices.Count} 个系统外设电量";
+        if (ReferenceEquals(state, _topBarState)
+            && state.PeripheralBatterySource == PeripheralBatterySource.WindowsDevices)
+        {
+            TopBarWindowsDevicesStatusText.Text = "状态：已读取 " + snapshot.Devices.Count + " 个外设 — "
+                + string.Join("，", snapshot.Devices.Select(device =>
+                    $"{device.Name} {PeripheralBatteryService_FormatPercent(device.Percent)}"));
+        }
     }
 
     private async void TopBarMyFinderReload_Click(object sender, RoutedEventArgs e)

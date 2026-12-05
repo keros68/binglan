@@ -90,7 +90,9 @@ public enum TopBarNetworkDisplayMode
 public enum PeripheralBatterySource
 {
     BatteryHub = 0,
-    MyFinderCache = 1
+    MyFinderCache = 1,
+    /// <summary>Reads the readings Windows keeps for Bluetooth/HID peripherals; needs no helper.</summary>
+    WindowsDevices = 2
 }
 
 /// <summary>The top bar's read-only modules, in display order. The search box sits in
