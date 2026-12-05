@@ -2031,6 +2031,181 @@
                                     </StackPanel>
                                 </Expander>
 
+                                <!-- The card's own behaviours live in their own section above the
+                                     look settings: changing durations or reminders is not an
+                                     appearance change. -->
+                                <StackPanel x:Name="FocusSettingsSection"
+                                            Margin="0,16,0,4"
+                                            Visibility="Collapsed">
+                                    <TextBlock Style="{StaticResource SectionHeaderStyle}"
+                                               Margin="2,4,0,10"
+                                               Text="计时"/>
+                                    <local:SettingsGroup x:Name="FocusSettingsGroup">
+                                        <local:SettingsRow x:Name="FocusCountdownRow"
+                                                           Header="倒计时（分钟）"
+                                                           Description="卡片上“倒计时”页签的时长，可按分钟填写小数（最短 5 秒）。"
+                                                           VerticalContentAlignment="Top"
+                                                           local:SettingsSearch.Keywords="计时 倒计时 番茄钟 时长 分钟">
+                                            <TextBox x:Name="FocusCountdownMinutesEditor"
+                                                     Width="80"
+                                                     VerticalContentAlignment="Center"
+                                                     AutomationProperties.Name="倒计时分钟数"
+                                                     TextChanged="FocusSetting_TextChanged"/>
+                                        </local:SettingsRow>
+                                        <local:SettingsRow x:Name="FocusPomodoroRow"
+                                                           Header="番茄钟（分钟）"
+                                                           Description="专注、短休、长休时长；每 4 个专注后自动进入长休。"
+                                                           VerticalContentAlignment="Top"
+                                                           local:SettingsSearch.Keywords="计时 番茄钟 专注 短休 长休 分钟">
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="专注" VerticalAlignment="Center" Opacity="0.7"/>
+                                                <TextBox x:Name="FocusMinutesEditor" Width="60" Margin="6,0,0,0"
+                                                         VerticalContentAlignment="Center"
+                                                         AutomationProperties.Name="专注分钟数"
+                                                         TextChanged="FocusSetting_TextChanged"/>
+                                                <TextBlock Text="短休" Margin="12,0,0,0" VerticalAlignment="Center" Opacity="0.7"/>
+                                                <TextBox x:Name="ShortBreakMinutesEditor" Width="60" Margin="6,0,0,0"
+                                                         VerticalContentAlignment="Center"
+                                                         AutomationProperties.Name="短休分钟数"
+                                                         TextChanged="FocusSetting_TextChanged"/>
+                                                <TextBlock Text="长休" Margin="12,0,0,0" VerticalAlignment="Center" Opacity="0.7"/>
+                                                <TextBox x:Name="LongBreakMinutesEditor" Width="60" Margin="6,0,0,0"
+                                                         VerticalContentAlignment="Center"
+                                                         AutomationProperties.Name="长休分钟数"
+                                                         TextChanged="FocusSetting_TextChanged"/>
+                                            </StackPanel>
+                                        </local:SettingsRow>
+                                        <local:SettingsRow x:Name="FocusReminderRow"
+                                                           Header="循环提醒"
+                                                           Description="每个提醒有自己的名字和间隔（5–180 分钟），卡片上用 ‹ › 切换；循环填 0 表示一直提醒下去。"
+                                                           Style="{StaticResource StackedSettingsRowStyle}"
+                                                           local:SettingsSearch.Keywords="计时 循环提醒 喝水 站起 名称 间隔 循环次数 添加 删除">
+                                            <StackPanel x:Name="FocusReminderHost">
+                                                <StackPanel x:Name="FocusReminderList"/>
+                                                <Button x:Name="FocusReminderAddButton"
+                                                        Content="＋ 添加提醒"
+                                                        Margin="0,8,0,0"
+                                                        Padding="10,4"
+                                                        HorizontalAlignment="Left"
+                                                        Style="{StaticResource AccentButtonStyle}"
+                                                        AutomationProperties.Name="添加循环提醒"
+                                                        Click="FocusReminderAdd_Click"/>
+                                            </StackPanel>
+                                        </local:SettingsRow>
+                                        <local:SettingsRow x:Name="FocusQuietHoursRow"
+                                                           Header="静默时间"
+                                                           Description="开启后 22:00–08:00 不提醒，期间到点的那次会顺延到早上；关闭后按间隔一直提醒。"
+                                                           local:SettingsSearch.Keywords="计时 循环提醒 静默 免打扰 夜间 22 8 不提醒 顺延">
+                                            <CheckBox x:Name="FocusQuietHoursCheckBox"
+                                                      AutomationProperties.Name="静默时间 22点到8点不提醒"
+                                                      Style="{StaticResource ToggleSwitchStyle}"
+                                                      Checked="FocusQuietHours_Changed"
+                                                      Unchecked="FocusQuietHours_Changed"/>
+                                        </local:SettingsRow>
+                                        <local:SettingsRow x:Name="FocusAlertColorRow"
+                                                           Header="闪光颜色"
+                                                           Description="时间到时卡片边缘发光的颜色，点一下色块就换。"
+                                                           local:SettingsSearch.Keywords="计时 提醒 颜色 光圈 呼吸 红 橙 黄 绿 青 蓝 紫 白 闪光">
+                                            <StackPanel Orientation="Horizontal">
+                                                <Button Style="{StaticResource GhostButtonStyle}" Tag="red" Padding="0" Width="30" Height="30"
+                                                        AutomationProperties.Name="闪光颜色 红" ToolTip="红" Click="FocusAlertColor_Click">
+                                                    <Border x:Name="FocusSwatchDotRed" Width="18" Height="18" CornerRadius="9" Background="#FF4D4F"/>
+                                                </Button>
+                                                <Button Style="{StaticResource GhostButtonStyle}" Tag="orange" Padding="0" Width="30" Height="30" Margin="4,0,0,0"
+                                                        AutomationProperties.Name="闪光颜色 橙" ToolTip="橙" Click="FocusAlertColor_Click">
+                                                    <Border x:Name="FocusSwatchDotOrange" Width="18" Height="18" CornerRadius="9" Background="#FF9A2E"/>
+                                                </Button>
+                                                <Button Style="{StaticResource GhostButtonStyle}" Tag="yellow" Padding="0" Width="30" Height="30" Margin="4,0,0,0"
+                                                        AutomationProperties.Name="闪光颜色 黄" ToolTip="黄" Click="FocusAlertColor_Click">
+                                                    <Border x:Name="FocusSwatchDotYellow" Width="18" Height="18" CornerRadius="9" Background="#FFD60A"/>
+                                                </Button>
+                                                <Button Style="{StaticResource GhostButtonStyle}" Tag="green" Padding="0" Width="30" Height="30" Margin="4,0,0,0"
+                                                        AutomationProperties.Name="闪光颜色 绿" ToolTip="绿" Click="FocusAlertColor_Click">
+                                                    <Border x:Name="FocusSwatchDotGreen" Width="18" Height="18" CornerRadius="9" Background="#34C759"/>
+                                                </Button>
+                                                <Button Style="{StaticResource GhostButtonStyle}" Tag="cyan" Padding="0" Width="30" Height="30" Margin="4,0,0,0"
+                                                        AutomationProperties.Name="闪光颜色 青" ToolTip="青" Click="FocusAlertColor_Click">
+                                                    <Border x:Name="FocusSwatchDotCyan" Width="18" Height="18" CornerRadius="9" Background="#00D2D3"/>
+                                                </Button>
+                                                <Button Style="{StaticResource GhostButtonStyle}" Tag="blue" Padding="0" Width="30" Height="30" Margin="4,0,0,0"
+                                                        AutomationProperties.Name="闪光颜色 蓝" ToolTip="蓝" Click="FocusAlertColor_Click">
+                                                    <Border x:Name="FocusSwatchDotBlue" Width="18" Height="18" CornerRadius="9" Background="#2E9BFF"/>
+                                                </Button>
+                                                <Button Style="{StaticResource GhostButtonStyle}" Tag="purple" Padding="0" Width="30" Height="30" Margin="4,0,0,0"
+                                                        AutomationProperties.Name="闪光颜色 紫" ToolTip="紫" Click="FocusAlertColor_Click">
+                                                    <Border x:Name="FocusSwatchDotPurple" Width="18" Height="18" CornerRadius="9" Background="#A86BFF"/>
+                                                </Button>
+                                                <Button Style="{StaticResource GhostButtonStyle}" Tag="white" Padding="0" Width="30" Height="30" Margin="4,0,0,0"
+                                                        AutomationProperties.Name="闪光颜色 白" ToolTip="白" Click="FocusAlertColor_Click">
+                                                    <Border x:Name="FocusSwatchDotWhite" Width="18" Height="18" CornerRadius="9" Background="#FFFFFF"/>
+                                                </Button>
+                                            </StackPanel>
+                                        </local:SettingsRow>
+                                        <local:SettingsRow x:Name="FocusAlertGlowRow"
+                                                           Header="时间到卡片闪光"
+                                                           Description="计时结束时卡片边缘呼吸发亮、数字轻微跳动，点一下卡片才停。"
+                                                           local:SettingsSearch.Keywords="计时 提醒 光圈 呼吸 闪烁 时间到 显眼">
+                                            <CheckBox x:Name="FocusAlertGlowCheckBox"
+                                                      AutomationProperties.Name="时间到卡片边缘闪烁"
+                                                      Style="{StaticResource ToggleSwitchStyle}"
+                                                      Checked="FocusAlertGlow_Changed"
+                                                      Unchecked="FocusAlertGlow_Changed"/>
+                                        </local:SettingsRow>
+                                        <local:SettingsRow x:Name="FocusAlertTopMostRow"
+                                                           Header="时间到把卡片提到最前"
+                                                           Description="计时结束后卡片浮到其他窗口上面 8 秒，不弹通知、不抢键盘焦点；点一下卡片会立刻降回去。"
+                                                           local:SettingsSearch.Keywords="计时 提醒 置顶 最前 遮挡 游戏 全屏 时间到">
+                                            <CheckBox x:Name="FocusAlertTopMostCheckBox"
+                                                      AutomationProperties.Name="时间到把卡片提到最前"
+                                                      Style="{StaticResource ToggleSwitchStyle}"
+                                                      Checked="FocusAlertTopMost_Changed"
+                                                      Unchecked="FocusAlertTopMost_Changed"/>
+                                        </local:SettingsRow>
+                                        <local:SettingsRow x:Name="FocusAlertSoundRow"
+                                                           Header="时间到提示音"
+                                                           Description="计时结束连响 5 声，声音比系统提示音更响，盖住卡片时也能听见。"
+                                                           local:SettingsSearch.Keywords="计时 提示音 声音 响铃 时间到 提醒">
+                                            <CheckBox x:Name="FocusAlertSoundCheckBox"
+                                                      AutomationProperties.Name="时间到播放提示音"
+                                                      Style="{StaticResource ToggleSwitchStyle}"
+                                                      Checked="FocusAlertSound_Changed"
+                                                      Unchecked="FocusAlertSound_Changed"/>
+                                        </local:SettingsRow>
+                                        <local:SettingsRow x:Name="FocusUsageRow"
+                                                           Header="使用记录"
+                                                           Description="每一种计时单独导出一份 CSV（Excel 可直接打开），记录本机最近的使用情况。"
+                                                           local:SettingsSearch.Keywords="计时 使用记录 导出 CSV 历史 统计 倒计时 番茄 提醒">
+                                            <StackPanel Orientation="Horizontal">
+                                                <Button x:Name="FocusExportCountdownButton"
+                                                        Content="导出倒计时"
+                                                        Padding="10,4"
+                                                        Tag="Countdown"
+                                                        AutomationProperties.Name="导出倒计时使用记录"
+                                                        Click="FocusExport_Click"/>
+                                                <Button x:Name="FocusExportPomodoroButton"
+                                                        Content="导出番茄"
+                                                        Margin="8,0,0,0"
+                                                        Padding="10,4"
+                                                        Tag="Pomodoro"
+                                                        AutomationProperties.Name="导出番茄使用记录"
+                                                        Click="FocusExport_Click"/>
+                                                <Button x:Name="FocusExportReminderButton"
+                                                        Content="导出提醒"
+                                                        Margin="8,0,0,0"
+                                                        Padding="10,4"
+                                                        Tag="Reminder"
+                                                        AutomationProperties.Name="导出提醒使用记录"
+                                                        Click="FocusExport_Click"/>
+                                            </StackPanel>
+                                        </local:SettingsRow>
+                                        <TextBlock x:Name="FocusExportStatusText"
+                                                   Margin="18,0,18,10"
+                                                   TextWrapping="Wrap"
+                                                   Visibility="Collapsed"
+                                                   Style="{StaticResource CaptionStyle}"/>
+                                    </local:SettingsGroup>
+                                </StackPanel>
+
                                 <Expander x:Name="ComponentOwnLookFold"
                                           Margin="0,12,0,4"
                                           Style="{StaticResource SettingsFoldStyle}"

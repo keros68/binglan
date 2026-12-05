@@ -1320,6 +1320,8 @@ public sealed class LocalStateStore
 
         state.DesktopExperience ??= DesktopExperienceRules.CreateDefault();
         DesktopExperienceRules.Normalize(state.DesktopExperience);
+        state.FocusAssistant ??= new FocusAssistantState();
+        FocusAssistantRules.Normalize(state.FocusAssistant);
         state.Dock ??= new DockState();
         DockPinRules.Normalize(state.Dock);
         state.TopBar ??= new TopBarState();

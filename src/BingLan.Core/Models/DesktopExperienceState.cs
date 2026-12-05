@@ -22,7 +22,10 @@ public enum DesktopComponentKind
     QuickLaunch,
 
     /// <summary>The battery levels of the Bluetooth/HID peripherals Windows reports.</summary>
-    PeripheralBattery
+    PeripheralBattery,
+
+    /// <summary>Countdown, pomodoro cycle and repeating reminders, one card.</summary>
+    FocusAssistant
 }
 
 public enum DesktopInformationDensity
@@ -146,6 +149,10 @@ public static class DesktopExperienceRules
     public const double DefaultWeatherCardHeight = 137d;
     public const double DefaultPerformanceCardHeight = 86d;
     public const double DefaultPeripheralBatteryCardHeight = 128d;
+    public const double DefaultFocusAssistantCardHeight = 196d;
+
+    /// <summary>Ring diameter of the focus card's dial.</summary>
+    public const double FocusAssistantRingSize = 96d;
 
     /// <summary>Diameter of one battery ring in the peripheral battery card.</summary>
     public const double PeripheralBatteryRingSize = 52d;
@@ -162,7 +169,8 @@ public static class DesktopExperienceRules
         DesktopComponentKind.Todo,
         DesktopComponentKind.AudioVisualizer,
         DesktopComponentKind.QuickLaunch,
-        DesktopComponentKind.PeripheralBattery
+        DesktopComponentKind.PeripheralBattery,
+        DesktopComponentKind.FocusAssistant
     ];
 
     /// <summary>
@@ -176,7 +184,8 @@ public static class DesktopExperienceRules
         DesktopComponentKind.Weather,
         DesktopComponentKind.Performance,
         DesktopComponentKind.AudioVisualizer,
-        DesktopComponentKind.PeripheralBattery
+        DesktopComponentKind.PeripheralBattery,
+        DesktopComponentKind.FocusAssistant
     ];
 
     public static DesktopExperienceState CreateDefault() => new()
@@ -194,7 +203,8 @@ public static class DesktopExperienceRules
             Kind = kind,
             IsVisible = kind is not DesktopComponentKind.AudioVisualizer and
                 not DesktopComponentKind.QuickLaunch and
-                not DesktopComponentKind.PeripheralBattery,
+                not DesktopComponentKind.PeripheralBattery and
+                not DesktopComponentKind.FocusAssistant,
             Placement = kind switch
             {
                 DesktopComponentKind.TimeDate => Placement(92, 92, 328, 166),
@@ -208,6 +218,9 @@ public static class DesktopExperienceRules
                     // Beside the to-do card rather than on top of it: both are shown by default
                     // positions, and a hidden card must not land under another one when enabled.
                     Placement(536, 517, 328, DefaultPeripheralBatteryCardHeight),
+                DesktopComponentKind.FocusAssistant =>
+                    // Right column under the battery card: both opt-in cards may be on together.
+                    Placement(536, 270, 328, DefaultFocusAssistantCardHeight),
                 _ => new WindowPlacement()
             }
         };
@@ -367,6 +380,25 @@ public static class DesktopExperienceRules
             + (18d * scale));
     }
 
+    /// <summary>
+    /// Lowest height the focus card stays readable at: the dial, the task line under it and the
+    /// row of action buttons, which are fixed size and do not follow the font scale.
+    /// </summary>
+    public static double CalculateFocusAssistantMinHeight(
+        double fontScale,
+        DesktopInformationDensity density = DesktopInformationDensity.Standard)
+    {
+        var scale = CoerceFontScale(fontScale);
+        var padding = density switch
+        {
+            DesktopInformationDensity.Comfortable => 11d,
+            DesktopInformationDensity.Compact => 6d,
+            _ => 9d
+        };
+        var ring = FocusAssistantRingSize * Math.Clamp(scale, 0.85d, 1.3d);
+        return Math.Ceiling(padding * 2d + 18d + ring + (16d * scale) + 34d);
+    }
+
     public static double CalculateCombinedInformationMinHeight(
         DesktopExperienceState experience,
         ClockLayoutPreset clockPreset = ClockLayoutPreset.Classic,
@@ -432,6 +464,11 @@ public static class DesktopExperienceRules
                 peripheral.Density,
                 peripheral.ShowPeripheralBatteryHeader);
         }
+        var focus = experience.GetComponent(DesktopComponentKind.FocusAssistant);
+        if (focus.IsVisible)
+        {
+            total += CalculateFocusAssistantMinHeight(focus.FontScale, focus.Density);
+        }
 
         return Math.Ceiling(Math.Max(72d, total));
     }
@@ -455,6 +492,7 @@ public static class DesktopExperienceRules
         DesktopComponentKind.AudioVisualizer => "音频频谱",
         DesktopComponentKind.QuickLaunch => "快捷入口",
         DesktopComponentKind.PeripheralBattery => "外设电量",
+        DesktopComponentKind.FocusAssistant => "计时",
         _ => kind.ToString()
     };
 
@@ -613,3 +651,4 @@ public static class DesktopExperienceRules
             Height = height
         };
 }
+

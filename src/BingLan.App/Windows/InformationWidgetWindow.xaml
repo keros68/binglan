@@ -23,6 +23,7 @@
                 <RowDefinition Height="Auto"/>
                 <RowDefinition x:Name="WeatherRow" Height="*"/>
                 <RowDefinition Height="Auto"/>
+                <RowDefinition x:Name="FocusAssistantRow" Height="Auto"/>
             </Grid.RowDefinitions>
 
             <StackPanel x:Name="ClockPanel" Margin="17,8,17,0">
@@ -361,6 +362,315 @@
                                Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"/>
                 </StackPanel>
             </Border>
+
+            <!-- Countdown, pomodoro cycle and repeating reminders. Reminders stay inside the card:
+                 it highlights instead of raising a system notification. -->
+            <Border x:Name="FocusAssistantCard"
+                    Grid.Row="4"
+                    Margin="10,8,10,8"
+                    Padding="12,9"
+                    VerticalAlignment="Stretch"
+                    Background="{DynamicResource WidgetItemSurfaceBrush}"
+                    CornerRadius="{Binding ItemCornerRadius, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}">
+                <!-- Auto / * / Auto: the dial block takes the slack in the middle, so a taller card
+                     grows evenly instead of leaving a hole under the buttons. -->
+                <Grid x:Name="FocusAssistantContent">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <!-- Breathes on the card's edge while a timer is ringing; it sits under the
+                         content so the text stays crisp and it never eats a click. -->
+                    <Border x:Name="FocusAlertGlow"
+                            Grid.RowSpan="3"
+                            Margin="-12,-9"
+                            Opacity="0"
+                            BorderThickness="2"
+                            IsHitTestVisible="False"
+                            CornerRadius="{Binding ItemCornerRadius, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"/>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="FocusAssistantTitleText"
+                                   Text="计时"
+                                   VerticalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis"
+                                   FontSize="{StaticResource CardFont.Subhead}"
+                                   Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"/>
+                        <!-- Leave room for the widget host's "…" settings button, which sits
+                             in the top-right corner whenever this card is selected or hovered. -->
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="0,0,36,0">
+                            <Button x:Name="FocusCountdownTab"
+                                    FocusVisualStyle="{x:Null}"
+                                    Content="倒计时"
+                                    Height="22"
+                                    Padding="6,0"
+                                    Background="Transparent"
+                                    BorderThickness="0"
+                                    FontSize="{StaticResource CardFont.Caption}"
+                                    AutomationProperties.Name="切换到倒计时"
+                                    Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                                    Click="FocusMode_Click"/>
+                            <Button x:Name="FocusPomodoroTab"
+                                    FocusVisualStyle="{x:Null}"
+                                    Content="番茄"
+                                    Height="22"
+                                    Padding="6,0"
+                                    Background="Transparent"
+                                    BorderThickness="0"
+                                    FontSize="{StaticResource CardFont.Caption}"
+                                    AutomationProperties.Name="切换到番茄钟"
+                                    Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                                    Click="FocusMode_Click"/>
+                            <Button x:Name="FocusReminderTab"
+                                    FocusVisualStyle="{x:Null}"
+                                    Content="提醒"
+                                    Height="22"
+                                    Padding="6,0"
+                                    Background="Transparent"
+                                    BorderThickness="0"
+                                    FontSize="{StaticResource CardFont.Caption}"
+                                    AutomationProperties.Name="切换到循环提醒"
+                                    Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                                    Click="FocusMode_Click"/>
+                        </StackPanel>
+                    </Grid>
+
+                    <Grid Grid.Row="1" Margin="0,8,0,0" VerticalAlignment="Center">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Grid x:Name="FocusDial"
+                              Width="96"
+                              Height="96"
+                              HorizontalAlignment="Left"
+                              Background="Transparent">
+                            <!-- A hair of growth while the alert breathes: motion catches the eye
+                                 faster than any colour change; scale is visual only, so the layout
+                                 never shifts. -->
+                            <Grid.RenderTransform>
+                                <ScaleTransform x:Name="FocusDialScale" ScaleX="1" ScaleY="1"/>
+                            </Grid.RenderTransform>
+                            <Grid.RenderTransformOrigin>0.5,0.5</Grid.RenderTransformOrigin>
+                            <Ellipse x:Name="FocusDialTrack"
+                                     Stroke="{Binding WidgetSecondaryTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                                     StrokeThickness="5"
+                                     Opacity="0.3"/>
+                            <Path x:Name="FocusDialArc"
+                                  Stroke="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                                  StrokeThickness="5"
+                                  StrokeStartLineCap="Round"
+                                  StrokeEndLineCap="Round"/>
+                            <!-- A button, not a label: it is also reachable with the keyboard and
+                                 turns into the length editor when clicked. -->
+                            <Button x:Name="FocusDialTime"
+                                    FocusVisualStyle="{x:Null}"
+                                    HorizontalAlignment="Center"
+                                    VerticalAlignment="Center"
+                                    Padding="4,0"
+                                    Background="Transparent"
+                                    BorderThickness="0"
+                                    FontSize="{StaticResource CardFont.Subhead}"
+                                    FontWeight="SemiBold"
+                                    Cursor="Hand"
+                                    ToolTip="点击修改倒计时时长"
+                                    AutomationProperties.Name="倒计时时间，点击修改时长"
+                                    Click="FocusDialTime_Click"
+                                    Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"/>
+                            <!-- Sits in the ring while the length is being typed. -->
+                            <TextBox x:Name="FocusDialTimeEditor"
+                                     Width="78"
+                                     Padding="0"
+                                     Visibility="Collapsed"
+                                     HorizontalAlignment="Center"
+                                     VerticalAlignment="Center"
+                                     TextAlignment="Center"
+                                     Background="Transparent"
+                                     BorderThickness="0,0,0,1"
+                                     BorderBrush="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                                     FontSize="{StaticResource CardFont.Subhead}"
+                                     ToolTip="输入分钟数（可写 1.5）或 25:00，回车保存"
+                                     AutomationProperties.Name="倒计时时长编辑框"
+                                     LostFocus="FocusDialTimeEditor_LostFocus"
+                                     KeyDown="FocusDialTimeEditor_KeyDown"
+                                     Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"/>
+                        </Grid>
+                        <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <Button x:Name="FocusPrimaryText"
+                                        FocusVisualStyle="{x:Null}"
+                                        HorizontalAlignment="Left"
+                                        VerticalAlignment="Center"
+                                        HorizontalContentAlignment="Left"
+                                        Padding="0"
+                                        Background="Transparent"
+                                        BorderThickness="0"
+                                        FontSize="{StaticResource CardFont.Body}"
+                                        Click="FocusPrimaryText_Click"
+                                        Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"/>
+                                <!-- In pomodoro mode the task line itself is the editor: click it and type. -->
+                                <TextBox x:Name="FocusTaskInlineEditor"
+                                         Margin="-4,0,0,0"
+                                         Padding="3,0"
+                                         Visibility="Collapsed"
+                                         Background="Transparent"
+                                         BorderThickness="0,0,0,1"
+                                         BorderBrush="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                                         FontSize="{StaticResource CardFont.Body}"
+                                         ToolTip="输入本次专注任务名，回车或点击别处保存"
+                                         AutomationProperties.Name="本次专注任务名"
+                                         TextChanged="FocusTaskInlineEditor_TextChanged"
+                                         LostFocus="FocusTaskInlineEditor_LostFocus"
+                                         KeyDown="FocusTaskInlineEditor_KeyDown"
+                                         Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"/>
+                                <TextBlock x:Name="FocusTaskEditHint"
+                                           Margin="4,0,0,0"
+                                           VerticalAlignment="Center"
+                                           Opacity="0.45"
+                                           IsHitTestVisible="False"
+                                           Visibility="Collapsed"
+                                           Text="输入任务名，回车或点击别处保存"
+                                           FontSize="{StaticResource CardFont.Body}"
+                                           Foreground="{Binding WidgetSecondaryTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"/>
+                                <!-- Only the reminder tab has several entries to page through. -->
+                                <StackPanel x:Name="FocusReminderPager"
+                                            Grid.Column="1"
+                                            Orientation="Horizontal"
+                                            VerticalAlignment="Center"
+                                            Margin="4,0,0,0"
+                                            Visibility="Collapsed">
+                                    <Button x:Name="FocusReminderPrev"
+                                            FocusVisualStyle="{x:Null}"
+                                            Content="‹"
+                                            Width="16"
+                                            Height="20"
+                                            Padding="0"
+                                            Background="Transparent"
+                                            BorderThickness="0"
+                                            Cursor="Hand"
+                                            FontSize="{StaticResource CardFont.Body}"
+                                            ToolTip="上一个提醒"
+                                            AutomationProperties.Name="上一个提醒"
+                                            Foreground="{Binding WidgetSecondaryTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                                            Click="FocusReminderPrev_Click"/>
+                                    <TextBlock x:Name="FocusReminderIndexText"
+                                               VerticalAlignment="Center"
+                                               Margin="2,0"
+                                               FontSize="{StaticResource CardFont.Caption}"
+                                               Opacity="0.6"
+                                               Foreground="{Binding WidgetSecondaryTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"/>
+                                    <Button x:Name="FocusReminderNext"
+                                            FocusVisualStyle="{x:Null}"
+                                            Content="›"
+                                            Width="16"
+                                            Height="20"
+                                            Padding="0"
+                                            Background="Transparent"
+                                            BorderThickness="0"
+                                            Cursor="Hand"
+                                            FontSize="{StaticResource CardFont.Body}"
+                                            ToolTip="下一个提醒"
+                                            AutomationProperties.Name="下一个提醒"
+                                            Foreground="{Binding WidgetSecondaryTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                                            Click="FocusReminderNext_Click"/>
+                                </StackPanel>
+                            </Grid>
+                            <!-- Wraps instead of trimming: with a bigger caption the reminder line
+                                 ("下次 08:27 · 今日 0/10 次") runs out of width on the default card. -->
+                            <TextBlock x:Name="FocusSecondaryText"
+                                       Margin="0,2,0,0"
+                                       TextWrapping="Wrap"
+                                       FontSize="{StaticResource CardFont.Caption}"
+                                       Foreground="{Binding WidgetSecondaryTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"/>
+                            <TextBlock x:Name="FocusHintText"
+                                       Margin="0,2,0,0"
+                                       TextTrimming="CharacterEllipsis"
+                                       FontSize="{StaticResource CardFont.Caption}"
+                                       Foreground="{Binding WidgetSecondaryTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"/>
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- Equal columns that share whatever width the card has, so a wider card does
+                         not leave an empty strip on the right. The "再来一次" button only appears
+                         when there is something to run again, and a narrow card folds the four
+                         into two rows instead of squeezing the labels. -->
+                    <Grid x:Name="FocusButtonHost" Grid.Row="2" Margin="0,8,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition x:Name="FocusButtonCol0" Width="*"/>
+                            <ColumnDefinition x:Name="FocusButtonCol1" Width="*"/>
+                            <ColumnDefinition x:Name="FocusButtonCol2" Width="*"/>
+                            <ColumnDefinition x:Name="FocusButtonCol3" Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition x:Name="FocusButtonRow0" Height="Auto"/>
+                            <RowDefinition x:Name="FocusButtonRow1" Height="Auto"/>
+                        </Grid.RowDefinitions>
+                        <Button x:Name="FocusPrimaryButton"
+                                FocusVisualStyle="{x:Null}"
+                                Content="开始"
+                                MinWidth="58"
+                                Height="28"
+                                Padding="12,0"
+                                Background="Transparent"
+                                BorderThickness="1"
+                                FontSize="{StaticResource CardFont.Caption}"
+                                AutomationProperties.Name="开始或暂停"
+                                Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                                Click="FocusPrimary_Click"/>
+                        <Button x:Name="FocusSecondaryButton"
+                                FocusVisualStyle="{x:Null}"
+                                Content="重置"
+                                MinWidth="58"
+                                Height="28"
+                                Grid.Column="1"
+                                Margin="8,0,0,0"
+                                Padding="12,0"
+                                Background="Transparent"
+                                BorderThickness="1"
+                                FontSize="{StaticResource CardFont.Caption}"
+                                AutomationProperties.Name="重置或打卡"
+                                Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                                Click="FocusSecondary_Click"/>
+                        <Button x:Name="FocusTertiaryButton"
+                                FocusVisualStyle="{x:Null}"
+                                MinWidth="58"
+                                Height="28"
+                                Grid.Column="2"
+                                Margin="8,0,0,0"
+                                Padding="12,0"
+                                Background="Transparent"
+                                BorderThickness="1"
+                                FontSize="{StaticResource CardFont.Caption}"
+                                AutomationProperties.Name="循环或跳过"
+                                Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                                Click="FocusTertiary_Click"/>
+                        <Button x:Name="FocusRepeatButton"
+                                FocusVisualStyle="{x:Null}"
+                                Content="再次"
+                                MinWidth="58"
+                                Height="28"
+                                Grid.Column="3"
+                                Margin="8,0,0,0"
+                                Padding="12,0"
+                                Visibility="Collapsed"
+                                Background="Transparent"
+                                BorderThickness="1"
+                                FontSize="{StaticResource CardFont.Caption}"
+                                AutomationProperties.Name="再次"
+                                ToolTip="从完整时长重新开始"
+                                Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                                Click="FocusRepeat_Click"/>
+                    </Grid>
+                </Grid>
+            </Border>
         </Grid>
         <ContentControl x:Name="SpectrumHost"                        Margin="12,8"
                         Visibility="Collapsed"
@@ -390,3 +700,6 @@
                 Click="Settings_Click"/>
     </Grid>
 </local:WidgetWindowBase>
+
+
+

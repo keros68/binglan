@@ -34,6 +34,9 @@ public sealed class AppState
     public DesktopStyleState Style { get; set; } = new();
     public UpdateState Updates { get; set; } = new();
 
+    /// <summary>Countdown, pomodoro and reminders behind the focus card. Never part of a theme.</summary>
+    public FocusAssistantState FocusAssistant { get; set; } = new();
+
     /// <summary>Whether the first-run guide has been finished or skipped.</summary>
     public bool OnboardingCompleted { get; set; }
 
@@ -108,3 +111,4 @@ public sealed class AppState
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public MultiScreenState? MultiScreen { get; set; }
 }
+

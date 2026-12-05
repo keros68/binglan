@@ -317,7 +317,9 @@ public sealed partial class WidgetCoordinator
             kind,
             _topBarEnvironment.ReadPeripheralBattery,
             _topBarEnvironment.RefreshPeripheralBatteryIfDue,
-            _topBarEnvironment.TryForceRefreshPeripheralBattery)
+            _topBarEnvironment.TryForceRefreshPeripheralBattery,
+            _state.FocusAssistant,
+            ScheduleSave)
         {
             ShowInTaskbar = false
         };

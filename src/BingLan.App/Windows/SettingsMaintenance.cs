@@ -117,6 +117,11 @@ public sealed class SettingsMaintenance
     public Func<IReadOnlyList<BingLan.Core.Models.QuickPlaceState>> QuickPlaces { get; init; } = () => [];
     public Action<List<BingLan.Core.Models.QuickPlaceState>> SetQuickPlaces { get; init; } = _ => { };
 
+    /// <summary>The countdown / pomodoro / reminder settings, shared with the card, plus a save hook.</summary>
+    public Func<BingLan.Core.Models.FocusAssistantState> FocusAssistant { get; init; } =
+        () => new BingLan.Core.Models.FocusAssistantState();
+    public Action SaveFocusAssistant { get; init; } = () => { };
+
     /// <summary>Applies a look read from a Rainmeter skin to every card; returns a status line.</summary>
     public Func<RainmeterLook, string, string> ImportRainmeterLook { get; init; } = (_, _) => string.Empty;
 
@@ -232,3 +237,4 @@ public sealed class SettingsMaintenance
     public Action<string>? SetLastSettingsPage { get; init; }
     public MultiScreenSettingsBridge? MultiScreen { get; init; }
 }
+
