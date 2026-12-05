@@ -48,14 +48,9 @@ internal sealed class MultiScreenCoordinatorCallbacks
 /// </summary>
 internal sealed class MultiScreenHost : IDisposable
 {
-    private static readonly DesktopComponentKind[] InformationComponentKinds =
-    [
-        DesktopComponentKind.TimeDate,
-        DesktopComponentKind.Greeting,
-        DesktopComponentKind.Weather,
-        DesktopComponentKind.Performance,
-        DesktopComponentKind.AudioVisualizer
-    ];
+    // Shared with the root coordinator so the two can never disagree about which cards exist.
+    private static IReadOnlyList<DesktopComponentKind> InformationComponentKinds =>
+        DesktopExperienceRules.InformationComponentKinds;
 
     private readonly AppState _state;
     private readonly List<WidgetWindowBase> _windows;
@@ -1968,6 +1963,7 @@ internal sealed class MultiScreenHost : IDisposable
         target.ShowSpectrumBaseline = source.ShowSpectrumBaseline;
         target.SpectrumBaselineThickness = source.SpectrumBaselineThickness;
         target.ShowWeatherTopLine = source.ShowWeatherTopLine;
+        target.ShowPeripheralBatteryHeader = source.ShowPeripheralBatteryHeader;
         target.KeepHorizontallyCentered = source.KeepHorizontallyCentered;
         target.Density = source.Density;
         target.FontFamily = source.FontFamily;

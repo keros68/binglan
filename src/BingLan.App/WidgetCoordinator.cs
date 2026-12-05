@@ -21,14 +21,8 @@ namespace BingLan.App;
 
 public sealed partial class WidgetCoordinator : IDisposable
 {
-    private static readonly DesktopComponentKind[] InformationComponentKinds =
-    [
-        DesktopComponentKind.TimeDate,
-        DesktopComponentKind.Greeting,
-        DesktopComponentKind.Weather,
-        DesktopComponentKind.Performance,
-        DesktopComponentKind.AudioVisualizer
-    ];
+    private static IReadOnlyList<DesktopComponentKind> InformationComponentKinds =>
+        DesktopExperienceRules.InformationComponentKinds;
 
     private readonly LocalStateStore _store;
     private readonly List<WidgetWindowBase> _windows = [];
@@ -1478,7 +1472,12 @@ public sealed partial class WidgetCoordinator : IDisposable
             _performanceSampler,
             _weatherService,
             _state.DesktopExperience,
-            componentKind)
+            componentKind,
+            _topBarEnvironment.ReadPeripheralBattery,
+            _topBarEnvironment.RefreshPeripheralBatteryIfDue,
+            _topBarEnvironment.TryForceRefreshPeripheralBattery,
+            _state.FocusAssistant,
+            ScheduleSave)
         {
             ShowInTaskbar = false
         };
@@ -1497,6 +1496,16 @@ public sealed partial class WidgetCoordinator : IDisposable
         window.ApplyPlacement(component.Placement, component.IsLocked);
         ShowRootWindow(window);
         return window;
+    }
+
+    /// <summary>Repaints only the cards that actually show peripheral batteries.</summary>
+    private void RefreshPeripheralBatteryCards()
+    {
+        foreach (var window in _windows.OfType<InformationWidgetWindow>())
+        {
+            if (!window.ShowsPeripheralBatteryCard) continue;
+            window.RefreshPeripheralBatteryCard();
+        }
     }
 
     private void Wire(WidgetWindowBase window)
@@ -1519,6 +1528,32 @@ public sealed partial class WidgetCoordinator : IDisposable
                 }
             }
         };
+        // A timer reaching zero can lift its card above ordinary windows for a few seconds: a card
+        // the user cannot see is no reminder at all. This goes through the same z-order entry points
+        // as every other card, never activates, and does nothing while the card is hidden — so game
+        // mode, a clean desktop or a closed card keeps the app's own "stay out of the way" rules.
+        if (window is InformationWidgetWindow infoWindow)
+        {
+            infoWindow.FocusAlertLiftRequested += lift =>
+            {
+                if (_isExiting || _exitRequested || !infoWindow.IsVisible)
+                {
+                    return;
+                }
+                if (lift)
+                {
+                    infoWindow.RaiseAboveDesktop(DockNativeMethods.HwndTopmost, topmost: true);
+                }
+                else if (_desktopSurfaceWatcher.IsDesktopShown)
+                {
+                    PlaceCardAboveShellDesktop(infoWindow);
+                }
+                else
+                {
+                    infoWindow.ReturnBelowOrdinaryWindows();
+                }
+            };
+        }
         window.ContentRendered += (_, _) =>
         {
             if (_desktopSurfaceWatcher.IsDesktopShown && window.IsVisible)
@@ -2017,7 +2052,15 @@ public sealed partial class WidgetCoordinator : IDisposable
 
     private void AddInformation()
     {
-        foreach (var kind in InformationComponentKinds.Where(kind => kind != DesktopComponentKind.AudioVisualizer))
+        // Spectrum, the battery card and the focus timer stay opt-in: the tray's “show desktop
+        // information” restores the plain text cards, the newer cards are added from settings.
+        var cardKinds = InformationComponentKinds
+            .Where(kind => kind is not (DesktopComponentKind.AudioVisualizer
+                or DesktopComponentKind.PeripheralBattery
+                or DesktopComponentKind.FocusAssistant))
+            .ToList();
+
+        foreach (var kind in cardKinds)
         {
             _state.DesktopExperience.GetComponent(kind).IsVisible = true;
         }
@@ -2030,7 +2073,7 @@ public sealed partial class WidgetCoordinator : IDisposable
         }
 
         InformationWidgetWindow? first = null;
-        foreach (var kind in InformationComponentKinds.Where(kind => kind != DesktopComponentKind.AudioVisualizer))
+        foreach (var kind in cardKinds)
         {
             var existing = _windows.OfType<InformationWidgetWindow>()
                 .FirstOrDefault(window =>
@@ -2171,6 +2214,13 @@ public sealed partial class WidgetCoordinator : IDisposable
                 ResetWidgetPlacement = ResetWidgetPlacement,
                 ImportRainmeterLook = ApplyRainmeterLook,
                 QuickPlaces = () => _state.QuickPlaces,
+                FocusAssistant = () => _state.FocusAssistant,
+                SaveFocusAssistant = () =>
+                {
+                    CaptureAll();
+                    ApplyFocusAssistant();
+                    ScheduleSave();
+                },
                 SetQuickPlaces = items =>
                 {
                     _state.QuickPlaces = QuickPlaceRules.Normalize(items);
@@ -2465,6 +2515,18 @@ public sealed partial class WidgetCoordinator : IDisposable
         else
         {
             ScheduleSave();
+        }
+    }
+
+    /// <summary>
+    /// Pushes edited countdown / pomodoro lengths and reminders to the open cards. They share the
+    /// same state object and re-render every second, so a repaint is all that is needed.
+    /// </summary>
+    private void ApplyFocusAssistant()
+    {
+        foreach (var window in _windows.OfType<InformationWidgetWindow>())
+        {
+            window.ReapplyDesktopExperience();
         }
     }
 
@@ -5182,6 +5244,9 @@ public sealed partial class WidgetCoordinator : IDisposable
         private Task? _peripheralRefresh;
         private CancellationTokenSource? _peripheralCancellation;
         private int _peripheralSourceGeneration;
+        // Kept so the card keeps its last readings while the source is parked (game mode),
+        // instead of falling back to “not configured” every time the game mode turns on.
+        private PeripheralBatterySnapshot? _peripheralLastSnapshot;
 
         public bool Use24HourClock => owner.InformationState().Use24HourClock;
 
@@ -5238,7 +5303,9 @@ public sealed partial class WidgetCoordinator : IDisposable
         public PeripheralBatterySnapshot ReadPeripheralBattery()
         {
             UpdatePeripheralBatterySource();
-            return _peripheralBattery?.GetSnapshot() ?? PeripheralBatterySnapshot.NotConfigured;
+            return _peripheralBattery?.GetSnapshot()
+                ?? _peripheralLastSnapshot
+                ?? PeripheralBatterySnapshot.NotConfigured;
         }
 
         public void RefreshPeripheralBatteryIfDue() => RefreshPeripheralBattery(force: false);
@@ -5247,11 +5314,18 @@ public sealed partial class WidgetCoordinator : IDisposable
 
         public bool TryForceRefreshPeripheralBattery() => RefreshPeripheralBattery(force: true);
 
+        /// <summary>True while a desktop card shows peripheral batteries, with or without the top bar.</summary>
+        private bool HasPeripheralBatteryCard() =>
+            owner._windows.OfType<InformationWidgetWindow>()
+                .Any(window => window.ComponentKind == DesktopComponentKind.PeripheralBattery);
+
         public void UpdatePeripheralBatterySource()
         {
             var settings = owner._state.TopBar;
             var active = !owner._isExiting && !owner._sessionEndedHandled && !owner._gameModeActive
-                && owner._topBar.HasWindow && TopBarRules.IsModuleOn(settings.Modules, TopBarModuleKind.PeripheralBattery);
+                && ((owner._topBar.HasWindow
+                        && TopBarRules.IsModuleOn(settings.Modules, TopBarModuleKind.PeripheralBattery))
+                    || HasPeripheralBatteryCard());
             if (!active)
             {
                 if (_peripheralSource is not null || _peripheralBattery is not null)
@@ -5270,15 +5344,22 @@ public sealed partial class WidgetCoordinator : IDisposable
 
             if (_peripheralSource == source
                 && string.Equals(path, _batteryHubPath, StringComparison.OrdinalIgnoreCase)
-                && (source == PeripheralBatterySource.MyFinderCache || path is null || _peripheralBattery is not null))
+                && (source != PeripheralBatterySource.BatteryHub || path is null || _peripheralBattery is not null))
             {
                 return;
             }
 
             StopPeripheralBattery();
+            // A different source reads different things: do not keep the previous readings.
+            _peripheralLastSnapshot = null;
             _peripheralSource = source;
             _batteryHubPath = path;
-            if (source == PeripheralBatterySource.MyFinderCache)
+            if (source == PeripheralBatterySource.WindowsDevices)
+            {
+                var reader = new WindowsPeripheralBatteryReader();
+                _peripheralBattery = PeripheralBatteryService.Create(reader.ReadSnapshotAsync);
+            }
+            else if (source == PeripheralBatterySource.MyFinderCache)
             {
                 var reader = new MyFinderBatteryCacheReader();
                 _peripheralBattery = PeripheralBatteryService.Create(reader.ReadSnapshotAsync, isCachedSource: true);
@@ -5341,7 +5422,9 @@ public sealed partial class WidgetCoordinator : IDisposable
                         && generation == _peripheralSourceGeneration
                         && ReferenceEquals(_peripheralBattery, service))
                     {
+                        _peripheralLastSnapshot = service.GetSnapshot();
                         owner._topBar.RefreshPeripheralBattery();
+                        owner.RefreshPeripheralBatteryCards();
                     }
                 }
                 catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
@@ -6037,3 +6120,4 @@ public sealed partial class WidgetCoordinator : IDisposable
         public void ExitApp() => owner.Exit();
     }
 }
+

@@ -436,7 +436,8 @@ public sealed class LocalStateStore
         }
         var informationCards = DesktopExperienceRules.ComponentOrder
             .Where(kind => kind is DesktopComponentKind.TimeDate or DesktopComponentKind.Greeting
-                or DesktopComponentKind.Weather or DesktopComponentKind.Performance or DesktopComponentKind.AudioVisualizer)
+                or DesktopComponentKind.Weather or DesktopComponentKind.Performance
+                or DesktopComponentKind.AudioVisualizer or DesktopComponentKind.PeripheralBattery)
             .Count(kind => state.DesktopExperience.GetComponent(kind).IsVisible);
         var cards = informationCards + state.TodoWidgets.Count + state.NoteWidgets.Count + state.FileBoxes.Count;
         return new BackupSummary(
@@ -1319,6 +1320,8 @@ public sealed class LocalStateStore
 
         state.DesktopExperience ??= DesktopExperienceRules.CreateDefault();
         DesktopExperienceRules.Normalize(state.DesktopExperience);
+        state.FocusAssistant ??= new FocusAssistantState();
+        FocusAssistantRules.Normalize(state.FocusAssistant);
         state.Dock ??= new DockState();
         DockPinRules.Normalize(state.Dock);
         state.TopBar ??= new TopBarState();

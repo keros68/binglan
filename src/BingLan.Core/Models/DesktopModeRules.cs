@@ -30,6 +30,7 @@ public static class DesktopModeRules
         DesktopComponentKind.TimeDate => TopBarRules.IsModuleOn(modules, TopBarModuleKind.Clock),
         DesktopComponentKind.Weather => TopBarRules.IsModuleOn(modules, TopBarModuleKind.Weather),
         DesktopComponentKind.Performance => TopBarRules.IsModuleOn(modules, TopBarModuleKind.Performance),
+        DesktopComponentKind.PeripheralBattery => TopBarRules.IsModuleOn(modules, TopBarModuleKind.PeripheralBattery),
         _ => false
     };
 
