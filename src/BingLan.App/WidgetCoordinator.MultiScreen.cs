@@ -316,7 +316,8 @@ public sealed partial class WidgetCoordinator
             experience,
             kind,
             _topBarEnvironment.ReadPeripheralBattery,
-            _topBarEnvironment.RefreshPeripheralBatteryIfDue)
+            _topBarEnvironment.RefreshPeripheralBatteryIfDue,
+            _topBarEnvironment.TryForceRefreshPeripheralBattery)
         {
             ShowInTaskbar = false
         };

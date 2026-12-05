@@ -66,6 +66,7 @@ public sealed class PeripheralBatteryService
         }
     }
 
+    /// <summary>True when the last reading is older than the scheduled cadence, or never taken.</summary>
     public bool IsAutomaticRefreshDue()
     {
         lock (_gate)

@@ -29,6 +29,14 @@ public partial class InformationWidgetWindow : WidgetWindowBase
     /// <summary>Width the page arrows take on each side while the devices need pages.</summary>
     private const double PeripheralBatteryArrowWidth = 18d;
 
+    /// <summary>WM_DEVICECHANGE, broadcast to top-level windows when the device tree changes.</summary>
+    private const int PeripheralDeviceChangeMessage = 0x0219;
+
+    /// <summary>DBT_DEVNODES_CHANGED: a device node arrived or left.</summary>
+    private const long PeripheralDeviceNodesChanged = 0x0007;
+
+    private static readonly TimeSpan PeripheralDeviceRefreshDelay = TimeSpan.FromMilliseconds(800);
+
     private readonly IPerformanceSamplingService _sampler;
     private readonly WeatherService _weather;
     private readonly bool _usesLegacyAppearance;
@@ -36,6 +44,9 @@ public partial class InformationWidgetWindow : WidgetWindowBase
     private readonly bool _subscribesSampler;
     private readonly Func<PeripheralBatterySnapshot>? _peripheralBattery;
     private readonly Action? _requestPeripheralBatteryRefresh;
+    private readonly Func<bool>? _forcePeripheralBatteryRefresh;
+    private readonly DispatcherTimer _peripheralDeviceTimer;
+    private HwndSource? _peripheralDeviceSource;
     private DesktopExperienceState _experience;
     private readonly DispatcherTimer _ambientTimer;
     private DateTimeOffset? _lastWeatherSuccess;
@@ -57,7 +68,8 @@ public partial class InformationWidgetWindow : WidgetWindowBase
         DesktopExperienceState? experience = null,
         DesktopComponentKind? componentKind = null,
         Func<PeripheralBatterySnapshot>? peripheralBattery = null,
-        Action? requestPeripheralBatteryRefresh = null)
+        Action? requestPeripheralBatteryRefresh = null,
+        Func<bool>? forcePeripheralBatteryRefresh = null)
     {
         State = state;
         _sampler = sampler;
@@ -66,6 +78,12 @@ public partial class InformationWidgetWindow : WidgetWindowBase
         _componentKind = componentKind;
         _peripheralBattery = peripheralBattery;
         _requestPeripheralBatteryRefresh = requestPeripheralBatteryRefresh;
+        _forcePeripheralBatteryRefresh = forcePeripheralBatteryRefresh;
+        _peripheralDeviceTimer = new DispatcherTimer(
+            PeripheralDeviceRefreshDelay, DispatcherPriority.Background, OnPeripheralDeviceSettled, Dispatcher)
+        {
+            IsEnabled = false
+        };
         _subscribesSampler = componentKind is null or DesktopComponentKind.Performance;
         _experience = experience ?? CreateExperienceFromLegacyAppearance(state);
         InitializeComponent();
@@ -88,6 +106,12 @@ public partial class InformationWidgetWindow : WidgetWindowBase
                 _sampler.Sampled -= OnSampled;
             }
             _ambientTimer.Stop();
+            _peripheralDeviceTimer.Stop();
+            if (_peripheralDeviceSource is not null)
+            {
+                _peripheralDeviceSource.RemoveHook(PeripheralDeviceChangeHook);
+                _peripheralDeviceSource = null;
+            }
             if (_systemEventsHooked)
             {
                 _systemEventsHooked = false;
@@ -149,9 +173,42 @@ public partial class InformationWidgetWindow : WidgetWindowBase
             {
                 _requestPeripheralBatteryRefresh?.Invoke();
                 UpdatePeripheralBatteryView(ReadPeripheralBatterySnapshot());
+                StartPeripheralWatching();
             }
             ArmAmbientTimer();
         };
+    }
+
+    /// <summary>Starts the device-node watcher that jumps the minute cadence on a real change.</summary>
+    private void StartPeripheralWatching()
+    {
+        _peripheralDeviceSource ??= HwndSource.FromHwnd(new WindowInteropHelper(this).Handle);
+        _peripheralDeviceSource?.AddHook(PeripheralDeviceChangeHook);
+    }
+
+    /// <summary>
+    /// WM_DEVICECHANGE / DBT_DEVNODES_CHANGED is broadcast to every top-level window, so a device
+    /// arriving or leaving wakes this card without any polling of its own. The node burst that
+    /// follows a Bluetooth connect is several messages long, so settle before reading.
+    /// </summary>
+    private IntPtr PeripheralDeviceChangeHook(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg == PeripheralDeviceChangeMessage && wParam.ToInt64() == PeripheralDeviceNodesChanged)
+        {
+            _peripheralDeviceTimer.Stop();
+            _peripheralDeviceTimer.Start();
+        }
+        return IntPtr.Zero;
+    }
+
+    private void OnPeripheralDeviceSettled(object? sender, EventArgs e)
+    {
+        _peripheralDeviceTimer.Stop();
+        if (!IsLoaded || !ShowsPeripheralBattery)
+        {
+            return;
+        }
+        _forcePeripheralBatteryRefresh?.Invoke();
     }
 
     public InformationWidgetState State { get; }

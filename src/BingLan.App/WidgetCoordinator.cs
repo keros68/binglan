@@ -1474,7 +1474,8 @@ public sealed partial class WidgetCoordinator : IDisposable
             _state.DesktopExperience,
             componentKind,
             _topBarEnvironment.ReadPeripheralBattery,
-            _topBarEnvironment.RefreshPeripheralBatteryIfDue)
+            _topBarEnvironment.RefreshPeripheralBatteryIfDue,
+            _topBarEnvironment.TryForceRefreshPeripheralBattery)
         {
             ShowInTaskbar = false
         };

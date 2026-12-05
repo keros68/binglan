@@ -52,6 +52,14 @@ public sealed partial class WindowsPeripheralBatteryReader
     private static readonly string[] HostBatteryPrefixes = ["BATTERY\\", "COMPOSITE_BATTERY\\"];
 
     /// <summary>
+    /// Bus branches that can describe a peripheral. The device tree holds thousands of nodes
+    /// (PCI, ACPI, root devices, software devices); only these can carry a peripheral battery,
+    /// and skipping the rest keeps one scan in the low milliseconds instead of seconds.
+    /// </summary>
+    private static readonly string[] CandidateInstancePrefixes =
+        ["BTHLE\\", "BTHENUM\\", "BTHHFENUM\\", "HID\\", "USB\\", "SWD\\MMDEVAPI"];
+
+    /// <summary>
     /// A Bluetooth device only describes itself (its HID collection) while it is awake, so the
     /// kind it was last seen as is remembered per device instead of flipping back to "other"
     /// every time it goes idle.
@@ -75,13 +83,13 @@ public sealed partial class WindowsPeripheralBatteryReader
             var liveEndpointNames = new List<string>();
             var batteryNodes = new List<BatteryNode>();
 
-            // Names come from every node in the container, including non-present HID children:
-            // a Bluetooth mouse only reveals “HID-compliant mouse” through its HID collection
-            // nodes, which the present-only list omits.
-            foreach (var instanceId in EnumerateDeviceIds(presentOnly: false))
+            // Only live nodes can carry a reading, and the device tree holds thousands of nodes
+            // (PCI, ACPI, root, software): walking just the live branches keeps a scan cheap.
+            foreach (var instanceId in presentIds)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 if (IsHostBattery(instanceId)) continue;
+                if (!IsCandidateInstance(instanceId)) continue;
                 if (CM_Locate_DevNodeW(out var devInst, instanceId, 0) != 0) continue;
 
                 var container = GroupKeyFor(instanceId, devInst);
@@ -93,23 +101,18 @@ public sealed partial class WindowsPeripheralBatteryReader
                 AddName(namesByContainer, container, description);
                 if (className.Length != 0) classesByContainer[container] = className;
 
-                var present = presentIds.Contains(instanceId);
-                if (present)
+                if (!nodesByContainer.TryGetValue(container, out var nodes))
                 {
-                    if (!nodesByContainer.TryGetValue(container, out var nodes))
-                    {
-                        nodesByContainer[container] = nodes = [];
-                    }
-                    nodes.Add(instanceId);
+                    nodesByContainer[container] = nodes = [];
+                }
+                nodes.Add(instanceId);
 
-                    if (instanceId.StartsWith(AudioEndpointPrefix, StringComparison.OrdinalIgnoreCase)
-                        && friendly is { Length: > 0 })
-                    {
-                        liveEndpointNames.Add(friendly);
-                    }
+                if (instanceId.StartsWith(AudioEndpointPrefix, StringComparison.OrdinalIgnoreCase)
+                    && friendly is { Length: > 0 })
+                {
+                    liveEndpointNames.Add(friendly);
                 }
 
-                if (!present) continue;
                 var percent = ReadByte(devInst, BatteryPropertySet, BatteryPercentId);
                 if (percent is null or > 100) continue;
 
@@ -279,6 +282,9 @@ public sealed partial class WindowsPeripheralBatteryReader
 
     private static bool IsHostBattery(string instanceId) =>
         HostBatteryPrefixes.Any(prefix => instanceId.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+
+    private static bool IsCandidateInstance(string instanceId) =>
+        CandidateInstancePrefixes.Any(prefix => instanceId.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
 
     private static void AddName(Dictionary<string, List<string>> names, string container, string? name)
     {
