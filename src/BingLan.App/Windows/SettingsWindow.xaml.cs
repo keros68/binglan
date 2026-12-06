@@ -5788,7 +5788,7 @@ public partial class SettingsWindow : Window
         {
             DesktopComponentKind.Todo => (226d, 166d),
             DesktopComponentKind.Weather => (180d, DesktopExperienceRules.CalculateWeatherMinHeight(fontScale, density)),
-            DesktopComponentKind.PeripheralBattery => (180d, DesktopExperienceRules.CalculatePeripheralBatteryMinHeight(fontScale, density, showPeripheralBatteryHeader)),
+            DesktopComponentKind.PeripheralBattery => (72d, DesktopExperienceRules.CalculatePeripheralBatteryMinHeight(fontScale, density, showPeripheralBatteryHeader)),
             DesktopComponentKind.FocusAssistant => (240d, DesktopExperienceRules.CalculateFocusAssistantMinHeight(fontScale, density)),
             _ => (180d, 72d)
         };

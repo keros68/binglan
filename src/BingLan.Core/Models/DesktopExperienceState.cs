@@ -155,10 +155,10 @@ public static class DesktopExperienceRules
     public const double FocusAssistantRingSize = 96d;
 
     /// <summary>Diameter of one battery ring in the peripheral battery card.</summary>
-    public const double PeripheralBatteryRingSize = 52d;
+    public const double PeripheralBatteryRingSize = 44d;
 
-    /// <summary>Space the battery card leaves above and below itself (8 DIP on each side).</summary>
-    public const double PeripheralBatteryOuterVerticalMargin = 16d;
+    /// <summary>Space the battery card leaves above and below itself (2 DIP on each side).</summary>
+    public const double PeripheralBatteryOuterVerticalMargin = 4d;
 
     public static IReadOnlyList<DesktopComponentKind> ComponentOrder { get; } =
     [
@@ -365,11 +365,11 @@ public static class DesktopExperienceRules
         var scale = CoerceFontScale(fontScale);
         var padding = density switch
         {
-            DesktopInformationDensity.Comfortable => 11d,
-            DesktopInformationDensity.Compact => 6d,
-            _ => 9d
+            DesktopInformationDensity.Comfortable => 6d,
+            DesktopInformationDensity.Compact => 4d,
+            _ => 6d
         };
-        var header = showHeader ? 20d * scale : 0d;
+        var header = showHeader ? 21d * scale : 0d;
         var ring = PeripheralBatteryRingSize * Math.Clamp(scale, 0.85d, 1.6d);
         return Math.Ceiling(
             PeripheralBatteryOuterVerticalMargin
@@ -377,7 +377,7 @@ public static class DesktopExperienceRules
             + header
             + 2d
             + ring
-            + (18d * scale));
+            + (15d * scale));
     }
 
     /// <summary>

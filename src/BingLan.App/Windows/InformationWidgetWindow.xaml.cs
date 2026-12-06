@@ -24,11 +24,11 @@ public partial class InformationWidgetWindow : WidgetWindowBase
     // The status glyph font Windows itself uses for battery/peripheral icons.
     private static readonly FontFamily StatusGlyphFont = new("Segoe Fluent Icons, Segoe MDL2 Assets");
 
-    /// <summary>One battery ring plus its label, margins included.</summary>
-    private const double PeripheralBatteryItemWidth = 78d;
+    /// <summary>One battery ring plus its 3 DIP side gaps, margins included.</summary>
+    private const double PeripheralBatteryItemWidth = 50d;
 
     /// <summary>Width the page arrows take on each side while the devices need pages.</summary>
-    private const double PeripheralBatteryArrowWidth = 18d;
+    private const double PeripheralBatteryArrowWidth = 16d;
 
     /// <summary>WM_DEVICECHANGE, broadcast to top-level windows when the device tree changes.</summary>
     private const int PeripheralDeviceChangeMessage = 0x0219;
@@ -91,6 +91,9 @@ public partial class InformationWidgetWindow : WidgetWindowBase
     private readonly List<FrameworkElement> _peripheralBatteryItems = [];
     private double _peripheralBatteryItemExtent = PeripheralBatteryItemWidth;
     private int _peripheralBatteryPage;
+    private DesktopInformationDensity _peripheralBatteryDensity = DesktopInformationDensity.Standard;
+    private double _peripheralBatteryFitScale = 1d;
+    private bool _applyingPeripheralFit;
 
     public InformationWidgetWindow(
         InformationWidgetState state,
@@ -1696,11 +1699,12 @@ public partial class InformationWidgetWindow : WidgetWindowBase
             ? null
             : CreateCardShadowEffect(peripheralRender!.EffectiveShadow);
         PeripheralBatteryCard.CornerRadius = new CornerRadius(peripheral.CornerRadius);
-        PeripheralBatteryCard.Padding = GetCardPadding(peripheral.Density, false);
-        PeripheralBatteryTitleText.FontSize = 15d * peripheral.FontScale;
-        PeripheralBatteryUpdatedText.FontSize = 12d * peripheral.FontScale;
-        PeripheralBatteryStatusText.FontSize = 11d * peripheral.FontScale;
+        PeripheralBatteryCard.Padding = GetPeripheralBatteryPadding(peripheral.Density);
+        PeripheralBatteryTitleText.FontSize = 13.5d * peripheral.FontScale;
+        PeripheralBatteryUpdatedText.FontSize = 11d * peripheral.FontScale;
+        PeripheralBatteryStatusText.FontSize = 10.5d * peripheral.FontScale;
         _peripheralBatteryRowFontSize = 13d * peripheral.FontScale;
+        _peripheralBatteryDensity = peripheral.Density;
         // The header can be switched off, which leaves just the rings and their labels;
         // without it the content centers itself instead of hugging the top edge.
         PeripheralBatteryHeaderRow.Visibility = peripheral.ShowPeripheralBatteryHeader
@@ -1709,6 +1713,14 @@ public partial class InformationWidgetWindow : WidgetWindowBase
         PeripheralBatteryContent.VerticalAlignment = peripheral.ShowPeripheralBatteryHeader
             ? VerticalAlignment.Top
             : VerticalAlignment.Center;
+        // Alone in its window the card takes the whole surface so the rings can grow into it;
+        // beside other sections it stays a content-hugging strip under the weather row.
+        var peripheralStandalone = _componentKind == DesktopComponentKind.PeripheralBattery;
+        PeripheralRow.Height = peripheralStandalone ? new GridLength(1d, GridUnitType.Star) : GridLength.Auto;
+        PeripheralBatteryCard.VerticalAlignment = peripheralStandalone
+            ? VerticalAlignment.Stretch
+            : VerticalAlignment.Top;
+        ApplyPeripheralBatteryFit();
         UpdatePeripheralBatteryRows();
 
         var isIsolatedFocus = _componentKind == DesktopComponentKind.FocusAssistant;
@@ -2231,6 +2243,17 @@ public partial class InformationWidgetWindow : WidgetWindowBase
                 : new Thickness(12, 9, 12, 9)
         };
 
+    /// <summary>
+    /// The battery card keeps its own tighter padding: a ring row reads as a strip, so it needs
+    /// less breathing room than a text card and stays compact on the desktop.
+    /// </summary>
+    private static Thickness GetPeripheralBatteryPadding(DesktopInformationDensity density) => density switch
+    {
+        DesktopInformationDensity.Comfortable => new Thickness(4, 6, 4, 6),
+        DesktopInformationDensity.Compact => new Thickness(4, 4, 4, 4),
+        _ => new Thickness(4, 6, 4, 6)
+    };
+
     private static void ApplyTextBrush(DependencyObject root, Brush primaryBrush, Brush secondaryBrush)
     {
         for (var index = 0; index < VisualTreeHelper.GetChildrenCount(root); index++)
@@ -2501,7 +2524,9 @@ public partial class InformationWidgetWindow : WidgetWindowBase
         var secondaryBrush = component is null
             ? WidgetSecondaryTextBrush
             : GetComponentSecondaryTextBrush(component, WidgetAppearance.BackgroundOpacity);
-        var scale = Math.Clamp(_peripheralBatteryRowFontSize / 13d, 0.85d, 1.6d);
+        var scale = _componentKind == DesktopComponentKind.PeripheralBattery
+            ? _peripheralBatteryFitScale
+            : Math.Clamp(_peripheralBatteryRowFontSize / 13d, 0.85d, 1.6d);
         _peripheralBatteryItemExtent = PeripheralBatteryItemWidth * scale;
 
         foreach (var device in snapshot.Devices)
@@ -2511,6 +2536,7 @@ public partial class InformationWidgetWindow : WidgetWindowBase
         }
 
         LayoutPeripheralBatteryPage();
+        SnapPeripheralBatteryWidth();
     }
 
     /// <summary>
@@ -2611,7 +2637,7 @@ public partial class InformationWidgetWindow : WidgetWindowBase
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
             TextAlignment = TextAlignment.Center,
-            FontSize = 12.5d * scale,
+            FontSize = 11d * scale,
             FontWeight = FontWeights.SemiBold,
             Foreground = primaryBrush,
             Text = percent < 0 ? "--" : percent.ToString(CultureInfo.InvariantCulture)
@@ -2624,20 +2650,20 @@ public partial class InformationWidgetWindow : WidgetWindowBase
         {
             Orientation = Orientation.Horizontal,
             HorizontalAlignment = HorizontalAlignment.Center,
-            Margin = new Thickness(0d, 4d * scale, 0d, 0d)
+            Margin = new Thickness(0d, 2.5d * scale, 0d, 0d)
         };
         label.Children.Add(new TextBlock
         {
             Text = PeripheralBatteryKindGlyph(device.Kind),
             FontFamily = StatusGlyphFont,
-            FontSize = 10.5d * scale,
+            FontSize = 9.5d * scale,
             Foreground = secondaryBrush,
             VerticalAlignment = VerticalAlignment.Center
         });
         label.Children.Add(new TextBlock
         {
             Text = ShortPeripheralName(device.Name),
-            FontSize = 10.5d * scale,
+            FontSize = 9.5d * scale,
             Margin = new Thickness(3d * scale, 0d, 0d, 0d),
             Foreground = secondaryBrush,
             VerticalAlignment = VerticalAlignment.Center
@@ -2645,7 +2671,9 @@ public partial class InformationWidgetWindow : WidgetWindowBase
 
         var item = new StackPanel
         {
-            Width = PeripheralBatteryItemWidth - (6d * scale),
+            // Scale the whole slot, not just the 3 DIP side gaps: otherwise the ring outgrows its
+            // own column once the card is enlarged and gets clipped left and right.
+            Width = (PeripheralBatteryItemWidth - 6d) * scale,
             Margin = new Thickness(3d * scale, 0d, 3d * scale, 0d),
             HorizontalAlignment = HorizontalAlignment.Center
         };
@@ -2704,6 +2732,96 @@ public partial class InformationWidgetWindow : WidgetWindowBase
 
     private void PeripheralBatteryPager_SizeChanged(object sender, SizeChangedEventArgs e) =>
         LayoutPeripheralBatteryPage();
+
+    /// <summary>
+    /// In its own window the battery card owns the whole surface, so the rings are sized from the
+    /// frame instead of a fixed diameter: a bigger card draws bigger rings and labels (no blank
+    /// margins), a smaller one keeps them whole. Inside the combined card the row keeps the plain
+    /// font-scale sizing, since its neighbours decide how much height is left.
+    /// </summary>
+    private void PeripheralBatteryCard_SizeChanged(object sender, SizeChangedEventArgs e) =>
+        ApplyPeripheralBatteryFit();
+
+    private void ApplyPeripheralBatteryFit()
+    {
+        if (_applyingPeripheralFit || _componentKind != DesktopComponentKind.PeripheralBattery)
+        {
+            return;
+        }
+
+        _applyingPeripheralFit = true;
+        try
+        {
+            var fit = MeasurePeripheralBatteryFitScale();
+            if (Math.Abs(fit - _peripheralBatteryFitScale) < 0.02d)
+            {
+                return;
+            }
+
+            _peripheralBatteryFitScale = fit;
+            UpdatePeripheralBatteryRows();
+        }
+        finally
+        {
+            _applyingPeripheralFit = false;
+        }
+    }
+
+    private double MeasurePeripheralBatteryFitScale()
+    {
+        var hostWidth = BodySurface?.ActualWidth ?? 0d;
+        var hostHeight = BodySurface?.ActualHeight ?? 0d;
+        if (hostWidth <= 1d || hostHeight <= 1d)
+        {
+            return _peripheralBatteryFitScale;
+        }
+
+        var padding = GetPeripheralBatteryPadding(_peripheralBatteryDensity);
+        var headerHeight = PeripheralBatteryHeaderRow?.Visibility == Visibility.Visible
+            ? PeripheralBatteryHeaderRow.ActualHeight
+            : 0d;
+        // Outer margin (2+2), the gap above the ring row and the header row all eat into the space
+        // the rings may use; whatever is left decides their diameter. Width is handled separately
+        // (the frame is snapped to the content), so it never shrinks the rings here.
+        var availableHeight = hostHeight - 4d - padding.Top - padding.Bottom - headerHeight - 2d;
+        if (availableHeight <= 1d)
+        {
+            return _peripheralBatteryFitScale;
+        }
+
+        var unitHeight = DesktopExperienceRules.PeripheralBatteryRingSize + 15d;
+        return Math.Clamp(availableHeight / unitHeight, 0.85d, 3.4d);
+    }
+
+    /// <summary>
+    /// With a single device the rings already fill the height, so any leftover width is pure blank
+    /// space on the left and right. Snapping the frame to the measured row removes it; with several
+    /// devices the user's width still decides how many share a page.
+    /// </summary>
+    private void SnapPeripheralBatteryWidth()
+    {
+        if (_componentKind != DesktopComponentKind.PeripheralBattery)
+        {
+            return;
+        }
+
+        if ((_peripheralBatterySnapshot?.Devices.Count ?? 0) != 1)
+        {
+            return;
+        }
+
+        var padding = GetPeripheralBatteryPadding(_peripheralBatteryDensity);
+        var target = Math.Ceiling(
+            _peripheralBatteryItemExtent + 4d + padding.Left + padding.Right + 1d);
+        if (Math.Abs(MinWidth - target) > 0.5d)
+        {
+            MinWidth = target;
+        }
+        if (Math.Abs(Width - target) > 3d)
+        {
+            Width = target;
+        }
+    }
 
     private void PeripheralBatteryPrev_Click(object sender, RoutedEventArgs e)
     {

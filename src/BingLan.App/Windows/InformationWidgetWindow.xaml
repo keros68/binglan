@@ -22,7 +22,7 @@
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition x:Name="WeatherRow" Height="*"/>
-                <RowDefinition Height="Auto"/>
+                <RowDefinition x:Name="PeripheralRow" Height="Auto"/>
                 <RowDefinition x:Name="FocusAssistantRow" Height="Auto"/>
             </Grid.RowDefinitions>
 
@@ -271,9 +271,10 @@
 
             <Border x:Name="PeripheralBatteryCard"
                     Grid.Row="3"
-                    Margin="10,8,10,8"
-                    Padding="12,7"
+                    Margin="2,2,2,2"
+                    Padding="4,6"
                     VerticalAlignment="Top"
+                    SizeChanged="PeripheralBatteryCard_SizeChanged"
                     Background="{DynamicResource WidgetItemSurfaceBrush}"
                     CornerRadius="{Binding ItemCornerRadius, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}">
                 <StackPanel x:Name="PeripheralBatteryContent">
@@ -298,8 +299,8 @@
                                    Foreground="{Binding WidgetSecondaryTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"/>
                         <Button x:Name="PeripheralBatteryRefreshButton"
                                 Grid.Column="2"
-                                Width="24"
-                                Height="22"
+                                Width="22"
+                                Height="20"
                                 Padding="0"
                                 Opacity="0.7"
                                 Background="Transparent"
@@ -312,7 +313,7 @@
                                 Click="PeripheralBatteryRefresh_Click"/>
                     </Grid>
                     <Grid x:Name="PeripheralBatteryPager"
-                          Margin="0,4,0,0"
+                          Margin="0,2,0,0"
                           SizeChanged="PeripheralBatteryPager_SizeChanged">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto"/>
@@ -321,12 +322,12 @@
                         </Grid.ColumnDefinitions>
                         <Button x:Name="PeripheralBatteryPrevButton"
                                 Grid.Column="0"
-                                Width="18"
+                                Width="16"
                                 Padding="0"
                                 VerticalAlignment="Center"
                                 Background="Transparent"
                                 BorderThickness="0"
-                                FontSize="14"
+                                FontSize="13"
                                 Opacity="0.65"
                                 Content="‹"
                                 ToolTip="向前翻"
@@ -341,12 +342,12 @@
                                     VerticalAlignment="Center"/>
                         <Button x:Name="PeripheralBatteryNextButton"
                                 Grid.Column="2"
-                                Width="18"
+                                Width="16"
                                 Padding="0"
                                 VerticalAlignment="Center"
                                 Background="Transparent"
                                 BorderThickness="0"
-                                FontSize="14"
+                                FontSize="13"
                                 Opacity="0.65"
                                 Content="›"
                                 ToolTip="向后翻"
