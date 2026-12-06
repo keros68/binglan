@@ -47,6 +47,7 @@ public partial class InformationWidgetWindow : WidgetWindowBase
     private readonly Func<bool>? _forcePeripheralBatteryRefresh;
     private readonly DispatcherTimer _peripheralDeviceTimer;
     private HwndSource? _peripheralDeviceSource;
+    private bool _peripheralDeviceWatching;
     private DesktopExperienceState _experience;
     private readonly DispatcherTimer _ambientTimer;
     private DateTimeOffset? _lastWeatherSuccess;
@@ -109,7 +110,11 @@ public partial class InformationWidgetWindow : WidgetWindowBase
             _peripheralDeviceTimer.Stop();
             if (_peripheralDeviceSource is not null)
             {
-                _peripheralDeviceSource.RemoveHook(PeripheralDeviceChangeHook);
+                if (_peripheralDeviceWatching)
+                {
+                    _peripheralDeviceSource.RemoveHook(PeripheralDeviceChangeHook);
+                    _peripheralDeviceWatching = false;
+                }
                 _peripheralDeviceSource = null;
             }
             if (_systemEventsHooked)
@@ -183,7 +188,14 @@ public partial class InformationWidgetWindow : WidgetWindowBase
     private void StartPeripheralWatching()
     {
         _peripheralDeviceSource ??= HwndSource.FromHwnd(new WindowInteropHelper(this).Handle);
-        _peripheralDeviceSource?.AddHook(PeripheralDeviceChangeHook);
+        // Loaded fires again when the card is hidden and shown from settings, and HwndSource
+        // keeps every copy of a hook, so only attach once per source.
+        if (_peripheralDeviceSource is null || _peripheralDeviceWatching)
+        {
+            return;
+        }
+        _peripheralDeviceSource.AddHook(PeripheralDeviceChangeHook);
+        _peripheralDeviceWatching = true;
     }
 
     /// <summary>
