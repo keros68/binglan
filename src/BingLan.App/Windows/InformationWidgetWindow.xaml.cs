@@ -373,6 +373,9 @@ public partial class InformationWidgetWindow : WidgetWindowBase
         SpectrumHost.Visibility = component.IsVisible ? Visibility.Visible : Visibility.Collapsed;
         _spectrumView ??= new AudioSpectrumView();
         SpectrumHost.Content = _spectrumView;
+        // Bars fade as a whole; the colour itself stays untouched so the theme text colour still
+        // decides the hue.
+        SpectrumHost.Opacity = component.SpectrumOpacity;
         _spectrumView.SpectrumBrush = GetComponentTextBrush(component);
         _spectrumView.BarWidth = component.SpectrumBarWidth;
         _spectrumView.SpectrumStyle = component.SpectrumStyle;
@@ -815,12 +818,6 @@ public partial class InformationWidgetWindow : WidgetWindowBase
                 : CreateBrush(
                     component.Appearance.TextColor,
                     ColorContrastRules.ResolveSecondaryTextAlpha(renderedBackgroundOpacity));
-
-    private static SolidColorBrush CreateComponentBackgroundBrush(
-        DesktopComponentState component) =>
-        CreateBrush(
-            component.Appearance.BackgroundColor,
-            component.Appearance.BackgroundOpacity);
 
     private static SolidColorBrush CreateBrush(string colorValue, double opacity)
     {

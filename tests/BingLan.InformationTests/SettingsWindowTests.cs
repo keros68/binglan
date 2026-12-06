@@ -224,6 +224,18 @@ internal static class SettingsWindowTests
             AssertEqual(0.52d, barWidth.Value, "切回音柱应恢复保存的柱宽");
             Click(Require<Button>(window, "ResetSpectrumBarWidthButton"));
             AssertEqual(0.4d, spectrum.SpectrumBarWidth, "恢复默认应立即还原 40% 柱宽");
+            var opacity = Require<Slider>(window, "SpectrumOpacitySlider");
+            Assert(Math.Abs(opacity.Value - 1d) < 0.001d, "频谱不透明度默认 100%");
+            opacity.Value = 0.55d;
+            AssertEqual(0.55d, spectrum.SpectrumOpacity, "不透明度应立即写入组件");
+            window.ShowComponentSettings(DesktopComponentKind.TimeDate);
+            AssertEqual(Visibility.Collapsed, Require<SettingsGroup>(window, "SpectrumSettingsCard").Visibility,
+                "其他卡片不应显示不透明度设置");
+            window.ShowComponentSettings(DesktopComponentKind.AudioVisualizer);
+            Assert(Math.Abs(Require<Slider>(window, "SpectrumOpacitySlider").Value - 0.55d) < 0.001d,
+                "重新选择频谱应带回已保存的不透明度");
+            Click(Require<Button>(window, "ResetSpectrumOpacityButton"));
+            Assert(Math.Abs(spectrum.SpectrumOpacity - 1d) < 0.001d, "恢复默认应还原 100% 不透明度");
             var baseline = Require<CheckBox>(window, "SpectrumBaselineCheckBox");
             var baselineRow = Require<SettingsRow>(window, "SpectrumBaselineThicknessRow");
             var thickness = Require<Slider>(window, "SpectrumBaselineThicknessSlider");

@@ -79,6 +79,7 @@ public sealed class ThemeComponentTokens
     public AudioSpectrumStyle SpectrumStyle { get; set; } = AudioSpectrumStyle.Bars;
     public bool ShowSpectrumBaseline { get; set; } = true;
     public double SpectrumBaselineThickness { get; set; } = DesktopExperienceRules.DefaultSpectrumBaselineThickness;
+    public double SpectrumOpacity { get; set; } = DesktopExperienceRules.DefaultSpectrumOpacity;
     public bool ShowWeatherTopLine { get; set; } = true;
     public double CornerRadius { get; set; } = WidgetAppearanceRules.DefaultCornerRadius;
     public DesktopInformationDensity Density { get; set; } = DesktopInformationDensity.Standard;

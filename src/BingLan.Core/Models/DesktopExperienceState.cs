@@ -43,6 +43,7 @@ public sealed class DesktopComponentState
     private double _spectrumBarWidth = DesktopExperienceRules.DefaultSpectrumBarWidth;
     private AudioSpectrumStyle _spectrumStyle = AudioSpectrumStyle.Bars;
     private double _spectrumBaselineThickness = DesktopExperienceRules.DefaultSpectrumBaselineThickness;
+    private double _spectrumOpacity = DesktopExperienceRules.DefaultSpectrumOpacity;
 
     public DesktopComponentKind Kind { get; set; }
     public bool IsVisible { get; set; } = true;
@@ -108,6 +109,13 @@ public sealed class DesktopComponentState
         set => _spectrumBaselineThickness = DesktopExperienceRules.CoerceSpectrumBaselineThickness(value);
     }
 
+    /// <summary>How strongly the bars show, from 0.15 to 1; silent gaps stay fully transparent.</summary>
+    public double SpectrumOpacity
+    {
+        get => _spectrumOpacity;
+        set => _spectrumOpacity = DesktopExperienceRules.CoerceSpectrumOpacity(value);
+    }
+
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? ExtensionData { get; set; }
 }
@@ -136,6 +144,9 @@ public static class DesktopExperienceRules
     public const double DefaultSpectrumBaselineThickness = 1.25d;
     public const double MinimumSpectrumBaselineThickness = 1d;
     public const double MaximumSpectrumBaselineThickness = 6d;
+    public const double DefaultSpectrumOpacity = 1d;
+    public const double MinimumSpectrumOpacity = 0.15d;
+    public const double MaximumSpectrumOpacity = 1d;
     public const double PresetColumnGap = 12d;
     public const double DefaultWeatherCardHeight = 137d;
     public const double DefaultPerformanceCardHeight = 86d;
@@ -253,6 +264,10 @@ public static class DesktopExperienceRules
     public static double CoerceSpectrumBaselineThickness(double value) => double.IsFinite(value)
         ? Math.Clamp(value, MinimumSpectrumBaselineThickness, MaximumSpectrumBaselineThickness)
         : DefaultSpectrumBaselineThickness;
+
+    public static double CoerceSpectrumOpacity(double value) => double.IsFinite(value)
+        ? Math.Clamp(value, MinimumSpectrumOpacity, MaximumSpectrumOpacity)
+        : DefaultSpectrumOpacity;
 
     public static AudioSpectrumStyle CoerceSpectrumStyle(AudioSpectrumStyle value) =>
         Enum.IsDefined(value) ? value : AudioSpectrumStyle.Bars;

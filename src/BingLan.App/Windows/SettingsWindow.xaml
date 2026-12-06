@@ -1675,6 +1675,29 @@
                                             <TextBlock x:Name="SpectrumBaselineThicknessText" Style="{StaticResource ValueTextStyle}"/>
                                         </StackPanel>
                                     </local:SettingsRow>
+                                    <local:SettingsRow x:Name="SpectrumOpacityRow"
+                                                       Header="不透明度"
+                                                       local:SettingsSearch.Keywords="频谱 音频 不透明度 透明度 浓度 亮度">
+                                        <StackPanel Orientation="Horizontal">
+                                            <Slider x:Name="SpectrumOpacitySlider"
+                                                    Width="160"
+                                                    Minimum="0.15"
+                                                    Maximum="1"
+                                                    Value="1"
+                                                    SmallChange="0.01"
+                                                    LargeChange="0.05"
+                                                    IsSnapToTickEnabled="True"
+                                                    TickFrequency="0.01"
+                                                    AutomationProperties.Name="频谱不透明度"
+                                                    ValueChanged="SpectrumOpacity_ValueChanged"/>
+                                            <TextBlock x:Name="SpectrumOpacityText" Style="{StaticResource ValueTextStyle}"/>
+                                            <Button x:Name="ResetSpectrumOpacityButton"
+                                                    Margin="12,0,0,0"
+                                                    Content="恢复默认"
+                                                    AutomationProperties.Name="恢复默认频谱不透明度"
+                                                    Click="ResetSpectrumOpacity_Click"/>
+                                        </StackPanel>
+                                    </local:SettingsRow>
                                 </local:SettingsGroup>
 
                                 <StackPanel x:Name="DisplayContentSettingsCard"

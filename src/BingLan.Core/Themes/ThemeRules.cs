@@ -94,6 +94,7 @@ public static class ThemeRules
                 SpectrumStyle = component.SpectrumStyle,
                 ShowSpectrumBaseline = component.ShowSpectrumBaseline,
                 SpectrumBaselineThickness = component.SpectrumBaselineThickness,
+                SpectrumOpacity = component.SpectrumOpacity,
                 ShowWeatherTopLine = component.ShowWeatherTopLine,
                 CornerRadius = component.CornerRadius,
                 Density = component.Density,
@@ -250,6 +251,8 @@ public static class ThemeRules
             component.SpectrumStyle = DesktopExperienceRules.CoerceSpectrumStyle(component.SpectrumStyle);
             component.SpectrumBaselineThickness =
                 DesktopExperienceRules.CoerceSpectrumBaselineThickness(component.SpectrumBaselineThickness);
+            component.SpectrumOpacity =
+                DesktopExperienceRules.CoerceSpectrumOpacity(component.SpectrumOpacity);
             component.CornerRadius = WidgetAppearanceRules.CoerceCornerRadius(component.CornerRadius);
             if (!Enum.IsDefined(component.Density))
             {
@@ -523,6 +526,7 @@ public static class ThemeRules
             component.SpectrumStyle = tokens.SpectrumStyle;
             component.ShowSpectrumBaseline = tokens.ShowSpectrumBaseline;
             component.SpectrumBaselineThickness = tokens.SpectrumBaselineThickness;
+            component.SpectrumOpacity = tokens.SpectrumOpacity;
             component.ShowWeatherTopLine = tokens.ShowWeatherTopLine;
             component.CornerRadius = tokens.CornerRadius;
             component.Density = tokens.Density;

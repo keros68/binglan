@@ -735,6 +735,8 @@ public partial class SettingsWindow : Window
             SpectrumBaselineCheckBox.IsChecked = component.ShowSpectrumBaseline;
             SpectrumBaselineThicknessSlider.Value = component.SpectrumBaselineThickness;
             SpectrumBaselineThicknessText.Text = $"{component.SpectrumBaselineThickness:0.##} px";
+            SpectrumOpacitySlider.Value = component.SpectrumOpacity;
+            SpectrumOpacityText.Text = $"{component.SpectrumOpacity * 100:0}%";
             UpdateSpectrumStyleEditor();
             WeatherTopLineCheckBox.IsChecked = component.ShowWeatherTopLine;
             SelectedComponentCenteredCheckBox.IsChecked = component.KeepHorizontallyCentered;
@@ -1388,6 +1390,7 @@ public partial class SettingsWindow : Window
                 component.SpectrumStyle = (AudioSpectrumStyle)SpectrumStyleSelector.SelectedIndex;
                 component.ShowSpectrumBaseline = SpectrumBaselineCheckBox.IsChecked == true;
                 component.SpectrumBaselineThickness = SpectrumBaselineThicknessSlider.Value;
+                component.SpectrumOpacity = SpectrumOpacitySlider.Value;
             }
             if (kind == DesktopComponentKind.Weather)
             {
