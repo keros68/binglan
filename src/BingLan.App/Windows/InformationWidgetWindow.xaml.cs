@@ -1519,9 +1519,13 @@ public partial class InformationWidgetWindow : WidgetWindowBase
             : Visibility.Collapsed;
         // The card grows with the window: give it the leftover height instead of leaving the box
         // pinned to its content size.
-        FocusAssistantRow.Height = showFocusAssistant
-            ? new GridLength(1d, GridUnitType.Star)
-            : new GridLength(0d);
+        // Only the standalone card gets the leftover height. Inside the combined card the weather
+        // row already absorbs it, and two star rows would split the space and squeeze both.
+        FocusAssistantRow.Height = !showFocusAssistant
+            ? new GridLength(0d)
+            : _componentKind == DesktopComponentKind.FocusAssistant
+                ? new GridLength(1d, GridUnitType.Star)
+                : GridLength.Auto;
         if (showFocusAssistant)
         {
             _focusTimer.Start();
