@@ -1755,6 +1755,9 @@ public partial class InformationWidgetWindow : WidgetWindowBase
         PerformanceCard.Visibility = Visibility.Collapsed;
         WeatherCard.Visibility = Visibility.Collapsed;
         PeripheralBatteryCard.Visibility = Visibility.Collapsed;
+        // The focus card shares this window and defaults to visible, so it has to be taken out
+        // too; otherwise the spectrum window draws a 计时 card on top of the bars.
+        FocusAssistantCard.Visibility = Visibility.Collapsed;
         SpectrumHost.Visibility = component.IsVisible ? Visibility.Visible : Visibility.Collapsed;
         _spectrumView ??= new AudioSpectrumView();
         SpectrumHost.Content = _spectrumView;
