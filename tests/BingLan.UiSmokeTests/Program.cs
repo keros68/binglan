@@ -8174,7 +8174,9 @@ internal static class Program
                     && Require<Button>(window, "TopBarSearchHotkeyButton").IsVisible,
                 "跳到搜索热键应切到冰蓝总览卡页并显示热键录制按钮");
 
-            var topBarSearchHit = window.SearchSettings("电量").First();
+            // 外设电量卡加入桌面组件页后，“电量”已经有多个同样合理的命中，改用只在
+            // 顶部信息条页存在的行名来验证跨页跳转。
+            var topBarSearchHit = window.SearchSettings("信息条位置").First();
             Assert(topBarSearchHit.Path.StartsWith("顶部信息", StringComparison.Ordinal),
                 "顶栏设置搜索结果路径应指向独立的顶部信息条页");
             window.OpenSearchResult(topBarSearchHit);
