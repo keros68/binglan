@@ -815,7 +815,11 @@ public sealed partial class WidgetCoordinator : IDisposable
     {
         foreach (var window in _windows.OfType<InformationWidgetWindow>())
         {
-            window.SetAudioSpectrumSuspended(_fullScreenWatcher.IsFullScreenInFront || _gameModeActive);
+            // Only a real full-screen surface (or manual game mode) blanks the bars. A maximised
+            // window also covers the monitor, and treating it as full screen left the spectrum
+            // blank on desktops where one app is always maximised.
+            window.SetAudioSpectrumSuspended(
+                _fullScreenWatcher.IsTrueFullScreenInFront || _gameModeActive);
         }
 
         var hasVisiblePerformanceCard = !_desktopHidden
@@ -1482,7 +1486,8 @@ public sealed partial class WidgetCoordinator : IDisposable
         {
             ShowInTaskbar = false
         };
-        window.SetAudioSpectrumSuspended(_fullScreenWatcher.IsFullScreenInFront || _gameModeActive);
+        window.SetAudioSpectrumSuspended(
+            _fullScreenWatcher.IsTrueFullScreenInFront || _gameModeActive);
         Wire(window);
         _windows.Add(window);
         return window;
