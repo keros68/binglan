@@ -157,9 +157,10 @@
                     Margin="10,8,10,6"
                     Padding="12,7"
                     VerticalAlignment="Top"
+                    SizeChanged="WeatherCard_SizeChanged"
                     Background="{DynamicResource WidgetItemSurfaceBrush}"
                     CornerRadius="{Binding ItemCornerRadius, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}">
-                <Grid>
+                <Grid x:Name="WeatherContent">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
@@ -213,7 +214,7 @@
                                    FontSize="{StaticResource CardFont.DisplayWeather}"
                                    FontWeight="Light"
                                    Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"/>
-                        <Grid Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center">
+                        <Grid x:Name="WeatherTempConditionGap" Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto"/>
                                 <ColumnDefinition Width="*"/>

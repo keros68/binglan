@@ -28,6 +28,9 @@ public partial class InformationWidgetWindow : WidgetWindowBase
     private DateTimeOffset? _lastWeatherSuccess;
     private long _lastClockMinuteKey = long.MinValue;
     private bool _weatherInFlight;
+    /// <summary>Extra growth the weather card applies on top of the font scale as its frame grows.</summary>
+    private double _weatherFitScale = 1d;
+    private bool _applyingWeatherFit;
     private bool _systemEventsHooked;
     private AudioSpectrumView? _spectrumView;
     private HwndSource? _spectrumWheelSource;
@@ -350,17 +353,16 @@ public partial class InformationWidgetWindow : WidgetWindowBase
             : CreateCardShadowEffect(weatherRender!.EffectiveShadow);
         WeatherCard.CornerRadius = new CornerRadius(weather.CornerRadius);
         WeatherCard.Padding = GetCardPadding(weather.Density, true);
-        WeatherCityText.FontSize = 15d * weather.FontScale;
-        WeatherTempText.FontSize = 46d * weather.FontScale;
-        WeatherIconPath.Width = 24d * weather.FontScale;
-        WeatherIconPath.Height = 24d * weather.FontScale;
-        WeatherConditionText.FontSize = 19d * weather.FontScale;
-        var weatherMetaSize = 12d * weather.FontScale;
-        WeatherHighText.FontSize = weatherMetaSize;
-        WeatherLowText.FontSize = weatherMetaSize;
-        WeatherHumidityText.FontSize = weatherMetaSize;
-        WeatherUpdatedText.FontSize = weatherMetaSize;
-        WeatherStatusText.FontSize = 11d * weather.FontScale;
+        // Alone in its window the card takes the whole frame and the text grows into it; as one
+        // section of the combined card it stays a strip that hugs its own content.
+        WeatherCard.VerticalAlignment = isIsolatedWeather
+            ? VerticalAlignment.Stretch
+            : VerticalAlignment.Top;
+        WeatherContent.VerticalAlignment = isIsolatedWeather
+            ? VerticalAlignment.Center
+            : VerticalAlignment.Top;
+        ApplyWeatherFit();
+        ApplyWeatherTypography(weather);
         UpdateClock();
         RefreshMinimumSizeFloor();
     }
@@ -829,6 +831,88 @@ public partial class InformationWidgetWindow : WidgetWindowBase
         var brush = new SolidColorBrush(color);
         brush.Freeze();
         return brush;
+    }
+
+    private void WeatherCard_SizeChanged(object sender, SizeChangedEventArgs e) =>
+        ApplyWeatherFit();
+
+    /// <summary>
+    /// Sizes the weather text from the frame: the card's own minimum height is the reference, so a
+    /// taller window draws every line (city, temperature, condition, details) proportionally larger
+    /// instead of leaving a blank band under the text.
+    /// </summary>
+    private void ApplyWeatherFit()
+    {
+        if (_applyingWeatherFit || _componentKind != DesktopComponentKind.Weather)
+        {
+            return;
+        }
+
+        _applyingWeatherFit = true;
+        try
+        {
+            var fit = MeasureWeatherFitScale();
+            if (Math.Abs(fit - _weatherFitScale) < 0.02d)
+            {
+                return;
+            }
+
+            _weatherFitScale = fit;
+            if (_experience?.GetComponent(DesktopComponentKind.Weather) is { } weather)
+            {
+                ApplyWeatherTypography(weather);
+            }
+        }
+        finally
+        {
+            _applyingWeatherFit = false;
+        }
+    }
+
+    private double MeasureWeatherFitScale()
+    {
+        var hostHeight = BodySurface?.ActualHeight ?? 0d;
+        if (hostHeight <= 1d || _experience?.GetComponent(DesktopComponentKind.Weather) is not { } weather)
+        {
+            return _weatherFitScale;
+        }
+
+        // The weather row leaves 8 DIP above and 6 DIP below the card; the rest is the frame the
+        // text may use.
+        var available = hostHeight - 14d;
+        var reference = DesktopExperienceRules.CalculateWeatherMinHeight(weather.FontScale, weather.Density);
+        if (available <= 1d || reference <= 1d)
+        {
+            return _weatherFitScale;
+        }
+
+        return Math.Clamp(available / reference, 0.85d, 3d);
+    }
+
+    private void ApplyWeatherTypography(DesktopComponentState weather)
+    {
+        var scale = weather.FontScale * _weatherFitScale;
+        // The temperature is already the largest element; letting it grow as fast as the rest
+        // squeezes the condition text off the row, so it takes a gentler slope.
+        var tempScale = weather.FontScale * (1d + ((_weatherFitScale - 1d) * 0.7d));
+        WeatherCityText.FontSize = 15d * scale;
+        WeatherTempText.FontSize = 46d * tempScale;
+        WeatherIconPath.Width = 24d * scale;
+        WeatherIconPath.Height = 24d * scale;
+        WeatherIconPath.Margin = new Thickness(0d, 0d, 8d * scale, 0d);
+        WeatherConditionText.FontSize = 19d * scale;
+        WeatherTempConditionGap.Margin = new Thickness(10d * scale, 0d, 0d, 0d);
+        var metaSize = 12d * scale;
+        WeatherHighText.FontSize = metaSize;
+        WeatherLowText.FontSize = metaSize;
+        WeatherHumidityText.FontSize = metaSize;
+        WeatherUpdatedText.FontSize = metaSize;
+        WeatherStatusText.FontSize = 11d * scale;
+        WeatherTopLine.Margin = new Thickness(0d, 0d, 0d, 7d * scale);
+        WeatherDetailsPanel.Margin = new Thickness(0d, 2d * scale, 0d, 0d);
+        WeatherStatusText.Margin = new Thickness(0d, 1d * scale, 0d, 0d);
+        WeatherRefreshButton.Width = 24d * _weatherFitScale;
+        WeatherRefreshButton.Height = 22d * _weatherFitScale;
     }
 
     private static Thickness GetCardPadding(
