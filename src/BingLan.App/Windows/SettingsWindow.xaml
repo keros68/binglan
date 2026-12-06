@@ -2315,6 +2315,16 @@
                                                 <ComboBoxItem Content="大" Tag="2"/>
                                             </ComboBox>
                                         </local:SettingsRow>
+                                        <local:SettingsRow x:Name="FileBoxCompactTitleRow"
+                                                           Header="紧凑标题"
+                                                           Description="标题字号调小，与列表紧凑风格保持一致"
+                                                           local:SettingsSearch.Keywords="桌面分组盒 分组盒 文件盒 文件收纳盒 围栏 Fences 标题 字号 小字号 紧凑 标题大小">
+                                            <CheckBox x:Name="FileBoxCompactTitleCheckBox"
+                                                      AutomationProperties.Name="紧凑标题"
+                                                      Style="{StaticResource ToggleSwitchStyle}"
+                                                      Checked="FileBoxCompactTitle_Changed"
+                                                      Unchecked="FileBoxCompactTitle_Changed"/>
+                                        </local:SettingsRow>
                                         <local:SettingsRow Header="鼠标离开后自动收起"
                                                            Description="移开后收起为标题条，点标题条可展开"
                                                            local:SettingsSearch.Keywords="桌面分组盒 分组盒 文件盒 文件收纳盒 围栏 Fences 自动收起 折叠 抽屉 5秒 立即收起">

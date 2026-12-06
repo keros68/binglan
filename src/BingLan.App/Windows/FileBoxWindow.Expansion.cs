@@ -31,8 +31,8 @@ public partial class FileBoxWindow
     private void RefreshExpansionLayout()
     {
         var upward = ExpandsUpward;
-        BoxLayout.RowDefinitions[0].Height = upward ? new GridLength(1, GridUnitType.Star) : new GridLength(CollapsedHeight);
-        BoxLayout.RowDefinitions[1].Height = upward ? new GridLength(CollapsedHeight) : new GridLength(1, GridUnitType.Star);
+        BoxLayout.RowDefinitions[0].Height = upward ? new GridLength(1, GridUnitType.Star) : new GridLength(TitleBarHeight);
+        BoxLayout.RowDefinitions[1].Height = upward ? new GridLength(TitleBarHeight) : new GridLength(1, GridUnitType.Star);
         System.Windows.Controls.Grid.SetRow(TitleBarSurface, upward ? 1 : 0);
         System.Windows.Controls.Grid.SetRow(ExpandedBodyHost, upward ? 0 : 1);
         TitleDivider.VerticalAlignment = upward ? VerticalAlignment.Top : VerticalAlignment.Bottom;
@@ -49,11 +49,11 @@ public partial class FileBoxWindow
     {
         if (ExpandsUpward && _foldAnimator.IsAnimating)
         {
-            State.Placement.Top += Math.Max(0d, State.Placement.Height - CollapsedHeight);
+            State.Placement.Top += Math.Max(0d, State.Placement.Height - TitleBarHeight);
             if (CurrentExpansionBounds() is { } bounds)
             {
                 WindowScreenRecovery.RememberLayout(this, State.Placement,
-                    FileBoxExpansionRules.ResolveUpwardCollapsedBounds(bounds, VisualTreeHelper.GetDpi(this).DpiScaleY));
+                    FileBoxExpansionRules.ResolveUpwardCollapsedBounds(bounds, VisualTreeHelper.GetDpi(this).DpiScaleY, TitleBarHeight));
             }
         }
     }
@@ -110,19 +110,19 @@ public partial class FileBoxWindow
                 {
                     element.Visibility = Visibility.Collapsed;
                 }
-                MinHeight = CollapsedHeight;
-                MaxHeight = CollapsedHeight;
-                Height = CollapsedHeight;
+                MinHeight = TitleBarHeight;
+                MaxHeight = TitleBarHeight;
+                Height = TitleBarHeight;
                 if (upward && (!wasCollapsed || wasAnimating))
                 {
                     if (startingBounds is { } bounds)
                     {
                         UpdateEdgeDockPosition(FileBoxExpansionRules.ResolveUpwardCollapsedBounds(
-                            bounds, VisualTreeHelper.GetDpi(this).DpiScaleY));
+                            bounds, VisualTreeHelper.GetDpi(this).DpiScaleY, TitleBarHeight));
                     }
                     else
                     {
-                        Top = startingTop + Math.Max(0d, startingHeight - CollapsedHeight);
+                        Top = startingTop + Math.Max(0d, startingHeight - TitleBarHeight);
                     }
                 }
                 NotifyOverlapLayoutChanged();
@@ -130,7 +130,7 @@ public partial class FileBoxWindow
 
             if (animate && IsLoaded && CardMotionAnimator.IsAnimationEnabled)
             {
-                _foldAnimator.BeginCollapse(CollapsedHeight, bodyElements, CommitCollapsedLayout, upward);
+                _foldAnimator.BeginCollapse(TitleBarHeight, bodyElements, CommitCollapsedLayout, upward);
             }
             else
             {
@@ -169,7 +169,7 @@ public partial class FileBoxWindow
 
             if (animate && IsLoaded && CardMotionAnimator.IsAnimationEnabled)
             {
-                _foldAnimator.BeginExpand(CollapsedHeight, Height, bodyElements, upward);
+                _foldAnimator.BeginExpand(TitleBarHeight, Height, bodyElements, upward);
             }
             else
             {
