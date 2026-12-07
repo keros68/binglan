@@ -14,6 +14,8 @@ internal static class TaskbarFixTests
         TestXamlGuardStartupReconcilesHostAndExplorerCrashes();
         TestXamlGuardCompositeKeyPersistenceAutoClearAndManualReset();
         TestXamlGuardPerExplorerPidSingleAttemptCap();
+        TestXamlGuardWithdrawsFirstLoadThatNeverStarted();
+        TestXamlResidentAttachPlanAndRendezvousLayout();
         TestXamlKnownBadBlocklistAndNonBlocklistedWin11Builds();
         TestXamlFailFastFaultInjectionZeroCrashLoopStateMachine();
         TestXamlGuardUnreadableExistingFileFailsClosedWithoutOverwrite();
@@ -280,8 +282,29 @@ internal static class TaskbarFixTests
             var secondSame = new TaskbarXamlPendingAttempt(key, ExplorerPid: 4001, ExplorerStartUtcTicks: 111_000, HostPid: 8001, StartedAtUtcTicks: t0 + 1000);
             Check(!storeReloaded.TryRecordPreInjectionAttempt(secondSame, out var blocked)
                 && blocked.BlockReason == TaskbarXamlGuardBlockReason.ExplorerPidExhausted
-                && blocked.UserMessage.Contains("安全连接上限", StringComparison.Ordinal),
-                "同一 Explorer PID 第二次尝试必须被拦截并给出安全连接上限提示");
+                && blocked.UserMessage == TaskbarXamlGuardRules.ExplorerPidExhaustedUserMessage,
+                "同一 Explorer PID 第二次加载必须被拦截并给出提示");
+
+            // Handing a new session to the component already loaded in that Explorer is not a
+            // second load: it is allowed, recorded as pending, and watched like a first load.
+            Check(storeReloaded.TryRecordPreRebindAttempt(secondSame, out var rebindDecision) && rebindDecision.Allowed,
+                "组件已在该 Explorer 内时，重连不受单次加载上限拦截");
+            var afterRebindRecord = new TaskbarXamlGuardStore(path).Load();
+            Check(afterRebindRecord.PendingAttempt == secondSame
+                && TaskbarXamlGuardRules.HasAttemptedExplorer(afterRebindRecord, 4001, 111_000),
+                "重连前必须先落盘 PendingAttempt，并保留该 Explorer 的已加载记录");
+            var nextHostStart = new TaskbarXamlGuardStore(path).ReconcileStartup(
+                currentHostPid: 8002,
+                isSameExplorerRunning: (_, _) => false,
+                nowUtcTicks: t0 + 2000,
+                currentFingerprintKey: key);
+            Check(TaskbarXamlGuardRules.IsTrippedForKey(nextHostStart, key),
+                "重连后稳定窗口内 Explorer 退出，下次启动必须熔断该键");
+            Check(!new TaskbarXamlGuardStore(path).TryRecordPreRebindAttempt(
+                    secondSame with { StartedAtUtcTicks = t0 + 3000 }, out var trippedRebind)
+                && trippedRebind.BlockReason == TaskbarXamlGuardBlockReason.Tripped,
+                "熔断命中当前指纹时重连同样被拦截");
+            Check(new TaskbarXamlGuardStore(path).ResetTrippedForKey(key), "清除熔断以继续后续断言");
 
             // New Explorer PID is allowed.
             var newPid = new TaskbarXamlPendingAttempt(key, ExplorerPid: 4002, ExplorerStartUtcTicks: 112_000, HostPid: 8001, StartedAtUtcTicks: t0 + 2000);
@@ -298,6 +321,103 @@ internal static class TaskbarFixTests
         {
             CleanupDir(temp);
         }
+    }
+
+    private static void TestXamlGuardWithdrawsFirstLoadThatNeverStarted()
+    {
+        var temp = CreateTempDir("xaml-guard-withdraw");
+        try
+        {
+            var path = TaskbarXamlGuardStore.PathForDataDirectory(temp);
+            var store = new TaskbarXamlGuardStore(path);
+            var key = SampleFingerprint().ToKey();
+            var t0 = new DateTime(2026, 12, 7, 8, 45, 0, DateTimeKind.Utc).Ticks;
+
+            // The record is written before Explorer is touched. When the load then never starts
+            // (cancelled first, or the per-process gate was not obtained), Explorer is untouched.
+            var attempt = new TaskbarXamlPendingAttempt(key, ExplorerPid: 6001, ExplorerStartUtcTicks: 600_000, HostPid: 9100, StartedAtUtcTicks: t0);
+            Check(store.TryRecordPreInjectionAttempt(attempt, out _), "写入首次加载记录");
+            Check(store.ReleaseAttemptedExplorer(6001, 600_000), "未开始的首次加载应可撤销记录");
+            var withdrawn = new TaskbarXamlGuardStore(path).Load();
+            Check(withdrawn.PendingAttempt is null
+                && withdrawn.TrippedFingerprintKey is null
+                && !TaskbarXamlGuardRules.HasAttemptedExplorer(withdrawn, 6001, 600_000),
+                "撤销后不得残留 PendingAttempt、熔断键或该 Explorer 的已加载记录");
+
+            // The untouched Explorer process keeps its one load.
+            var retry = attempt with { HostPid = 9101, StartedAtUtcTicks = t0 + 1000 };
+            Check(new TaskbarXamlGuardStore(path).TryRecordPreInjectionAttempt(retry, out var retryDecision) && retryDecision.Allowed,
+                "撤销后同一 Explorer PID 仍可进行首次加载");
+
+            // Withdrawing leaves other Explorer processes' records alone and reports when there is nothing to withdraw.
+            var other = new TaskbarXamlPendingAttempt(key, ExplorerPid: 6002, ExplorerStartUtcTicks: 601_000, HostPid: 9101, StartedAtUtcTicks: t0 + 2000);
+            Check(store.ConfirmStability(retry), "确认稳定以清空 PendingAttempt");
+            Check(store.TryRecordPreInjectionAttempt(other, out _), "写入另一个 Explorer 的记录");
+            Check(!store.ReleaseAttemptedExplorer(7777, 1), "没有对应记录时撤销应返回 false");
+            var untouched = new TaskbarXamlGuardStore(path).Load();
+            Check(untouched.PendingAttempt == other
+                && TaskbarXamlGuardRules.HasAttemptedExplorer(untouched, 6001, 600_000)
+                && TaskbarXamlGuardRules.HasAttemptedExplorer(untouched, 6002, 601_000),
+                "撤销不得影响其他 Explorer 的记录与进行中的尝试");
+        }
+        finally
+        {
+            CleanupDir(temp);
+        }
+    }
+
+    private static void TestXamlResidentAttachPlanAndRendezvousLayout()
+    {
+        // A component already in Explorer is reused whatever the records say.
+        Check(TaskbarXamlResidentRules.PlanAttach(residentAvailable: true, explorerAttempted: false, componentLoaded: false)
+                == TaskbarXamlAttachPlan.Rebind
+            && TaskbarXamlResidentRules.PlanAttach(residentAvailable: true, explorerAttempted: true, componentLoaded: true)
+                == TaskbarXamlAttachPlan.Rebind,
+            "常驻组件可用时一律重连，不再加载");
+        // Never loaded before: the one permitted load.
+        Check(TaskbarXamlResidentRules.PlanAttach(residentAvailable: false, explorerAttempted: false, componentLoaded: false)
+                == TaskbarXamlAttachPlan.Inject,
+            "该 Explorer 从未加载过组件时才允许首次加载");
+        // Loaded before but unreachable (on record, or an older version's image is present).
+        Check(TaskbarXamlResidentRules.PlanAttach(residentAvailable: false, explorerAttempted: true, componentLoaded: false)
+                == TaskbarXamlAttachPlan.Unavailable
+            && TaskbarXamlResidentRules.PlanAttach(residentAvailable: false, explorerAttempted: false, componentLoaded: true)
+                == TaskbarXamlAttachPlan.Unavailable,
+            "已加载过但无法重连（有记录，或旧版本组件映像仍在 Explorer 内）时不得再次加载");
+
+        const uint explorer = 4321;
+        Check(TaskbarXamlResidentRules.MappingName(explorer) == @"Local\BingLan.Taskbar.Xaml.Resident.4321"
+            && TaskbarXamlResidentRules.WakeEventName(explorer) == @"Local\BingLan.Taskbar.Xaml.Resident.4321.Wake"
+            && TaskbarXamlResidentRules.BindMutexName(explorer) == @"Local\BingLan.Taskbar.Xaml.Resident.4321.Bind",
+            "常驻握手对象按 Explorer PID 命名，与原生组件一致");
+        Check(TaskbarXamlResidentRules.MappingSize == TaskbarXamlResidentRules.SessionNameOffset
+                + (TaskbarXamlResidentRules.SessionNameCapacity * sizeof(char)),
+            "握手内存大小等于头部加会话名缓冲区");
+
+        Check(TaskbarXamlResidentRules.IsAvailable(TaskbarXamlResidentRules.Protocol, explorer, explorer, TaskbarXamlResidentRules.StateReady)
+            && TaskbarXamlResidentRules.IsAvailable(TaskbarXamlResidentRules.Protocol, explorer, explorer, TaskbarXamlResidentRules.StateBound),
+            "就绪或已绑定的常驻组件可重连");
+        Check(!TaskbarXamlResidentRules.IsAvailable(TaskbarXamlResidentRules.Protocol, explorer, explorer, TaskbarXamlResidentRules.StateStarting)
+            && !TaskbarXamlResidentRules.IsAvailable(TaskbarXamlResidentRules.Protocol, explorer, explorer, 3)
+            && !TaskbarXamlResidentRules.IsAvailable(TaskbarXamlResidentRules.Protocol + 1, explorer, explorer, TaskbarXamlResidentRules.StateReady)
+            && !TaskbarXamlResidentRules.IsAvailable(TaskbarXamlResidentRules.Protocol, explorer + 1, explorer, TaskbarXamlResidentRules.StateReady)
+            && !TaskbarXamlResidentRules.IsAvailable(TaskbarXamlResidentRules.Protocol, 0, 0, TaskbarXamlResidentRules.StateReady),
+            "启动中、失败、协议不符、PID 不符或 PID 为 0 时不可重连");
+        Check(TaskbarXamlResidentRules.IsPublishedBy(TaskbarXamlResidentRules.Protocol, explorer, explorer)
+            && !TaskbarXamlResidentRules.IsPublishedBy(0, explorer, explorer),
+            "任何状态的握手对象都说明该 Explorer 已加载过组件");
+        Check(TaskbarXamlResidentRules.CanRebind(TaskbarXamlResidentRules.StateStarting)
+            && TaskbarXamlResidentRules.CanRebind(TaskbarXamlResidentRules.StateReady)
+            && TaskbarXamlResidentRules.CanRebind(TaskbarXamlResidentRules.StateBound)
+            && !TaskbarXamlResidentRules.CanRebind(3)
+            && !TaskbarXamlResidentRules.IsAvailable(TaskbarXamlResidentRules.StateStarting),
+            "刚加载、仍在启动中的组件按重连处理并等待其就绪；报告失败的组件不可重连");
+
+        var sessionName = @"Local\BingLan.Taskbar.Xaml." + Guid.NewGuid().ToString("N");
+        Check(TaskbarXamlResidentRules.FitsSessionName(sessionName)
+            && !TaskbarXamlResidentRules.FitsSessionName(string.Empty)
+            && !TaskbarXamlResidentRules.FitsSessionName(new string('x', TaskbarXamlResidentRules.SessionNameCapacity)),
+            "会话名须非空且连同结束符放得进握手缓冲区");
     }
 
     private static void TestXamlKnownBadBlocklistAndNonBlocklistedWin11Builds()
@@ -348,7 +468,7 @@ internal static class TaskbarFixTests
         var pidExhausted = TaskbarCompatibility.Assess(TaskbarMode.Transparent, ready with { IsExplorerPidExhausted = true });
         Check(pidExhausted is { IsSupported: true, SubstituteMode: TaskbarMode.Blur }
             && pidExhausted.Reason == TaskbarXamlGuardRules.ExplorerPidExhaustedUserMessage,
-            "IsExplorerPidExhausted=true 应回退到 Blur 并提示安全连接上限");
+            "IsExplorerPidExhausted=true 应回退到 Blur 并给出对应提示");
 
         // Non-transparent modes are unaffected by blocklist / tripped / pid-exhausted.
         Check(TaskbarCompatibility.Assess(TaskbarMode.SmartHide, ready with { IsXamlKeyTripped = true, IsExplorerPidExhausted = true }, blocklist)

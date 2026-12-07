@@ -2941,7 +2941,7 @@ static void TestTaskbarCompatibility()
         "已触发 XAML 熔断的指纹应回退窗口模糊");
     Assert(TaskbarCompatibility.Assess(TaskbarMode.Transparent, ready with { IsExplorerPidExhausted = true })
         is { IsSupported: true, SubstituteMode: TaskbarMode.Blur },
-        "达到单 Explorer PID 连接上限时应回退窗口模糊");
+        "该 Explorer 已加载过组件且无法重连时应回退窗口模糊");
     Assert(TaskbarCompatibility.Assess(TaskbarMode.SmartHide, ready with { WindowsBuild = 26300, WindowsUpdateRevision = 9975 }, knownBad).SubstituteMode is null
         && TaskbarCompatibility.Assess(TaskbarMode.SystemDefault, ready with { WindowsBuild = 26300, WindowsUpdateRevision = 9975 }, knownBad).SubstituteMode is null,
         "原生任务栏的其他模式不需要 XAML 会话");

@@ -9,7 +9,7 @@
 | `src/BingLan.Core` | 核心状态模型、业务规则、主题导出/导入、持久化迁移与离线服务（无 WPF/Win32 依赖） |
 | `src/BingLan.App` | WPF 界面、Win32/Shell/AppBar 适配、托盘面板、窗口协调、应用生命周期，以及内置原生辅件（`TrayContextNative`、`TaskbarGuard`、`ElevatedWindowHelper`） |
 | `src/BingLan.Composition` | 自有轻量 C++/WinRT 组件，调用 Windows Composition 绘制 Dock、把手与浮层的实时毛玻璃和圆角裁剪，并承载事件驱动的本地 SMTC 媒体状态桥接（专用 MTA 线程、扁平 C ABI、退出前显式注销） |
-| `src/BingLan.Taskbar.Xaml` | Windows 11 原生任务栏背景适配 DLL（静态链接 `/MT`，采用跨 Build 运行时节点结构校验、已知坏版本小黑名单与六项持久化崩溃熔断保护 `taskbar-xaml-guard.json`，支持手动重试、禁用与异常恢复） |
+| `src/BingLan.Taskbar.Xaml` | Windows 11 原生任务栏背景适配 DLL（静态链接 `/MT`，采用跨 Build 运行时节点结构校验、已知坏版本小黑名单与六项持久化崩溃熔断保护 `taskbar-xaml-guard.json`，支持手动重试、禁用与异常恢复；对每个 Explorer 进程只加载一次，加载后常驻，宿主重启或模式切回时经命名共享内存重连） |
 | `tests/BingLan.SmokeTests` | 核心模型、迁移、规则与离线服务的无窗口烟雾测试 |
 | `tests/BingLan.DockTests` | Dock 窗口分组、AppBar 几何、智能隐藏与交互规则测试 |
 | `tests/BingLan.UiSmokeTests` | 真实 WPF 窗口、命中测试、DPI、主题与交互回归测试 |
@@ -30,7 +30,7 @@
   - 天气城市由用户手动搜索选择（离线城市库优先，见 [城市数据来源与许可](CITY-DATA.md)），不使用 IP 或设备定位；
   - 默认无遥测；待办、文件路径、应用列表、窗口标题，以及剪贴板内容、正在播放的媒体元数据等本机敏感用户内容默认不上传（涉及联网的可选功能须由用户主动启用并在启用前说明发送范围），其中窗口标题、剪贴板内容、正在播放的媒体元数据等运行期敏感内容默认不明文保存到本地；若未来涉及剪贴板功能，须遵守密码管理器的排除标记（如 `ExcludeClipboardContentFromMonitorProcessing`、`CanIncludeInClipboardHistory`）；
   - 桌面组件默认停留在桌面层，不无条件 `Topmost` 压盖其他程序；待办仅做临期行底淡染，计时卡片的提示音（`-6 dBFS` 内存音频，不写磁盘）与短时非抢焦置顶提醒均默认关闭，且在全屏应用、免打扰（游戏模式）及 Windows 专注助手/勿扰（经 `SHQueryUserNotificationState` 检查 `QUNS_BUSY` / `QUNS_RUNNING_D3D_FULL_SCREEN` / `QUNS_PRESENTATION_MODE` / `QUNS_QUIET_TIME`）期间自动抑制（详见 `AGENTS.md` §5 与 `HOST-04`）；
-  - 任务栏与桌面图标适配支持禁用、正常退出与异常崩溃恢复：Windows 11 原生 XAML 透明已移除 Build/UBR 白名单，改为跨 Build 运行时节点结构校验、已知坏版本小黑名单与六项持久化崩溃熔断保护（运行缓存 `taskbar-xaml-guard.json`：注入前原子写入尝试记录、15 秒稳定窗口内 Explorer 退出即熔断、按 `Build + UBR + Explorer/任务栏模块版本 + 自有 DLL 哈希` 命中 1 次即回退模糊直至键变化或设置页手动「重试透明」、单 Explorer PID 最多调用一次 `InitializeXamlDiagnosticsEx`）；自动隐藏关闭与异常恢复时同步清理 Windows 11 `StuckRects3` 持久化位，并持续检测用户在 Windows 设置中的手动接管；
+  - 任务栏与桌面图标适配支持禁用、正常退出与异常崩溃恢复：Windows 11 原生 XAML 透明已移除 Build/UBR 白名单，改为跨 Build 运行时节点结构校验、已知坏版本小黑名单与六项持久化崩溃熔断保护（运行缓存 `taskbar-xaml-guard.json`：注入前原子写入尝试记录、15 秒稳定窗口内 Explorer 退出即熔断、按 `Build + UBR + Explorer/任务栏模块版本 + 自有 DLL 哈希` 命中 1 次即回退模糊直至键变化或设置页手动「重试透明」、单 Explorer PID 最多调用一次 `InitializeXamlDiagnosticsEx`；组件加载后在该 Explorer 进程内常驻并只订阅一次可视树变化，宿主重启或模式切走再切回时经命名共享内存 `Local\BingLan.Taskbar.Xaml.Resident.<explorerPid>` 握手重连而不再次加载，重连前同样写入尝试记录；Explorer 内已有无法重连的组件（如旧版本留下的映像）时回退模糊直至 Explorer 重启）；自动隐藏关闭与异常恢复时同步清理 Windows 11 `StuckRects3` 持久化位，并持续检测用户在 Windows 设置中的手动接管；
   - 顶栏可选能力约束：电源模块默认关闭，重启/关机走两步确认与非强制 Win32 链路（共用 `SeShutdownPrivilege` 作用域），睡眠调用 `SetSuspendState` 并在不支持时提供原生电源对话框回退；“显示桌面图标时隐藏顶栏”使用 Explorer 范围 WinEvent 事件驱动，在完全隐藏原生任务栏配置/运行/恢复期间自动让位；外设电量支持显式切换 `BatteryHub.exe`、固定路径只读的本机 MyFinder 缓存（`%LOCALAPPDATA%\MyFinderDeviceBattery\wireless-cache.json`，校验重解析点与打开句柄最终路径）或 Windows 原生 CfgMgr32 只读读取（`WindowsPeripheralBatteryReader`，按外设枚举器过滤，与独立外设电量卡片共用刷新计时与 `WM_DEVICECHANGE` 防抖监听），来源选择与路径均不进主题包；顶栏媒体与歌词模块默认关闭，仅在启用后通过 `BingLan.Composition` 原生事件驱动桥监听本地 SMTC 播放状态（不读封面流），本地 `.lrc` 目录经路径穿越与重解析点校验且不进主题包，在线歌词独立开关默认关闭，仅在用户开启后经 HTTPS 请求 `https://lrclib.net` 且只在内存中保留当前单曲歌词。
 
 ## 构建与运行

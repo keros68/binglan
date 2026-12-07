@@ -179,10 +179,13 @@ public static class TaskbarXamlGuardRules
         "此 Windows 环境的任务栏透明已触发保护并回退模糊；可点下方“重试透明”清除记录（若资源管理器未重启，将在重启资源管理器或重新登录后生效）";
 
     public const string ExplorerPidExhaustedUserMessage =
-        "当前资源管理器会话已达到安全连接上限，暂用模糊；重启资源管理器或重新登录后可再次启用透明";
+        "当前资源管理器会话无法重新连接任务栏透明组件，暂用模糊；重启资源管理器或重新登录后可再次启用透明";
 
     public const string RetryClearedAwaitingExplorerRestartUserMessage =
-        "已清除保护记录，但当前资源管理器会话已连接过一次，暂保持模糊；重启资源管理器或重新登录后将自动恢复透明";
+        "已清除保护记录，但当前资源管理器会话无法重新连接任务栏透明组件，暂保持模糊；重启资源管理器或重新登录后将自动恢复透明";
+
+    public const string LoadNotStartedUserMessage =
+        "任务栏透明这次没有启用，暂用模糊；可重新选择透明再试";
 
     public const string PersistenceFailedUserMessage =
         "无法写入任务栏透明保护记录，暂用模糊以保证稳定";
@@ -539,6 +542,22 @@ public sealed class TaskbarXamlGuardStore
 
     public bool TryRecordPreInjectionAttempt(
         TaskbarXamlPendingAttempt attempt,
+        out TaskbarXamlGuardDecision blockedDecision) =>
+        TryRecordAttempt(attempt, reusesLoadedComponent: false, out blockedDecision);
+
+    /// <summary>
+    /// Records an attempt that hands a new session to the component already loaded in this
+    /// Explorer process. No load happens, so the one-load-per-process limit does not apply;
+    /// a tripped key still blocks it and the attempt is watched like a first load.
+    /// </summary>
+    public bool TryRecordPreRebindAttempt(
+        TaskbarXamlPendingAttempt attempt,
+        out TaskbarXamlGuardDecision blockedDecision) =>
+        TryRecordAttempt(attempt, reusesLoadedComponent: true, out blockedDecision);
+
+    private bool TryRecordAttempt(
+        TaskbarXamlPendingAttempt attempt,
+        bool reusesLoadedComponent,
         out TaskbarXamlGuardDecision blockedDecision)
     {
         ArgumentNullException.ThrowIfNull(attempt);
@@ -554,11 +573,18 @@ public sealed class TaskbarXamlGuardStore
             }
 
             var clearedStale = TaskbarXamlGuardRules.ClearTrippedIfKeyChanged(state, attempt.FingerprintKey);
-            var decision = TaskbarXamlGuardRules.Evaluate(
-                state,
-                attempt.FingerprintKey,
-                attempt.ExplorerPid,
-                attempt.ExplorerStartUtcTicks);
+            var decision = reusesLoadedComponent
+                ? TaskbarXamlGuardRules.IsTrippedForKey(state, attempt.FingerprintKey)
+                    ? new TaskbarXamlGuardDecision(
+                        false,
+                        TaskbarXamlGuardBlockReason.Tripped,
+                        TaskbarXamlGuardRules.TrippedUserMessage)
+                    : new TaskbarXamlGuardDecision(true, TaskbarXamlGuardBlockReason.None, string.Empty)
+                : TaskbarXamlGuardRules.Evaluate(
+                    state,
+                    attempt.FingerprintKey,
+                    attempt.ExplorerPid,
+                    attempt.ExplorerStartUtcTicks);
             if (!decision.Allowed)
             {
                 if (clearedStale)
@@ -583,6 +609,33 @@ public sealed class TaskbarXamlGuardStore
 
             blockedDecision = new TaskbarXamlGuardDecision(true, TaskbarXamlGuardBlockReason.None, string.Empty);
             return true;
+        }
+    }
+
+    /// <summary>
+    /// Withdraws the record of a first load that was written but never started, so the
+    /// untouched Explorer process can still be loaded later.
+    /// </summary>
+    public bool ReleaseAttemptedExplorer(uint explorerPid, long explorerStartUtcTicks)
+    {
+        lock (_sync)
+        {
+            if (!TryLoadUnsafe(out var state, out _))
+            {
+                return false;
+            }
+
+            var released = state.AttemptedExplorers.RemoveAll(entry =>
+                entry.ExplorerPid == explorerPid && entry.ExplorerStartUtcTicks == explorerStartUtcTicks) > 0;
+            if (state.PendingAttempt is { } pending
+                && pending.ExplorerPid == explorerPid
+                && pending.ExplorerStartUtcTicks == explorerStartUtcTicks)
+            {
+                state.PendingAttempt = null;
+                released = true;
+            }
+
+            return released && TrySaveUnsafe(state);
         }
     }
 

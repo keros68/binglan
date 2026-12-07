@@ -171,11 +171,15 @@ internal sealed class TaskbarAdapter : IDisposable
                 _isXamlGuardCorrupt = false;
             }
 
-            var pidExhausted = effectiveCleared
-                && explorer != 0
-                && (_attemptedExplorers.Contains((explorer, explorerStart))
+            // The same plan the next apply will make, so the answer shown after a retry matches it.
+            var pidExhausted = false;
+            if (effectiveCleared && explorer != 0)
+            {
+                var explorerAttempted = _attemptedExplorers.Contains((explorer, explorerStart))
                     || (_xamlGuardStore.TryLoad(out var afterState)
-                        && TaskbarXamlGuardRules.HasAttemptedExplorer(afterState, explorer, explorerStart)));
+                        && TaskbarXamlGuardRules.HasAttemptedExplorer(afterState, explorer, explorerStart));
+                pidExhausted = PlanXamlAttach(explorer, explorerAttempted) == TaskbarXamlAttachPlan.Unavailable;
+            }
             if (effectiveCleared)
             {
                 _retryResetAwaitingApply = true;
@@ -596,7 +600,8 @@ internal sealed class TaskbarAdapter : IDisposable
                         FallbackNotice: (string?)null,
                         FingerprintKey: string.Empty,
                         ExplorerStartUtcTicks: 0L,
-                        PidExhaustedFallback: false);
+                        PidExhaustedFallback: false,
+                        Rebind: false);
                 }
 
                 var explorerStart = _ops.ReadExplorerStartUtcTicks(explorer) ?? 0L;
@@ -613,7 +618,8 @@ internal sealed class TaskbarAdapter : IDisposable
                         FallbackNotice: (string?)FormatGuardLoadFailureNotice(loadStatus),
                         FingerprintKey: fingerprintKey,
                         ExplorerStartUtcTicks: explorerStart,
-                        PidExhaustedFallback: false);
+                        PidExhaustedFallback: false,
+                        Rebind: false);
                 }
 
                 _isXamlGuardCorrupt = false;
@@ -627,8 +633,10 @@ internal sealed class TaskbarAdapter : IDisposable
                         && string.Equals(_trippedFingerprintKey, fingerprintKey, StringComparison.Ordinal));
                 _isXamlTransparentTripped = isTripped;
                 _trippedFingerprintKey = isTripped ? fingerprintKey : null;
-                var isPidExhausted = _attemptedExplorers.Contains((explorer, explorerStart))
+                var explorerAttempted = _attemptedExplorers.Contains((explorer, explorerStart))
                     || TaskbarXamlGuardRules.HasAttemptedExplorer(guardState, explorer, explorerStart);
+                var plan = PlanXamlAttach(explorer, explorerAttempted);
+                var isPidExhausted = plan == TaskbarXamlAttachPlan.Unavailable;
 
                 var guardedAssessment = TaskbarCompatibility.Assess(
                     TaskbarMode.Transparent,
@@ -653,7 +661,8 @@ internal sealed class TaskbarAdapter : IDisposable
                         FallbackNotice: (string?)notice,
                         FingerprintKey: fingerprintKey,
                         ExplorerStartUtcTicks: explorerStart,
-                        PidExhaustedFallback: pidExhaustedOnly);
+                        PidExhaustedFallback: pidExhaustedOnly,
+                        Rebind: false);
                 }
 
                 _retryResetAwaitingApply = false;
@@ -662,7 +671,8 @@ internal sealed class TaskbarAdapter : IDisposable
                     FallbackNotice: (string?)null,
                     FingerprintKey: fingerprintKey,
                     ExplorerStartUtcTicks: explorerStart,
-                    PidExhaustedFallback: false);
+                    PidExhaustedFallback: false,
+                    Rebind: plan == TaskbarXamlAttachPlan.Rebind);
             }
         }, cancellationToken);
 
@@ -694,6 +704,8 @@ internal sealed class TaskbarAdapter : IDisposable
 
         var explorerStartUtcTicks = gateCheck.ExplorerStartUtcTicks;
         var fingerprintKey = gateCheck.FingerprintKey;
+        // Explorer already holds the component: hand it this session instead of loading again.
+        var rebind = gateCheck.Rebind;
         var xamlSession = new TaskbarXamlSession(
             Path.GetDirectoryName(_checkpointPath)!,
             explorer,
@@ -743,7 +755,8 @@ internal sealed class TaskbarAdapter : IDisposable
             throw new InvalidOperationException("资源管理器正在重建任务栏");
         }
 
-        // Persist the pre-injection attempt record atomically BEFORE calling InitializeXamlDiagnosticsEx.
+        // Persist the attempt record atomically BEFORE Explorer is touched, whether by the one
+        // InitializeXamlDiagnosticsEx call or by handing a session to the loaded component.
         var preInjection = await Task.Run(() =>
         {
             lock (_systemWriteLock)
@@ -753,7 +766,7 @@ internal sealed class TaskbarAdapter : IDisposable
                     return (Superseded: true, Recorded: false, Notice: string.Empty, PidExhaustedFallback: false);
                 }
 
-                if (_attemptedExplorers.Contains((explorer, explorerStartUtcTicks)))
+                if (!rebind && _attemptedExplorers.Contains((explorer, explorerStartUtcTicks)))
                 {
                     return (Superseded: false, Recorded: false, Notice: TaskbarXamlGuardRules.ExplorerPidExhaustedUserMessage, PidExhaustedFallback: true);
                 }
@@ -764,7 +777,11 @@ internal sealed class TaskbarAdapter : IDisposable
                     explorerStartUtcTicks,
                     _ops.CurrentHostPid(),
                     _ops.UtcNowTicks());
-                if (!_xamlGuardStore.TryRecordPreInjectionAttempt(pendingAttempt, out var blocked))
+                TaskbarXamlGuardDecision blocked;
+                var recorded = rebind
+                    ? _xamlGuardStore.TryRecordPreRebindAttempt(pendingAttempt, out blocked)
+                    : _xamlGuardStore.TryRecordPreInjectionAttempt(pendingAttempt, out blocked);
+                if (!recorded)
                 {
                     _isXamlTransparentTripped = blocked.BlockReason == TaskbarXamlGuardBlockReason.Tripped;
                     if (_isXamlTransparentTripped)
@@ -820,15 +837,18 @@ internal sealed class TaskbarAdapter : IDisposable
         }
 
         string? tripReason = null;
+        var rebindFailed = false;
         try
         {
-            var connectForTests = _ops.ConnectXamlForTests is { } hook
-                ? new Func<int>(() => hook(xamlSession))
-                : null;
+            Func<int>? connect = rebind
+                ? () => _ops.RebindXamlResident(explorer, xamlSession.MappingName, cancellationToken)
+                : _ops.ConnectXamlForTests is { } hook
+                    ? () => hook(xamlSession)
+                    : null;
             await xamlSession.StartAsync(
                 taskbarCount,
                 cancellationToken,
-                connectForTests,
+                connect,
                 _ops.XamlTargetWaitTimeoutForTests);
             cancellationToken.ThrowIfCancellationRequested();
             if (_disposed || version != Volatile.Read(ref _requestVersion))
@@ -853,6 +873,10 @@ internal sealed class TaskbarAdapter : IDisposable
             {
                 _ = TripXamlGuardAsync(fingerprintKey, "ExplorerExitedDuringCanceledConnect");
             }
+            else
+            {
+                await WithdrawUnstartedFirstLoadAsync(xamlSession, rebind, explorer, explorerStartUtcTicks);
+            }
             throw;
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
@@ -865,16 +889,58 @@ internal sealed class TaskbarAdapter : IDisposable
                 {
                     _ = TripXamlGuardAsync(fingerprintKey, "ExplorerExitedDuringCanceledConnect");
                 }
+                else
+                {
+                    await WithdrawUnstartedFirstLoadAsync(xamlSession, rebind, explorer, explorerStartUtcTicks);
+                }
                 if (cancellationToken.IsCancellationRequested)
                 {
                     throw new OperationCanceledException(cancellationToken);
                 }
                 return;
             }
-            Debug.WriteLine($"XAML 任务栏透明启用失败，触发熔断回退模糊：{exception}");
-            tripReason = explorerExited
-                ? "ExplorerExitedDuringConnect"
-                : exception.GetType().Name;
+            Debug.WriteLine($"XAML 任务栏透明启用失败，回退模糊：{exception}");
+            if (explorerExited)
+            {
+                tripReason = "ExplorerExitedDuringConnect";
+            }
+            else if (rebind || xamlSession.TryAbandonLoad())
+            {
+                // Nothing was loaded and Explorer is still running: this Explorer process
+                // stays on blur, and a fresh one gets a first load again. A start that set
+                // out to load but never started the load counts the same.
+                rebindFailed = true;
+            }
+            else
+            {
+                tripReason = exception.GetType().Name;
+            }
+        }
+
+        if (rebindFailed)
+        {
+            var withdrawn = await WithdrawUnstartedFirstLoadAsync(xamlSession, rebind, explorer, explorerStartUtcTicks);
+            await RestoreActiveAsync();
+            cancellationToken.ThrowIfCancellationRequested();
+            if (_disposed || version != Volatile.Read(ref _requestVersion))
+            {
+                return;
+            }
+            await WaitBrieflyForTaskbarsAsync(cancellationToken);
+            await ApplyAccentAsync(
+                TaskbarMode.Blur,
+                TaskbarNativeMethods.AccentEnableBlurBehind,
+                turnOnSystemTransparency: true,
+                notice: withdrawn
+                    ? TaskbarXamlGuardRules.LoadNotStartedUserMessage
+                    : TaskbarXamlGuardRules.ExplorerPidExhaustedUserMessage,
+                version,
+                cancellationToken);
+            if (!withdrawn && ActiveMode == TaskbarMode.Blur && !_disposed && version == Volatile.Read(ref _requestVersion))
+            {
+                _pidExhaustedExplorer = (explorer, explorerStartUtcTicks);
+            }
+            return;
         }
 
         if (tripReason is not null)
@@ -902,6 +968,61 @@ internal sealed class TaskbarAdapter : IDisposable
         _explorerStartUtcTicks = explorerStartUtcTicks;
         _keepAliveTimer.Start();
         SetStatus(TaskbarMode.Transparent, string.Empty);
+    }
+
+    /// <summary>
+    /// Decides how to reach the component of this Explorer process. A component found without
+    /// a usable rendezvous is looked at once more: another host's load may have finished
+    /// settling in between the two looks.
+    /// </summary>
+    private TaskbarXamlAttachPlan PlanXamlAttach(uint explorer, bool explorerAttempted)
+    {
+        var residentAvailable = _ops.CanRebindXamlResident(explorer);
+        var componentLoaded = !residentAvailable && !explorerAttempted && _ops.IsXamlComponentLoaded(explorer);
+        if (componentLoaded)
+        {
+            residentAvailable = _ops.CanRebindXamlResident(explorer);
+        }
+
+        return TaskbarXamlResidentRules.PlanAttach(residentAvailable, explorerAttempted, componentLoaded);
+    }
+
+    /// <summary>
+    /// A first load that was put on record but never reached Explorer leaves that process
+    /// untouched. The record is withdrawn so the process can still be loaded later; it stays
+    /// when a component is found there after all.
+    /// </summary>
+    private Task<bool> WithdrawUnstartedFirstLoadAsync(
+        TaskbarXamlSession session,
+        bool rebind,
+        uint explorer,
+        long explorerStartUtcTicks)
+    {
+        // Giving the load up first settles it: it is not called after the record is gone.
+        if (rebind || !session.TryAbandonLoad())
+        {
+            return Task.FromResult(false);
+        }
+
+        return Task.Run(() =>
+        {
+            lock (_systemWriteLock)
+            {
+                if (_ops.IsXamlComponentLoaded(explorer))
+                {
+                    return false;
+                }
+
+                // The record on disk decides: while it stands, this Explorer stays unavailable.
+                if (!_xamlGuardStore.ReleaseAttemptedExplorer(explorer, explorerStartUtcTicks))
+                {
+                    return false;
+                }
+
+                _attemptedExplorers.Remove((explorer, explorerStartUtcTicks));
+                return true;
+            }
+        });
     }
 
     private void EnsureStartupGuardReconciledLocked(TaskbarEnvironment environment, string? fingerprintKey = null)
@@ -2344,6 +2465,9 @@ internal sealed class TaskbarPlatformOps
     internal Func<TaskbarEnvironment, TaskbarXamlFingerprint> ReadXamlFingerprint { get; init; } = TaskbarAdapter.ReadXamlFingerprint;
     internal Func<long> UtcNowTicks { get; init; } = () => DateTime.UtcNow.Ticks;
     internal Func<int> CurrentHostPid { get; init; } = () => Environment.ProcessId;
+    internal Func<uint, bool> CanRebindXamlResident { get; init; } = TaskbarXamlResident.CanRebind;
+    internal Func<uint, bool> IsXamlComponentLoaded { get; init; } = TaskbarXamlResident.IsComponentLoaded;
+    internal Func<uint, string, CancellationToken, int> RebindXamlResident { get; init; } = TaskbarXamlResident.Rebind;
     internal Func<TaskbarXamlSession, int>? ConnectXamlForTests { get; init; }
     internal TimeSpan? XamlTargetWaitTimeoutForTests { get; init; }
 }

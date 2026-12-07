@@ -1043,11 +1043,38 @@ internal static class BugFixRegressionTests
             var aliveExplorers = new HashSet<uint> { explorerPid };
             var explorerStarts = new Dictionary<uint, long> { [explorerPid] = explorerStart };
             var connectCalls = 0;
+            var rebindCalls = 0;
             var failFastMode = true;
+            var residentReachable = true;
+            var rebindFails = false;
+            var residentExplorers = new HashSet<uint>();
             var nowTicks = new DateTime(2026, 12, 7, 10, 0, 0, DateTimeKind.Utc).Ticks;
             var fp = new BingLan.Core.Taskbar.TaskbarXamlFingerprint(26100, 3912, "10.0.26100.3912", "10.0.10011.16384", "DEADBEEF");
             var openMappings = new List<System.IO.MemoryMappedFiles.MemoryMappedFile>();
             var openViews = new List<System.IO.MemoryMappedFiles.MemoryMappedViewAccessor>();
+
+            // Stands in for the component inside Explorer taking a session: one armed target,
+            // given back when the host stops requesting it.
+            void SimulateAttach(string mappingName)
+            {
+                var mmf = System.IO.MemoryMappedFiles.MemoryMappedFile.OpenExisting(mappingName);
+                var view = mmf.CreateViewAccessor(0, 32);
+                openMappings.Add(mmf);
+                openViews.Add(view);
+                view.Write(12, 1); // activeTargets = 1
+                _ = Task.Run(() =>
+                {
+                    try
+                    {
+                        while (view.ReadInt32(8) == 1) Thread.Sleep(10);
+                        view.Write(12, 0);
+                        view.Write(16, 1); // stopped = 1 (restored)
+                    }
+                    catch (ObjectDisposedException)
+                    {
+                    }
+                });
+            }
 
             TaskbarPlatformOps CreateOps(int hostPid) => new()
             {
@@ -1059,6 +1086,21 @@ internal static class BugFixRegressionTests
                 IsProcessRunning = pid => aliveExplorers.Contains(pid),
                 ReadExplorerStartUtcTicks = pid => explorerStarts.TryGetValue(pid, out var start) ? start : null,
                 ReadXamlFingerprint = _ => fp,
+                CanRebindXamlResident = pid => residentReachable && residentExplorers.Contains(pid),
+                IsXamlComponentLoaded = _ => false,
+                RebindXamlResident = (pid, mappingName, _) =>
+                {
+                    Interlocked.Increment(ref rebindCalls);
+                    var onDisk = new BingLan.Core.Taskbar.TaskbarXamlGuardStore(guardPath).Load();
+                    Check(onDisk.PendingAttempt is { ExplorerPid: var pendingPid } && pendingPid == pid,
+                        "重连握手之前必须已落盘 PendingAttempt");
+                    if (rebindFails)
+                    {
+                        return unchecked((int)0x80070490);
+                    }
+                    SimulateAttach(mappingName);
+                    return 0;
+                },
                 UtcNowTicks = () => nowTicks,
                 CurrentHostPid = () => hostPid,
                 IsSystemTransparencyEnabled = () => true,
@@ -1086,24 +1128,9 @@ internal static class BugFixRegressionTests
                         return unchecked((int)0x80004005); // E_FAIL
                     }
 
-                    // Simulate healthy native attachment writing ActiveTargets = 1.
-                    var mmf = System.IO.MemoryMappedFiles.MemoryMappedFile.OpenExisting(session.MappingName);
-                    var view = mmf.CreateViewAccessor(0, 32);
-                    openMappings.Add(mmf);
-                    openViews.Add(view);
-                    view.Write(12, 1); // activeTargets = 1
-                    _ = Task.Run(() =>
-                    {
-                        try
-                        {
-                            while (view.ReadInt32(8) == 1) Thread.Sleep(10);
-                            view.Write(12, 0);
-                            view.Write(16, 1); // stopped = 1 (restored)
-                        }
-                        catch (ObjectDisposedException)
-                        {
-                        }
-                    });
+                    // A healthy load: the component settles into this Explorer process.
+                    SimulateAttach(session.MappingName);
+                    residentExplorers.Add(explorerPid);
                     return 0;
                 }
             };
@@ -1159,14 +1186,17 @@ internal static class BugFixRegressionTests
                 Check(connectCalls == 2 && adapter2.ActiveMode == TaskbarMode.Transparent,
                     "已清洁处于透明状态时再次调用 ApplyAsync(Transparent) 不得拆会话重注入");
 
-                // Switching away and back within the SAME Explorer PID must hit per-PID cap -> Blur, 0 new calls.
+                // Switching away and back on the SAME Explorer PID while its component cannot be
+                // reached -> Blur, no second load and no hand-over.
+                residentReachable = false;
                 var toBlur = adapter2.ApplyAsync(TaskbarMode.Blur);
                 pumpUntil(() => toBlur.IsCompleted, "切至 Blur 完成");
                 var backToTransparent = adapter2.ApplyAsync(TaskbarMode.Transparent);
                 pumpUntil(() => backToTransparent.IsCompleted, "同 PID 切回透明完成");
-                Check(connectCalls == 2 && adapter2.ActiveMode == TaskbarMode.Blur
-                    && adapter2.Problem.Contains("安全连接上限", StringComparison.Ordinal),
-                    "同 Explorer PID 切走再切回透明不得第二次调用 InitializeXamlDiagnosticsEx，应回退 Blur 并提示上限");
+                Check(connectCalls == 2 && rebindCalls == 0 && adapter2.ActiveMode == TaskbarMode.Blur
+                    && adapter2.Problem == BingLan.Core.Taskbar.TaskbarXamlGuardRules.ExplorerPidExhaustedUserMessage,
+                    "组件无法重连时，同 Explorer PID 切走再切回透明不得第二次调用 InitializeXamlDiagnosticsEx，应回退 Blur 并给出提示");
+                residentReachable = true;
 
                 // Restarting Explorer after ExplorerPidExhausted fallback must automatically re-enable Transparent on the new PID.
                 aliveExplorers.Remove(explorerPid);
@@ -1179,7 +1209,16 @@ internal static class BugFixRegressionTests
                 pumpUntil(() => adapter2.WaitForPendingXamlFallbackForTests().IsCompleted, "Explorer 重启后自动重连透明完成");
                 pump();
                 Check(connectCalls == 3 && adapter2.ActiveMode == TaskbarMode.Transparent && adapter2.Problem.Length == 0,
-                    $"因单 PID 上限回退模糊后，Explorer 重启必须自动恢复透明（connectCalls={connectCalls}, mode={adapter2.ActiveMode}, problem={adapter2.Problem}）");
+                    $"因无法重连回退模糊后，Explorer 重启必须自动恢复透明（connectCalls={connectCalls}, mode={adapter2.ActiveMode}, problem={adapter2.Problem}）");
+
+                // The component of this Explorer PID can be reached: switching away and back hands it
+                // a new session, with no second load.
+                var awayWithResident = adapter2.ApplyAsync(TaskbarMode.Blur);
+                pumpUntil(() => awayWithResident.IsCompleted, "组件可重连时切至 Blur 完成");
+                var backWithResident = adapter2.ApplyAsync(TaskbarMode.Transparent);
+                pumpUntil(() => backWithResident.IsCompleted, "组件可重连时同 PID 切回透明完成");
+                Check(connectCalls == 3 && rebindCalls == 1 && adapter2.ActiveMode == TaskbarMode.Transparent && adapter2.Problem.Length == 0,
+                    $"组件可重连时，同 Explorer PID 切走再切回应重连为透明且不再加载（connectCalls={connectCalls}, rebindCalls={rebindCalls}, mode={adapter2.ActiveMode}, problem={adapter2.Problem}）");
 
                 // Passing stability window + immediate Dispose must leave PendingAttempt cleared on disk (no false trip on next start).
                 nowTicks += TimeSpan.FromSeconds(16).Ticks;
@@ -1188,6 +1227,27 @@ internal static class BugFixRegressionTests
                 var afterCleanDispose = new BingLan.Core.Taskbar.TaskbarXamlGuardStore(guardPath).Load();
                 Check(afterCleanDispose.PendingAttempt is null && afterCleanDispose.TrippedFingerprintKey is null,
                     "通过稳定窗口后立刻退出不得在磁盘残留未确认 PendingAttempt 或误触发熔断");
+
+                // A restarted host takes over the component of the same Explorer PID, again without a load.
+                using var adapter3 = new TaskbarAdapter(cp, ops: CreateOps(hostPid: 7003));
+                var afterHostRestart = adapter3.ApplyAsync(TaskbarMode.Transparent);
+                pumpUntil(() => afterHostRestart.IsCompleted, "宿主重启后重连完成");
+                Check(connectCalls == 3 && rebindCalls == 2 && adapter3.ActiveMode == TaskbarMode.Transparent && adapter3.Problem.Length == 0,
+                    $"宿主重启后应重连同一 Explorer PID 内的组件且不再加载（connectCalls={connectCalls}, rebindCalls={rebindCalls}, mode={adapter3.ActiveMode}, problem={adapter3.Problem}）");
+
+                // A hand-over that fails while Explorer keeps running falls back to blur without tripping the breaker.
+                rebindFails = true;
+                var awayBeforeFailure = adapter3.ApplyAsync(TaskbarMode.Blur);
+                pumpUntil(() => awayBeforeFailure.IsCompleted, "重连失败前切至 Blur 完成");
+                var failedRebind = adapter3.ApplyAsync(TaskbarMode.Transparent);
+                pumpUntil(() => failedRebind.IsCompleted, "重连失败回退完成");
+                Check(connectCalls == 3 && rebindCalls == 3 && adapter3.ActiveMode == TaskbarMode.Blur
+                    && !adapter3.IsXamlTransparentTripped
+                    && adapter3.Problem == BingLan.Core.Taskbar.TaskbarXamlGuardRules.ExplorerPidExhaustedUserMessage,
+                    $"重连失败且 Explorer 仍在时应回退 Blur、不熔断、不加载（connectCalls={connectCalls}, rebindCalls={rebindCalls}, mode={adapter3.ActiveMode}, tripped={adapter3.IsXamlTransparentTripped}, problem={adapter3.Problem}）");
+                var afterFailedRebind = new BingLan.Core.Taskbar.TaskbarXamlGuardStore(guardPath).Load();
+                Check(afterFailedRebind.PendingAttempt is null && afterFailedRebind.TrippedFingerprintKey is null,
+                    "重连失败后不得残留 PendingAttempt 或熔断键");
             }
             finally
             {
@@ -1304,6 +1364,8 @@ internal static class BugFixRegressionTests
                 IsProcessRunning = pid => pid == explorerPid,
                 ReadExplorerStartUtcTicks = pid => pid == explorerPid ? explorerStart : null,
                 ReadXamlFingerprint = _ => fp,
+                CanRebindXamlResident = _ => false,
+                IsXamlComponentLoaded = _ => false,
                 UtcNowTicks = () => new DateTime(2026, 12, 7, 13, 0, 0, DateTimeKind.Utc).Ticks,
                 CurrentHostPid = () => 7300,
                 IsSystemTransparencyEnabled = () => true,
@@ -1378,6 +1440,8 @@ internal static class BugFixRegressionTests
                 IsProcessRunning = pid => aliveExplorers.Contains(pid),
                 ReadExplorerStartUtcTicks = pid => explorerStarts.TryGetValue(pid, out var start) ? start : null,
                 ReadXamlFingerprint = _ => fp,
+                CanRebindXamlResident = _ => false,
+                IsXamlComponentLoaded = _ => false,
                 UtcNowTicks = () => nowTicks,
                 CurrentHostPid = () => 7100,
                 IsSystemTransparencyEnabled = () => true,
@@ -1469,6 +1533,8 @@ internal static class BugFixRegressionTests
                 IsProcessRunning = pid => aliveExplorers.Contains(pid),
                 ReadExplorerStartUtcTicks = pid => explorerStarts.TryGetValue(pid, out var start) ? start : null,
                 ReadXamlFingerprint = _ => fp,
+                CanRebindXamlResident = _ => false,
+                IsXamlComponentLoaded = _ => false,
                 UtcNowTicks = () => nowTicks,
                 CurrentHostPid = () => 7400,
                 IsSystemTransparencyEnabled = () => true,
@@ -1522,7 +1588,7 @@ internal static class BugFixRegressionTests
                 pumpUntil(() => resetTask.IsCompleted, "异步清除熔断完成");
                 var resetOutcome = resetTask.GetAwaiter().GetResult();
                 Check(resetOutcome.Cleared && resetOutcome.CurrentExplorerPidExhausted && !resetOutcome.BlockedByFutureSchema,
-                    "Explorer 未重启时手动重试应回报已清除且当前 PID 已达上限");
+                    "Explorer 未重启且组件无法重连时，手动重试应回报已清除但当前 Explorer 不可用");
 
                 var reapplySamePid = adapter.ApplyAsync(TaskbarMode.Transparent);
                 pumpUntil(() => reapplySamePid.IsCompleted, "同 PID 重试应用完成");
@@ -1583,6 +1649,8 @@ internal static class BugFixRegressionTests
                 IsProcessRunning = pid => pid == 8201u,
                 ReadExplorerStartUtcTicks = _ => 920_000,
                 ReadXamlFingerprint = _ => fp,
+                CanRebindXamlResident = _ => false,
+                IsXamlComponentLoaded = _ => false,
                 UtcNowTicks = () => nowTicks,
                 CurrentHostPid = () => 7401,
                 IsSystemTransparencyEnabled = () => true,
