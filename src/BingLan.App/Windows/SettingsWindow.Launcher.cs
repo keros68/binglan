@@ -17,6 +17,23 @@ public partial class SettingsWindow
     private void InitializeLauncherLook()
     {
         LoadLauncherEnabled();
+        if (LauncherPage is not null)
+        {
+            LauncherPage.IsVisibleChanged += (_, _) =>
+            {
+                if (!_isClosed && LauncherPage.IsVisible)
+                {
+                    RefreshLauncherHiddenAppsUi();
+                }
+            };
+        }
+        Activated += (_, _) =>
+        {
+            if (!_isClosed && LauncherPage?.IsVisible == true)
+            {
+                RefreshLauncherHiddenAppsUi();
+            }
+        };
         PaletteSwatches.Fill(LauncherPaletteSwatches, palette => ApplyLauncherColor(palette.Body));
         LoadLauncherLook();
     }
@@ -54,6 +71,12 @@ public partial class SettingsWindow
                 LauncherAutoFrequentCheckBox.IsChecked = _maintenance.IsLauncherAutoFrequentApps();
                 LauncherAutoFrequentCheckBox.IsEnabled = enabled;
             }
+            if (LauncherHideSystemToolsCheckBox is not null)
+            {
+                LauncherHideSystemToolsCheckBox.IsChecked = _maintenance.IsLauncherHideSystemTools();
+                LauncherHideSystemToolsCheckBox.IsEnabled = enabled;
+            }
+            RefreshLauncherHiddenAppsUi(enabled);
             if (LauncherFavoriteModeComboBox is not null)
             {
                 LauncherFavoriteModeComboBox.SelectedIndex = (int)_maintenance.GetLauncherFavoriteMode();
@@ -130,6 +153,42 @@ public partial class SettingsWindow
 
         _maintenance.SetLauncherAutoFrequentApps(LauncherAutoFrequentCheckBox.IsChecked == true);
         LoadLauncherEnabled();
+    }
+
+    private void LauncherHideSystemTools_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loadingLauncherEnabled) return;
+
+        _maintenance.SetLauncherHideSystemTools(LauncherHideSystemToolsCheckBox.IsChecked == true);
+        LoadLauncherEnabled();
+    }
+
+    private void LauncherRestoreHiddenApps_Click(object sender, RoutedEventArgs e)
+    {
+        if (_loadingLauncherEnabled) return;
+
+        _maintenance.ClearLauncherHiddenApps();
+        RefreshLauncherHiddenAppsUi();
+    }
+
+    private void RefreshLauncherHiddenAppsUi(bool? launcherEnabled = null)
+    {
+        if (LauncherHiddenAppsRow is null && LauncherRestoreHiddenAppsButton is null)
+        {
+            return;
+        }
+        var enabled = launcherEnabled ?? _maintenance.IsLauncherEnabled();
+        var hiddenCount = Math.Max(0, _maintenance.GetLauncherHiddenAppCount());
+        if (LauncherHiddenAppsRow is not null)
+        {
+            LauncherHiddenAppsRow.Description = hiddenCount > 0
+                ? $"已隐藏 {hiddenCount} 个应用，可在总览卡左侧「已隐藏」逐个恢复"
+                : "当前未隐藏应用；在总览卡中右键应用可单独隐藏";
+        }
+        if (LauncherRestoreHiddenAppsButton is not null)
+        {
+            LauncherRestoreHiddenAppsButton.IsEnabled = enabled && hiddenCount > 0;
+        }
     }
 
     private void LauncherFavoriteMode_Changed(object sender, RoutedEventArgs e)

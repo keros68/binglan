@@ -449,6 +449,30 @@
                                     Click="RestoreDesktopMode_Click"/>
                         </Grid>
                     </Border>
+                    <Border x:Name="DesktopModeWindowsAutoHidePanel"
+                            Margin="0,10,0,0"
+                            Padding="14,8,8,8"
+                            Background="{DynamicResource SettingsWarnBrush}"
+                            CornerRadius="12"
+                            Visibility="Collapsed">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock x:Name="DesktopModeWindowsAutoHideText"
+                                       VerticalAlignment="Center"
+                                       FontSize="13"
+                                       TextWrapping="Wrap"
+                                       Foreground="{DynamicResource SettingsWarnTextBrush}"
+                                       Text="Windows 当前开启了“自动隐藏任务栏”，这不是冰蓝桌面设置的。"/>
+                            <Button x:Name="DesktopModeShowTaskbarAlwaysButton"
+                                    Grid.Column="1"
+                                    Margin="12,0,0,0"
+                                    Content="改为始终显示"
+                                    Click="ShowTaskbarAlways_Click"/>
+                        </Grid>
+                    </Border>
 
                     <TextBlock Style="{StaticResource SectionHeaderStyle}" Text="当前状态"/>
                     <local:SettingsGroup x:Name="SchemeSummaryGroup" local:SettingsSearch.Exclude="True">
@@ -2985,6 +3009,24 @@
                                       Checked="LauncherAutoFrequent_Changed"
                                       Unchecked="LauncherAutoFrequent_Changed"/>
                         </local:SettingsRow>
+                        <local:SettingsRow x:Name="LauncherHideSystemToolsRow" Header="总览卡隐藏系统工具"
+                                           Description="在总览卡「全部应用」和左侧「用途分类」中隐藏系统工具类应用，仍可通过搜索框按名称找到"
+                                           local:SettingsSearch.Keywords="冰蓝总览卡 总览卡 系统工具 系统软件 隐藏系统工具 隐藏系统软件 隐藏">
+                            <CheckBox x:Name="LauncherHideSystemToolsCheckBox"
+                                      AutomationProperties.Name="总览卡隐藏系统工具"
+                                      Style="{StaticResource ToggleSwitchStyle}"
+                                      Checked="LauncherHideSystemTools_Changed"
+                                      Unchecked="LauncherHideSystemTools_Changed"/>
+                        </local:SettingsRow>
+                        <local:SettingsRow x:Name="LauncherHiddenAppsRow" Header="总览卡已隐藏应用"
+                                           Description="当前未隐藏应用；在总览卡中右键应用可单独隐藏"
+                                           local:SettingsSearch.Keywords="冰蓝总览卡 总览卡 已隐藏 应用 隐藏应用 恢复显示 全部恢复">
+                            <Button x:Name="LauncherRestoreHiddenAppsButton"
+                                    Content="全部恢复"
+                                    IsEnabled="False"
+                                    AutomationProperties.Name="恢复全部总览卡已隐藏应用"
+                                    Click="LauncherRestoreHiddenApps_Click"/>
+                        </local:SettingsRow>
                     </local:SettingsGroup>
 
                     <Expander x:Name="LauncherMoreFold"
@@ -4103,6 +4145,12 @@
                                            Margin="2,10,0,0"
                                            AutomationProperties.LiveSetting="Polite"
                                            Style="{StaticResource CaptionStyle}"/>
+                                <Button x:Name="TaskbarRetryTransparentButton"
+                                        Margin="2,8,0,0"
+                                        HorizontalAlignment="Left"
+                                        Visibility="Collapsed"
+                                        Content="重试透明"
+                                        Click="TaskbarRetryTransparent_Click"/>
                                 <TextBlock x:Name="TaskbarPositionText" Margin="2,4,0,0"
                                            Visibility="Collapsed" Style="{StaticResource CaptionStyle}"/>
                                 <!-- Windows 自动隐藏开着、而不是冰蓝桌面设置的：说明来源并给出出路。 -->

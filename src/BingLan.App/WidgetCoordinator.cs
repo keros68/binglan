@@ -2207,6 +2207,9 @@ public sealed partial class WidgetCoordinator : IDisposable
             {
                 SetTaskbarFullHide = SetTaskbarFullHide,
                 TaskbarFullHideStatus = ReadTaskbarFullHideStatus,
+                IsTaskbarFullHideActiveOrRestoring = () => _taskbarFullHide.IsActive || _taskbarFullHide.NeedsRestore,
+                IsTaskbarTransparentTripped = () => _taskbar.IsXamlTransparentTripped,
+                RetryTaskbarTransparent = RetryTaskbarTransparent,
                 ForceRefreshPeripheralBattery = () =>
                 {
                     var started = _topBarEnvironment.TryForceRefreshPeripheralBattery();
@@ -2363,6 +2366,24 @@ public sealed partial class WidgetCoordinator : IDisposable
                 {
                     _state.LauncherPreferences.AutoFrequentApps = enabled;
                     ScheduleSave();
+                },
+                IsLauncherHideSystemTools = () => _state.LauncherPreferences.HideSystemToolsInOverview,
+                SetLauncherHideSystemTools = enabled =>
+                {
+                    _state.LauncherPreferences.HideSystemToolsInOverview = enabled;
+                    ScheduleSave();
+                    _launcherPanel?.RefreshAppVisibilityPreferences();
+                },
+                GetLauncherHiddenAppCount = () => _state.LauncherPreferences.HiddenAppKeys.Count,
+                ClearLauncherHiddenApps = () =>
+                {
+                    var cleared = _state.LauncherPreferences.ClearHiddenApps();
+                    if (cleared > 0)
+                    {
+                        ScheduleSave();
+                        _launcherPanel?.RefreshAppVisibilityPreferences();
+                    }
+                    return cleared;
                 },
                 GetLauncherFavoriteMode = () => _state.LauncherPreferences.FavoriteMode,
                 SetLauncherFavoriteMode = mode =>
@@ -3558,6 +3579,16 @@ public sealed partial class WidgetCoordinator : IDisposable
             return (true, $"已开启。关闭后恢复「{DesktopModeRules.GetTaskbarName(_state.Taskbar.Mode)}」。");
         if (_state.Taskbar.FullHide) return (true, _fullHideProblem ?? "正在启用完全隐藏。");
         return (true, _fullHideProblem ?? string.Empty);
+    }
+
+    private void RetryTaskbarTransparent()
+    {
+        _taskbar.ResetXamlBreakerForCurrentKey();
+        if (_state.Taskbar.Mode == TaskbarMode.Transparent && !WantsTaskbarFullHide() && !_taskbarFullHide.NeedsRestore)
+        {
+            _ = ApplyTaskbarModeAsync();
+        }
+        _settingsWindow?.RefreshTaskbarSettings();
     }
 
     private void SetTaskbarFullHide(bool enabled)

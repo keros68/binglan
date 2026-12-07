@@ -58,6 +58,7 @@ Run("启动面板总开关迁移、保存与独立 Dock 偏好", TestLauncherEna
 Run("启动面板分组迁移、多组关联与保存", TestLauncherGroupsPersistence);
 Run("启动面板用途分类、维护入口与人工归类保存", TestLauncherAppCategories);
 Run("总览卡应用身份合并、变体折叠与可读性下限", LauncherIdentityTests.Run);
+Run("总览卡应用隐藏与隐藏系统工具偏好、持久化与主题隐私隔离", LauncherHideTests.RunAll);
 Run("启动面板多屏幕尺寸、缩放与竖屏自适应布局", TestLauncherLayoutBounds);
 Run("卡片按显示器排列记住位置", DisplayLayoutTests.TestPositionPerArrangement);
 Run("按排列记住的位置保存与 v21 迁移", DisplayLayoutTests.TestPersistenceAndMigration);
@@ -191,6 +192,7 @@ Run("频谱逐屏暂停与不透明度、天气宽高自适应缩放与收纳盒
 Run("媒体与歌词：LRC/YRC 解析、自适应时间轴钳制、LRCLIB 响应解析、本地路径安全、默认关闭与主题隔离", LyricsSmtcTests.Run);
 Run("计时卡片：默认关闭与安全迁移、置顶抑制矩阵、倒计时/番茄/提醒规则、使用日志与主题隐私隔离", FocusAssistantTests.Run);
 Run("第三步联合集成：v77→v78 多屏安全迁移与跨模块主题隐私导出隔离", Step3IntegrationTests.Run);
+Run("任务栏 StuckRects3 持久化清理、XAML 六项熔断保护与故障注入防崩溃循环", TaskbarFixTests.Run);
 
 if (failures.Count > 0)
 {
@@ -2915,30 +2917,34 @@ static void TestTaskbarFullHidePersistence()
 
 static void TestTaskbarCompatibility()
 {
-    var ready = new TaskbarEnvironment(26200, false, false, true, null);
+    var ready = new TaskbarEnvironment(26200, false, false, true, null, WindowsUpdateRevision: 3912);
     Assert(TaskbarCompatibility.Assess(TaskbarMode.Transparent, ready).IsSupported, "Windows 11 应支持透明");
     Assert(TaskbarCompatibility.Assess(TaskbarMode.SmartHide, ready).IsSupported, "Windows 11 应支持自动隐藏");
     Assert(TaskbarCompatibility.Assess(TaskbarMode.Blur, ready).IsSupported, "Windows 11 应支持模糊");
-    Assert(TaskbarCompatibility.Assess(TaskbarMode.Transparent,
-        ready with { WindowsBuild = 26300, WindowsUpdateRevision = 9711 }) is { IsSupported: true, SubstituteMode: null },
-        "已验证的 26300.9711 应支持 XAML 透明");
-    var affected = ready with { WindowsBuild = 26300, WindowsUpdateRevision = 9974 };
-    Assert(TaskbarCompatibility.Assess(TaskbarMode.Transparent, affected) is { IsSupported: true, SubstituteMode: null },
-        "真机验证过的 26300.9974 应支持 XAML 透明");
-    Assert(TaskbarCompatibility.Assess(TaskbarMode.Transparent, affected with { WindowsUpdateRevision = null }).SubstituteMode == TaskbarMode.Blur
-        && TaskbarCompatibility.Assess(TaskbarMode.Transparent, affected with { WindowsUpdateRevision = 9975 }).SubstituteMode == TaskbarMode.Blur,
-        "未验证或无法确认的 26300 修订号应使用窗口模糊");
-    Assert(TaskbarCompatibility.Assess(TaskbarMode.SmartHide, affected).SubstituteMode is null
-        && TaskbarCompatibility.Assess(TaskbarMode.SystemDefault, affected).SubstituteMode is null,
-        "原生任务栏的其他模式不需要 XAML 会话");
-    foreach (var build in new[] { 22631, 26100, 30000 })
+    foreach (var build in new[] { 22000, 22621, 22631, 26100, 26200, 26300 })
     {
-        var substituted = TaskbarCompatibility.Assess(TaskbarMode.Transparent, ready with { WindowsBuild = build });
-        Assert(substituted is { IsSupported: true, SubstituteMode: TaskbarMode.Blur } && substituted.Reason.Length > 0,
-            $"未验证的 Windows 11 Build {build} 应以模糊代替透明并说明");
+        var assessed = TaskbarCompatibility.Assess(TaskbarMode.Transparent, ready with { WindowsBuild = build });
+        Assert(assessed is { IsSupported: true, SubstituteMode: null },
+            $"移除白名单后，非黑名单 Windows 11 Build {build} 应支持原生 XAML 透明");
     }
-    Assert(TaskbarCompatibility.Assess(TaskbarMode.Transparent, ready).SubstituteMode is null,
-        "已验证版本的透明不应被替换");
+    var knownBad = new HashSet<(int Build, int? Ubr)> { (26300, 9975), (25999, null) };
+    Assert(TaskbarCompatibility.Assess(TaskbarMode.Transparent,
+        ready with { WindowsBuild = 26300, WindowsUpdateRevision = 9975 }, knownBad)
+        is { IsSupported: true, SubstituteMode: TaskbarMode.Blur },
+        "命中已知坏版本黑名单的 Build+UBR 应回退窗口模糊");
+    Assert(TaskbarCompatibility.Assess(TaskbarMode.Transparent,
+        ready with { WindowsBuild = 25999, WindowsUpdateRevision = 1 }, knownBad)
+        is { IsSupported: true, SubstituteMode: TaskbarMode.Blur },
+        "命中已知坏版本整 Build 黑名单应回退窗口模糊");
+    Assert(TaskbarCompatibility.Assess(TaskbarMode.Transparent, ready with { IsXamlKeyTripped = true })
+        is { IsSupported: true, SubstituteMode: TaskbarMode.Blur },
+        "已触发 XAML 熔断的指纹应回退窗口模糊");
+    Assert(TaskbarCompatibility.Assess(TaskbarMode.Transparent, ready with { IsExplorerPidExhausted = true })
+        is { IsSupported: true, SubstituteMode: TaskbarMode.Blur },
+        "达到单 Explorer PID 连接上限时应回退窗口模糊");
+    Assert(TaskbarCompatibility.Assess(TaskbarMode.SmartHide, ready with { WindowsBuild = 26300, WindowsUpdateRevision = 9975 }, knownBad).SubstituteMode is null
+        && TaskbarCompatibility.Assess(TaskbarMode.SystemDefault, ready with { WindowsBuild = 26300, WindowsUpdateRevision = 9975 }, knownBad).SubstituteMode is null,
+        "原生任务栏的其他模式不需要 XAML 会话");
     Assert(TaskbarCompatibility.Assess(TaskbarMode.Blur, ready with { WindowsBuild = 26100 }).SubstituteMode is null,
         "模糊不应被替换");
     foreach (var mode in new[] { TaskbarMode.Transparent, TaskbarMode.Blur, TaskbarMode.SmartHide })
@@ -2954,12 +2960,12 @@ static void TestTaskbarCompatibility()
         .IsSupported, "Windows 10 对比度主题下不应模糊");
     Assert(!TaskbarCompatibility.Assess(TaskbarMode.Blur, ready with { WindowsBuild = 26100, IsRemoteSession = true })
         .IsSupported, "远程桌面中透明替换前仍先拒绝");
-    Assert(!TaskbarCompatibility.Assess(TaskbarMode.Transparent, ready with { WindowsBuild = 26100, IsHighContrast = true })
-        .IsSupported, "对比度主题下未验证版本的透明不应被替换为模糊");
+    Assert(!TaskbarCompatibility.Assess(TaskbarMode.Transparent, ready with { WindowsBuild = 26100, IsHighContrast = true, IsXamlKeyTripped = true })
+        .IsSupported, "对比度主题下透明应先保持系统默认，不被替换为模糊");
     Assert(TaskbarCompatibility.UsesWin32Taskbar(19045) && !TaskbarCompatibility.UsesWin32Taskbar(22000),
         "Build 22000 起为 XAML 任务栏");
     Assert(TaskbarCompatibility.Assess(TaskbarMode.SmartHide, ready with { WindowsBuild = 30000 }).IsSupported,
-        "透明适配的版本限制不应阻断系统自动隐藏");
+        "透明适配的限制不应阻断系统自动隐藏");
     Assert(
         TaskbarCompatibility.Assess(TaskbarMode.Blur, ready with { IsSystemTransparencyEnabled = false }).IsSupported,
         "系统透明效果关闭时模糊由适配层自行开启，不再拒绝");

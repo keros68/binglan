@@ -347,6 +347,12 @@ public partial class LauncherPanelWindow : Window
         _ = ReloadSnapshotAfterPreferenceChangeAsync();
     }
 
+    internal void RefreshAppVisibilityPreferences()
+    {
+        if (_closed || _dismissing || _snapshot is null) return;
+        Render(_unfilteredRows, preserveSelection: true);
+    }
+
     private async Task ReloadSnapshotAfterPreferenceChangeAsync()
     {
         try
@@ -1557,6 +1563,7 @@ public partial class LauncherPanelWindow : Window
         }
         AddOrganizerMenu(menu, row);
         AddPurposeMenu(menu, row);
+        AddHideAppMenu(menu, row);
         if (SendPath(row.Entry) is { } path)
         {
             var send = new MenuItem { Header = "发送到文件收纳盒" };

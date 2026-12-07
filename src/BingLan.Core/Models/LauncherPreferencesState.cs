@@ -92,6 +92,7 @@ public sealed class LauncherPreferencesState
     public const int MaxFavoriteKeys = 64;
     public const int MaxPinnedFolders = 16;
     public const int MaxOpenCounts = 200;
+    public const int MaxHiddenAppKeys = 256;
 
     public LauncherMainTab LastTab { get; set; } = LauncherMainTab.Apps;
     public LauncherDefaultTab DefaultTab { get; set; } = LauncherDefaultTab.Last;
@@ -110,9 +111,15 @@ public sealed class LauncherPreferencesState
     public bool FilesUseListView { get; set; }
     public bool GroupsUseListView { get; set; }
     public bool UseEverything { get; set; }
+    /// <summary>
+    /// Hides apps categorized as <see cref="LauncherAppCategory.SystemTools"/> from the overview card's
+    /// "全部应用" overview and left-side category list while still keeping them searchable by name.
+    /// </summary>
+    public bool HideSystemToolsInOverview { get; set; }
     public LauncherFavoriteMode FavoriteMode { get; set; } = LauncherFavoriteMode.FollowDock;
     public LauncherBackdropMode BackdropMode { get; set; } = LauncherBackdropMode.LiveWindow;
     public List<string> FavoriteKeys { get; set; } = [];
+    public List<string> HiddenAppKeys { get; set; } = [];
     public List<string> PinnedFolders { get; set; } = [];
     public Dictionary<string, int> OpenCounts { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
@@ -143,6 +150,12 @@ public sealed class LauncherPreferencesState
             .Select(key => key.Trim())
             .Distinct(StringComparer.Ordinal)
             .Take(MaxFavoriteKeys)
+            .ToList();
+        HiddenAppKeys = (HiddenAppKeys ?? [])
+            .Where(key => !string.IsNullOrWhiteSpace(key))
+            .Select(key => key.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Take(MaxHiddenAppKeys)
             .ToList();
         PinnedFolders = (PinnedFolders ?? [])
             .Select(NormalizeFolderPath)
@@ -325,5 +338,91 @@ public sealed class LauncherPreferencesState
             return true;
         }
         return false;
+    }
+
+    public bool IsAppHidden(IEnumerable<string> keys)
+    {
+        if (keys is null || HiddenAppKeys is not { Count: > 0 })
+        {
+            return false;
+        }
+        foreach (var key in keys)
+        {
+            if (string.IsNullOrWhiteSpace(key))
+            {
+                continue;
+            }
+            var trimmed = key.Trim();
+            if (HiddenAppKeys.Any(existing =>
+                !string.IsNullOrWhiteSpace(existing)
+                && string.Equals(existing.Trim(), trimmed, StringComparison.OrdinalIgnoreCase)))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public bool HideApp(string key)
+    {
+        if (string.IsNullOrWhiteSpace(key))
+        {
+            return false;
+        }
+        var trimmed = key.Trim();
+        HiddenAppKeys ??= [];
+        if (HiddenAppKeys.Any(existing =>
+            !string.IsNullOrWhiteSpace(existing)
+            && string.Equals(existing.Trim(), trimmed, StringComparison.OrdinalIgnoreCase)))
+        {
+            return false;
+        }
+        if (HiddenAppKeys.Count >= MaxHiddenAppKeys)
+        {
+            return false;
+        }
+        HiddenAppKeys.Add(trimmed);
+        return true;
+    }
+
+    public bool UnhideApp(string key)
+    {
+        if (string.IsNullOrWhiteSpace(key) || HiddenAppKeys is not { Count: > 0 })
+        {
+            return false;
+        }
+        var trimmed = key.Trim();
+        return HiddenAppKeys.RemoveAll(existing =>
+            !string.IsNullOrWhiteSpace(existing)
+            && string.Equals(existing.Trim(), trimmed, StringComparison.OrdinalIgnoreCase)) > 0;
+    }
+
+    public bool UnhideApp(IEnumerable<string> keys)
+    {
+        if (keys is null || HiddenAppKeys is not { Count: > 0 })
+        {
+            return false;
+        }
+        var targets = keys
+            .Where(key => !string.IsNullOrWhiteSpace(key))
+            .Select(key => key.Trim())
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (targets.Count == 0)
+        {
+            return false;
+        }
+        return HiddenAppKeys.RemoveAll(existing =>
+            !string.IsNullOrWhiteSpace(existing) && targets.Contains(existing.Trim())) > 0;
+    }
+
+    public int ClearHiddenApps()
+    {
+        if (HiddenAppKeys is not { Count: > 0 })
+        {
+            return 0;
+        }
+        var count = HiddenAppKeys.Count;
+        HiddenAppKeys.Clear();
+        return count;
     }
 }

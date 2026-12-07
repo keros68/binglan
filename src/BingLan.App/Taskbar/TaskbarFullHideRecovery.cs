@@ -98,7 +98,15 @@ internal static class TaskbarFullHideRecovery
                 foreach (var window in bars)
                     restored &= TaskbarFullHideWindows.ApplyInput(window, pid, enabled: true);
                 if (restored && journal is not null)
+                {
                     restored = TaskbarFullHideWindows.SetFlags(primary, pid, journal.OriginalAppBarFlags);
+                    if (restored
+                        && (journal.OriginalAppBarFlags & TaskbarNativeMethods.AbsAutoHide) == 0
+                        && TaskbarAdapter.IsAutoHideStored() == true)
+                    {
+                        _ = TaskbarAdapter.TryClearStoredAutoHideBit();
+                    }
+                }
                 foreach (var window in bars)
                 {
                     // Put a show request after any earlier asynchronous hide for this window.

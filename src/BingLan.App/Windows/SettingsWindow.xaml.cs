@@ -238,7 +238,9 @@ public partial class SettingsWindow : Window
         // Back from Windows' own taskbar or visual-effects settings: show what is there now.
         Activated += (_, _) =>
         {
+            if (_isClosed) return;
             LoadTaskbarSettings();
+            LoadDesktopMode();
             RefreshDockHoverMagnificationHint();
         };
         LocationChanged += (_, _) => SettingsSearchPopup.IsOpen = false;
@@ -3581,10 +3583,18 @@ public partial class SettingsWindow : Window
             _ => "系统默认"
         };
         TaskbarStatusText.Text = problem.Length == 0
-            ? $"当前：{activeName}"
+            ? !_taskbarState.FullHide && _taskbarState.Mode == TaskbarMode.SmartHide && activeMode == TaskbarMode.SmartHide
+                ? "当前：自动隐藏（如需任务栏始终显示，请在上方改选“系统默认”或“透明”）"
+                : $"当前：{activeName}"
             : activeMode == TaskbarMode.SystemDefault
                 ? $"当前保持系统默认：{problem}"
                 : $"当前：{activeName}（{problem}）";
+
+        TaskbarRetryTransparentButton.Visibility = !_taskbarState.FullHide
+            && _taskbarState.Mode == TaskbarMode.Transparent
+            && _maintenance.IsTaskbarTransparentTripped?.Invoke() == true
+                ? Visibility.Visible
+                : Visibility.Collapsed;
 
         var mainMonitor = MonitorCatalog.GetAll().FirstOrDefault(monitor => monitor.IsPrimary);
         var edge = mainMonitor is null
@@ -3602,31 +3612,61 @@ public partial class SettingsWindow : Window
         TaskbarPositionText.Text = edgeName is null ? string.Empty : $"主显示器任务栏位于{edgeName}";
 
         // The app owns auto-hide only in the auto-hide mode; anywhere else it is Windows' own.
-        WindowsAutoHidePanel.Visibility = !_taskbarState.FullHide && _taskbarState.Mode != TaskbarMode.SmartHide
-            && Taskbar.TaskbarAdapter.IsWindowsAutoHideOn()
-                ? Visibility.Visible
-                : Visibility.Collapsed;
+        // Skip while SmartHide/FullHide is still restoring asynchronously to avoid a transient flash.
+        var fullHideHoldingOrRestoring = _maintenance.IsTaskbarFullHideActiveOrRestoring?.Invoke() == true;
+        var showResidualWindowsAutoHide = !_taskbarState.FullHide
+            && !fullHideHoldingOrRestoring
+            && _taskbarState.Mode != TaskbarMode.SmartHide
+            && activeMode != TaskbarMode.SmartHide
+            && Taskbar.TaskbarAdapter.IsWindowsAutoHideOn();
+        WindowsAutoHidePanel.Visibility = showResidualWindowsAutoHide
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        DesktopModeWindowsAutoHideText.Text = "Windows 当前开启了“自动隐藏任务栏”，这不是冰蓝桌面设置的。";
+        DesktopModeWindowsAutoHidePanel.Visibility = showResidualWindowsAutoHide
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+    }
+
+    private void TaskbarRetryTransparent_Click(object sender, RoutedEventArgs e)
+    {
+        _maintenance.RetryTaskbarTransparent?.Invoke();
+        LoadTaskbarSettings();
+        LoadDesktopMode();
     }
 
     private void TaskbarFullHide_Changed(object sender, RoutedEventArgs e)
     {
         if (_loadingTaskbar || !IsLoaded) return;
-        _maintenance.SetTaskbarFullHide?.Invoke(TaskbarFullHideCheck.IsChecked == true);
+        var enabled = TaskbarFullHideCheck.IsChecked == true;
+        _maintenance.SetTaskbarFullHide?.Invoke(enabled);
         LoadTaskbarSettings();
+        LoadDesktopMode();
+        if (!enabled && _taskbarState.Mode == TaskbarMode.SmartHide && _taskbarStatus().Problem.Length == 0)
+        {
+            TaskbarStatusText.Text = "已关闭完全隐藏；当前样式仍为“自动隐藏”，如需始终显示请在上方改选“系统默认”或“透明”";
+        }
     }
 
     private void ShowTaskbarAlways_Click(object sender, RoutedEventArgs e)
     {
         var done = Taskbar.TaskbarAdapter.TryShowTaskbarAlways();
         LoadTaskbarSettings();
+        LoadDesktopMode();
         if (!done)
         {
-            TaskbarStatusText.Text = "Windows 没有接受修改，请在 Windows 任务栏设置中手动关闭自动隐藏";
+            const string message = "Windows 没有接受修改，请在 Windows 任务栏设置中手动关闭自动隐藏";
+            TaskbarStatusText.Text = message;
+            DesktopModeWindowsAutoHideText.Text = message;
+            DesktopModeWindowsAutoHidePanel.Visibility = Visibility.Visible;
         }
         else if (Taskbar.TaskbarAdapter.IsAutoHideStored() == true)
         {
             // The live state is off but Windows still stores "hidden" for the next sign-in.
-            TaskbarStatusText.Text = "任务栏已显示；Windows 仍记着自动隐藏，重新登录后可能恢复。请打开 Windows 任务栏设置，把“自动隐藏任务栏”关闭一次";
+            const string message = "任务栏已显示；Windows 仍记着自动隐藏，重新登录后可能恢复。请打开 Windows 任务栏设置，把“自动隐藏任务栏”关闭一次";
+            TaskbarStatusText.Text = message;
+            DesktopModeWindowsAutoHideText.Text = message;
+            DesktopModeWindowsAutoHidePanel.Visibility = Visibility.Visible;
         }
     }
 

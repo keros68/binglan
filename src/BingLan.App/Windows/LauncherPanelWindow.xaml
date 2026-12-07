@@ -610,6 +610,17 @@
                                 </Button>
                                 <TextBlock Text="用途分类" FontSize="11" Margin="9,8,0,3" Foreground="{DynamicResource FloatingGlassMutedBrush}" />
                                 <ItemsControl x:Name="PurposeList" ItemTemplate="{StaticResource NavigationItem}" AutomationProperties.Name="用途分类" />
+                                <Border x:Name="HiddenAppsDivider" Visibility="Collapsed" Margin="8,6,8,6" Height="1"
+                                        Background="{DynamicResource FloatingGlassControlBorderBrush}" />
+                                <Button x:Name="HiddenAppsButton" Visibility="Collapsed" Style="{StaticResource CategoryStyle}" Click="OnHiddenAppsClick"
+                                        AutomationProperties.Name="已隐藏" AutomationProperties.ItemStatus="{Binding SelectionStatus}">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="20" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                        <TextBlock Text="&#xED1A;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12" Foreground="{DynamicResource FloatingGlassMutedBrush}" VerticalAlignment="Center" />
+                                        <TextBlock Grid.Column="1" Text="已隐藏" VerticalAlignment="Center" />
+                                        <TextBlock Grid.Column="2" Text="{Binding CountText}" FontSize="11" Margin="6,0,0,0" Foreground="{DynamicResource FloatingGlassMutedBrush}" VerticalAlignment="Center" />
+                                    </Grid>
+                                </Button>
                             </StackPanel>
 
                             <!-- 文件导航 -->
@@ -693,6 +704,10 @@
                                     <TextBlock Text="收藏文件夹" VerticalAlignment="Center" />
                                 </StackPanel>
                             </Button>
+
+                            <Button x:Name="RestoreHiddenAppsButton" Visibility="Collapsed" Content="全部恢复"
+                                    Padding="10,4" FontSize="12" Margin="0,0,6,0" Click="OnRestoreHiddenAppsClick"
+                                    AutomationProperties.Name="恢复全部已隐藏应用" />
 
                             <Button x:Name="RecentPrivacyButton" Visibility="Collapsed" Content="隐藏最近"
                                     Padding="10,4" FontSize="12" Margin="0,0,6,0" Click="OnToggleRecentPrivacyClick"

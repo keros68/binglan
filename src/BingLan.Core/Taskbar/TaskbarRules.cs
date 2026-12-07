@@ -11,7 +11,9 @@ public sealed record TaskbarEnvironment(
     bool IsRemoteSession,
     bool IsSystemTransparencyEnabled,
     string? CompetingCustomizer,
-    int? WindowsUpdateRevision = null);
+    int? WindowsUpdateRevision = null,
+    bool IsXamlKeyTripped = false,
+    bool IsExplorerPidExhausted = false);
 
 /// <summary>
 /// Whether a mode can be held. <paramref name="Reason"/> is why it cannot, or, when
@@ -33,13 +35,33 @@ public static class TaskbarCompatibility
     public static bool UsesWin32Taskbar(int windowsBuild) => windowsBuild < MinimumWindows11Build;
 
     /// <summary>
-    /// Windows 11 builds the XAML taskbar background was verified on, live, for the
-    /// visual effect, a clean exit, a host crash and an Explorer restart. On other builds
-    /// transparent uses the blur accent instead of trusting an unverified XAML structure.
+    /// Small blocklist of Windows 11 builds (when <c>Ubr</c> is null) or specific
+    /// build+UBR pairs confirmed incompatible with native XAML taskbar background attachment.
+    /// Any other Windows 11 build uses runtime element structure validation plus the
+    /// persistent XAML crash breaker instead of a fixed allowlist.
     /// </summary>
-    public static readonly IReadOnlySet<int> VerifiedTransparentBuilds = new HashSet<int> { 26200, 26300 };
+    public static readonly IReadOnlySet<(int Build, int? Ubr)> KnownBadTransparentVersions =
+        new HashSet<(int Build, int? Ubr)>();
 
-    public static TaskbarCompatibilityResult Assess(TaskbarMode mode, TaskbarEnvironment environment)
+    public static bool IsKnownBadTransparentVersion(
+        int windowsBuild,
+        int? windowsUpdateRevision,
+        IReadOnlySet<(int Build, int? Ubr)>? blocklist = null)
+    {
+        var activeBlocklist = blocklist ?? KnownBadTransparentVersions;
+        if (activeBlocklist.Count == 0)
+        {
+            return false;
+        }
+
+        return activeBlocklist.Contains((windowsBuild, null))
+            || (windowsUpdateRevision is { } ubr && activeBlocklist.Contains((windowsBuild, ubr)));
+    }
+
+    public static TaskbarCompatibilityResult Assess(
+        TaskbarMode mode,
+        TaskbarEnvironment environment,
+        IReadOnlySet<(int Build, int? Ubr)>? knownBadVersions = null)
     {
         ArgumentNullException.ThrowIfNull(environment);
         if (mode == TaskbarMode.SystemDefault)
@@ -67,21 +89,25 @@ public static class TaskbarCompatibility
             return new(false, "对比度主题开启时保持系统默认外观");
         }
 
-        // 26300.9711 and 26300.9974 passed the XAML lifecycle checks (visual effect, normal
-        // exit, host kill and Explorer restart). Other 26300 revisions are unverified:
-        // an earlier adapter made Explorer fail-fast on 26300.9974, so a revision that
-        // was not checked, or cannot be read, falls back to window blur.
-        if (mode == TaskbarMode.Transparent && environment.WindowsBuild == 26300
-            && environment.WindowsUpdateRevision is not (9711 or 9974))
+        if (mode == TaskbarMode.Transparent && !UsesWin32Taskbar(environment.WindowsBuild))
         {
-            return new(true, "此 Windows 修订版暂用模糊，以保持资源管理器稳定", TaskbarMode.Blur);
-        }
+            if (IsKnownBadTransparentVersion(
+                    environment.WindowsBuild,
+                    environment.WindowsUpdateRevision,
+                    knownBadVersions))
+            {
+                return new(true, "此 Windows 版本存在已知任务栏透明兼容问题，暂用模糊代替", TaskbarMode.Blur);
+            }
 
-        if (mode == TaskbarMode.Transparent
-            && !UsesWin32Taskbar(environment.WindowsBuild)
-            && !VerifiedTransparentBuilds.Contains(environment.WindowsBuild))
-        {
-            return new(true, "此 Windows 版本暂用模糊代替透明", TaskbarMode.Blur);
+            if (environment.IsXamlKeyTripped)
+            {
+                return new(true, TaskbarXamlGuardRules.TrippedUserMessage, TaskbarMode.Blur);
+            }
+
+            if (environment.IsExplorerPidExhausted)
+            {
+                return new(true, TaskbarXamlGuardRules.ExplorerPidExhaustedUserMessage, TaskbarMode.Blur);
+            }
         }
 
         // Transparent and blur need the system transparency effects; the adapter turns
@@ -315,4 +341,31 @@ public sealed class TaskbarFailureBreaker(int threshold = 3)
     }
 
     public void Reset() => ConsecutiveFailures = 0;
+}
+
+/// <summary>
+/// Pure bit-level helper for Windows Explorer's <c>StuckRects3\Settings</c> binary blob
+/// so Windows 11 auto-hide persistence desync can be cleared without altering other settings.
+/// </summary>
+public static class TaskbarStuckRectsRules
+{
+    public const int FlagsOffset = 8;
+    public const byte AutoHideBit = 1;
+
+    /// <summary>
+    /// Clears bit 0 at byte index 8 when <paramref name="settings"/> has length &gt; 8 and the
+    /// bit is set, returning a cloned array with all other bytes and bits preserved.
+    /// </summary>
+    public static bool TryClearAutoHideBit(byte[]? settings, out byte[] updated)
+    {
+        if (settings is not { Length: > FlagsOffset } || (settings[FlagsOffset] & AutoHideBit) == 0)
+        {
+            updated = [];
+            return false;
+        }
+
+        updated = (byte[])settings.Clone();
+        updated[FlagsOffset] = (byte)(settings[FlagsOffset] & ~AutoHideBit);
+        return true;
+    }
 }

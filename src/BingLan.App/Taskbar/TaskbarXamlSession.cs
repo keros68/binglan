@@ -32,19 +32,25 @@ internal sealed class TaskbarXamlSession : IDisposable
     private readonly System.Threading.Timer _heartbeat;
     private readonly object _sync = new();
     private readonly string _cacheDirectory;
+    private readonly Func<(nint Window, uint ProcessId)> _readTaskbarIdentity;
     private bool _disposed;
     private bool _stopping;
     private bool _nativeConnectionStarted;
+    private volatile bool _observedExplorerChangedDuringConnect;
     private Task<int>? _connection;
     private volatile uint _explorerProcessId;
 
     [UnmanagedFunctionPointer(CallingConvention.StdCall, CharSet = CharSet.Unicode)]
     private delegate int ConnectDelegate([MarshalAs(UnmanagedType.LPWStr)] string mappingName);
 
-    internal TaskbarXamlSession(string dataDirectory, uint explorerProcessId = 0)
+    internal TaskbarXamlSession(
+        string dataDirectory,
+        uint explorerProcessId = 0,
+        Func<(nint Window, uint ProcessId)>? readTaskbarIdentity = null)
     {
         MappingName = MappingPrefix + Guid.NewGuid().ToString("N");
         _explorerProcessId = explorerProcessId;
+        _readTaskbarIdentity = readTaskbarIdentity ?? TaskbarAdapter.ReadTaskbarIdentity;
         _cacheDirectory = Path.Combine(dataDirectory, "Native");
         _mapping = MemoryMappedFile.CreateNew(MappingName, 32);
         _view = _mapping.CreateViewAccessor(0, 32);
@@ -72,6 +78,18 @@ internal sealed class TaskbarXamlSession : IDisposable
 
     internal string MappingName { get; }
     internal uint ExplorerProcessId => _explorerProcessId;
+    internal bool ObservedExplorerChangedDuringConnect => _observedExplorerChangedDuringConnect;
+
+    internal bool HasNativeError
+    {
+        get
+        {
+            lock (_sync)
+            {
+                return !_disposed && _view.ReadInt32(ErrorOffset) != 0;
+            }
+        }
+    }
 
     internal bool IsActive
     {
@@ -86,7 +104,10 @@ internal sealed class TaskbarXamlSession : IDisposable
     }
 
     internal async Task StartAsync(
-        int expectedTaskbars, CancellationToken cancellationToken, Func<int>? connectForTests = null)
+        int expectedTaskbars,
+        CancellationToken cancellationToken,
+        Func<int>? connectForTests = null,
+        TimeSpan? targetWaitTimeout = null)
     {
         Task<int> connection;
         lock (_sync)
@@ -100,8 +121,9 @@ internal sealed class TaskbarXamlSession : IDisposable
         {
             var result = await connection.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
             Marshal.ThrowExceptionForHR(result);
+            var waitLimit = targetWaitTimeout ?? TimeSpan.FromSeconds(5);
             var watch = Stopwatch.StartNew();
-            while (watch.Elapsed < TimeSpan.FromSeconds(5))
+            while (watch.Elapsed < waitLimit)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 lock (_sync)
@@ -165,17 +187,29 @@ internal sealed class TaskbarXamlSession : IDisposable
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (_stopping) throw new OperationCanceledException(cancellationToken);
-            if (_explorerProcessId != 0 && TaskbarAdapter.ReadTaskbarIdentity().ProcessId != _explorerProcessId)
+            if (_explorerProcessId != 0 && _readTaskbarIdentity().ProcessId != _explorerProcessId)
                 throw new InvalidOperationException("资源管理器正在重建任务栏");
             _nativeConnectionStarted = true;
         }
-        try { return connect(); }
+        var hr = unchecked((int)0x80004005);
+        try
+        {
+            hr = connect();
+            return hr;
+        }
         finally
         {
             if (_explorerProcessId != 0)
             {
-                var current = TaskbarAdapter.ReadTaskbarIdentity().ProcessId;
-                if (current != 0) _explorerProcessId = current;
+                var current = _readTaskbarIdentity().ProcessId;
+                if (current != 0 && current != _explorerProcessId)
+                {
+                    _observedExplorerChangedDuringConnect = true;
+                    if (hr == 0)
+                    {
+                        _explorerProcessId = current;
+                    }
+                }
             }
         }
     }
@@ -215,13 +249,20 @@ internal sealed class TaskbarXamlSession : IDisposable
                 if (_disposed) return TaskbarXamlRestoreResult.Unconfirmed;
                 if (_connection?.IsCompleted == true)
                 {
+                    if (ReadRestoreResult(_view) is { } restored) return restored;
+                    var connectFailed = _connection.IsFaulted
+                        || _connection.IsCanceled
+                        || (_connection.IsCompletedSuccessfully && _connection.Result < 0);
+                    if (connectFailed && _view.ReadInt32(ActiveTargetsOffset) == 0)
+                    {
+                        return TaskbarXamlRestoreResult.Restored;
+                    }
                     if (!checkedExplorer)
                     {
                         checkedExplorer = true;
                         if (ExplorerProcessId != 0 && isExplorerRunning?.Invoke(ExplorerProcessId) == false)
                             return TaskbarXamlRestoreResult.Restored;
                     }
-                    if (ReadRestoreResult(_view) is { } restored) return restored;
                 }
             }
             Thread.Sleep(50);

@@ -91,6 +91,9 @@ public sealed class SettingsMaintenance
 {
     public Action<bool>? SetTaskbarFullHide { get; init; }
     public Func<(bool CanChange, string Status)>? TaskbarFullHideStatus { get; init; }
+    public Func<bool>? IsTaskbarFullHideActiveOrRestoring { get; init; }
+    public Func<bool>? IsTaskbarTransparentTripped { get; init; }
+    public Action? RetryTaskbarTransparent { get; init; }
     public Func<bool>? ForceRefreshPeripheralBattery { get; init; }
     public bool CanChangeStartup { get; init; }
     public Func<bool> IsStartupEnabled { get; init; } = () => false;
@@ -167,6 +170,10 @@ public sealed class SettingsMaintenance
     public Action<BingLan.Core.Models.IconSizeLevel> SetLauncherIconSize { get; init; } = _ => { };
     public Func<bool> IsLauncherAutoFrequentApps { get; init; } = () => true;
     public Action<bool> SetLauncherAutoFrequentApps { get; init; } = _ => { };
+    public Func<bool> IsLauncherHideSystemTools { get; init; } = () => false;
+    public Action<bool> SetLauncherHideSystemTools { get; init; } = _ => { };
+    public Func<int> GetLauncherHiddenAppCount { get; init; } = () => 0;
+    public Func<int> ClearLauncherHiddenApps { get; init; } = () => 0;
     public Func<BingLan.Core.Models.LauncherFavoriteMode> GetLauncherFavoriteMode { get; init; } =
         () => BingLan.Core.Models.LauncherFavoriteMode.FollowDock;
     public Action<BingLan.Core.Models.LauncherFavoriteMode> SetLauncherFavoriteMode { get; init; } = _ => { };

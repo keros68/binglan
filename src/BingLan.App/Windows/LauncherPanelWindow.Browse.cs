@@ -13,13 +13,25 @@ public partial class LauncherPanelWindow
     private static readonly LauncherAppCategory[] Purposes = LauncherAppCategoryRules.OrderedCategories;
     private Dictionary<string, LauncherAppCategory> _effectiveCategories = new(StringComparer.Ordinal);
     private LauncherAppCategory? _purpose;
+    private bool _showingHiddenApps;
     private double _browseOffset;
     private bool _restoreBrowseOffset;
     private bool _iconLoadQueued;
     private int _iconViewVersion;
 
     private ScrollViewer? ResultViewport => ResultsList.Template?.FindName("ResultViewport", ResultsList) as ScrollViewer;
-    private bool IsOverview => _queryWasEmpty && _activeTab == LauncherMainTab.Apps && _purpose is null;
+    private bool IsOverview => _queryWasEmpty && _activeTab == LauncherMainTab.Apps && _purpose is null && !_showingHiddenApps;
+    private bool IsHiddenAppsView => _queryWasEmpty && _activeTab == LauncherMainTab.Apps && _showingHiddenApps;
+
+    private bool IsHiddenApp(PanelRow row) =>
+        row.Entry.Candidate.Kind == TopBarSearchItemKind.App && _preferences.IsAppHidden(row.Keys);
+
+    private bool IsExcludedFromOverview(PanelRow row)
+    {
+        var purpose = PurposeOf(row);
+        return purpose == LauncherAppCategory.Auxiliary
+            || (_preferences.HideSystemToolsInOverview && purpose == LauncherAppCategory.SystemTools);
+    }
 
     private LauncherAppCategory RawPurposeOf(PanelRow row, out bool isManual)
     {
@@ -44,14 +56,16 @@ public partial class LauncherPanelWindow
 
     private void ComputeEffectiveAppCategories(List<PanelRow> rows)
     {
-        var families = LauncherIdentityRules.FindLaunchVariantFamilies(rows
-            .Where(row => row.Entry.Candidate.Kind == TopBarSearchItemKind.App)
+        var visibleApps = rows
+            .Where(row => row.Entry.Candidate.Kind == TopBarSearchItemKind.App && !IsHiddenApp(row))
+            .ToList();
+        var families = LauncherIdentityRules.FindLaunchVariantFamilies(visibleApps
             .Select(row => (
                 row.Entry.Key,
                 LauncherIdentityRules.TargetKey(IdentityOf(row.Entry)),
                 row.StartMenuFolder,
                 LauncherIdentityRules.StripBenignArguments(row.Entry.Pinned?.Arguments).Length > 0)));
-        var apps = rows.Where(row => row.Entry.Candidate.Kind == TopBarSearchItemKind.App)
+        var apps = visibleApps
             .Select(row =>
             {
                 var raw = RawPurposeOf(row, out var isManual);
@@ -162,11 +176,13 @@ public partial class LauncherPanelWindow
         else if (tab == LauncherMainTab.Files)
         {
             _purpose = null;
+            _showingHiddenApps = false;
             _category = null;
         }
         else
         {
             _purpose = null;
+            _showingHiddenApps = false;
             CancelDirectoryLoad();
             EnsureGroupSelected();
         }
@@ -208,6 +224,24 @@ public partial class LauncherPanelWindow
     {
         _activeTab = LauncherMainTab.Apps;
         SelectBrowse(PanelFilter.Apps);
+    }
+
+    private void OnHiddenAppsClick(object sender, RoutedEventArgs args)
+    {
+        _activeTab = LauncherMainTab.Apps;
+        SelectBrowse(PanelFilter.Apps, showHiddenApps: true);
+    }
+
+    private void OnRestoreHiddenAppsClick(object sender, RoutedEventArgs args)
+    {
+        if (_closed || _dismissing || _saveOrganizer is null) return;
+        var restored = _preferences.ClearHiddenApps();
+        if (restored <= 0) return;
+        _showingHiddenApps = false;
+        _browseSource = null;
+        _saveOrganizer();
+        Render(_unfilteredRows, preserveSelection: false);
+        SetStatusText($"已恢复全部 {restored} 个隐藏应用");
     }
 
     private void OnSortByCategoryClick(object sender, RoutedEventArgs args)
@@ -295,7 +329,8 @@ public partial class LauncherPanelWindow
         SelectBrowse(PanelFilter.All, group: category.Key);
     }
 
-    private void SelectBrowse(PanelFilter filter, LauncherAppCategory? purpose = null, string? group = null)
+    private void SelectBrowse(PanelFilter filter, LauncherAppCategory? purpose = null, string? group = null,
+        bool showHiddenApps = false)
     {
         if (group != _category)
         {
@@ -304,7 +339,12 @@ public partial class LauncherPanelWindow
         }
         _filter = _browseFilter = filter;
         _category = group;
-        _purpose = purpose;
+        _purpose = showHiddenApps ? null : purpose;
+        if (_showingHiddenApps != showHiddenApps)
+        {
+            _browseSource = null;
+        }
+        _showingHiddenApps = showHiddenApps;
         _restoreBrowseOffset = false;
         UpdateMainTabButtons();
         Render(_unfilteredRows, preserveSelection: false);
@@ -326,22 +366,34 @@ public partial class LauncherPanelWindow
 
     private void UpdateBrowseNavigation(List<PanelRow> rows, IList<LauncherGroupState> groups)
     {
-        var appRows = rows.Where(row => row.Entry.Candidate.Kind == TopBarSearchItemKind.App).ToList();
-        var normalAppCount = appRows.Count(row => PurposeOf(row) != LauncherAppCategory.Auxiliary);
+        var allAppRows = rows.Where(row => row.Entry.Candidate.Kind == TopBarSearchItemKind.App).ToList();
+        var hiddenAppCount = allAppRows.Count(row => _preferences.IsAppHidden(row.Keys));
+        var appRows = hiddenAppCount > 0
+            ? allAppRows.Where(row => !_preferences.IsAppHidden(row.Keys)).ToList()
+            : allAppRows;
+        var normalAppCount = appRows.Count(row => !IsExcludedFromOverview(row));
         var byPurpose = appRows.ToLookup(PurposeOf);
 
         OverviewButton.DataContext = new CategoryChip(null, "全部应用", IsOverview, null, "\uE80A",
             normalAppCount > 0 ? normalAppCount.ToString() : "");
         var purposeItems = Purposes
-            .Where(purpose => byPurpose[purpose].Any() || purpose == _purpose)
+            .Where(purpose =>
+                !(_preferences.HideSystemToolsInOverview && purpose == LauncherAppCategory.SystemTools && _purpose != purpose)
+                && (byPurpose[purpose].Any() || purpose == _purpose))
             .Select(purpose => new CategoryChip(
                 null,
                 LauncherAppCategoryRules.DisplayName(purpose),
-                _activeTab == LauncherMainTab.Apps && purpose == _purpose,
+                _activeTab == LauncherMainTab.Apps && !_showingHiddenApps && purpose == _purpose,
                 purpose,
                 LauncherAppCategoryRules.Glyph(purpose),
                 byPurpose[purpose].Count().ToString()));
         RefreshNavigation(PurposeList, purposeItems);
+
+        var showHiddenNav = hiddenAppCount > 0;
+        HiddenAppsDivider.Visibility = showHiddenNav ? Visibility.Visible : Visibility.Collapsed;
+        HiddenAppsButton.Visibility = showHiddenNav ? Visibility.Visible : Visibility.Collapsed;
+        HiddenAppsButton.DataContext = new CategoryChip(null, "已隐藏", IsHiddenAppsView, null, "\uED1A",
+            hiddenAppCount > 0 ? hiddenAppCount.ToString() : "");
 
         UpdateFilesNavigation(rows);
 
@@ -414,6 +466,7 @@ public partial class LauncherPanelWindow
         foreach (var purpose in Purposes)
         {
             if (purpose == LauncherAppCategory.Auxiliary) continue;
+            if (_preferences.HideSystemToolsInOverview && purpose == LauncherAppCategory.SystemTools) continue;
             AddSection(items, LauncherAppCategoryRules.DisplayName(purpose), categorized[purpose]);
         }
         return items;
@@ -454,6 +507,11 @@ public partial class LauncherPanelWindow
         AppSortToggle.Visibility = IsOverview ? Visibility.Visible : Visibility.Collapsed;
         SortByCategoryButton.Tag = !_preferences.AppsSortByName ? "Selected" : null;
         SortByNameButton.Tag = _preferences.AppsSortByName ? "Selected" : null;
+
+        RestoreHiddenAppsButton.Visibility = IsHiddenAppsView
+            && _saveOrganizer is not null
+            && _preferences.HiddenAppKeys.Count > 0
+                ? Visibility.Visible : Visibility.Collapsed;
 
         var showFileSort = _activeTab == LauncherMainTab.Files
             && (_folderStack.Count > 0 || _fileMode is FileBrowseMode.FileType or FileBrowseMode.Place);
@@ -521,6 +579,10 @@ public partial class LauncherPanelWindow
     {
         if (_activeTab == LauncherMainTab.Apps)
         {
+            if (_showingHiddenApps)
+            {
+                return ("已隐藏", "右键应用可恢复显示");
+            }
             if (_purpose is { } p)
             {
                 var hint = p == LauncherAppCategory.Unclassified
@@ -541,6 +603,18 @@ public partial class LauncherPanelWindow
     private string ResolveEmptyHint()
     {
         if (!_queryWasEmpty) return _filter == PanelFilter.Groups ? "我的分组中没有匹配项目" : "没有匹配项目";
+        if (_activeTab == LauncherMainTab.Apps)
+        {
+            if (_showingHiddenApps)
+            {
+                return _browseSource is not null ? "当前来源下没有已隐藏应用" : "暂无已隐藏应用";
+            }
+            if (IsOverview && _browseSource is null
+                && (_preferences.HiddenAppKeys.Count > 0 || _preferences.HideSystemToolsInOverview))
+            {
+                return "当前没有可显示应用，可在左侧「已隐藏」或设置中恢复显示";
+            }
+        }
         if (_activeTab == LauncherMainTab.Groups)
         {
             return _category is null ? "点击左侧「新建分组」创建你的第一个工作流分组" : "右键应用或文件可加入此分组";
@@ -602,6 +676,42 @@ public partial class LauncherPanelWindow
         };
         categoryMenu.Items.Add(reset);
         menu.Items.Add(categoryMenu);
+    }
+
+    private void AddHideAppMenu(ContextMenu menu, PanelRow row)
+    {
+        if (row.Entry.Candidate.Kind != TopBarSearchItemKind.App || _saveOrganizer is null) return;
+        if (_preferences.IsAppHidden(row.Keys))
+        {
+            var restore = new MenuItem { Header = "在总览卡中恢复显示" };
+            restore.Click += (_, _) =>
+            {
+                if (!_preferences.UnhideApp(row.Keys)) return;
+                _saveOrganizer();
+                Render(_unfilteredRows, preserveSelection: false);
+                SetStatusText($"已恢复显示「{row.Name}」");
+            };
+            menu.Items.Add(restore);
+        }
+        else
+        {
+            var hide = new MenuItem { Header = "从总览卡隐藏" };
+            hide.Click += (_, _) =>
+            {
+                if (!_preferences.HideApp(row.Entry.Key))
+                {
+                    if (_preferences.HiddenAppKeys.Count >= LauncherPreferencesState.MaxHiddenAppKeys)
+                    {
+                        SetStatusText($"最多可隐藏 {LauncherPreferencesState.MaxHiddenAppKeys} 个应用");
+                    }
+                    return;
+                }
+                _saveOrganizer();
+                Render(_unfilteredRows, preserveSelection: false);
+                SetStatusText($"已从总览卡隐藏「{row.Name}」，可在左侧「已隐藏」恢复");
+            };
+            menu.Items.Add(hide);
+        }
     }
 
     private void OnResultScrollChanged(object sender, ScrollChangedEventArgs args)

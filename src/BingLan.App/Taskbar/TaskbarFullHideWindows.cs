@@ -120,7 +120,13 @@ internal sealed class TaskbarFullHideWindows
         var data = AppBar(primary);
         data.Parameter = flags;
         TaskbarNativeMethods.SHAppBarMessage(AbmSetState, ref data);
-        return ReadFlags(primary) == flags;
+        for (var attempt = 0; attempt < 5; attempt++)
+        {
+            if (!IsSameBar(primary, pid)) return false;
+            if (ReadFlags(primary) == flags) return true;
+            Thread.Sleep(40);
+        }
+        return IsSameBar(primary, pid) && ReadFlags(primary) == flags;
     }
 
     private static TaskbarNativeMethods.AppBarData AppBar(nint primary) =>

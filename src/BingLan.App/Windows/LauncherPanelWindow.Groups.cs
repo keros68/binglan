@@ -36,6 +36,19 @@ public partial class LauncherPanelWindow
         var available = rows.Where(row => !row.Entry.IsSavedFallback
             || row.Keys.Any(savedKeys.Contains)).ToList();
 
+        if (_queryWasEmpty && _activeTab == LauncherMainTab.Apps)
+        {
+            if (_showingHiddenApps && !available.Any(IsHiddenApp))
+            {
+                _showingHiddenApps = false;
+                _browseSource = null;
+            }
+            if (_preferences.HideSystemToolsInOverview && _purpose == LauncherAppCategory.SystemTools)
+            {
+                _purpose = null;
+            }
+        }
+
         if (_queryWasEmpty && _activeTab == LauncherMainTab.Groups)
         {
             EnsureGroupSelected();
@@ -62,10 +75,28 @@ public partial class LauncherPanelWindow
             return null;
         }
 
+        if (IsHiddenAppsView)
+        {
+            SearchScope.Visibility = Visibility.Collapsed;
+            SourceFilter.Visibility = Visibility.Visible;
+            var hiddenRows = available.Where(IsHiddenApp).ToList();
+            var source = UpdateSourceChoices(hiddenRows);
+            SourceFilter.Tag = source.Key is null ? "筛选" : $"来源 · {source.Name}";
+            SourceFilter.ToolTip = source.Key is null ? "按来源筛选" : source.Name;
+            if (source.Key is not null)
+            {
+                hiddenRows = hiddenRows.Where(row => row.Sources.Contains(source.Key, StringComparer.OrdinalIgnoreCase)).ToList();
+            }
+            _rows = hiddenRows;
+            return null;
+        }
+
         var showSourceFilter = !_queryWasEmpty || _activeTab == LauncherMainTab.Apps;
         SourceFilter.Visibility = showSourceFilter ? Visibility.Visible : Visibility.Collapsed;
 
-        var typed = available.Where(row => MatchesFilter(row.Entry, _filter)).ToList();
+        var typed = available
+            .Where(row => MatchesFilter(row.Entry, _filter) && !IsHiddenApp(row))
+            .ToList();
         if (!_queryWasEmpty && _filter == PanelFilter.Groups)
         {
             typed = typed.Where(row => row.Keys.Any(savedKeys.Contains)).ToList();
@@ -112,7 +143,7 @@ public partial class LauncherPanelWindow
             _rows = _queryWasEmpty && _activeTab == LauncherMainTab.Groups
                 ? []
                 : _queryWasEmpty && _activeTab == LauncherMainTab.Apps
-                    ? typed.Where(row => PurposeOf(row) != LauncherAppCategory.Auxiliary).ToList()
+                    ? typed.Where(row => !IsExcludedFromOverview(row)).ToList()
                     : typed;
             return null;
         }
