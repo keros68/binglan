@@ -175,6 +175,12 @@ public sealed partial class PeripheralBatteryWidgetWindow : WidgetWindowBase
             ? updatedAt.ToLocalTime().ToString("HH:mm", CultureInfo.CurrentCulture)
             : string.Empty;
 
+        var hasDevices = snapshot.Devices.Count > 0;
+        PeripheralBatteryPager.Visibility = hasDevices
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        Grid.SetRow(PeripheralBatteryStatusText, hasDevices ? 2 : 1);
+
         var status = BuildStatusText(snapshot);
         PeripheralBatteryStatusText.Text = status;
         PeripheralBatteryStatusText.Visibility = status.Length == 0
@@ -200,7 +206,7 @@ public sealed partial class PeripheralBatteryWidgetWindow : WidgetWindowBase
         {
             PeripheralBatteryStatus.NotConfigured =>
                 string.IsNullOrWhiteSpace(snapshot.ErrorMessage)
-                    ? "未配置数据源（可在顶栏设置中启用本机系统设备）"
+                    ? "未配置数据源（可在外设电量设置中启用本机系统设备）"
                     : snapshot.ErrorMessage,
             PeripheralBatteryStatus.SourceUnavailable =>
                 string.IsNullOrWhiteSpace(snapshot.ErrorMessage) ? "暂不可用" : snapshot.ErrorMessage,

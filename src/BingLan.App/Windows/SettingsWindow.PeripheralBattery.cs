@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Controls;
 using BingLan.App.Interop;
 using BingLan.Core.Models;
 
@@ -7,15 +8,44 @@ namespace BingLan.App.Windows;
 public partial class SettingsWindow
 {
     private int _windowsDevicesProbeVersion;
+    private bool _updatingCardPeripheralSource;
 
     private void LoadPeripheralBatteryComponentEditor(
         DesktopComponentKind kind,
         DesktopComponentState component)
     {
-        PeripheralBatteryHeaderRow.Visibility = kind == DesktopComponentKind.PeripheralBattery
+        var isPeripheral = kind == DesktopComponentKind.PeripheralBattery;
+        PeripheralBatteryCardSettingsSection.Visibility = isPeripheral
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        PeripheralBatteryHeaderRow.Visibility = isPeripheral
             ? Visibility.Visible
             : Visibility.Collapsed;
         PeripheralBatteryHeaderCheckBox.IsChecked = component.ShowPeripheralBatteryHeader;
+
+        if (isPeripheral && _topBarState is { } topBarState)
+        {
+            UpdatePeripheralBatterySourceUi(topBarState);
+        }
+    }
+
+    private void CardPeripheralSource_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loadingComponentEditor || _loadingTopBar || _updatingCardPeripheralSource || _topBarState is not { } state
+            || CardPeripheralSourceComboBox.SelectedItem is not ComboBoxItem { Tag: string tag })
+        {
+            return;
+        }
+
+        var nextSource = ResolvePeripheralBatterySourceTag(tag);
+        if (state.PeripheralBatterySource == nextSource)
+        {
+            return;
+        }
+
+        state.PeripheralBatterySource = nextSource;
+        UpdatePeripheralBatterySourceUi(state);
+        ApplyTopBarChange(DescribePeripheralBatterySourceSwitch(nextSource));
     }
 
     private void ApplyPeripheralBatteryComponentSettings(
@@ -44,29 +74,46 @@ public partial class SettingsWindow
 
     private void UpdateWindowsNativePeripheralBatterySection(TopBarState state, bool isWindowsNative)
     {
-        TopBarWindowsDevicesSection.Visibility = isWindowsNative ? Visibility.Visible : Visibility.Collapsed;
+        var visibility = isWindowsNative ? Visibility.Visible : Visibility.Collapsed;
+        TopBarWindowsDevicesSection.Visibility = visibility;
+        if (CardWindowsDevicesSection is not null)
+        {
+            CardWindowsDevicesSection.Visibility = visibility;
+        }
         if (isWindowsNative)
         {
             _ = RefreshWindowsDevicesProbeAsync(state);
         }
     }
 
+    private void SetWindowsDevicesStatusText(string text)
+    {
+        if (TopBarWindowsDevicesStatusText is not null)
+        {
+            TopBarWindowsDevicesStatusText.Text = text;
+        }
+        if (CardWindowsDevicesStatusText is not null)
+        {
+            CardWindowsDevicesStatusText.Text = text;
+        }
+    }
+
     private async Task RefreshWindowsDevicesProbeAsync(TopBarState state)
     {
         var version = ++_windowsDevicesProbeVersion;
-        if (TopBarWindowsDevicesStatusText is not { } statusText)
+        if (TopBarWindowsDevicesStatusText is null && CardWindowsDevicesStatusText is null)
         {
             return;
         }
 
-        statusText.Text = "状态：正在读取系统设备电量…";
+        SetWindowsDevicesStatusText("状态：正在读取系统设备电量…");
         var snapshot = await Task.Run(() => new WindowsPeripheralBatteryReader().Read());
         if (!IsLoaded || _isClosed || version != _windowsDevicesProbeVersion || !ReferenceEquals(state, _topBarState))
         {
             return;
         }
 
-        statusText.Text = FormatWindowsDevicesStatus(snapshot);
+        SetWindowsDevicesStatusText(FormatWindowsDevicesStatus(snapshot));
     }
 
     private async void TopBarWindowsDevicesReload_Click(object sender, RoutedEventArgs e)
@@ -93,7 +140,7 @@ public partial class SettingsWindow
         if (ReferenceEquals(state, _topBarState)
             && state.PeripheralBatterySource == PeripheralBatterySource.WindowsNative)
         {
-            TopBarWindowsDevicesStatusText.Text = FormatWindowsDevicesStatus(snapshot);
+            SetWindowsDevicesStatusText(FormatWindowsDevicesStatus(snapshot));
         }
     }
 
