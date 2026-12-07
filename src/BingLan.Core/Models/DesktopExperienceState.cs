@@ -19,7 +19,13 @@ public enum DesktopComponentKind
     Performance,
     Todo,
     AudioVisualizer,
-    QuickLaunch
+    QuickLaunch,
+
+    /// <summary>The battery levels of the Bluetooth/HID peripherals Windows reports.</summary>
+    PeripheralBattery,
+
+    /// <summary>Countdown, pomodoro cycle and repeating reminders, one standalone card.</summary>
+    FocusAssistant
 }
 
 public enum DesktopInformationDensity
@@ -63,6 +69,9 @@ public sealed class DesktopComponentState
 
     /// <summary>For the weather card: the thin line above the city.</summary>
     public bool ShowWeatherTopLine { get; set; } = true;
+
+    /// <summary>For the peripheral battery card: its title row with the refresh button.</summary>
+    public bool ShowPeripheralBatteryHeader { get; set; } = true;
 
     /// <summary>Keeps the card in the horizontal middle of its screen.</summary>
     public bool KeepHorizontallyCentered { get; set; }
@@ -150,6 +159,30 @@ public static class DesktopExperienceRules
     public const double PresetColumnGap = 12d;
     public const double DefaultWeatherCardHeight = 137d;
     public const double DefaultPerformanceCardHeight = 86d;
+    public const double DefaultPeripheralBatteryCardHeight = 128d;
+    public const double DefaultFocusAssistantCardHeight = 196d;
+
+    /// <summary>Ring diameter of the focus card's dial.</summary>
+    public const double FocusAssistantRingSize = 96d;
+
+    /// <summary>Diameter of one battery ring in the peripheral battery card at scale 1.0.</summary>
+    public const double PeripheralBatteryRingSize = 44d;
+
+    /// <summary>Total width of one peripheral battery cell (44 DIP ring slot + 3 DIP side margins) at scale 1.0.</summary>
+    public const double PeripheralBatteryItemWidth = 50d;
+
+    /// <summary>Width of one paging arrow button on each side while devices span multiple pages.</summary>
+    public const double PeripheralBatteryArrowWidth = 16d;
+
+    /// <summary>Outer vertical margin reserved around the peripheral battery card (2 DIP top + 2 DIP bottom).</summary>
+    public const double PeripheralBatteryOuterVerticalMargin = 4d;
+
+    /// <summary>Outer horizontal margin reserved around the peripheral battery card (2 DIP left + 2 DIP right).</summary>
+    public const double PeripheralBatteryOuterHorizontalMargin = 4d;
+
+    public const double PeripheralBatteryMinFitScale = 0.85d;
+    public const double PeripheralBatteryMaxFitScale = 3.4d;
+    public const double PeripheralBatteryMinWidth = 72d;
 
     public static IReadOnlyList<DesktopComponentKind> ComponentOrder { get; } =
     [
@@ -159,7 +192,9 @@ public static class DesktopExperienceRules
         DesktopComponentKind.Performance,
         DesktopComponentKind.Todo,
         DesktopComponentKind.AudioVisualizer,
-        DesktopComponentKind.QuickLaunch
+        DesktopComponentKind.QuickLaunch,
+        DesktopComponentKind.PeripheralBattery,
+        DesktopComponentKind.FocusAssistant
     ];
 
     public static DesktopExperienceState CreateDefault() => new()
@@ -176,7 +211,9 @@ public static class DesktopExperienceRules
         {
             Kind = kind,
             IsVisible = kind is not DesktopComponentKind.AudioVisualizer and
-                not DesktopComponentKind.QuickLaunch,
+                not DesktopComponentKind.QuickLaunch and
+                not DesktopComponentKind.PeripheralBattery and
+                not DesktopComponentKind.FocusAssistant,
             Placement = kind switch
             {
                 DesktopComponentKind.TimeDate => Placement(92, 92, 328, 166),
@@ -186,6 +223,10 @@ public static class DesktopExperienceRules
                 DesktopComponentKind.Todo => Placement(92, 517, 328, 300),
                 DesktopComponentKind.AudioVisualizer => Placement(536, 720, 520, 96),
                 DesktopComponentKind.QuickLaunch => Placement(92, 829, 328, 72),
+                DesktopComponentKind.PeripheralBattery =>
+                    Placement(536, 517, 328, DefaultPeripheralBatteryCardHeight),
+                DesktopComponentKind.FocusAssistant =>
+                    Placement(536, 270, 328, DefaultFocusAssistantCardHeight),
                 _ => new WindowPlacement()
             }
         };
@@ -461,6 +502,108 @@ public static class DesktopExperienceRules
         return Math.Ceiling(contentHeight);
     }
 
+    public static double GetPeripheralBatteryVerticalPadding(DesktopInformationDensity density) => density switch
+    {
+        DesktopInformationDensity.Compact => 4d,
+        _ => 6d
+    };
+
+    public static double GetPeripheralBatteryHorizontalPadding(DesktopInformationDensity density) => 4d;
+
+    /// <summary>
+    /// Lowest DIP height the peripheral battery card stays readable at: the ring row plus its
+    /// label, with the title row included only while enabled.
+    /// </summary>
+    public static double CalculatePeripheralBatteryMinHeight(
+        double fontScale,
+        DesktopInformationDensity density = DesktopInformationDensity.Standard,
+        bool showHeader = true)
+    {
+        var scale = CoerceFontScale(fontScale);
+        var padding = GetPeripheralBatteryVerticalPadding(density);
+        var header = showHeader ? 21d * scale : 0d;
+        var ring = PeripheralBatteryRingSize * Math.Clamp(scale, 0.85d, 1.6d);
+        return Math.Ceiling(
+            PeripheralBatteryOuterVerticalMargin
+            + (padding * 2d)
+            + header
+            + 2d
+            + ring
+            + (15d * scale));
+    }
+
+    /// <summary>
+    /// Computes the adaptive scale factor for the standalone peripheral battery card from BOTH
+    /// available width and height via <see cref="CalculateFitScale"/> (bounded to
+    /// [<see cref="PeripheralBatteryMinFitScale"/>, <see cref="PeripheralBatteryMaxFitScale"/>]),
+    /// reserving paging arrow width when multiple devices require more than one page.
+    /// </summary>
+    public static double CalculatePeripheralBatteryFitScale(
+        double hostWidth,
+        double hostHeight,
+        double headerHeight,
+        DesktopInformationDensity density,
+        int deviceCount)
+    {
+        if (!double.IsFinite(hostWidth) || !double.IsFinite(hostHeight)
+            || hostWidth <= 1d || hostHeight <= 1d)
+        {
+            return 1d;
+        }
+
+        var horizontalPadding = GetPeripheralBatteryHorizontalPadding(density) * 2d;
+        var verticalPadding = GetPeripheralBatteryVerticalPadding(density) * 2d;
+        var safeHeader = double.IsFinite(headerHeight) && headerHeight > 0d ? headerHeight : 0d;
+        var availableWidth = hostWidth - PeripheralBatteryOuterHorizontalMargin - horizontalPadding;
+        var availableHeight = hostHeight - PeripheralBatteryOuterVerticalMargin - verticalPadding - safeHeader - 2d;
+        if (availableWidth <= 0d || availableHeight <= 0d)
+        {
+            return PeripheralBatteryMinFitScale;
+        }
+
+        const double unitHeight = PeripheralBatteryRingSize + 15d;
+        var scale = CalculateFitScale(
+            availableWidth,
+            PeripheralBatteryItemWidth,
+            availableHeight,
+            unitHeight,
+            PeripheralBatteryMinFitScale,
+            PeripheralBatteryMaxFitScale);
+
+        if (deviceCount > 1 && availableWidth < (deviceCount * PeripheralBatteryItemWidth * scale))
+        {
+            var pagedWidth = Math.Max(1d, availableWidth - (PeripheralBatteryArrowWidth * 2d));
+            scale = CalculateFitScale(
+                pagedWidth,
+                PeripheralBatteryItemWidth,
+                availableHeight,
+                unitHeight,
+                PeripheralBatteryMinFitScale,
+                PeripheralBatteryMaxFitScale);
+        }
+
+        return scale;
+    }
+
+    /// <summary>
+    /// Lowest height the focus card stays readable at: the dial, the task line and the action
+    /// button row.
+    /// </summary>
+    public static double CalculateFocusAssistantMinHeight(
+        double fontScale,
+        DesktopInformationDensity density = DesktopInformationDensity.Standard)
+    {
+        var scale = CoerceFontScale(fontScale);
+        var padding = density switch
+        {
+            DesktopInformationDensity.Comfortable => 11d,
+            DesktopInformationDensity.Compact => 6d,
+            _ => 9d
+        };
+        var ring = FocusAssistantRingSize * Math.Clamp(scale, 0.85d, 1.3d);
+        return Math.Ceiling((padding * 2d) + 18d + ring + (16d * scale) + 34d);
+    }
+
     public static double CalculateCombinedInformationMinHeight(
         DesktopExperienceState experience,
         ClockLayoutPreset clockPreset = ClockLayoutPreset.Classic,
@@ -540,6 +683,8 @@ public static class DesktopExperienceRules
         DesktopComponentKind.Todo => "待办",
         DesktopComponentKind.AudioVisualizer => "音频频谱",
         DesktopComponentKind.QuickLaunch => "快捷入口",
+        DesktopComponentKind.PeripheralBattery => "外设电量",
+        DesktopComponentKind.FocusAssistant => "计时",
         _ => kind.ToString()
     };
 

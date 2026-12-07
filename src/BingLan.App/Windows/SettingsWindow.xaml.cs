@@ -686,6 +686,7 @@ public partial class SettingsWindow : Window
         DisplayContentSettingsCard.Visibility = Visibility.Collapsed;
         WeatherContentSettingsCard.Visibility = Visibility.Collapsed;
         QuickPlacesSettingsCard.Visibility = Visibility.Collapsed;
+        HideFocusSettingsSection();
         UpdateMoveScreenControls(entry);
         ComponentDetailsScrollViewer.ScrollToTop();
     }
@@ -739,6 +740,8 @@ public partial class SettingsWindow : Window
             SpectrumOpacityText.Text = $"{component.SpectrumOpacity * 100:0}%";
             UpdateSpectrumStyleEditor();
             WeatherTopLineCheckBox.IsChecked = component.ShowWeatherTopLine;
+            LoadPeripheralBatteryComponentEditor(kind, component);
+            LoadFocusSettingsSection(kind);
             SelectedComponentCenteredCheckBox.IsChecked = component.KeepHorizontallyCentered;
             SelectedComponentFontPicker.SelectedItem = fontFamily is { } font
                 ? InstalledFontCatalog.Resolve(font)
@@ -1325,10 +1328,14 @@ public partial class SettingsWindow : Window
             2 => DesktopInformationDensity.Compact,
             _ => DesktopInformationDensity.Standard
         };
+        var showPeripheralHeader = kind == DesktopComponentKind.PeripheralBattery
+            ? PeripheralBatteryHeaderCheckBox.IsChecked == true
+            : component.ShowPeripheralBatteryHeader;
         var (minimumWidth, minimumHeight) = GetMinimumComponentSize(
             kind,
             SelectedComponentFontScaleSlider.Value,
-            density);
+            density,
+            showPeripheralHeader);
         var fontFamily = SelectedComponentFontPicker.SelectedItem is string font && font != DefaultFontLabel
             ? font
             : null;
@@ -1396,6 +1403,7 @@ public partial class SettingsWindow : Window
             {
                 component.ShowWeatherTopLine = WeatherTopLineCheckBox.IsChecked == true;
             }
+            ApplyPeripheralBatteryComponentSettings(kind, component);
             if (CanKeepCentered(kind))
             {
                 component.KeepHorizontallyCentered = SelectedComponentCenteredCheckBox.IsChecked == true;
@@ -5142,6 +5150,12 @@ public partial class SettingsWindow : Window
             case QuickPlacesWindow places:
                 kind = places.ComponentKind;
                 return true;
+            case PeripheralBatteryWidgetWindow batteryWindow:
+                kind = batteryWindow.ComponentKind;
+                return true;
+            case FocusWidgetWindow focus:
+                kind = focus.ComponentKind;
+                return true;
             default:
                 kind = default;
                 return false;
@@ -5267,11 +5281,16 @@ public partial class SettingsWindow : Window
     private static (double Width, double Height) GetMinimumComponentSize(
         DesktopComponentKind kind,
         double fontScale = 1d,
-        DesktopInformationDensity density = DesktopInformationDensity.Standard) =>
+        DesktopInformationDensity density = DesktopInformationDensity.Standard,
+        bool showPeripheralBatteryHeader = true) =>
         kind switch
         {
             DesktopComponentKind.Todo => (226d, 166d),
             DesktopComponentKind.Weather => (180d, DesktopExperienceRules.CalculateWeatherMinHeight(fontScale, density)),
+            DesktopComponentKind.PeripheralBattery => (
+                DesktopExperienceRules.PeripheralBatteryMinWidth,
+                DesktopExperienceRules.CalculatePeripheralBatteryMinHeight(fontScale, density, showPeripheralBatteryHeader)),
+            DesktopComponentKind.FocusAssistant => (240d, DesktopExperienceRules.CalculateFocusAssistantMinHeight(fontScale, density)),
             _ => (180d, 72d)
         };
 

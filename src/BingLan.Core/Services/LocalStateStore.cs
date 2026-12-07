@@ -436,7 +436,10 @@ public sealed class LocalStateStore
         }
         var informationCards = DesktopExperienceRules.ComponentOrder
             .Where(kind => kind is DesktopComponentKind.TimeDate or DesktopComponentKind.Greeting
-                or DesktopComponentKind.Weather or DesktopComponentKind.Performance or DesktopComponentKind.AudioVisualizer)
+                or DesktopComponentKind.Weather or DesktopComponentKind.Performance
+                or DesktopComponentKind.AudioVisualizer
+                or DesktopComponentKind.PeripheralBattery
+                or DesktopComponentKind.FocusAssistant)
             .Count(kind => state.DesktopExperience.GetComponent(kind).IsVisible);
         var cards = informationCards + state.TodoWidgets.Count + state.NoteWidgets.Count + state.FileBoxes.Count;
         return new BackupSummary(
@@ -1319,6 +1322,8 @@ public sealed class LocalStateStore
 
         state.DesktopExperience ??= DesktopExperienceRules.CreateDefault();
         DesktopExperienceRules.Normalize(state.DesktopExperience);
+        state.FocusAssistant ??= new FocusAssistantState();
+        FocusAssistantRules.Normalize(state.FocusAssistant);
         state.Dock ??= new DockState();
         DockPinRules.Normalize(state.Dock);
         state.TopBar ??= new TopBarState();
@@ -1444,6 +1449,26 @@ public sealed class LocalStateStore
             {
                 todo.CarryOverIncomplete = true;
             }
+        }
+        if (state.SchemaVersion < 78)
+        {
+            // Opt-in desktop cards (peripheral battery, focus timer) and TopBar media/lyrics stay
+            // strictly off when upgrading from pre-v78 configs; never auto-create new visible cards
+            // or opt existing users into audible/topmost alerts or online lyrics.
+            state.DesktopExperience.GetComponent(DesktopComponentKind.PeripheralBattery).IsVisible = false;
+            state.DesktopExperience.GetComponent(DesktopComponentKind.FocusAssistant).IsVisible = false;
+            if (state.MultiScreen is not null)
+            {
+                foreach (var screen in state.MultiScreen.Screens.Values)
+                {
+                    screen.Experience.GetComponent(DesktopComponentKind.PeripheralBattery).IsVisible = false;
+                    screen.Experience.GetComponent(DesktopComponentKind.FocusAssistant).IsVisible = false;
+                }
+            }
+            state.FocusAssistant.AlertSound = false;
+            state.FocusAssistant.AlertTopMost = false;
+            state.TopBar.Modules.Lyrics = false;
+            state.TopBar.OnlineLyricsEnabled = false;
         }
         state.UnclaimedDesktopDismissedPaths = UnclaimedDesktopRules.NormalizePaths(
             state.UnclaimedDesktopDismissedPaths);

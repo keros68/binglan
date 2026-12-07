@@ -24,6 +24,9 @@ internal sealed class MultiScreenCoordinatorCallbacks
     public required Func<NoteWidgetState, NoteWidgetWindow> CreateNoteWindow { get; init; }
     public required Func<IReadOnlyList<FileBoxState>, FileBoxWindow> CreateFileBoxWindow { get; init; }
     public required Func<QuickPlacesWindow> CreateQuickPlacesWindow { get; init; }
+    public Func<PeripheralBatteryWidgetWindow>? CreatePeripheralBatteryWindow { get; init; }
+    public Action? OnPeripheralBatteryChanged { get; init; }
+    public Func<FocusWidgetWindow>? CreateFocusWidgetWindow { get; init; }
     public required Action<TodoWidgetWindow, DesktopComponentState> ApplyTodoComponent { get; init; }
     public required Action<TodoWidgetState, DesktopComponentState> CopyTodoLookFromComponent { get; init; }
     public required Action<DesktopComponentState, TodoWidgetState> SyncComponentFromTodo { get; init; }
@@ -573,6 +576,45 @@ internal sealed class MultiScreenHost : IDisposable
             }
         }
 
+        var resolvedKind = kind ?? window switch
+        {
+            PeripheralBatteryWidgetWindow => DesktopComponentKind.PeripheralBattery,
+            FocusWidgetWindow => DesktopComponentKind.FocusAssistant,
+            _ => (DesktopComponentKind?)null
+        };
+        if (resolvedKind is DesktopComponentKind.PeripheralBattery or DesktopComponentKind.FocusAssistant)
+        {
+            var component = profile.Experience.GetComponent(resolvedKind.Value);
+            var (compLeft, compTop, compFallbackW, compFallbackH) =
+                resolvedKind.Value == DesktopComponentKind.PeripheralBattery
+                    ? (536d, 517d, 328d, DesktopExperienceRules.DefaultPeripheralBatteryCardHeight)
+                    : (536d, 270d, 328d, DesktopExperienceRules.DefaultFocusAssistantCardHeight);
+            var liveWindow = window ?? FindLiveComponentWindow(normalized, resolvedKind.Value);
+            if (liveWindow is not null)
+            {
+                CaptureSecondaryWindow(liveWindow);
+            }
+            var compWidthDip = component.Placement.Width > 0 ? component.Placement.Width : compFallbackW;
+            var compHeightDip = component.Placement.Height > 0 ? component.Placement.Height : compFallbackH;
+            var compTargetPx = ScreenProfileAccessor.LocalDipToPhysicalBounds(
+                compLeft,
+                compTop,
+                compWidthDip,
+                compHeightDip,
+                monitor.WorkingArea,
+                monitor.Dpi);
+            if (liveWindow is not null && liveWindow.IsVisible)
+            {
+                ApplyPhysicalBounds(liveWindow, compTargetPx, monitor.Dpi, component.Placement, layoutKey, monitor.WorkingArea);
+            }
+            else
+            {
+                RecordPlacementFromPhysicalBounds(component.Placement, compTargetPx, monitor.Dpi, layoutKey, monitor.WorkingArea);
+            }
+            _callbacks.SaveNow();
+            return true;
+        }
+
         var (placement, defaultLeft, defaultTop, fallbackW, fallbackH) = window switch
         {
             NoteWidgetWindow note => (note.State.Placement, 232d, 148d, 306d, 266d),
@@ -906,6 +948,109 @@ internal sealed class MultiScreenHost : IDisposable
                 _callbacks.SaveNow();
                 return new MoveWidgetResult(true, $"已将“快捷入口”移至 {targetMonitor.DisplayLabel}", quickWindow);
             }
+            case PeripheralBatteryWidgetWindow batteryWindow:
+            {
+                var destExperience = ScreenProfileAccessor.GetExperience(_state, destKey);
+                var destComponent = destExperience.GetComponent(DesktopComponentKind.PeripheralBattery);
+                if (destComponent.IsVisible)
+                {
+                    return new MoveWidgetResult(
+                        false,
+                        $"{targetMonitor.DisplayLabel} 已开启“外设电量”",
+                        null);
+                }
+
+                var srcExperience = ScreenProfileAccessor.GetExperience(_state, sourceKey);
+                var srcComponent = srcExperience.GetComponent(DesktopComponentKind.PeripheralBattery);
+                CopyComponentSettings(destComponent, srcComponent);
+                destComponent.IsVisible = true;
+                srcComponent.IsVisible = false;
+                if (destKey is null)
+                {
+                    destComponent.Placement.MonitorLocal = null;
+                }
+
+                var targetPx = ScreenProfileAccessor.ComputeMovedWidgetPixelBounds(
+                    sourceBounds,
+                    sourceWork,
+                    sourceDpi,
+                    targetMonitor.WorkingArea,
+                    targetMonitor.Dpi,
+                    srcComponent.Placement.Width,
+                    srcComponent.Placement.Height);
+
+                if (destKey is null)
+                {
+                    RetireOtherPrimaryComponentWindows(batteryWindow, DesktopComponentKind.PeripheralBattery);
+                }
+                UpdateWindowScreenTag(batteryWindow, destKey, DesktopComponentKind.PeripheralBattery);
+                _callbacks.RunSuppressingExperienceChanges(() =>
+                {
+                    batteryWindow.ApplyComponent(destComponent);
+                    using (WindowScreenRecovery.DeferShowRecovery())
+                    {
+                        if (!batteryWindow.IsVisible)
+                        {
+                            batteryWindow.Show();
+                        }
+                        ApplyPhysicalBounds(batteryWindow, targetPx, targetMonitor.Dpi, destComponent.Placement, layoutKey, targetWorkArea);
+                    }
+                });
+                _callbacks.OnPeripheralBatteryChanged?.Invoke();
+                _callbacks.SaveNow();
+                return new MoveWidgetResult(true, $"已将“外设电量”移至 {targetMonitor.DisplayLabel}", batteryWindow);
+            }
+            case FocusWidgetWindow focusWindow:
+            {
+                var destExperience = ScreenProfileAccessor.GetExperience(_state, destKey);
+                var destComponent = destExperience.GetComponent(DesktopComponentKind.FocusAssistant);
+                if (destComponent.IsVisible)
+                {
+                    return new MoveWidgetResult(
+                        false,
+                        $"{targetMonitor.DisplayLabel} 已开启“计时”",
+                        null);
+                }
+
+                var srcExperience = ScreenProfileAccessor.GetExperience(_state, sourceKey);
+                var srcComponent = srcExperience.GetComponent(DesktopComponentKind.FocusAssistant);
+                CopyComponentSettings(destComponent, srcComponent);
+                destComponent.IsVisible = true;
+                srcComponent.IsVisible = false;
+                if (destKey is null)
+                {
+                    destComponent.Placement.MonitorLocal = null;
+                }
+
+                var targetPx = ScreenProfileAccessor.ComputeMovedWidgetPixelBounds(
+                    sourceBounds,
+                    sourceWork,
+                    sourceDpi,
+                    targetMonitor.WorkingArea,
+                    targetMonitor.Dpi,
+                    srcComponent.Placement.Width,
+                    srcComponent.Placement.Height);
+
+                if (destKey is null)
+                {
+                    RetireOtherPrimaryComponentWindows(focusWindow, DesktopComponentKind.FocusAssistant);
+                }
+                UpdateWindowScreenTag(focusWindow, destKey, DesktopComponentKind.FocusAssistant);
+                _callbacks.RunSuppressingExperienceChanges(() =>
+                {
+                    focusWindow.ApplyComponent(destComponent);
+                    using (WindowScreenRecovery.DeferShowRecovery())
+                    {
+                        if (!focusWindow.IsVisible)
+                        {
+                            focusWindow.Show();
+                        }
+                        ApplyPhysicalBounds(focusWindow, targetPx, targetMonitor.Dpi, destComponent.Placement, layoutKey, targetWorkArea);
+                    }
+                });
+                _callbacks.SaveNow();
+                return new MoveWidgetResult(true, $"已将“计时”移至 {targetMonitor.DisplayLabel}", focusWindow);
+            }
             default:
                 return new MoveWidgetResult(false, "当前卡片不支持跨屏移动", null);
         }
@@ -1082,6 +1227,57 @@ internal sealed class MultiScreenHost : IDisposable
                 _callbacks.RefreshSettingsUi();
                 return true;
             }
+            case PeripheralBatteryWidgetWindow batteryWindow:
+            {
+                var destExperience = ScreenProfileAccessor.GetExperience(_state, destinationKey);
+                var destComponent = destExperience.GetComponent(DesktopComponentKind.PeripheralBattery);
+                if (destComponent.IsVisible)
+                {
+                    RestoreDeclinedBuiltInDrop(batteryWindow, previousKey, DesktopComponentKind.PeripheralBattery, landingLayoutKey);
+                    return false;
+                }
+
+                var srcExperience = ScreenProfileAccessor.GetExperience(_state, previousKey);
+                var srcComponent = srcExperience.GetComponent(DesktopComponentKind.PeripheralBattery);
+                CopyComponentSettings(destComponent, srcComponent);
+                destComponent.IsVisible = true;
+                srcComponent.IsVisible = false;
+                UpdateMonitorLocalForLanding(destComponent.Placement);
+                if (destinationKey is null)
+                {
+                    RetireOtherPrimaryComponentWindows(batteryWindow, DesktopComponentKind.PeripheralBattery);
+                }
+                UpdateWindowScreenTag(batteryWindow, destinationKey, DesktopComponentKind.PeripheralBattery);
+                batteryWindow.ApplyComponent(destComponent);
+                _callbacks.OnPeripheralBatteryChanged?.Invoke();
+                _callbacks.RefreshSettingsUi();
+                return true;
+            }
+            case FocusWidgetWindow focusWindow:
+            {
+                var destExperience = ScreenProfileAccessor.GetExperience(_state, destinationKey);
+                var destComponent = destExperience.GetComponent(DesktopComponentKind.FocusAssistant);
+                if (destComponent.IsVisible)
+                {
+                    RestoreDeclinedBuiltInDrop(focusWindow, previousKey, DesktopComponentKind.FocusAssistant, landingLayoutKey);
+                    return false;
+                }
+
+                var srcExperience = ScreenProfileAccessor.GetExperience(_state, previousKey);
+                var srcComponent = srcExperience.GetComponent(DesktopComponentKind.FocusAssistant);
+                CopyComponentSettings(destComponent, srcComponent);
+                destComponent.IsVisible = true;
+                srcComponent.IsVisible = false;
+                UpdateMonitorLocalForLanding(destComponent.Placement);
+                if (destinationKey is null)
+                {
+                    RetireOtherPrimaryComponentWindows(focusWindow, DesktopComponentKind.FocusAssistant);
+                }
+                UpdateWindowScreenTag(focusWindow, destinationKey, DesktopComponentKind.FocusAssistant);
+                focusWindow.ApplyComponent(destComponent);
+                _callbacks.RefreshSettingsUi();
+                return true;
+            }
             default:
                 return false;
         }
@@ -1197,6 +1393,12 @@ internal sealed class MultiScreenHost : IDisposable
                 case QuickPlacesWindow:
                     profile.Experience.GetComponent(DesktopComponentKind.QuickLaunch).IsLocked = isLocked;
                     break;
+                case PeripheralBatteryWidgetWindow:
+                    profile.Experience.GetComponent(DesktopComponentKind.PeripheralBattery).IsLocked = isLocked;
+                    break;
+                case FocusWidgetWindow:
+                    profile.Experience.GetComponent(DesktopComponentKind.FocusAssistant).IsLocked = isLocked;
+                    break;
                 case TodoWidgetWindow todo
                     when ScreenProfileAccessor.GetPrimaryTodoId(_state, tag.ScreenKey) == todo.State.Id:
                     profile.Experience.GetComponent(DesktopComponentKind.Todo).IsLocked = isLocked;
@@ -1263,6 +1465,18 @@ internal sealed class MultiScreenHost : IDisposable
                     profile.Experience.GetComponent(DesktopComponentKind.QuickLaunch).IsVisible = false;
                 }
                 break;
+            case PeripheralBatteryWidgetWindow:
+                if (profile is not null)
+                {
+                    profile.Experience.GetComponent(DesktopComponentKind.PeripheralBattery).IsVisible = false;
+                }
+                break;
+            case FocusWidgetWindow:
+                if (profile is not null)
+                {
+                    profile.Experience.GetComponent(DesktopComponentKind.FocusAssistant).IsVisible = false;
+                }
+                break;
             case InformationWidgetWindow { ComponentKind: { } infoKind }:
                 if (profile is not null)
                 {
@@ -1272,6 +1486,10 @@ internal sealed class MultiScreenHost : IDisposable
         }
 
         DestroySecondaryWindow(window);
+        if (window is PeripheralBatteryWidgetWindow)
+        {
+            _callbacks.OnPeripheralBatteryChanged?.Invoke();
+        }
         _callbacks.UpdateSamplingMode();
         _callbacks.SaveNow();
         _callbacks.RefreshSettingsUi();
@@ -1311,6 +1529,14 @@ internal sealed class MultiScreenHost : IDisposable
                         quick.ApplyComponent(profile.Experience.GetComponent(DesktopComponentKind.QuickLaunch));
                         quick.ApplyStyle(nextStyle);
                         break;
+                    case PeripheralBatteryWidgetWindow battery:
+                        battery.ApplyComponent(profile.Experience.GetComponent(DesktopComponentKind.PeripheralBattery));
+                        battery.ApplyStyle(nextStyle);
+                        break;
+                    case FocusWidgetWindow focus:
+                        focus.ApplyComponent(profile.Experience.GetComponent(DesktopComponentKind.FocusAssistant));
+                        focus.ApplyStyle(nextStyle);
+                        break;
                     case TodoWidgetWindow todo
                         when ScreenProfileAccessor.GetPrimaryTodoId(_state, tag.ScreenKey) == todo.State.Id:
                         var component = profile.Experience.GetComponent(DesktopComponentKind.Todo);
@@ -1339,6 +1565,7 @@ internal sealed class MultiScreenHost : IDisposable
         }
         _secondaryWindows.Clear();
         _connectedMonitors = [];
+        _callbacks.OnPeripheralBatteryChanged?.Invoke();
     }
 
     internal void RefreshInformationCardVisibility()
@@ -1354,6 +1581,7 @@ internal sealed class MultiScreenHost : IDisposable
                         && _state.MultiScreen?.Screens.TryGetValue(key, out var profile) == true)
                     {
                         SyncInformationCards(profile, monitor, layoutKey);
+                        SyncPeripheralBatteryWindow(profile, monitor, layoutKey);
                     }
                 }
             }
@@ -1410,8 +1638,10 @@ internal sealed class MultiScreenHost : IDisposable
         var experience = profile.Experience;
         SyncInformationCards(profile, monitor, layoutKey);
 
-        // 2. Quick launch bar.
+        // 2. Quick launch bar, standalone peripheral battery card, and focus timer card.
         SyncQuickPlacesWindow(profile, monitor, layoutKey);
+        SyncPeripheralBatteryWindow(profile, monitor, layoutKey);
+        SyncFocusWidgetWindow(profile, monitor, layoutKey);
 
         // 3. To-do cards owned by this screen.
         var todoComponent = experience.GetComponent(DesktopComponentKind.Todo);
@@ -1590,6 +1820,86 @@ internal sealed class MultiScreenHost : IDisposable
         }
     }
 
+    private void SyncPeripheralBatteryWindow(
+        ScreenProfileState profile,
+        ResolvedMonitor monitor,
+        string layoutKey)
+    {
+        var component = profile.Experience.GetComponent(DesktopComponentKind.PeripheralBattery);
+        var existing = FindLiveComponentWindow(profile.MonitorKey, DesktopComponentKind.PeripheralBattery)
+            as PeripheralBatteryWidgetWindow;
+        var suppressed = _callbacks.IsInformationCardSuppressed?.Invoke(
+            profile.MonitorKey, DesktopComponentKind.PeripheralBattery) == true;
+        if (!component.IsVisible || suppressed)
+        {
+            if (existing is not null)
+            {
+                CaptureSecondaryWindow(existing);
+                DestroySecondaryWindow(existing);
+                _callbacks.OnPeripheralBatteryChanged?.Invoke();
+            }
+            return;
+        }
+
+        if (existing is null)
+        {
+            if (_callbacks.CreatePeripheralBatteryWindow is null)
+            {
+                return;
+            }
+            existing = _callbacks.CreatePeripheralBatteryWindow();
+            _secondaryWindows[existing] = new WindowScreenTag(profile.MonitorKey, DesktopComponentKind.PeripheralBattery);
+        }
+
+        existing.ApplyComponent(component);
+        existing.ApplyPlacement(component.Placement, component.IsLocked);
+        var targetPx = ResolveTargetPixelBounds(component.Placement, monitor, layoutKey);
+        if (!_callbacks.IsDesktopHidden())
+        {
+            existing.Show();
+            ApplyPhysicalBounds(existing, targetPx, monitor.Dpi, component.Placement, layoutKey, monitor.WorkingArea);
+            _callbacks.OnPeripheralBatteryChanged?.Invoke();
+            existing.RefreshPeripheralBatteryCard();
+        }
+    }
+
+    private void SyncFocusWidgetWindow(
+        ScreenProfileState profile,
+        ResolvedMonitor monitor,
+        string layoutKey)
+    {
+        var component = profile.Experience.GetComponent(DesktopComponentKind.FocusAssistant);
+        var existing = FindLiveComponentWindow(profile.MonitorKey, DesktopComponentKind.FocusAssistant) as FocusWidgetWindow;
+        if (!component.IsVisible)
+        {
+            if (existing is not null)
+            {
+                CaptureSecondaryWindow(existing);
+                DestroySecondaryWindow(existing);
+            }
+            return;
+        }
+
+        if (existing is null)
+        {
+            if (_callbacks.CreateFocusWidgetWindow is null)
+            {
+                return;
+            }
+            existing = _callbacks.CreateFocusWidgetWindow();
+            _secondaryWindows[existing] = new WindowScreenTag(profile.MonitorKey, DesktopComponentKind.FocusAssistant);
+        }
+
+        existing.ApplyComponent(component);
+        existing.ApplyPlacement(component.Placement, component.IsLocked);
+        var targetPx = ResolveTargetPixelBounds(component.Placement, monitor, layoutKey);
+        if (!_callbacks.IsDesktopHidden())
+        {
+            existing.Show();
+            ApplyPhysicalBounds(existing, targetPx, monitor.Dpi, component.Placement, layoutKey, monitor.WorkingArea);
+        }
+    }
+
     private void ApplyPresetPixelMapToLiveWindows(
         string screenKey,
         ResolvedMonitor monitor,
@@ -1738,6 +2048,24 @@ internal sealed class MultiScreenHost : IDisposable
                     component.IsLocked = quick.IsWidgetLocked;
                 }
                 break;
+            case PeripheralBatteryWidgetWindow battery:
+                if (profile is not null)
+                {
+                    var component = profile.Experience.GetComponent(DesktopComponentKind.PeripheralBattery);
+                    battery.CopyPlacementTo(component.Placement);
+                    RecordLocal(component.Placement);
+                    component.IsLocked = battery.IsWidgetLocked;
+                }
+                break;
+            case FocusWidgetWindow focus:
+                if (profile is not null)
+                {
+                    var component = profile.Experience.GetComponent(DesktopComponentKind.FocusAssistant);
+                    focus.CopyPlacementTo(component.Placement);
+                    RecordLocal(component.Placement);
+                    component.IsLocked = focus.IsWidgetLocked;
+                }
+                break;
         }
     }
 
@@ -1766,6 +2094,8 @@ internal sealed class MultiScreenHost : IDisposable
             .Where(candidate => !ReferenceEquals(candidate, keptWindow)
                 && !_secondaryWindows.ContainsKey(candidate)
                 && ((kind == DesktopComponentKind.QuickLaunch && candidate is QuickPlacesWindow)
+                    || (kind == DesktopComponentKind.PeripheralBattery && candidate is PeripheralBatteryWidgetWindow)
+                    || (kind == DesktopComponentKind.FocusAssistant && candidate is FocusWidgetWindow)
                     || (candidate is InformationWidgetWindow info && info.ComponentKind == kind)))
             .ToList();
         foreach (var duplicate in duplicates)
@@ -1926,21 +2256,32 @@ internal sealed class MultiScreenHost : IDisposable
             {
                 settled = clamped;
             }
-            placement.Left = settled.Left / scale;
-            placement.Top = settled.Top / scale;
-            placement.Width = settled.Width / scale;
-            placement.Height = settled.Height / scale;
-            if (!string.IsNullOrEmpty(layoutKey))
-            {
-                DisplayLayoutRules.Remember(placement, layoutKey, settled);
-            }
-            if (monitorWorkingArea is { HasArea: true } workArea)
-            {
-                ScreenProfileAccessor.RecordMonitorLocalPlacement(placement, settled, workArea, targetDpi);
-            }
+            RecordPlacementFromPhysicalBounds(placement, settled, targetDpi, layoutKey, monitorWorkingArea);
         }
 
         return moved;
+    }
+
+    internal static void RecordPlacementFromPhysicalBounds(
+        WindowPlacement placement,
+        PixelRect bounds,
+        uint targetDpi,
+        string? layoutKey = null,
+        PixelRect? monitorWorkingArea = null)
+    {
+        var scale = ScreenProfileAccessor.ResolveScale(targetDpi);
+        placement.Left = bounds.Left / scale;
+        placement.Top = bounds.Top / scale;
+        placement.Width = bounds.Width / scale;
+        placement.Height = bounds.Height / scale;
+        if (!string.IsNullOrEmpty(layoutKey))
+        {
+            DisplayLayoutRules.Remember(placement, layoutKey, bounds);
+        }
+        if (monitorWorkingArea is { HasArea: true } workArea)
+        {
+            ScreenProfileAccessor.RecordMonitorLocalPlacement(placement, bounds, workArea, targetDpi);
+        }
     }
 
     internal static PixelRect? TryReadWindowPixelBounds(WidgetWindowBase window)
@@ -1968,6 +2309,7 @@ internal sealed class MultiScreenHost : IDisposable
         target.ShowSpectrumBaseline = source.ShowSpectrumBaseline;
         target.SpectrumBaselineThickness = source.SpectrumBaselineThickness;
         target.ShowWeatherTopLine = source.ShowWeatherTopLine;
+        target.ShowPeripheralBatteryHeader = source.ShowPeripheralBatteryHeader;
         target.KeepHorizontallyCentered = source.KeepHorizontallyCentered;
         target.Density = source.Density;
         target.FontFamily = source.FontFamily;

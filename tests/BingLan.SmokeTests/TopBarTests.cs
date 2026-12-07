@@ -69,6 +69,11 @@ public static class TopBarTests
                 Assert(!TopBarRules.IsModuleOn(state.Modules, kind), "电源模块默认关闭（按需开启）");
                 continue;
             }
+            if (kind == TopBarModuleKind.Lyrics)
+            {
+                Assert(!TopBarRules.IsModuleOn(state.Modules, kind), "媒体与歌词模块默认关闭（按需开启）");
+                continue;
+            }
             Assert(TopBarRules.IsModuleOn(state.Modules, kind), $"模块 {kind} 默认开启");
         }
 

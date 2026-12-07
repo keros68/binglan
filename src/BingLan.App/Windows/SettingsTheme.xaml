@@ -73,6 +73,7 @@
     <Style TargetType="local:SettingsRow">
         <Setter Property="Padding" Value="18,12"/>
         <Setter Property="MinHeight" Value="54"/>
+        <Setter Property="VerticalContentAlignment" Value="Center"/>
         <Setter Property="Background" Value="Transparent"/>
         <Setter Property="Template">
             <Setter.Value>
@@ -88,11 +89,48 @@
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
-                            <StackPanel x:Name="TitlePanel" VerticalAlignment="Center">
+                            <StackPanel x:Name="TitlePanel" VerticalAlignment="{TemplateBinding VerticalContentAlignment}">
                                 <TextBlock FontWeight="Medium" Text="{TemplateBinding Header}" TextWrapping="Wrap"/>
                                 <TextBlock x:Name="DescriptionText" Margin="0,3,0,0" Style="{StaticResource CaptionStyle}" Text="{TemplateBinding Description}"/>
                             </StackPanel>
-                            <ContentPresenter Grid.Column="1" Margin="20,0,0,0" VerticalAlignment="Center"/>
+                            <ContentPresenter Grid.Column="1" Margin="20,0,0,0" VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+                        </Grid>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="Description" Value="">
+                            <Setter TargetName="DescriptionText" Property="Visibility" Value="Collapsed"/>
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter TargetName="Body" Property="Opacity" Value="0.5"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+    <!-- 内容较宽（列表、多列输入）的设置行：标题与描述独占一行，内容在下面铺满整行。 -->
+    <Style x:Key="StackedSettingsRowStyle" TargetType="local:SettingsRow">
+        <Setter Property="Padding" Value="18,12"/>
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="local:SettingsRow">
+                    <Grid Background="{TemplateBinding Background}">
+                        <Rectangle x:Name="Divider"
+                                   Height="1"
+                                   Margin="{Binding Padding, RelativeSource={RelativeSource TemplatedParent}, Converter={StaticResource SettingsRowInset}}"
+                                   VerticalAlignment="Top"
+                                   Fill="{DynamicResource SettingsSurfaceBorderBrush}"/>
+                        <Grid x:Name="Body" Margin="{TemplateBinding Padding}">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+                            <StackPanel x:Name="TitlePanel">
+                                <TextBlock FontWeight="Medium" Text="{TemplateBinding Header}" TextWrapping="Wrap"/>
+                                <TextBlock x:Name="DescriptionText" Margin="0,3,0,0" Style="{StaticResource CaptionStyle}" Text="{TemplateBinding Description}" TextWrapping="Wrap"/>
+                            </StackPanel>
+                            <ContentPresenter Grid.Row="1" Margin="0,12,0,0" HorizontalAlignment="Stretch"/>
                         </Grid>
                     </Grid>
                     <ControlTemplate.Triggers>

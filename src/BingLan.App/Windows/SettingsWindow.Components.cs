@@ -395,6 +395,8 @@ public partial class SettingsWindow
         {
             DesktopComponentKind.Todo when canRename => "待办卡片 · 未锁定时可直接拖动空白区，改名立即同步到桌面卡片。",
             DesktopComponentKind.AudioVisualizer => "随默认扬声器或耳机的声音跳动，低音在中间，高音在两侧。",
+            DesktopComponentKind.PeripheralBattery => "显示蓝牙与 HID 外设电量，未锁定时可直接拖动空白区或缩放调整大小。",
+            DesktopComponentKind.FocusAssistant => "倒计时、番茄钟与循环提醒，未锁定时可直接拖动空白区。",
             _ => "未锁定时可直接拖动桌面空白区。"
         };
 

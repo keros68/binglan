@@ -568,6 +568,7 @@ public partial class SettingsWindow
         TopBarSelectedStyleRow.Visibility = Visibility.Collapsed;
         TopBarSelectedSearchPanel.Visibility = Visibility.Collapsed;
         TopBarPeripheralBatteryPanel.Visibility = Visibility.Collapsed;
+        TopBarLyricsPanel.Visibility = Visibility.Collapsed;
         TopBarSelectedModuleNote.Visibility = Visibility.Collapsed;
         TopBarSelectedModuleStylePanel.IsEnabled = enabled;
 
@@ -612,6 +613,9 @@ public partial class SettingsWindow
             case TopBarModuleKind.Power:
                 TopBarSelectedModuleNote.Text = "显示电源图标，点击弹出睡眠、重启、关机与更多电源选项（重启与关机需二次确认）。";
                 TopBarSelectedModuleNote.Visibility = Visibility.Visible;
+                break;
+            case TopBarModuleKind.Lyrics:
+                LoadLyricsModuleDetails(state);
                 break;
             case TopBarModuleKind.InputMethod:
                 PopulateStyleCombo(
@@ -832,6 +836,14 @@ public partial class SettingsWindow
             case TopBarModuleKind.TrayOverflow:
                 state.TrayIconOnly = tag == "IconOnly";
                 break;
+            case TopBarModuleKind.Lyrics:
+                state.LyricAlignment = tag switch
+                {
+                    "Center" => TopBarLyricAlignment.Center,
+                    "Right" => TopBarLyricAlignment.Right,
+                    _ => TopBarLyricAlignment.Left
+                };
+                break;
         }
 
         LoadTopBarVisualEditor();
@@ -842,14 +854,21 @@ public partial class SettingsWindow
 
     private void UpdatePeripheralBatterySourceUi(TopBarState state)
     {
-        var isMyFinder = state.PeripheralBatterySource == PeripheralBatterySource.MyFinderCache;
-        TopBarBatteryHubSection.Visibility = isMyFinder ? Visibility.Collapsed : Visibility.Visible;
+        var source = Enum.IsDefined(state.PeripheralBatterySource)
+            ? state.PeripheralBatterySource
+            : PeripheralBatterySource.BatteryHub;
+        var isMyFinder = source == PeripheralBatterySource.MyFinderCache;
+        var isWindowsNative = source == PeripheralBatterySource.WindowsNative;
+        TopBarBatteryHubSection.Visibility = source == PeripheralBatterySource.BatteryHub
+            ? Visibility.Visible
+            : Visibility.Collapsed;
         TopBarMyFinderSection.Visibility = isMyFinder ? Visibility.Visible : Visibility.Collapsed;
         TopBarBatteryHubPathText.Text = state.BatteryHubExecutablePath ?? "尚未配置";
         TopBarBatteryHubClearButton.IsEnabled = !string.IsNullOrWhiteSpace(state.BatteryHubExecutablePath);
         TopBarMyFinderDetectedHintText.Visibility = Visibility.Collapsed;
         TopBarMyFinderStatusText.Text = "状态：正在检查本机缓存文件…";
         TopBarMyFinderPathText.Text = MyFinderBatteryCacheReader.GetCacheFilePath() ?? "无法解析本机 AppData 路径";
+        UpdateWindowsNativePeripheralBatterySection(state, isWindowsNative);
         _ = RefreshMyFinderCacheProbeAsync(state);
     }
 
@@ -880,9 +899,7 @@ public partial class SettingsWindow
             return;
         }
 
-        var nextSource = string.Equals(tag, "MyFinderCache", StringComparison.OrdinalIgnoreCase)
-            ? PeripheralBatterySource.MyFinderCache
-            : PeripheralBatterySource.BatteryHub;
+        var nextSource = ResolvePeripheralBatterySourceTag(tag);
         if (state.PeripheralBatterySource == nextSource)
         {
             return;
@@ -890,9 +907,7 @@ public partial class SettingsWindow
 
         state.PeripheralBatterySource = nextSource;
         UpdatePeripheralBatterySourceUi(state);
-        ApplyTopBarChange(nextSource == PeripheralBatterySource.MyFinderCache
-            ? "已切换外设电量来源为本机 MyFinder 缓存"
-            : "已切换外设电量来源为 BatteryHub");
+        ApplyTopBarChange(DescribePeripheralBatterySourceSwitch(nextSource));
     }
 
     private async void TopBarMyFinderReload_Click(object sender, RoutedEventArgs e)
@@ -1011,6 +1026,7 @@ public partial class SettingsWindow
         TopBarModuleKind.TrayOverflow => "托盘",
         TopBarModuleKind.PeripheralBattery => "外设",
         TopBarModuleKind.Power => "电源",
+        TopBarModuleKind.Lyrics => "歌词",
         _ => kind.ToString()
     };
 
@@ -1029,6 +1045,7 @@ public partial class SettingsWindow
         TopBarModuleKind.TrayOverflow => "\uE70E",
         TopBarModuleKind.PeripheralBattery => "\uE83F",
         TopBarModuleKind.Power => "\uE7E8",
+        TopBarModuleKind.Lyrics => "\uE8D6",
         _ => "\uE713"
     };
 

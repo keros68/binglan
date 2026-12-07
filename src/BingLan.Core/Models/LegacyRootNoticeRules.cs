@@ -46,7 +46,13 @@ public static class LegacyRootNoticeRules
             return true;
         }
 
-        if (experience.GetComponent(DesktopComponentKind.QuickLaunch).IsVisible)
+        if (experience.GetComponent(DesktopComponentKind.QuickLaunch).IsVisible
+            || experience.GetComponent(DesktopComponentKind.FocusAssistant).IsVisible)
+        {
+            return true;
+        }
+
+        if (experience.GetComponent(DesktopComponentKind.PeripheralBattery).IsVisible)
         {
             return true;
         }

@@ -99,7 +99,7 @@ public sealed partial class WidgetCoordinator
         if (!ScreenProfileAccessor.MatchesScreen(sourceKey, targetKey))
         {
             foreach (var window in GetWindowsForScreen(targetKey)
-                         .Where(window => window is InformationWidgetWindow or QuickPlacesWindow or TodoWidgetWindow))
+                         .Where(window => window is InformationWidgetWindow or QuickPlacesWindow or PeripheralBatteryWidgetWindow or FocusWidgetWindow or TodoWidgetWindow))
             {
                 Capture(window);
                 _multiScreen?.UntrackSecondaryWindow(window);
@@ -238,6 +238,7 @@ public sealed partial class WidgetCoordinator
         if (CanPresentRootWidgets && _cardRuntimeStarted)
         {
             ApplyRootInformationCards(_state.DesktopExperience);
+            ApplyPeripheralBatteryCard();
         }
     }
 }

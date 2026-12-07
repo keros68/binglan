@@ -1,0 +1,151 @@
+<local:WidgetWindowBase x:Class="BingLan.App.Windows.PeripheralBatteryWidgetWindow"
+                        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                        xmlns:local="clr-namespace:BingLan.App.Windows"
+                        Title="外设电量"
+                        Width="328"
+                        Height="128"
+                        MinWidth="72"
+                        MinHeight="89"
+                        WindowStyle="None"
+                        ResizeMode="CanResize"
+                        AllowsTransparency="True"
+                        Background="Transparent"
+                        ShowInTaskbar="False"
+                        FontFamily="{StaticResource UiFont}"
+                        Foreground="{DynamicResource PrimaryTextBrush}">
+    <Grid x:Name="BodySurface"
+          Background="{Binding WidgetBackgroundBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+          ClipToBounds="True">
+        <Border x:Name="PeripheralBatteryCard"
+                Margin="2,2,2,2"
+                Padding="4,6"
+                VerticalAlignment="Stretch"
+                SizeChanged="PeripheralBatteryCard_SizeChanged"
+                Background="Transparent"
+                CornerRadius="{Binding ItemCornerRadius, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}">
+            <Grid x:Name="PeripheralBatteryContent" VerticalAlignment="Stretch">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <Grid x:Name="PeripheralBatteryHeaderRow" Grid.Row="0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="PeripheralBatteryTitleText"
+                               Text="外设电量"
+                               VerticalAlignment="Center"
+                               TextTrimming="CharacterEllipsis"
+                               FontSize="{StaticResource CardFont.Subhead}"
+                               Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"/>
+                    <TextBlock x:Name="PeripheralBatteryUpdatedText"
+                               Tag="Secondary"
+                               Grid.Column="1"
+                               Margin="8,0,2,0"
+                               VerticalAlignment="Center"
+                               FontSize="{StaticResource CardFont.Meta}"
+                               Foreground="{Binding WidgetSecondaryTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"/>
+                    <Button x:Name="PeripheralBatteryRefreshButton"
+                            Grid.Column="2"
+                            Width="22"
+                            Height="20"
+                            Padding="0"
+                            Opacity="0.7"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            FontSize="{StaticResource CardFont.Subhead}"
+                            Content="↻"
+                            ToolTip="立即刷新外设电量"
+                            AutomationProperties.Name="刷新外设电量"
+                            Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                            Click="PeripheralBatteryRefresh_Click"/>
+                </Grid>
+
+                <Grid x:Name="PeripheralBatteryPager"
+                      Grid.Row="1"
+                      Margin="0,2,0,0"
+                      VerticalAlignment="Center"
+                      SizeChanged="PeripheralBatteryPager_SizeChanged">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <Button x:Name="PeripheralBatteryPrevButton"
+                            Grid.Column="0"
+                            Width="16"
+                            Padding="0"
+                            VerticalAlignment="Center"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            FontSize="13"
+                            Opacity="0.65"
+                            Content="‹"
+                            ToolTip="向前翻"
+                            AutomationProperties.Name="向前翻看外设"
+                            Visibility="Collapsed"
+                            Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                            Click="PeripheralBatteryPrev_Click"/>
+                    <StackPanel x:Name="PeripheralBatteryList"
+                                Grid.Column="1"
+                                Orientation="Horizontal"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center"/>
+                    <Button x:Name="PeripheralBatteryNextButton"
+                            Grid.Column="2"
+                            Width="16"
+                            Padding="0"
+                            VerticalAlignment="Center"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            FontSize="13"
+                            Opacity="0.65"
+                            Content="›"
+                            ToolTip="向后翻"
+                            AutomationProperties.Name="向后翻看外设"
+                            Visibility="Collapsed"
+                            Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                            Click="PeripheralBatteryNext_Click"/>
+                </Grid>
+
+                <TextBlock x:Name="PeripheralBatteryStatusText"
+                           Grid.Row="2"
+                           Margin="0,1,0,0"
+                           TextWrapping="Wrap"
+                           HorizontalAlignment="Center"
+                           TextAlignment="Center"
+                           Visibility="Collapsed"
+                           FontSize="{StaticResource CardFont.Caption}"
+                           Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"/>
+            </Grid>
+        </Border>
+
+        <Border x:Name="Surface"
+                Background="Transparent"
+                BorderBrush="Transparent"
+                BorderThickness="0"
+                CornerRadius="{Binding SurfaceCornerRadius, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                IsHitTestVisible="False"/>
+
+        <Button x:Name="SettingsButton"
+                AutomationProperties.Name="打开外设电量设置"
+                Style="{StaticResource WidgetSelectedOnlySettingsButtonStyle}"
+                Width="30"
+                Height="28"
+                Margin="0,6,6,0"
+                Padding="0"
+                HorizontalAlignment="Right"
+                VerticalAlignment="Top"
+                Background="Transparent"
+                BorderThickness="0"
+                FontSize="{StaticResource CardFont.Subhead}"
+                Content="•••"
+                ToolTip="设置"
+                Click="Settings_Click"/>
+    </Grid>
+</local:WidgetWindowBase>

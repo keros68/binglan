@@ -87,10 +87,20 @@ public enum TopBarNetworkDisplayMode
     IconAndWifiName
 }
 
+public enum TopBarLyricAlignment
+{
+    Left,
+    Center,
+    Right
+}
+
 public enum PeripheralBatterySource
 {
     BatteryHub = 0,
-    MyFinderCache = 1
+    MyFinderCache = 1,
+
+    /// <summary>Reads Windows native Bluetooth/HID peripheral battery properties via CfgMgr32.</summary>
+    WindowsNative = 2
 }
 
 /// <summary>The top bar's read-only modules, in display order. The search box sits in
@@ -112,7 +122,9 @@ public enum TopBarModuleKind
     // 外设电量追加在末尾以免既有枚举值漂移。
     PeripheralBattery,
     // 电源按钮追加在末尾以免既有枚举值漂移。
-    Power
+    Power,
+    // 媒体与歌词追加在末尾以免既有枚举值漂移。
+    Lyrics
 }
 
 public sealed class TopBarModuleSwitches
@@ -132,6 +144,8 @@ public sealed class TopBarModuleSwitches
     public bool PeripheralBattery { get; set; }
     // 电源按钮默认关闭，由用户按需开启。
     public bool Power { get; set; }
+    // 媒体与歌词模块默认关闭，由用户按需开启。
+    public bool Lyrics { get; set; }
 
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? ExtensionData { get; set; }
@@ -264,6 +278,20 @@ public sealed class TopBarState
     /// <summary>Whether the search entry sits centered as a pill bar or joins left/right modules as a compact icon.</summary>
     public TopBarSearchPlacement? SearchPlacement { get; set; }
 
+    /// <summary>Alignment of now-playing/lyric text within its fixed-width slot; null defaults to Left.</summary>
+    public TopBarLyricAlignment? LyricAlignment { get; set; }
+
+    /// <summary>
+    /// Whether the lyrics module may query the public HTTPS LRCLIB service when no local <c>.lrc</c> file matches.
+    /// Machine-local opt-in privacy switch (defaults to false); never exported with a theme.
+    /// </summary>
+    public bool OnlineLyricsEnabled { get; set; }
+
+    /// <summary>
+    /// Optional local directory containing <c>.lrc</c> lyric files. Machine-local absolute path; never exported with a theme.
+    /// </summary>
+    public string? LocalLyricsDirectory { get; set; }
+
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? ExtensionData { get; set; }
 }
@@ -282,6 +310,7 @@ public static class TopBarRules
 
     public static IReadOnlyList<TopBarModuleKind> DefaultRightOrder { get; } =
     [
+        TopBarModuleKind.Lyrics,
         TopBarModuleKind.Battery,
         TopBarModuleKind.PeripheralBattery,
         TopBarModuleKind.Network,
@@ -367,6 +396,14 @@ public static class TopBarRules
         return state.SearchPlacement is { } placement && Enum.IsDefined(placement)
             ? placement
             : TopBarSearchPlacement.CenterBar;
+    }
+
+    public static TopBarLyricAlignment EffectiveLyricAlignment(TopBarState state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        return state.LyricAlignment is { } alignment && Enum.IsDefined(alignment)
+            ? alignment
+            : TopBarLyricAlignment.Left;
     }
 
     public static TopBarNetworkDisplayMode EffectiveNetworkDisplayMode(TopBarState state)
@@ -535,6 +572,7 @@ public static class TopBarRules
         TopBarModuleKind.TrayOverflow => "系统托盘",
         TopBarModuleKind.PeripheralBattery => "外设电量",
         TopBarModuleKind.Power => "电源",
+        TopBarModuleKind.Lyrics => "媒体与歌词",
         _ => kind.ToString()
     };
 
@@ -830,6 +868,7 @@ public static class TopBarRules
         TopBarModuleKind.TrayOverflow => switches.TrayOverflow,
         TopBarModuleKind.PeripheralBattery => switches.PeripheralBattery,
         TopBarModuleKind.Power => switches.Power,
+        TopBarModuleKind.Lyrics => switches.Lyrics,
         _ => false
     };
 
@@ -850,6 +889,7 @@ public static class TopBarRules
             case TopBarModuleKind.TrayOverflow: switches.TrayOverflow = on; break;
             case TopBarModuleKind.PeripheralBattery: switches.PeripheralBattery = on; break;
             case TopBarModuleKind.Power: switches.Power = on; break;
+            case TopBarModuleKind.Lyrics: switches.Lyrics = on; break;
         }
     }
 
@@ -909,6 +949,11 @@ public static class TopBarRules
         {
             state.SearchPlacement = null;
         }
+        if (state.LyricAlignment is { } lyricAlignment && !Enum.IsDefined(lyricAlignment))
+        {
+            state.LyricAlignment = null;
+        }
+        state.LocalLyricsDirectory = LocalLyricsRules.NormalizeDirectoryPath(state.LocalLyricsDirectory);
         state.SurfaceColor = WidgetAppearanceRules.CoerceBackgroundColor(state.SurfaceColor);
         if (double.IsNaN(state.SurfaceOpacity) || double.IsInfinity(state.SurfaceOpacity))
         {

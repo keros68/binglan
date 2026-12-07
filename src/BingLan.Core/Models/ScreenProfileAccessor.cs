@@ -1409,6 +1409,7 @@ public static class ScreenProfileAccessor
             ShowSpectrumBaseline = source.ShowSpectrumBaseline,
             SpectrumBaselineThickness = source.SpectrumBaselineThickness,
             ShowWeatherTopLine = source.ShowWeatherTopLine,
+            ShowPeripheralBatteryHeader = source.ShowPeripheralBatteryHeader,
             KeepHorizontallyCentered = source.KeepHorizontallyCentered,
             Density = source.Density,
             Placement = ClonePlacement(source.Placement),

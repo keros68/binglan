@@ -8,6 +8,6 @@ Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-ar
 New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
 Push-Location (Resolve-Path -LiteralPath $OutputDirectory).Path
 try {
-    & cl.exe /nologo /std:c++20 /EHsc /W4 /WX /O2 /MT /DUNICODE /D_UNICODE /LD "$PSScriptRoot\BackdropComposition.cpp" /link /WX /OUT:BingLan.Composition.dll CoreMessaging.lib windowsapp.lib ole32.lib user32.lib
+    & cl.exe /nologo /std:c++20 /EHsc /W4 /WX /O2 /MT /DUNICODE /D_UNICODE /LD "$PSScriptRoot\BackdropComposition.cpp" "$PSScriptRoot\SmtcBridge.cpp" /link /WX /OUT:BingLan.Composition.dll CoreMessaging.lib windowsapp.lib ole32.lib user32.lib
     if ($LASTEXITCODE -ne 0) { throw 'Composition backdrop component build failed.' }
 } finally { Pop-Location }

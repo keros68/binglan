@@ -324,6 +324,8 @@ public sealed partial class WidgetCoordinator : IDisposable
                 }
             }
             ApplyQuickPlaces();
+            ApplyPeripheralBatteryCard();
+            ApplyFocusAssistantCard();
             var todoComponent = _state.DesktopExperience.GetComponent(DesktopComponentKind.Todo);
             var primaryTodos = ScreenProfileAccessor.GetTodosForScreen(_state, screenKey: null);
             // Reconcile legacy/inconsistent state where Todo remained marked visible with no cards,
@@ -891,6 +893,10 @@ public sealed partial class WidgetCoordinator : IDisposable
         }
 
         UpdateSamplingMode();
+        if (_fullScreenWatcher.IsFullScreenInFront || _fullScreenWatcher.IsTrueFullScreenInFront)
+        {
+            ReleaseActiveFocusAlertLifts();
+        }
         _cornerReveal.SetFullScreenState(
             _fullScreenWatcher.IsGameLikeFullScreenInFront,
             _fullScreenWatcher.VisibleFullScreenMonitors);
@@ -1130,6 +1136,11 @@ public sealed partial class WidgetCoordinator : IDisposable
             _toggleDesktopMenuItem.Text = _desktopHidden ? "显示桌面组件" : "隐藏桌面组件";
         }
         SyncUnclaimedDesktopWindow();
+        _topBarEnvironment.UpdatePeripheralBatterySource();
+        if (!_desktopHidden)
+        {
+            _topBarEnvironment.RefreshPeripheralBatteryIfDue();
+        }
         UpdateSamplingMode();
     }
 
@@ -1148,11 +1159,17 @@ public sealed partial class WidgetCoordinator : IDisposable
         _deferredGameModeTaskbarRestore = false;
         SyncUnclaimedDesktopWindow();
         _topBarEnvironment.UpdatePeripheralBatterySource();
+        _topBarEnvironment.UpdateMediaService();
+        if (!active)
+        {
+            _topBarEnvironment.RefreshPeripheralBatteryIfDue();
+        }
         _ = SyncDesktopDoubleClickWatcher();
         _edgeDock.SetSuspended(active);
         _cornerReveal.SetManualSuspended(active);
         if (active)
         {
+            ReleaseActiveFocusAlertLifts();
             _launcherPanel?.Dismiss(restoreForeground: false);
             if (_peek.IsActive)
             {
@@ -1321,6 +1338,9 @@ public sealed partial class WidgetCoordinator : IDisposable
             });
             RunTeardownStep("WidgetCoordinator.FinalizeSessionEnd", "Dock", _dock.Dispose);
             RunTeardownStep("WidgetCoordinator.FinalizeSessionEnd", "TopBar", _topBar.Dispose);
+            RunTeardownStep("WidgetCoordinator.FinalizeSessionEnd", "MediaService", _topBarEnvironment.StopMediaService);
+            RunTeardownStep("WidgetCoordinator.FinalizeSessionEnd", "PeripheralBattery", _topBarEnvironment.StopPeripheralBattery);
+            RunTeardownStep("WidgetCoordinator.FinalizeSessionEnd", "FocusRuntime", () => StopFocusRuntime(disposing: true));
         }
         finally
         {
@@ -1394,6 +1414,9 @@ public sealed partial class WidgetCoordinator : IDisposable
         RunTeardownStep("WidgetCoordinator.Dispose", "CleanDesktop", _cleanDesktop.Dispose);
         RunTeardownStep("WidgetCoordinator.Dispose", "Updater", _updater.Dispose);
         RunTeardownStep("WidgetCoordinator.Dispose", "TopBar", _topBar.Dispose);
+        RunTeardownStep("WidgetCoordinator.Dispose", "MediaService", _topBarEnvironment.StopMediaService);
+        RunTeardownStep("WidgetCoordinator.Dispose", "PeripheralBattery", _topBarEnvironment.StopPeripheralBattery);
+        RunTeardownStep("WidgetCoordinator.Dispose", "FocusRuntime", () => StopFocusRuntime(disposing: true));
         RunTeardownStep("WidgetCoordinator.Dispose", "TrayOverflow", () => _trayOverflow?.Dispose());
         RunTeardownStep("WidgetCoordinator.Dispose", "PerformanceSampler", _performanceSampler.Dispose);
     }
@@ -1547,6 +1570,10 @@ public sealed partial class WidgetCoordinator : IDisposable
     {
         window.ApplyStyle(_state.Style);
         window.HeaderToolsOnHover = _state.HeaderToolsOnHover;
+        if (window is FocusWidgetWindow focusWindow)
+        {
+            WireFocusWindow(focusWindow);
+        }
         // A card that appears while the desktop is shown would be covered by the
         // raised desktop surface; lift it with the others.
         window.IsVisibleChanged += (_, e) =>
@@ -1797,6 +1824,14 @@ public sealed partial class WidgetCoordinator : IDisposable
                 var quick = _state.DesktopExperience.GetComponent(DesktopComponentKind.QuickLaunch);
                 places.CopyPlacementTo(quick.Placement);
                 quick.IsLocked = places.IsWidgetLocked;
+                break;
+            case PeripheralBatteryWidgetWindow batteryWindow:
+                var battery = _state.DesktopExperience.GetComponent(DesktopComponentKind.PeripheralBattery);
+                batteryWindow.CopyPlacementTo(battery.Placement);
+                battery.IsLocked = batteryWindow.IsWidgetLocked;
+                break;
+            case FocusWidgetWindow focus:
+                CaptureFocusWindow(focus);
                 break;
         }
         if (suppressPlacement is null)
@@ -2215,6 +2250,8 @@ public sealed partial class WidgetCoordinator : IDisposable
                 ResetWidgetPlacement = ResetWidgetPlacement,
                 ImportRainmeterLook = ApplyRainmeterLook,
                 QuickPlaces = () => _state.QuickPlaces,
+                FocusAssistant = () => _state.FocusAssistant,
+                SaveFocusAssistant = SaveFocusAssistantFromSettings,
                 SetQuickPlaces = items =>
                 {
                     _state.QuickPlaces = QuickPlaceRules.Normalize(items);
@@ -2500,6 +2537,8 @@ public sealed partial class WidgetCoordinator : IDisposable
             }
         }
         ApplyQuickPlaces();
+        ApplyPeripheralBatteryCard();
+        ApplyFocusAssistantCard();
         UpdateSamplingMode();
 
         if (saveImmediate)
@@ -2615,8 +2654,12 @@ public sealed partial class WidgetCoordinator : IDisposable
         }
         _topBar.Apply();
         _topBarEnvironment.UpdatePeripheralBatterySource();
+        _topBarEnvironment.UpdateMediaService();
         _topBar.RefreshPeripheralBattery();
-        if (HasEnabledTopBarTarget() && TopBarRules.IsModuleOn(_state.TopBar.Modules, TopBarModuleKind.PeripheralBattery))
+        _topBar.RefreshLyrics();
+        RefreshPeripheralBatteryCards();
+        if ((HasEnabledTopBarTarget() && TopBarRules.IsModuleOn(_state.TopBar.Modules, TopBarModuleKind.PeripheralBattery))
+            || HasActivePeripheralBatteryCard())
         {
             _topBarEnvironment.RefreshPeripheralBatteryIfDue();
         }
@@ -3655,6 +3698,12 @@ public sealed partial class WidgetCoordinator : IDisposable
             case InformationWidgetWindow { ComponentKind: { } kind }:
                 _state.DesktopExperience.GetComponent(kind).IsLocked = isLocked;
                 break;
+            case PeripheralBatteryWidgetWindow:
+                _state.DesktopExperience.GetComponent(DesktopComponentKind.PeripheralBattery).IsLocked = isLocked;
+                break;
+            case FocusWidgetWindow:
+                _state.DesktopExperience.GetComponent(DesktopComponentKind.FocusAssistant).IsLocked = isLocked;
+                break;
             case TodoWidgetWindow todo
                 when IsPrimaryTodo(todo.State):
                 _state.DesktopExperience
@@ -3713,7 +3762,57 @@ public sealed partial class WidgetCoordinator : IDisposable
             return true;
         }
 
-        var (placement, defaultLeft, defaultTop) = window switch
+        var resolvedKind = kind ?? window switch
+        {
+            PeripheralBatteryWidgetWindow => DesktopComponentKind.PeripheralBattery,
+            FocusWidgetWindow => DesktopComponentKind.FocusAssistant,
+            _ => (DesktopComponentKind?)null
+        };
+        if (resolvedKind is DesktopComponentKind.PeripheralBattery or DesktopComponentKind.FocusAssistant)
+        {
+            var component = _state.DesktopExperience.GetComponent(resolvedKind.Value);
+            var (defaultLeft, defaultTop, defaultW, defaultH) = resolvedKind.Value == DesktopComponentKind.PeripheralBattery
+                ? (536d, 517d, 328d, DesktopExperienceRules.DefaultPeripheralBatteryCardHeight)
+                : (536d, 270d, 328d, DesktopExperienceRules.DefaultFocusAssistantCardHeight);
+            var targetWindow = window ?? (resolvedKind.Value == DesktopComponentKind.PeripheralBattery
+                ? (WidgetWindowBase?)_windows.OfType<PeripheralBatteryWidgetWindow>().FirstOrDefault(win => !IsSecondaryWindow(win))
+                : _windows.OfType<FocusWidgetWindow>().FirstOrDefault(win => !IsSecondaryWindow(win)));
+            var targetPlacement = component.Placement;
+            if (targetWindow is not null)
+            {
+                Capture(targetWindow);
+            }
+            var widthDip = targetPlacement.Width > 0 ? targetPlacement.Width : defaultW;
+            var heightDip = targetPlacement.Height > 0 ? targetPlacement.Height : defaultH;
+            if (rootMonitor is { } target)
+            {
+                var bounds = ScreenProfileAccessor.LocalDipToPhysicalBounds(defaultLeft, defaultTop,
+                    widthDip, heightDip, target.WorkingArea, target.Dpi);
+                if (targetWindow is not null)
+                {
+                    using (targetWindow.SuppressPlacementCapture())
+                    {
+                        MultiScreenHost.ApplyPhysicalBounds(targetWindow, bounds, target.Dpi, targetPlacement, layoutKey, target.WorkingArea);
+                    }
+                }
+                else
+                {
+                    MultiScreenHost.RecordPlacementFromPhysicalBounds(targetPlacement, bounds, target.Dpi, layoutKey, target.WorkingArea);
+                }
+            }
+            else
+            {
+                targetPlacement.Left = area.Left + defaultLeft;
+                targetPlacement.Top = area.Top + defaultTop;
+                targetPlacement.Width = widthDip;
+                targetPlacement.Height = heightDip;
+                targetWindow?.ApplyPlacement(targetPlacement, targetWindow.IsWidgetLocked);
+            }
+            SaveNow();
+            return true;
+        }
+
+        var (placement, defaultLeftOther, defaultTopOther) = window switch
         {
             NoteWidgetWindow note => (note.State.Placement, 232d, 148d),
             FileBoxWindow box => (box.State.Placement, 432d, 92d),
@@ -3726,19 +3825,19 @@ public sealed partial class WidgetCoordinator : IDisposable
         }
 
         Capture(window);
-        if (rootMonitor is { } target)
+        if (rootMonitor is { } targetOther)
         {
-            var bounds = ScreenProfileAccessor.LocalDipToPhysicalBounds(defaultLeft, defaultTop,
-                placement.Width, placement.Height, target.WorkingArea, target.Dpi);
+            var bounds = ScreenProfileAccessor.LocalDipToPhysicalBounds(defaultLeftOther, defaultTopOther,
+                placement.Width, placement.Height, targetOther.WorkingArea, targetOther.Dpi);
             using (window.SuppressPlacementCapture())
             {
-                MultiScreenHost.ApplyPhysicalBounds(window, bounds, target.Dpi, placement, layoutKey, target.WorkingArea);
+                MultiScreenHost.ApplyPhysicalBounds(window, bounds, targetOther.Dpi, placement, layoutKey, targetOther.WorkingArea);
             }
         }
         else
         {
-            placement.Left = area.Left + defaultLeft;
-            placement.Top = area.Top + defaultTop;
+            placement.Left = area.Left + defaultLeftOther;
+            placement.Top = area.Top + defaultTopOther;
             window.ApplyPlacement(placement, window.IsWidgetLocked);
         }
         SaveNow();
@@ -3834,6 +3933,8 @@ public sealed partial class WidgetCoordinator : IDisposable
             InformationWidgetWindow { ComponentKind: { } kind } =>
                 $"将从桌面隐藏“{DesktopExperienceRules.GetComponentName(kind)}”。继续吗？",
             QuickPlacesWindow => "将从桌面隐藏“快捷入口”。继续吗？",
+            PeripheralBatteryWidgetWindow => "将从桌面隐藏“外设电量”。继续吗？",
+            FocusWidgetWindow => "将从桌面隐藏“计时”。继续吗？",
             InformationWidgetWindow => "将删除此桌面信息组件及其本机设置。继续吗？",
             TodoWidgetWindow => "将删除此待办及其中的项目。继续吗？",
             FileBoxWindow box when box.IsGrouped =>
@@ -3898,6 +3999,15 @@ public sealed partial class WidgetCoordinator : IDisposable
                 _state.DesktopExperience.GetComponent(DesktopComponentKind.QuickLaunch).IsVisible = false;
                 _settingsWindow?.RefreshDesktopExperience();
                 break;
+            case PeripheralBatteryWidgetWindow:
+                _state.DesktopExperience.GetComponent(DesktopComponentKind.PeripheralBattery).IsVisible = false;
+                _topBarEnvironment.UpdatePeripheralBatterySource();
+                _settingsWindow?.RefreshDesktopExperience();
+                break;
+            case FocusWidgetWindow:
+                _state.DesktopExperience.GetComponent(DesktopComponentKind.FocusAssistant).IsVisible = false;
+                _settingsWindow?.RefreshDesktopExperience();
+                break;
             case InformationWidgetWindow information:
                 if (information.ComponentKind is { } kind)
                 {
@@ -3928,6 +4038,10 @@ public sealed partial class WidgetCoordinator : IDisposable
         _windows.Remove(window);
         window.CanClose = true;
         window.Close();
+        if (window is PeripheralBatteryWidgetWindow)
+        {
+            _topBarEnvironment.UpdatePeripheralBatterySource();
+        }
         UpdateSamplingMode();
         SaveNow();
     }
@@ -5242,6 +5356,10 @@ public sealed partial class WidgetCoordinator : IDisposable
         private Task? _peripheralRefresh;
         private CancellationTokenSource? _peripheralCancellation;
         private int _peripheralSourceGeneration;
+        private readonly Dispatcher _dispatcher = Dispatcher.CurrentDispatcher;
+        private SmtcMediaService? _mediaService;
+        // Kept while paused (e.g. game mode) so cards keep their last reading instead of flashing unconfigured.
+        private PeripheralBatterySnapshot? _peripheralLastSnapshot;
 
         public bool Use24HourClock => owner.InformationState().Use24HourClock;
 
@@ -5298,7 +5416,9 @@ public sealed partial class WidgetCoordinator : IDisposable
         public PeripheralBatterySnapshot ReadPeripheralBattery()
         {
             UpdatePeripheralBatterySource();
-            return _peripheralBattery?.GetSnapshot() ?? PeripheralBatterySnapshot.NotConfigured;
+            return _peripheralBattery?.GetSnapshot()
+                ?? _peripheralLastSnapshot
+                ?? PeripheralBatterySnapshot.NotConfigured;
         }
 
         public void RefreshPeripheralBatteryIfDue() => RefreshPeripheralBattery(force: false);
@@ -5311,15 +5431,16 @@ public sealed partial class WidgetCoordinator : IDisposable
         {
             var settings = owner._state.TopBar;
             var active = !owner._isExiting && !owner._sessionEndedHandled && !owner._gameModeActive
-                && owner._topBar.HasWindow && TopBarRules.IsModuleOn(settings.Modules, TopBarModuleKind.PeripheralBattery);
+                && ((owner._topBar.HasWindow
+                        && TopBarRules.IsModuleOn(settings.Modules, TopBarModuleKind.PeripheralBattery))
+                    || owner.HasActivePeripheralBatteryCard());
             if (!active)
             {
-                if (_peripheralSource is not null || _peripheralBattery is not null)
-                {
-                    StopPeripheralBattery();
-                }
+                StopPeripheralBatteryCore();
                 return;
             }
+
+            owner.StartPeripheralBatteryMonitoring();
 
             var source = Enum.IsDefined(settings.PeripheralBatterySource)
                 ? settings.PeripheralBatterySource
@@ -5330,15 +5451,21 @@ public sealed partial class WidgetCoordinator : IDisposable
 
             if (_peripheralSource == source
                 && string.Equals(path, _batteryHubPath, StringComparison.OrdinalIgnoreCase)
-                && (source == PeripheralBatterySource.MyFinderCache || path is null || _peripheralBattery is not null))
+                && (source != PeripheralBatterySource.BatteryHub || path is null || _peripheralBattery is not null))
             {
                 return;
             }
 
-            StopPeripheralBattery();
+            StopPeripheralBatteryCore(stopMonitoring: false);
+            _peripheralLastSnapshot = null;
             _peripheralSource = source;
             _batteryHubPath = path;
-            if (source == PeripheralBatterySource.MyFinderCache)
+            if (source == PeripheralBatterySource.WindowsNative)
+            {
+                var reader = new WindowsPeripheralBatteryReader();
+                _peripheralBattery = PeripheralBatteryService.Create(reader.ReadSnapshotAsync);
+            }
+            else if (source == PeripheralBatterySource.MyFinderCache)
             {
                 var reader = new MyFinderBatteryCacheReader();
                 _peripheralBattery = PeripheralBatteryService.Create(reader.ReadSnapshotAsync, isCachedSource: true);
@@ -5351,6 +5478,30 @@ public sealed partial class WidgetCoordinator : IDisposable
 
         public void StopPeripheralBattery()
         {
+            if (owner._isExiting || owner._sessionEndedHandled)
+            {
+                StopPeripheralBatteryCore();
+                return;
+            }
+
+            UpdatePeripheralBatterySource();
+        }
+
+        private void StopPeripheralBatteryCore(bool stopMonitoring = true)
+        {
+            if (stopMonitoring)
+            {
+                owner.StopPeripheralBatteryMonitoring();
+            }
+
+            if (_peripheralSource is null
+                && _peripheralBattery is null
+                && _peripheralCancellation is null
+                && _peripheralRefresh is null)
+            {
+                return;
+            }
+
             _peripheralSourceGeneration++;
             _peripheralSource = null;
             _batteryHubPath = null;
@@ -5364,6 +5515,79 @@ public sealed partial class WidgetCoordinator : IDisposable
             {
             }
             _peripheralCancellation = null;
+        }
+
+        public SmtcMediaSnapshot ReadMediaSnapshot()
+        {
+            UpdateMediaService();
+            return _mediaService?.CurrentSnapshot ?? SmtcMediaSnapshot.Empty;
+        }
+
+        public LyricDocument ReadCurrentLyrics() =>
+            _mediaService?.CurrentLyrics ?? LyricDocument.Empty;
+
+        public string ReadCurrentLyricSourceLabel() =>
+            _mediaService?.CurrentLyricSourceLabel ?? string.Empty;
+
+        public bool SendMediaCommand(SmtcCommand command) =>
+            _mediaService?.SendCommand(command) == true;
+
+        public void UpdateMediaService()
+        {
+            var settings = owner._state.TopBar;
+            var active = !owner._isExiting
+                && !owner._sessionEndedHandled
+                && !owner._gameModeActive
+                && owner._topBar.HasWindow
+                && TopBarRules.IsModuleOn(settings.Modules, TopBarModuleKind.Lyrics);
+            if (!active)
+            {
+                if (_mediaService is not null)
+                {
+                    StopMediaService();
+                }
+                return;
+            }
+
+            if (_mediaService is null)
+            {
+                var service = new SmtcMediaService();
+                service.Changed += OnMediaServiceChanged;
+                _mediaService = service;
+            }
+
+            _mediaService.EnsureStarted(settings.LocalLyricsDirectory, settings.OnlineLyricsEnabled);
+        }
+
+        public void StopMediaService()
+        {
+            var service = _mediaService;
+            _mediaService = null;
+            if (service is null)
+            {
+                return;
+            }
+
+            service.Changed -= OnMediaServiceChanged;
+            service.Dispose();
+        }
+
+        private void OnMediaServiceChanged()
+        {
+            if (owner._isExiting || _dispatcher.HasShutdownStarted || _dispatcher.HasShutdownFinished)
+            {
+                return;
+            }
+
+            _ = _dispatcher.BeginInvoke(
+                DispatcherPriority.Background,
+                () =>
+                {
+                    if (!owner._isExiting)
+                    {
+                        owner._topBar.RefreshLyrics();
+                    }
+                });
         }
 
         private bool RefreshPeripheralBattery(bool force)
@@ -5401,7 +5625,9 @@ public sealed partial class WidgetCoordinator : IDisposable
                         && generation == _peripheralSourceGeneration
                         && ReferenceEquals(_peripheralBattery, service))
                     {
+                        _peripheralLastSnapshot = service.GetSnapshot();
                         owner._topBar.RefreshPeripheralBattery();
+                        owner.RefreshPeripheralBatteryCards();
                     }
                 }
                 catch (OperationCanceledException) when (cancellation.IsCancellationRequested)

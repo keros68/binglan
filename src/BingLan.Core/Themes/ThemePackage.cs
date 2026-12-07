@@ -81,6 +81,7 @@ public sealed class ThemeComponentTokens
     public double SpectrumBaselineThickness { get; set; } = DesktopExperienceRules.DefaultSpectrumBaselineThickness;
     public double SpectrumOpacity { get; set; } = DesktopExperienceRules.DefaultSpectrumOpacity;
     public bool ShowWeatherTopLine { get; set; } = true;
+    public bool ShowPeripheralBatteryHeader { get; set; } = true;
     public double CornerRadius { get; set; } = WidgetAppearanceRules.DefaultCornerRadius;
     public DesktopInformationDensity Density { get; set; } = DesktopInformationDensity.Standard;
     public WidgetAppearanceState Appearance { get; set; } = new();
@@ -123,6 +124,7 @@ public sealed class ThemeBindings
     public TopBarPerformanceStyle? TopBarPerformanceStyle { get; set; }
     public TopBarClockStyle? TopBarClockStyle { get; set; }
     public TopBarAttentionStyle? TopBarAttentionStyle { get; set; }
+    public TopBarLyricAlignment? TopBarLyricAlignment { get; set; }
     public bool? TopBarTrayIconOnly { get; set; }
     public bool TopBarFollowCardLook { get; set; } = true;
     public string TopBarSurfaceColor { get; set; } = TopBarState.DefaultSurfaceColor;

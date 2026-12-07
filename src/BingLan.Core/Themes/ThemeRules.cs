@@ -54,6 +54,7 @@ public static class ThemeRules
                 TopBarPerformanceStyle = TopBarRules.EffectivePerformanceStyle(state.TopBar),
                 TopBarClockStyle = TopBarRules.EffectiveClockStyle(state.TopBar),
                 TopBarAttentionStyle = TopBarRules.EffectiveAttentionStyle(state.TopBar),
+                TopBarLyricAlignment = TopBarRules.EffectiveLyricAlignment(state.TopBar),
                 TopBarTrayIconOnly = TopBarRules.EffectiveTrayIconOnly(state.TopBar),
                 TopBarFollowCardLook = state.TopBar.FollowCardLook,
                 TopBarSurfaceColor = state.TopBar.SurfaceColor,
@@ -96,6 +97,7 @@ public static class ThemeRules
                 SpectrumBaselineThickness = component.SpectrumBaselineThickness,
                 SpectrumOpacity = component.SpectrumOpacity,
                 ShowWeatherTopLine = component.ShowWeatherTopLine,
+                ShowPeripheralBatteryHeader = component.ShowPeripheralBatteryHeader,
                 CornerRadius = component.CornerRadius,
                 Density = component.Density,
                 Appearance = CopyAppearance(component.Appearance)
@@ -369,6 +371,10 @@ public static class ThemeRules
         {
             package.Bindings.TopBarAttentionStyle = null;
         }
+        if (package.Bindings.TopBarLyricAlignment is { } lyricAlignment && !Enum.IsDefined(lyricAlignment))
+        {
+            package.Bindings.TopBarLyricAlignment = null;
+        }
         if (package.Bindings.TopBarLeftOrder is not null || package.Bindings.TopBarRightOrder is not null)
         {
             var includeSearch = package.Bindings.TopBarSearchPlacement == TopBarSearchPlacement.SideIcon;
@@ -493,6 +499,10 @@ public static class ThemeRules
         {
             topBar.TrayIconOnly = trayIconOnly;
         }
+        if (package.Bindings.TopBarLyricAlignment is { } lyricAlignment && Enum.IsDefined(lyricAlignment))
+        {
+            topBar.LyricAlignment = lyricAlignment;
+        }
         if (package.Bindings.TopBarLeftOrder is not null || package.Bindings.TopBarRightOrder is not null)
         {
             topBar.LeftOrder = package.Bindings.TopBarLeftOrder is { } left ? [.. left] : null;
@@ -528,6 +538,7 @@ public static class ThemeRules
             component.SpectrumBaselineThickness = tokens.SpectrumBaselineThickness;
             component.SpectrumOpacity = tokens.SpectrumOpacity;
             component.ShowWeatherTopLine = tokens.ShowWeatherTopLine;
+            component.ShowPeripheralBatteryHeader = tokens.ShowPeripheralBatteryHeader;
             component.CornerRadius = tokens.CornerRadius;
             component.Density = tokens.Density;
             component.Appearance = CopyAppearance(tokens.Appearance);
@@ -606,7 +617,8 @@ public static class ThemeRules
         TrayOverflow = source.TrayOverflow,
         Clock = source.Clock,
         PeripheralBattery = source.PeripheralBattery,
-        Power = source.Power
+        Power = source.Power,
+        Lyrics = source.Lyrics
     };
 
     private static string CleanName(string? name) =>
