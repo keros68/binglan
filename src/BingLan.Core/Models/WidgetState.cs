@@ -476,6 +476,9 @@ public sealed class FileBoxState
     /// <summary>Whether mappings show as tiles or as a compact list; tiles by default.</summary>
     public FileBoxViewMode ViewMode { get; set; }
 
+    /// <summary>Whether the title bar uses the smaller compact height and font; standard size by default.</summary>
+    public bool CompactTitle { get; set; }
+
     /// <summary>How large the tile view draws icons; the standard size by default.</summary>
     public IconSizeLevel IconSize { get; set; }
 

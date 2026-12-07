@@ -23,6 +23,10 @@ public partial class FileBoxWindow : WidgetWindowBase
     private const string RecycleBinEntry = "shell:RecycleBinFolder";
     // 磁贴最大档 54 DIP，300% 缩放约 162 物理像素；留点余量，别把整张大图读进内存。
     private const int TileThumbnailPixels = 160;
+    private const double StandardTitleFontSize = 19d;
+    private const double CompactTitleFontSize = 15d;
+    private const double StandardTitleBarHeight = 48d;
+    private const double CompactTitleBarHeight = 40d;
     private static readonly SemaphoreSlim ProbeLimiter = new(2, 2);
 
     private readonly ObservableCollection<FileTile> _items;
@@ -502,8 +506,8 @@ public partial class FileBoxWindow : WidgetWindowBase
         MinWidth = IsGrouped
             ? Math.Max(FileBoxEdgeDockRules.MinExpandedWidthDip, FileBoxGroupRules.GroupedMinWidthDip)
             : FileBoxEdgeDockRules.MinExpandedWidthDip;
-        MinHeight = State.IsCollapsed ? CollapsedHeight : FileBoxEdgeDockRules.MinExpandedHeightDip;
-        MaxHeight = State.IsCollapsed ? CollapsedHeight : double.PositiveInfinity;
+        MinHeight = State.IsCollapsed ? TitleBarHeight : FileBoxEdgeDockRules.MinExpandedHeightDip;
+        MaxHeight = State.IsCollapsed ? TitleBarHeight : double.PositiveInfinity;
         // Crossing to a monitor with different DPI triggers WM_DPICHANGED resizing on the first
         // move; a second pass locks the exact restored size.
         UpdateEdgeDockPosition(restoredBounds);
@@ -737,6 +741,75 @@ public partial class FileBoxWindow : WidgetWindowBase
         NotifyStateChanged();
     }
 
+    internal void SetCompactTitle(bool enabled)
+    {
+        if (State.CompactTitle == enabled)
+        {
+            return;
+        }
+        if (_foldAnimator.IsAnimating)
+        {
+            SetCollapsed(State.IsCollapsed);
+        }
+        State.CompactTitle = enabled;
+        ApplyCompactTitle();
+        SyncGroupSharedProperties();
+        NotifyStateChanged();
+    }
+
+    private double TitleBarHeight => State.CompactTitle ? CompactTitleBarHeight : StandardTitleBarHeight;
+
+    private void ApplyCompactTitle()
+    {
+        var compact = State.CompactTitle;
+        TitleEditor.FontSize = compact ? CompactTitleFontSize : StandardTitleFontSize;
+        TitleBarSurface.Height = TitleBarHeight;
+        TitleAccentTag.Height = compact ? 14d : 16d;
+        UnclaimedTitleHitStrip.Height = TitleBarHeight;
+        if (State.IsCollapsed)
+        {
+            var previousHeight = State.Placement.Height;
+            if (!IsEdgeDocked)
+            {
+                var upwardBounds = ExpandsUpward && IsLoaded ? CurrentExpansionBounds() : null;
+                MinHeight = TitleBarHeight;
+                MaxHeight = TitleBarHeight;
+                Height = TitleBarHeight;
+                if (upwardBounds is { } bounds)
+                {
+                    var collapsedBounds = FileBoxExpansionRules.ResolveUpwardCollapsedBounds(
+                        bounds,
+                        VisualTreeHelper.GetDpi(this).DpiScaleY,
+                        TitleBarHeight);
+                    UpdateEdgeDockPosition(collapsedBounds);
+                    WindowScreenRecovery.RememberLayout(this, State.Placement, collapsedBounds);
+                }
+            }
+            else if (State.ExpandUpward && double.IsFinite(previousHeight) && previousHeight > 0d)
+            {
+                // Keep the saved upward-expanding collapsed placement bottom-anchored when compact
+                // title is toggled while edge-docked so undocking restores cleanly without drift.
+                var delta = previousHeight - TitleBarHeight;
+                if (Math.Abs(delta) > 0.01d)
+                {
+                    State.Placement.Top += delta;
+                    if (State.Placement.MonitorLocal is { } local)
+                    {
+                        local.LocalTopDip += delta;
+                        local.HeightDip = TitleBarHeight;
+                    }
+                }
+            }
+            else if (State.Placement.MonitorLocal is { } local)
+            {
+                local.HeightDip = TitleBarHeight;
+            }
+            State.Placement.Height = TitleBarHeight;
+        }
+        // 标题条所在行由展开方向决定，交给同一处布局代码设置，避免向上展开时改错行。
+        RefreshExpansionLayout();
+    }
+
     private void ApplyIconSize()
     {
         var level = State.IconSize;
@@ -750,6 +823,7 @@ public partial class FileBoxWindow : WidgetWindowBase
     private void ApplyViewMode()
     {
         ApplyIconSize();
+        ApplyCompactTitle();
         var list = State.ViewMode == FileBoxViewMode.List;
         FileList.ItemTemplate = (DataTemplate)FindResource(list ? "FileRowTemplate" : "FileTileTemplate");
         FileList.ItemsPanel = (System.Windows.Controls.ItemsPanelTemplate)FindResource(
@@ -833,7 +907,6 @@ public partial class FileBoxWindow : WidgetWindowBase
         SyncGroupSharedProperties();
     }
 
-    private const double CollapsedHeight = 48d;
     private const double DefaultMinHeight = 166d;
 
     private void CollapseButton_Click(object sender, RoutedEventArgs e)
@@ -989,7 +1062,7 @@ public partial class FileBoxWindow : WidgetWindowBase
             if (State.IsCollapsed)
             {
                 CaptureCollapsedExpansionPlacement();
-                State.Placement.Height = CollapsedHeight;
+                State.Placement.Height = TitleBarHeight;
             }
         }
         State.CornerRadius = WidgetCornerRadius;

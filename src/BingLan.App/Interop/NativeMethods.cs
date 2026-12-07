@@ -65,6 +65,17 @@ internal static class NativeMethods
     internal const long WsExTopmost = 0x00000008L;
     internal const long WsExTransparent = 0x00000020L;
 
+    internal const uint LwaColorKey = 0x00000001;
+    internal const uint LwaAlpha = 0x00000002;
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool GetLayeredWindowAttributes(
+        nint hwnd,
+        out uint crKey,
+        out byte bAlpha,
+        out uint dwFlags);
+
     internal const uint SwpNoSize = 0x0001;
     internal const uint SwpNoMove = 0x0002;
     internal const uint SwpNoZOrder = 0x0004;

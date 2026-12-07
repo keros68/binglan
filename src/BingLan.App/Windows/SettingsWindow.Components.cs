@@ -111,6 +111,21 @@ public partial class SettingsWindow
         ApplySelectedComponent(refreshList: false);
     }
 
+    private void SpectrumOpacity_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_loadingComponentEditor || SpectrumOpacityText is null
+            || _selectedComponentEntry?.Kind != DesktopComponentKind.AudioVisualizer)
+        {
+            return;
+        }
+        SpectrumOpacityText.Text = $"{SpectrumOpacitySlider.Value * 100:0}%";
+        _componentApplyTimer.Stop();
+        ApplySelectedComponent(refreshList: false);
+    }
+
+    private void ResetSpectrumOpacity_Click(object sender, RoutedEventArgs e) =>
+        SpectrumOpacitySlider.Value = DesktopExperienceRules.DefaultSpectrumOpacity;
+
     private void UpdateSpectrumStyleEditor()
     {
         var style = (AudioSpectrumStyle)SpectrumStyleSelector.SelectedIndex;

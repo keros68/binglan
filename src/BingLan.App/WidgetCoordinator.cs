@@ -815,7 +815,7 @@ public sealed partial class WidgetCoordinator : IDisposable
     {
         foreach (var window in _windows.OfType<InformationWidgetWindow>())
         {
-            window.SetAudioSpectrumSuspended(_fullScreenWatcher.IsFullScreenInFront || _gameModeActive);
+            window.SetAudioSpectrumSuspended(ShouldSuspendAudioSpectrum(window));
         }
 
         var hasVisiblePerformanceCard = !_desktopHidden
@@ -837,6 +837,50 @@ public sealed partial class WidgetCoordinator : IDisposable
             return;
         }
         _performanceSampler.Stop();
+    }
+
+    /// <summary>
+    /// Per-monitor audio spectrum suspension policy:
+    /// 1. Manual game mode or any foreground opaque true full-screen surface suspends globally to
+    ///    protect full-screen game/video frame pacing.
+    /// 2. Otherwise, suspend only when THIS spectrum window's own monitor is covered by an opaque
+    ///    full-monitor foreground window (e.g. an opaque maximized app when the taskbar is hidden)
+    ///    or an unobstructed visible game-like full-screen surface. A maximized window on another
+    ///    monitor, or a transparent/tool/translucent overlay (even full-monitor and unmaximized),
+    ///    never blanks the bars.
+    /// </summary>
+    private bool ShouldSuspendAudioSpectrum(InformationWidgetWindow window)
+    {
+        if (window.ComponentKind != DesktopComponentKind.AudioVisualizer)
+        {
+            return false;
+        }
+
+        var monitorHandle = window.WindowHandle is var handle && handle != 0
+            ? DockNativeMethods.MonitorFromWindow(handle, DockNativeMethods.MonitorDefaultToNearest)
+            : 0;
+        return DesktopExperienceRules.ShouldSuspendAudioSpectrum(
+            _gameModeActive,
+            _fullScreenWatcher.IsOpaqueTrueFullScreenInFront,
+            monitorHandle,
+            _fullScreenWatcher.OpaqueFullScreenMonitorHandle,
+            monitorHandle != 0 && _fullScreenWatcher.IsGameLikeFullScreenOnMonitor(monitorHandle));
+    }
+
+    private void ApplyInitialAudioSpectrumSuspension(InformationWidgetWindow window)
+    {
+        if (window.ComponentKind != DesktopComponentKind.AudioVisualizer)
+        {
+            return;
+        }
+
+        window.SetAudioSpectrumSuspended(ShouldSuspendAudioSpectrum(window));
+        window.SourceInitialized += (_, _) =>
+            window.SetAudioSpectrumSuspended(ShouldSuspendAudioSpectrum(window));
+        window.DragCompleted += _ =>
+            window.SetAudioSpectrumSuspended(ShouldSuspendAudioSpectrum(window));
+        window.LocationChanged += (_, _) =>
+            window.SetAudioSpectrumSuspended(ShouldSuspendAudioSpectrum(window));
     }
 
     private void OnFullScreenWatcherChanged()
@@ -1482,7 +1526,7 @@ public sealed partial class WidgetCoordinator : IDisposable
         {
             ShowInTaskbar = false
         };
-        window.SetAudioSpectrumSuspended(_fullScreenWatcher.IsFullScreenInFront || _gameModeActive);
+        ApplyInitialAudioSpectrumSuspension(window);
         Wire(window);
         _windows.Add(window);
         return window;

@@ -735,6 +735,8 @@ public partial class SettingsWindow : Window
             SpectrumBaselineCheckBox.IsChecked = component.ShowSpectrumBaseline;
             SpectrumBaselineThicknessSlider.Value = component.SpectrumBaselineThickness;
             SpectrumBaselineThicknessText.Text = $"{component.SpectrumBaselineThickness:0.##} px";
+            SpectrumOpacitySlider.Value = component.SpectrumOpacity;
+            SpectrumOpacityText.Text = $"{component.SpectrumOpacity * 100:0}%";
             UpdateSpectrumStyleEditor();
             WeatherTopLineCheckBox.IsChecked = component.ShowWeatherTopLine;
             SelectedComponentCenteredCheckBox.IsChecked = component.KeepHorizontallyCentered;
@@ -1388,6 +1390,7 @@ public partial class SettingsWindow : Window
                 component.SpectrumStyle = (AudioSpectrumStyle)SpectrumStyleSelector.SelectedIndex;
                 component.ShowSpectrumBaseline = SpectrumBaselineCheckBox.IsChecked == true;
                 component.SpectrumBaselineThickness = SpectrumBaselineThicknessSlider.Value;
+                component.SpectrumOpacity = SpectrumOpacitySlider.Value;
             }
             if (kind == DesktopComponentKind.Weather)
             {
@@ -1747,6 +1750,7 @@ public partial class SettingsWindow : Window
             FileBoxTilesRadio.IsChecked = !list;
             FileBoxListRadio.IsChecked = list;
             SelectIconSize(FileBoxIconSizeComboBox, box.State.IconSize);
+            FileBoxCompactTitleCheckBox.IsChecked = box.State.CompactTitle;
             FileBoxAutoCollapseCheckBox.IsChecked = box.State.AutoCollapse;
             FileBoxHoverExpandCheckBox.IsChecked = box.State.HoverExpand;
             FileBoxHoverExpandCheckBox.IsEnabled = !box.IsEdgeDocked;
@@ -2028,6 +2032,20 @@ public partial class SettingsWindow : Window
 
         box.SetIconSize(level);
         ComponentSettingsStatusText.Text = $"已保存“{box.State.Title}”的图标大小";
+    }
+
+    private void FileBoxCompactTitle_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loadingViewMode || _selectedComponentEntry?.Window is not FileBoxWindow box)
+        {
+            return;
+        }
+
+        var enabled = FileBoxCompactTitleCheckBox.IsChecked == true;
+        box.SetCompactTitle(enabled);
+        ComponentSettingsStatusText.Text = enabled
+            ? $"“{box.State.Title}”已开启紧凑标题"
+            : $"“{box.State.Title}”已关闭紧凑标题";
     }
 
     private void FileBoxViewMode_Changed(object sender, RoutedEventArgs e)

@@ -187,6 +187,7 @@ Run("顶栏电源动作文案映射、能力判定与两步确认状态机", Pow
 Run("顶栏断网图标对齐、PDH CPU 采样与输入法 CapsLock 徽标修复", TopBarFixesTests.Run);
 Run("文件收纳盒单盒整理范围、未设规则仅清理与启动延迟重探", FileBoxFixesTests.Run);
 Run("本机文件搜索规则（Everything/Windows 索引与提示）与托盘双开/Defender 菜单放置规则", SearchAndTrayFixesTests.Run);
+Run("频谱逐屏暂停与不透明度、天气宽高自适应缩放与收纳盒紧凑标题组共享", PrCardsBatchTests.Run);
 
 if (failures.Count > 0)
 {

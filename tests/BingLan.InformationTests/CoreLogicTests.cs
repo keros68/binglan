@@ -1,5 +1,6 @@
 using BingLan.Core.Models;
 using BingLan.Core.Services;
+using BingLan.Core.Themes;
 using static BingLan.InformationTests.TestSupport;
 
 namespace BingLan.InformationTests;
@@ -164,5 +165,29 @@ internal static class CoreLogicTests
         state.WeatherLatitude = 39.9;
         state.WeatherLongitude = 181;
         Assert(!state.HasWeatherLocation, "经度越界不可用");
+    }
+
+    /// <summary>A theme must carry the spectrum opacity, otherwise a re-import silently resets it.</summary>
+    public static void ThemeCarriesSpectrumOpacity()
+    {
+        var experience = new DesktopExperienceState();
+        DesktopExperienceRules.Normalize(experience);
+        var package = new ThemePackage();
+        package.Tokens.Components.Add(new ThemeComponentTokens
+        {
+            Kind = DesktopComponentKind.AudioVisualizer,
+            SpectrumOpacity = 0.42d
+        });
+
+        ThemeRules.ApplyVisuals(package, experience, new ThemeArea(0d, 0d, 1920d, 1080d));
+        AssertEqual(0.42d,
+            experience.GetComponent(DesktopComponentKind.AudioVisualizer).SpectrumOpacity,
+            "主题应带回频谱不透明度");
+
+        package.Tokens.Components[0].SpectrumOpacity = 0.01d;
+        ThemeRules.Normalize(package);
+        AssertEqual(DesktopExperienceRules.MinimumSpectrumOpacity,
+            package.Tokens.Components[0].SpectrumOpacity,
+            "导入时应把不透明度夹回可用范围");
     }
 }

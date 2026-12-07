@@ -172,6 +172,7 @@ public static class FileBoxGroupRules
             member.IsLocked = source.IsLocked;
             member.IsHidden = source.IsHidden;
             member.IsCollapsed = source.IsCollapsed;
+            member.CompactTitle = source.CompactTitle;
             member.ExpandedHeight = source.ExpandedHeight;
             member.AutoCollapse = source.AutoCollapse;
             member.HoverExpand = source.HoverExpand;

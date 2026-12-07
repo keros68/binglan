@@ -168,8 +168,9 @@ internal static class TrayContextMenuPlacement
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         stop.CancelAfter(TrayReader.OperationTimeout);
         var before = VisibleWindowsOf(owner.ProcessId, ownerPath, processPaths);
+        var beforeAll = owner.StandardMenusOnly ? null : AllTopLevelWindows();
         long invokeCompletedTick = 0;
-        var watch = WatchAsync(owner, ownerPath, anchor.Value, before, processPaths, () => Volatile.Read(ref invokeCompletedTick), version, stop.Token);
+        var watch = WatchAsync(owner, ownerPath, anchor.Value, before, beforeAll, processPaths, () => Volatile.Read(ref invokeCompletedTick), version, stop.Token);
         try
         {
             var result = invoke();
@@ -187,19 +188,19 @@ internal static class TrayContextMenuPlacement
             // vendor popup finished rendering right at the watch boundary.
             if (!owner.StandardMenusOnly && Volatile.Read(ref _requestVersion) == version)
             {
-                var genericMenu = TryPlaceGenericMenu(owner, ownerPath, anchor.Value, before, processPaths, version);
+                var genericMenu = TryPlaceGenericMenu(
+                    owner,
+                    ownerPath,
+                    anchor.Value,
+                    before,
+                    beforeAll: null,
+                    processPaths,
+                    Volatile.Read(ref invokeCompletedTick),
+                    version,
+                    allowForeign: false);
                 if (genericMenu != 0)
                 {
                     SetTrackedMenu(genericMenu);
-                    return "context-opened";
-                }
-
-                // Some vendor menus refuse external moves (e.g. 360). Track the newly opened
-                // menu so the tray panel yields Z-order below it instead of clipping it.
-                var unmovablePopup = FindNewPopupOf(owner.ProcessId, ownerPath, before, anchor.Value.Scale, processPaths);
-                if (unmovablePopup != 0)
-                {
-                    SetTrackedMenu(unmovablePopup);
                     return "context-opened";
                 }
             }
@@ -294,6 +295,7 @@ internal static class TrayContextMenuPlacement
         string? ownerPath,
         TrayMenuAnchor anchor,
         HashSet<nint> before,
+        HashSet<nint>? beforeAll,
         Dictionary<uint, string?> processPaths,
         Func<long> readInvokeCompletedTick,
         long version,
@@ -303,6 +305,7 @@ internal static class TrayContextMenuPlacement
         nint observedMenu = 0;
         Size? movedSize = null;
         var unchangedAfterMoveTicks = 0;
+        long canPlaceGraceStartTick = 0;
         try
         {
             while (!cancellation.IsCancellationRequested && Volatile.Read(ref _requestVersion) == version && IsCurrent(owner))
@@ -317,21 +320,60 @@ internal static class TrayContextMenuPlacement
                     if (!MatchesMenuProcess(processId, owner, ownerPath, processPaths)) return 0;
                     if (!CanPlace(menu, thread, owner, ownerPath, processPaths))
                     {
-                        if (!owner.StandardMenusOnly)
+                        var isNewOwnerMenu = !before.Contains(menu);
+                        if (isNewOwnerMenu)
                         {
-                            var invokeDone = readInvokeCompletedTick();
-                            if (invokeDone != 0 && Environment.TickCount64 - invokeDone >= 60)
+                            var now = Environment.TickCount64;
+                            if (canPlaceGraceStartTick == 0)
                             {
-                                var genericMenu = TryPlaceGenericMenu(owner, ownerPath, anchor, before, processPaths, version);
-                                if (genericMenu != 0)
+                                canPlaceGraceStartTick = now;
+                            }
+                            else
+                            {
+                                var graceClass = Native.ClassName(menu);
+                                if (TrayContextMenuRules.CanUseCanPlaceGraceFallback(
+                                        graceClass,
+                                        owner.StandardMenusOnly,
+                                        isNewOwnerMenu,
+                                        now - canPlaceGraceStartTick)
+                                    && IsCurrent(owner)
+                                    && !cancellation.IsCancellationRequested
+                                    && Volatile.Read(ref _requestVersion) == version
+                                    && Native.IsWindowVisible(menu)
+                                    && !Interop.NativeMethods.IsWindowCloaked(menu)
+                                    && Native.GetWindowThreadProcessId(menu, out var gracePid) == thread
+                                    && gracePid == processId
+                                    && HasNonEmptyWindowRect(menu))
                                 {
-                                    return genericMenu;
+                                    if (PlaceGenericMenu(menu, anchor))
+                                    {
+                                        if (Volatile.Read(ref _requestVersion) == version)
+                                        {
+                                            SetTrackedMenu(menu);
+                                        }
+                                        if (!owner.StandardMenusOnly)
+                                        {
+                                            _ = TrackGenericMenuAsync(menu, processId, thread, graceClass, anchor, version, relocate: true);
+                                        }
+                                        return menu;
+                                    }
+                                    if (Native.IsWindowVisible(menu) && !Interop.NativeMethods.IsWindowCloaked(menu))
+                                    {
+                                        if (Volatile.Read(ref _requestVersion) == version)
+                                        {
+                                            SetTrackedMenu(menu);
+                                        }
+                                        _ = TrackGenericMenuAsync(menu, processId, thread, graceClass, anchor, version, relocate: false);
+                                        return menu;
+                                    }
+                                    canPlaceGraceStartTick = now;
                                 }
                             }
                         }
                         await Task.Delay(10, cancellation).ConfigureAwait(false);
                         continue;
                     }
+                    canPlaceGraceStartTick = 0;
                     var className = Native.ClassName(menu);
                     var dpi = TrayIconArtwork.SetThreadDpiAwarenessContext(-4);
                     try
@@ -353,9 +395,13 @@ internal static class TrayContextMenuPlacement
                             // pixel away at fractional DPI (observed on both Qt versions at 175%).
                             if (Math.Abs(bounds.Left - x) <= 1 && Math.Abs(bounds.Top - y) <= 1)
                             {
+                                if (Volatile.Read(ref _requestVersion) == version)
+                                {
+                                    SetTrackedMenu(menu);
+                                }
                                 if (!owner.StandardMenusOnly && className != "#32768")
                                 {
-                                    _ = TrackGenericMenuAsync(menu, processId, thread, className, anchor, version);
+                                    _ = TrackGenericMenuAsync(menu, processId, thread, className, anchor, version, relocate: true);
                                 }
                                 return menu;
                             }
@@ -368,6 +414,11 @@ internal static class TrayContextMenuPlacement
                                     // UIPI (e.g. elevated Defender) can refuse external moves; still
                                     // return the verified menu so the tray panel tracks it and yields
                                     // Z-order beneath it cleanly without clipping.
+                                    if (Volatile.Read(ref _requestVersion) == version)
+                                    {
+                                        SetTrackedMenu(menu);
+                                    }
+                                    _ = TrackGenericMenuAsync(menu, processId, thread, className, anchor, version, relocate: false);
                                     return menu;
                                 }
                                 movedSize = size;
@@ -392,6 +443,11 @@ internal static class TrayContextMenuPlacement
                                 {
                                     // SWP_ASYNCWINDOWPOS can return true while UIPI discards the move.
                                     // Track the confirmed menu so the panel yields Z-order beneath it.
+                                    if (Volatile.Read(ref _requestVersion) == version)
+                                    {
+                                        SetTrackedMenu(menu);
+                                    }
+                                    _ = TrackGenericMenuAsync(menu, processId, thread, className, anchor, version, relocate: false);
                                     return menu;
                                 }
                             }
@@ -404,7 +460,16 @@ internal static class TrayContextMenuPlacement
                     var invokeDone = readInvokeCompletedTick();
                     if (invokeDone != 0 && Environment.TickCount64 - invokeDone >= 60)
                     {
-                        var genericMenu = TryPlaceGenericMenu(owner, ownerPath, anchor, before, processPaths, version);
+                        var genericMenu = TryPlaceGenericMenu(
+                            owner,
+                            ownerPath,
+                            anchor,
+                            before,
+                            beforeAll,
+                            processPaths,
+                            invokeDone,
+                            version,
+                            allowForeign: true);
                         if (genericMenu != 0)
                         {
                             return genericMenu;
@@ -475,7 +540,7 @@ internal static class TrayContextMenuPlacement
             || tile.Contains(menu.BottomLeft) || tile.Contains(menu.BottomRight));
 
     private static bool IsKnownAppPopupClass(string className) =>
-        className is "OneDriveReactNativeWin32WindowClass" or "LenovoTrayMenuV2" or "MenuWnd";
+        TrayContextMenuRules.IsKnownAppPopupClass(className);
 
     internal static bool IsKnownAppPopup(string className, string executablePath) => className switch
     {
@@ -557,17 +622,44 @@ internal static class TrayContextMenuPlacement
         string? ownerPath,
         TrayMenuAnchor anchor,
         HashSet<nint> before,
+        HashSet<nint>? beforeAll,
         Dictionary<uint, string?>? processPaths,
-        long version)
+        long invokeCompletedTick,
+        long version,
+        bool allowForeign)
     {
         if (!IsCurrent(owner)) return 0;
-        var candidate = FindNewPopupOf(owner.ProcessId, ownerPath, before, anchor.Scale, processPaths);
+        var candidate = FindNewPopupOf(
+            owner.ProcessId,
+            ownerPath,
+            before,
+            beforeAll,
+            anchor.Scale,
+            processPaths,
+            invokeCompletedTick,
+            allowForeign: allowForeign && !owner.StandardMenusOnly);
         if (candidate == 0) return 0;
         var candidateThread = Native.GetWindowThreadProcessId(candidate, out var candidatePid);
         var candidateClass = Native.ClassName(candidate);
         if (candidateThread == 0 || candidatePid == 0 || string.IsNullOrEmpty(candidateClass)) return 0;
-        if (!PlaceGenericMenu(candidate, anchor)) return 0;
-        _ = TrackGenericMenuAsync(candidate, candidatePid, candidateThread, candidateClass, anchor, version);
+        if (!HasNonEmptyWindowRect(candidate)) return 0;
+        if (!PlaceGenericMenu(candidate, anchor))
+        {
+            // Some vendor or elevated menus (e.g. 360 or UIPI-protected Defender) refuse external
+            // moves. Track without relocating so Z-order yielding stays active without SetWindowPos spam.
+            if (!Native.IsWindowVisible(candidate) || Interop.NativeMethods.IsWindowCloaked(candidate)) return 0;
+            if (Volatile.Read(ref _requestVersion) == version)
+            {
+                SetTrackedMenu(candidate);
+            }
+            _ = TrackGenericMenuAsync(candidate, candidatePid, candidateThread, candidateClass, anchor, version, relocate: false);
+            return candidate;
+        }
+        if (Volatile.Read(ref _requestVersion) == version)
+        {
+            SetTrackedMenu(candidate);
+        }
+        _ = TrackGenericMenuAsync(candidate, candidatePid, candidateThread, candidateClass, anchor, version, relocate: true);
         return candidate;
     }
 
@@ -577,10 +669,14 @@ internal static class TrayContextMenuPlacement
         uint expectedThreadId,
         string expectedClassName,
         TrayMenuAnchor anchor,
-        long version)
+        long version,
+        bool relocate = true)
     {
         try
         {
+            var stuckMoveAttempts = 0;
+            var lastStuckLeft = 0;
+            var lastStuckTop = 0;
             for (var attempt = 0; attempt < TrayContextMenuRules.GenericMenuTrackAttempts; attempt++)
             {
                 await Task.Delay(TrayContextMenuRules.GenericMenuTrackIntervalMs).ConfigureAwait(false);
@@ -592,8 +688,34 @@ internal static class TrayContextMenuPlacement
                     || Native.GetWindowThreadProcessId(menu, out var currentProcessId) != expectedThreadId
                     || currentProcessId != expectedProcessId
                     || !string.Equals(Native.ClassName(menu), expectedClassName, StringComparison.Ordinal))
+                {
+                    Interlocked.CompareExchange(ref _trackedMenu, 0, menu);
                     return;
-                PlaceGenericMenu(menu, anchor);
+                }
+                if (!relocate) continue;
+                if (!PlaceGenericMenu(menu, anchor, out var atTarget, out var currentLeft, out var currentTop))
+                {
+                    relocate = false;
+                }
+                else if (atTarget)
+                {
+                    stuckMoveAttempts = 0;
+                }
+                else if (stuckMoveAttempts > 0 && currentLeft == lastStuckLeft && currentTop == lastStuckTop)
+                {
+                    // Stop spamming SetWindowPos when SWP_ASYNCWINDOWPOS returns true while
+                    // UIPI or WM_WINDOWPOSCHANGING silently discards external moves.
+                    if (++stuckMoveAttempts >= 6)
+                    {
+                        relocate = false;
+                    }
+                }
+                else
+                {
+                    stuckMoveAttempts = 1;
+                    lastStuckLeft = currentLeft;
+                    lastStuckTop = currentTop;
+                }
             }
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
@@ -602,13 +724,29 @@ internal static class TrayContextMenuPlacement
         }
     }
 
-    private static bool PlaceGenericMenu(nint menu, TrayMenuAnchor anchor)
+    private static bool HasNonEmptyWindowRect(nint window) =>
+        GetWindowRect(window, out var bounds) && bounds.Right > bounds.Left && bounds.Bottom > bounds.Top;
+
+    private static bool PlaceGenericMenu(nint menu, TrayMenuAnchor anchor) =>
+        PlaceGenericMenu(menu, anchor, out _, out _, out _);
+
+    private static bool PlaceGenericMenu(
+        nint menu,
+        TrayMenuAnchor anchor,
+        out bool atTarget,
+        out int currentLeft,
+        out int currentTop)
     {
+        atTarget = false;
+        currentLeft = 0;
+        currentTop = 0;
         var dpi = TrayIconArtwork.SetThreadDpiAwarenessContext(-4);
         try
         {
             if (!GetWindowRect(menu, out var bounds) || bounds.Right <= bounds.Left || bounds.Bottom <= bounds.Top)
                 return false;
+            currentLeft = bounds.Left;
+            currentTop = bounds.Top;
             var tile = ScreenRect.From(anchor.Bounds);
             var monitor = MonitorFromRect(ref tile, MonitorDefaultToNearest);
             var screen = new MonitorInfo { Size = (uint)Marshal.SizeOf<MonitorInfo>() };
@@ -617,7 +755,11 @@ internal static class TrayContextMenuPlacement
             var position = Place(anchor.Bounds, size, screen.WorkArea.ToRect(), 4 * anchor.Scale, anchor.PreferAbove);
             var x = (int)Math.Round(position.X);
             var y = (int)Math.Round(position.Y);
-            if (Math.Abs(bounds.Left - x) <= 1 && Math.Abs(bounds.Top - y) <= 1) return true;
+            if (Math.Abs(bounds.Left - x) <= 1 && Math.Abs(bounds.Top - y) <= 1)
+            {
+                atTarget = true;
+                return true;
+            }
             return SetWindowPos(menu, 0, x, y, 0, 0, SwpNoSize | SwpNoZOrder | SwpNoActivate | SwpAsyncWindowPos);
         }
         finally
@@ -630,8 +772,11 @@ internal static class TrayContextMenuPlacement
         uint processId,
         string? executablePath,
         HashSet<nint> before,
+        HashSet<nint>? beforeAll,
         double dpiScale,
-        Dictionary<uint, string?>? processPaths = null)
+        Dictionary<uint, string?>? processPaths = null,
+        long invokeCompletedTick = 0,
+        bool allowForeign = false)
     {
         // Strictly prefer candidates owned by the clicked icon's registered PID over
         // same-executable sibling instances (e.g. dual WeChat).
@@ -646,12 +791,15 @@ internal static class TrayContextMenuPlacement
                 || !Native.IsWindowVisible(window)
                 || Interop.NativeMethods.IsWindowCloaked(window)
                 || Native.GetWindowThreadProcessId(window, out var ownerId) == 0
-                || !MatchesOwnerProcess(ownerId, processId, executablePath, processPaths)
-                || !IsMenuShapedPopup(window, dpiScale))
+                || !MatchesOwnerProcess(ownerId, processId, executablePath, processPaths))
             {
                 return true;
             }
             var className = Native.ClassName(window);
+            if (className == "#32768" ? !IsValidNativeMenuWindow(window) : !IsMenuShapedPopup(window, dpiScale))
+            {
+                return true;
+            }
             var isPreferred = window == foreground || className == "#32768" || IsQtPopup(className);
             if (ownerId == processId)
             {
@@ -679,10 +827,116 @@ internal static class TrayContextMenuPlacement
             }
             return true;
         }, 0);
-        return exactPreferred != 0 ? exactPreferred
+
+        var sameOwner = exactPreferred != 0 ? exactPreferred
             : exactFallback != 0 ? exactFallback
             : siblingPreferred != 0 ? siblingPreferred
             : siblingFallback;
+        if (sameOwner != 0 || !allowForeign || beforeAll is null || invokeCompletedTick == 0)
+        {
+            return sameOwner;
+        }
+
+        var elapsedSinceInvokeMs = Environment.TickCount64 - invokeCompletedTick;
+        if (elapsedSinceInvokeMs < 0 || elapsedSinceInvokeMs > TrayContextMenuRules.ForeignMenuFallbackWindowMs)
+        {
+            return 0;
+        }
+
+        // Guarded cross-process fallback for vendor tray icons whose context menu is hosted by
+        // a helper process or WinUI island. Scan all top-level windows without stopping at the
+        // first Z-order match so SelectForeignMenuCandidate can enforce global uniqueness.
+        var ownProcess = (uint)Environment.ProcessId;
+        var foreignForeground = GetForegroundWindow();
+        uint foregroundProcessId = 0;
+        if (foreignForeground != 0)
+        {
+            Native.GetWindowThreadProcessId(foreignForeground, out foregroundProcessId);
+        }
+        var foreignCandidates = new List<TrayContextMenuRules.ForeignMenuCandidate>();
+        Native.EnumWindows((window, _) =>
+        {
+            if (before.Contains(window)
+                || beforeAll.Contains(window)
+                || !Native.IsWindowVisible(window)
+                || Interop.NativeMethods.IsWindowCloaked(window)
+                || Native.GetWindowThreadProcessId(window, out var windowProcessId) == 0
+                || windowProcessId == 0
+                || windowProcessId == ownProcess)
+            {
+                return true;
+            }
+            var className = Native.ClassName(window);
+            if (TrayContextMenuRules.IsNonMenuChrome(className))
+            {
+                return true;
+            }
+            var isNativeMenu = className == "#32768";
+            var passesStrict = isNativeMenu
+                ? IsValidNativeMenuWindow(window)
+                : IsStrictMenuCandidate(window, dpiScale);
+            if (!passesStrict)
+            {
+                return true;
+            }
+            var candidatePath = windowProcessId == foregroundProcessId
+                || string.IsNullOrEmpty(executablePath)
+                || TrayContextMenuRules.IsSharedSystemDirectory(executablePath)
+                ? null
+                : ReadProcessPath(windowProcessId, processPaths);
+            foreignCandidates.Add(new TrayContextMenuRules.ForeignMenuCandidate(
+                window,
+                windowProcessId,
+                className,
+                candidatePath,
+                PassesStrictCriteria: passesStrict));
+            return true;
+        }, 0);
+
+        return TrayContextMenuRules.SelectForeignMenuCandidate(
+            foreignCandidates,
+            ownProcess,
+            foregroundProcessId,
+            executablePath,
+            elapsedSinceInvokeMs,
+            standardMenusOnly: false);
+    }
+
+    private static bool IsValidNativeMenuWindow(nint window)
+    {
+        if (((long)GetWindowLongPtrW(window, GwlStyle) & TrayContextMenuRules.WsDisabled) != 0
+            || ((long)GetWindowLongPtrW(window, GwlExStyle) & TrayContextMenuRules.WsExTransparent) != 0)
+        {
+            return false;
+        }
+        var ownerWindow = GetWindow(window, GwOwner);
+        return ownerWindow == 0 || Native.ClassName(ownerWindow) is not ("Shell_TrayWnd" or "Shell_SecondaryTrayWnd");
+    }
+
+    private static bool IsStrictMenuCandidate(nint window, double dpiScale)
+    {
+        var className = Native.ClassName(window);
+        var style = (long)GetWindowLongPtrW(window, GwlStyle);
+        var extendedStyle = (long)GetWindowLongPtrW(window, GwlExStyle);
+        if (TrayContextMenuRules.IsShadowOrHelperWindow(className, style, extendedStyle)) return false;
+        if (!GetWindowRect(window, out var bounds)) return false;
+        var width = bounds.Right - bounds.Left;
+        var height = bounds.Bottom - bounds.Top;
+        var monitor = MonitorFromRect(ref bounds, MonitorDefaultToNearest);
+        var screen = new MonitorInfo { Size = (uint)Marshal.SizeOf<MonitorInfo>() };
+        if (!GetMonitorInfoW(monitor, ref screen)) return false;
+        var ownerWindow = GetWindow(window, GwOwner);
+        var ownerClassName = ownerWindow != 0 ? Native.ClassName(ownerWindow) : null;
+        return TrayContextMenuRules.IsStrictMenuCandidateMetrics(
+            className,
+            style,
+            extendedStyle,
+            ownerClassName,
+            width,
+            height,
+            screen.WorkArea.Right - screen.WorkArea.Left,
+            screen.WorkArea.Bottom - screen.WorkArea.Top,
+            dpiScale);
     }
 
     private static bool IsMenuShapedPopup(nint window, double dpiScale)
@@ -743,6 +997,17 @@ internal static class TrayContextMenuPlacement
         return windows;
     }
 
+    private static HashSet<nint> AllTopLevelWindows()
+    {
+        var windows = new HashSet<nint>();
+        Native.EnumWindows((window, _) =>
+        {
+            windows.Add(window);
+            return true;
+        }, 0);
+        return windows;
+    }
+
     /// <summary>
     /// Waits briefly for the menu of a tray icon that cannot be resolved to an owning process,
     /// places newly created menu-shaped popups under the tile, and tracks them so the tray panel
@@ -763,7 +1028,14 @@ internal static class TrayContextMenuPlacement
         {
             while (!stop.IsCancellationRequested && Volatile.Read(ref _requestVersion) == version)
             {
-                var candidates = new List<(nint Window, uint ProcessId, uint ThreadId, string ClassName)>();
+                var foreground = GetForegroundWindow();
+                uint foregroundProcessId = 0;
+                if (foreground != 0)
+                {
+                    Native.GetWindowThreadProcessId(foreground, out foregroundProcessId);
+                }
+
+                var candidates = new List<TrayContextMenuRules.UnclaimedMenuCandidate>();
                 Native.EnumWindows((window, _) =>
                 {
                     var threadId = Native.GetWindowThreadProcessId(window, out var processId);
@@ -774,8 +1046,7 @@ internal static class TrayContextMenuPlacement
                         || threadId == 0
                         || processId == 0
                         || processId == ownProcess
-                        || (claimedProcessId != 0 && processId != claimedProcessId)
-                        || !IsLikelyUnclaimedContextMenu(window, anchor.Scale))
+                        || (claimedProcessId != 0 && processId != claimedProcessId))
                     {
                         return true;
                     }
@@ -784,35 +1055,60 @@ internal static class TrayContextMenuPlacement
                     {
                         return true;
                     }
-                    candidates.Add((window, processId, threadId, className));
+                    var isStrong = TrayContextMenuRules.IsStrongMenuClass(className);
+                    // Filter out non-foreground weak popups before ambiguity resolution (without
+                    // adding them to handled) so an unrelated background popup cannot veto a
+                    // foreground weak tray menu, while still letting a weak popup match if it
+                    // activates on the next tick.
+                    if (!TrayContextMenuRules.CanAcceptUnclaimedCandidate(isStrong, processId, foregroundProcessId))
+                    {
+                        return true;
+                    }
+                    // A newly created Win32 menu tracking window (#32768) is strong and
+                    // unambiguous: shape heuristics must not veto it, while disabled, click-through,
+                    // and taskbar-owned #32768 windows remain excluded.
+                    if (className == "#32768")
+                    {
+                        if (!IsValidNativeMenuWindow(window))
+                        {
+                            return true;
+                        }
+                    }
+                    else if (!IsLikelyUnclaimedContextMenu(window, anchor.Scale))
+                    {
+                        return true;
+                    }
+                    candidates.Add(new TrayContextMenuRules.UnclaimedMenuCandidate(
+                        window, processId, threadId, className, isStrong));
                     return true;
                 }, 0);
 
-                // If unrelated processes open popups in the exact same tick before any process is claimed,
-                // refuse to guess which window belongs to the clicked icon.
+                // Before any process is claimed, prefer strong menu classes over weak shape-matched
+                // lookalikes; when surviving candidates still span multiple processes, drop the
+                // round and mark those ambiguous windows handled so closing one never moves another.
                 if (claimedProcessId == 0 && candidates.Count > 1)
                 {
-                    var firstPid = candidates[0].ProcessId;
-                    if (candidates.Any(c => c.ProcessId != firstPid))
+                    var resolved = TrayContextMenuRules.ResolveAmbiguousCandidates(candidates);
+                    if (resolved.Count == 0)
                     {
                         foreach (var ambiguous in candidates)
                         {
                             handled.Add(ambiguous.Window);
                         }
-                        candidates.Clear();
                     }
+                    candidates = resolved;
                 }
 
                 if (candidates.Count > 1)
                 {
-                    var foreground = GetForegroundWindow();
                     candidates.Sort((left, right) =>
                     {
-                        static int Priority((nint Window, uint ProcessId, uint ThreadId, string ClassName) item, nint fg) =>
+                        static int Priority(TrayContextMenuRules.UnclaimedMenuCandidate item, nint fg) =>
                             item.ClassName == "#32768" ? 0
                             : IsQtPopup(item.ClassName) ? 1
-                            : item.Window == fg ? 2
-                            : 3;
+                            : IsKnownAppPopupClass(item.ClassName) ? 2
+                            : item.Window == fg ? 3
+                            : 4;
                         return Priority(left, foreground).CompareTo(Priority(right, foreground));
                     });
                 }
@@ -821,6 +1117,10 @@ internal static class TrayContextMenuPlacement
                 var trackedThisPass = false;
                 foreach (var candidate in candidates)
                 {
+                    if (!HasNonEmptyWindowRect(candidate.Window))
+                    {
+                        continue;
+                    }
                     handled.Add(candidate.Window);
                     if (PlaceGenericMenu(candidate.Window, anchor))
                     {
@@ -835,22 +1135,32 @@ internal static class TrayContextMenuPlacement
                             candidate.ThreadId,
                             candidate.ClassName,
                             anchor,
-                            version);
+                            version,
+                            relocate: true);
                         placedThisPass = true;
                         continue;
                     }
-                    // Elevated menus (e.g. elevated Defender #32768) reject SetWindowPos via UIPI.
-                    // Track an unmovable popup only when no stronger/placed menu was found so a
-                    // lower-priority fallback never overwrites a placed menu's tracking handle.
+                    // Elevated or self-anchored menus (e.g. 360 or elevated Defender #32768)
+                    // reject SetWindowPos. Track without relocating only when no stronger/placed
+                    // menu was found so a lower-priority fallback never overwrites a placed menu.
                     if (!placedAny
                         && !placedThisPass
                         && !trackedUnmovable
                         && !trackedThisPass
                         && IsWindow(candidate.Window)
-                        && Native.IsWindowVisible(candidate.Window))
+                        && Native.IsWindowVisible(candidate.Window)
+                        && !Interop.NativeMethods.IsWindowCloaked(candidate.Window))
                     {
                         claimedProcessId = candidate.ProcessId;
                         SetTrackedMenu(candidate.Window);
+                        _ = TrackGenericMenuAsync(
+                            candidate.Window,
+                            candidate.ProcessId,
+                            candidate.ThreadId,
+                            candidate.ClassName,
+                            anchor,
+                            version,
+                            relocate: false);
                         trackedUnmovable = true;
                         trackedThisPass = true;
                     }

@@ -22,6 +22,8 @@ internal static class SearchAndTrayFixesTests
         TestLocalFileSearchStatusHints();
         TestTrayPopupMetricsAndShadowFiltering();
         TestTrayMultiInstanceAndDefenderOwnershipRules();
+        TestTrayNonMenuChromeAndCandidateStratification();
+        TestTrayCanPlaceGraceAndForeignMenuGuardrails();
     }
 
     private static void TestWindowsIndexQueryAndFallbackRules()
@@ -329,6 +331,271 @@ internal static class SearchAndTrayFixesTests
                 registeredWindow: 0, registeredProcessId: 2000, standardMenusOnly: false,
                 menuOwnerWindow: (nint)100, menuOwnerProcessId: 2000),
             "系统 Explorer 蓝牙等 StandardMenusOnly 图标及空句柄必须保持严格窗口校验");
+    }
+
+    private static void TestTrayNonMenuChromeAndCandidateStratification()
+    {
+        const long wsPopup = TrayContextMenuRules.WsPopup;
+        const long wsExTool = TrayContextMenuRules.WsExToolWindow;
+        const long wsExTopmost = TrayContextMenuRules.WsExTopmost;
+
+        // Expanded IsNonMenuChrome classes (PR #65 shell/IME/drag/state chrome + existing filters).
+        foreach (var chromeClass in new[]
+                 {
+                     "", "OimeCandidate", "OimeUIWindow", "IME", "MSCTFIME UI",
+                     "tooltips_class32", "sysdragimage", "ForegroundHitTestWindow", "DragWindow",
+                     "NotifyIconOverflowWindow", "TopLevelWindowForOverflowXamlIsland",
+                     "Shell_TrayWnd", "Shell_SecondaryTrayWnd", "Progman", "WorkerW",
+                     "TaskListThumbnailWnd", "MultitaskingViewFrame", "XamlExplorerHostIslandWindow",
+                     "Windows.UI.Core.CoreWindow", "ApplicationFrameWindow",
+                     "Shell_InputSwitchTopLevelWindow", "LegacyIContextMenuStateWindow"
+                 })
+        {
+            Assert(TrayContextMenuRules.IsNonMenuChrome(chromeClass)
+                && TrayContextMenuRules.IsShadowOrHelperWindow(chromeClass, wsPopup, wsExTool | wsExTopmost)
+                && !TrayContextMenuRules.IsMenuShapedPopupMetrics(
+                    chromeClass, wsPopup, wsExTool | wsExTopmost, false, 180, 140, 1920, 1040, 1.0),
+                $"非菜单系统壳层/输入法/拖拽辅助类 {chromeClass} 必须被 IsNonMenuChrome 与弹窗筛选拒绝");
+        }
+        Assert(TrayContextMenuRules.IsNonMenuChrome(null), "null 类名应归类为非菜单壳层");
+
+        foreach (var menuClass in new[]
+                 {
+                     "#32768", "Qt672QWindowPopupSaveBits", "Qt672QWindowPopupDropShadowSaveBits",
+                     "OneDriveReactNativeWin32WindowClass", "LenovoTrayMenuV2", "MenuWnd",
+                     "CMenuWnd", "Chrome_WidgetWin_1", "Xaml_WindowedPopupClass", "oimeLowercaseCustom"
+                 })
+        {
+            Assert(!TrayContextMenuRules.IsNonMenuChrome(menuClass),
+                $"真实菜单类 {menuClass} 不应被误判为非菜单系统壳层");
+        }
+
+        // Strong vs Weak menu class stratification.
+        Assert(TrayContextMenuRules.IsStrongMenuClass("#32768")
+            && TrayContextMenuRules.IsStrongMenuClass("Qt51514QWindowPopupSaveBits")
+            && TrayContextMenuRules.IsStrongMenuClass("Qt672QWindowPopupDropShadowSaveBits")
+            && TrayContextMenuRules.IsStrongMenuClass("OneDriveReactNativeWin32WindowClass")
+            && TrayContextMenuRules.IsStrongMenuClass("LenovoTrayMenuV2")
+            && TrayContextMenuRules.IsStrongMenuClass("MenuWnd"),
+            "#32768、Qt 弹出菜单与已知应用专用菜单类应归类为强信号");
+        Assert(!TrayContextMenuRules.IsStrongMenuClass("CMenuWnd")
+            && !TrayContextMenuRules.IsStrongMenuClass("Chrome_WidgetWin_1")
+            && !TrayContextMenuRules.IsStrongMenuClass("Xaml_WindowedPopupClass")
+            && !TrayContextMenuRules.IsStrongMenuClass("Qt672QWindowToolTipSaveBits")
+            && !TrayContextMenuRules.IsStrongMenuClass("Qt6120QWindowIcon"),
+            "未知形状匹配类及非菜单类应归类为弱信号");
+
+        // ResolveAmbiguousCandidates:
+        // 1. Empty and single-candidate inputs.
+        Assert(TrayContextMenuRules.ResolveAmbiguousCandidates([]).Count == 0,
+            "空候选集应返回空");
+        var singleWeak = new TrayContextMenuRules.UnclaimedMenuCandidate((nint)1, 100, 10, "CMenuWnd", IsStrong: false);
+        var singleResolved = TrayContextMenuRules.ResolveAmbiguousCandidates([singleWeak]);
+        Assert(singleResolved.Count == 1 && singleResolved[0].Window == (nint)1,
+            "单个候选应直接保留");
+
+        // 2. Strong beats weak (across different PIDs and within same PID).
+        var strongA = new TrayContextMenuRules.UnclaimedMenuCandidate((nint)10, 100, 11, "#32768", IsStrong: true);
+        var strongA2 = new TrayContextMenuRules.UnclaimedMenuCandidate((nint)11, 100, 12, "Qt672QWindowPopupDropShadowSaveBits", IsStrong: true);
+        var strongB = new TrayContextMenuRules.UnclaimedMenuCandidate((nint)20, 200, 21, "MenuWnd", IsStrong: true);
+        var weakA = new TrayContextMenuRules.UnclaimedMenuCandidate((nint)30, 100, 13, "CMenuWnd", IsStrong: false);
+        var weakA2 = new TrayContextMenuRules.UnclaimedMenuCandidate((nint)31, 100, 14, "Chrome_WidgetWin_1", IsStrong: false);
+        var weakB = new TrayContextMenuRules.UnclaimedMenuCandidate((nint)40, 200, 22, "UnknownPopup", IsStrong: false);
+
+        var strongOverWeakCrossPid = TrayContextMenuRules.ResolveAmbiguousCandidates([weakB, strongA]);
+        Assert(strongOverWeakCrossPid.Count == 1 && strongOverWeakCrossPid[0].Window == strongA.Window,
+            "不同进程同时出现强/弱候选时，强信号菜单应胜出而不被弱候选一票否决");
+
+        var strongOverWeakSamePid = TrayContextMenuRules.ResolveAmbiguousCandidates([weakA, strongA]);
+        Assert(strongOverWeakSamePid.Count == 1 && strongOverWeakSamePid[0].Window == strongA.Window,
+            "同进程同时出现强/弱候选时，应仅保留强信号候选");
+
+        // 3. Multi-PID strong candidates abort safely.
+        Assert(TrayContextMenuRules.ResolveAmbiguousCandidates([strongA, strongB]).Count == 0
+            && TrayContextMenuRules.ResolveAmbiguousCandidates([strongA, strongB, weakA]).Count == 0,
+            "多个强信号菜单分属不同进程时必须安全放弃本轮");
+
+        // 4. Multi-PID weak candidates abort safely.
+        Assert(TrayContextMenuRules.ResolveAmbiguousCandidates([weakA, weakB]).Count == 0,
+            "仅弱候选且分属不同进程时必须安全放弃本轮");
+
+        // 5. Same-PID candidates (strong or weak) are preserved.
+        var samePidStrong = TrayContextMenuRules.ResolveAmbiguousCandidates([strongA, strongA2, weakB]);
+        Assert(samePidStrong.Count == 2
+            && samePidStrong[0].Window == strongA.Window
+            && samePidStrong[1].Window == strongA2.Window,
+            "同进程的多个强信号候选应全部保留并剔除弱候选");
+
+        var samePidWeak = TrayContextMenuRules.ResolveAmbiguousCandidates([weakA, weakA2]);
+        Assert(samePidWeak.Count == 2
+            && samePidWeak[0].Window == weakA.Window
+            && samePidWeak[1].Window == weakA2.Window,
+            "同进程的多个弱候选应保留");
+
+        // Weak candidates in WatchUnclaimedMenuAsync must belong to foreground process; strong bypasses foreground gate.
+        Assert(TrayContextMenuRules.CanAcceptUnclaimedCandidate(isStrong: true, candidateProcessId: 100, foregroundProcessId: 200)
+            && TrayContextMenuRules.CanAcceptUnclaimedCandidate(isStrong: true, candidateProcessId: 100, foregroundProcessId: 0)
+            && TrayContextMenuRules.CanAcceptUnclaimedCandidate(isStrong: false, candidateProcessId: 100, foregroundProcessId: 100)
+            && !TrayContextMenuRules.CanAcceptUnclaimedCandidate(isStrong: false, candidateProcessId: 100, foregroundProcessId: 200)
+            && !TrayContextMenuRules.CanAcceptUnclaimedCandidate(isStrong: false, candidateProcessId: 100, foregroundProcessId: 0)
+            && !TrayContextMenuRules.CanAcceptUnclaimedCandidate(isStrong: false, candidateProcessId: 0, foregroundProcessId: 0),
+            "未认领路径中弱候选必须属于当前前台进程，强信号候选允许直接处理");
+    }
+
+    private static void TestTrayCanPlaceGraceAndForeignMenuGuardrails()
+    {
+        const long wsPopup = TrayContextMenuRules.WsPopup;
+        const long wsChild = TrayContextMenuRules.WsChild;
+        const long wsCaption = TrayContextMenuRules.WsCaption;
+        const long wsThickFrame = TrayContextMenuRules.WsThickFrame;
+        const long wsDisabled = TrayContextMenuRules.WsDisabled;
+        const long wsExTool = TrayContextMenuRules.WsExToolWindow;
+        const long wsExTopmost = TrayContextMenuRules.WsExTopmost;
+        const long wsExTransparent = TrayContextMenuRules.WsExTransparent;
+        const long wsExApp = TrayContextMenuRules.WsExAppWindow;
+
+        // 150ms CanPlace grace rules.
+        Assert(TrayContextMenuRules.CanPlaceGraceMs == 150
+            && TrayContextMenuRules.ForeignMenuFallbackWindowMs == 600,
+            "CanPlace 宽限阈值应为 150ms，跨进程回退窗口应为 600ms");
+        Assert(!TrayContextMenuRules.CanUseCanPlaceGraceFallback("#32768", standardMenusOnly: false, isNewlyAppeared: true, elapsedSinceFirstObservedMs: 149)
+            && TrayContextMenuRules.CanUseCanPlaceGraceFallback("#32768", standardMenusOnly: false, isNewlyAppeared: true, elapsedSinceFirstObservedMs: 150)
+            && TrayContextMenuRules.CanUseCanPlaceGraceFallback("Qt672QWindowPopupSaveBits", standardMenusOnly: false, isNewlyAppeared: true, elapsedSinceFirstObservedMs: 180)
+            && !TrayContextMenuRules.CanUseCanPlaceGraceFallback("#32768", standardMenusOnly: false, isNewlyAppeared: false, elapsedSinceFirstObservedMs: 300)
+            && !TrayContextMenuRules.CanUseCanPlaceGraceFallback("", standardMenusOnly: false, isNewlyAppeared: true, elapsedSinceFirstObservedMs: 300)
+            && TrayContextMenuRules.CanUseCanPlaceGraceFallback("#32768", standardMenusOnly: true, isNewlyAppeared: true, elapsedSinceFirstObservedMs: 150)
+            && !TrayContextMenuRules.CanUseCanPlaceGraceFallback("Qt672QWindowPopupSaveBits", standardMenusOnly: true, isNewlyAppeared: true, elapsedSinceFirstObservedMs: 200)
+            && !TrayContextMenuRules.CanUseCanPlaceGraceFallback("MenuWnd", standardMenusOnly: true, isNewlyAppeared: true, elapsedSinceFirstObservedMs: 200),
+            "CanPlace 150ms 宽限回退应仅对新出现菜单生效且严格遵守 StandardMenusOnly 约束");
+
+        // IsStrictMenuCandidateMetrics guardrails.
+        Assert(TrayContextMenuRules.IsStrictMenuCandidateMetrics(
+                "Xaml_WindowedPopupClass", wsPopup, wsExTool, null, 240, 320, 1920, 1040, 1.0)
+            && TrayContextMenuRules.IsStrictMenuCandidateMetrics(
+                "Xaml_WindowedPopupClass", wsPopup, wsExTopmost, "VendorHiddenHost", 864, 728, 1920, 1040, 1.0)
+            && TrayContextMenuRules.IsStrictMenuCandidateMetrics(
+                "Chrome_WidgetWin_1", wsPopup, wsExTool | wsExTopmost, null, 260, 420, 1920, 1040, 1.0),
+            "严格菜单候选应接受符合工具/置顶样式与 45%x70% 尺寸上限的弹出菜单");
+
+        Assert(!TrayContextMenuRules.IsStrictMenuCandidateMetrics(
+                "Xaml_WindowedPopupClass", wsPopup, 0, "VendorHiddenHost", 240, 320, 1920, 1040, 1.0)
+            && !TrayContextMenuRules.IsStrictMenuCandidateMetrics(
+                "Xaml_WindowedPopupClass", wsPopup | wsCaption, wsExTool | wsExTopmost, null, 240, 320, 1920, 1040, 1.0)
+            && !TrayContextMenuRules.IsStrictMenuCandidateMetrics(
+                "Chrome_WidgetWin_1", wsPopup | wsThickFrame, wsExTool | wsExTopmost, null, 240, 320, 1920, 1040, 1.0)
+            && !TrayContextMenuRules.IsStrictMenuCandidateMetrics(
+                "Xaml_WindowedPopupClass", wsPopup | wsChild, wsExTool | wsExTopmost, null, 240, 320, 1920, 1040, 1.0)
+            && !TrayContextMenuRules.IsStrictMenuCandidateMetrics(
+                "Xaml_WindowedPopupClass", wsPopup, wsExTool | wsExApp, null, 240, 320, 1920, 1040, 1.0)
+            && !TrayContextMenuRules.IsStrictMenuCandidateMetrics(
+                "Xaml_WindowedPopupClass", wsPopup, wsExTool | wsExTransparent, null, 240, 320, 1920, 1040, 1.0)
+            && !TrayContextMenuRules.IsStrictMenuCandidateMetrics(
+                "Xaml_WindowedPopupClass", wsPopup | wsDisabled, wsExTool, null, 240, 320, 1920, 1040, 1.0)
+            && !TrayContextMenuRules.IsStrictMenuCandidateMetrics(
+                "Xaml_WindowedPopupClass", wsPopup, wsExTool | wsExTopmost, "Shell_TrayWnd", 240, 320, 1920, 1040, 1.0)
+            && !TrayContextMenuRules.IsStrictMenuCandidateMetrics(
+                "Xaml_WindowedPopupClass", wsPopup, wsExTool | wsExTopmost, "Shell_SecondaryTrayWnd", 240, 320, 1920, 1040, 1.0)
+            && !TrayContextMenuRules.IsStrictMenuCandidateMetrics(
+                "Xaml_WindowedPopupClass", wsPopup, wsExTool | wsExTopmost, null, 865, 320, 1920, 1040, 1.0)
+            && !TrayContextMenuRules.IsStrictMenuCandidateMetrics(
+                "Xaml_WindowedPopupClass", wsPopup, wsExTool | wsExTopmost, null, 240, 729, 1920, 1040, 1.0)
+            && !TrayContextMenuRules.IsStrictMenuCandidateMetrics(
+                "Xaml_WindowedPopupClass", wsPopup, wsExTool | wsExTopmost, null, 40, 20, 1920, 1040, 1.0)
+            && !TrayContextMenuRules.IsStrictMenuCandidateMetrics(
+                "OimeCandidate", wsPopup, wsExTool | wsExTopmost, null, 240, 320, 1920, 1040, 1.0)
+            && !TrayContextMenuRules.IsStrictMenuCandidateMetrics(
+                "Windows.UI.Core.CoreWindow", wsPopup, wsExTool | wsExTopmost, null, 240, 320, 1920, 1040, 1.0)
+            && !TrayContextMenuRules.IsStrictMenuCandidateMetrics(
+                "SysShadow", wsPopup, wsExTool | wsExTopmost, null, 240, 320, 1920, 1040, 1.0),
+            "严格菜单候选必须拒绝普通窗体、带标题/粗边框/子窗/任务栏按钮样式、任务栏宿主、超尺寸及壳层阴影窗口");
+
+        // Same-directory helper.
+        Assert(TrayContextMenuRules.HasSameExecutableDirectory(
+                @"C:\Program Files\Vendor\App\MenuHost.exe",
+                @"c:\program files\vendor\app\TrayIcon.exe")
+            && !TrayContextMenuRules.HasSameExecutableDirectory(
+                @"C:\Program Files\Vendor\Other\MenuHost.exe",
+                @"C:\Program Files\Vendor\App\TrayIcon.exe")
+            && !TrayContextMenuRules.HasSameExecutableDirectory("MenuHost.exe", "TrayIcon.exe")
+            && !TrayContextMenuRules.HasSameExecutableDirectory(null, @"C:\Program Files\Vendor\App\TrayIcon.exe"),
+            "同目录校验应不区分大小写且拒绝空目录或不同目录");
+
+        // SelectForeignMenuCandidate 6-guardrail verification.
+        const uint ownPid = 9000;
+        const string ownerExe = @"C:\Program Files\Vendor\App\TrayIcon.exe";
+        var fgCandidate = new TrayContextMenuRules.ForeignMenuCandidate(
+            (nint)0x101, ProcessId: 3001, ClassName: "Xaml_WindowedPopupClass",
+            ExecutablePath: @"C:\Windows\SystemApps\Host.exe", PassesStrictCriteria: true);
+        var sameDirCandidate = new TrayContextMenuRules.ForeignMenuCandidate(
+            (nint)0x102, ProcessId: 3002, ClassName: "VendorMenuHost",
+            ExecutablePath: @"c:\program files\vendor\app\HelperMenu.exe", PassesStrictCriteria: true);
+        var nativeMenuCandidate = new TrayContextMenuRules.ForeignMenuCandidate(
+            (nint)0x103, ProcessId: 3003, ClassName: "#32768",
+            ExecutablePath: @"C:\Other\Helper.exe", PassesStrictCriteria: false);
+        var unrelatedCandidate = new TrayContextMenuRules.ForeignMenuCandidate(
+            (nint)0x104, ProcessId: 3004, ClassName: "VendorMenuHost",
+            ExecutablePath: @"C:\Other\Random.exe", PassesStrictCriteria: true);
+        var nonStrictCandidate = new TrayContextMenuRules.ForeignMenuCandidate(
+            (nint)0x105, ProcessId: 3001, ClassName: "VendorMenuHost",
+            ExecutablePath: @"C:\Program Files\Vendor\App\Doc.exe", PassesStrictCriteria: false);
+        var ownPidCandidate = new TrayContextMenuRules.ForeignMenuCandidate(
+            (nint)0x106, ProcessId: ownPid, ClassName: "Xaml_WindowedPopupClass",
+            ExecutablePath: ownerExe, PassesStrictCriteria: true);
+        var chromeCandidate = new TrayContextMenuRules.ForeignMenuCandidate(
+            (nint)0x107, ProcessId: 3001, ClassName: "ApplicationFrameWindow",
+            ExecutablePath: ownerExe, PassesStrictCriteria: true);
+
+        // Guardrail (a): 600ms window boundary.
+        Assert(TrayContextMenuRules.SelectForeignMenuCandidate([fgCandidate], ownPid, 3001, ownerExe, elapsedSinceInvokeMs: 0) == (nint)0x101
+            && TrayContextMenuRules.SelectForeignMenuCandidate([fgCandidate], ownPid, 3001, ownerExe, elapsedSinceInvokeMs: 600) == (nint)0x101
+            && TrayContextMenuRules.SelectForeignMenuCandidate([fgCandidate], ownPid, 3001, ownerExe, elapsedSinceInvokeMs: 601) == 0
+            && TrayContextMenuRules.SelectForeignMenuCandidate([fgCandidate], ownPid, 3001, ownerExe, elapsedSinceInvokeMs: -1) == 0,
+            "跨进程回退必须严格限制在调用完成后 0~600ms 窗口内");
+
+        // Guardrail (b): foreground OR same directory gate.
+        Assert(TrayContextMenuRules.SelectForeignMenuCandidate([fgCandidate], ownPid, foregroundProcessId: 3001, ownerExe, 200) == (nint)0x101
+            && TrayContextMenuRules.SelectForeignMenuCandidate([sameDirCandidate], ownPid, foregroundProcessId: 9999, ownerExe, 200) == (nint)0x102
+            && TrayContextMenuRules.SelectForeignMenuCandidate([unrelatedCandidate], ownPid, foregroundProcessId: 9999, ownerExe, 200) == 0
+            && TrayContextMenuRules.SelectForeignMenuCandidate([fgCandidate], ownPid, foregroundProcessId: 0, ownerExe, 200) == 0,
+            "跨进程候选必须命中当前前台进程或与原托盘进程同目录，否则不得选取");
+
+        // Guardrail (c): globally unique among qualifying foreign candidates (never pick first by Z-order).
+        var secondSameDir = sameDirCandidate with { Window = (nint)0x109 };
+        Assert(TrayContextMenuRules.SelectForeignMenuCandidate([fgCandidate, sameDirCandidate], ownPid, foregroundProcessId: 3001, ownerExe, 200) == 0
+            && TrayContextMenuRules.SelectForeignMenuCandidate([sameDirCandidate, secondSameDir], ownPid, foregroundProcessId: 9999, ownerExe, 200) == 0
+            && TrayContextMenuRules.SelectForeignMenuCandidate([sameDirCandidate, sameDirCandidate], ownPid, foregroundProcessId: 9999, ownerExe, 200) == (nint)0x102,
+            "存在两个及以上不同合格跨进程候选时必须返回 0，不得按 Z 序猜第一个");
+
+        // Non-qualifying noise alongside a single qualifying candidate does not trigger false ambiguity.
+        Assert(TrayContextMenuRules.SelectForeignMenuCandidate(
+                [unrelatedCandidate, nonStrictCandidate, ownPidCandidate, chromeCandidate, sameDirCandidate],
+                ownPid, foregroundProcessId: 3001, ownerExe, 200) == (nint)0x102,
+            "过滤掉不合格噪声后仅剩唯一合格跨进程候选时应准确选中");
+
+        // Guardrail (d) & StandardMenusOnly gate: #32768 allowed without PassesStrictCriteria; StandardMenusOnly always blocked.
+        Assert(TrayContextMenuRules.SelectForeignMenuCandidate([nativeMenuCandidate], ownPid, foregroundProcessId: 3003, ownerExe, 200) == (nint)0x103
+            && TrayContextMenuRules.SelectForeignMenuCandidate([fgCandidate], ownPid, foregroundProcessId: 3001, ownerExe, 200, standardMenusOnly: true) == 0
+            && TrayContextMenuRules.SelectForeignMenuCandidate([ownPidCandidate], ownPid, foregroundProcessId: ownPid, ownerExe, 200) == 0
+            && TrayContextMenuRules.SelectForeignMenuCandidate([nonStrictCandidate], ownPid, foregroundProcessId: 3001, ownerExe, 200) == 0
+            && TrayContextMenuRules.SelectForeignMenuCandidate([chromeCandidate], ownPid, foregroundProcessId: 3001, ownerExe, 200) == 0,
+            "#32768 跨进程菜单应允许放行，StandardMenusOnly、自身进程、非严格弹窗及系统壳层窗口必须被拦截");
+
+        // Shared Windows system directories (%SystemRoot%, System32, SysWOW64) must not match by directory alone.
+        Assert(TrayContextMenuRules.IsSharedSystemDirectory(@"C:\Windows\System32\SecurityHealthSystray.exe")
+            && TrayContextMenuRules.IsSharedSystemDirectory(@"c:\windows\syswow64\Helper.exe")
+            && TrayContextMenuRules.IsSharedSystemDirectory(@"C:\Windows\explorer.exe")
+            && !TrayContextMenuRules.IsSharedSystemDirectory(@"C:\Windows\SystemApps\Host\Menu.exe")
+            && !TrayContextMenuRules.IsSharedSystemDirectory(ownerExe),
+            "Windows 共享系统根目录应被识别，独立应用目录与 SystemApps 子目录不受误伤");
+        const string defenderExe = @"C:\Windows\System32\SecurityHealthSystray.exe";
+        var unrelatedSystem32Candidate = new TrayContextMenuRules.ForeignMenuCandidate(
+            (nint)0x10A, ProcessId: 3010, ClassName: "VendorMenuHost",
+            ExecutablePath: @"C:\Windows\System32\OtherTool.exe", PassesStrictCriteria: true);
+        Assert(TrayContextMenuRules.SelectForeignMenuCandidate(
+                [unrelatedSystem32Candidate], ownPid, foregroundProcessId: 9999, defenderExe, 200) == 0
+            && TrayContextMenuRules.SelectForeignMenuCandidate(
+                [unrelatedSystem32Candidate], ownPid, foregroundProcessId: 3010, defenderExe, 200) == (nint)0x10A,
+            "共享系统目录内的托盘进程不得仅凭同目录命中非前台跨进程弹窗，但仍允许命中当前前台进程");
     }
 
     private static byte[] BuildEverythingResponse(params (string Name, string Directory, uint Flags)[] entries)

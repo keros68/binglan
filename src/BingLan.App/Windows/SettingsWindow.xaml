@@ -1351,17 +1351,15 @@
                     </Grid>
 
                     <Grid Grid.Column="2">
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="*"/>
-                        </Grid.RowDefinitions>
-
-                        <Border x:Name="BuiltInComponentHeaderBar"
-                                Style="{StaticResource SettingsPanelStyle}"
-                                Padding="16,12"
-                                Margin="0,0,6,12"
-                                local:SettingsSearch.Scope="Builtin"
-                                local:SettingsSearch.Title="信息卡片">
+                        <ScrollViewer x:Name="ComponentDetailsScrollViewer"
+                                      Style="{StaticResource PageScrollStyle}">
+                            <StackPanel Margin="0,0,6,8">
+                                <Border x:Name="BuiltInComponentHeaderBar"
+                                        Style="{StaticResource SettingsPanelStyle}"
+                                        Padding="16,12"
+                                        Margin="0,0,0,12"
+                                        local:SettingsSearch.Scope="Builtin"
+                                        local:SettingsSearch.Title="信息卡片">
                             <StackPanel>
                                 <TextBlock x:Name="SelectedComponentHeadingText"
                                            FontSize="18"
@@ -1455,7 +1453,7 @@
                         <Border x:Name="SelectedWidgetHeaderBar"
                                 Style="{StaticResource SettingsPanelStyle}"
                                 Padding="16,12"
-                                Margin="0,0,6,12"
+                                Margin="0,0,0,12"
                                 Visibility="Collapsed"
                                 local:SettingsSearch.Scope="Widget"
                                 local:SettingsSearch.Title="便签与文件收纳盒">
@@ -1530,10 +1528,6 @@
                             </StackPanel>
                         </Border>
 
-                        <ScrollViewer x:Name="ComponentDetailsScrollViewer"
-                                      Grid.Row="1"
-                                      Style="{StaticResource PageScrollStyle}">
-                            <StackPanel Margin="0,0,6,8">
                                 <StackPanel x:Name="UnclaimedDesktopPanel"
                                             Visibility="Collapsed"
                                             Margin="0,0,0,16">
@@ -1673,6 +1667,29 @@
                                                     AutomationProperties.Name="频谱底线粗细"
                                                     ValueChanged="SpectrumBaselineThickness_ValueChanged"/>
                                             <TextBlock x:Name="SpectrumBaselineThicknessText" Style="{StaticResource ValueTextStyle}"/>
+                                        </StackPanel>
+                                    </local:SettingsRow>
+                                    <local:SettingsRow x:Name="SpectrumOpacityRow"
+                                                       Header="不透明度"
+                                                       local:SettingsSearch.Keywords="频谱 音频 不透明度 透明度 浓度 亮度">
+                                        <StackPanel Orientation="Horizontal">
+                                            <Slider x:Name="SpectrumOpacitySlider"
+                                                    Width="160"
+                                                    Minimum="0.15"
+                                                    Maximum="1"
+                                                    Value="1"
+                                                    SmallChange="0.01"
+                                                    LargeChange="0.05"
+                                                    IsSnapToTickEnabled="True"
+                                                    TickFrequency="0.01"
+                                                    AutomationProperties.Name="频谱不透明度"
+                                                    ValueChanged="SpectrumOpacity_ValueChanged"/>
+                                            <TextBlock x:Name="SpectrumOpacityText" Style="{StaticResource ValueTextStyle}"/>
+                                            <Button x:Name="ResetSpectrumOpacityButton"
+                                                    Margin="12,0,0,0"
+                                                    Content="恢复默认"
+                                                    AutomationProperties.Name="恢复默认频谱不透明度"
+                                                    Click="ResetSpectrumOpacity_Click"/>
                                         </StackPanel>
                                     </local:SettingsRow>
                                 </local:SettingsGroup>
@@ -2314,6 +2331,16 @@
                                                 <ComboBoxItem Content="标准（默认）" Tag="0"/>
                                                 <ComboBoxItem Content="大" Tag="2"/>
                                             </ComboBox>
+                                        </local:SettingsRow>
+                                        <local:SettingsRow x:Name="FileBoxCompactTitleRow"
+                                                           Header="紧凑标题"
+                                                           Description="标题字号调小，与列表紧凑风格保持一致"
+                                                           local:SettingsSearch.Keywords="桌面分组盒 分组盒 文件盒 文件收纳盒 围栏 Fences 标题 字号 小字号 紧凑 标题大小">
+                                            <CheckBox x:Name="FileBoxCompactTitleCheckBox"
+                                                      AutomationProperties.Name="紧凑标题"
+                                                      Style="{StaticResource ToggleSwitchStyle}"
+                                                      Checked="FileBoxCompactTitle_Changed"
+                                                      Unchecked="FileBoxCompactTitle_Changed"/>
                                         </local:SettingsRow>
                                         <local:SettingsRow Header="鼠标离开后自动收起"
                                                            Description="移开后收起为标题条，点标题条可展开"

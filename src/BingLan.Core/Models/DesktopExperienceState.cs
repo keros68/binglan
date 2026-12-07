@@ -43,6 +43,7 @@ public sealed class DesktopComponentState
     private double _spectrumBarWidth = DesktopExperienceRules.DefaultSpectrumBarWidth;
     private AudioSpectrumStyle _spectrumStyle = AudioSpectrumStyle.Bars;
     private double _spectrumBaselineThickness = DesktopExperienceRules.DefaultSpectrumBaselineThickness;
+    private double _spectrumOpacity = DesktopExperienceRules.DefaultSpectrumOpacity;
 
     public DesktopComponentKind Kind { get; set; }
     public bool IsVisible { get; set; } = true;
@@ -108,6 +109,13 @@ public sealed class DesktopComponentState
         set => _spectrumBaselineThickness = DesktopExperienceRules.CoerceSpectrumBaselineThickness(value);
     }
 
+    /// <summary>How strongly the bars show, from 0.15 to 1; silent gaps stay fully transparent.</summary>
+    public double SpectrumOpacity
+    {
+        get => _spectrumOpacity;
+        set => _spectrumOpacity = DesktopExperienceRules.CoerceSpectrumOpacity(value);
+    }
+
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? ExtensionData { get; set; }
 }
@@ -136,6 +144,9 @@ public static class DesktopExperienceRules
     public const double DefaultSpectrumBaselineThickness = 1.25d;
     public const double MinimumSpectrumBaselineThickness = 1d;
     public const double MaximumSpectrumBaselineThickness = 6d;
+    public const double DefaultSpectrumOpacity = 1d;
+    public const double MinimumSpectrumOpacity = 0.15d;
+    public const double MaximumSpectrumOpacity = 1d;
     public const double PresetColumnGap = 12d;
     public const double DefaultWeatherCardHeight = 137d;
     public const double DefaultPerformanceCardHeight = 86d;
@@ -254,15 +265,158 @@ public static class DesktopExperienceRules
         ? Math.Clamp(value, MinimumSpectrumBaselineThickness, MaximumSpectrumBaselineThickness)
         : DefaultSpectrumBaselineThickness;
 
+    public static double CoerceSpectrumOpacity(double value) => double.IsFinite(value)
+        ? Math.Clamp(value, MinimumSpectrumOpacity, MaximumSpectrumOpacity)
+        : DefaultSpectrumOpacity;
+
     public static AudioSpectrumStyle CoerceSpectrumStyle(AudioSpectrumStyle value) =>
         Enum.IsDefined(value) ? value : AudioSpectrumStyle.Bars;
 
+    /// <summary>
+    /// Evaluates whether the current foreground window constitutes an opaque true full-screen
+    /// surface (global spectrum suspend) and/or an opaque full-monitor occluder (per-monitor
+    /// spectrum suspend). Transparent, click-through, tool, and translucent layered windows that
+    /// directly cover a monitor are excluded from both flags so desktop-layer spectrum bars
+    /// visible behind overlays are not blanked, while transient dialogs/popups over an underlying
+    /// game-like full-screen surface remain suspended.
+    /// </summary>
+    public static (bool OpaqueTrueFullScreen, bool OpaqueMonitorOccluded) ResolveForegroundOpaqueFullScreenState(
+        bool directFullScreen,
+        bool directTrueFullScreen,
+        bool gameLikeFullScreen,
+        bool foregroundIsOpaque)
+    {
+        var foregroundIsDirectOpaque = directFullScreen && foregroundIsOpaque;
+        var opaqueGameLikeFullScreen = gameLikeFullScreen && (!directFullScreen || foregroundIsDirectOpaque);
+        var opaqueTrueFullScreen = (directTrueFullScreen && foregroundIsDirectOpaque) || opaqueGameLikeFullScreen;
+        var opaqueMonitorOccluded = foregroundIsDirectOpaque || opaqueGameLikeFullScreen;
+        return (opaqueTrueFullScreen, opaqueMonitorOccluded);
+    }
+
+    /// <summary>
+    /// Decides whether an audio spectrum card hosted on <paramref name="spectrumMonitorHandle"/>
+    /// should suspend audio capture and rendering.
+    /// Manual game mode and any foreground opaque true full-screen surface suspend all spectrum
+    /// windows globally to protect full-screen frame pacing; otherwise only a spectrum whose own
+    /// monitor is covered by an opaque full-monitor window (including an opaque maximized app when
+    /// the taskbar is hidden) or an unobstructed visible full-screen surface suspends. A maximized
+    /// app on a different monitor, or a transparent/tool/translucent full-screen overlay, never
+    /// blanks a spectrum on this monitor.
+    /// </summary>
+    public static bool ShouldSuspendAudioSpectrum(
+        bool gameModeActive,
+        bool opaqueTrueFullScreenInFront,
+        nint spectrumMonitorHandle,
+        nint opaqueOccludedMonitorHandle,
+        bool monitorHasVisibleFullScreen = false) =>
+        gameModeActive
+        || opaqueTrueFullScreenInFront
+        || (spectrumMonitorHandle != 0
+            && (opaqueOccludedMonitorHandle == spectrumMonitorHandle || monitorHasVisibleFullScreen));
+
+    /// <summary>
+    /// Determines whether a window covering a monitor is guaranteed to be an opaque occluder of
+    /// desktop-layer cards beneath it. Hidden, cloaked, tool/click-through overlay windows, and
+    /// translucent or per-pixel-alpha layered windows are not treated as opaque occluders.
+    /// </summary>
+    public static bool IsOpaqueOccludingWindowStyle(
+        bool isVisible,
+        bool isCloaked,
+        bool isToolOrTransparent,
+        bool isLayered,
+        bool hasLayeredAttributes,
+        bool usesColorKey,
+        bool usesAlpha,
+        byte layeredAlpha)
+    {
+        if (!isVisible || isCloaked || isToolOrTransparent)
+        {
+            return false;
+        }
+
+        if (!isLayered)
+        {
+            return true;
+        }
+
+        return hasLayeredAttributes && !usesColorKey && usesAlpha && layeredAlpha == byte.MaxValue;
+    }
+
+    /// <summary>
+    /// Computes a uniform frame-adaptive scale factor from both available width and height
+    /// against reference card dimensions, taking the tighter axis (<see cref="Math.Min(double, double)"/>)
+    /// clamped to [<paramref name="minScale"/>, <paramref name="maxScale"/>] so taller-and-wider
+    /// frames grow proportionally while narrow or short frames scale down symmetrically. Returns
+    /// <c>1.0</c> clamped to [<paramref name="minScale"/>, <paramref name="maxScale"/>] when
+    /// dimension inputs are non-finite or non-positive, or <c>1.0</c> when the scale bounds
+    /// themselves are invalid.
+    /// </summary>
+    public static double CalculateFitScale(
+        double availableWidth,
+        double referenceWidth,
+        double availableHeight,
+        double referenceHeight,
+        double minScale = 0.85d,
+        double maxScale = 3d)
+    {
+        if (!double.IsFinite(minScale) || !double.IsFinite(maxScale)
+            || minScale <= 0d || maxScale <= 0d || minScale > maxScale)
+        {
+            return 1d;
+        }
+
+        var fallback = Math.Clamp(1d, minScale, maxScale);
+        if (!double.IsFinite(availableWidth) || !double.IsFinite(referenceWidth)
+            || !double.IsFinite(availableHeight) || !double.IsFinite(referenceHeight)
+            || availableWidth <= 0d || referenceWidth <= 0d
+            || availableHeight <= 0d || referenceHeight <= 0d)
+        {
+            return fallback;
+        }
+
+        var widthRatio = availableWidth / referenceWidth;
+        var heightRatio = availableHeight / referenceHeight;
+        var ratio = Math.Min(widthRatio, heightRatio);
+        return double.IsFinite(ratio)
+            ? Math.Clamp(ratio, minScale, maxScale)
+            : fallback;
+    }
+
+    private const double WeatherOuterHorizontalMargin = 20d;
+    private const double WeatherBaseContentWidth = 236d;
     private const double WeatherSymmetricOuterVerticalMargin = 16d;
     private const double WeatherRuleHeight = 8d;
     private const double WeatherRefreshButtonHeight = 22d;
     private const double WeatherDetailsTopMargin = 2d;
     private const double PerformanceOuterVerticalMargin = 10d;
     private const double TypographicLineHeightFactor = 1.28d;
+
+    public static double GetWeatherHorizontalPadding(DesktopInformationDensity density) => density switch
+    {
+        DesktopInformationDensity.Comfortable => 28d,
+        DesktopInformationDensity.Compact => 18d,
+        _ => 24d
+    };
+
+    /// <summary>
+    /// Fixed horizontal margin and card padding (DIP) that do not scale with typography fit.
+    /// </summary>
+    public static double GetWeatherHorizontalChromeWidth(DesktopInformationDensity density) =>
+        WeatherOuterHorizontalMargin + GetWeatherHorizontalPadding(density);
+
+    /// <summary>
+    /// Computes the reference DIP width needed by an isolated weather card at its configured font
+    /// scale and density so frame-adaptive scaling stays bounded horizontally on narrow frames.
+    /// </summary>
+    public static double CalculateWeatherMinWidth(
+        double fontScale,
+        DesktopInformationDensity density = DesktopInformationDensity.Standard)
+    {
+        var scale = CoerceFontScale(fontScale);
+        return Math.Ceiling(
+            GetWeatherHorizontalChromeWidth(density)
+            + (WeatherBaseContentWidth * scale));
+    }
 
     public static double GetWeatherVerticalPadding(DesktopInformationDensity density) => density switch
     {

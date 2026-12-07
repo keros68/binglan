@@ -4,6 +4,7 @@ using System.Windows.Threading;
 using BingLan.App.Dock;
 using BingLan.App.Interop;
 using BingLan.Core.Dock;
+using BingLan.Core.Models;
 using BingLan.Core.Services;
 using BingLan.Core.Taskbar;
 
@@ -62,6 +63,23 @@ internal sealed class FullScreenWatcher : IDisposable
     internal nint TrueFullScreenMonitorHandle { get; private set; }
 
     internal nint GameLikeFullScreenMonitorHandle { get; private set; }
+
+    /// <summary>
+    /// Whether the foreground window is an opaque true full-screen surface (or a transient dialog
+    /// over an underlying game-like full-screen surface). Excludes transparent, click-through,
+    /// tool, and translucent layered full-monitor overlays so desktop-layer audio spectrum bars
+    /// visible behind overlays are not globally blanked.
+    /// </summary>
+    internal bool IsOpaqueTrueFullScreenInFront { get; private set; }
+
+    /// <summary>
+    /// Monitor handle (<c>HMONITOR</c>) currently covered by an opaque foreground window
+    /// spanning the whole monitor (including an opaque maximized window when the taskbar is
+    /// hidden, or a true full-screen context). Transparent, click-through, tool, and
+    /// translucent layered windows are excluded so desktop-layer cards visible behind them
+    /// are not treated as occluded.
+    /// </summary>
+    internal nint OpaqueFullScreenMonitorHandle { get; private set; }
 
     internal bool IsFullScreenOnMonitor(nint monitorHandle) =>
         monitorHandle != 0 && FullScreenMonitorHandle == monitorHandle;
@@ -141,6 +159,14 @@ internal sealed class FullScreenWatcher : IDisposable
         var nextFullScreenMonitor = fullScreen ? resolvedMonitor : 0;
         var nextTrueMonitor = trueFullScreen ? resolvedMonitor : 0;
         var nextGameLikeMonitor = gameLikeFullScreen ? resolvedMonitor : 0;
+        var foregroundIsOpaque = directFullScreen && IsOpaqueMonitorOccluder(foreground);
+        var (opaqueTrueFullScreen, opaqueMonitorOccluded) =
+            DesktopExperienceRules.ResolveForegroundOpaqueFullScreenState(
+                directFullScreen,
+                directTrueFullScreen,
+                gameLikeFullScreen,
+                foregroundIsOpaque);
+        var nextOpaqueFullScreenMonitor = opaqueMonitorOccluded ? resolvedMonitor : 0;
         var nextVisibleMonitors = CollectVisibleFullScreenMonitors(
             foreground,
             nextGameLikeMonitor,
@@ -149,9 +175,11 @@ internal sealed class FullScreenWatcher : IDisposable
         if (fullScreen == IsFullScreenInFront
             && trueFullScreen == IsTrueFullScreenInFront
             && gameLikeFullScreen == IsGameLikeFullScreenInFront
+            && opaqueTrueFullScreen == IsOpaqueTrueFullScreenInFront
             && nextFullScreenMonitor == FullScreenMonitorHandle
             && nextTrueMonitor == TrueFullScreenMonitorHandle
             && nextGameLikeMonitor == GameLikeFullScreenMonitorHandle
+            && nextOpaqueFullScreenMonitor == OpaqueFullScreenMonitorHandle
             && !visibleMonitorsChanged)
         {
             return;
@@ -160,9 +188,11 @@ internal sealed class FullScreenWatcher : IDisposable
         IsFullScreenInFront = fullScreen;
         IsTrueFullScreenInFront = trueFullScreen;
         IsGameLikeFullScreenInFront = gameLikeFullScreen;
+        IsOpaqueTrueFullScreenInFront = opaqueTrueFullScreen;
         FullScreenMonitorHandle = nextFullScreenMonitor;
         TrueFullScreenMonitorHandle = nextTrueMonitor;
         GameLikeFullScreenMonitorHandle = nextGameLikeMonitor;
+        OpaqueFullScreenMonitorHandle = nextOpaqueFullScreenMonitor;
         _visibleFullScreenMonitors.Clear();
         _visibleFullScreenMonitors.UnionWith(nextVisibleMonitors);
         RuntimeDiagnostics.RecordDetail(
@@ -563,6 +593,41 @@ internal sealed class FullScreenWatcher : IDisposable
     internal static bool IsFullScreen(nint window, nint targetMonitor = 0, bool excludeMaximized = false) =>
         TryGetFullScreenMonitor(window, out var monitor, targetMonitor, excludeMaximized)
         && (targetMonitor == 0 || targetMonitor == monitor);
+
+    private static bool IsOpaqueMonitorOccluder(nint window)
+    {
+        if (window == 0)
+        {
+            return false;
+        }
+
+        var isVisible = DockNativeMethods.IsWindowVisible(window);
+        var isCloaked = NativeMethods.IsWindowCloaked(window);
+        var exStyle = NativeMethods.GetExStyleOf(window);
+        var isToolOrTransparent = (exStyle & (NativeMethods.WsExToolWindow | NativeMethods.WsExTransparent)) != 0;
+        var isLayered = (exStyle & NativeMethods.WsExLayered) != 0;
+        var hasLayeredAttributes = false;
+        var usesColorKey = false;
+        var usesAlpha = false;
+        byte layeredAlpha = byte.MaxValue;
+        if (isLayered && NativeMethods.GetLayeredWindowAttributes(window, out _, out var alpha, out var flags))
+        {
+            hasLayeredAttributes = true;
+            usesColorKey = (flags & NativeMethods.LwaColorKey) != 0;
+            usesAlpha = (flags & NativeMethods.LwaAlpha) != 0;
+            layeredAlpha = alpha;
+        }
+
+        return DesktopExperienceRules.IsOpaqueOccludingWindowStyle(
+            isVisible,
+            isCloaked,
+            isToolOrTransparent,
+            isLayered,
+            hasLayeredAttributes,
+            usesColorKey,
+            usesAlpha,
+            layeredAlpha);
+    }
 
     private static bool TryGetFullScreenMonitor(
         nint window,

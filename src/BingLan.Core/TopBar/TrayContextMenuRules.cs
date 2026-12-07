@@ -23,6 +23,41 @@ public static class TrayContextMenuRules
 
     public const int GenericMenuTrackAttempts = 48;
     public const int GenericMenuTrackIntervalMs = 25;
+    public const int CanPlaceGraceMs = 150;
+    public const int ForeignMenuFallbackWindowMs = 600;
+
+    /// <summary>
+    /// Candidate popup observed during unclaimed tray menu watching.
+    /// </summary>
+    public readonly record struct UnclaimedMenuCandidate(
+        nint Window,
+        uint ProcessId,
+        uint ThreadId,
+        string ClassName,
+        bool IsStrong);
+
+    /// <summary>
+    /// Candidate top-level popup from another process evaluated by the guarded foreign fallback.
+    /// </summary>
+    public readonly record struct ForeignMenuCandidate(
+        nint Window,
+        uint ProcessId,
+        string ClassName,
+        string? ExecutablePath,
+        bool PassesStrictCriteria);
+
+    /// <summary>
+    /// Recognizes verified vendor context menu classes in addition to Win32 <c>#32768</c> and Qt popups.
+    /// </summary>
+    public static bool IsKnownAppPopupClass(string className) =>
+        className is "OneDriveReactNativeWin32WindowClass" or "LenovoTrayMenuV2" or "MenuWnd";
+
+    /// <summary>
+    /// Classifies strong context menu signals: classic Win32 <c>#32768</c>, Qt popups, and
+    /// known vendor menu host classes. Unknown shape-matched classes are treated as weak.
+    /// </summary>
+    public static bool IsStrongMenuClass(string className) =>
+        className == "#32768" || IsQtPopup(className) || IsKnownAppPopupClass(className);
 
     /// <summary>
     /// Recognizes Qt5/Qt6 popup menu classes (<c>Qt&lt;ver&gt;QWindowPopupSaveBits</c> and
@@ -67,9 +102,33 @@ public static class TrayContextMenuRules
     }
 
     /// <summary>
-    /// Returns <see langword="true"/> for click-through overlays, disabled windows, drop-shadow
-    /// helpers (e.g. <c>SysShadow</c>, <c>ShadowWnd</c>, <c>PerryShadowWnd</c>), tooltips, drag
-    /// visuals, and IME windows that must never be mistaken for an interactive context menu.
+    /// Returns <see langword="true"/> for shell chrome, IME candidate/composition windows,
+    /// drag visuals, tooltips, and legacy shell state hosts that are never tray context menus.
+    /// </summary>
+    public static bool IsNonMenuChrome(string? className)
+    {
+        if (string.IsNullOrEmpty(className))
+        {
+            return true;
+        }
+        if (className.StartsWith("Oime", StringComparison.Ordinal))
+        {
+            return true;
+        }
+        return className is "tooltips_class32" or "sysdragimage" or "ForegroundHitTestWindow"
+            or "IME" or "MSCTFIME UI" or "DragWindow"
+            or "NotifyIconOverflowWindow" or "TopLevelWindowForOverflowXamlIsland"
+            or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd" or "Progman" or "WorkerW"
+            or "TaskListThumbnailWnd" or "MultitaskingViewFrame" or "XamlExplorerHostIslandWindow"
+            or "Windows.UI.Core.CoreWindow" or "ApplicationFrameWindow"
+            or "Shell_InputSwitchTopLevelWindow" or "LegacyIContextMenuStateWindow";
+    }
+
+    /// <summary>
+    /// Returns <see langword="true"/> for click-through overlays, disabled windows, non-menu
+    /// shell/IME chrome, drop-shadow helpers (e.g. <c>SysShadow</c>, <c>ShadowWnd</c>,
+    /// <c>PerryShadowWnd</c>), tooltips, and drag visuals that must never be mistaken for an
+    /// interactive context menu.
     /// </summary>
     public static bool IsShadowOrHelperWindow(string className, long style, long extendedStyle)
     {
@@ -77,12 +136,7 @@ public static class TrayContextMenuRules
         {
             return true;
         }
-        if (string.IsNullOrEmpty(className))
-        {
-            return true;
-        }
-        if (className is "tooltips_class32" or "sysdragimage" or "ForegroundHitTestWindow"
-            or "IME" or "MSCTFIME UI" or "SysShadow")
+        if (IsNonMenuChrome(className) || className == "SysShadow")
         {
             return true;
         }
@@ -218,4 +272,259 @@ public static class TrayContextMenuRules
             && !string.IsNullOrEmpty(candidateExecutablePath)
             && string.Equals(candidateExecutablePath, expectedExecutablePath, StringComparison.OrdinalIgnoreCase);
     }
+
+    /// <summary>
+    /// Resolves competing candidates observed in the same tick before a process has been claimed.
+    /// Strong menu signals (<c>#32768</c>, Qt popups, known vendor classes) win over weak
+    /// shape-matched lookalikes; competing candidates spanning more than one process are dropped.
+    /// </summary>
+    public static List<UnclaimedMenuCandidate> ResolveAmbiguousCandidates(
+        IReadOnlyList<UnclaimedMenuCandidate> candidates)
+    {
+        if (candidates.Count == 0)
+        {
+            return [];
+        }
+
+        List<UnclaimedMenuCandidate>? strong = null;
+        for (var i = 0; i < candidates.Count; i++)
+        {
+            if (candidates[i].IsStrong)
+            {
+                strong ??= [];
+                strong.Add(candidates[i]);
+            }
+        }
+
+        if (strong is not null)
+        {
+            return SpansMultipleProcesses(strong) ? [] : strong;
+        }
+
+        if (SpansMultipleProcesses(candidates))
+        {
+            return [];
+        }
+
+        var result = new List<UnclaimedMenuCandidate>(candidates.Count);
+        for (var i = 0; i < candidates.Count; i++)
+        {
+            result.Add(candidates[i]);
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// Strong unclaimed candidates may be acted on directly; weak shape-matched candidates must
+    /// additionally belong to the current foreground window's process so unrelated background
+    /// popups are never moved.
+    /// </summary>
+    public static bool CanAcceptUnclaimedCandidate(
+        bool isStrong,
+        uint candidateProcessId,
+        uint foregroundProcessId) =>
+        isStrong || (candidateProcessId != 0 && foregroundProcessId == candidateProcessId);
+
+    /// <summary>
+    /// Determines whether a newly appeared menu of a verified owner process has exceeded the
+    /// <see cref="CanPlaceGraceMs"/> grace window and may fall back to generic placement.
+    /// </summary>
+    public static bool CanUseCanPlaceGraceFallback(
+        string className,
+        bool standardMenusOnly,
+        bool isNewlyAppeared,
+        long elapsedSinceFirstObservedMs) =>
+        isNewlyAppeared
+        && elapsedSinceFirstObservedMs >= CanPlaceGraceMs
+        && !string.IsNullOrEmpty(className)
+        && (!standardMenusOnly || className == "#32768");
+
+    /// <summary>
+    /// Evaluates strict popup criteria for last-resort foreign-process candidates so regular
+    /// document windows, taskbar-owned surfaces, oversized popups, and shell chrome are rejected.
+    /// </summary>
+    public static bool IsStrictMenuCandidateMetrics(
+        string className,
+        long style,
+        long extendedStyle,
+        string? ownerClassName,
+        int width,
+        int height,
+        int workAreaWidth,
+        int workAreaHeight,
+        double dpiScale)
+    {
+        if (IsShadowOrHelperWindow(className, style, extendedStyle))
+        {
+            return false;
+        }
+        if ((style & (WsCaption | WsThickFrame | WsChild)) != 0
+            || (extendedStyle & WsExAppWindow) != 0)
+        {
+            return false;
+        }
+        if ((extendedStyle & (WsExToolWindow | WsExTopmost)) == 0)
+        {
+            return false;
+        }
+        if (ownerClassName is "Shell_TrayWnd" or "Shell_SecondaryTrayWnd")
+        {
+            return false;
+        }
+        if (!IsMenuShapedPopupMetrics(
+                className,
+                style,
+                extendedStyle,
+                hasOwner: !string.IsNullOrEmpty(ownerClassName),
+                width,
+                height,
+                workAreaWidth,
+                workAreaHeight,
+                dpiScale))
+        {
+            return false;
+        }
+        return width <= workAreaWidth * 0.45 && height <= workAreaHeight * 0.7;
+    }
+
+    /// <summary>
+    /// Returns <see langword="true"/> when <paramref name="executablePath"/> resides directly in a
+    /// shared Windows system directory (<c>%SystemRoot%</c>, <c>System32</c>, or <c>SysWOW64</c>),
+    /// where sharing a directory does not imply the same vendor application.
+    /// </summary>
+    public static bool IsSharedSystemDirectory(string? executablePath)
+    {
+        if (string.IsNullOrWhiteSpace(executablePath))
+        {
+            return false;
+        }
+        var directory = NormalizeDirectoryPath(Path.GetDirectoryName(executablePath));
+        if (string.IsNullOrEmpty(directory))
+        {
+            return false;
+        }
+
+        if (MatchesDirectory(directory, Environment.GetFolderPath(Environment.SpecialFolder.Windows))
+            || MatchesDirectory(directory, Environment.GetFolderPath(Environment.SpecialFolder.System))
+            || MatchesDirectory(directory, Environment.GetFolderPath(Environment.SpecialFolder.SystemX86)))
+        {
+            return true;
+        }
+
+        var normalized = directory.Replace('/', '\\');
+        var root = NormalizeDirectoryPath(Path.GetPathRoot(normalized));
+        if (string.IsNullOrEmpty(root))
+        {
+            return false;
+        }
+        var relative = normalized.Length > root.Length
+            ? normalized[root.Length..].TrimStart('\\')
+            : string.Empty;
+        return relative.Equals("Windows", StringComparison.OrdinalIgnoreCase)
+            || relative.Equals(@"Windows\System32", StringComparison.OrdinalIgnoreCase)
+            || relative.Equals(@"Windows\SysWOW64", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Checks whether two executable paths reside in the same non-empty directory (case-insensitive).
+    /// </summary>
+    public static bool HasSameExecutableDirectory(string? candidateExecutablePath, string? ownerExecutablePath)
+    {
+        if (string.IsNullOrWhiteSpace(candidateExecutablePath) || string.IsNullOrWhiteSpace(ownerExecutablePath))
+        {
+            return false;
+        }
+        var candidateDir = NormalizeDirectoryPath(Path.GetDirectoryName(candidateExecutablePath));
+        var ownerDir = NormalizeDirectoryPath(Path.GetDirectoryName(ownerExecutablePath));
+        return !string.IsNullOrEmpty(candidateDir)
+            && !string.IsNullOrEmpty(ownerDir)
+            && string.Equals(candidateDir, ownerDir, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Selects a foreign-process tray menu candidate only when all guardrails hold:
+    /// non-<c>StandardMenusOnly</c> owner, within <see cref="ForeignMenuFallbackWindowMs"/> (600ms)
+    /// after invoke, not own PID, not non-menu chrome, <c>#32768</c> or strict popup criteria,
+    /// owning the foreground window or sharing the owner's executable directory, and globally
+    /// unique among all qualifying foreign candidates in the scan.
+    /// </summary>
+    public static nint SelectForeignMenuCandidate(
+        IReadOnlyList<ForeignMenuCandidate> candidates,
+        uint ownProcessId,
+        uint foregroundProcessId,
+        string? ownerExecutablePath,
+        long elapsedSinceInvokeMs,
+        bool standardMenusOnly = false)
+    {
+        if (standardMenusOnly
+            || candidates.Count == 0
+            || elapsedSinceInvokeMs < 0
+            || elapsedSinceInvokeMs > ForeignMenuFallbackWindowMs)
+        {
+            return 0;
+        }
+
+        nint uniqueWindow = 0;
+        for (var i = 0; i < candidates.Count; i++)
+        {
+            var candidate = candidates[i];
+            if (candidate.Window == 0
+                || candidate.ProcessId == 0
+                || candidate.ProcessId == ownProcessId
+                || IsNonMenuChrome(candidate.ClassName))
+            {
+                continue;
+            }
+            if (candidate.ClassName != "#32768" && !candidate.PassesStrictCriteria)
+            {
+                continue;
+            }
+            var matchesForeground = foregroundProcessId != 0 && candidate.ProcessId == foregroundProcessId;
+            var matchesDirectory = !IsSharedSystemDirectory(ownerExecutablePath)
+                && HasSameExecutableDirectory(candidate.ExecutablePath, ownerExecutablePath);
+            if (!matchesForeground && !matchesDirectory)
+            {
+                continue;
+            }
+            if (uniqueWindow == 0)
+            {
+                uniqueWindow = candidate.Window;
+            }
+            else if (uniqueWindow != candidate.Window)
+            {
+                return 0;
+            }
+        }
+
+        return uniqueWindow;
+    }
+
+    private static bool SpansMultipleProcesses(IReadOnlyList<UnclaimedMenuCandidate> candidates)
+    {
+        if (candidates.Count <= 1)
+        {
+            return false;
+        }
+        var firstPid = candidates[0].ProcessId;
+        for (var i = 1; i < candidates.Count; i++)
+        {
+            if (candidates[i].ProcessId != firstPid)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static bool MatchesDirectory(string normalizedDirectory, string? targetDirectory)
+    {
+        var normalizedTarget = NormalizeDirectoryPath(targetDirectory);
+        return !string.IsNullOrEmpty(normalizedTarget)
+            && string.Equals(normalizedDirectory, normalizedTarget, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string? NormalizeDirectoryPath(string? directory) =>
+        string.IsNullOrWhiteSpace(directory)
+            ? null
+            : Path.TrimEndingDirectorySeparator(directory.Trim());
 }
