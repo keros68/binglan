@@ -24,6 +24,7 @@ public static class TodoFixesTests
         TestRangeReportReversedDatesAndOrdering();
         TestRangeReportFullModeAndEmptyRanges();
         TestRangePresetsAndFileNames();
+        TestExportDateParsing();
     }
 
     private static void TestCarryOverLegacyMigrationAndExplicitFalsePreservation()
@@ -457,5 +458,60 @@ public static class TodoFixesTests
         Assert(TodoReportRules.BuildRangeFileName(new DateTime(2026, 12, 1), new DateTime(2026, 12, 7), completedOnly: false)
             == "待办记录-2026-12-01至2026-12-07.md",
             "完整模式导出默认文件名应区分前缀");
+    }
+
+    private static void TestExportDateParsing()
+    {
+        var expectedDec1 = new DateTime(2026, 12, 1);
+        var validCases = new (string Input, DateTime Expected, string Label)[]
+        {
+            ("２０２６－１２－０１", expectedDec1, "全角数字与全角短横"),
+            ("２０２６—１２—０１", expectedDec1, "全角数字与长破折号"),
+            ("２０２６–１２–０１", expectedDec1, "全角数字与短破折号"),
+            ("２０２６／１２／０１", expectedDec1, "全角数字与全角斜杠"),
+            ("２０２６、１２、０１", expectedDec1, "全角数字与顿号"),
+            ("２０２６．１２．０１", expectedDec1, "全角数字与全角点号"),
+            ("２０２６。１２。０１", expectedDec1, "全角数字与中文句号"),
+            ("２０２６年１２月０１日", expectedDec1, "全角数字与中文年月日"),
+            ("２０２６年１月５日", new DateTime(2026, 1, 5), "全角单位数月日"),
+            ("　２０２６－１２－０１　", expectedDec1, "全角首尾空格"),
+            ("2026－１２－01", expectedDec1, "全半角混输"),
+            ("2026-12-01", expectedDec1, "标准 ISO 日期"),
+            ("2026-1-5", new DateTime(2026, 1, 5), "半角非补零短横日期"),
+            ("2026/12/01", expectedDec1, "半角斜杠日期"),
+            ("2026.12.01", expectedDec1, "半角点号日期"),
+            ("2026年12月1日", expectedDec1, "半角数字中文年月日"),
+            ("２０２４－０２－２９", new DateTime(2024, 2, 29), "全角闰年二月二十九日"),
+            ("１９９０－０１－０１", new DateTime(1990, 1, 1), "1990 下限边界")
+        };
+
+        foreach (var (input, expected, label) in validCases)
+        {
+            var ok = TodoReportRules.TryParseExportDate(input, out var parsed);
+            Assert(ok && parsed == expected,
+                $"导出日期解析应接受{label}（{input} -> {expected:yyyy-MM-dd}），实际 ok={ok}, parsed={parsed:yyyy-MM-dd}");
+        }
+
+        var invalidCases = new (string? Input, string Label)[]
+        {
+            (null, "null"),
+            ("", "空串"),
+            ("   ", "半角空白"),
+            ("　　", "全角空白"),
+            ("２０２６－０２－３０", "全角不存在的二月三十日"),
+            ("２０２６－０２－２９", "全角平年二月二十九日"),
+            ("２０２６－１３－０１", "全角越界月份"),
+            ("２０２６－００－１０", "全角零月"),
+            ("１９８９－１２－３１", "早于 1990 年的日期"),
+            ("2026-02-30", "半角不存在的二月三十日"),
+            ("不是日期", "非日期文本")
+        };
+
+        foreach (var (input, label) in invalidCases)
+        {
+            var ok = TodoReportRules.TryParseExportDate(input, out var parsed);
+            Assert(!ok && parsed == default,
+                $"导出日期解析应拒绝{label}（{input ?? "<null>"}），实际 ok={ok}, parsed={parsed:yyyy-MM-dd}");
+        }
     }
 }

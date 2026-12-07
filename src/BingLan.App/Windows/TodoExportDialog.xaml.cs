@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -81,7 +80,7 @@ public partial class TodoExportDialog : Window
         picker.DateValidationError += (_, args) =>
         {
             args.ThrowException = false;
-            if (TryParseExportDate(args.Text, out var parsed))
+            if (TodoReportRules.TryParseExportDate(args.Text, out var parsed))
             {
                 _isUpdatingDates = true;
                 try
@@ -406,43 +405,8 @@ public partial class TodoExportDialog : Window
             return false;
         }
 
-        if (TryParseExportDate(input, out date))
+        if (TodoReportRules.TryParseExportDate(input, out date))
         {
-            return true;
-        }
-
-        return false;
-    }
-
-    private static bool TryParseExportDate(string text, out DateTime date)
-    {
-        date = default;
-        var trimmed = text.Trim()
-            .Replace('－', '-')
-            .Replace('／', '/')
-            .Replace('．', '.')
-            .Replace('。', '.');
-        if (trimmed.Length == 0)
-        {
-            return false;
-        }
-
-        if (DateTime.TryParseExact(
-                trimmed,
-                ["yyyy-M-d", "yyyy/M/d", "yyyy.M.d", "yyyy年M月d日"],
-                CultureInfo.InvariantCulture,
-                DateTimeStyles.None,
-                out var exact)
-            && exact.Year >= 1990)
-        {
-            date = exact.Date;
-            return true;
-        }
-
-        if (DateTime.TryParse(trimmed, CultureInfo.GetCultureInfo("zh-CN"), DateTimeStyles.None, out var parsed)
-            && parsed.Year >= 1990)
-        {
-            date = parsed.Date;
             return true;
         }
 

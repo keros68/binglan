@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using BingLan.Core.Models;
 
@@ -31,6 +32,70 @@ public sealed record TodoRangeReport(
 public static class TodoReportRules
 {
     private static readonly string[] WeekdayNames = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
+    private static readonly CultureInfo ZhCnCulture = CultureInfo.GetCultureInfo("zh-CN");
+    private static readonly string[] ExportDateFormats =
+    [
+        "yyyy-M-d",
+        "yyyy/M/d",
+        "yyyy.M.d",
+        "yyyy年M月d日"
+    ];
+
+    public static bool TryParseExportDate(string? text, out DateTime date)
+    {
+        date = default;
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return false;
+        }
+
+        var normalized = NormalizeExportDateText(text);
+        if (normalized.Length == 0)
+        {
+            return false;
+        }
+
+        if (DateTime.TryParseExact(
+                normalized,
+                ExportDateFormats,
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.None,
+                out var exact)
+            && exact.Year >= 1990)
+        {
+            date = exact.Date;
+            return true;
+        }
+
+        if (DateTime.TryParse(normalized, ZhCnCulture, DateTimeStyles.None, out var parsed)
+            && parsed.Year >= 1990)
+        {
+            date = parsed.Date;
+            return true;
+        }
+
+        return false;
+    }
+
+    private static string NormalizeExportDateText(string text)
+    {
+        var buffer = new char[text.Length];
+        for (var i = 0; i < text.Length; i++)
+        {
+            var ch = text[i];
+            buffer[i] = ch switch
+            {
+                >= '\uFF10' and <= '\uFF19' => (char)('0' + (ch - '\uFF10')), // Full-width digits ０-９
+                '\u3000' => ' ',                                              // Ideographic space 　
+                '\uFF0D' or '\u2014' or '\u2013' or '\u2212' => '-',          // － — – −
+                '\uFF0F' or '\u3001' => '/',                                  // ／ 、
+                '\uFF0E' or '\u3002' => '.',                                  // ． 。
+                _ => ch
+            };
+        }
+
+        return new string(buffer).Trim();
+    }
 
     public static string BuildWeeklyReport(TodoWidgetState widget, DateTime weekStart)
     {
