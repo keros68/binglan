@@ -16,6 +16,7 @@ namespace BingLan.App.TopBar;
 internal static class LrclibClient
 {
     internal const int MaxResponseBytes = 512 * 1024;
+    private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(6);
     private static readonly HttpClient Client = CreateClient();
 
     private static HttpClient CreateClient()
@@ -27,7 +28,7 @@ internal static class LrclibClient
         };
         var client = new HttpClient(handler)
         {
-            Timeout = TimeSpan.FromSeconds(6),
+            Timeout = Timeout.InfiniteTimeSpan,
             MaxResponseContentBufferSize = MaxResponseBytes
         };
         client.DefaultRequestHeaders.UserAgent.ParseAdd("BingLanDesktop/0.9 (+https://github.com/keros68/BingLan)");
@@ -75,9 +76,14 @@ internal static class LrclibClient
 
     private static async Task<string?> TryGetStringAsync(Uri uri, CancellationToken cancellationToken)
     {
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeoutCts.CancelAfter(RequestTimeout);
+        var requestToken = timeoutCts.Token;
+
         try
         {
-            using var response = await Client.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+            using var request = new HttpRequestMessage(HttpMethod.Get, uri);
+            using var response = await Client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, requestToken)
                 .ConfigureAwait(false);
             if (response.StatusCode != HttpStatusCode.OK)
             {
@@ -89,13 +95,13 @@ internal static class LrclibClient
                 return null;
             }
 
-            await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+            await using var stream = await response.Content.ReadAsStreamAsync(requestToken).ConfigureAwait(false);
             using var buffer = new MemoryStream();
             var chunk = new byte[8192];
             var total = 0;
             while (true)
             {
-                var read = await stream.ReadAsync(chunk, cancellationToken).ConfigureAwait(false);
+                var read = await stream.ReadAsync(chunk, requestToken).ConfigureAwait(false);
                 if (read == 0)
                 {
                     break;
@@ -118,7 +124,7 @@ internal static class LrclibClient
         }
         catch (Exception exception) when (exception is HttpRequestException
             or IOException
-            or TaskCanceledException
+            or OperationCanceledException
             or JsonException
             or InvalidOperationException)
         {

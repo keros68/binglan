@@ -69,17 +69,24 @@ internal sealed class TaskbarAdapter : IDisposable
     private TaskbarXamlPendingAttempt? _confirmingXamlAttempt;
     private (uint Pid, long StartUtcTicks)? _pidExhaustedExplorer;
     private int _requestVersion;
+    private int _guardResetVersion;
     private uint _explorerProcessId;
     private long _explorerStartUtcTicks;
     private bool _startupGuardReconciled;
     private volatile bool _isXamlTransparentTripped;
+    private volatile bool _isXamlGuardCorrupt;
+    private volatile bool _retryResetAwaitingApply;
+    private volatile string? _trippedFingerprintKey;
+    private volatile string? _cachedFingerprintKey;
+    private volatile Task? _inFlightGuardWrite;
     private volatile int _heldAccent;
     private (nint Window, uint ProcessId) _autoHideTaskbar;
     private bool _ownsAutoHide;
     private int _autoHideRecoveryAttempts;
 
-    private static readonly object XamlDllHashLock = new();
-    private static (string Path, long Length, long LastWriteTicks, string Hash)? CachedXamlDllHash;
+    private static readonly object XamlFingerprintCacheLock = new();
+    private static string? CachedXamlDllSha256;
+    private static (uint ExplorerPid, long ExplorerStartUtcTicks, string ExplorerVersion, string TaskbarModuleVersion)? CachedShellVersions;
 
     internal TaskbarAdapter(
         string checkpointPath,
@@ -111,16 +118,73 @@ internal sealed class TaskbarAdapter : IDisposable
     /// <summary>Whether the persistent XAML circuit breaker is currently tripped for this machine fingerprint.</summary>
     internal bool IsXamlTransparentTripped => _isXamlTransparentTripped;
 
+    /// <summary>Whether <c>taskbar-xaml-guard.json</c> was detected as corrupt and can be recovered via manual retry.</summary>
+    internal bool IsXamlGuardCorrupt => _isXamlGuardCorrupt;
+
+    /// <summary>Whether the settings UI should offer the manual "重试透明" recovery action.</summary>
+    internal bool CanRetryXamlTransparent => _isXamlTransparentTripped || _isXamlGuardCorrupt;
+
+    /// <summary>
+    /// Asynchronously clears the tripped state (or moves a corrupt guard file aside) off the UI
+    /// thread so neither file hashing nor <c>_systemWriteLock</c> can stall UI responsiveness.
+    /// </summary>
+    internal Task<TaskbarXamlResetOutcome> ResetXamlBreakerForCurrentKeyAsync()
+    {
+        Interlocked.Increment(ref _guardResetVersion);
+        return Task.Run(ResetXamlBreakerForCurrentKeyCore);
+    }
+
     /// <summary>Clears the tripped state for the current machine fingerprint so the user can retry transparent mode.</summary>
     internal bool ResetXamlBreakerForCurrentKey()
     {
+        Interlocked.Increment(ref _guardResetVersion);
+        return ResetXamlBreakerForCurrentKeyCore().Cleared;
+    }
+
+    private TaskbarXamlResetOutcome ResetXamlBreakerForCurrentKeyCore()
+    {
         var environment = _ops.ReadEnvironment(false);
         var fingerprintKey = _ops.ReadXamlFingerprint(environment).ToKey();
+        _cachedFingerprintKey = fingerprintKey;
+        var explorer = _ops.ReadTaskbarIdentity().ProcessId;
+        var explorerStart = explorer != 0 ? (_ops.ReadExplorerStartUtcTicks(explorer) ?? 0L) : 0L;
         lock (_systemWriteLock)
         {
+            _ = _xamlGuardStore.TryLoad(out _, out var loadStatus);
+            if (loadStatus == TaskbarXamlGuardLoadStatus.FutureSchema)
+            {
+                return new TaskbarXamlResetOutcome(
+                    Cleared: false,
+                    CurrentExplorerPidExhausted: false,
+                    BlockedByFutureSchema: true);
+            }
+
+            var wasCorrupt = loadStatus == TaskbarXamlGuardLoadStatus.Corrupt;
+            var wasTrippedInMemory = _isXamlTransparentTripped;
             var cleared = _xamlGuardStore.ResetTrippedForKey(fingerprintKey);
-            _isXamlTransparentTripped = false;
-            return cleared;
+            var effectiveCleared = cleared
+                || (wasTrippedInMemory && !wasCorrupt && loadStatus != TaskbarXamlGuardLoadStatus.IoError);
+            if (effectiveCleared || (!wasCorrupt && loadStatus != TaskbarXamlGuardLoadStatus.IoError))
+            {
+                _isXamlTransparentTripped = false;
+                _trippedFingerprintKey = null;
+                _isXamlGuardCorrupt = false;
+            }
+
+            var pidExhausted = effectiveCleared
+                && explorer != 0
+                && (_attemptedExplorers.Contains((explorer, explorerStart))
+                    || (_xamlGuardStore.TryLoad(out var afterState)
+                        && TaskbarXamlGuardRules.HasAttemptedExplorer(afterState, explorer, explorerStart)));
+            if (effectiveCleared)
+            {
+                _retryResetAwaitingApply = true;
+            }
+
+            return new TaskbarXamlResetOutcome(
+                Cleared: effectiveCleared,
+                CurrentExplorerPidExhausted: pidExhausted,
+                BlockedByFutureSchema: false);
         }
     }
 
@@ -159,17 +223,38 @@ internal sealed class TaskbarAdapter : IDisposable
 
     internal static TaskbarXamlFingerprint ReadXamlFingerprint(TaskbarEnvironment environment)
     {
+        var explorerPid = ReadTaskbarIdentity().ProcessId;
+        var explorerStart = explorerPid != 0 ? (ReadExplorerStartUtcTicks(explorerPid) ?? 0L) : 0L;
+        if (explorerPid != 0 && explorerStart != 0)
+        {
+            lock (XamlFingerprintCacheLock)
+            {
+                if (CachedShellVersions is { } cached
+                    && cached.ExplorerPid == explorerPid
+                    && cached.ExplorerStartUtcTicks == explorerStart)
+                {
+                    return new TaskbarXamlFingerprint(
+                        environment.WindowsBuild,
+                        environment.WindowsUpdateRevision,
+                        cached.ExplorerVersion,
+                        cached.TaskbarModuleVersion,
+                        ReadXamlDllSha256());
+                }
+            }
+        }
+
         var windowsDir = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
-        var explorerVersion = ReadFileVersion(Path.Combine(windowsDir, "explorer.exe"), "unknown");
-        var system32 = Path.Combine(windowsDir, "System32");
-        var taskbarViewPath = Path.Combine(system32, "Taskbar.View.dll");
-        var taskbarDllPath = Path.Combine(system32, "Taskbar.dll");
-        var taskbarModuleVersion = File.Exists(taskbarViewPath)
-            ? ReadFileVersion(taskbarViewPath, "none")
-            : File.Exists(taskbarDllPath)
-                ? ReadFileVersion(taskbarDllPath, "none")
-                : "none";
+        var explorerVersion = TryReadFileVersion(Path.Combine(windowsDir, "explorer.exe")) ?? "unknown";
+        var taskbarModuleVersion = ReadTaskbarModuleVersion(windowsDir);
         var dllSha256 = ReadXamlDllSha256();
+        if (explorerPid != 0 && explorerStart != 0)
+        {
+            lock (XamlFingerprintCacheLock)
+            {
+                CachedShellVersions = (explorerPid, explorerStart, explorerVersion, taskbarModuleVersion);
+            }
+        }
+
         return new TaskbarXamlFingerprint(
             environment.WindowsBuild,
             environment.WindowsUpdateRevision,
@@ -178,48 +263,90 @@ internal sealed class TaskbarAdapter : IDisposable
             dllSha256);
     }
 
-    private static string ReadFileVersion(string path, string fallback)
+    internal static string ReadTaskbarModuleVersion(string windowsDir)
+    {
+        var viewVersion = ReadTaskbarViewVersion(windowsDir);
+        var taskbarDllVersion = TryReadFileVersion(Path.Combine(windowsDir, "System32", "Taskbar.dll"));
+        return (viewVersion, taskbarDllVersion) switch
+        {
+            ({ Length: > 0 } view, { Length: > 0 } taskbar) => $"{view}+{taskbar}",
+            ({ Length: > 0 } view, _) => view,
+            (_, { Length: > 0 } taskbar) => taskbar,
+            _ => "none"
+        };
+    }
+
+    private static string? ReadTaskbarViewVersion(string windowsDir)
     {
         try
         {
-            if (!File.Exists(path)) return fallback;
+            var systemAppsDir = Path.Combine(windowsDir, "SystemApps");
+            if (Directory.Exists(systemAppsDir))
+            {
+                foreach (var clientCoreDir in Directory
+                             .EnumerateDirectories(systemAppsDir, "MicrosoftWindows.Client.Core_*")
+                             .OrderBy(path => path, StringComparer.OrdinalIgnoreCase))
+                {
+                    var candidate = Path.Combine(clientCoreDir, "Taskbar.View.dll");
+                    var version = TryReadFileVersion(candidate);
+                    if (!string.IsNullOrEmpty(version))
+                    {
+                        return version;
+                    }
+                }
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or DirectoryNotFoundException)
+        {
+        }
+
+        return TryReadFileVersion(Path.Combine(windowsDir, "System32", "Taskbar.View.dll"));
+    }
+
+    private static string? TryReadFileVersion(string path)
+    {
+        try
+        {
+            if (!File.Exists(path)) return null;
             var info = FileVersionInfo.GetVersionInfo(path);
             if (info.FileMajorPart > 0 || info.FileMinorPart > 0 || info.FileBuildPart > 0 || info.FilePrivatePart > 0)
             {
                 return $"{info.FileMajorPart}.{info.FileMinorPart}.{info.FileBuildPart}.{info.FilePrivatePart}";
             }
-            return string.IsNullOrWhiteSpace(info.FileVersion) ? fallback : info.FileVersion.Trim();
+            return string.IsNullOrWhiteSpace(info.FileVersion) ? null : info.FileVersion.Trim();
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or FileNotFoundException)
         {
-            return fallback;
+            return null;
         }
     }
 
     internal static string ReadXamlDllSha256()
     {
+        lock (XamlFingerprintCacheLock)
+        {
+            if (!string.IsNullOrEmpty(CachedXamlDllSha256))
+            {
+                return CachedXamlDllSha256;
+            }
+        }
+
         try
         {
             var path = Path.Combine(AppContext.BaseDirectory, "BingLan.Taskbar.Xaml.dll");
-            var info = new FileInfo(path);
-            if (!info.Exists) return "missing";
-            var length = info.Length;
-            var writeTicks = info.LastWriteTimeUtc.Ticks;
-            lock (XamlDllHashLock)
+            if (!File.Exists(path))
             {
-                if (CachedXamlDllHash is { } cached
-                    && string.Equals(cached.Path, path, StringComparison.OrdinalIgnoreCase)
-                    && cached.Length == length
-                    && cached.LastWriteTicks == writeTicks)
+                lock (XamlFingerprintCacheLock)
                 {
-                    return cached.Hash;
+                    CachedXamlDllSha256 = "missing";
                 }
+                return "missing";
             }
 
             var hash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
-            lock (XamlDllHashLock)
+            lock (XamlFingerprintCacheLock)
             {
-                CachedXamlDllHash = (path, length, writeTicks, hash);
+                CachedXamlDllSha256 = hash;
             }
             return hash;
         }
@@ -474,25 +601,32 @@ internal sealed class TaskbarAdapter : IDisposable
 
                 var explorerStart = _ops.ReadExplorerStartUtcTicks(explorer) ?? 0L;
                 var fingerprintKey = _ops.ReadXamlFingerprint(environment).ToKey();
+                _cachedFingerprintKey = fingerprintKey;
                 EnsureStartupGuardReconciledLocked(environment, fingerprintKey);
 
-                if (!_xamlGuardStore.TryLoad(out var guardState))
+                if (!_xamlGuardStore.TryLoad(out var guardState, out var loadStatus))
                 {
+                    _isXamlGuardCorrupt = loadStatus == TaskbarXamlGuardLoadStatus.Corrupt;
+                    _retryResetAwaitingApply = false;
                     return (
                         Superseded: false,
-                        FallbackNotice: (string?)TaskbarXamlGuardRules.PersistenceFailedUserMessage,
+                        FallbackNotice: (string?)FormatGuardLoadFailureNotice(loadStatus),
                         FingerprintKey: fingerprintKey,
                         ExplorerStartUtcTicks: explorerStart,
                         PidExhaustedFallback: false);
                 }
 
+                _isXamlGuardCorrupt = false;
                 if (TaskbarXamlGuardRules.ClearTrippedIfKeyChanged(guardState, fingerprintKey))
                 {
                     _ = _xamlGuardStore.TrySave(guardState);
                 }
 
-                var isTripped = TaskbarXamlGuardRules.IsTrippedForKey(guardState, fingerprintKey);
+                var isTripped = TaskbarXamlGuardRules.IsTrippedForKey(guardState, fingerprintKey)
+                    || (_isXamlTransparentTripped
+                        && string.Equals(_trippedFingerprintKey, fingerprintKey, StringComparison.Ordinal));
                 _isXamlTransparentTripped = isTripped;
+                _trippedFingerprintKey = isTripped ? fingerprintKey : null;
                 var isPidExhausted = _attemptedExplorers.Contains((explorer, explorerStart))
                     || TaskbarXamlGuardRules.HasAttemptedExplorer(guardState, explorer, explorerStart);
 
@@ -510,14 +644,19 @@ internal sealed class TaskbarAdapter : IDisposable
                         && !TaskbarCompatibility.IsKnownBadTransparentVersion(
                             environment.WindowsBuild,
                             environment.WindowsUpdateRevision);
+                    var notice = pidExhaustedOnly && _retryResetAwaitingApply
+                        ? TaskbarXamlGuardRules.RetryClearedAwaitingExplorerRestartUserMessage
+                        : guardedAssessment.Reason;
+                    _retryResetAwaitingApply = false;
                     return (
                         Superseded: false,
-                        FallbackNotice: (string?)guardedAssessment.Reason,
+                        FallbackNotice: (string?)notice,
                         FingerprintKey: fingerprintKey,
                         ExplorerStartUtcTicks: explorerStart,
                         PidExhaustedFallback: pidExhaustedOnly);
                 }
 
+                _retryResetAwaitingApply = false;
                 return (
                     Superseded: false,
                     FallbackNotice: (string?)null,
@@ -628,10 +767,21 @@ internal sealed class TaskbarAdapter : IDisposable
                 if (!_xamlGuardStore.TryRecordPreInjectionAttempt(pendingAttempt, out var blocked))
                 {
                     _isXamlTransparentTripped = blocked.BlockReason == TaskbarXamlGuardBlockReason.Tripped;
+                    if (_isXamlTransparentTripped)
+                    {
+                        _trippedFingerprintKey = fingerprintKey;
+                    }
+                    var notice = blocked.UserMessage;
+                    if (blocked.BlockReason == TaskbarXamlGuardBlockReason.PersistenceFailed
+                        && !_xamlGuardStore.TryLoad(out _, out var failedStatus))
+                    {
+                        _isXamlGuardCorrupt = failedStatus == TaskbarXamlGuardLoadStatus.Corrupt;
+                        notice = FormatGuardLoadFailureNotice(failedStatus);
+                    }
                     return (
                         Superseded: false,
                         Recorded: false,
-                        Notice: blocked.UserMessage,
+                        Notice: notice,
                         PidExhaustedFallback: blocked.BlockReason == TaskbarXamlGuardBlockReason.ExplorerPidExhausted);
                 }
 
@@ -701,7 +851,7 @@ internal sealed class TaskbarAdapter : IDisposable
             if (!IsSameExplorerAlive(explorer, explorerStartUtcTicks)
                 || xamlSession.ObservedExplorerChangedDuringConnect)
             {
-                TripXamlGuard(fingerprintKey, "ExplorerExitedDuringCanceledConnect");
+                _ = TripXamlGuardAsync(fingerprintKey, "ExplorerExitedDuringCanceledConnect");
             }
             throw;
         }
@@ -713,7 +863,7 @@ internal sealed class TaskbarAdapter : IDisposable
             {
                 if (explorerExited)
                 {
-                    TripXamlGuard(fingerprintKey, "ExplorerExitedDuringCanceledConnect");
+                    _ = TripXamlGuardAsync(fingerprintKey, "ExplorerExitedDuringCanceledConnect");
                 }
                 if (cancellationToken.IsCancellationRequested)
                 {
@@ -729,7 +879,7 @@ internal sealed class TaskbarAdapter : IDisposable
 
         if (tripReason is not null)
         {
-            TripXamlGuard(fingerprintKey, tripReason);
+            await TripXamlGuardAsync(fingerprintKey, tripReason);
             await RestoreActiveAsync();
             cancellationToken.ThrowIfCancellationRequested();
             if (_disposed || version != Volatile.Read(ref _requestVersion))
@@ -762,6 +912,7 @@ internal sealed class TaskbarAdapter : IDisposable
         }
 
         var key = fingerprintKey ?? _ops.ReadXamlFingerprint(environment).ToKey();
+        _cachedFingerprintKey = key;
         if (!_xamlGuardStore.TryReconcileStartup(
                 _ops.CurrentHostPid(),
                 IsSameExplorerAlive,
@@ -769,45 +920,71 @@ internal sealed class TaskbarAdapter : IDisposable
                 out var state,
                 key))
         {
+            if (!_xamlGuardStore.TryLoad(out _, out var failedStatus))
+            {
+                _isXamlGuardCorrupt = failedStatus == TaskbarXamlGuardLoadStatus.Corrupt;
+            }
             return;
         }
 
         _startupGuardReconciled = true;
+        _isXamlGuardCorrupt = false;
         foreach (var attempted in state.AttemptedExplorers)
         {
             _attemptedExplorers.Add((attempted.ExplorerPid, attempted.ExplorerStartUtcTicks));
         }
         _isXamlTransparentTripped = TaskbarXamlGuardRules.IsTrippedForKey(state, key);
+        _trippedFingerprintKey = _isXamlTransparentTripped ? key : null;
     }
+
+    private static string FormatGuardLoadFailureNotice(TaskbarXamlGuardLoadStatus status) => status switch
+    {
+        TaskbarXamlGuardLoadStatus.Corrupt => TaskbarXamlGuardRules.CorruptGuardFileUserMessage,
+        TaskbarXamlGuardLoadStatus.FutureSchema => TaskbarXamlGuardRules.FutureSchemaGuardFileUserMessage,
+        _ => TaskbarXamlGuardRules.PersistenceFailedUserMessage
+    };
 
     private bool IsSameExplorerAlive(uint explorerPid, long expectedStartUtcTicks)
     {
-        if (explorerPid == 0 || !_ops.IsProcessRunning(explorerPid))
+        if (explorerPid == 0)
         {
             return false;
         }
 
-        if (expectedStartUtcTicks > 0)
-        {
-            var actualStart = _ops.ReadExplorerStartUtcTicks(explorerPid);
-            if (actualStart is null || actualStart.Value != expectedStartUtcTicks)
-            {
-                return false;
-            }
-        }
-
-        return true;
+        var currentPid = _ops.ReadTaskbarIdentity().ProcessId;
+        var isRunning = _ops.IsProcessRunning(explorerPid);
+        var actualStart = isRunning && currentPid == explorerPid && expectedStartUtcTicks > 0
+            ? _ops.ReadExplorerStartUtcTicks(explorerPid)
+            : null;
+        return TaskbarXamlGuardRules.IsSameExplorerAlive(
+            explorerPid,
+            expectedStartUtcTicks,
+            isRunning,
+            currentPid,
+            actualStart);
     }
 
-    private void TripXamlGuard(string fingerprintKey, string reason)
+    private Task TripXamlGuardAsync(string fingerprintKey, string reason)
     {
-        lock (_systemWriteLock)
+        _pendingXamlAttempt = null;
+        Interlocked.Exchange(ref _confirmingXamlAttempt, null);
+        _trippedFingerprintKey = fingerprintKey;
+        _isXamlTransparentTripped = true;
+        var resetVersion = Volatile.Read(ref _guardResetVersion);
+        var nowTicks = _ops.UtcNowTicks();
+        var writeTask = Task.Run(() =>
         {
-            _pendingXamlAttempt = null;
-            _confirmingXamlAttempt = null;
-            _xamlGuardStore.Trip(fingerprintKey, reason, _ops.UtcNowTicks());
-            _isXamlTransparentTripped = true;
-        }
+            lock (_systemWriteLock)
+            {
+                if (resetVersion != Volatile.Read(ref _guardResetVersion))
+                {
+                    return;
+                }
+                _xamlGuardStore.Trip(fingerprintKey, reason, nowTicks);
+            }
+        });
+        _inFlightGuardWrite = writeTask;
+        return writeTask;
     }
 
     private async Task WaitBrieflyForTaskbarsAsync(CancellationToken cancellationToken)
@@ -841,6 +1018,14 @@ internal sealed class TaskbarAdapter : IDisposable
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             Debug.WriteLine($"任务栏恢复失败：{exception}");
+        }
+        try
+        {
+            _inFlightGuardWrite?.Wait(TimeSpan.FromMilliseconds(500));
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            Debug.WriteLine($"等待任务栏熔断落盘失败：{exception}");
         }
         _messageWindow?.Dispose();
         _messageWindow = null;
@@ -1012,23 +1197,22 @@ internal sealed class TaskbarAdapter : IDisposable
                 if (pending is not null && ReferenceEquals(_pendingXamlAttempt, pending))
                 {
                     _pendingXamlAttempt = null;
-                    if (ReferenceEquals(_confirmingXamlAttempt, pending))
-                    {
-                        _confirmingXamlAttempt = null;
-                    }
+                    Interlocked.CompareExchange(ref _confirmingXamlAttempt, null, pending);
                     var explorerAlive = IsSameExplorerAlive(pending.ExplorerPid, pending.ExplorerStartUtcTicks);
                     if (_xamlGuardStore.CancelPendingOnCleanStop(pending, explorerAlive, _ops.UtcNowTicks(), out var tripped)
                         && tripped)
                     {
+                        _trippedFingerprintKey = pending.FingerprintKey;
                         _isXamlTransparentTripped = true;
                     }
                 }
                 if (!restored)
                 {
-                    var env = _ops.ReadEnvironment(false);
-                    var key = _ops.ReadXamlFingerprint(env).ToKey();
-                    if (TaskbarXamlGuardRules.IsTrippedForKey(_xamlGuardStore.Load(), key))
+                    var key = _cachedFingerprintKey ?? _ops.ReadXamlFingerprint(_ops.ReadEnvironment(false)).ToKey();
+                    if (_xamlGuardStore.TryLoad(out var guardState)
+                        && TaskbarXamlGuardRules.IsTrippedForKey(guardState, key))
                     {
+                        _trippedFingerprintKey = key;
                         _isXamlTransparentTripped = true;
                     }
                 }
@@ -1315,8 +1499,15 @@ internal sealed class TaskbarAdapter : IDisposable
             }
             if (_xamlSession?.HasNativeError == true)
             {
-                var key = _pendingXamlAttempt?.FingerprintKey ?? _ops.ReadXamlFingerprint(environment).ToKey();
-                TripAndFallbackToBlur(key, "XamlNativeError");
+                var key = _pendingXamlAttempt?.FingerprintKey ?? _cachedFingerprintKey;
+                if (!string.IsNullOrEmpty(key))
+                {
+                    TripAndFallbackToBlur(key, "XamlNativeError");
+                }
+                else
+                {
+                    TripAndFallbackToBlurWithEnvironment(environment, "XamlNativeError");
+                }
                 return;
             }
             if (_xamlSession?.IsActive != true && _breaker.RecordFailure())
@@ -1517,8 +1708,8 @@ internal sealed class TaskbarAdapter : IDisposable
         }
 
         var currentStart = currentIdentity.ProcessId != 0
-            ? (_ops.ReadExplorerStartUtcTicks(currentIdentity.ProcessId) ?? 0L)
-            : 0L;
+            ? _ops.ReadExplorerStartUtcTicks(currentIdentity.ProcessId)
+            : null;
         var recordedAlive = IsSameExplorerAlive(pending.ExplorerPid, pending.ExplorerStartUtcTicks);
         var sessionActive = _xamlSession?.IsActive == true;
         var outcome = TaskbarXamlGuardRules.EvaluateLiveStability(
@@ -1537,17 +1728,8 @@ internal sealed class TaskbarAdapter : IDisposable
 
         if (outcome == TaskbarXamlStabilityOutcome.ConfirmedStable)
         {
-            bool shouldSchedule;
-            lock (_systemWriteLock)
-            {
-                shouldSchedule = ReferenceEquals(_pendingXamlAttempt, pending)
-                    && !ReferenceEquals(_confirmingXamlAttempt, pending);
-                if (shouldSchedule)
-                {
-                    _confirmingXamlAttempt = pending;
-                }
-            }
-            if (shouldSchedule)
+            if (ReferenceEquals(_pendingXamlAttempt, pending)
+                && Interlocked.CompareExchange(ref _confirmingXamlAttempt, pending, null) is null)
             {
                 _ = Task.Run(() =>
                 {
@@ -1563,10 +1745,7 @@ internal sealed class TaskbarAdapter : IDisposable
                         }
                         finally
                         {
-                            if (ReferenceEquals(_confirmingXamlAttempt, pending))
-                            {
-                                _confirmingXamlAttempt = null;
-                            }
+                            Interlocked.CompareExchange(ref _confirmingXamlAttempt, null, pending);
                         }
                     }
                 });
@@ -1579,8 +1758,47 @@ internal sealed class TaskbarAdapter : IDisposable
     private void TripAndFallbackToBlur(string fingerprintKey, string reason)
     {
         StopReapplying();
-        TripXamlGuard(fingerprintKey, reason);
-        _inFlightXamlFallback = ApplyAsync(TaskbarMode.Transparent, forceReapply: true);
+        var tripTask = TripXamlGuardAsync(fingerprintKey, reason);
+        _inFlightXamlFallback = FallbackAfterTripAsync(tripTask);
+    }
+
+    private void TripAndFallbackToBlurWithEnvironment(TaskbarEnvironment environment, string reason)
+    {
+        StopReapplying();
+        _pendingXamlAttempt = null;
+        Interlocked.Exchange(ref _confirmingXamlAttempt, null);
+        _isXamlTransparentTripped = true;
+        var resetVersion = Volatile.Read(ref _guardResetVersion);
+        var nowTicks = _ops.UtcNowTicks();
+        var tripTask = Task.Run(() =>
+        {
+            var key = _ops.ReadXamlFingerprint(environment).ToKey();
+            _cachedFingerprintKey = key;
+            lock (_systemWriteLock)
+            {
+                if (resetVersion != Volatile.Read(ref _guardResetVersion))
+                {
+                    return;
+                }
+                _trippedFingerprintKey = key;
+                _xamlGuardStore.Trip(key, reason, nowTicks);
+            }
+        });
+        _inFlightGuardWrite = tripTask;
+        _inFlightXamlFallback = FallbackAfterTripAsync(tripTask);
+    }
+
+    private async Task FallbackAfterTripAsync(Task tripTask)
+    {
+        try
+        {
+            await tripTask;
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            Debug.WriteLine($"写入任务栏熔断记录异常：{exception}");
+        }
+        await ApplyAsync(TaskbarMode.Transparent, forceReapply: true);
     }
 
     private bool TryReconnectXaml(uint explorer)
@@ -1605,8 +1823,9 @@ internal sealed class TaskbarAdapter : IDisposable
             return false;
         }
 
-        var currentStart = _ops.ReadExplorerStartUtcTicks(current.ProcessId) ?? 0L;
-        if (current.ProcessId == exhausted.Pid && currentStart == exhausted.StartUtcTicks)
+        var currentStart = _ops.ReadExplorerStartUtcTicks(current.ProcessId);
+        if (current.ProcessId == exhausted.Pid
+            && (currentStart is null || currentStart.Value == exhausted.StartUtcTicks))
         {
             return false;
         }
@@ -1687,6 +1906,8 @@ internal sealed class TaskbarAdapter : IDisposable
     internal Task WaitForPendingReconcileForTests() => _inFlightReconcileAutoHide ?? Task.CompletedTask;
 
     internal Task WaitForPendingXamlFallbackForTests() => _inFlightXamlFallback ?? Task.CompletedTask;
+
+    internal Task WaitForPendingGuardWriteForTests() => _inFlightGuardWrite ?? Task.CompletedTask;
 
     internal bool IsKeepAliveTimerEnabledForTests => _keepAliveTimer.IsEnabled;
 
@@ -2096,6 +2317,11 @@ internal sealed class TaskbarAdapter : IDisposable
         }
     }
 }
+
+internal readonly record struct TaskbarXamlResetOutcome(
+    bool Cleared,
+    bool CurrentExplorerPidExhausted,
+    bool BlockedByFutureSchema);
 
 internal sealed class TaskbarPlatformOps
 {

@@ -644,6 +644,29 @@ public static class FocusAssistantRules
         return !IsSuppressedByUserNotificationState(notificationState);
     }
 
+    /// <summary>
+    /// Pure gate for local focus alert chime playback. Sound is allowed only when the user
+    /// explicitly opted in, no full-screen app is in front, BingLan game mode is off, and Windows
+    /// Focus Assist / DND (<c>QUNS_*</c>) is not suppressing notifications.
+    /// </summary>
+    public static bool ShouldAllowAlertSound(
+        bool alertSoundEnabled,
+        bool isFullScreenInFront,
+        bool isTrueFullScreenInFront,
+        bool gameModeActive,
+        UserNotificationState notificationState)
+    {
+        if (!alertSoundEnabled
+            || isFullScreenInFront
+            || isTrueFullScreenInFront
+            || gameModeActive)
+        {
+            return false;
+        }
+
+        return !IsSuppressedByUserNotificationState(notificationState);
+    }
+
     // ---- Idle timer scheduling ----
 
     /// <summary>

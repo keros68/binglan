@@ -11,6 +11,7 @@ internal static class FocusAssistantTests
     {
         TestSafeDefaultsAndLegacyMigration();
         TestAlertTopMostSuppressionMatrix();
+        TestAlertSoundSuppressionMatrix();
         TestCountdownStateMachineAndSleepResume();
         TestPomodoroPhaseTransitionsAndSkipFix();
         TestRecurringRemindersAndQuietHours();
@@ -167,6 +168,58 @@ internal static class FocusAssistantTests
             Check(FocusAssistantRules.ShouldAllowAlertTopMost(
                 true, true, false, false, false, quns),
                 $"用户显式开启且无全屏/免打扰时，{quns} 应允许短暂非激活置顶");
+        }
+    }
+
+    private static void TestAlertSoundSuppressionMatrix()
+    {
+        // Opt-in disabled.
+        Check(!FocusAssistantRules.ShouldAllowAlertSound(
+            alertSoundEnabled: false,
+            isFullScreenInFront: false,
+            isTrueFullScreenInFront: false,
+            gameModeActive: false,
+            UserNotificationState.AcceptsNotifications), "未开启 AlertSound 时不得播放提示音");
+
+        // Fullscreen & BingLan game mode suppression.
+        Check(!FocusAssistantRules.ShouldAllowAlertSound(
+            true, isFullScreenInFront: true, isTrueFullScreenInFront: false, gameModeActive: false,
+            UserNotificationState.AcceptsNotifications), "普通全屏前景时必须抑制提示音");
+        Check(!FocusAssistantRules.ShouldAllowAlertSound(
+            true, isFullScreenInFront: false, isTrueFullScreenInFront: true, gameModeActive: false,
+            UserNotificationState.AcceptsNotifications), "真全屏前景时必须抑制提示音");
+        Check(!FocusAssistantRules.ShouldAllowAlertSound(
+            true, isFullScreenInFront: false, isTrueFullScreenInFront: false, gameModeActive: true,
+            UserNotificationState.AcceptsNotifications), "冰蓝免打扰（游戏模式）期间必须抑制提示音");
+
+        // All suppressed QUNS_* states: Busy (2), RunningD3dFullScreen (3), PresentationMode (4), QuietTime (6).
+        var suppressedStates = new[]
+        {
+            UserNotificationState.Busy,
+            UserNotificationState.RunningD3dFullScreen,
+            UserNotificationState.PresentationMode,
+            UserNotificationState.QuietTime
+        };
+        foreach (var quns in suppressedStates)
+        {
+            Check(!FocusAssistantRules.ShouldAllowAlertSound(
+                true, false, false, false, quns),
+                $"系统处于 {quns} 时必须抑制提示音");
+        }
+
+        // Allowed QUNS_* states when opted in, no fullscreen, no game mode.
+        var allowedStates = new[]
+        {
+            UserNotificationState.Unknown,
+            UserNotificationState.NotPresent,
+            UserNotificationState.AcceptsNotifications,
+            UserNotificationState.App
+        };
+        foreach (var quns in allowedStates)
+        {
+            Check(FocusAssistantRules.ShouldAllowAlertSound(
+                true, false, false, false, quns),
+                $"用户显式开启且无全屏/免打扰时，{quns} 应允许播放提示音");
         }
     }
 

@@ -286,19 +286,39 @@ public sealed partial class WidgetCoordinator
         _focusAlertActive = true;
         _focusAlertStartedAt = now;
 
-        if (_state.FocusAssistant.AlertTopMost)
+        var wantsTopMost = _state.FocusAssistant.AlertTopMost;
+        var wantsSound = _state.FocusAssistant.AlertSound;
+        if (!wantsTopMost && !wantsSound)
         {
-            TryLiftPrimaryOrOwningFocusWindow(now);
+            return;
         }
 
-        if (_state.FocusAssistant.AlertSound)
+        var fullScreenInFront = _fullScreenWatcher.IsFullScreenInFront;
+        var trueFullScreenInFront = _fullScreenWatcher.IsTrueFullScreenInFront || IsTrueFullScreenInFront();
+        var notificationState = UserNotificationStateInterop.Query();
+
+        if (wantsTopMost)
+        {
+            TryLiftPrimaryOrOwningFocusWindow(now, fullScreenInFront, trueFullScreenInFront, notificationState);
+        }
+
+        if (wantsSound && FocusAssistantRules.ShouldAllowAlertSound(
+                wantsSound,
+                fullScreenInFront,
+                trueFullScreenInFront,
+                _gameModeActive,
+                notificationState))
         {
             _focusAlertTone ??= new FocusAlertTone();
             _focusAlertTone.Play();
         }
     }
 
-    private void TryLiftPrimaryOrOwningFocusWindow(DateTimeOffset now)
+    private void TryLiftPrimaryOrOwningFocusWindow(
+        DateTimeOffset now,
+        bool fullScreenInFront,
+        bool trueFullScreenInFront,
+        UserNotificationState notificationState)
     {
         if (_isExiting || _exitRequested || _sessionEndedHandled)
         {
@@ -315,9 +335,6 @@ public sealed partial class WidgetCoordinator
             return;
         }
 
-        var fullScreenInFront = _fullScreenWatcher.IsFullScreenInFront;
-        var trueFullScreenInFront = _fullScreenWatcher.IsTrueFullScreenInFront || IsTrueFullScreenInFront();
-        var notificationState = UserNotificationStateInterop.Query();
         var allowed = FocusAssistantRules.ShouldAllowAlertTopMost(
             _state.FocusAssistant.AlertTopMost,
             target.IsVisible,

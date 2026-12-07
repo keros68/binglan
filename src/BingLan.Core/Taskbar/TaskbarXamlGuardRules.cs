@@ -66,6 +66,15 @@ public enum TaskbarXamlStabilityOutcome
     ExplorerExited
 }
 
+public enum TaskbarXamlGuardLoadStatus
+{
+    Missing,
+    Valid,
+    Corrupt,
+    FutureSchema,
+    IoError
+}
+
 /// <summary>
 /// Runtime-only persistent circuit breaker state stored in <c>taskbar-xaml-guard.json</c>
 /// next to <c>taskbar-recovery.json</c>. Owned by the local machine runtime cache and
@@ -95,22 +104,66 @@ public sealed class TaskbarXamlGuardState
 
     public string Serialize() => JsonSerializer.Serialize(this, JsonOptions);
 
-    public static TaskbarXamlGuardState? Parse(string json)
+    public static TaskbarXamlGuardState? Parse(string json) =>
+        TryParse(json, out var state, out _) ? state : null;
+
+    public static bool TryParse(
+        string json,
+        out TaskbarXamlGuardState? state,
+        out TaskbarXamlGuardLoadStatus status)
     {
+        state = null;
         try
         {
-            var state = JsonSerializer.Deserialize<TaskbarXamlGuardState>(json, JsonOptions);
-            if (state is null || state.SchemaVersion is < 1 or > CurrentSchemaVersion)
+            using var document = JsonDocument.Parse(json);
+            if (document.RootElement.ValueKind != JsonValueKind.Object)
             {
-                return null;
+                status = TaskbarXamlGuardLoadStatus.Corrupt;
+                return false;
             }
 
-            state.AttemptedExplorers ??= [];
-            return state;
+            if (!document.RootElement.TryGetProperty("SchemaVersion", out var versionElement)
+                || versionElement.ValueKind != JsonValueKind.Number
+                || !versionElement.TryGetInt32(out var schemaVersion))
+            {
+                status = TaskbarXamlGuardLoadStatus.Corrupt;
+                return false;
+            }
+
+            if (schemaVersion > CurrentSchemaVersion)
+            {
+                status = TaskbarXamlGuardLoadStatus.FutureSchema;
+                return false;
+            }
+
+            if (schemaVersion < 1)
+            {
+                status = TaskbarXamlGuardLoadStatus.Corrupt;
+                return false;
+            }
+
+            var parsed = JsonSerializer.Deserialize<TaskbarXamlGuardState>(json, JsonOptions);
+            if (parsed is null || parsed.SchemaVersion < 1)
+            {
+                status = TaskbarXamlGuardLoadStatus.Corrupt;
+                return false;
+            }
+
+            if (parsed.SchemaVersion > CurrentSchemaVersion)
+            {
+                status = TaskbarXamlGuardLoadStatus.FutureSchema;
+                return false;
+            }
+
+            parsed.AttemptedExplorers ??= [];
+            state = parsed;
+            status = TaskbarXamlGuardLoadStatus.Valid;
+            return true;
         }
         catch (JsonException)
         {
-            return null;
+            status = TaskbarXamlGuardLoadStatus.Corrupt;
+            return false;
         }
     }
 }
@@ -123,13 +176,22 @@ public static class TaskbarXamlGuardRules
     public static readonly TimeSpan StabilityWindow = TimeSpan.FromSeconds(15);
 
     public const string TrippedUserMessage =
-        "此版本的任务栏透明曾触发异常，已自动改用模糊以保持资源管理器稳定；可点击下方“重试透明”再次尝试";
+        "此 Windows 环境的任务栏透明已触发保护并回退模糊；可点下方“重试透明”清除记录（若资源管理器未重启，将在重启资源管理器或重新登录后生效）";
 
     public const string ExplorerPidExhaustedUserMessage =
         "当前资源管理器会话已达到安全连接上限，暂用模糊；重启资源管理器或重新登录后可再次启用透明";
 
+    public const string RetryClearedAwaitingExplorerRestartUserMessage =
+        "已清除保护记录，但当前资源管理器会话已连接过一次，暂保持模糊；重启资源管理器或重新登录后将自动恢复透明";
+
     public const string PersistenceFailedUserMessage =
         "无法写入任务栏透明保护记录，暂用模糊以保证稳定";
+
+    public const string CorruptGuardFileUserMessage =
+        "任务栏透明保护记录已损坏，暂用模糊；可点下方“重试透明”备份损坏文件并重建记录";
+
+    public const string FutureSchemaGuardFileUserMessage =
+        "任务栏透明保护记录来自更新版本的冰蓝桌面，未覆盖并暂用模糊；请更新应用后再启用透明";
 
     public static bool IsTrippedForKey(TaskbarXamlGuardState state, string currentFingerprintKey)
     {
@@ -260,6 +322,35 @@ public static class TaskbarXamlGuardRules
     }
 
     /// <summary>
+    /// Determines whether the recorded Explorer process is still the live taskbar owner.
+    /// A transient <c>null</c> start-time read (e.g. handle/ACL hiccup) for a live process that
+    /// still owns <c>Shell_TrayWnd</c> is treated as alive/unknown start-time rather than exited.
+    /// </summary>
+    public static bool IsSameExplorerAlive(
+        uint expectedExplorerPid,
+        long expectedStartUtcTicks,
+        bool isProcessRunning,
+        uint currentTaskbarExplorerPid,
+        long? actualStartUtcTicks)
+    {
+        if (expectedExplorerPid == 0
+            || !isProcessRunning
+            || currentTaskbarExplorerPid != expectedExplorerPid)
+        {
+            return false;
+        }
+
+        if (actualStartUtcTicks is { } live
+            && expectedStartUtcTicks > 0
+            && live != expectedStartUtcTicks)
+        {
+            return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>
     /// Evaluates whether an active post-injection attempt has survived the 15-second stability
     /// window, is still pending, or failed because the targeted Explorer process exited or
     /// changed PID / start time.
@@ -267,7 +358,7 @@ public static class TaskbarXamlGuardRules
     public static TaskbarXamlStabilityOutcome EvaluateLiveStability(
         TaskbarXamlPendingAttempt pending,
         uint currentExplorerPid,
-        long currentExplorerStartUtcTicks,
+        long? currentExplorerStartUtcTicks,
         bool recordedExplorerStillRunning,
         bool sessionActive,
         long nowUtcTicks)
@@ -275,9 +366,10 @@ public static class TaskbarXamlGuardRules
         ArgumentNullException.ThrowIfNull(pending);
 
         if (!recordedExplorerStillRunning
-            || (currentExplorerPid != 0
-                && (currentExplorerPid != pending.ExplorerPid
-                    || currentExplorerStartUtcTicks != pending.ExplorerStartUtcTicks)))
+            || currentExplorerPid != pending.ExplorerPid
+            || (currentExplorerStartUtcTicks is { } liveStart
+                && pending.ExplorerStartUtcTicks > 0
+                && liveStart != pending.ExplorerStartUtcTicks))
         {
             return TaskbarXamlStabilityOutcome.ExplorerExited;
         }
@@ -285,10 +377,13 @@ public static class TaskbarXamlGuardRules
         var elapsedTicks = nowUtcTicks > pending.StartedAtUtcTicks
             ? nowUtcTicks - pending.StartedAtUtcTicks
             : 0L;
+        var startTimeConfirmed = pending.ExplorerStartUtcTicks <= 0
+            || (currentExplorerStartUtcTicks is { } confirmedStart
+                && confirmedStart == pending.ExplorerStartUtcTicks);
         if (elapsedTicks >= StabilityWindow.Ticks
             && sessionActive
             && currentExplorerPid == pending.ExplorerPid
-            && currentExplorerStartUtcTicks == pending.ExplorerStartUtcTicks)
+            && startTimeConfirmed)
         {
             return TaskbarXamlStabilityOutcome.ConfirmedStable;
         }
@@ -359,7 +454,7 @@ public sealed class TaskbarXamlGuardStore
     {
         lock (_sync)
         {
-            TryLoadUnsafe(out var state);
+            TryLoadUnsafe(out var state, out _);
             return state;
         }
     }
@@ -368,7 +463,15 @@ public sealed class TaskbarXamlGuardStore
     {
         lock (_sync)
         {
-            return TryLoadUnsafe(out state);
+            return TryLoadUnsafe(out state, out _);
+        }
+    }
+
+    public bool TryLoad(out TaskbarXamlGuardState state, out TaskbarXamlGuardLoadStatus status)
+    {
+        lock (_sync)
+        {
+            return TryLoadUnsafe(out state, out status);
         }
     }
 
@@ -377,6 +480,16 @@ public sealed class TaskbarXamlGuardStore
         ArgumentNullException.ThrowIfNull(state);
         lock (_sync)
         {
+            if (state.SchemaVersion is < 1 or > TaskbarXamlGuardState.CurrentSchemaVersion)
+            {
+                return false;
+            }
+
+            if (!TryLoadUnsafe(out _, out _))
+            {
+                return false;
+            }
+
             return TrySaveUnsafe(state);
         }
     }
@@ -405,7 +518,7 @@ public sealed class TaskbarXamlGuardStore
     {
         lock (_sync)
         {
-            if (!TryLoadUnsafe(out state))
+            if (!TryLoadUnsafe(out state, out _))
             {
                 return false;
             }
@@ -431,7 +544,7 @@ public sealed class TaskbarXamlGuardStore
         ArgumentNullException.ThrowIfNull(attempt);
         lock (_sync)
         {
-            if (!TryLoadUnsafe(out var state))
+            if (!TryLoadUnsafe(out var state, out _))
             {
                 blockedDecision = new TaskbarXamlGuardDecision(
                     false,
@@ -478,7 +591,7 @@ public sealed class TaskbarXamlGuardStore
         ArgumentNullException.ThrowIfNull(attempt);
         lock (_sync)
         {
-            if (!TryLoadUnsafe(out var state))
+            if (!TryLoadUnsafe(out var state, out _))
             {
                 return false;
             }
@@ -502,7 +615,7 @@ public sealed class TaskbarXamlGuardStore
         ArgumentNullException.ThrowIfNull(attempt);
         lock (_sync)
         {
-            if (!TryLoadUnsafe(out var state))
+            if (!TryLoadUnsafe(out var state, out _))
             {
                 tripped = false;
                 return false;
@@ -533,7 +646,11 @@ public sealed class TaskbarXamlGuardStore
     {
         lock (_sync)
         {
-            TryLoadUnsafe(out var state);
+            if (!TryLoadUnsafe(out var state, out _))
+            {
+                return false;
+            }
+
             TaskbarXamlGuardRules.TripKey(state, fingerprintKey, reason, nowUtcTicks);
             return TrySaveUnsafe(state);
         }
@@ -543,8 +660,22 @@ public sealed class TaskbarXamlGuardStore
     {
         lock (_sync)
         {
-            if (!TryLoadUnsafe(out var state))
+            if (!TryLoadUnsafe(out var state, out var status))
             {
+                if (status == TaskbarXamlGuardLoadStatus.Corrupt)
+                {
+                    try
+                    {
+                        File.Move(_path, _path + ".corrupt", overwrite: true);
+                    }
+                    catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                    {
+                        return false;
+                    }
+
+                    return TrySaveUnsafe(new TaskbarXamlGuardState());
+                }
+
                 return false;
             }
 
@@ -557,33 +688,43 @@ public sealed class TaskbarXamlGuardStore
         }
     }
 
-    private bool TryLoadUnsafe(out TaskbarXamlGuardState state)
+    private bool TryLoadUnsafe(out TaskbarXamlGuardState state, out TaskbarXamlGuardLoadStatus status)
     {
         try
         {
             if (!File.Exists(_path))
             {
                 state = new TaskbarXamlGuardState();
+                status = TaskbarXamlGuardLoadStatus.Missing;
                 return true;
             }
 
-            state = TaskbarXamlGuardState.Parse(File.ReadAllText(_path, Encoding.UTF8))
-                ?? new TaskbarXamlGuardState();
-            return true;
+            var json = File.ReadAllText(_path, Encoding.UTF8);
+            if (TaskbarXamlGuardState.TryParse(json, out var parsed, out status) && parsed is not null)
+            {
+                state = parsed;
+                return true;
+            }
+
+            state = new TaskbarXamlGuardState();
+            return false;
         }
         catch (FileNotFoundException)
         {
             state = new TaskbarXamlGuardState();
+            status = TaskbarXamlGuardLoadStatus.Missing;
             return true;
         }
         catch (DirectoryNotFoundException)
         {
             state = new TaskbarXamlGuardState();
+            status = TaskbarXamlGuardLoadStatus.Missing;
             return true;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             state = new TaskbarXamlGuardState();
+            status = TaskbarXamlGuardLoadStatus.IoError;
             return false;
         }
     }

@@ -94,6 +94,7 @@ public sealed class SettingsMaintenance
     public Func<bool>? IsTaskbarFullHideActiveOrRestoring { get; init; }
     public Func<bool>? IsTaskbarTransparentTripped { get; init; }
     public Action? RetryTaskbarTransparent { get; init; }
+    public Func<Task<string?>>? RetryTaskbarTransparentAsync { get; init; }
     public Func<bool>? ForceRefreshPeripheralBattery { get; init; }
     public bool CanChangeStartup { get; init; }
     public Func<bool> IsStartupEnabled { get; init; } = () => false;

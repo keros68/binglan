@@ -2208,8 +2208,9 @@ public sealed partial class WidgetCoordinator : IDisposable
                 SetTaskbarFullHide = SetTaskbarFullHide,
                 TaskbarFullHideStatus = ReadTaskbarFullHideStatus,
                 IsTaskbarFullHideActiveOrRestoring = () => _taskbarFullHide.IsActive || _taskbarFullHide.NeedsRestore,
-                IsTaskbarTransparentTripped = () => _taskbar.IsXamlTransparentTripped,
-                RetryTaskbarTransparent = RetryTaskbarTransparent,
+                IsTaskbarTransparentTripped = () => _taskbar.CanRetryXamlTransparent,
+                RetryTaskbarTransparent = () => _ = RetryTaskbarTransparentAsync(),
+                RetryTaskbarTransparentAsync = RetryTaskbarTransparentAsync,
                 ForceRefreshPeripheralBattery = () =>
                 {
                     var started = _topBarEnvironment.TryForceRefreshPeripheralBattery();
@@ -3581,14 +3582,24 @@ public sealed partial class WidgetCoordinator : IDisposable
         return (true, _fullHideProblem ?? string.Empty);
     }
 
-    private void RetryTaskbarTransparent()
+    private async Task<string?> RetryTaskbarTransparentAsync()
     {
-        _taskbar.ResetXamlBreakerForCurrentKey();
+        var outcome = await _taskbar.ResetXamlBreakerForCurrentKeyAsync();
+        if (outcome.BlockedByFutureSchema)
+        {
+            _settingsWindow?.RefreshTaskbarSettings();
+            return BingLan.Core.Taskbar.TaskbarXamlGuardRules.FutureSchemaGuardFileUserMessage;
+        }
         if (_state.Taskbar.Mode == TaskbarMode.Transparent && !WantsTaskbarFullHide() && !_taskbarFullHide.NeedsRestore)
         {
-            _ = ApplyTaskbarModeAsync();
+            await ApplyTaskbarModeAsync();
         }
         _settingsWindow?.RefreshTaskbarSettings();
+        if (outcome.Cleared && outcome.CurrentExplorerPidExhausted && _taskbar.ActiveMode == TaskbarMode.Blur)
+        {
+            return $"当前：模糊（{BingLan.Core.Taskbar.TaskbarXamlGuardRules.RetryClearedAwaitingExplorerRestartUserMessage}）";
+        }
+        return null;
     }
 
     private void SetTaskbarFullHide(bool enabled)

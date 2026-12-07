@@ -17,6 +17,8 @@ internal static class TaskbarFixTests
         TestXamlKnownBadBlocklistAndNonBlocklistedWin11Builds();
         TestXamlFailFastFaultInjectionZeroCrashLoopStateMachine();
         TestXamlGuardUnreadableExistingFileFailsClosedWithoutOverwrite();
+        TestXamlGuardCorruptAndFutureSchemaFailClosedAndRecovery();
+        TestXamlGuardTransientNullStartTimeDoesNotFalseTrip();
         TestXamlGuardNotExportedInTheme();
     }
 
@@ -115,9 +117,17 @@ internal static class TaskbarFixTests
             Check(TaskbarXamlGuardRules.HasAttemptedExplorer(afterConfirm, 1001, 50_000),
                 "确认稳定后仍保留该 Explorer PID 的单次尝试记录");
 
-            // Corrupt and future schema JSON are ignored safely.
-            Check(TaskbarXamlGuardState.Parse("{bad json") is null, "损坏 JSON 应返回 null");
-            Check(TaskbarXamlGuardState.Parse("""{"SchemaVersion":99}""") is null, "未来 SchemaVersion 应返回 null");
+            // Corrupt and future schema JSON are classified distinctly and never parsed as valid.
+            Check(!TaskbarXamlGuardState.TryParse("{bad json", out var badState, out var badStatus)
+                && badState is null
+                && badStatus == TaskbarXamlGuardLoadStatus.Corrupt
+                && TaskbarXamlGuardState.Parse("{bad json") is null,
+                "损坏 JSON 应判为 Corrupt 并返回 null");
+            Check(!TaskbarXamlGuardState.TryParse("""{"SchemaVersion":99,"AttemptedExplorers":{"v2":true}}""", out var futureState, out var futureStatus)
+                && futureState is null
+                && futureStatus == TaskbarXamlGuardLoadStatus.FutureSchema
+                && TaskbarXamlGuardState.Parse("""{"SchemaVersion":99}""") is null,
+                "未来 SchemaVersion 应判为 FutureSchema 并返回 null");
         }
         finally
         {
@@ -466,6 +476,154 @@ internal static class TaskbarFixTests
         {
             CleanupDir(temp);
         }
+    }
+
+    private static void TestXamlGuardCorruptAndFutureSchemaFailClosedAndRecovery()
+    {
+        var temp = CreateTempDir("xaml-guard-corrupt-future");
+        try
+        {
+            var fpKey = SampleFingerprint().ToKey();
+            var t0 = new DateTime(2026, 12, 7, 12, 30, 0, DateTimeKind.Utc).Ticks;
+
+            // (1) Corrupt JSON file must fail closed on every operation and NEVER be overwritten until ResetTrippedForKey.
+            var corruptPath = Path.Combine(temp, "corrupt", TaskbarXamlGuardRules.FileName);
+            Directory.CreateDirectory(Path.GetDirectoryName(corruptPath)!);
+            const string corruptPayload = "{not valid json!!!";
+            File.WriteAllText(corruptPath, corruptPayload);
+            var corruptStore = new TaskbarXamlGuardStore(corruptPath);
+
+            Check(!corruptStore.TryLoad(out _, out var corruptStatus)
+                && corruptStatus == TaskbarXamlGuardLoadStatus.Corrupt,
+                "损坏的 taskbar-xaml-guard.json 必须 TryLoad == false 且状态为 Corrupt");
+            Check(!corruptStore.TryReconcileStartup(9200, (_, _) => true, t0, out _, fpKey),
+                "损坏文件时 TryReconcileStartup 必须 fail-closed 返回 false");
+
+            var corruptAttempt = new TaskbarXamlPendingAttempt(fpKey, 6200, 710_000, 9200, t0);
+            Check(!corruptStore.TryRecordPreInjectionAttempt(corruptAttempt, out var corruptBlocked)
+                && corruptBlocked.BlockReason == TaskbarXamlGuardBlockReason.PersistenceFailed,
+                "损坏文件时 TryRecordPreInjectionAttempt 必须返回 PersistenceFailed");
+            Check(!corruptStore.Trip(fpKey, "FailFast", t0 + 1000),
+                "损坏文件时 Trip 必须 fail-closed 返回 false，不得覆写原文件");
+            Check(!corruptStore.ConfirmStability(corruptAttempt),
+                "损坏文件时 ConfirmStability 必须返回 false");
+            Check(!corruptStore.CancelPendingOnCleanStop(corruptAttempt, true, t0 + 2000, out var corruptTripped)
+                && !corruptTripped,
+                "损坏文件时 CancelPendingOnCleanStop 必须返回 false");
+            Check(!corruptStore.TrySave(new TaskbarXamlGuardState()),
+                "损坏文件时 TrySave 必须返回 false，不得静默覆盖");
+            Check(File.ReadAllText(corruptPath) == corruptPayload,
+                "fail-closed 期间不得修改损坏文件内容");
+
+            // Manual ResetTrippedForKey moves corrupt file aside to .corrupt and creates a fresh clean state.
+            Check(corruptStore.ResetTrippedForKey(fpKey),
+                "用户手动重试时 ResetTrippedForKey 应恢复损坏文件");
+            Check(File.Exists(corruptPath + ".corrupt") && File.ReadAllText(corruptPath + ".corrupt") == corruptPayload,
+                "损坏文件应备份至 taskbar-xaml-guard.json.corrupt 且内容完整保留");
+            Check(corruptStore.TryLoad(out var recoveredState, out var recoveredStatus)
+                && recoveredStatus == TaskbarXamlGuardLoadStatus.Valid
+                && recoveredState.TrippedFingerprintKey is null
+                && recoveredState.PendingAttempt is null,
+                "恢复后主文件应为全新有效状态");
+            Check(corruptStore.TryRecordPreInjectionAttempt(corruptAttempt, out var allowedAfterRecover)
+                && allowedAfterRecover.Allowed,
+                "恢复损坏文件后应允许重新记录注入尝试");
+
+            // (2) Future schema (SchemaVersion = 99) must fail closed on EVERY operation INCLUDING ResetTrippedForKey and TrySave.
+            var futurePath = Path.Combine(temp, "future", TaskbarXamlGuardRules.FileName);
+            Directory.CreateDirectory(Path.GetDirectoryName(futurePath)!);
+            const string futurePayload = """{"SchemaVersion":99,"TrippedFingerprintKey":"future-key","AttemptedExplorers":{"format":"v99"}}""";
+            File.WriteAllText(futurePath, futurePayload);
+            var futureStore = new TaskbarXamlGuardStore(futurePath);
+
+            Check(!futureStore.TryLoad(out _, out var futureStatus)
+                && futureStatus == TaskbarXamlGuardLoadStatus.FutureSchema,
+                "SchemaVersion=99 文件必须 TryLoad == false 且状态为 FutureSchema");
+            Check(!futureStore.TryReconcileStartup(9300, (_, _) => true, t0, out _, fpKey),
+                "FutureSchema 文件时 TryReconcileStartup 必须返回 false");
+
+            var futureAttempt = new TaskbarXamlPendingAttempt(fpKey, 6300, 720_000, 9300, t0);
+            Check(!futureStore.TryRecordPreInjectionAttempt(futureAttempt, out var futureBlocked)
+                && futureBlocked.BlockReason == TaskbarXamlGuardBlockReason.PersistenceFailed,
+                "FutureSchema 文件时 TryRecordPreInjectionAttempt 必须返回 PersistenceFailed");
+            Check(!futureStore.Trip(fpKey, "FailFast", t0 + 1000),
+                "FutureSchema 文件时 Trip 必须返回 false");
+            Check(!futureStore.ConfirmStability(futureAttempt),
+                "FutureSchema 文件时 ConfirmStability 必须返回 false");
+            Check(!futureStore.CancelPendingOnCleanStop(futureAttempt, true, t0 + 2000, out var futureTripped)
+                && !futureTripped,
+                "FutureSchema 文件时 CancelPendingOnCleanStop 必须返回 false");
+            Check(!futureStore.TrySave(new TaskbarXamlGuardState()),
+                "FutureSchema 文件时 TrySave 必须拒绝覆盖并返回 false");
+            Check(!futureStore.ResetTrippedForKey(fpKey),
+                "FutureSchema 文件时 ResetTrippedForKey 必须拒绝覆盖并返回 false");
+            Check(File.ReadAllText(futurePath) == futurePayload && !File.Exists(futurePath + ".corrupt"),
+                "FutureSchema 文件在所有操作后必须原封不动保留且不得被重命名为 .corrupt");
+        }
+        finally
+        {
+            CleanupDir(temp);
+        }
+    }
+
+    private static void TestXamlGuardTransientNullStartTimeDoesNotFalseTrip()
+    {
+        var key = SampleFingerprint().ToKey();
+        var t0 = new DateTime(2026, 12, 7, 13, 0, 0, DateTimeKind.Utc).Ticks;
+        var attempt = new TaskbarXamlPendingAttempt(key, ExplorerPid: 7001, ExplorerStartUtcTicks: 88_000, HostPid: 9400, StartedAtUtcTicks: t0);
+
+        // Live Explorer owning Shell_TrayWnd with transient null start-time read MUST stay alive / Pending (no false trip).
+        Check(TaskbarXamlGuardRules.IsSameExplorerAlive(
+                expectedExplorerPid: 7001,
+                expectedStartUtcTicks: 88_000,
+                isProcessRunning: true,
+                currentTaskbarExplorerPid: 7001,
+                actualStartUtcTicks: null),
+            "同 PID 存活且仍持有任务栏时，瞬时 null 启动时间应判为存活而非退出");
+        Check(TaskbarXamlGuardRules.EvaluateLiveStability(
+                attempt,
+                currentExplorerPid: 7001,
+                currentExplorerStartUtcTicks: null,
+                recordedExplorerStillRunning: true,
+                sessionActive: true,
+                nowUtcTicks: t0 + TimeSpan.FromSeconds(5).Ticks)
+            == TaskbarXamlStabilityOutcome.Pending,
+            "稳定窗口内瞬时 null 启动时间不得误判 ExplorerExited");
+        Check(TaskbarXamlGuardRules.EvaluateLiveStability(
+                attempt,
+                currentExplorerPid: 7001,
+                currentExplorerStartUtcTicks: null,
+                recordedExplorerStillRunning: true,
+                sessionActive: true,
+                nowUtcTicks: t0 + TimeSpan.FromSeconds(16).Ticks)
+            == TaskbarXamlStabilityOutcome.Pending,
+            "超过 15 秒但启动时间瞬时为 null 时应继续等待确认而不误判退出");
+        Check(TaskbarXamlGuardRules.EvaluateLiveStability(
+                attempt,
+                currentExplorerPid: 7001,
+                currentExplorerStartUtcTicks: 88_000,
+                recordedExplorerStillRunning: true,
+                sessionActive: true,
+                nowUtcTicks: t0 + TimeSpan.FromSeconds(17).Ticks)
+            == TaskbarXamlStabilityOutcome.ConfirmedStable,
+            "启动时间恢复读取且匹配后应正常确认稳定");
+
+        // Real exit / PID change / start-time mismatch MUST still be detected as exited.
+        Check(!TaskbarXamlGuardRules.IsSameExplorerAlive(7001, 88_000, isProcessRunning: false, currentTaskbarExplorerPid: 7001, actualStartUtcTicks: null),
+            "进程已退出时即使启动时间为 null 也必须判为退出");
+        Check(!TaskbarXamlGuardRules.IsSameExplorerAlive(7001, 88_000, isProcessRunning: true, currentTaskbarExplorerPid: 7002, actualStartUtcTicks: null),
+            "任务栏归属 PID 已变化时必须判为退出");
+        Check(!TaskbarXamlGuardRules.IsSameExplorerAlive(7001, 88_000, isProcessRunning: true, currentTaskbarExplorerPid: 7001, actualStartUtcTicks: 99_000),
+            "同 PID 但启动时间变化（PID 复用）必须判为退出");
+        Check(TaskbarXamlGuardRules.EvaluateLiveStability(
+                attempt,
+                currentExplorerPid: 7002,
+                currentExplorerStartUtcTicks: null,
+                recordedExplorerStillRunning: true,
+                sessionActive: true,
+                nowUtcTicks: t0 + TimeSpan.FromSeconds(5).Ticks)
+            == TaskbarXamlStabilityOutcome.ExplorerExited,
+            "currentExplorerPid 变化时即使启动时间为 null 也必须判为 ExplorerExited");
     }
 
     private static void TestXamlGuardNotExportedInTheme()

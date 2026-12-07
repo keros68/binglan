@@ -3628,11 +3628,39 @@ public partial class SettingsWindow : Window
             : Visibility.Collapsed;
     }
 
-    private void TaskbarRetryTransparent_Click(object sender, RoutedEventArgs e)
+    private async void TaskbarRetryTransparent_Click(object sender, RoutedEventArgs e)
     {
-        _maintenance.RetryTaskbarTransparent?.Invoke();
-        LoadTaskbarSettings();
-        LoadDesktopMode();
+        TaskbarRetryTransparentButton.IsEnabled = false;
+        try
+        {
+            if (_maintenance.RetryTaskbarTransparentAsync is { } retryAsync)
+            {
+                var statusMessage = await retryAsync();
+                if (!IsLoaded)
+                {
+                    return;
+                }
+                LoadTaskbarSettings();
+                LoadDesktopMode();
+                if (!string.IsNullOrEmpty(statusMessage))
+                {
+                    TaskbarStatusText.Text = statusMessage;
+                }
+            }
+            else
+            {
+                _maintenance.RetryTaskbarTransparent?.Invoke();
+                LoadTaskbarSettings();
+                LoadDesktopMode();
+            }
+        }
+        finally
+        {
+            if (IsLoaded)
+            {
+                TaskbarRetryTransparentButton.IsEnabled = true;
+            }
+        }
     }
 
     private void TaskbarFullHide_Changed(object sender, RoutedEventArgs e)
