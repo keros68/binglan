@@ -92,9 +92,10 @@ public partial class FileBoxWindow
         // 所以指针离开图标区域就清掉选中（拖拽进行中不清，以免打断拖出）。
         MouseLeave += (_, _) =>
         {
-            if (IsUnclaimedDesktop && IsFramelessVisual && !_isTileOrFileDragActive && !IsDraggingOrResizing)
+            if (IsUnclaimedDesktop && IsFramelessVisual && !_isTileOrFileDragActive && !IsDraggingOrResizing && !HasOpenContextMenu())
             {
                 ClearSelection();
+                ClearTileFocus();
             }
         };
         if (IsUnclaimedDesktop)
@@ -246,6 +247,7 @@ public partial class FileBoxWindow
             {
                 // 回到纯图标态时不留选中描边，桌面上只剩图标本身。
                 ClearSelection();
+                ClearTileFocus();
             }
         }
 

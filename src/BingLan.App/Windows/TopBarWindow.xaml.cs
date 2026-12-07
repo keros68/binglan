@@ -295,13 +295,12 @@ public sealed partial class TopBarWindow : Window
     private int _tick;
     private TextBlock? _inputMethodBadgeText;
     private TextBlock? _inputMethodNameText;
-    private nint _lastInputLayout;
+    private InputMethodBadgeState _inputMethodState;
     private nint _lastInputForeground;
     private long _lastInputProfileCheckAt;
     private string? _inputMethodName;
     private string _inputMethodFullName = string.Empty;
     private string _inputMethodToolTip = string.Empty;
-    private string _inputMethodLabel = string.Empty;
     private int _imeReadInFlight;
     private IDisposable? _inputMethodSubscription;
     private nint _inputMethodTargetForeground;
@@ -1044,7 +1043,7 @@ public sealed partial class TopBarWindow : Window
     private const string GlyphWifi2 = "\uE873";
     private const string GlyphWifi3 = "\uE874";
     private const string GlyphEthernet = "\uE839";
-    private const string GlyphWifiOff = "\uE871";
+    private const string GlyphWifiOff = TopBarModuleRules.NetworkOfflineGlyph;
     private const string GlyphVolume = "\uE767";
     private const string GlyphVolume0 = "\uE992";
     private const string GlyphVolumeMuted = "\uE74F";
@@ -1480,12 +1479,14 @@ public sealed partial class TopBarWindow : Window
         {
             CornerRadius = new CornerRadius(5),
             Padding = new Thickness(6, 1, 6, 1),
+            VerticalAlignment = VerticalAlignment.Center,
             Child = badgeText
         };
         badgeBorder.SetResourceReference(Border.BackgroundProperty, "TopBarBadgeBackgroundBrush");
         block.Content = new StackPanel
         {
             Orientation = System.Windows.Controls.Orientation.Horizontal,
+            VerticalAlignment = VerticalAlignment.Center,
             Children = { badgeBorder, nameText }
         };
         _inputMethodBadgeText = badgeText;
@@ -1493,16 +1494,15 @@ public sealed partial class TopBarWindow : Window
         var toolTip = CreateGlassToolTip();
         AttachHoverToolTip(block, toolTip);
         block.ToolTip = toolTip;
-        ApplyInputMethodSnapshot(TopBarSystemInfo.ReadInputMethod());
+        ApplyInputMethodSnapshot(TopBarSystemInfo.ReadInputMethod(TopBarNativeMethods.IsCapsLockOn()));
     }
 
     private const long InputProfileRefreshIntervalMs = 1000;
 
     /// <summary>
     /// Re-reads the input method on the fast focus tick off the UI thread so a busy or
-    /// hung foreground IME window cannot stall the bar; the TSF name also refreshes on TSF
-    /// activation notifications, foreground switches and a 1 s cadence so same-HKL switches
-    /// between Chinese IMEs (e.g. Microsoft Pinyin ↔ WeChat/Sogou IME) never get stuck.
+    /// hung foreground IME window cannot stall the bar; Caps Lock is read on the UI thread
+    /// before dispatching so GetKeyState queries a thread with a message queue.
     /// </summary>
     private void PollInputMethod(bool forceProfileRefresh = false)
     {
@@ -1511,21 +1511,29 @@ public sealed partial class TopBarWindow : Window
             return;
         }
 
+        var capsLock = TopBarNativeMethods.IsCapsLockOn();
+        var previousState = _inputMethodState;
+        var lastForeground = _lastInputForeground;
+
         Task.Run(() =>
         {
             try
             {
                 if (_closing) return;
-                var snapshot = TopBarSystemInfo.ReadInputMethod();
+                var snapshot = TopBarSystemInfo.ReadInputMethod(capsLock);
                 if (_closing) return;
                 var foreground = DockNativeMethods.GetForegroundWindow();
                 var now = Environment.TickCount64;
                 var shouldRefreshProfile = forceProfileRefresh
-                    || snapshot.Layout != _lastInputLayout
-                    || foreground != _lastInputForeground
+                    || snapshot.Layout != previousState.Layout
+                    || foreground != lastForeground
                     || now - Interlocked.Read(ref _lastInputProfileCheckAt) >= InputProfileRefreshIntervalMs;
-                if (!shouldRefreshProfile
-                    && (!snapshot.ModeKnown || snapshot.Label == _inputMethodLabel))
+                var nextState = TopBarModuleRules.ResolveInputMethodState(
+                    previousState,
+                    snapshot.Layout,
+                    snapshot.ConversionMode,
+                    snapshot.CapsLock);
+                if (!shouldRefreshProfile && nextState == previousState)
                 {
                     return;
                 }
@@ -1547,7 +1555,7 @@ public sealed partial class TopBarWindow : Window
         var active = TopBarSystemInfo.ReadActiveInputMethod();
         var displayName = TopBarModuleRules.ResolveInputMethodDisplayName(
             active.Name,
-            _lastInputLayout != 0 ? _lastInputLayout : active.Layout,
+            _inputMethodState.Layout != 0 ? _inputMethodState.Layout : active.Layout,
             _inputMethodFullName,
             active.IsInputProcessor ? active.LanguageId : null);
         var tooltip = displayName ?? (_inputMethodFullName.Length > 0 ? _inputMethodFullName : _inputMethodToolTip);
@@ -1561,29 +1569,21 @@ public sealed partial class TopBarWindow : Window
     }
 
     private void ApplyInputMethodSnapshot(
-        (nint Layout, string Label, string FullName, bool ModeKnown) snapshot,
+        TopBarSystemInfo.InputMethodSnapshot snapshot,
         bool refreshProfile = false,
         nint foreground = 0)
     {
-        var (layout, label, fullName, modeKnown) = snapshot;
-        var layoutChanged = layout != _lastInputLayout;
+        var layoutChanged = snapshot.Layout != _inputMethodState.Layout;
         if (foreground != 0)
         {
             _lastInputForeground = foreground;
         }
-        _inputMethodFullName = fullName;
-        if (layoutChanged)
-        {
-            _lastInputLayout = layout;
-            _inputMethodLabel = label;
-        }
-        else if (modeKnown)
-        {
-            // A typing user keeps the IME window busy, so the mode call can miss its
-            // timeout. Within one layout that means "no news": keep the last badge
-            // instead of flashing the language-code fallback.
-            _inputMethodLabel = label;
-        }
+        _inputMethodFullName = snapshot.FullName;
+        _inputMethodState = TopBarModuleRules.ResolveInputMethodState(
+            _inputMethodState,
+            snapshot.Layout,
+            snapshot.ConversionMode,
+            snapshot.CapsLock);
 
         if (layoutChanged || refreshProfile)
         {
@@ -1591,10 +1591,10 @@ public sealed partial class TopBarWindow : Window
             var active = TopBarSystemInfo.ReadActiveInputMethod();
             _inputMethodName = TopBarModuleRules.ResolveInputMethodDisplayName(
                 active.Name,
-                layout,
-                fullName,
+                snapshot.Layout,
+                snapshot.FullName,
                 active.IsInputProcessor ? active.LanguageId : null);
-            _inputMethodToolTip = _inputMethodName ?? fullName;
+            _inputMethodToolTip = _inputMethodName ?? snapshot.FullName;
         }
 
         UpdateInputMethodVisuals();
@@ -1604,7 +1604,7 @@ public sealed partial class TopBarWindow : Window
     {
         if (_inputMethodBadgeText is { } badge)
         {
-            badge.Text = _inputMethodLabel;
+            badge.Text = _inputMethodState.Label ?? string.Empty;
         }
         if (_inputMethodNameText is { } name)
         {
@@ -1885,7 +1885,14 @@ public sealed partial class TopBarWindow : Window
                 ? option.DisplayName
                 : null;
             _inputMethodToolTip = option.DisplayName;
-            _inputMethodLabel = option.LanguageTag;
+            var capsLock = TopBarNativeMethods.IsCapsLockOn();
+            var isChineseIme = TopBarModuleRules.IsChineseImeLayout(option.KeyboardLayout);
+            var label = isChineseIme && capsLock ? "英" : option.LanguageTag;
+            _inputMethodState = new InputMethodBadgeState(
+                option.KeyboardLayout != 0 ? option.KeyboardLayout : _inputMethodState.Layout,
+                label,
+                option.LanguageTag,
+                capsLock);
             UpdateInputMethodVisuals();
             PollInputMethod(forceProfileRefresh: true);
         }

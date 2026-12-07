@@ -71,6 +71,7 @@ internal sealed class TopBarSearchWindow : Window
     private int _renderedVersion = -1;
     private string? _inFlightQuery;
     private bool _lastLocalAvailable;
+    private LocalFileSearchDiagnostics? _lastDiagnostics;
     private int _version;
     private bool _openFirstOnComplete;
     private bool _closing;
@@ -209,6 +210,7 @@ internal sealed class TopBarSearchWindow : Window
         {
             Text = string.Empty,
             FontSize = 11.5,
+            TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(4, 6, 4, 0),
             Visibility = Visibility.Collapsed
         };
@@ -286,7 +288,7 @@ internal sealed class TopBarSearchWindow : Window
         ApplyTheme();
         if (_rows.Count > 0)
         {
-            RenderRows(_lastLocalAvailable, _renderedQuery, preserveSelection: true);
+            RenderRows(_lastLocalAvailable, _renderedQuery, preserveSelection: true, diagnostics: _lastDiagnostics);
         }
     }
 
@@ -297,7 +299,7 @@ internal sealed class TopBarSearchWindow : Window
             ApplyTheme();
             if (_rows.Count > 0)
             {
-                RenderRows(_lastLocalAvailable, _renderedQuery, preserveSelection: true);
+                RenderRows(_lastLocalAvailable, _renderedQuery, preserveSelection: true, diagnostics: _lastDiagnostics);
             }
         }
     }
@@ -521,6 +523,7 @@ internal sealed class TopBarSearchWindow : Window
         if (query.Length == 0)
         {
             _renderedQuery = string.Empty;
+            _lastDiagnostics = null;
             _rows.Clear();
             _list.Items.Clear();
             _list.Visibility = Visibility.Collapsed;
@@ -649,6 +652,10 @@ internal sealed class TopBarSearchWindow : Window
             // Phase 2: Everything IPC and/or Windows Search index for files across disk.
             var indexAvailable = false;
             var indexedCandidates = new List<TopBarSearchCandidate>();
+            var everythingStatus = EverythingSearchStatus.NotRunning;
+            var everythingWindowPresent = false;
+            var usedEverything = false;
+            var windowsIndexAvailable = false;
 
             if (_everything is not null)
             {
@@ -657,11 +664,18 @@ internal sealed class TopBarSearchWindow : Window
                 {
                     return;
                 }
+                everythingStatus = everything.Status;
+                everythingWindowPresent = everything.Status != EverythingSearchStatus.NotRunning;
                 if (everything.Available)
                 {
                     indexAvailable = true;
+                    usedEverything = true;
                     indexedCandidates.AddRange(everything.Candidates);
                 }
+            }
+            else if (!_everythingEnabled)
+            {
+                everythingWindowPresent = EverythingSearchClient.IsServerWindowPresent();
             }
 
             if (!indexAvailable)
@@ -674,6 +688,7 @@ internal sealed class TopBarSearchWindow : Window
                 if (indexed.Available)
                 {
                     indexAvailable = true;
+                    windowsIndexAvailable = true;
                     indexedCandidates.AddRange(indexed.Candidates);
                 }
             }
@@ -705,7 +720,13 @@ internal sealed class TopBarSearchWindow : Window
             _renderedVersion = version;
             _rows.Clear();
             _rows.AddRange(TopBarSearchRowRules.Compose(local, query, _engine));
-            RenderRows(catalogAvailable || indexAvailable, query, preserveSelection: sameQueryRefresh, previouslySelected);
+            var diagnostics = new LocalFileSearchDiagnostics(
+                _everythingEnabled,
+                everythingStatus,
+                everythingWindowPresent,
+                windowsIndexAvailable,
+                usedEverything);
+            RenderRows(catalogAvailable || indexAvailable, query, preserveSelection: sameQueryRefresh, previouslySelected, diagnostics);
             if (_openFirstOnComplete && version == _version && _rows.Count > 0)
             {
                 _openFirstOnComplete = false;
@@ -756,9 +777,11 @@ internal sealed class TopBarSearchWindow : Window
         bool localAvailable,
         string query,
         bool preserveSelection,
-        TopBarSearchRow? previouslySelected = null)
+        TopBarSearchRow? previouslySelected = null,
+        LocalFileSearchDiagnostics? diagnostics = null)
     {
         _lastLocalAvailable = localAvailable;
+        _lastDiagnostics = diagnostics;
         var currentSelected = preserveSelection
             ? previouslySelected ?? (_list.SelectedIndex >= 0 && _list.SelectedIndex < _rows.Count ? _rows[_list.SelectedIndex] : null)
             : null;
@@ -804,21 +827,13 @@ internal sealed class TopBarSearchWindow : Window
         }
 
         var localCount = _rows.Count(row => row.Kind == TopBarSearchRowKind.Local);
-        if (localCount > 0)
-        {
-            SetStatus($"{localCount} 个本机结果 · ↑↓ 选择 · Enter 打开");
-            return;
-        }
-
-        if (TopBarSearchRowRules.TryNormalizeDirectUrl(query, out _, out _))
-        {
-            SetStatus("Enter 在默认浏览器中打开网址");
-            return;
-        }
-
-        SetStatus(localAvailable
-            ? $"本机无匹配 · Enter 用{_engine.DisplayName}搜索"
-            : $"本机索引暂不可用 · Enter 用{_engine.DisplayName}搜索");
+        var isDirectUrl = localCount == 0 && TopBarSearchRowRules.TryNormalizeDirectUrl(query, out _, out _);
+        SetStatus(LocalFileSearchRules.FormatTopBarStatus(
+            localCount,
+            isDirectUrl,
+            _engine.DisplayName,
+            localAvailable,
+            diagnostics));
     }
 
     private ListBoxItem BuildRow(TopBarSearchRow row)

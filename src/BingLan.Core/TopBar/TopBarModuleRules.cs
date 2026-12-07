@@ -32,10 +32,28 @@ public sealed record TopBarInputMethodOption(
     Guid Clsid,
     Guid ProfileGuid);
 
+/// <summary>
+/// Tracks the resolved top-bar input-method badge across polls so Caps Lock overrides
+/// on Chinese IMEs apply even when the foreground window misses IMC_GETCONVERSIONMODE,
+/// and turning Caps Lock off restores the pre-CapsLock Chinese/English badge.
+/// </summary>
+public readonly record struct InputMethodBadgeState(
+    nint Layout,
+    string Label,
+    string? NonCapsLabel,
+    bool CapsLock);
+
 /// <summary>Read-only value rules for the top bar's system status modules.</summary>
 public static class TopBarModuleRules
 {
     private const int BatteryChargingFlag = 8;
+
+    /// <summary>
+    /// Full-height NetworkOffline glyph in Segoe Fluent Icons / Segoe MDL2 Assets (14pt
+    /// centered at CenterY=-7.00, matching Ethernet/Volume rather than the bottom-right
+    /// badge glyph U+E871).
+    /// </summary>
+    public const string NetworkOfflineGlyph = "\uF384";
 
     /// <summary>How many to-do items with text are still open across all to-do cards.</summary>
     public static int CountIncompleteTodos(IEnumerable<TodoWidgetState> widgets) =>
@@ -500,6 +518,36 @@ public static class TopBarModuleRules
     /// <summary>The IME conversion-mode bit that marks native (Chinese) composition.</summary>
     public const int ConversionModeNative = 0x0001;
 
+    private static bool IsSimplifiedChineseLanguageId(ushort languageId) =>
+        languageId is 0x0804 or 0x1004;
+
+    private static bool IsTraditionalChineseLanguageId(ushort languageId) =>
+        languageId is 0x0404 or 0x0C04 or 0x1404;
+
+    /// <summary>
+    /// Identifies Chinese IME keyboard layouts (Simplified: zh-CN 0x0804, zh-SG 0x1004;
+    /// Traditional: zh-TW 0x0404, zh-HK 0x0C04, zh-MO 0x1404) with a non-zero high word.
+    /// </summary>
+    public static bool IsChineseImeLayout(nint keyboardLayout)
+    {
+        if (keyboardLayout == 0)
+        {
+            return false;
+        }
+
+        var languageId = ExtractLanguageId(keyboardLayout);
+        return (IsSimplifiedChineseLanguageId(languageId) || IsTraditionalChineseLanguageId(languageId))
+            && ((unchecked((uint)keyboardLayout) >> 16) != 0);
+    }
+
+    /// <summary>
+    /// Whether the current Chinese/English mode is definitively known: either the foreground
+    /// IME answered IMC_GETCONVERSIONMODE, or Caps Lock is on for a Chinese IME (which always
+    /// forces uppercase Latin regardless of the underlying conversion mode).
+    /// </summary>
+    public static bool IsInputMethodModeKnown(nint keyboardLayout, int? conversionMode, bool capsLock) =>
+        conversionMode is not null || (IsChineseImeLayout(keyboardLayout) && capsLock);
+
     /// <summary>
     /// The taskbar-style short badge for the current input method: the Chinese IME's own
     /// Chinese/English toggle shows "中"/"繁"/"英", every other layout shows its ISO
@@ -515,9 +563,7 @@ public static class TopBarModuleRules
         }
 
         var languageId = ExtractLanguageId(keyboardLayout);
-        // An IME carries a variant in the high word (E0200804); a plain layout does not
-        // (00000409), and only IMEs report a conversion mode worth showing.
-        var isChineseIme = languageId is 0x0804 or 0x0404 && (keyboardLayout >> 16) != 0;
+        var isChineseIme = IsChineseImeLayout(keyboardLayout);
         if (isChineseIme && capsLock)
         {
             return "英";
@@ -526,11 +572,84 @@ public static class TopBarModuleRules
         {
             var native = (mode & ConversionModeNative) != 0;
             return native
-                ? (languageId == 0x0804 ? "中" : "繁")
+                ? (IsSimplifiedChineseLanguageId(languageId) ? "中" : "繁")
                 : "英";
         }
 
         return LanguageCode(languageId);
+    }
+
+    /// <summary>
+    /// Resolves the next displayed input-method badge state from the previous state and a
+    /// freshly polled layout, conversion mode, and Caps Lock toggle state.
+    /// </summary>
+    public static InputMethodBadgeState ResolveInputMethodState(
+        InputMethodBadgeState previous,
+        nint layout,
+        int? conversionMode,
+        bool capsLock)
+    {
+        var isChineseIme = IsChineseImeLayout(layout);
+        var layoutChanged = layout != previous.Layout;
+        var described = DescribeInputMethod(layout, conversionMode, capsLock);
+
+        if (layoutChanged)
+        {
+            string? nonCapsLabel;
+            if (!capsLock)
+            {
+                nonCapsLabel = isChineseIme && conversionMode is null ? null : described;
+            }
+            else if (!isChineseIme || conversionMode is not null)
+            {
+                nonCapsLabel = DescribeInputMethod(layout, conversionMode, capsLock: false);
+            }
+            else
+            {
+                nonCapsLabel = null;
+            }
+
+            return new InputMethodBadgeState(layout, described, nonCapsLabel, capsLock);
+        }
+
+        if (!isChineseIme)
+        {
+            return new InputMethodBadgeState(layout, described, described, capsLock);
+        }
+
+        if (capsLock)
+        {
+            var preservedNonCaps = previous.NonCapsLabel;
+            if (string.IsNullOrEmpty(preservedNonCaps))
+            {
+                if (!previous.CapsLock && previous.Label is "中" or "繁" or "英")
+                {
+                    preservedNonCaps = previous.Label;
+                }
+                else if (conversionMode is not null)
+                {
+                    preservedNonCaps = DescribeInputMethod(layout, conversionMode, capsLock: false);
+                }
+            }
+
+            return new InputMethodBadgeState(layout, "英", preservedNonCaps, CapsLock: true);
+        }
+
+        if (conversionMode is not null)
+        {
+            return new InputMethodBadgeState(layout, described, described, CapsLock: false);
+        }
+
+        if (previous.CapsLock)
+        {
+            var restored = !string.IsNullOrEmpty(previous.NonCapsLabel)
+                ? previous.NonCapsLabel
+                : described;
+            return new InputMethodBadgeState(layout, restored, previous.NonCapsLabel, CapsLock: false);
+        }
+
+        var kept = !string.IsNullOrEmpty(previous.Label) ? previous.Label : described;
+        return new InputMethodBadgeState(layout, kept, previous.NonCapsLabel, CapsLock: false);
     }
 
     private static string LanguageCode(ushort languageId)

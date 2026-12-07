@@ -320,6 +320,18 @@ public partial class TodoWidgetWindow : WidgetWindowBase
         SchedulePruneBlankItems();
     }
 
+    // Schedule debounced persistence while typing so edits are not lost if the session
+    // ends or crashes before focus leaves the row.
+    private void TodoText_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (!IsLoaded || sender is not System.Windows.Controls.TextBox { IsKeyboardFocusWithin: true })
+        {
+            return;
+        }
+        RefreshSummary();
+        NotifyStateChanged();
+    }
+
     private void TodoText_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
         if (e.Key == Key.Escape && sender is System.Windows.Controls.TextBox box && _textBeforeEdit is not null)
@@ -2522,9 +2534,19 @@ public partial class TodoWidgetWindow : WidgetWindowBase
         thisWeek.Click += (_, _) => CopyWeeklyReport(weeksBack: 0);
         var lastWeek = new System.Windows.Controls.MenuItem { Header = "复制上周周报" };
         lastWeek.Click += (_, _) => CopyWeeklyReport(weeksBack: 1);
+        var exportRange = new System.Windows.Controls.MenuItem { Header = "按时间段导出…" };
+        exportRange.Click += (_, _) => OpenExportDialog();
         menu.Items.Add(new System.Windows.Controls.Separator());
         menu.Items.Add(thisWeek);
         menu.Items.Add(lastWeek);
+        menu.Items.Add(exportRange);
+    }
+
+    private void OpenExportDialog()
+    {
+        CaptureState();
+        var dialog = new TodoExportDialog(State) { Owner = this };
+        dialog.ShowDialog();
     }
 
     private void CopyWeeklyReport(int weeksBack)
@@ -2616,6 +2638,17 @@ public partial class TodoWidgetWindow : WidgetWindowBase
             return;
         }
         EndPeekTextEdit(sender, revert: false);
+    }
+
+    private void PeekText_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (!IsLoaded
+            || sender is not System.Windows.Controls.TextBox { IsReadOnly: false, IsKeyboardFocusWithin: true })
+        {
+            return;
+        }
+        RefreshSummary();
+        NotifyStateChanged();
     }
 
     private void EndPeekTextEdit(object? sender, bool revert = false)

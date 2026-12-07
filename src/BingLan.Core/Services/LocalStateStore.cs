@@ -1435,6 +1435,16 @@ public sealed class LocalStateStore
         {
             state.Dock.HoverWindowPreview = true;
         }
+        if (state.SchemaVersion < 77)
+        {
+            // v0.9.11 changed TodoWidgetState.CarryOverIncomplete to default true,
+            // but pre-v77 files had serialized false under the old default so upgraded
+            // users still saw an empty Today list on the next day.
+            foreach (var todo in state.TodoWidgets)
+            {
+                todo.CarryOverIncomplete = true;
+            }
+        }
         state.UnclaimedDesktopDismissedPaths = UnclaimedDesktopRules.NormalizePaths(
             state.UnclaimedDesktopDismissedPaths);
         if (state.ExtensionData is { } extensionData)

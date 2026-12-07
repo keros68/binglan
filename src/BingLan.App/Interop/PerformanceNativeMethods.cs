@@ -30,6 +30,24 @@ internal static class PerformanceNativeMethods
             new() { Length = (uint)Marshal.SizeOf<MemoryStatusEx>() };
     }
 
+    internal const string ProcessorUtilityCounterPath = @"\Processor Information(_Total)\% Processor Utility";
+    internal const uint PdhStatusSuccess = 0;
+    internal const uint PdhCStatusValidData = 0x00000000;
+    internal const uint PdhCStatusNewData = 0x00000001;
+    internal const uint PdhFmtDouble = 0x00000200;
+
+    // Matches native PDH_FMT_COUNTERVALUE: 4-byte DWORD CStatus + 4-byte alignment padding
+    // + 8-byte double value union member (total 16 bytes on both x86 and x64).
+    [StructLayout(LayoutKind.Explicit, Size = 16)]
+    internal struct PdhFmtCounterValueDouble
+    {
+        [FieldOffset(0)]
+        internal uint CStatus;
+
+        [FieldOffset(8)]
+        internal double DoubleValue;
+    }
+
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static extern bool GetSystemTimes(
@@ -40,4 +58,30 @@ internal static class PerformanceNativeMethods
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static extern bool GlobalMemoryStatusEx(ref MemoryStatusEx buffer);
+
+    [DllImport("pdh.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    internal static extern uint PdhOpenQueryW(
+        string? dataSource,
+        nuint userData,
+        out nint query);
+
+    [DllImport("pdh.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    internal static extern uint PdhAddEnglishCounterW(
+        nint query,
+        string fullCounterPath,
+        nuint userData,
+        out nint counter);
+
+    [DllImport("pdh.dll", ExactSpelling = true)]
+    internal static extern uint PdhCollectQueryData(nint query);
+
+    [DllImport("pdh.dll", ExactSpelling = true)]
+    internal static extern uint PdhGetFormattedCounterValue(
+        nint counter,
+        uint format,
+        out uint counterType,
+        out PdhFmtCounterValueDouble value);
+
+    [DllImport("pdh.dll", ExactSpelling = true)]
+    internal static extern uint PdhCloseQuery(nint query);
 }

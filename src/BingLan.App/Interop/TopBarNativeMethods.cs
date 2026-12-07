@@ -115,7 +115,10 @@ internal static class TopBarNativeMethods
     [DllImport("user32.dll")]
     private static extern short GetKeyState(int key);
 
-    /// <summary>The Caps Lock toggle, not whether the key is held.</summary>
+    /// <summary>
+    /// The Caps Lock toggle, not whether the key is held. Must be called from a UI thread
+    /// with a Win32 message queue rather than a ThreadPool worker thread.
+    /// </summary>
     internal static bool IsCapsLockOn() => (GetKeyState(CapsLockKey) & 1) != 0;
 
     /// <summary>Reads both current-down (high bit) and pressed-since-last-poll (low bit) in one Win32 call.</summary>

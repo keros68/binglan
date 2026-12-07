@@ -32,6 +32,19 @@ public sealed record DesktopEntrySnapshot(
     IReadOnlySet<string> ReadableRoots,
     IReadOnlySet<string> UnreadableEntries);
 
+/// <summary>What clicking "自动整理" on a single file box window should do.</summary>
+public enum SingleBoxOrganizeAction
+{
+    FullDesktop,
+    ActiveBoxCollectAndClean,
+    ActiveBoxCleanOnly
+}
+
+/// <summary>Resolved scope for a single file box window's "自动整理" action.</summary>
+public sealed record SingleBoxOrganizePlan(
+    SingleBoxOrganizeAction Action,
+    IReadOnlySet<Guid> TargetBoxIds);
+
 public static class FileMappingService
 {
     /// <summary>File type groups offered when choosing what a box collects.</summary>
@@ -218,6 +231,84 @@ public static class FileMappingService
         return new DesktopDistribution(
             byBox.ToDictionary(pair => pair.Key, pair => (IReadOnlyList<string>)pair.Value),
             unclaimed.ToDictionary(pair => pair.Key, pair => (IReadOnlyList<string>)pair.Value));
+    }
+
+    /// <summary>Whether this box collects desktop items by folder rule, extension rule, or category.</summary>
+    public static bool HasCollectRules(FileBoxState box)
+    {
+        ArgumentNullException.ThrowIfNull(box);
+        return !box.IsUnclaimedDesktop
+            && (box.CollectFolders
+                || box.CollectExtensions.Count > 0
+                || box.DesktopCategory != DesktopGroupCategory.None);
+    }
+
+    /// <summary>
+    /// Resolves what clicking "自动整理" on a file box should do from its active tab alone.
+    /// Only the unclaimed desktop view triggers full desktop organization; a regular box
+    /// (including a tab inside a grouped box) never touches other boxes or tabs.
+    /// </summary>
+    public static SingleBoxOrganizePlan PlanSingleBoxOrganize(FileBoxState activeTab)
+    {
+        ArgumentNullException.ThrowIfNull(activeTab);
+        if (activeTab.IsUnclaimedDesktop)
+        {
+            return new SingleBoxOrganizePlan(
+                SingleBoxOrganizeAction.FullDesktop,
+                System.Collections.Frozen.FrozenSet<Guid>.Empty);
+        }
+
+        var targetIds = new HashSet<Guid> { activeTab.Id };
+        return HasCollectRules(activeTab)
+            ? new SingleBoxOrganizePlan(SingleBoxOrganizeAction.ActiveBoxCollectAndClean, targetIds)
+            : new SingleBoxOrganizePlan(SingleBoxOrganizeAction.ActiveBoxCleanOnly, targetIds);
+    }
+
+    /// <summary>
+    /// Bounded intervals (+5s, then +15s cumulative) for re-probing items initially marked
+    /// missing at startup when external, network, or cloud-synced drives mount late.
+    /// </summary>
+    public static IReadOnlyList<TimeSpan> StartupMissingReprobeIntervals { get; } =
+    [
+        TimeSpan.FromSeconds(5),
+        TimeSpan.FromSeconds(10)
+    ];
+
+    /// <summary>
+    /// Runs a bounded sequence of delayed re-probes while missing items remain.
+    /// Stops immediately on cancellation, once all items recover, or after all intervals run.
+    /// </summary>
+    public static async Task RunBoundedMissingReprobesAsync(
+        IReadOnlyList<TimeSpan> intervals,
+        Func<bool> hasMissingItems,
+        Func<CancellationToken, Task> reprobeMissingAsync,
+        Func<TimeSpan, CancellationToken, Task>? delayAsync = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(intervals);
+        ArgumentNullException.ThrowIfNull(hasMissingItems);
+        ArgumentNullException.ThrowIfNull(reprobeMissingAsync);
+
+        if (cancellationToken.IsCancellationRequested || !hasMissingItems())
+        {
+            return;
+        }
+
+        var wait = delayAsync ?? Task.Delay;
+        foreach (var interval in intervals)
+        {
+            await wait(interval, cancellationToken);
+            if (cancellationToken.IsCancellationRequested || !hasMissingItems())
+            {
+                return;
+            }
+
+            await reprobeMissingAsync(cancellationToken);
+            if (cancellationToken.IsCancellationRequested || !hasMissingItems())
+            {
+                return;
+            }
+        }
     }
 
     /// <summary>

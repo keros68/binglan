@@ -35,6 +35,7 @@ Run("待办临期判定、今日排列与关联文件", TestTodoDueSoonAndLinks)
 Run("待办截止时间与分钟倒计时", TestTodoDeadlines);
 Run("常驻待办与未完成待办跨天保留", TestTodoPersistentAndCarryOver);
 Run("待办周报文本", TestTodoWeeklyReport);
+Run("待办跨天保留旧配置迁移与自定义时间段导出", TodoFixesTests.Run);
 Run("文件盒与总览卡图标大小档位", TestIconSizeLevels);
 Run("文件盒图片缩略图的取舍规则", TestFileBoxThumbnailRules);
 Run("图片 EXIF 方向换算", TestImageOrientationRules);
@@ -183,6 +184,9 @@ Run("诊断摘要格式化、脱敏规则、邮件链接长度上限与完整日
 Run("继承 RedirectionGuard 时的重新启动判定与命令行拼接", RedirectionGuardRelaunchTests.Run);
 Run("单实例再次启动唤醒设置与 Dock 自启动识别", SingleInstanceActivationTests.Run);
 Run("顶栏电源动作文案映射、能力判定与两步确认状态机", PowerActionTests.Run);
+Run("顶栏断网图标对齐、PDH CPU 采样与输入法 CapsLock 徽标修复", TopBarFixesTests.Run);
+Run("文件收纳盒单盒整理范围、未设规则仅清理与启动延迟重探", FileBoxFixesTests.Run);
+Run("本机文件搜索规则（Everything/Windows 索引与提示）与托盘双开/Defender 菜单放置规则", SearchAndTrayFixesTests.Run);
 
 if (failures.Count > 0)
 {

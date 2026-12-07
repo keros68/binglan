@@ -455,7 +455,9 @@ public partial class LauncherPanelWindow : Window
 
     private static bool IsPersistentStatus(string text) =>
         text.StartsWith("正在", StringComparison.Ordinal) || text.Contains("无法", StringComparison.Ordinal)
-        || text.Contains("失败", StringComparison.Ordinal) || text.Contains("没有", StringComparison.Ordinal);
+        || text.Contains("失败", StringComparison.Ordinal) || text.Contains("没有", StringComparison.Ordinal)
+        || text.Contains("不可用", StringComparison.Ordinal) || text.Contains("未响应", StringComparison.Ordinal)
+        || text.Contains("索引", StringComparison.Ordinal) || text.Contains("未找到", StringComparison.Ordinal);
 
     // 160 ms fade and 6 px rise of the content on open; skipped when system or app motion is off.
     // Only the content moves: the glass backdrop reads PanelSurface's opacity and bounds when it
@@ -618,17 +620,40 @@ public partial class LauncherPanelWindow : Window
             rowsReady.TrySetResult();
             if (query.Length == 0 || filter is PanelFilter.Apps or PanelFilter.Groups) return;
             SetStatusText("正在补充本机搜索结果…");
-            var indexed = await WindowsIndexSearchClient.SearchAsync(query, token);
-            if (!IsCurrent(version, token)) return;
-            var raw = indexed.Candidates.Select(candidate => new LauncherPanelEntry(candidate, "Windows 索引")).ToList();
-            var available = indexed.Available;
+            var raw = new List<LauncherPanelEntry>();
+            var everythingStatus = EverythingSearchStatus.NotRunning;
+            var everythingWindowPresent = false;
+            var usedEverything = false;
+            var windowsIndexAvailable = false;
+
             if (snapshot.EverythingEnabled && _everything is { } everything)
             {
                 var found = await everything.SearchAsync(query, token);
                 if (!IsCurrent(version, token)) return;
-                available |= found.Available;
-                raw.AddRange(found.Candidates.Select(candidate => new LauncherPanelEntry(candidate, "Everything")));
+                everythingStatus = found.Status;
+                everythingWindowPresent = found.Status != EverythingSearchStatus.NotRunning;
+                if (found.Available)
+                {
+                    usedEverything = true;
+                    raw.AddRange(found.Candidates.Select(candidate => new LauncherPanelEntry(candidate, "Everything")));
+                }
             }
+            else if (!snapshot.EverythingEnabled)
+            {
+                everythingWindowPresent = EverythingSearchClient.IsServerWindowPresent();
+            }
+
+            if (!usedEverything)
+            {
+                var indexed = await WindowsIndexSearchClient.SearchAsync(query, token);
+                if (!IsCurrent(version, token)) return;
+                windowsIndexAvailable = indexed.Available;
+                if (indexed.Available)
+                {
+                    raw.AddRange(indexed.Candidates.Select(candidate => new LauncherPanelEntry(candidate, "Windows 索引")));
+                }
+            }
+
             var present = await LauncherSupplementalNormalizer.KeepExistingAsync(raw, static entry => entry.Candidate.Path, token);
             if (!IsCurrent(version, token)) return;
             var extra = await Task.Run(() => LauncherSupplementalNormalizer.Normalize(present), token);
@@ -638,9 +663,16 @@ public partial class LauncherPanelWindow : Window
                 snapshot, extra, query, filter, includeRecent, favoriteMode, independentFavorites, canManageGroups, openCounts), token);
             if (!IsCurrent(version, token)) return;
             Render(results, preserveSelection: true);
-            if (!available) SetStatusText(_rows.Count == 0
-                ? "没有匹配项目，本机索引暂不可用"
-                : $"{_rows.Count} 个项目 · 本机索引暂不可用");
+            var diagnostics = new LocalFileSearchDiagnostics(
+                snapshot.EverythingEnabled,
+                everythingStatus,
+                everythingWindowPresent,
+                windowsIndexAvailable,
+                usedEverything);
+            if (LocalFileSearchRules.FormatLauncherStatusHint(_rows.Count, diagnostics) is { } statusHint)
+            {
+                SetStatusText(statusHint);
+            }
         }
         catch (OperationCanceledException) { }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException

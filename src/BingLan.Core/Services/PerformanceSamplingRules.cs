@@ -42,6 +42,40 @@ public static class PerformanceSamplingRules
         return Math.Clamp(value, 0d, 100d);
     }
 
+    // GetSystemTimes 回退计算：kernel 包含 idle；防无符号回绕/倒退及 idle 超过总量。
+    public static double ComputeCpuPercentFromSystemTimes(
+        ulong previousIdleTicks,
+        ulong previousKernelTicks,
+        ulong previousUserTicks,
+        ulong currentIdleTicks,
+        ulong currentKernelTicks,
+        ulong currentUserTicks)
+    {
+        if (currentIdleTicks < previousIdleTicks
+            || currentKernelTicks < previousKernelTicks
+            || currentUserTicks < previousUserTicks)
+        {
+            return 0d;
+        }
+
+        var idleDelta = currentIdleTicks - previousIdleTicks;
+        var kernelDelta = currentKernelTicks - previousKernelTicks;
+        var userDelta = currentUserTicks - previousUserTicks;
+        var totalDelta = (double)kernelDelta + (double)userDelta;
+        if (totalDelta <= 0d || idleDelta >= totalDelta)
+        {
+            return 0d;
+        }
+
+        return ClampPercent((1d - idleDelta / totalDelta) * 100d);
+    }
+
+    // 优先采用与任务管理器一致的 PDH % Processor Utility 读数，不可用时回退 GetSystemTimes。
+    public static double ResolveCpuPercent(double? pdhUtilityPercent, double fallbackSystemTimesPercent) =>
+        pdhUtilityPercent is { } pdh && double.IsFinite(pdh)
+            ? ClampPercent(pdh)
+            : ClampPercent(fallbackSystemTimesPercent);
+
     // 计数器回绕、接口重启导致的计数回退或无效时间差都按 0 处理，不产生负速率。
     public static double ComputeThroughputBytesPerSecond(
         long previousBytes,

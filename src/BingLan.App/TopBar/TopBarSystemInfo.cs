@@ -200,14 +200,22 @@ internal static class TopBarSystemInfo
         }
     }
 
+    internal readonly record struct InputMethodSnapshot(
+        nint Layout,
+        int? ConversionMode,
+        string Label,
+        string FullName,
+        bool ModeKnown,
+        bool CapsLock);
+
     /// <summary>
     /// The taskbar-style badge of the foreground window's input method plus the layout
     /// handle (change detector for the slower name reads), the layout's full display
-    /// name and whether the IME answered the mode question. The badge re-reads cheaply
-    /// enough for the 150 ms focus cadence: the IME mode is one bounded cross-process
-    /// call, and a busy IME (the user is typing) can miss the timeout.
+    /// name and whether the IME mode is known. Callers on a worker thread should pass
+    /// <paramref name="capsLockOverride"/> read from the UI thread so GetKeyState queries
+    /// a thread with a message queue.
     /// </summary>
-    internal static (nint Layout, string Label, string FullName, bool ModeKnown) ReadInputMethod()
+    internal static InputMethodSnapshot ReadInputMethod(bool? capsLockOverride = null)
     {
         // Prefer the actual focused child window from GetGUIThreadInfo so UWP /
         // ApplicationFrameHost containers report the hosted input thread rather than the frame.
@@ -230,10 +238,14 @@ internal static class TopBarSystemInfo
         }
 
         var conversionMode = ReadConversionMode(targetWindow != 0 ? targetWindow : foreground);
-        return (layout,
-            TopBarModuleRules.DescribeInputMethod(layout, conversionMode, TopBarNativeMethods.IsCapsLockOn()),
+        var capsLock = capsLockOverride ?? TopBarNativeMethods.IsCapsLockOn();
+        return new InputMethodSnapshot(
+            layout,
+            conversionMode,
+            TopBarModuleRules.DescribeInputMethod(layout, conversionMode, capsLock),
             LayoutName(layout),
-            conversionMode is not null);
+            TopBarModuleRules.IsInputMethodModeKnown(layout, conversionMode, capsLock),
+            capsLock);
     }
 
     private static nint ResolveFocusedInputWindow(nint foreground)

@@ -1,6 +1,5 @@
 using System.IO;
 using System.Runtime.InteropServices;
-using System.Text.RegularExpressions;
 using BingLan.Core.Services;
 using BingLan.Core.TopBar;
 
@@ -14,7 +13,7 @@ internal sealed record WindowsIndexSearchResult(bool Available, IReadOnlyList<To
 /// <summary>Reads the existing Windows Search catalog without changing its scope or building an index.</summary>
 internal static class WindowsIndexSearchClient
 {
-    internal const int MaximumCandidates = 128;
+    internal const int MaximumCandidates = LocalFileSearchRules.WindowsIndexMaximumCandidates;
     // A slow provider may outlive the UI wait. Keep at most one native query alive;
     // a separate search service is warranted only if measured demand exceeds this limit.
     private static readonly SemaphoreSlim QueryGate = new(1, 1);
@@ -45,7 +44,7 @@ internal static class WindowsIndexSearchClient
         }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
         try
         {
-            return await work.WaitAsync(TimeSpan.FromMilliseconds(900), cancellationToken);
+            return await work.WaitAsync(TimeSpan.FromMilliseconds(LocalFileSearchRules.WindowsIndexTimeoutMilliseconds), cancellationToken);
         }
         catch (TimeoutException)
         {
@@ -53,38 +52,11 @@ internal static class WindowsIndexSearchClient
         }
     }
 
-    internal static string CreateQuery(string query, bool useWordPrefix = true)
-    {
-        var conditions = query.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Take(16)
-            .Select(token => "System.FileName LIKE '%" + token.Replace("'", "''")
-                .Replace("[", "[[]").Replace("%", "[%]").Replace("_", "[_]") + "%'");
-        var word = Regex.Match(query, @"[\p{L}\p{Nd}]{2,}").Value;
-        var prefix = useWordPrefix && word.Length > 0 ? $"CONTAINS(System.FileName, '\"{word}*\"') AND " : "";
-        return $"SELECT TOP {MaximumCandidates} System.ItemUrl, System.FileAttributes FROM SystemIndex WHERE scope='file:' AND " + prefix
-            + string.Join(" AND ", conditions);
-    }
+    internal static string CreateQuery(string query, bool useWordPrefix = true) =>
+        LocalFileSearchRules.CreateWindowsIndexQuery(query, useWordPrefix);
 
-    /// <summary>
-    /// Short ASCII queries (such as 2–3 letter pinyin initials) are already covered by
-    /// the indexed word-prefix query; falling back to an unindexed <c>LIKE '%xx%'</c>
-    /// scan would sweep the entire catalog without matching Chinese filenames anyway.
-    /// </summary>
-    internal static bool ShouldFallbackToSubstringScan(string query)
-    {
-        var match = Regex.Match(query, @"[\p{L}\p{Nd}]{2,}");
-        if (!match.Success)
-        {
-            return false;
-        }
-        foreach (var ch in query)
-        {
-            if (!char.IsAscii(ch))
-            {
-                return true;
-            }
-        }
-        return match.Value.Length >= 4;
-    }
+    internal static bool ShouldFallbackToSubstringScan(string query) =>
+        LocalFileSearchRules.ShouldFallbackToSubstringScan(query);
 
     private static WindowsIndexSearchResult ReadIndex(string query, CancellationToken cancellationToken)
     {
@@ -104,7 +76,7 @@ internal static class WindowsIndexSearchClient
             dynamic connection = connectionObject;
             dynamic rows = rowsObject;
             connection.ConnectionTimeout = 1;
-            connection.CommandTimeout = 1;
+            connection.CommandTimeout = LocalFileSearchRules.WindowsIndexCommandTimeoutSeconds;
             connection.Open("Provider=Search.CollatorDSO;Extended Properties='Application=Windows';");
             cancellationToken.ThrowIfCancellationRequested();
             // Forward-only, read-only SQL over indexed properties; never query file contents.

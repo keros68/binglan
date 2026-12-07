@@ -98,19 +98,23 @@
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="*"/>
             </Grid.RowDefinitions>
-            <DockPanel x:Name="ModuleHeader" LastChildFill="False">
+            <DockPanel x:Name="ModuleHeader"
+                       Grid.RowSpan="2"
+                       LastChildFill="False">
                 <StackPanel x:Name="RightModules"
                             DockPanel.Dock="Right"
-                            Orientation="Horizontal"/>
+                            Orientation="Horizontal"
+                            VerticalAlignment="Stretch"/>
                 <StackPanel x:Name="LeftModules"
                             DockPanel.Dock="Left"
                             Orientation="Horizontal"
-                            VerticalAlignment="Center"/>
+                            VerticalAlignment="Stretch"/>
             </DockPanel>
             <!--The search layer spans the whole bar and centres its content on the bar
                 itself: the box stays at the screen's top centre whatever the side
                 modules measure, at any resolution.-->
             <Grid x:Name="CenterHost"
+                  Grid.RowSpan="2"
                   HorizontalAlignment="Center"
                   VerticalAlignment="Center"/>
             <Grid x:Name="CapsuleHeader" Visibility="Collapsed"/>

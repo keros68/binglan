@@ -281,6 +281,7 @@
                              Cursor="Arrow"
                              CaretBrush="{DynamicResource CardMarkerAccentBrush}"
                              Text="{Binding Text, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                             TextChanged="PeekText_TextChanged"
                              PreviewMouseLeftButtonDown="PeekText_PreviewMouseDown"
                              PreviewKeyDown="PeekText_PreviewKeyDown"
                              LostFocus="PeekText_LostFocus">
@@ -644,6 +645,7 @@
                                              TextWrapping="Wrap"
                                              AcceptsReturn="False"
                                              Text="{Binding Text, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                             TextChanged="TodoText_TextChanged"
                                              GotKeyboardFocus="TodoText_GotKeyboardFocus"
                                              LostKeyboardFocus="TodoText_LostKeyboardFocus"
                                              KeyDown="TodoText_KeyDown">

@@ -31,6 +31,8 @@ public partial class FileBoxWindow : WidgetWindowBase
     // or the list being rebuilt; the anchor remembers where a Shift range starts.
     private readonly HashSet<Guid> _selectedIds = [];
     private readonly CancellationTokenSource _closeCts = new();
+    private CancellationTokenSource? _missingReprobeCts;
+    private Guid? _missingReprobeTabId;
     private readonly Dictionary<Guid, long> _pendingSorts = [];
     private long _sortRevision;
     private readonly CardFoldAnimator _foldAnimator;
@@ -91,6 +93,7 @@ public partial class FileBoxWindow : WidgetWindowBase
             TemporarilyHideButton.Visibility = Visibility.Visible;
             FileBoxEmptyTitleText.Text = "没有未归类的桌面项目";
             FileBoxEmptyGuideText.Visibility = Visibility.Collapsed;
+            AutoOrganizeButton.ToolTip = "按规则和类型一键整理全部桌面项目，并清除各盒已失效项";
             FileList.IsVisibleChanged += (_, _) => RefreshUnclaimedHighlights();
         }
         ApplyAppearance(state.Appearance);
@@ -181,6 +184,14 @@ public partial class FileBoxWindow : WidgetWindowBase
             NotifyOverlapLayoutChanged();
         };
         Loaded += FileBoxWindow_Loaded;
+        ActiveTabSwitching += _ => CancelMissingTileReprobe();
+        ActiveTabChanged += _ =>
+        {
+            if (_missingReprobeTabId is { } tabId && tabId != State.Id)
+            {
+                CancelMissingTileReprobe();
+            }
+        };
         PreviewKeyDown += FileBoxWindow_PreviewKeyDown;
         PreviewMouseLeftButtonDown += FileBoxWindow_BackgroundPointerDown;
         PreviewMouseLeftButtonDown += FileBoxWindow_TitleBarPointerDown;
@@ -626,8 +637,15 @@ public partial class FileBoxWindow : WidgetWindowBase
 
     internal void TriggerHoverExpandTickForTesting() => OnHoverExpandTimerTick();
 
+    protected override void OnDeactivated(EventArgs e)
+    {
+        base.OnDeactivated(e);
+        ClearTransientTileHighlightOnDeactivate();
+    }
+
     protected override void OnClosed(EventArgs e)
     {
+        CancelMissingTileReprobe();
         _autoCollapseTimer.Stop();
         _dragExpandTimer.Stop();
         _hoverExpandTimer.Stop();
@@ -847,6 +865,7 @@ public partial class FileBoxWindow : WidgetWindowBase
         }
 
         _initialIconLoadStarted = true;
+        var initialTabId = State.Id;
         try
         {
             await ProbeTilesAsync(_items.ToArray(), loadMissingIcons: true);
@@ -854,6 +873,10 @@ public partial class FileBoxWindow : WidgetWindowBase
         finally
         {
             InitialProbeCompleted = true;
+        }
+        if (!IsClosingOrClosed && State.Id == initialTabId)
+        {
+            ScheduleMissingTileReprobes();
         }
     }
 
@@ -927,7 +950,11 @@ public partial class FileBoxWindow : WidgetWindowBase
 
     private void AutoOrganize_Click(object sender, RoutedEventArgs e)
     {
-        StatusText.Text = "正在扫描并生成分类盒…";
+        SetOperationStatus(State.IsUnclaimedDesktop
+            ? "正在扫描并整理桌面…"
+            : FileMappingService.HasCollectRules(State)
+                ? "正在整理当前收纳盒…"
+                : "正在检查本盒已失效映射…");
         RequestDesktopOrganization();
     }
 
@@ -1249,6 +1276,10 @@ public partial class FileBoxWindow : WidgetWindowBase
         {
             FileReorderIndicator.Visibility = Visibility.Collapsed;
             _isTileOrFileDragActive = false;
+            if (!IsActive)
+            {
+                ClearTransientTileHighlightOnDeactivate();
+            }
             RefreshAutoCollapseTimer();
             RefreshHoverRevealState();
             NotifyOverlapLayoutChanged();
@@ -1303,19 +1334,58 @@ public partial class FileBoxWindow : WidgetWindowBase
         if (!IsInsideFileTileButton(e.OriginalSource as DependencyObject))
         {
             ClearSelection();
+            ClearTileFocus();
         }
     }
 
     private static bool IsInsideFileTileButton(DependencyObject? source)
     {
-        for (var node = source; node is not null; node = VisualTreeHelper.GetParent(node))
+        var node = source;
+        while (node is not null)
         {
             if (node is Button { DataContext: FileTile })
             {
                 return true;
             }
+            node = node is Visual or System.Windows.Media.Media3D.Visual3D
+                ? VisualTreeHelper.GetParent(node)
+                : LogicalTreeHelper.GetParent(node);
         }
         return false;
+    }
+
+    private bool ShouldPreserveTileSelectionOnDeactivate() =>
+        HasOpenContextMenu()
+        || _modalDialogDepth > 0
+        || IsTitleEditing
+        || _isTileOrFileDragActive
+        || _externalDragOver
+        || IsDraggingOrResizing;
+
+    private void ClearTransientTileHighlightOnDeactivate()
+    {
+        if (ShouldPreserveTileSelectionOnDeactivate())
+        {
+            return;
+        }
+
+        ClearSelection();
+        ClearTileFocus();
+    }
+
+    private void ClearTileFocus()
+    {
+        if (Keyboard.FocusedElement is DependencyObject keyboardFocused
+            && ReferenceEquals(Window.GetWindow(keyboardFocused), this)
+            && IsInsideFileTileButton(keyboardFocused))
+        {
+            Keyboard.ClearFocus();
+        }
+        if (FocusManager.GetFocusedElement(this) is DependencyObject logicalFocused
+            && IsInsideFileTileButton(logicalFocused))
+        {
+            FocusManager.SetFocusedElement(this, null);
+        }
     }
 
     private string? _lastSelectionStatusText;
@@ -1480,6 +1550,8 @@ public partial class FileBoxWindow : WidgetWindowBase
         }
 
         Open(tile);
+        ClearSelection();
+        ClearTileFocus();
         ItemOpened?.Invoke();
     }
 
@@ -1488,6 +1560,8 @@ public partial class FileBoxWindow : WidgetWindowBase
         if ((sender as FrameworkElement)?.DataContext is FileTile tile)
         {
             Open(tile);
+            ClearSelection();
+            ClearTileFocus();
             ItemOpened?.Invoke();
         }
     }
@@ -2159,7 +2233,11 @@ public partial class FileBoxWindow : WidgetWindowBase
         await DeleteOriginalsAsync(SelectedTiles());
     }
 
-    private void ClearSelection_Click(object sender, RoutedEventArgs e) => ClearSelection();
+    private void ClearSelection_Click(object sender, RoutedEventArgs e)
+    {
+        ClearSelection();
+        ClearTileFocus();
+    }
 
     private bool _deletingOriginal;
 
@@ -2405,6 +2483,10 @@ public partial class FileBoxWindow : WidgetWindowBase
 
     private async void ReloadItems()
     {
+        if (_missingReprobeTabId is { } reprobeTabId && reprobeTabId != State.Id)
+        {
+            CancelMissingTileReprobe();
+        }
         var previous = _items.ToDictionary(
             tile => tile.Mapping.Id,
             tile => (tile.Icon, tile.IsMissing, tile.IsNewUnclaimedItem));
@@ -2571,13 +2653,17 @@ public partial class FileBoxWindow : WidgetWindowBase
         return (added, movedFrom);
     }
 
-    internal int RemoveGoneMappings(IReadOnlyDictionary<Guid, string> gonePaths)
+    internal int RemoveGoneMappings(IReadOnlyDictionary<Guid, string> gonePaths, Guid? targetBoxId = null)
     {
         CaptureState();
         var totalRemoved = 0;
         var activeRemoved = 0;
         foreach (var tab in _tabs)
         {
+            if (targetBoxId is { } onlyTabId && tab.Id != onlyTabId)
+            {
+                continue;
+            }
             var removed = FileMappingService.RemoveGone(tab, gonePaths);
             totalRemoved += removed;
             if (tab.Id == State.Id)
@@ -2601,7 +2687,7 @@ public partial class FileBoxWindow : WidgetWindowBase
     internal void SetOperationStatus(string message)
     {
         _lastSelectionStatusText = null;
-        StatusText.ToolTip = null;
+        StatusText.ToolTip = string.IsNullOrEmpty(message) ? null : message;
         StatusText.Text = message;
     }
 
@@ -2614,17 +2700,88 @@ public partial class FileBoxWindow : WidgetWindowBase
         _ = ProbeTilesAsync([tile], loadMissingIcons: tile.Icon is null);
     }
 
-    private async Task ProbeTilesAsync(
-        IReadOnlyList<FileTile> tiles,
-        bool loadMissingIcons,
-        bool forceReloadIcon = false)
+    private void CancelMissingTileReprobe()
     {
-        if (tiles.Count == 0 || _closeCts.IsCancellationRequested)
+        var cts = _missingReprobeCts;
+        _missingReprobeCts = null;
+        _missingReprobeTabId = null;
+        if (cts is not null)
+        {
+            cts.Cancel();
+            cts.Dispose();
+        }
+    }
+
+    private void ScheduleMissingTileReprobes()
+    {
+        CancelMissingTileReprobe();
+        if (IsClosingOrClosed || _closeCts.IsCancellationRequested || !_items.Any(tile => tile.IsMissing))
         {
             return;
         }
 
-        var token = _closeCts.Token;
+        var tabId = State.Id;
+        var cts = CancellationTokenSource.CreateLinkedTokenSource(_closeCts.Token);
+        _missingReprobeCts = cts;
+        _missingReprobeTabId = tabId;
+        _ = RunMissingTileReprobesAsync(tabId, cts);
+    }
+
+    private async Task RunMissingTileReprobesAsync(Guid tabId, CancellationTokenSource cts)
+    {
+        var token = cts.Token;
+        try
+        {
+            await FileMappingService.RunBoundedMissingReprobesAsync(
+                FileMappingService.StartupMissingReprobeIntervals,
+                hasMissingItems: () => !token.IsCancellationRequested
+                    && !IsClosingOrClosed
+                    && State.Id == tabId
+                    && _items.Any(tile => tile.IsMissing),
+                reprobeMissingAsync: async ct =>
+                {
+                    var missing = _items.Where(tile => tile.IsMissing).ToArray();
+                    if (missing.Length > 0)
+                    {
+                        await ProbeTilesAsync(missing, loadMissingIcons: true, cancellationToken: ct);
+                    }
+                },
+                cancellationToken: token);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+        finally
+        {
+            if (ReferenceEquals(_missingReprobeCts, cts))
+            {
+                _missingReprobeCts = null;
+                _missingReprobeTabId = null;
+                cts.Dispose();
+            }
+        }
+    }
+
+    private async Task ProbeTilesAsync(
+        IReadOnlyList<FileTile> tiles,
+        bool loadMissingIcons,
+        bool forceReloadIcon = false,
+        CancellationToken cancellationToken = default)
+    {
+        if (tiles.Count == 0 || IsClosingOrClosed)
+        {
+            return;
+        }
+
+        var token = cancellationToken.CanBeCanceled ? cancellationToken : _closeCts.Token;
+        if (token.IsCancellationRequested)
+        {
+            return;
+        }
+
         var snapshots = tiles
             .Select(tile =>
             {
@@ -2659,7 +2816,8 @@ public partial class FileBoxWindow : WidgetWindowBase
 
                     var isMissing = FileMappingService.IsMissing(mapping);
                     ImageSource? icon = null;
-                    if (needIcon)
+                    var shouldLoadIcon = needIcon && (!isMissing || forceReloadIcon);
+                    if (shouldLoadIcon)
                     {
                         try
                         {
@@ -2672,7 +2830,7 @@ public partial class FileBoxWindow : WidgetWindowBase
                             icon = null;
                         }
                     }
-                    computed.Add((tile, isMissing, icon, needIcon, iconRequest, statusRequest));
+                    computed.Add((tile, isMissing, icon, shouldLoadIcon, iconRequest, statusRequest));
                 }
                 return computed.ToArray();
             }, token);

@@ -108,6 +108,7 @@
                     MinHeight="40"
                     Background="Transparent"
                     BorderThickness="0"
+                    FocusVisualStyle="{x:Null}"
                     AutomationProperties.Name="{Binding Title}"
                     ToolTip="{Binding ToolTipText}"
                     ContextMenu="{StaticResource FileBoxTabContextMenu}"
@@ -182,6 +183,7 @@
                     AutomationProperties.HelpText="{Binding Path}"
                     Background="Transparent"
                     BorderThickness="0"
+                    FocusVisualStyle="{x:Null}"
                     PreviewMouseLeftButtonDown="FileTile_PreviewMouseLeftButtonDown"
                     PreviewMouseRightButtonDown="FileTile_PreviewMouseRightButtonDown"
                     PreviewMouseMove="FileTile_PreviewMouseMove"
@@ -310,6 +312,7 @@
                     AutomationProperties.HelpText="{Binding Path}"
                     Background="Transparent"
                     BorderThickness="0"
+                    FocusVisualStyle="{x:Null}"
                     PreviewMouseLeftButtonDown="FileTile_PreviewMouseLeftButtonDown"
                     PreviewMouseRightButtonDown="FileTile_PreviewMouseRightButtonDown"
                     PreviewMouseMove="FileTile_PreviewMouseMove"
@@ -775,7 +778,7 @@
                         Background="{DynamicResource WidgetControlBrush}"
                         BorderBrush="{DynamicResource WidgetControlBorderBrush}"
                         FontSize="{StaticResource CardFont.Caption}"
-                        ToolTip="把桌面上符合本盒收纳规则的项目放进来，并清除本盒已失效项；盒子还没设置规则时，按类型创建分类盒"
+                        ToolTip="仅整理当前盒：收纳桌面上符合本盒规则的项目并清除本盒已失效项；未设置规则时仅清除本盒已失效项（整理全部桌面请用托盘“一键整理桌面”）"
                         Click="AutoOrganize_Click"/>
             </Grid>
             </Grid>

@@ -688,36 +688,40 @@ internal static class TrayIconArtwork
             var running = ReadRunningProcesses(snapshots);
             var locations = LocateRegisteredIcons(snapshots, running, out var processWindowTitlesByPath);
             var named = tooltip.Length == 0 ? [] : locations.Where(icon => icon.Icon.Tooltip == tooltip).ToArray();
-            // Only a live taskbar tile has its own registered rectangle.
-            var candidates = named;
-            if (candidates.Length == 0 && entry.Source == "taskbar" && ReadBounds(entry) is { } bounds)
+            // Prefer direct taskbar bounds or cached overflow binding before tooltip matching so
+            // multi-instance apps sharing one tooltip (e.g. dual WeChat) do not collide or cross-assign PIDs.
+            LocatedIcon[] candidates = [];
+            if (entry.Source == "taskbar" && ReadBounds(entry) is { } bounds)
                 candidates = locations.Where(icon => MatchBounds(bounds, icon.Bounds)).ToArray();
             if (candidates.Length == 0 && entry.Source == "existing-overflow")
             {
                 var firstLine = Normalize(FirstLine(entry.Name));
                 candidates = ResolveCachedOverflowMatches(entry, firstLine, locations, taskbarClaimedRegistrationKeys: null);
-                if (candidates.Length == 0 && tooltip.Length != 0)
+            }
+            if (candidates.Length == 0)
+                candidates = named;
+            if (candidates.Length == 0 && entry.Source == "existing-overflow" && tooltip.Length != 0)
+            {
+                var firstLine = Normalize(FirstLine(entry.Name));
+                // Exact labels and strong aliases (>= 2) take priority over localized status suffixes.
+                // Never use weak score-1 heuristics (concise CJK brand substring / loose exe prefix)
+                // to identify a context menu owner; dispatch still uses the UIA item.
+                var aliasSnapshot = TrayLocalAliases.CaptureSnapshot();
+                var scored = locations.Select(icon =>
                 {
-                    // Exact labels and strong aliases (>= 2) take priority over localized status suffixes.
-                    // Never use weak score-1 heuristics (concise CJK brand substring / loose exe prefix)
-                    // to identify a context menu owner; dispatch still uses the UIA item.
-                    var aliasSnapshot = TrayLocalAliases.CaptureSnapshot();
-                    var scored = locations.Select(icon =>
-                    {
-                        var meta = TrayLocalAliases.ReadPeMetadata(icon.Icon.Path);
-                        var aliases = TrayLocalAliases.CollectAliases(aliasSnapshot, icon.Icon.Path, meta,
-                            icon.OwnerWindowTitle.Length > 0 ? [icon.OwnerWindowTitle] : null);
-                        processWindowTitlesByPath.TryGetValue(icon.Icon.Path, out var windowTitles);
-                        return (Icon: icon, Score: Match(tooltip, firstLine, icon.Icon, meta.Product, meta.Description, aliases, windowTitles));
-                    }).Where(item => item.Score >= 2).ToArray();
-                    if (scored.Length > 0)
-                    {
-                        var maxScore = scored.Max(item => item.Score);
-                        candidates = scored.Where(item => item.Score == maxScore).Select(item => item.Icon).ToArray();
-                    }
-                    if (candidates.Length == 0)
-                        candidates = locations.Where(icon => IsContextMenuTooltipPrefix(entry.Name, icon.Icon.Tooltip)).ToArray();
+                    var meta = TrayLocalAliases.ReadPeMetadata(icon.Icon.Path);
+                    var aliases = TrayLocalAliases.CollectAliases(aliasSnapshot, icon.Icon.Path, meta,
+                        icon.OwnerWindowTitle.Length > 0 ? [icon.OwnerWindowTitle] : null);
+                    processWindowTitlesByPath.TryGetValue(icon.Icon.Path, out var windowTitles);
+                    return (Icon: icon, Score: Match(tooltip, firstLine, icon.Icon, meta.Product, meta.Description, aliases, windowTitles));
+                }).Where(item => item.Score >= 2).ToArray();
+                if (scored.Length > 0)
+                {
+                    var maxScore = scored.Max(item => item.Score);
+                    candidates = scored.Where(item => item.Score == maxScore).Select(item => item.Icon).ToArray();
                 }
+                if (candidates.Length == 0)
+                    candidates = locations.Where(icon => IsContextMenuTooltipPrefix(entry.Name, icon.Icon.Tooltip)).ToArray();
             }
             var owner = SelectContextMenuOwner(candidates.Select(icon => new TrayRegisteredIcon(icon.Owner, icon.ProcessId,
                 icon.Icon.Uid.GetValueOrDefault(), icon.Icon.IconGuid, icon.Bounds)));

@@ -4486,17 +4486,17 @@ public sealed partial class WidgetCoordinator : IDisposable
     }
 
     /// <summary>
-    /// The "自动整理" button of one box. A box that has collect rules or a category takes
-    /// only what its own rules match, and only clears its own gone mappings: the other boxes
-    /// are left alone. A box with nothing set yet, and the unclaimed view, run the full
-    /// desktop setup, which is the tray's "一键整理桌面".
+    /// The "自动整理" button of one box. Only the unclaimed desktop view triggers the full
+    /// desktop setup (tray "一键整理桌面"). A regular box — including the active tab of a
+    /// grouped multi-tab box — operates strictly on <c>window.State</c>: if it has collect
+    /// rules or a category, it takes only what its own rules match and clears its own gone
+    /// mappings; if it has no collect rules, it only cleans its own confirmed-gone mappings.
     /// </summary>
     private async Task OrganizeFromBoxAsync(FileBoxWindow window)
     {
-        var tabs = window.Tabs.Where(tab => !tab.IsUnclaimedDesktop).ToList();
-        var configured = tabs.Where(tab => tab.CollectFolders || tab.CollectExtensions.Count > 0
-            || tab.DesktopCategory != DesktopGroupCategory.None).Select(tab => tab.Id).ToHashSet();
-        if (configured.Count == 0)
+        var activeTab = window.State;
+        var plan = FileMappingService.PlanSingleBoxOrganize(activeTab);
+        if (plan.Action == SingleBoxOrganizeAction.FullDesktop)
         {
             await OrganizeDesktopAsync();
             return;
@@ -4510,19 +4510,35 @@ public sealed partial class WidgetCoordinator : IDisposable
         try
         {
             CaptureAll();
-            var items = tabs.SelectMany(tab => tab.Items).Select(item => (item.Id, item.Path)).ToArray();
+            var items = activeTab.Items.Select(item => (item.Id, item.Path)).ToArray();
             var gonePaths = await Task.Run(() => FileMappingService.CollectGonePaths(items));
             if (_isExiting)
             {
                 return;
             }
-            var cleared = gonePaths.Count > 0 ? window.RemoveGoneMappings(gonePaths) : 0;
+            var cleared = gonePaths.Count > 0 ? window.RemoveGoneMappings(gonePaths, activeTab.Id) : 0;
+
+            if (plan.Action == SingleBoxOrganizeAction.ActiveBoxCleanOnly)
+            {
+                if (cleared > 0)
+                {
+                    SaveNow();
+                }
+                window.SetOperationStatus(cleared > 0
+                    ? $"已清除 {cleared} 项已失效映射；本盒未设置收纳规则，可在设置中配置规则或用托盘“一键整理桌面”整理全部"
+                    : "本盒未设置收纳规则，可在设置中配置规则或用托盘“一键整理桌面”整理全部");
+                return;
+            }
 
             var boxes = ScreenProfileAccessor.FilterPrimaryFileBoxes(_state.FileBoxes);
             var claimed = FileMappingService.ClaimedPaths(_state.FileBoxes);
             var distribution = await Task.Run(() =>
                 FileMappingService.Distribute(CollectImportableDesktopEntries(), boxes, claimed));
-            var (mine, elsewhere) = FileMappingService.SliceForBoxes(distribution, configured);
+            if (_isExiting)
+            {
+                return;
+            }
+            var (mine, elsewhere) = FileMappingService.SliceForBoxes(distribution, plan.TargetBoxIds);
             var added = 0;
             foreach (var (boxId, paths) in mine)
             {
