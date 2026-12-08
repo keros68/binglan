@@ -38,19 +38,19 @@ internal static class SettingsPalette
         ("IceMutedInkBrush", "#5A667A", "#97A3B6", HighContrast.WindowText),
         ("IceActionBrush", "#1985D3", "#55BDF6", HighContrast.Highlight),
         ("IceActionTextBrush", "#FFFFFF", "#06131F", HighContrast.HighlightText),
-        ("SettingsNavigationBrush", "#00FFFFFF", "#00000000", HighContrast.Control),
-        ("SettingsSurfaceBrush", "#CCFFFFFF", "#0EFFFFFF", HighContrast.Window),
+        ("SettingsNavigationBrush", "#59FFFFFF", "#26000000", HighContrast.Control),
+        ("SettingsSurfaceBrush", "#B8FFFFFF", "#10FFFFFF", HighContrast.Window),
         ("SettingsSurfaceHoverBrush", "#B8ECF2F8", "#09FFFFFF", HighContrast.Control),
         ("SettingsSurfaceBorderBrush", "#14102440", "#12FFFFFF", HighContrast.WindowText),
-        ("SettingsControlBrush", "#CCFFFFFF", "#0EFFFFFF", HighContrast.Control),
+        ("SettingsControlBrush", "#B8FFFFFF", "#10FFFFFF", HighContrast.Control),
         ("SettingsControlHoverBrush", "#B8ECF2F8", "#17FFFFFF", HighContrast.Control),
         ("SettingsControlBorderBrush", "#26102440", "#21FFFFFF", HighContrast.ControlText),
         ("SettingsToggleOffBrush", "#64748B", "#97A3B6", HighContrast.WindowText),
         ("SettingsTrackBrush", "#26102440", "#21FFFFFF", HighContrast.ControlText),
         ("SettingsSegmentTrackBrush", "#B8ECF2F8", "#09FFFFFF", HighContrast.Control),
-        ("SettingsNavSelectedBrush", "#DBFFFFFF", "#17FFFFFF", HighContrast.Highlight),
+        ("SettingsNavSelectedBrush", "#F2FFFFFF", "#1FFFFFFF", HighContrast.Highlight),
         ("SettingsNavSelectedTextBrush", "#0F1B2D", "#EDF2F8", HighContrast.HighlightText),
-        ("SettingsChoiceSelectedBrush", "#CCFFFFFF", "#0EFFFFFF", HighContrast.Window),
+        ("SettingsChoiceSelectedBrush", "#E6FFFFFF", "#1AFFFFFF", HighContrast.Window),
         ("SettingsBadgeBrush", "#1F1985D3", "#2955BDF6", HighContrast.Control),
         ("SettingsBadgeTextBrush", "#5A667A", "#97A3B6", HighContrast.ControlText),
         ("SettingsCoordinateTextBrush", "#5A667A", "#97A3B6", HighContrast.WindowText),
@@ -77,7 +77,18 @@ internal static class SettingsPalette
         ("SettingsMapTaskbarBrush", "#99121A26", "#99121A26", HighContrast.Control),
         ("SettingsMapDockBrush", "#47FFFFFF", "#33FFFFFF", HighContrast.Control),
         ("SettingsMapTextBrush", "#FFFFFF", "#FFFFFF", HighContrast.ControlText),
-        ("SettingsMapDeskTextBrush", "#8CFFFFFF", "#8CFFFFFF", HighContrast.WindowText)
+        ("SettingsMapDeskTextBrush", "#8CFFFFFF", "#8CFFFFFF", HighContrast.WindowText),
+        // Lume-inspired Glacier Glass module cards & segmented tab tokens
+        ("SettingsCardBrush", "#C2FFFFFF", "#12FFFFFF", HighContrast.Window),
+        ("SettingsCardHoverBrush", "#F2FFFFFF", "#1BFFFFFF", HighContrast.Control),
+        ("SettingsCardBorderBrush", "#D9FFFFFF", "#24FFFFFF", HighContrast.WindowText),
+        ("SettingsCardHoverBorderBrush", "#591985D3", "#6655BDF6", HighContrast.Highlight),
+        ("SettingsTileIconBgBrush", "#241985D3", "#2C55BDF6", HighContrast.Control),
+        ("SettingsTileGlyphBrush", "#FFFFFF", "#06131F", HighContrast.HighlightText),
+        ("SettingsPillTrackBrush", "#0F102440", "#10FFFFFF", HighContrast.Control),
+        ("SettingsPillActiveBrush", "#EEFFFFFF", "#20FFFFFF", HighContrast.Highlight),
+        ("SettingsRecommendedBgBrush", "#1F1985D3", "#2955BDF6", HighContrast.Highlight),
+        ("SettingsRecommendedTextBrush", "#0E6AB3", "#7CD4FF", HighContrast.HighlightText)
     ];
 
     // Separate windows (pop-ups) cannot show the backdrop, so these stay opaque.
@@ -113,22 +124,23 @@ internal static class SettingsPalette
             target[key] = highContrast ? SystemBrush(system) : Solid(Parse(dark ? darkValue : light));
         }
 
-        // A faint cool layer over Mica gives the window its glacier tint; the solid page
-        // colour already carries it when there is no backdrop.
+        // A cool glacier gradient behind the cards: over Mica it is a layer the wallpaper still
+        // tints; without the backdrop the same colours are drawn solid.
         target["SettingsWindowTintBrush"] = highContrast
             ? SystemColors.WindowBrush
-            : Solid(translucent ? Parse(dark ? "#990E131C" : "#80F4F7FB") : Colors.Transparent);
+            : dark
+                ? Gradient(translucent ? "#E00B1424" : "#0B1424", translucent ? "#E0142842" : "#142842")
+                : Gradient(translucent ? "#E6EEF5FC" : "#EEF5FC", translucent ? "#E6C6DBEF" : "#C6DBEF");
         target["SettingsAccentFillBrush"] = highContrast
             ? SystemColors.HighlightBrush
             : Gradient(dark ? "#8AD8FF" : "#4FC3F7", dark ? "#55BDF6" : "#1985D3");
         target["SettingsMapWallpaperBrush"] = highContrast
             ? SystemColors.WindowBrush
-            : Gradient(dark ? "#2D628F" : "#8EC5EA", dark ? "#0A1729" : "#27486E");
-        // Cards are separated by a 1 px border only; the lift band stays transparent outside
-        // high contrast, where a solid band keeps the card edge visible.
+            : Gradient(dark ? "#2F6A9C" : "#9DD5F5", dark ? "#0A1729" : "#2C5D93");
+        // A soft band just below each card lifts it off the glacier gradient.
         target["SettingsLiftShadowBrush"] = highContrast
             ? SystemColors.WindowBrush
-            : Brushes.Transparent;
+            : Solid(Parse(dark ? "#59000000" : "#1F2F6A9E"));
     }
 
     private static Brush SystemBrush(HighContrast system) => system switch

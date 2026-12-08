@@ -1,225 +1,388 @@
 <Window x:Class="BingLan.App.Windows.OnboardingWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:BingLan.App.Windows"
         Title="欢迎使用冰蓝桌面"
-        Width="780"
-        Height="640"
-        MinWidth="720"
-        MinHeight="600"
+        Width="860"
+        Height="610"
+        MinWidth="800"
+        MinHeight="560"
         WindowStartupLocation="CenterScreen"
         Background="{DynamicResource IcePageBrush}"
         Foreground="{DynamicResource IceInkBrush}"
         FontFamily="{StaticResource UiFont}"
+        FontSize="14"
         ShowInTaskbar="True">
     <Window.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
-                <!-- The first-run window shares the settings centre's control chrome so
-                     the Fluent look is what the user sees from the very first screen. -->
                 <ResourceDictionary Source="SettingsTheme.xaml"/>
             </ResourceDictionary.MergedDictionaries>
-            <Style x:Key="NoteStyle" TargetType="TextBlock">
-                <Setter Property="TextWrapping" Value="Wrap"/>
-                <Setter Property="Foreground" Value="{DynamicResource IceMutedInkBrush}"/>
+
+            <LinearGradientBrush x:Key="GuideGlassBarBrush" StartPoint="0,0" EndPoint="0,1">
+                <GradientStop Offset="0" Color="#55FFFFFF"/>
+                <GradientStop Offset="1" Color="#33FFFFFF"/>
+            </LinearGradientBrush>
+            <Style x:Key="GuidePreviewStyle" TargetType="Border">
+                <Setter Property="Height" Value="122"/>
+                <Setter Property="Margin" Value="0,0,0,12"/>
+                <Setter Property="CornerRadius" Value="10"/>
+                <Setter Property="ClipToBounds" Value="True"/>
+                <Setter Property="Background" Value="{DynamicResource SettingsMapWallpaperBrush}"/>
+            </Style>
+            <Style x:Key="GuideDockPreviewStyle" TargetType="Border">
+                <Setter Property="Width" Value="96"/>
+                <Setter Property="Height" Value="22"/>
+                <Setter Property="Margin" Value="0,0,0,14"/>
+                <Setter Property="HorizontalAlignment" Value="Center"/>
+                <Setter Property="VerticalAlignment" Value="Bottom"/>
+                <Setter Property="CornerRadius" Value="11"/>
+                <Setter Property="Background" Value="#E8FFFFFF"/>
+            </Style>
+            <Style x:Key="StepChipStyle" TargetType="Border">
+                <Setter Property="Padding" Value="12,5"/>
+                <Setter Property="CornerRadius" Value="12"/>
+                <Setter Property="Background" Value="{DynamicResource SettingsPillTrackBrush}"/>
+                <Setter Property="BorderBrush" Value="{DynamicResource SettingsCardBorderBrush}"/>
+                <Setter Property="BorderThickness" Value="1"/>
+            </Style>
+            <Style x:Key="ReadyTipCardStyle" TargetType="Border">
+                <Setter Property="Background" Value="{DynamicResource SettingsCardBrush}"/>
+                <Setter Property="BorderBrush" Value="{DynamicResource SettingsCardBorderBrush}"/>
+                <Setter Property="BorderThickness" Value="1"/>
+                <Setter Property="CornerRadius" Value="14"/>
+                <Setter Property="Padding" Value="16,14"/>
+                <Setter Property="Margin" Value="0,0,0,10"/>
             </Style>
         </ResourceDictionary>
     </Window.Resources>
 
-    <Grid Margin="28,24">
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="*"/>
-            <RowDefinition Height="Auto"/>
-        </Grid.RowDefinitions>
+    <Grid Background="{DynamicResource SettingsWindowTintBrush}">
+        <Grid Margin="34,26,34,24">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
 
-        <StackPanel>
-            <TextBlock x:Name="StepText"
-                       AutomationProperties.LiveSetting="Polite"
-                       Foreground="{DynamicResource IceMutedInkBrush}"/>
-            <TextBlock x:Name="StepTitleText" Margin="0,4,0,0" FontSize="24" FontWeight="SemiBold"/>
-        </StackPanel>
-
-        <!-- 1. Desktop -->
-        <ScrollViewer x:Name="DesktopStep" Grid.Row="1" Margin="0,16,0,0" VerticalScrollBarVisibility="Auto">
-            <StackPanel>
-                <TextBlock Style="{StaticResource NoteStyle}"
-                           Text="选择一套布局作为起点，之后可在设置中心随时更换。也可以导入别人分享的主题包。"/>
-                <UniformGrid Margin="0,14,0,0" Columns="3">
-                    <RadioButton x:Name="QuietPresetRadio"
-                                 AutomationProperties.Name="静谧信息层布局"
-                                 Margin="0,0,8,0"
-                                 GroupName="Preset"
-                                 IsChecked="True">
-                        <StackPanel>
-                            <Border Height="100" CornerRadius="8" ClipToBounds="True">
-                                <Image x:Name="QuietPresetThumb" Stretch="Uniform"/>
-                            </Border>
-                            <TextBlock Margin="0,6,0,0" HorizontalAlignment="Center" FontWeight="SemiBold" Text="静谧信息层"/>
-                        </StackPanel>
-                    </RadioButton>
-                    <RadioButton x:Name="GlacierPresetRadio"
-                                 AutomationProperties.Name="冰川工作台布局"
-                                 Margin="4,0"
-                                 GroupName="Preset">
-                        <StackPanel>
-                            <Border Height="100" CornerRadius="8" ClipToBounds="True">
-                                <Image x:Name="GlacierPresetThumb" Stretch="Uniform"/>
-                            </Border>
-                            <TextBlock Margin="0,6,0,0" HorizontalAlignment="Center" FontWeight="SemiBold" Text="冰川工作台"/>
-                        </StackPanel>
-                    </RadioButton>
-                    <RadioButton x:Name="ApplePresetRadio"
-                                 AutomationProperties.Name="通透苹果桌面布局"
-                                 Margin="8,0,0,0"
-                                 GroupName="Preset">
-                        <StackPanel>
-                            <Border Height="100" CornerRadius="8" ClipToBounds="True">
-                                <Image x:Name="ApplePresetThumb" Stretch="Uniform"/>
-                            </Border>
-                            <TextBlock Margin="0,6,0,0" HorizontalAlignment="Center" FontWeight="SemiBold" Text="通透苹果桌面"/>
-                        </StackPanel>
-                    </RadioButton>
-                </UniformGrid>
-                <Border Margin="0,16,0,0" Style="{StaticResource SettingsPanelStyle}">
-                    <StackPanel>
-                        <TextBlock FontWeight="SemiBold" Text="显示器"/>
-                        <ComboBox x:Name="MonitorSelector"
-                                  Margin="0,6,0,0"
-                                  Height="34"
-                                  MaxWidth="520"
-                                  HorizontalAlignment="Left"
-                                  AutomationProperties.Name="冰蓝 Dock 所在显示器"
-                                  DisplayMemberPath="Label"
-                                  SelectionChanged="MonitorSelector_SelectionChanged"/>
-                        <TextBlock x:Name="DisplaySummaryText" Margin="0,6,0,0" Style="{StaticResource NoteStyle}"/>
+            <!-- 顶部：品牌与 4 步进度胶囊 -->
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Border Width="26" Height="26" CornerRadius="8" Background="{DynamicResource SettingsAccentFillBrush}" Margin="0,0,10,0">
+                            <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center"
+                                       FontFamily="{StaticResource SettingsIconFont}" FontSize="13"
+                                       Foreground="{DynamicResource IceActionTextBrush}" Text="&#xE7F4;"/>
+                        </Border>
+                        <TextBlock VerticalAlignment="Center" FontSize="15" FontWeight="SemiBold" Text="冰蓝桌面"/>
+                        <TextBlock x:Name="StepText" Margin="12,0,0,0" VerticalAlignment="Center"
+                                   FontSize="12.5" Foreground="{DynamicResource IceMutedInkBrush}"
+                                   AutomationProperties.LiveSetting="Polite"/>
                     </StackPanel>
-                </Border>
-                <StackPanel Margin="0,16,0,0" Orientation="Horizontal">
-                    <Button Content="导入主题包…" Click="ImportTheme_Click"/>
-                    <TextBlock x:Name="ThemeStatusText"
-                               Margin="12,0,0,0"
-                               VerticalAlignment="Center"
-                               TextWrapping="Wrap"
-                               MaxWidth="520"
-                               Foreground="{DynamicResource IceMutedInkBrush}"/>
+
+                    <StackPanel x:Name="StepIndicatorPanel" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Border x:Name="StepChip0" Style="{StaticResource StepChipStyle}">
+                            <TextBlock x:Name="StepChipText0" FontSize="12" Text="1 选风格"/>
+                        </Border>
+                        <Border Width="14" Height="1" Margin="4,0" VerticalAlignment="Center" Background="{DynamicResource SettingsSurfaceBorderBrush}"/>
+                        <Border x:Name="StepChip1" Style="{StaticResource StepChipStyle}">
+                            <TextBlock x:Name="StepChipText1" FontSize="12" Text="2 个性化"/>
+                        </Border>
+                        <Border Width="14" Height="1" Margin="4,0" VerticalAlignment="Center" Background="{DynamicResource SettingsSurfaceBorderBrush}"/>
+                        <Border x:Name="StepChip2" Style="{StaticResource StepChipStyle}">
+                            <TextBlock x:Name="StepChipText2" FontSize="12" Text="3 常用入口"/>
+                        </Border>
+                        <Border Width="14" Height="1" Margin="4,0" VerticalAlignment="Center" Background="{DynamicResource SettingsSurfaceBorderBrush}"/>
+                        <Border x:Name="StepChip3" Style="{StaticResource StepChipStyle}">
+                            <TextBlock x:Name="StepChipText3" FontSize="12" Text="4 上手须知"/>
+                        </Border>
+                    </StackPanel>
+                </Grid>
+
+                <StackPanel Grid.Row="1" Margin="0,16,0,0">
+                    <TextBlock x:Name="StepTitleText" FontSize="23" FontWeight="SemiBold"/>
+                    <TextBlock x:Name="StepSubtitleText" Margin="0,3,0,0" Style="{StaticResource CaptionStyle}"/>
                 </StackPanel>
-            </StackPanel>
-        </ScrollViewer>
+            </Grid>
 
-        <!-- 2. Personal -->
-        <ScrollViewer x:Name="PersonalStep" Grid.Row="1" Margin="0,16,0,0" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
-            <StackPanel>
-                <TextBlock FontWeight="SemiBold" Text="怎么称呼你"/>
-                <TextBox x:Name="GreetingNameEditor"
-                         Margin="0,6,0,0"
-                         Width="320"
-                         HorizontalAlignment="Left"
-                         AutomationProperties.Name="问候称呼"/>
-                <TextBlock Margin="0,4,0,0" Style="{StaticResource NoteStyle}" Text="用于桌面问候语，可以留空。"/>
+            <!-- 内容区 -->
+            <Grid Grid.Row="1" Margin="0,18,0,0">
 
-                <TextBlock Margin="0,20,0,0" FontWeight="SemiBold" Text="天气城市"/>
-                <StackPanel Margin="0,6,0,0" Orientation="Horizontal">
-                    <TextBox x:Name="CityQueryEditor"
-                             Width="320"
-                             AutomationProperties.Name="城市名称"
-                             KeyDown="CityQueryEditor_KeyDown"/>
-                    <Button x:Name="SearchCityButton" Margin="8,0,0,0" Content="搜索" Click="SearchCity_Click"/>
+                <!-- 第 1 步：选择桌面风格（合并布局与桌面模式，零矛盾） -->
+                <StackPanel x:Name="StyleStep">
+                    <UniformGrid Columns="3">
+                        <RadioButton x:Name="AppleModeRadio"
+                                     AutomationProperties.Name="苹果式桌面风格"
+                                     Margin="0,0,8,0"
+                                     GroupName="OnboardingMode"
+                                     Style="{StaticResource ChoiceCardStyle}"
+                                     IsChecked="True"
+                                     Checked="ModeChoice_Changed">
+                            <StackPanel>
+                                <Border Style="{StaticResource GuidePreviewStyle}">
+                                    <Grid>
+                                        <Border Height="14" VerticalAlignment="Top" Background="#B52B3440"/>
+                                        <TextBlock Text="09:30" Foreground="White" FontSize="26" FontWeight="Light" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        <Border Style="{StaticResource GuideDockPreviewStyle}" Margin="0,0,0,9">
+                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                                <Ellipse Width="9" Height="9" Margin="5" Fill="#5B8FC2"/>
+                                                <Ellipse Width="9" Height="9" Margin="5" Fill="#86A9C9"/>
+                                                <Ellipse Width="9" Height="9" Margin="5" Fill="#ACC3D8"/>
+                                                <Ellipse Width="9" Height="9" Margin="5" Fill="#86A9C9"/>
+                                            </StackPanel>
+                                        </Border>
+                                    </Grid>
+                                </Border>
+                                <StackPanel Margin="4,0" Orientation="Horizontal">
+                                    <TextBlock FontWeight="SemiBold" FontSize="14.5" VerticalAlignment="Center" Text="苹果式"/>
+                                    <Border Style="{StaticResource RecommendedBadgeStyle}" Margin="7,0,0,0">
+                                        <TextBlock Text="推荐"/>
+                                    </Border>
+                                </StackPanel>
+                                <TextBlock Margin="4,4,4,0" Style="{StaticResource CaptionStyle}" Text="顶部信息条 + 悬浮 Dock，自动隐藏任务栏"/>
+                            </StackPanel>
+                        </RadioButton>
+
+                        <RadioButton x:Name="HybridModeRadio"
+                                     AutomationProperties.Name="冰蓝混合桌面风格"
+                                     Margin="4,0"
+                                     GroupName="OnboardingMode"
+                                     Style="{StaticResource ChoiceCardStyle}"
+                                     Checked="ModeChoice_Changed">
+                            <StackPanel>
+                                <Border Style="{StaticResource GuidePreviewStyle}">
+                                    <Grid>
+                                        <TextBlock Text="09:30" Foreground="White" FontSize="26" FontWeight="Light" Margin="16,14,0,0" HorizontalAlignment="Left" VerticalAlignment="Top"/>
+                                        <Border Style="{StaticResource GuideDockPreviewStyle}" Margin="0,0,0,18">
+                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                                <Ellipse Width="9" Height="9" Margin="5" Fill="#5B8FC2"/>
+                                                <Ellipse Width="9" Height="9" Margin="5" Fill="#86A9C9"/>
+                                                <Ellipse Width="9" Height="9" Margin="5" Fill="#ACC3D8"/>
+                                                <Ellipse Width="9" Height="9" Margin="5" Fill="#86A9C9"/>
+                                            </StackPanel>
+                                        </Border>
+                                        <Border Height="11" VerticalAlignment="Bottom" Background="{StaticResource GuideGlassBarBrush}"/>
+                                    </Grid>
+                                </Border>
+                                <TextBlock Margin="4,0" FontWeight="SemiBold" FontSize="14.5" Text="冰蓝混合"/>
+                                <TextBlock Margin="4,4,4,0" Style="{StaticResource CaptionStyle}" Text="悬浮 Dock 搭配透明任务栏与桌面卡片"/>
+                            </StackPanel>
+                        </RadioButton>
+
+                        <RadioButton x:Name="NativeModeRadio"
+                                     AutomationProperties.Name="Windows 原生桌面风格"
+                                     Margin="8,0,0,0"
+                                     GroupName="OnboardingMode"
+                                     Style="{StaticResource ChoiceCardStyle}"
+                                     Checked="ModeChoice_Changed">
+                            <StackPanel>
+                                <Border Style="{StaticResource GuidePreviewStyle}">
+                                    <Grid>
+                                        <TextBlock Text="09:30" Foreground="White" FontSize="26" FontWeight="Light" Margin="16,14,0,0" HorizontalAlignment="Left" VerticalAlignment="Top"/>
+                                        <Border Height="16" VerticalAlignment="Bottom" Background="#FF22303F">
+                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                                <Border Width="8" Height="8" Margin="4" Background="#77B9E8"/>
+                                                <Border Width="8" Height="8" Margin="4" Background="#D8E5EF"/>
+                                                <Border Width="8" Height="8" Margin="4" Background="#D8E5EF"/>
+                                            </StackPanel>
+                                        </Border>
+                                    </Grid>
+                                </Border>
+                                <TextBlock Margin="4,0" FontWeight="SemiBold" FontSize="14.5" Text="Windows 原生"/>
+                                <TextBlock Margin="4,4,4,0" Style="{StaticResource CaptionStyle}" Text="保持系统任务栏，仅展示冰蓝桌面卡片"/>
+                            </StackPanel>
+                        </RadioButton>
+                    </UniformGrid>
+
+                    <local:SettingsGroup Margin="0,16,0,0">
+                        <local:SettingsRow Header="卡片材质">
+                            <Border Style="{StaticResource SegmentHostStyle}">
+                                <StackPanel Orientation="Horizontal">
+                                    <RadioButton x:Name="GuideGlassLightRadio" GroupName="GuideGlass" Style="{StaticResource SegmentRadioStyle}" Content="浅色玻璃" IsChecked="True"/>
+                                    <RadioButton x:Name="GuideGlassDarkRadio" GroupName="GuideGlass" Style="{StaticResource SegmentRadioStyle}" Content="深色玻璃"/>
+                                    <RadioButton x:Name="GuideGlassClearRadio" GroupName="GuideGlass" Style="{StaticResource SegmentRadioStyle}" Content="纯透明"/>
+                                </StackPanel>
+                            </Border>
+                        </local:SettingsRow>
+                        <local:SettingsRow x:Name="MonitorRow" Header="Dock 所在显示器" Visibility="Collapsed">
+                            <ComboBox x:Name="MonitorSelector" Width="280" AutomationProperties.Name="冰蓝 Dock 所在显示器"
+                                      DisplayMemberPath="Label" SelectionChanged="MonitorSelector_SelectionChanged"/>
+                        </local:SettingsRow>
+                    </local:SettingsGroup>
+
+                    <TextBlock x:Name="ThemeStatusText" Margin="4,8,0,0" Style="{StaticResource CaptionStyle}" Visibility="Collapsed"/>
                 </StackPanel>
-                <ListBox x:Name="CityResultsList"
-                         Margin="0,8,0,0"
-                         MaxHeight="180"
-                         DisplayMemberPath="DisplayName"
-                         AutomationProperties.Name="城市搜索结果"
-                         Background="{DynamicResource SettingsInputBrush}"
-                         BorderBrush="{DynamicResource SettingsInputBorderBrush}"/>
-                <TextBlock x:Name="CitySearchStatusText" Margin="0,6,0,0" Style="{StaticResource NoteStyle}"/>
-                <TextBlock Margin="0,8,0,0"
-                           Style="{StaticResource NoteStyle}">
-                    <Run Text="优先查内置城市库。预报需联网获取。"/>
-                    <Run Text="在线地名来自 "/>
-                    <Hyperlink NavigateUri="https://www.geonames.org/" RequestNavigate="CityAttribution_RequestNavigate">GeoNames</Hyperlink>
-                    <Run Text="，由 "/>
-                    <Hyperlink NavigateUri="https://open-meteo.com/" RequestNavigate="CityAttribution_RequestNavigate">Open-Meteo</Hyperlink>
-                    <Run Text=" 提供城市搜索（"/>
-                    <Hyperlink NavigateUri="https://creativecommons.org/licenses/by/4.0/" RequestNavigate="CityAttribution_RequestNavigate">CC BY 4.0</Hyperlink>
-                    <Run Text="）和天气预报。备用地名数据 © "/>
-                    <Hyperlink NavigateUri="https://www.openstreetmap.org/copyright" RequestNavigate="CityAttribution_RequestNavigate">OpenStreetMap 贡献者</Hyperlink>
-                    <Run Text="。"/>
-                    <Run Text=" 可跳过，稍后在设置中心选择城市。"/>
-                </TextBlock>
-            </StackPanel>
-        </ScrollViewer>
 
-        <!-- 3. Entries -->
-        <ScrollViewer x:Name="EntriesStep" Grid.Row="1" Margin="0,16,0,0" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
-            <StackPanel>
-                <TextBlock Style="{StaticResource NoteStyle}"
-                           Text="勾选的应用会固定到冰蓝 Dock；已自动匹配本机安装的应用，也可以改选。"/>
-                <TextBlock x:Name="EntriesStatusText" Margin="0,10,0,0" Style="{StaticResource NoteStyle}"/>
-                <StackPanel x:Name="EntryRows" Margin="0,8,0,0"/>
-                <CheckBox x:Name="DownloadsCheckBox"
-                          Margin="0,16,0,0"
-                          IsChecked="True"
-                          Content="在文件收纳盒中添加“下载”入口"/>
-                <StackPanel Margin="22,6,0,0" Orientation="Horizontal">
-                    <TextBlock x:Name="DownloadsFolderText"
-                               MaxWidth="440"
-                               VerticalAlignment="Center"
-                               TextTrimming="CharacterEllipsis"
-                               Style="{StaticResource NoteStyle}"/>
-                    <Button x:Name="ChooseDownloadsButton"
-                            Margin="12,0,0,0"
-                            Content="选择文件夹…"
-                            Click="ChooseDownloads_Click"/>
+                <!-- 第 2 步：称呼、天气与桌面整洁 -->
+                <StackPanel x:Name="PersonalStep" Visibility="Collapsed">
+                    <local:SettingsGroup>
+                        <local:SettingsRow Header="问候称呼" Description="可留空">
+                            <TextBox x:Name="GreetingNameEditor" Width="260" AutomationProperties.Name="问候称呼"/>
+                        </local:SettingsRow>
+                        <local:SettingsRow Header="天气城市" Description="仅在搜索和刷新天气时联网，不读取定位">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBox x:Name="CityQueryEditor" Width="210" AutomationProperties.Name="城市名称" KeyDown="CityQueryEditor_KeyDown"/>
+                                <Button x:Name="SearchCityButton" Margin="8,0,0,0" Content="搜索" Click="SearchCity_Click"/>
+                            </StackPanel>
+                        </local:SettingsRow>
+                        <Border x:Name="CityResultsContainer" Padding="18,0,18,12" Visibility="Collapsed">
+                            <StackPanel>
+                                <ListBox x:Name="CityResultsList" MaxHeight="116" DisplayMemberPath="DisplayName"
+                                         AutomationProperties.Name="城市搜索结果"/>
+                            </StackPanel>
+                        </Border>
+                        <TextBlock x:Name="CitySearchStatusText" Margin="18,0,18,10" Style="{StaticResource CaptionStyle}" Visibility="Collapsed"/>
+                        <local:SettingsRow x:Name="GuideCleanDesktopRow" Header="隐藏 Windows 桌面图标"
+                                           Description="用文件收纳盒整理桌面，不移动原文件，退出自动恢复">
+                            <CheckBox x:Name="GuideCleanDesktopCheckBox" AutomationProperties.Name="隐藏 Windows 桌面图标"
+                                      Style="{StaticResource ToggleSwitchStyle}"/>
+                        </local:SettingsRow>
+                    </local:SettingsGroup>
+
+                    <TextBlock Margin="4,10,4,0" FontSize="11" Foreground="{DynamicResource SettingsFaintInkBrush}" TextWrapping="Wrap">
+                        <Run Text="城市优先查内置库；在线地名来自 "/>
+                        <Hyperlink NavigateUri="https://www.geonames.org/" RequestNavigate="CityAttribution_RequestNavigate">GeoNames</Hyperlink>
+                        <Run Text=" / "/>
+                        <Hyperlink NavigateUri="https://open-meteo.com/" RequestNavigate="CityAttribution_RequestNavigate">Open-Meteo</Hyperlink>
+                        <Run Text="（"/>
+                        <Hyperlink NavigateUri="https://creativecommons.org/licenses/by/4.0/" RequestNavigate="CityAttribution_RequestNavigate">CC BY 4.0</Hyperlink>
+                        <Run Text="），备用 © "/>
+                        <Hyperlink NavigateUri="https://www.openstreetmap.org/copyright" RequestNavigate="CityAttribution_RequestNavigate">OpenStreetMap 贡献者</Hyperlink>
+                        <Run Text="。"/>
+                    </TextBlock>
                 </StackPanel>
-            </StackPanel>
-        </ScrollViewer>
 
-        <!-- 4. Mode -->
-        <ScrollViewer x:Name="ModeStep" Grid.Row="1" Margin="0,16,0,0" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
-            <StackPanel>
-                <RadioButton x:Name="NativeModeRadio" GroupName="Mode" IsChecked="True">
-                    <StackPanel>
-                        <TextBlock FontWeight="SemiBold" Text="Windows 原生"/>
-                        <TextBlock Style="{StaticResource NoteStyle}" Text="不显示 Dock，任务栏保持系统默认。"/>
+                <!-- 第 3 步：常用应用与开机启动（按模式自适应） -->
+                <StackPanel x:Name="EntriesStep" Visibility="Collapsed">
+                    <StackPanel x:Name="DockAppsSection">
+                        <TextBlock x:Name="EntriesStatusText" Margin="2,0,0,8" Style="{StaticResource CaptionStyle}"/>
+                        <Border Style="{StaticResource SettingsPanelStyle}" Padding="14,10">
+                            <UniformGrid x:Name="EntryRows" Columns="2"/>
+                        </Border>
                     </StackPanel>
-                </RadioButton>
-                <RadioButton x:Name="HybridModeRadio" Margin="0,12,0,0" GroupName="Mode">
-                    <StackPanel>
-                        <TextBlock FontWeight="SemiBold" Text="冰蓝混合"/>
-                        <TextBlock Style="{StaticResource NoteStyle}" Text="显示冰蓝 Dock，任务栏透明。"/>
-                    </StackPanel>
-                </RadioButton>
-                <RadioButton x:Name="AppleModeRadio" Margin="0,12,0,0" GroupName="Mode">
-                    <StackPanel>
-                        <TextBlock FontWeight="SemiBold" Text="苹果式"/>
-                        <TextBlock Style="{StaticResource NoteStyle}" Text="显示顶部信息条和冰蓝 Dock，任务栏隐藏，按 Win 键唤出。"/>
-                    </StackPanel>
-                </RadioButton>
-                <TextBlock x:Name="DockNoteText"
-                           Margin="0,14,0,0"
-                           Visibility="Collapsed"
-                           Style="{StaticResource NoteStyle}"/>
-                <CheckBox x:Name="StartupCheckBox"
-                          Margin="0,20,0,0"
-                          Content="登录 Windows 时启动冰蓝桌面"/>
-                <CheckBox x:Name="OpenSettingsCheckBox"
-                          Margin="0,10,0,0"
-                          Content="进入桌面后打开设置中心"/>
-            </StackPanel>
-        </ScrollViewer>
+                    <Border x:Name="NativeNoDockNotice" Style="{StaticResource SettingsPanelStyle}" Padding="16,12" Visibility="Collapsed">
+                        <TextBlock Style="{StaticResource CaptionStyle}" Text="当前方案保持 Windows 原生任务栏（不启用 Dock），之后随时可在设置中心开启。"/>
+                    </Border>
 
-        <Grid Grid.Row="2" Margin="0,16,0,0">
-            <Button x:Name="SkipButton" HorizontalAlignment="Left" Content="跳过引导" Click="Skip_Click"/>
-            <StackPanel HorizontalAlignment="Right" Orientation="Horizontal">
-                <Button x:Name="BackButton" Content="上一步" Click="Back_Click"/>
-                <Button x:Name="NextButton"
-                        Margin="8,0,0,0"
-                        MinWidth="110"
-                        Style="{StaticResource AccentButtonStyle}"
-                        Content="下一步"
-                        Click="Next_Click"/>
-            </StackPanel>
+                    <local:SettingsGroup Margin="0,12,0,0">
+                        <local:SettingsRow Header="在文件收纳盒添加「下载」入口">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock x:Name="DownloadsFolderText" MaxWidth="260" Margin="0,0,10,0" VerticalAlignment="Center"
+                                           TextTrimming="CharacterEllipsis" Style="{StaticResource CaptionStyle}"/>
+                                <Button x:Name="ChooseDownloadsButton" Margin="0,0,10,0" Content="更改…" Click="ChooseDownloads_Click"/>
+                                <CheckBox x:Name="DownloadsCheckBox" IsChecked="True" Style="{StaticResource ToggleSwitchStyle}"
+                                          AutomationProperties.Name="在文件收纳盒中添加下载入口"/>
+                            </StackPanel>
+                        </local:SettingsRow>
+                        <local:SettingsRow Header="登录 Windows 时自动启动冰蓝桌面">
+                            <CheckBox x:Name="StartupCheckBox" Style="{StaticResource ToggleSwitchStyle}"
+                                      AutomationProperties.Name="登录 Windows 时启动冰蓝桌面"/>
+                        </local:SettingsRow>
+                    </local:SettingsGroup>
+                </StackPanel>
+
+                <!-- 第 4 步：30 秒上手须知 -->
+                <StackPanel x:Name="ReadyStep" Visibility="Collapsed">
+                    <Border Style="{StaticResource ReadyTipCardStyle}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Border Style="{StaticResource ModuleTileIconBadgeStyle}" Margin="0,0,14,0">
+                                <TextBlock FontFamily="{StaticResource SettingsIconFont}" FontSize="16"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource IceActionBrush}" Text="&#xE713;"/>
+                            </Border>
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                <TextBlock FontSize="14.5" FontWeight="SemiBold" Text="随时打开设置"/>
+                                <TextBlock Margin="0,3,0,0" Style="{StaticResource CaptionStyle}"
+                                           Text="点击系统托盘（或顶部信息条）中的冰蓝图标即可打开设置，在「桌面模块」开关任意组件。"/>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <Border Style="{StaticResource ReadyTipCardStyle}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Border Style="{StaticResource ModuleTileIconBadgeStyle}" Margin="0,0,14,0">
+                                <TextBlock FontFamily="{StaticResource SettingsIconFont}" FontSize="16"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource IceActionBrush}" Text="&#xE7C2;"/>
+                            </Border>
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                <TextBlock FontSize="14.5" FontWeight="SemiBold" Text="直接调整桌面卡片"/>
+                                <TextBlock Margin="0,3,0,0" Style="{StaticResource CaptionStyle}"
+                                           Text="拖动卡片空白区域移动位置，拖动边缘缩放尺寸；右键任意卡片可锁定位置或隐藏。"/>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <Border Style="{StaticResource ReadyTipCardStyle}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Border Style="{StaticResource ModuleTileIconBadgeStyle}" Margin="0,0,14,0">
+                                <TextBlock FontFamily="{StaticResource SettingsIconFont}" FontSize="16"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource IceActionBrush}" Text="&#xE72E;"/>
+                            </Border>
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                <TextBlock FontSize="14.5" FontWeight="SemiBold" Text="安全与自动恢复"/>
+                                <TextBlock x:Name="ReadyModeTipText" Margin="0,3,0,0" Style="{StaticResource CaptionStyle}"/>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <CheckBox x:Name="OpenSettingsCheckBox" Margin="4,6,0,0" Content="进入桌面后打开设置中心"/>
+                </StackPanel>
+            </Grid>
+
+            <!-- 底部操作栏（强制模式无跳过按钮） -->
+            <Grid Grid.Row="2" Margin="0,16,0,0">
+                <StackPanel HorizontalAlignment="Left" Orientation="Horizontal">
+                    <Button x:Name="ImportThemeButton" Style="{StaticResource GhostButtonStyle}" Content="导入主题包…" Click="ImportTheme_Click"/>
+                    <Button x:Name="CancelReplayButton" Visibility="Collapsed" Content="取消" Click="CancelReplay_Click"/>
+                </StackPanel>
+                <StackPanel HorizontalAlignment="Right" Orientation="Horizontal">
+                    <Button x:Name="BackButton" Content="上一步" Click="Back_Click"/>
+                    <Button x:Name="NextButton" Margin="10,0,0,0" MinWidth="128" Style="{StaticResource AccentButtonStyle}"
+                            Content="下一步" Click="Next_Click"/>
+                </StackPanel>
+            </Grid>
+        </Grid>
+
+        <!-- 强制引导关闭拦截确认浮层（允许继续或退出软件，但绝不跳过） -->
+        <Grid x:Name="ExitConfirmOverlay" Background="#80000000" Visibility="Collapsed">
+            <Border Width="400" Padding="24,20" HorizontalAlignment="Center" VerticalAlignment="Center"
+                    Background="{DynamicResource SettingsPopupBrush}"
+                    BorderBrush="{DynamicResource SettingsPopupBorderBrush}"
+                    BorderThickness="1" CornerRadius="16">
+                <StackPanel>
+                    <TextBlock FontSize="17" FontWeight="SemiBold" Text="尚未完成初始引导"/>
+                    <TextBlock Margin="0,8,0,0" Style="{StaticResource CaptionStyle}"
+                               Text="完成引导仅需约 30 秒，完成后将按你的选择启动冰蓝桌面。也可以先退出，下次打开继续引导。"/>
+                    <StackPanel Margin="0,20,0,0" HorizontalAlignment="Right" Orientation="Horizontal">
+                        <Button x:Name="ConfirmExitAppButton" Style="{StaticResource DangerButtonStyle}"
+                                Content="退出冰蓝桌面" Click="ConfirmExitApp_Click"/>
+                        <Button x:Name="ContinueOnboardingButton" Margin="10,0,0,0" Style="{StaticResource AccentButtonStyle}"
+                                Content="继续完成设置" Click="ContinueOnboarding_Click"/>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
         </Grid>
     </Grid>
 </Window>

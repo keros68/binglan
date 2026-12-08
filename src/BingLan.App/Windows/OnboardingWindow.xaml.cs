@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using BingLan.App.Themes;
 using BingLan.Core.Dock;
 using BingLan.Core.Models;
@@ -15,117 +16,267 @@ using Orientation = System.Windows.Controls.Orientation;
 namespace BingLan.App.Windows;
 
 /// <summary>
-/// First-run guide: layout or theme, greeting and weather city, starter apps for the
-/// dock, desktop mode and startup. Each step applies right away; skipping or closing
-/// keeps whatever was already applied and does not show the guide again.
+/// Mandatory first-run onboarding guide (and replayable setup wizard from Settings).
+/// On fresh installs, settings are committed once at completion and closing early prompts
+/// the user to either continue or exit cleanly without marking onboarding completed.
 /// </summary>
 public partial class OnboardingWindow : Window
 {
-    private static readonly string[] StepTitles = ["选择桌面", "称呼与天气", "常用入口", "桌面模式"];
+    private static readonly string[] StepSubtitles =
+    [
+        "选一套最顺手的桌面形态，之后随时可在设置中心切换。",
+        "可选填写称呼与天气城市；所有内容仅保存在本机。",
+        "为你自动匹配常用应用，完成即可一键启动。",
+        "了解这三条，日常使用更顺手。"
+    ];
+
     private readonly OnboardingActions _actions;
     private readonly FrameworkElement[] _steps;
+    private readonly Border[] _stepChips;
+    private readonly TextBlock[] _stepChipTexts;
     private readonly List<EntryRow> _entryRows = [];
     private CancellationTokenSource? _searchCancellation;
     private int _step;
     private bool _themeImported;
     private bool _completed;
+    private bool _confirmedExit;
+    private string? _selectedMonitorKey;
+    private bool _monitorChangedByUser;
     private string? _downloadsFolder;
 
     public OnboardingWindow(OnboardingActions actions)
     {
         _actions = actions;
+        AccessibilityThemeManager.EnsureInitialized();
         InitializeComponent();
-        _steps = [DesktopStep, PersonalStep, EntriesStep, ModeStep];
-        MonitorSelector.ItemsSource = actions.Monitors;
-        MonitorSelector.SelectedItem = actions.Monitors.FirstOrDefault(monitor => monitor.IsPrimary)
-            ?? actions.Monitors.FirstOrDefault();
-        MonitorSelector.IsEnabled = actions.Monitors.Count > 1;
-        DisplaySummaryText.Text = actions.Monitors.Count == 0
-            ? "没有读取到显示器信息"
-            : "卡片放在主显示器；所选显示器用于冰蓝 Dock。缩放沿用 Windows 显示设置，列表中已标出。";
-        SetDownloadsFolder(actions.DownloadsFolder);
-        var defaults = DesktopExperienceRules.CreateDefault();
-        QuietPresetThumb.Source = ThemePreviewRenderer.RenderPreset(DesktopLayoutPreset.QuietInformation, defaults);
-        GlacierPresetThumb.Source = ThemePreviewRenderer.RenderPreset(DesktopLayoutPreset.GlacierWorkbench, defaults);
-        ApplePresetThumb.Source = ThemePreviewRenderer.RenderPreset(DesktopLayoutPreset.TransparentApple, defaults);
+        ApplyWindowTheme();
+        SourceInitialized += (_, _) => ApplyWindowTheme();
+
+        _steps = [StyleStep, PersonalStep, EntriesStep, ReadyStep];
+        _stepChips = [StepChip0, StepChip1, StepChip2, StepChip3];
+        _stepChipTexts = [StepChipText0, StepChipText1, StepChipText2, StepChipText3];
+
+        // Mode & glass defaults (fresh install defaults to AppleStyle per OnboardingFlowRules).
+        AppleModeRadio.IsChecked = actions.InitialDesktopMode == DesktopMode.AppleStyle;
+        HybridModeRadio.IsChecked = actions.InitialDesktopMode == DesktopMode.IceBlueHybrid;
+        NativeModeRadio.IsChecked = actions.InitialDesktopMode == DesktopMode.WindowsNative;
+        GuideGlassLightRadio.IsChecked = actions.InitialGlassMode == GlassMode.Light;
+        GuideGlassDarkRadio.IsChecked = actions.InitialGlassMode == GlassMode.Dark;
+        GuideGlassClearRadio.IsChecked = actions.InitialGlassMode == GlassMode.Clear;
+
+        // Multi-screen picker only appears when multiple displays exist.
+        if (actions.Monitors.Count > 1)
+        {
+            MonitorRow.Visibility = Visibility.Visible;
+            MonitorSelector.ItemsSource = actions.Monitors;
+            MonitorSelector.SelectedItem = actions.Monitors.FirstOrDefault(monitor => monitor.IsPrimary)
+                ?? actions.Monitors.FirstOrDefault();
+        }
+
         GreetingNameEditor.Text = actions.GreetingName;
+        if (!string.IsNullOrWhiteSpace(actions.CurrentWeatherCity))
+        {
+            CitySearchStatusText.Text = $"当前城市：{actions.CurrentWeatherCity}";
+            CitySearchStatusText.Visibility = Visibility.Visible;
+        }
+        GuideCleanDesktopRow.Visibility = actions.CanCleanDesktop ? Visibility.Visible : Visibility.Collapsed;
+        GuideCleanDesktopCheckBox.IsChecked = actions.InitialCleanDesktop;
+
+        SetDownloadsFolder(actions.DownloadsFolder);
+        // A replay adds the downloads entry again only when the user ticks it.
+        DownloadsCheckBox.IsChecked &= actions.IsMandatory;
         StartupCheckBox.IsEnabled = actions.CanChangeStartup;
-        StartupCheckBox.IsChecked = actions.CanChangeStartup;
+        StartupCheckBox.IsChecked = actions.CanChangeStartup && actions.InitialStartupEnabled;
+        CancelReplayButton.Visibility = actions.IsMandatory ? Visibility.Collapsed : Visibility.Visible;
+
         ShowStep(0);
         Loaded += async (_, _) => await LoadEntriesAsync();
         Closing += OnClosing;
     }
 
+    private DesktopMode SelectedDesktopMode =>
+        HybridModeRadio?.IsChecked == true
+            ? DesktopMode.IceBlueHybrid
+            : NativeModeRadio?.IsChecked == true
+                ? DesktopMode.WindowsNative
+                : DesktopMode.AppleStyle;
+
+    private GlassMode SelectedGlassMode =>
+        GuideGlassDarkRadio?.IsChecked == true
+            ? GlassMode.Dark
+            : GuideGlassClearRadio?.IsChecked == true
+                ? GlassMode.Clear
+                : GlassMode.Light;
+
+    private void ApplyWindowTheme()
+    {
+        var dark = AccessibilityThemeManager.IsDarkAppMode && !AccessibilityThemeManager.IsHighContrastEnabled;
+        var translucent = new WindowInteropHelper(this).Handle != IntPtr.Zero
+            && SettingsBackdrop.Apply(this, dark);
+        SettingsPalette.Apply(
+            Resources,
+            AccessibilityThemeManager.IsHighContrastEnabled,
+            dark,
+            translucent: translucent,
+            includeShared: true);
+    }
+
+    private void ModeChoice_Changed(object sender, RoutedEventArgs e)
+    {
+        if (IsLoaded && _step == (int)OnboardingStep.Style)
+        {
+            UpdateReadyTipText();
+        }
+    }
+
     private void ShowStep(int step)
     {
-        _step = step;
+        _step = Math.Clamp(step, 0, _steps.Length - 1);
         for (var index = 0; index < _steps.Length; index++)
         {
-            _steps[index].Visibility = index == step ? Visibility.Visible : Visibility.Collapsed;
+            _steps[index].Visibility = index == _step ? Visibility.Visible : Visibility.Collapsed;
+            UpdateStepChip(index);
         }
-        StepText.Text = $"第 {step + 1} 步，共 {_steps.Length} 步";
-        if (step == _steps.Length - 1)
+
+        var currentStep = (OnboardingStep)_step;
+        var mode = SelectedDesktopMode;
+        StepText.Text = $"第 {_step + 1} / {_steps.Length} 步";
+        StepTitleText.Text = OnboardingFlowRules.GetStepTitle(currentStep, mode);
+        StepSubtitleText.Text = StepSubtitles[_step];
+
+        // Importing applies the theme to the live desktop at once, which the first-run guide
+        // has not started yet; it stays available from the settings and when replaying.
+        ImportThemeButton.Visibility = _step == 0 && !_actions.IsMandatory
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+
+        if (currentStep == OnboardingStep.StarterApps)
         {
-            // Apps picked in the previous step only show once a mode with the dock is chosen.
-            var pinned = _entryRows.Count(row => row.CheckBox.IsChecked == true && row.App is not null);
-            DockNoteText.Text = $"已选的 {pinned} 个应用会固定到冰蓝 Dock；选择“冰蓝混合”或“苹果式”后 Dock 才会显示。";
-            DockNoteText.Visibility = pinned > 0 ? Visibility.Visible : Visibility.Collapsed;
+            var showDockApps = OnboardingFlowRules.IncludesDockStarterApps(mode);
+            DockAppsSection.Visibility = showDockApps ? Visibility.Visible : Visibility.Collapsed;
+            NativeNoDockNotice.Visibility = showDockApps ? Visibility.Collapsed : Visibility.Visible;
         }
-        StepTitleText.Text = StepTitles[step];
-        BackButton.IsEnabled = step > 0;
-        NextButton.Content = step == _steps.Length - 1 ? "进入桌面" : "下一步";
+        else if (currentStep == OnboardingStep.Ready)
+        {
+            UpdateReadyTipText();
+        }
+
+        BackButton.Visibility = _step > 0 ? Visibility.Visible : Visibility.Collapsed;
+        NextButton.Content = _step == _steps.Length - 1 ? "开始使用冰蓝桌面" : "下一步";
+    }
+
+    private void UpdateReadyTipText()
+    {
+        if (ReadyModeTipText is not null)
+        {
+            ReadyModeTipText.Text = OnboardingFlowRules.GetModeTipForReadyStep(SelectedDesktopMode);
+        }
+    }
+
+    private void UpdateStepChip(int index)
+    {
+        var chip = _stepChips[index];
+        var text = _stepChipTexts[index];
+        var label = OnboardingFlowRules.GetShortStepLabel((OnboardingStep)index);
+        if (index < _step)
+        {
+            text.Text = $"✓ {label}";
+            chip.SetResourceReference(Border.BackgroundProperty, "SettingsAccentSoftBrush");
+            chip.SetResourceReference(Border.BorderBrushProperty, "SettingsCardBorderBrush");
+            text.SetResourceReference(TextBlock.ForegroundProperty, "IceActionBrush");
+            text.FontWeight = FontWeights.Medium;
+        }
+        else if (index == _step)
+        {
+            text.Text = $"{index + 1} {label}";
+            chip.SetResourceReference(Border.BackgroundProperty, "SettingsAccentFillBrush");
+            chip.BorderBrush = System.Windows.Media.Brushes.Transparent;
+            text.SetResourceReference(TextBlock.ForegroundProperty, "IceActionTextBrush");
+            text.FontWeight = FontWeights.SemiBold;
+        }
+        else
+        {
+            text.Text = $"{index + 1} {label}";
+            chip.SetResourceReference(Border.BackgroundProperty, "SettingsPillTrackBrush");
+            chip.SetResourceReference(Border.BorderBrushProperty, "SettingsCardBorderBrush");
+            text.SetResourceReference(TextBlock.ForegroundProperty, "IceMutedInkBrush");
+            text.FontWeight = FontWeights.Normal;
+        }
     }
 
     private void Next_Click(object sender, RoutedEventArgs e)
     {
-        switch (_step)
+        if (_step < _steps.Length - 1)
         {
-            case 0 when !_themeImported:
-                _actions.ApplyPreset(GlacierPresetRadio.IsChecked == true
-                    ? DesktopLayoutPreset.GlacierWorkbench
-                    : ApplePresetRadio.IsChecked == true
-                        ? DesktopLayoutPreset.TransparentApple
-                        : DesktopLayoutPreset.QuietInformation);
-                break;
-            case 1:
-                _actions.ApplyGreetingName(GreetingNameEditor.Text.Trim());
-                if (CityResultsList.SelectedItem is CitySearchResult city)
-                {
-                    _actions.ApplyCity(city);
-                }
-                break;
-            case 2:
-                _actions.ApplyEntries(
-                    _entryRows
-                        .Where(row => row.CheckBox.IsChecked == true && row.App is not null)
-                        .Select(row => row.App!)
-                        .ToList(),
-                    DownloadsCheckBox.IsChecked == true ? _downloadsFolder : null);
-                break;
-            case 3:
-                _actions.ApplyDesktopMode(HybridModeRadio.IsChecked == true
-                    ? DesktopMode.IceBlueHybrid
-                    : AppleModeRadio.IsChecked == true
-                        ? DesktopMode.AppleStyle
-                        : DesktopMode.WindowsNative);
-                if (_actions.CanChangeStartup)
-                {
-                    _actions.SetStartupEnabled(StartupCheckBox.IsChecked == true);
-                }
-                Finish();
-                return;
+            ShowStep(_step + 1);
+            return;
         }
 
-        ShowStep(_step + 1);
+        CommitAndFinish();
     }
 
     private void Back_Click(object sender, RoutedEventArgs e) => ShowStep(Math.Max(0, _step - 1));
 
-    private void Skip_Click(object sender, RoutedEventArgs e) => Finish();
-
-    private void Finish()
+    private void CancelReplay_Click(object sender, RoutedEventArgs e)
     {
-        MarkCompleted();
+        _confirmedExit = true;
+        Close();
+    }
+
+    private void CommitAndFinish()
+    {
+        var mode = SelectedDesktopMode;
+        // A replay keeps the current desktop for anything left as it was; only choices the
+        // user changed in the guide are applied.
+        var modeChanged = OnboardingFlowRules.ShouldApplyChoice(_actions.IsMandatory, mode, _actions.InitialDesktopMode);
+        var glassChanged = OnboardingFlowRules.ShouldApplyChoice(_actions.IsMandatory, SelectedGlassMode, _actions.InitialGlassMode);
+        if ((_actions.IsMandatory && _selectedMonitorKey is not null) || _monitorChangedByUser)
+        {
+            _actions.ApplyMonitor(_selectedMonitorKey);
+        }
+        if (!_themeImported)
+        {
+            if (modeChanged)
+            {
+                _actions.ApplyPreset(OnboardingFlowRules.RecommendedPresetForMode(mode));
+            }
+            if (glassChanged)
+            {
+                _actions.ApplyGlassMode(SelectedGlassMode);
+            }
+        }
+
+        _actions.ApplyGreetingName(GreetingNameEditor.Text.Trim());
+        if (CityResultsList.SelectedItem is CitySearchResult city)
+        {
+            _actions.ApplyCity(city);
+        }
+
+        var pinnedApps = OnboardingFlowRules.IncludesDockStarterApps(mode)
+            ? _entryRows
+                .Where(row => row.CheckBox.IsChecked == true && row.App is not null)
+                .Select(row => row.App!)
+                .ToList()
+            : [];
+        _actions.ApplyEntries(pinnedApps, DownloadsCheckBox.IsChecked == true ? _downloadsFolder : null);
+        if (modeChanged)
+        {
+            _actions.ApplyDesktopMode(mode);
+        }
+
+        if (_actions.CanCleanDesktop)
+        {
+            _actions.ApplyCleanDesktop(GuideCleanDesktopCheckBox.IsChecked == true);
+        }
+        var startupEnabled = StartupCheckBox.IsChecked == true;
+        if (_actions.CanChangeStartup
+            && (_actions.IsMandatory || startupEnabled != _actions.InitialStartupEnabled))
+        {
+            _actions.SetStartupEnabled(startupEnabled);
+        }
+
+        _completed = true;
+        _actions.Complete();
         Close();
         if (OpenSettingsCheckBox.IsChecked == true)
         {
@@ -133,34 +284,46 @@ public partial class OnboardingWindow : Window
         }
     }
 
-    private void MarkCompleted()
-    {
-        if (_completed)
-        {
-            return;
-        }
-        _completed = true;
-        _actions.Complete();
-    }
-
     private void OnClosing(object? sender, CancelEventArgs e)
     {
+        var action = OnboardingFlowRules.EvaluateCloseAttempt(_actions.IsMandatory, _completed, _confirmedExit);
+        if (action == OnboardingCloseAction.PromptContinueOrExit)
+        {
+            e.Cancel = true;
+            ExitConfirmOverlay.Visibility = Visibility.Visible;
+            ContinueOnboardingButton.Focus();
+            return;
+        }
+
         _searchCancellation?.Cancel();
-        MarkCompleted();
     }
 
-    private void MonitorSelector_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    private void ContinueOnboarding_Click(object sender, RoutedEventArgs e)
+    {
+        ExitConfirmOverlay.Visibility = Visibility.Collapsed;
+    }
+
+    private void ConfirmExitApp_Click(object sender, RoutedEventArgs e)
+    {
+        _confirmedExit = true;
+        ExitConfirmOverlay.Visibility = Visibility.Collapsed;
+        Close();
+        _actions.ExitApp();
+    }
+
+    private void MonitorSelector_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (MonitorSelector.SelectedItem is OnboardingMonitor monitor)
         {
-            _actions.ApplyMonitor(monitor.MonitorKey);
+            _selectedMonitorKey = monitor.MonitorKey;
+            _monitorChangedByUser |= IsLoaded;
         }
     }
 
     private void SetDownloadsFolder(string? folder)
     {
         _downloadsFolder = folder;
-        DownloadsFolderText.Text = folder ?? "没有找到下载文件夹，请选择一个文件夹";
+        DownloadsFolderText.Text = folder ?? "未找到下载文件夹";
         DownloadsCheckBox.IsEnabled = folder is not null;
         DownloadsCheckBox.IsChecked = folder is not null;
     }
@@ -196,10 +359,12 @@ public partial class OnboardingWindow : Window
             if (preview.Package is null)
             {
                 ThemeStatusText.Text = preview.Error;
+                ThemeStatusText.Visibility = Visibility.Visible;
                 return;
             }
 
             ThemeStatusText.Text = "正在匹配本机应用…";
+            ThemeStatusText.Visibility = Visibility.Visible;
             var outcome = await _actions.ImportTheme(dialog.FileName);
             ThemeStatusText.Text = outcome.Message;
             _themeImported = outcome.Succeeded;
@@ -208,6 +373,7 @@ public partial class OnboardingWindow : Window
             or System.Runtime.InteropServices.COMException)
         {
             ThemeStatusText.Text = $"导入未完成：{exception.Message}";
+            ThemeStatusText.Visibility = Visibility.Visible;
         }
     }
 
@@ -237,7 +403,9 @@ public partial class OnboardingWindow : Window
         _searchCancellation = cancellation;
         SearchCityButton.IsEnabled = false;
         CityResultsList.ItemsSource = null;
+        CityResultsContainer.Visibility = Visibility.Collapsed;
         CitySearchStatusText.Text = "正在搜索…";
+        CitySearchStatusText.Visibility = Visibility.Visible;
         try
         {
             var outcome = await _actions.CitySearch.SearchAsync(CityQueryEditor.Text, cancellation.Token);
@@ -246,13 +414,19 @@ public partial class OnboardingWindow : Window
                 return;
             }
             CityResultsList.ItemsSource = outcome.Results;
-            CitySearchStatusText.Text = outcome.Results.Count > 0
-                ? "选中城市后点击“下一步”保存"
-                : outcome.Message;
+            if (outcome.Results.Count > 0)
+            {
+                CityResultsList.SelectedIndex = 0;
+                CityResultsContainer.Visibility = Visibility.Visible;
+                CitySearchStatusText.Text = "已选中首个匹配城市，也可在列表中改选。";
+            }
+            else
+            {
+                CitySearchStatusText.Text = outcome.Message;
+            }
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {
-            // A newer search or closing the guide cancels quietly.
         }
         finally
         {
@@ -267,7 +441,7 @@ public partial class OnboardingWindow : Window
 
     private async Task LoadEntriesAsync()
     {
-        EntriesStatusText.Text = "正在查找本机应用…";
+        EntriesStatusText.Text = "正在匹配本机常用应用…";
         IReadOnlyList<OnboardingEntry> entries;
         try
         {
@@ -276,7 +450,7 @@ public partial class OnboardingWindow : Window
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             System.Diagnostics.Debug.WriteLine($"查找本机应用失败：{exception}");
-            EntriesStatusText.Text = "没有能查找本机应用，之后可在 Dock 页手动添加。";
+            EntriesStatusText.Text = "未检测到常用应用，之后可在 Dock 设置中手动添加。";
             return;
         }
         EntryRows.Children.Clear();
@@ -284,18 +458,41 @@ public partial class OnboardingWindow : Window
         foreach (var entry in entries)
         {
             var row = new EntryRow(entry.Slot, entry.App);
+            if (!_actions.IsMandatory)
+            {
+                // A replay must not re-pin apps the user has since removed from the Dock.
+                row.CheckBox.IsChecked = false;
+            }
             _entryRows.Add(row);
             EntryRows.Children.Add(BuildRow(row));
         }
-        EntriesStatusText.Text = entries.Any(entry => entry.App is not null)
-            ? string.Empty
-            : "没有找到常用应用，可以点击“选择…”手动指定。";
+        var found = entries.Count(entry => entry.App is not null);
+        EntriesStatusText.Text = found > 0
+            ? $"已自动匹配 {found} 个常用应用，勾选后将固定到冰蓝 Dock："
+            : "未自动匹配到常用应用，可点击「选择…」手动指定。";
     }
 
     private FrameworkElement BuildRow(EntryRow row)
     {
-        var panel = new DockPanel { Margin = new Thickness(0, 6, 0, 0), LastChildFill = true };
-        var choose = new Button { Content = "选择…", Margin = new Thickness(12, 0, 0, 0) };
+        var border = new Border
+        {
+            Margin = new Thickness(4),
+            Padding = new Thickness(12, 8, 10, 8),
+            CornerRadius = new CornerRadius(10),
+            BorderThickness = new Thickness(1)
+        };
+        border.SetResourceReference(Border.BackgroundProperty, "SettingsSurfaceHoverBrush");
+        border.SetResourceReference(Border.BorderBrushProperty, "SettingsCardBorderBrush");
+
+        var panel = new DockPanel { LastChildFill = true };
+        var choose = new Button
+        {
+            Content = "选择…",
+            Padding = new Thickness(10, 3, 10, 3),
+            MinHeight = 28,
+            FontSize = 12,
+            Margin = new Thickness(8, 0, 0, 0)
+        };
         AutomationProperties.SetName(choose, $"为{AppSlotCatalog.GetName(row.Slot)}选择应用");
         DockPanel.SetDock(choose, System.Windows.Controls.Dock.Right);
         choose.Click += (_, _) => ChooseApp(row);
@@ -303,7 +500,8 @@ public partial class OnboardingWindow : Window
         row.CheckBox.VerticalAlignment = VerticalAlignment.Center;
         panel.Children.Add(row.CheckBox);
         row.Refresh();
-        return panel;
+        border.Child = panel;
+        return border;
     }
 
     private void ChooseApp(EntryRow row)
@@ -341,7 +539,7 @@ public partial class OnboardingWindow : Window
             CheckBox.IsEnabled = App is not null;
             CheckBox.Content = App is null
                 ? $"{AppSlotCatalog.GetName(Slot)}：未找到"
-                : $"{AppSlotCatalog.GetName(Slot)}：{App.DisplayName}";
+                : $"{AppSlotCatalog.GetName(Slot)} · {App.DisplayName}";
             AutomationProperties.SetName(CheckBox, $"固定{CheckBox.Content}");
         }
     }

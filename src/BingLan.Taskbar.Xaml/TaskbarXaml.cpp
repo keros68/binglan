@@ -858,12 +858,9 @@ extern "C" __declspec(dllexport) HRESULT __stdcall BingLanConnect(LPCWSTR mappin
         HRESULT result = E_NOINTERFACE;
         if (initialize)
         {
-            for (int i = 1; i <= 5; ++i)
-            {
-                const auto endpoint = L"VisualDiagConnection" + std::to_wstring(i);
-                result = initialize(endpoint.c_str(), processId, L"", physicalPath, TapClass, mappingName);
-                if (result != HRESULT_FROM_WIN32(ERROR_NOT_FOUND)) break;
-            }
+            // One call per Explorer process (AGENTS.md section 7 (d)): if this endpoint is
+            // unavailable the host falls back to blur instead of trying further endpoints.
+            result = initialize(L"VisualDiagConnection1", processId, L"", physicalPath, TapClass, mappingName);
         }
         FreeLibrary(xaml);
         return result;

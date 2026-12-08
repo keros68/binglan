@@ -1,7 +1,7 @@
 namespace BingLan.Core.Models;
 
 /// <summary>
-/// Describes one settings navigation page entry.
+/// Describes one top-level settings navigation page entry.
 /// </summary>
 public sealed record SettingsNavigationPageDescriptor(
     string PageKey,
@@ -17,32 +17,43 @@ public sealed record SettingsNavigationGroup(
     IReadOnlyList<SettingsNavigationPageDescriptor> Pages);
 
 /// <summary>
-/// Pure navigation structure, canonical page keys, legacy link/page normalization,
-/// and keyboard stepping rules for the settings window.
+/// Canonical navigation target resolved from any current or legacy deep link.
+/// </summary>
+public readonly record struct SettingsRoute(
+    string TopPage,
+    string? SubView,
+    string? Section);
+
+/// <summary>
+/// Pure navigation structure, canonical 4-page sidebar keys, single-level module subview routing,
+/// legacy link normalization, and keyboard stepping rules for the settings window.
 /// </summary>
 public static class SettingsNavigationRules
 {
+    // 4 canonical top-level sidebar pages
     public const string SchemePageKey = "Scheme";
-    public const string DisplaysPageKey = "Displays";
-    public const string ComponentsPageKey = "Components";
+    public const string ModulesPageKey = "Modules";
     public const string AppearancePageKey = "Appearance";
-    public const string DockPageKey = "Dock";
-    public const string TopBarPageKey = "TopBar";
-    public const string TaskbarPageKey = "Taskbar";
-    public const string LauncherPageKey = "Launcher";
-    public const string DiagnosticsPageKey = "Diagnostics";
     public const string GeneralPageKey = "General";
 
-    public const string DefaultPageKey = SchemePageKey;
+    // Single-level module detail subviews (opened inside Modules)
+    public const string ComponentsPageKey = "Components";
+    public const string TopBarPageKey = "TopBar";
+    public const string DockPageKey = "Dock";
+    public const string TaskbarPageKey = "Taskbar";
+    public const string LauncherPageKey = "Launcher";
+    public const string DisplaysPageKey = "Displays";
+
+    // Legacy keys retained for deep-link and persisted state compatibility
+    public const string DiagnosticsPageKey = "Diagnostics";
     public const string LegacyBarsPageKey = "Bars";
 
+    public const string DefaultPageKey = SchemePageKey;
     public const string MainGroupKey = "Main";
     public const string FooterGroupKey = "Footer";
 
     public static IReadOnlyList<SettingsNavigationGroup> Groups { get; } =
     [
-        // 首页在最上；随后按屏幕上的位置从上到下排桌面卡片、顶部信息、Dock、任务栏，
-        // 再是冰蓝总览和作用于以上各部分的「外观样式」；用得少的多屏设置在主体末尾，通用设置单独放最后。
         new(
             MainGroupKey,
             [
@@ -50,74 +61,57 @@ public static class SettingsNavigationRules
                     SchemePageKey,
                     MainGroupKey,
                     "桌面方案",
-                    "选一套方案，一次设好冰蓝 Dock、顶部信息条和 Windows 任务栏。之后可在左侧的「冰蓝 Dock」「顶部信息」「任务栏设置」页里单独微调。"),
+                    "选一套桌面方案，各项随时可在「桌面模块」单独调整。"),
                 new(
-                    ComponentsPageKey,
+                    ModulesPageKey,
                     MainGroupKey,
-                    "桌面卡片",
-                    "选择一张卡片，在右侧调整显示、内容和外观；修改立即生效。"),
-                new(
-                    TopBarPageKey,
-                    MainGroupKey,
-                    "顶部信息",
-                    "屏幕最上方的状态栏：显示哪些模块、常驻还是智能隐藏、多高。"),
-                new(
-                    DockPageKey,
-                    MainGroupKey,
-                    "冰蓝 Dock",
-                    "屏幕底部的应用栏：显示哪些应用、怎么出现、多大。"),
-                new(
-                    TaskbarPageKey,
-                    MainGroupKey,
-                    "任务栏设置",
-                    "系统任务栏的外观和隐藏方式：保持默认、透明、模糊或自动隐藏。"),
-                new(
-                    LauncherPageKey,
-                    MainGroupKey,
-                    "冰蓝总览",
-                    "快速找应用、翻常用文件夹的全局面板（按快捷键随时呼出）。也可从 Dock、顶部信息条搜索或托盘菜单打开。"),
+                    "桌面模块",
+                    "管理顶部信息条、冰蓝 Dock、任务栏、总览与桌面卡片。"),
                 new(
                     AppearancePageKey,
                     MainGroupKey,
-                    "外观样式",
-                    "所有桌面卡片、冰蓝总览卡、Dock 和顶部信息条默认跟随这里的共享外观；也可以在下方“各部分外观”单独调整。"),
-                new(
-                    DisplaysPageKey,
-                    MainGroupKey,
-                    "多屏设置",
-                    "选择屏幕，调整此屏的 Dock 和顶部信息条，或恢复离线档案。")
+                    "外观主题",
+                    "调整全局材质、配色、布局预设与主题包。")
             ]),
         new(
             FooterGroupKey,
             [
                 new(
-                    DiagnosticsPageKey,
-                    FooterGroupKey,
-                    "诊断反馈",
-                    "遇到本机偶发或难以描述的问题时，可复制脱敏诊断摘要，或导出完整日志压缩包通过邮件反馈。"),
-                new(
                     GeneralPageKey,
                     FooterGroupKey,
                     "通用设置",
-                    "开机启动、检查更新、全局快捷键、备份与数据管理。")
+                    "启动与更新、快捷键、备份与问题诊断。")
             ])
     ];
 
     public static IReadOnlyList<SettingsNavigationPageDescriptor> Pages { get; } =
         Groups.SelectMany(group => group.Pages).ToArray();
 
-    private static readonly Dictionary<string, string> CanonicalPageKeys = Pages.ToDictionary(
+    private static readonly Dictionary<string, string> CanonicalTopPageKeys = Pages.ToDictionary(
         page => page.PageKey,
         page => page.PageKey,
         StringComparer.OrdinalIgnoreCase);
 
+    private static readonly HashSet<string> ModuleSubViewKeys = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ComponentsPageKey,
+        TopBarPageKey,
+        DockPageKey,
+        TaskbarPageKey,
+        LauncherPageKey,
+        DisplaysPageKey
+    };
+
     public static bool IsKnownPageKey(string? pageKey) =>
-        !string.IsNullOrWhiteSpace(pageKey) && CanonicalPageKeys.ContainsKey(pageKey.Trim());
+        !string.IsNullOrWhiteSpace(pageKey) && CanonicalTopPageKeys.ContainsKey(pageKey.Trim());
+
+    public static bool IsModuleSubViewKey(string? key) =>
+        !string.IsNullOrWhiteSpace(key) && ModuleSubViewKeys.Contains(key.Trim());
 
     /// <summary>
-    /// Normalizes a persisted or requested settings page key:
-    /// maps legacy "Bars" to "Dock", falls back from unavailable "TopBar" to "Dock",
-    /// and falls back any null/unknown key to <see cref="DefaultPageKey"/>.
+    /// Normalizes a persisted or requested top-level settings page key to one of the 4 canonical
+    /// sidebar pages: legacy module pages map to <see cref="ModulesPageKey"/>, legacy diagnostics
+    /// maps to <see cref="GeneralPageKey"/>, and unknown keys fall back to <see cref="DefaultPageKey"/>.
     /// </summary>
     public static string NormalizePageKey(string? pageKey, bool topBarAvailable = true)
     {
@@ -127,30 +121,34 @@ public static class SettingsNavigationRules
         }
 
         var trimmed = pageKey.Trim();
-        if (string.Equals(trimmed, LegacyBarsPageKey, StringComparison.OrdinalIgnoreCase))
+        if (CanonicalTopPageKeys.TryGetValue(trimmed, out var canonical))
         {
-            return DockPageKey;
+            return canonical;
         }
 
-        if (CanonicalPageKeys.TryGetValue(trimmed, out var canonical))
+        if (EqualsIgnoreCase(trimmed, LegacyBarsPageKey)
+            || ModuleSubViewKeys.Contains(trimmed))
         {
-            return canonical == TopBarPageKey && !topBarAvailable
-                ? DockPageKey
-                : canonical;
+            return ModulesPageKey;
+        }
+
+        if (EqualsIgnoreCase(trimmed, DiagnosticsPageKey) || EqualsIgnoreCase(trimmed, "Feedback"))
+        {
+            return GeneralPageKey;
         }
 
         return DefaultPageKey;
     }
 
     /// <summary>
-    /// Resolves a current or legacy settings deep link to a canonical page key and optional section.
-    /// Unknown links fall back safely to <see cref="DefaultPageKey"/>.
+    /// Resolves any current or legacy settings deep link to its top-level page, optional
+    /// single-level module subview, and optional in-page section/tab key.
     /// </summary>
-    public static (string Page, string? Section) ResolveLink(string? link, bool topBarAvailable = true)
+    public static SettingsRoute ResolveRoute(string? link, bool topBarAvailable = true)
     {
         if (string.IsNullOrWhiteSpace(link))
         {
-            return (DefaultPageKey, null);
+            return new(DefaultPageKey, null, null);
         }
 
         var trimmed = link.Trim();
@@ -158,85 +156,98 @@ public static class SettingsNavigationRules
             || EqualsIgnoreCase(trimmed, "DesktopMode")
             || EqualsIgnoreCase(trimmed, "Overall"))
         {
-            return (SchemePageKey, null);
+            return new(SchemePageKey, null, null);
         }
 
         if (EqualsIgnoreCase(trimmed, "CleanDesktop"))
         {
-            return (SchemePageKey, "CleanDesktop");
+            return new(SchemePageKey, null, "CleanDesktop");
         }
 
-        if (EqualsIgnoreCase(trimmed, DisplaysPageKey))
+        if (EqualsIgnoreCase(trimmed, ModulesPageKey))
         {
-            return (DisplaysPageKey, null);
+            return new(ModulesPageKey, null, null);
         }
 
         if (EqualsIgnoreCase(trimmed, ComponentsPageKey))
         {
-            return (ComponentsPageKey, null);
+            return new(ModulesPageKey, ComponentsPageKey, null);
         }
 
-        if (EqualsIgnoreCase(trimmed, AppearancePageKey) || EqualsIgnoreCase(trimmed, "Cards"))
+        if (EqualsIgnoreCase(trimmed, DisplaysPageKey))
         {
-            return (AppearancePageKey, null);
-        }
-
-        if (EqualsIgnoreCase(trimmed, "Layout") || EqualsIgnoreCase(trimmed, "Theme"))
-        {
-            return (AppearancePageKey, "Layout");
+            return new(ModulesPageKey, DisplaysPageKey, null);
         }
 
         if (EqualsIgnoreCase(trimmed, LegacyBarsPageKey) || EqualsIgnoreCase(trimmed, DockPageKey))
         {
-            return (DockPageKey, null);
+            return new(ModulesPageKey, DockPageKey, null);
         }
 
         if (EqualsIgnoreCase(trimmed, TopBarPageKey))
         {
-            return (topBarAvailable ? TopBarPageKey : DockPageKey, null);
+            return new(ModulesPageKey, topBarAvailable ? TopBarPageKey : DockPageKey, null);
         }
 
         if (EqualsIgnoreCase(trimmed, TaskbarPageKey))
         {
-            return (TaskbarPageKey, null);
+            return new(ModulesPageKey, TaskbarPageKey, null);
         }
 
         if (EqualsIgnoreCase(trimmed, LauncherPageKey))
         {
-            return (LauncherPageKey, null);
+            return new(ModulesPageKey, LauncherPageKey, null);
         }
 
-        if (EqualsIgnoreCase(trimmed, DiagnosticsPageKey)
-            || EqualsIgnoreCase(trimmed, "Feedback"))
+        if (EqualsIgnoreCase(trimmed, AppearancePageKey) || EqualsIgnoreCase(trimmed, "Cards"))
         {
-            return (DiagnosticsPageKey, null);
+            return new(AppearancePageKey, null, null);
+        }
+
+        if (EqualsIgnoreCase(trimmed, "Layout") || EqualsIgnoreCase(trimmed, "Theme"))
+        {
+            return new(AppearancePageKey, null, "Layout");
+        }
+
+        if (EqualsIgnoreCase(trimmed, "Hotkeys"))
+        {
+            return new(GeneralPageKey, null, "Hotkeys");
+        }
+
+        if (EqualsIgnoreCase(trimmed, DiagnosticsPageKey) || EqualsIgnoreCase(trimmed, "Feedback"))
+        {
+            return new(GeneralPageKey, null, "Diagnostics");
+        }
+
+        if (EqualsIgnoreCase(trimmed, "Backup"))
+        {
+            return new(GeneralPageKey, null, "Backup");
+        }
+
+        if (EqualsIgnoreCase(trimmed, "Privacy"))
+        {
+            return new(GeneralPageKey, null, "Privacy");
         }
 
         if (EqualsIgnoreCase(trimmed, GeneralPageKey)
             || EqualsIgnoreCase(trimmed, "About")
             || EqualsIgnoreCase(trimmed, "Update"))
         {
-            return (GeneralPageKey, null);
+            return new(GeneralPageKey, null, null);
         }
 
-        if (EqualsIgnoreCase(trimmed, "Privacy"))
-        {
-            return (GeneralPageKey, "Privacy");
-        }
-
-        if (EqualsIgnoreCase(trimmed, "Backup"))
-        {
-            return (GeneralPageKey, "Backup");
-        }
-
-        return (DefaultPageKey, null);
+        return new(DefaultPageKey, null, null);
     }
 
     /// <summary>
-    /// Finds the next selectable navigation list index when moving up (-1) or down (+1),
-    /// skipping non-clickable group headers and hidden items. Returns <paramref name="currentIndex"/>
-    /// when already at the boundary (or -1 if no selectable item exists).
+    /// Backward-compatible tuple projection of <see cref="ResolveRoute"/>.
     /// </summary>
+    public static (string Page, string? Section) ResolveLink(string? link, bool topBarAvailable = true)
+    {
+        var route = ResolveRoute(link, topBarAvailable);
+        return (route.TopPage, route.SubView ?? route.Section);
+    }
+
     public static int FindNextSelectableIndex(IReadOnlyList<bool> isSelectable, int currentIndex, int direction)
     {
         ArgumentNullException.ThrowIfNull(isSelectable);

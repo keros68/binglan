@@ -9,47 +9,11 @@ namespace BingLan.App.Windows;
 public partial class SettingsWindow
 {
     private const string DefaultComponentStatusText = "修改后立即生效";
-    private static readonly TimeSpan QuickActionStatusDuration = TimeSpan.FromSeconds(4);
-
-    private DispatcherTimer? _quickActionStatusTimer;
     private string? _activeQuickActionFallbackStatus;
 
     private void InitializeQuickActions()
     {
-        if (SchemeQuickActionsWrapPanel is null)
-        {
-            return;
-        }
-
-        SchemeQuickActionsWrapPanel.Children.Clear();
-        var glyphStyle = TryFindResource("ButtonGlyphStyle") as Style;
-
-        foreach (var action in SettingsQuickActions.Items)
-        {
-            var content = new StackPanel { Orientation = Orientation.Horizontal };
-            var glyph = new TextBlock { Text = action.Glyph };
-            if (glyphStyle is not null)
-            {
-                glyph.Style = glyphStyle;
-            }
-
-            content.Children.Add(glyph);
-            content.Children.Add(new TextBlock
-            {
-                Text = action.Label,
-                VerticalAlignment = VerticalAlignment.Center
-            });
-
-            var button = new Button
-            {
-                Tag = action.Key,
-                Margin = new Thickness(0, 0, 8, 8),
-                Content = content
-            };
-            AutomationProperties.SetName(button, action.AutomationName);
-            button.Click += QuickActionButton_Click;
-            SchemeQuickActionsWrapPanel.Children.Add(button);
-        }
+        // Homepage quick actions were replaced by the Lume-style Modules Hub and compact status pills.
     }
 
     private void QuickActionButton_Click(object sender, RoutedEventArgs e)
@@ -164,43 +128,10 @@ public partial class SettingsWindow
 
     private void ShowQuickActionUnavailableStatus()
     {
-        if (SchemeQuickActionsStatusText is null)
-        {
-            return;
-        }
-
-        SchemeQuickActionsStatusText.Text = SettingsQuickActions.UnavailableStatusMessage;
-        SchemeQuickActionsStatusText.Visibility = Visibility.Visible;
-
-        if (_quickActionStatusTimer is null)
-        {
-            _quickActionStatusTimer = new DispatcherTimer(
-                QuickActionStatusDuration,
-                DispatcherPriority.Background,
-                (_, _) =>
-                {
-                    if (!_isClosed)
-                    {
-                        ClearQuickActionStatus();
-                    }
-                },
-                Dispatcher);
-        }
-
-        _quickActionStatusTimer.Stop();
-        _quickActionStatusTimer.Start();
     }
 
     private void ClearQuickActionStatus()
     {
-        _quickActionStatusTimer?.Stop();
-        if (SchemeQuickActionsStatusText is null)
-        {
-            return;
-        }
-
-        SchemeQuickActionsStatusText.Text = string.Empty;
-        SchemeQuickActionsStatusText.Visibility = Visibility.Collapsed;
     }
 
     private void ClearQuickActionFallbackStatus()
@@ -221,6 +152,5 @@ public partial class SettingsWindow
 
     private void StopQuickActionTimers()
     {
-        _quickActionStatusTimer?.Stop();
     }
 }

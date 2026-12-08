@@ -93,12 +93,17 @@ public partial class SettingsWindow
     private void EnsureTargetContainerVisible(FrameworkElement target)
     {
         string? scope = null;
+        string? tabKey = null;
         (FrameworkElement Page, string Tag, string Title)? owningPage = null;
         for (DependencyObject? node = target; node is not null; node = LogicalTreeHelper.GetParent(node))
         {
             if (scope is null && SettingsSearch.GetScope(node) is { Length: > 0 } foundScope)
             {
                 scope = foundScope;
+            }
+            if (tabKey is null && SettingsSearch.GetTabKey(node) is { Length: > 0 } foundTab)
+            {
+                tabKey = foundTab;
             }
 
             foreach (var page in SearchPages)
@@ -126,6 +131,10 @@ public partial class SettingsWindow
         if (scope is not null)
         {
             SelectSearchScope(scope, target);
+        }
+        if (tabKey is not null)
+        {
+            ActivateTab(tabKey);
         }
     }
 
@@ -163,9 +172,14 @@ public partial class SettingsWindow
 
     private void ExpandFoldsForElement(DependencyObject target)
     {
+        string? tabKey = null;
         var ancestorFolds = new List<Expander>();
         for (var node = target; node is not null; node = LogicalTreeHelper.GetParent(node))
         {
+            if (tabKey is null && SettingsSearch.GetTabKey(node) is { Length: > 0 } foundTab)
+            {
+                tabKey = foundTab;
+            }
             if (!ReferenceEquals(node, target) && node is Expander fold)
             {
                 ancestorFolds.Add(fold);
@@ -173,6 +187,15 @@ public partial class SettingsWindow
         }
 
         var targetName = (target as FrameworkElement)?.Name;
+        if (tabKey is null && SettingsTabRules.TryGetTabForSetting(targetName, out var mappedTab))
+        {
+            tabKey = mappedTab;
+        }
+        if (tabKey is not null)
+        {
+            ActivateTab(tabKey);
+        }
+
         ancestorFolds.Reverse();
         foreach (var fold in ancestorFolds)
         {
@@ -200,6 +223,10 @@ public partial class SettingsWindow
 
     private void ExpandFoldForSection(string? section)
     {
+        if (SettingsTabRules.ResolveTabForSection(section) is { } tabKey)
+        {
+            ActivateTab(tabKey);
+        }
         if (SettingsFoldRules.ResolveFoldForSection(section) is { } foldKey
             && FindName(foldKey) is Expander fold)
         {
@@ -209,14 +236,6 @@ public partial class SettingsWindow
 
     private void ResetComponentMoreFolds()
     {
-        if (ComponentMoreFold is not null)
-        {
-            ComponentMoreFold.IsExpanded = false;
-        }
-
-        if (SelectedWidgetMoreFold is not null)
-        {
-            SelectedWidgetMoreFold.IsExpanded = false;
-        }
+        // All component sections now use flat horizontal tabs instead of Expanders.
     }
 }

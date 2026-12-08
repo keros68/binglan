@@ -112,6 +112,8 @@ public sealed partial class WidgetCoordinator : IDisposable
     private AppState _state;
     private DesktopStyleState _lastAppliedStyle;
     private SettingsWindow? _settingsWindow;
+    private OnboardingWindow? _onboardingWindow;
+    private bool _desktopRuntimeStarted;
     private bool _isExiting;
     private bool _exitRequested;
     private bool _sessionEndingPending;
@@ -263,18 +265,6 @@ public sealed partial class WidgetCoordinator : IDisposable
     {
         _startup.UpgradeLegacyCommandIfEnabled();
         _trayIcon.Visible = true;
-        _cardRuntimeStarted = true;
-        EnsureUnclaimedDesktopBox();
-        SyncMultiScreenRuntime();
-        ApplyDisplayRecovery();
-        WindowScreenRecovery.SettleLayout();
-        // Catches offline deletions and populates the desktop view before live watcher updates.
-        ApplyFileBoxAutomation();
-        StartShellModulesAsync().ContinueWith(
-            task => StartupLog.Write($"启动未完成：{task.Exception?.GetBaseException().Message}"),
-            CancellationToken.None,
-            TaskContinuationOptions.OnlyOnFaulted,
-            TaskScheduler.Default);
         // Leaving high contrast puts the default row surface back; the material's one returns.
         AccessibilityThemeManager.HighContrastChanged += OnHighContrastChanged;
         _lastDisplayTopologyKey = ReadDisplayTopologyKey();
@@ -287,20 +277,59 @@ public sealed partial class WidgetCoordinator : IDisposable
             _edgeDock.ApplyAll();
             _desktopIconsWatcher.Rebind();
         };
+
+        if (OnboardingFlowRules.ShouldBlockInitialDesktopSurfaces(_showOnboarding, _state.OnboardingCompleted))
+        {
+            // Keep the first-run screen clean and uncluttered until the user finishes the mandatory guide.
+            ShowOnboarding(isMandatory: true);
+            return;
+        }
+
+        StartDesktopRuntime();
+    }
+
+    // Before the first-run guide finishes the desktop is not running yet; tray actions that
+    // would create or change desktop surfaces bring the guide forward instead.
+    private void RunWhenDesktopReady(Action action)
+    {
+        if (!_desktopRuntimeStarted)
+        {
+            ShowOnboarding(isMandatory: true);
+            return;
+        }
+        action();
+    }
+
+    private void StartDesktopRuntime()
+    {
+        if (_desktopRuntimeStarted)
+        {
+            return;
+        }
+        _desktopRuntimeStarted = true;
+        _cardRuntimeStarted = true;
+        EnsureUnclaimedDesktopBox();
+        SyncMultiScreenRuntime();
+        ApplyDisplayRecovery();
+        WindowScreenRecovery.SettleLayout();
+        // Catches offline deletions and populates the desktop view before live watcher updates.
+        ApplyFileBoxAutomation();
+        StartShellModulesAsync().ContinueWith(
+            task => StartupLog.Write($"启动未完成：{task.Exception?.GetBaseException().Message}"),
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted,
+            TaskScheduler.Default);
         _fullScreenWatcher.Start();
         _edgeDock.ApplyAll();
         _desktopSurfaceWatcher.Changed += OnDesktopSurfaceChanged;
         _desktopSurfaceWatcher.Start();
         _taskbarMinimizeFocusGuard.Start();
         SyncGlobalHotkeys();
+        // Display changes re-present the dock and cards, so they are only watched once the desktop runs.
         SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
         SystemEvents.SessionSwitch += OnSessionSwitch;
         WindowScreenRecovery.LayoutChanged += OnDisplayLayoutChanged;
         SaveNow();
-        if (_showOnboarding && !_state.OnboardingCompleted)
-        {
-            ShowOnboarding();
-        }
         System.Windows.Application.Current?.Dispatcher.BeginInvoke(
             DispatcherPriority.ContextIdle,
             () => UpdateLegacyRootNotice(allowAutoShow: true));
@@ -707,10 +736,29 @@ public sealed partial class WidgetCoordinator : IDisposable
         SaveNow();
     }
 
-    private void ShowOnboarding()
+    private void ShowOnboarding(bool isMandatory = true)
     {
+        if (_onboardingWindow is { IsVisible: true } existing)
+        {
+            if (existing.WindowState == WindowState.Minimized)
+            {
+                existing.WindowState = WindowState.Normal;
+            }
+            existing.Activate();
+            return;
+        }
+
+        var initialMode = isMandatory
+            ? OnboardingFlowRules.DefaultDesktopMode
+            : DesktopModeRules.Match(_state.Dock, _state.Taskbar, _state.TopBar).Mode;
         var guide = new OnboardingWindow(new OnboardingActions
         {
+            IsMandatory = isMandatory,
+            InitialDesktopMode = initialMode,
+            InitialGlassMode = _state.Style.Glass,
+            InitialCleanDesktop = _state.CleanDesktopEnabled,
+            CanCleanDesktop = IsCleanDesktopAvailable(),
+            CurrentWeatherCity = InformationState().WeatherCity,
             CitySearch = _citySearchService,
             Monitors = MonitorIdentityResolver.ResolveConnected()
                 .Where(monitor => monitor.IsPrimary || monitor.IsPersistentIdentity)
@@ -721,23 +769,112 @@ public sealed partial class WidgetCoordinator : IDisposable
             {
                 _state.Dock.MonitorKey = monitorKey;
                 _state.Dock.MonitorDeviceName = null;
-                _dock.Apply();
+                if (_desktopRuntimeStarted)
+                {
+                    _dock.Apply();
+                }
                 ScheduleSave();
             },
             DownloadsFolder = Interop.KnownFolders.GetDownloadsPath() is { } downloads && Directory.Exists(downloads) ? downloads : null,
             GreetingName = InformationState().GreetingName,
             CanChangeStartup = _startup.CanModify,
+            InitialStartupEnabled = !_startup.CanModify || _startup.IsEnabled() || isMandatory,
             ApplyPreset = preset =>
             {
                 _state.DesktopExperience.ActivePreset = preset;
-                ApplyLayoutPreset(_state.DesktopExperience);
+                if (_desktopRuntimeStarted)
+                {
+                    ApplyLayoutPreset(_state.DesktopExperience);
+                }
+            },
+            ApplyGlassMode = glass =>
+            {
+                _state.Style.Glass = glass;
+                if (glass == GlassMode.Clear)
+                {
+                    DesktopStyleRules.ApplyRecommendedClearLook(_state.Style);
+                }
+                if (_desktopRuntimeStarted)
+                {
+                    ApplyGlass();
+                    ApplyStyle();
+                }
+            },
+            ApplyCleanDesktop = enabled =>
+            {
+                if (_desktopRuntimeStarted)
+                {
+                    if (_state.CleanDesktopEnabled != enabled)
+                    {
+                        _ = SetCleanDesktopAsync(enabled);
+                    }
+                }
+                else
+                {
+                    _state.CleanDesktopEnabled = enabled;
+                }
             },
             ReadTheme = ReadTheme,
             ImportTheme = ImportThemeAsync,
-            ApplyGreetingName = name => ApplyGreeting(name, InformationState().Use24HourClock),
-            ApplyCity = ApplyCity,
+            ApplyGreetingName = name =>
+            {
+                var info = InformationState();
+                info.GreetingName = name;
+                if (_desktopRuntimeStarted)
+                {
+                    ApplyGreeting(name, info.Use24HourClock);
+                }
+            },
+            ApplyCity = city =>
+            {
+                var info = InformationState();
+                info.WeatherCity = city.DisplayName;
+                info.WeatherLatitude = city.Latitude;
+                info.WeatherLongitude = city.Longitude;
+                if (_desktopRuntimeStarted)
+                {
+                    ApplyCity(city);
+                }
+            },
             DetectEntries = DetectStarterEntriesAsync,
-            ApplyEntries = ApplyStarterEntries,
+            ApplyEntries = (apps, downloadsFolder) =>
+            {
+                foreach (var app in apps)
+                {
+                    DockPinRules.Pin(_state.Dock, app);
+                }
+                if (downloadsFolder is { } dl && Directory.Exists(dl))
+                {
+                    var box = _state.FileBoxes.FirstOrDefault();
+                    if (box is null)
+                    {
+                        if (_desktopRuntimeStarted)
+                        {
+                            AddRootFileBox();
+                            box = _state.FileBoxes[^1];
+                        }
+                        else
+                        {
+                            box = new FileBoxState { Title = "常用文件" };
+                            _state.FileBoxes.Add(box);
+                        }
+                    }
+                    var window = _windows.OfType<FileBoxWindow>().FirstOrDefault(candidate => candidate.State.Id == box.Id);
+                    if (window is not null)
+                    {
+                        _ = window.AddNamedEntryAsync(dl, "下载");
+                    }
+                    else
+                    {
+                        FileMappingService.AddSystemEntry(box, dl, "下载");
+                    }
+                }
+                if (_desktopRuntimeStarted)
+                {
+                    _dock.Apply();
+                }
+                SaveNow();
+            },
             ApplyDesktopMode = mode =>
             {
                 DesktopModeRules.Apply(
@@ -748,23 +885,54 @@ public sealed partial class WidgetCoordinator : IDisposable
                     _state.DesktopExperience,
                     updateInformationCards: !ScreenProfileAccessor.IsMultiScreenEnabled(_state));
                 if (!TopBarWindow.CanShowTrayPanel) _state.Taskbar.FullHide = false;
-                _topBar.Apply();
-                _ = SyncTopBarDesktopIconsSuppressionAsync();
-                _dock.Apply();
-                ApplyDesktopExperience(_state.DesktopExperience);
-                RefreshInformationCardVisibility();
-                UpdateSamplingMode();
-                _ = ApplyTaskbarModeAsync();
+                if (_desktopRuntimeStarted)
+                {
+                    _topBar.Apply();
+                    _ = SyncTopBarDesktopIconsSuppressionAsync();
+                    _dock.Apply();
+                    ApplyDesktopExperience(_state.DesktopExperience);
+                    RefreshInformationCardVisibility();
+                    UpdateSamplingMode();
+                    _ = ApplyTaskbarModeAsync();
+                }
                 SaveNow();
             },
             SetStartupEnabled = _startup.SetEnabled,
             Complete = () =>
             {
-                _state.OnboardingCompleted = true;
-                SaveNow();
+                if (!_desktopRuntimeStarted)
+                {
+                    ApplyGlass();
+                    StartDesktopRuntime();
+                    // The guide only records the chosen preset; its card positions need the
+                    // monitors the runtime has just resolved. The guide counts as finished
+                    // only once they are in place, so an interrupted start shows it again.
+                    ApplyLayoutPreset(_state.DesktopExperience);
+                    _state.OnboardingCompleted = true;
+                    SaveNow();
+                }
+                else
+                {
+                    _state.OnboardingCompleted = true;
+                    SaveNow();
+                    _settingsWindow?.RefreshDesktopExperience();
+                    _settingsWindow?.RefreshDockSettings();
+                    _settingsWindow?.RefreshTopBarSettings();
+                    _settingsWindow?.RefreshTaskbarSettings();
+                    _settingsWindow?.LoadStyle();
+                }
             },
+            ExitApp = Exit,
             OpenSettings = () => OpenSettings()
         });
+        _onboardingWindow = guide;
+        guide.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_onboardingWindow, guide))
+            {
+                _onboardingWindow = null;
+            }
+        };
         guide.Show();
         guide.Activate();
     }
@@ -782,35 +950,6 @@ public sealed partial class WidgetCoordinator : IDisposable
                 return new OnboardingEntry(slot, app);
             })
             .ToArray();
-    }
-
-    private void ApplyStarterEntries(IReadOnlyList<DockPinnedApp> apps, string? downloadsFolder)
-    {
-        foreach (var app in apps)
-        {
-            DockPinRules.Pin(_state.Dock, app);
-        }
-        _dock.Apply();
-
-        if (downloadsFolder is { } downloads && Directory.Exists(downloads))
-        {
-            var box = _state.FileBoxes.FirstOrDefault();
-            if (box is null)
-            {
-                AddRootFileBox();
-                box = _state.FileBoxes[^1];
-            }
-            var window = _windows.OfType<FileBoxWindow>().FirstOrDefault(candidate => candidate.State.Id == box.Id);
-            if (window is not null)
-            {
-                _ = window.AddNamedEntryAsync(downloads, "下载");
-            }
-            else
-            {
-                FileMappingService.AddSystemEntry(box, downloads, "下载");
-            }
-        }
-        SaveNow();
     }
 
     private void UpdateSamplingMode()
@@ -2159,6 +2298,15 @@ public sealed partial class WidgetCoordinator : IDisposable
 
     private void OpenSettings(WidgetWindowBase? target)
     {
+        if (_onboardingWindow is { IsVisible: true } activeOnboarding && !_state.OnboardingCompleted)
+        {
+            if (activeOnboarding.WindowState == WindowState.Minimized)
+            {
+                activeOnboarding.WindowState = WindowState.Normal;
+            }
+            activeOnboarding.Activate();
+            return;
+        }
         if (_peek.IsActive)
         {
             _peek.End(restoreForeground: false);
@@ -2419,6 +2567,7 @@ public sealed partial class WidgetCoordinator : IDisposable
                     }
                 },
                 ExitApp = Exit,
+                ReplayOnboarding = () => ShowOnboarding(isMandatory: false),
                 CanUninstall = uninstaller is not null,
                 Uninstall = () =>
                 {
@@ -5290,20 +5439,20 @@ public sealed partial class WidgetCoordinator : IDisposable
         _legacyRootNoticeMenuItem.Visible = false;
         _elevatedModeMenuItem = trayIcon.AddItem("当前为管理员模式 · 切回普通权限…", () => OpenSettings("General"));
         _elevatedModeMenuItem.Visible = _isHostUnexpectedlyElevated;
-        _launcherMenuItem = trayIcon.AddItem("打开冰蓝总览卡", ToggleLauncherPanel);
+        _launcherMenuItem = trayIcon.AddItem("打开冰蓝总览卡", () => RunWhenDesktopReady(ToggleLauncherPanel));
         _launcherMenuItem.Visible = _state.LauncherEnabled && !_gameModeActive;
-        _peekMenuItem = trayIcon.AddItem("临时浮起文件收纳盒", TogglePeekFileBoxes);
+        _peekMenuItem = trayIcon.AddItem("临时浮起文件收纳盒", () => RunWhenDesktopReady(TogglePeekFileBoxes));
         _peekMenuItem.Visible = !_gameModeActive;
-        trayIcon.AddItem("一键整理桌面", async () => await OrganizeDesktopAsync());
+        trayIcon.AddItem("一键整理桌面", () => RunWhenDesktopReady(async () => await OrganizeDesktopAsync()));
         trayIcon.AddSeparator();
-        _toggleDesktopMenuItem = trayIcon.AddItem("隐藏桌面组件", ToggleDesktop);
-        _gameModeMenuItem = trayIcon.AddItem("免打扰（游戏模式）", ToggleGameMode);
+        _toggleDesktopMenuItem = trayIcon.AddItem("隐藏桌面组件", () => RunWhenDesktopReady(ToggleDesktop));
+        _gameModeMenuItem = trayIcon.AddItem("免打扰（游戏模式）", () => RunWhenDesktopReady(ToggleGameMode));
         trayIcon.AddSeparator();
-        trayIcon.AddItem("显示桌面信息", AddInformation);
-        trayIcon.AddItem("新建待办便签", AddTodo);
-        trayIcon.AddItem("新建普通便签", AddNote);
-        trayIcon.AddItem("新建文件收纳盒", () => AddFileBox());
-        trayIcon.AddItem("框选新建文件收纳盒…", StartMarqueeFileBox);
+        trayIcon.AddItem("显示桌面信息", () => RunWhenDesktopReady(AddInformation));
+        trayIcon.AddItem("新建待办便签", () => RunWhenDesktopReady(AddTodo));
+        trayIcon.AddItem("新建普通便签", () => RunWhenDesktopReady(AddNote));
+        trayIcon.AddItem("新建文件收纳盒", () => RunWhenDesktopReady(() => AddFileBox()));
+        trayIcon.AddItem("框选新建文件收纳盒…", () => RunWhenDesktopReady(StartMarqueeFileBox));
         trayIcon.AddSeparator();
         _updateMenuItem = trayIcon.AddItem(string.Empty, () => OpenSettings("About"));
         _updateMenuItem.Visible = false;

@@ -29,6 +29,8 @@ public partial class SettingsWindow
 
         _selectedTopBarModule = kind;
         LoadTopBarVisualEditor();
+        // The module's options live on the modules tab; a deep link must land on it.
+        ActivateTab(SettingsTabRules.TopBarModulesTab);
     }
 
     private void LoadTopBarVisualEditor(TopBarModuleKind? focusModule = null)

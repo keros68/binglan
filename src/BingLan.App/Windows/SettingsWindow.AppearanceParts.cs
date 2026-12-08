@@ -46,8 +46,8 @@ public partial class SettingsWindow
             }
             SelectNavigationPage(SettingsNavigationRules.ComponentsPageKey);
             RefreshComponentList(null, kind);
-            ComponentOwnLookFold.IsExpanded = true;
-            RevealElement(ComponentOwnLookFold);
+            ActivateTab(SettingsTabRules.ComponentLookTab);
+            RevealElement(ComponentLookTabPanel);
             return;
         }
 
@@ -56,8 +56,8 @@ public partial class SettingsWindow
             SyncActiveScreenForTargetWindow(todo);
             SelectNavigationPage(SettingsNavigationRules.ComponentsPageKey);
             RefreshComponentList(todo);
-            ComponentOwnLookFold.IsExpanded = true;
-            RevealElement(ComponentOwnLookFold);
+            ActivateTab(SettingsTabRules.ComponentLookTab);
+            RevealElement(ComponentLookTabPanel);
             return;
         }
 
@@ -66,12 +66,12 @@ public partial class SettingsWindow
             SyncActiveScreenForTargetWindow(widget);
             SelectNavigationPage(SettingsNavigationRules.ComponentsPageKey);
             RefreshComponentList(widget);
-            SelectedWidgetOwnLookFold.IsExpanded = true;
-            RevealElement(SelectedWidgetOwnLookFold);
+            ActivateTab(SettingsTabRules.WidgetLookTab);
+            RevealElement(WidgetLookTabPanel);
             return;
         }
 
-        SelectNavigationPage(SettingsNavigationRules.ComponentsPageKey);
+        SelectNavigationPage(SettingsNavigationRules.ModulesPageKey);
     }
 
     private void AppearanceSummaryJump_Click(object sender, RoutedEventArgs e)
@@ -82,17 +82,23 @@ public partial class SettingsWindow
             return;
         }
 
-        FrameworkElement? target = part switch
+        switch (part)
         {
-            AppearancePartKind.Launcher => AppearanceLauncherPartRow,
-            AppearancePartKind.Dock => AppearanceDockPartRow,
-            AppearancePartKind.TopBar when _topBarState is not null => AppearanceTopBarPartRow,
-            _ => null
-        };
-
-        if (target is not null)
-        {
-            JumpToTarget(target, focus: true);
+            case AppearancePartKind.Launcher:
+                SelectNavigationPage(SettingsNavigationRules.LauncherPageKey);
+                ActivateTab(SettingsTabRules.LauncherContentTab);
+                RevealElement(AppearanceLauncherPartRow, focus: true);
+                break;
+            case AppearancePartKind.Dock:
+                SelectNavigationPage(SettingsNavigationRules.DockPageKey);
+                ActivateTab(SettingsTabRules.DockAdvancedTab);
+                RevealElement(AppearanceDockPartRow, focus: true);
+                break;
+            case AppearancePartKind.TopBar when _topBarState is not null:
+                SelectNavigationPage(SettingsNavigationRules.TopBarPageKey);
+                ActivateTab(SettingsTabRules.TopBarAdvancedTab);
+                RevealElement(AppearanceTopBarPartRow, focus: true);
+                break;
         }
     }
 
@@ -306,13 +312,12 @@ public partial class SettingsWindow
 
         if (LauncherLookSummaryRow is not null)
         {
-            LauncherLookSummaryRow.Header = AppearancePartLookRules.FormatPageSummary(
-                _maintenance.LauncherAppearance.FollowCardLook);
+            LauncherLookSummaryRow.Header = "冰蓝总览：" + (_maintenance.LauncherAppearance.FollowCardLook ? "跟随全局" : "已自定义");
         }
 
         if (DockLookSummaryRow is not null)
         {
-            DockLookSummaryRow.Header = AppearancePartLookRules.FormatPageSummary(_dockState.FollowCardLook);
+            DockLookSummaryRow.Header = "冰蓝 Dock：" + (_dockState.FollowCardLook ? "跟随全局" : "已自定义");
         }
 
         if (_topBarState is { } topBar)
@@ -320,8 +325,12 @@ public partial class SettingsWindow
             RefreshTopBarMaterialControls(topBar);
             if (TopBarLookSummaryRow is not null)
             {
-                TopBarLookSummaryRow.Header = AppearancePartLookRules.FormatPageSummary(topBar.FollowCardLook);
+                TopBarLookSummaryRow.Header = "顶部信息条：" + (topBar.FollowCardLook ? "跟随全局" : "已自定义");
             }
+        }
+        else if (TopBarLookSummaryRow is not null)
+        {
+            TopBarLookSummaryRow.Visibility = Visibility.Collapsed;
         }
     }
 }

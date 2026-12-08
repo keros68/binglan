@@ -22,10 +22,6 @@ internal static class SettingsQuickActionsTests
         Check(items.Select(item => item.Label).SequenceEqual(expectedLabels),
             "6 个「我想…」入口文案与顺序应与设计一致");
 
-        var validPages = new HashSet<string>(
-            SettingsNavigationRules.Pages.Select(page => page.PageKey),
-            StringComparer.Ordinal);
-
         var seenKeys = new HashSet<string>(StringComparer.Ordinal);
         var seenTargets = new HashSet<string>(StringComparer.Ordinal);
         foreach (var item in items)
@@ -37,8 +33,9 @@ internal static class SettingsQuickActionsTests
                     && item.AutomationName.Contains(item.Label, StringComparison.Ordinal),
                 $"入口 {item.Key} 应提供包含可见文案的无障碍名称");
             Check(!string.IsNullOrWhiteSpace(item.TargetKey), $"入口 {item.Key} 目标控件键不能为空");
-            Check(validPages.Contains(item.ExpectedPageKey),
-                $"入口 {item.Key} 目标页面 {item.ExpectedPageKey} 必须是 8 个有效设置页之一");
+            Check(SettingsNavigationRules.IsKnownPageKey(item.ExpectedPageKey)
+                    || SettingsNavigationRules.IsModuleSubViewKey(item.ExpectedPageKey),
+                $"入口 {item.Key} 目标页面 {item.ExpectedPageKey} 必须是有效的一级页或模块子页");
             Check(seenKeys.Add(item.Key), $"入口 Key 不得重复：{item.Key}");
             Check(seenTargets.Add(item.TargetKey), $"入口目标控件键不得重复：{item.TargetKey}");
             Check(ReferenceEquals(SettingsQuickActions.FindByKey(item.Key), item),

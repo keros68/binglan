@@ -142,6 +142,7 @@ Run("设置窗口尺寸与最小尺寸不超过显示器工作区", ThemeStyleTe
 Run("设置中心更多选项折叠映射与搜索展开规则", SettingsFoldRulesTests.Run);
 Run("设置中心外观集中四行状态与摘要", AppearancePartLookRulesTests.Run);
 Run("设置中心分组导航、旧 Bars 迁移与页面键规范化", SettingsNavigationRulesTests.Run);
+Run("强制新人引导 4 步流程、模式对齐与关闭门禁规则", OnboardingFlowRulesTests.Run);
 Run("设置首页「我想…」任务入口定义与目标校验", SettingsQuickActionsTests.Run);
 Run("设置中心与全应用术语通俗化映射与搜索同义词校验", UserFacingTermsTests.Run);
 Run("卡片默认名称、重命名提交与组件列表溢出计数规则", WidgetTitleAndListRulesTests.Run);
@@ -3034,6 +3035,14 @@ static void TestTaskbarRecovery()
     Assert(
         TaskbarRecovery.Plan(autoHide, currentAutoHide: false).SetAutoHide is null,
         "用户已自行关闭自动隐藏时不应再改动");
+    Assert(
+        TaskbarRecovery.Plan(autoHide, currentAutoHide: false, storedAutoHide: true).SetAutoHide == false,
+        "任务栏已显示但 Windows 仍记着自动隐藏时，应关闭并保留检查点直到清除");
+    Assert(
+        TaskbarRecovery.Plan(
+            new TaskbarCheckpoint { AutoHideApplied = true, OriginalAutoHide = true },
+            currentAutoHide: false, storedAutoHide: true).SetAutoHide is null,
+        "原本就开着自动隐藏时，残留标记不应被关闭");
     Assert(
         TaskbarRecovery.Plan(new TaskbarCheckpoint(), currentAutoHide: true)
             is { ResetTransparency: false, SetAutoHide: null, ResetSystemTransparency: false },

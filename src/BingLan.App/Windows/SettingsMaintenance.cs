@@ -185,6 +185,9 @@ public sealed class SettingsMaintenance
     public Func<NewWidgetKind, WidgetWindowBase?> AddWidget { get; init; } = _ => null;
     public Action ExitApp { get; init; } = () => { };
 
+    /// <summary>Opens the first-run onboarding guide again on user request.</summary>
+    public Action? ReplayOnboarding { get; init; }
+
     /// <summary>Whether this copy was installed by setup and can be uninstalled.</summary>
     public bool CanUninstall { get; init; }
 

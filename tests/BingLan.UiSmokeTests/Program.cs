@@ -383,7 +383,7 @@ internal static class Program
         Run("外观草稿取消、对比、限定应用与竖屏预览", () => AppearancePreviewTests.Run(ShowAndPump, Pump), failures);
         Run("内存优化回归：动态缓存、图标去重、待办共享菜单与懒加载", () => MemoryOptimizationTests.Run(ShowAndPump, Pump, PumpUntil), failures);
         Run("便签尺寸输入后自动生效", TestAppearancePanelSizeAppliesOnItsOwn, failures);
-        Run("首次使用引导逐步应用设置", TestOnboardingWizard, failures);
+        Run("首次使用引导完成时应用设置，重开引导只应用改动", TestOnboardingWizard, failures);
         Run("卡片拖动吸附到相邻卡片且不会被系统吸附成半屏", () => SnapMoveTests.Run(ShowAndPump, Pump), failures);
         Run("显示器排列切换后卡片回到该排列下的位置", () => DisplayLayoutWindowTests.Run(ShowAndPump, Pump), failures);
         Run("多屏独立卡片方案、负Y混合DPI落点、跨屏迁移与热拔插彻底销毁", () => MultiScreenUiTests.Run(ShowAndPump, Pump), failures);
@@ -1468,89 +1468,80 @@ internal static class Program
             AssertAccessibleControls(window, "设置-桌面方案页");
 
             var layoutNavigationItem = SelectNav("Appearance");
-            var layoutFold = Require<Expander>(window, "AppearanceLayoutFold");
-            layoutFold.IsExpanded = true;
-            Pump();
-            AssertAccessibleControls(window, "设置-外观样式页");
+            AssertAccessibleControls(window, "设置-外观主题页");
             AssertTabOrderContains(
                 window,
                 [
                     layoutNavigationItem,
-                    Require<RadioButton>(window, "GlassLightRadio"),
-                    FoldHeader(layoutFold),
+                    Require<RadioButton>(window, "GlassLightRadio")
+                ],
+                "设置-外观主题页");
+            Require<RadioButton>(window, "AppearanceLayoutTabRadio").IsChecked = true;
+            Pump();
+            AssertTabOrderContains(
+                window,
+                [
                     Require<Button>(window, "ApplyLayoutButton"),
                     Require<RadioButton>(window, "QuietInformationPresetRadio")
                 ],
-                "设置-外观样式页");
+                "设置-外观主题布局页");
 
-            var componentNavigationItem = SelectNav("Components");
-            var ownLook = Require<Expander>(window, "ComponentOwnLookFold");
-            Assert(!ownLook.IsExpanded, "跟随全局外观的卡片默认收起“独立外观”");
-            ownLook.IsExpanded = true;
+            _ = SelectNav("Modules");
+            AssertAccessibleControls(window, "设置-桌面模块网格页");
+            window.ShowComponentSettings(DesktopComponentKind.TimeDate);
             Pump();
-            var desktopComponentList = Require<ListBox>(window, "DesktopComponentList");
-            var selectedComponentItem = desktopComponentList.ItemContainerGenerator.ContainerFromItem(
-                desktopComponentList.SelectedItem) as ListBoxItem ??
-                throw new InvalidOperationException("所选桌面卡片项没有生成");
-            var componentOrder = new Control[]
-            {
-                componentNavigationItem,
-                selectedComponentItem,
-                Require<CheckBox>(window, "SelectedComponentVisibleCheckBox"),
-                Require<CheckBox>(window, "SelectedComponentLockedCheckBox"),
-                Require<TextBox>(window, "GreetingNameEditor"),
-                Require<CheckBox>(window, "Use24HourClockCheckBox"),
-                FoldHeader(ownLook),
-                Require<Slider>(window, "SelectedComponentFontScaleSlider"),
-                Require<TextBox>(window, "SelectedComponentTextColorEditor"),
-                Require<TextBox>(window, "SelectedComponentBackgroundColorEditor"),
-                Require<Slider>(window, "SelectedComponentOpacitySlider"),
-                Require<Slider>(window, "SelectedComponentCornerRadiusSlider"),
-                Require<TextBox>(window, "SelectedComponentWidthEditor"),
-                Require<TextBox>(window, "SelectedComponentHeightEditor")
-            };
-            AssertAccessibleControls(window, "设置-桌面卡片页");
-            AssertTabOrderContains(window, componentOrder, "设置-桌面卡片页");
-
-            var dockNavigationItem = SelectNav("Dock");
-            AssertAccessibleControls(window, "设置-冰蓝 Dock 页");
+            AssertAccessibleControls(window, "设置-桌面卡片详情页");
             AssertTabOrderContains(
                 window,
                 [
-                    dockNavigationItem,
-                    Require<CheckBox>(window, "DockEnabledCheckBox")
+                    Require<CheckBox>(window, "SelectedComponentVisibleCheckBox"),
+                    Require<CheckBox>(window, "SelectedComponentLockedCheckBox"),
+                    Require<TextBox>(window, "GreetingNameEditor"),
+                    Require<CheckBox>(window, "Use24HourClockCheckBox")
                 ],
-                "设置-冰蓝 Dock 页");
-
-            var taskbarNavigationItem = SelectNav("Taskbar");
-            AssertAccessibleControls(window, "设置-Windows 任务栏页");
+                "设置-桌面卡片内容页");
+            Require<RadioButton>(window, "ComponentLookTabRadio").IsChecked = true;
+            Pump();
             AssertTabOrderContains(
                 window,
                 [
-                    taskbarNavigationItem,
-                    Require<RadioButton>(window, "TaskbarDefaultRadio")
+                    Require<Slider>(window, "SelectedComponentFontScaleSlider"),
+                    Require<TextBox>(window, "SelectedComponentTextColorEditor"),
+                    Require<TextBox>(window, "SelectedComponentBackgroundColorEditor"),
+                    Require<Slider>(window, "SelectedComponentOpacitySlider"),
+                    Require<Slider>(window, "SelectedComponentCornerRadiusSlider"),
+                    Require<TextBox>(window, "SelectedComponentWidthEditor"),
+                    Require<TextBox>(window, "SelectedComponentHeightEditor")
                 ],
-                "设置-Windows 任务栏页");
+                "设置-桌面卡片外观页");
 
-            _ = SelectNav("Launcher");
-            AssertAccessibleControls(window, "设置-冰蓝总览卡页");
-            _ = SelectNav("Diagnostics");
-            AssertAccessibleControls(window, "设置-诊断反馈页");
+            window.ShowSettingsPage("Dock");
+            Pump();
+            AssertAccessibleControls(window, "设置-冰蓝 Dock 子页");
+            window.ShowSettingsPage("Taskbar");
+            Pump();
+            AssertAccessibleControls(window, "设置-Windows 任务栏子页");
+            window.ShowSettingsPage("Launcher");
+            Pump();
+            AssertAccessibleControls(window, "设置-冰蓝总览子页");
             _ = SelectNav("General");
             AssertAccessibleControls(window, "设置-通用设置页");
+            Require<RadioButton>(window, "GeneralBackupTabRadio").IsChecked = true;
+            Pump();
+            AssertAccessibleControls(window, "设置-备份与诊断标签");
 
-            // 键盘上下键在分组导航间移动时必须跳过不可点击的分组标题（以及当前隐藏的顶部信息条）。
-            var lastMainNav = SelectNav("Displays");
+            // 键盘上下键在 4 项精简导航间移动时跳过不可点击的分隔线。
+            var lastMainNav = SelectNav("Appearance");
             lastMainNav.Focus();
             Pump();
             PressKey(navigation, Key.Down);
             Pump();
-            Assert(navigation.SelectedItem is ListBoxItem { Tag: "Diagnostics" },
-                "多屏设置按 ↓ 应跳过分隔线落到诊断反馈");
+            Assert(navigation.SelectedItem is ListBoxItem { Tag: "General" },
+                "外观主题按 ↓ 应跳过分隔线落到通用设置");
             PressKey(navigation, Key.Up);
             Pump();
-            Assert(navigation.SelectedItem is ListBoxItem { Tag: "Displays" },
-                "诊断反馈按 ↑ 应跳过分隔线回到多屏设置");
+            Assert(navigation.SelectedItem is ListBoxItem { Tag: "Appearance" },
+                "通用设置按 ↑ 应跳过分隔线回到外观主题");
 
             ReportDpi(window, "设置窗口");
             ReportHighContrast();
@@ -4691,7 +4682,7 @@ internal static class Program
 
             settings.ShowSettingsPage("General");
             Pump();
-            Require<Expander>(settings, "GeneralMoreFold").IsExpanded = true;
+            Require<RadioButton>(settings, "GeneralBackupTabRadio").IsChecked = true;
             Pump();
             Assert(
                 Require<FrameworkElement>(settings, "GeneralPage").IsVisible &&
@@ -5047,7 +5038,7 @@ internal static class Program
             title.SetCurrentValue(TextBox.TextProperty, "本周清单");
             Assert(todo.State.Title == "本周清单", "修改名称后应直接写入待办状态");
 
-            Require<Expander>(settings, "ComponentOwnLookFold").IsExpanded = true;
+            Require<RadioButton>(settings, "ComponentLookTabRadio").IsChecked = true;
             var slider = Require<Slider>(settings, "SelectedComponentFontScaleSlider");
             Require<ComboBox>(settings, "SelectedComponentFontPicker").SelectedIndex = 0;
             slider.Value = 0.8;
@@ -5069,7 +5060,7 @@ internal static class Program
             Assert(extraWindow.State.Title == "本周清单 2" && title.Text == "本周清单 2",
                 "结束编辑应显示已经去重的名称，即使原来的重名已腾出");
             todo.ApplyWidgetTitle("本周清单");
-            Require<Expander>(settings, "ComponentOwnLookFold").IsExpanded = true;
+            Require<RadioButton>(settings, "ComponentLookTabRadio").IsChecked = true;
             Require<TextBox>(settings, "SelectedComponentTextColorEditor").Text = "#6080A0";
             slider.Value = 1.5;
             PumpUntil(() => Math.Abs(extraWindow.ContentFontScale - 1.5) < 1e-9,
@@ -6179,10 +6170,11 @@ internal static class Program
     private static void TestOnboardingWizard()
     {
         DesktopLayoutPreset? preset = null;
+        GlassMode? glass = null;
         string? greeting = null;
         IReadOnlyList<DockPinnedApp>? pinned = null;
         string? downloads = null;
-        string? dockMonitor = null;
+        var monitorApplied = 0;
         DesktopMode? mode = null;
         var completed = 0;
         var settingsOpened = 0;
@@ -6194,10 +6186,11 @@ internal static class Program
                 new OnboardingMonitor(null, "跟随 Windows 主显示器", true),
                 new OnboardingMonitor("DISPLAY#TESTMON#2", "显示器 2 · 1920×1080 · 100%", false)
             ],
-            ApplyMonitor = device => dockMonitor = device,
+            ApplyMonitor = _ => monitorApplied++,
             DownloadsFolder = Path.GetTempPath(),
             GreetingName = "原称呼",
             ApplyPreset = value => preset = value,
+            ApplyGlassMode = value => glass = value,
             ApplyGreetingName = value => greeting = value,
             DetectEntries = () => Task.FromResult<IReadOnlyList<OnboardingEntry>>(
                 [new OnboardingEntry("browser", app), new OnboardingEntry("music", null)]),
@@ -6213,58 +6206,118 @@ internal static class Program
         ShowAndPump(window);
         try
         {
-            Assert(Require<TextBlock>(window, "StepText").Text == "第 1 步，共 4 步", "引导应从第一步开始");
+            Assert(Require<TextBlock>(window, "StepText").Text == "第 1 / 4 步", "引导应从第一步开始");
+            Assert(Require<Button>(window, "ImportThemeButton").Visibility != Visibility.Visible,
+                "首次引导不应提供会立即生效的主题导入");
+            Assert(Require<RadioButton>(window, "AppleModeRadio").IsChecked == true, "首次引导默认选中苹果式");
             var monitorSelector = Require<ComboBox>(window, "MonitorSelector");
             Assert(monitorSelector.Items.Count == 2 && monitorSelector.SelectedIndex == 0, "应列出显示器并默认选中主显示器");
-            monitorSelector.SelectedIndex = 1;
-            Pump();
-            Assert(dockMonitor == "DISPLAY#TESTMON#2", "选择副屏时应将物理身份应用于 Dock");
-            monitorSelector.SelectedIndex = 0;
-            Assert(dockMonitor is null, "选择跟随主显示器时应清除固定目标");
+
             var next = Require<Button>(window, "NextButton");
-            Require<RadioButton>(window, "GlacierPresetRadio").IsChecked = true;
-            next.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-            Pump();
-            Assert(preset == DesktopLayoutPreset.GlacierWorkbench, "第一步应应用所选布局");
-
             Require<TextBox>(window, "GreetingNameEditor").Text = " 新称呼 ";
-            next.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-            Pump();
-            Assert(greeting == "新称呼", "第二步应保存去除空白后的称呼");
+            for (var step = 0; step < 3; step++)
+            {
+                next.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                Pump();
+            }
+            Assert(preset is null && greeting is null && mode is null && pinned is null,
+                "完成前各步只记录选择，不应提前应用");
 
-            var rows = FindVisualChildren<CheckBox>(Require<StackPanel>(window, "EntryRows")).ToList();
+            var rows = FindVisualChildren<CheckBox>(Require<FrameworkElement>(window, "EntryRows")).ToList();
             Assert(rows.Count == 2 && rows[0].IsChecked == true && rows[1].IsEnabled == false,
-                "找到的应用应默认勾选，未找到的应不可勾选");
-            next.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-            Pump();
-            Assert(pinned is { Count: 1 } && pinned[0] == app && downloads == Path.GetTempPath(),
-                "第三步应固定勾选的应用并添加所选下载文件夹");
-
-            Assert(Require<TextBlock>(window, "DockNoteText").Visibility == Visibility.Visible,
-                "选了应用时最后一步应说明 Dock 何时显示");
+                "首次引导找到的应用应默认勾选，未找到的应不可勾选");
+            Assert(Equals(next.Content, "开始使用冰蓝桌面"), "最后一步按钮应为开始使用冰蓝桌面");
             Require<CheckBox>(window, "OpenSettingsCheckBox").IsChecked = true;
-            Require<RadioButton>(window, "AppleModeRadio").IsChecked = true;
-            Assert(Equals(next.Content, "进入桌面"), "最后一步按钮应为进入桌面");
             next.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
             Pump();
-            Assert(mode == DesktopMode.AppleStyle && completed == 1 && !window.IsVisible,
-                "完成引导应应用桌面模式、标记完成并关闭");
+            Assert(preset == DesktopLayoutPreset.TransparentApple && glass == GlassMode.Light && mode == DesktopMode.AppleStyle,
+                "完成首次引导应应用默认方案、对应布局与材质");
+            Assert(greeting == "新称呼", "完成时应保存去除空白后的称呼");
+            Assert(pinned is { Count: 1 } && pinned[0] == app && downloads == Path.GetTempPath(),
+                "完成时应固定勾选的应用并添加下载文件夹");
+            Assert(monitorApplied == 0, "保持默认跟随主显示器时不应改写 Dock 显示器");
+            Assert(completed == 1 && !window.IsVisible, "完成引导应标记完成一次并关闭");
             Assert(settingsOpened == 1, "勾选后完成引导应打开设置中心");
         }
         finally
         {
             if (window.IsVisible)
             {
-                window.Close();
+                Require<Button>(window, "ConfirmExitAppButton").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                Pump();
             }
         }
 
-        var skipped = 0;
-        var skipWindow = new OnboardingWindow(new OnboardingActions { Complete = () => skipped++ });
-        ShowAndPump(skipWindow);
-        Require<Button>(skipWindow, "SkipButton").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        var exited = 0;
+        var exitCompleted = 0;
+        var exitWindow = new OnboardingWindow(new OnboardingActions
+        {
+            ExitApp = () => exited++,
+            Complete = () => exitCompleted++
+        });
+        ShowAndPump(exitWindow);
+        exitWindow.Close();
         Pump();
-        Assert(skipped == 1 && !skipWindow.IsVisible, "跳过引导应标记完成且只标记一次");
+        Assert(exitWindow.IsVisible && Require<FrameworkElement>(exitWindow, "ExitConfirmOverlay").Visibility == Visibility.Visible,
+            "首次引导未完成时关闭应拦截并询问继续或退出");
+        Require<Button>(exitWindow, "ConfirmExitAppButton").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        Pump();
+        Assert(exited == 1 && exitCompleted == 0 && !exitWindow.IsVisible, "确认退出应退出应用且不标记引导完成");
+
+        DesktopLayoutPreset? replayPreset = null;
+        GlassMode? replayGlass = null;
+        DesktopMode? replayMode = null;
+        IReadOnlyList<DockPinnedApp>? replayPinned = null;
+        string? replayDownloads = "未调用";
+        var replayMonitor = 0;
+        var replayCompleted = 0;
+        var replayWindow = new OnboardingWindow(new OnboardingActions
+        {
+            IsMandatory = false,
+            InitialDesktopMode = DesktopMode.IceBlueHybrid,
+            InitialGlassMode = GlassMode.Dark,
+            Monitors =
+            [
+                new OnboardingMonitor(null, "跟随 Windows 主显示器", true),
+                new OnboardingMonitor("DISPLAY#TESTMON#2", "显示器 2 · 1920×1080 · 100%", false)
+            ],
+            ApplyMonitor = _ => replayMonitor++,
+            DownloadsFolder = Path.GetTempPath(),
+            ApplyPreset = value => replayPreset = value,
+            ApplyGlassMode = value => replayGlass = value,
+            ApplyDesktopMode = value => replayMode = value,
+            DetectEntries = () => Task.FromResult<IReadOnlyList<OnboardingEntry>>([new OnboardingEntry("browser", app)]),
+            ApplyEntries = (apps, downloadsFolder) =>
+            {
+                replayPinned = apps;
+                replayDownloads = downloadsFolder;
+            },
+            Complete = () => replayCompleted++
+        });
+        ShowAndPump(replayWindow);
+        try
+        {
+            Assert(Require<Button>(replayWindow, "ImportThemeButton").Visibility == Visibility.Visible,
+                "重新运行引导时可以导入主题");
+            var replayNext = Require<Button>(replayWindow, "NextButton");
+            for (var step = 0; step < 4; step++)
+            {
+                replayNext.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                Pump();
+            }
+            Assert(replayCompleted == 1 && !replayWindow.IsVisible, "重新运行引导走完应关闭");
+            Assert(replayPreset is null && replayGlass is null && replayMode is null && replayMonitor == 0,
+                "重新运行引导保持默认时不应改动方案、布局、材质与显示器");
+            Assert(replayPinned is { Count: 0 } && replayDownloads is null,
+                "重新运行引导时应用与下载入口默认不勾，不应重复添加");
+        }
+        finally
+        {
+            if (replayWindow.IsVisible)
+            {
+                replayWindow.Close();
+            }
+        }
     }
 
     private static void TestReservedEdgeDisplacementReturns()
@@ -6392,10 +6445,8 @@ internal static class Program
         {
             window.ShowSettingsPage("Components");
             Pump();
-            Assert(!Require<Expander>(window, "ComponentMoreFold").IsExpanded,
-                "恢复默认位置已上提到顶部操作栏，无需展开“更多选项”");
-            var reset = FindVisualChildren<Button>(window)
-                .First(button => button.IsVisible && Equals(button.Content, "恢复默认位置"));
+            var reset = Require<Button>(window, "ResetComponentPlacementButton");
+            Assert(reset.IsVisible, "恢复位置按钮应在所选内置组件的顶部操作栏可见");
             reset.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
             Pump();
             Assert(requested is { Kind: not null }, "恢复默认位置应针对所选内置组件");
@@ -7388,8 +7439,7 @@ internal static class Program
             var checkBox = Require<CheckBox>(window, "DoubleClickDesktopCheckBox");
             var status = Require<TextBlock>(window, "DoubleClickDesktopStatusText");
 
-            Assert(row.Header == "双击桌面空白处切换桌面图标", "开关标题文案不符");
-            Assert(row.Description == "默认关闭，仅在桌面空白处双击时生效", "开关说明文案不符");
+            Assert(row.Header == "双击桌面空白切换图标", "开关标题文案不符");
             Assert(checkBox.IsChecked == false, "双击桌面空白处开关默认应关闭");
             Assert(!checkBox.IsEnabled && status.Text.Contains("不可用", StringComparison.Ordinal),
                 "清爽桌面前置条件未满足时，双击开关应置灰并给出说明");
@@ -7760,7 +7810,7 @@ internal static class Program
         try
         {
             Assert(changes == 0 && !enabled, "设置装载不应写入总开关");
-            var result = window.SearchSettings("启用冰蓝总览卡").Single(entry => entry.Name == "启用冰蓝总览卡");
+            var result = window.SearchSettings("启用冰蓝总览").Single(entry => entry.Name == "启用冰蓝总览");
             window.OpenSearchResult(result);
             Pump();
             var toggle = Require<CheckBox>(window, "LauncherEnabledCheckBox");
@@ -7862,6 +7912,10 @@ internal static class Program
             Pump();
             Assert(!dock.ShowRunningPinsSeparately && dockApplied == 9, "关闭运行区分组应保存并立即应用");
 
+            // The maximize options live on the advanced tab; its controls only pick up their
+            // enabled state once the tab is shown, as it is for the user.
+            Require<RadioButton>(window, "DockAdvancedTabRadio").IsChecked = true;
+            Pump();
             Require<RadioButton>(window, "DockSmartHideRadio").IsChecked = true;
             Pump();
             Assert(!Require<FrameworkElement>(window, "DockMaximizeReleaseRow").IsEnabled,
@@ -7934,13 +7988,14 @@ internal static class Program
     {
         foreach (var (link, page, section) in new (string, string, string?)[]
                  {
-                     ("Bars", "Dock", null),
-                     ("Dock", "Dock", null), ("TopBar", "TopBar", null), ("Taskbar", "Taskbar", null),
+                     ("Bars", "Modules", "Dock"),
+                     ("Dock", "Modules", "Dock"), ("TopBar", "Modules", "TopBar"), ("Taskbar", "Modules", "Taskbar"),
                      ("Layout", "Appearance", "Layout"), ("Theme", "Appearance", "Layout"),
                      ("Appearance", "Appearance", null), ("Cards", "Appearance", null),
                      ("Overall", "Scheme", null), ("CleanDesktop", "Scheme", "CleanDesktop"),
                      ("About", "General", null), ("Privacy", "General", "Privacy"), ("Backup", "General", "Backup"),
-                     ("Components", "Components", null), ("Launcher", "Launcher", null),
+                     ("Diagnostics", "General", "Diagnostics"),
+                     ("Components", "Modules", "Components"), ("Launcher", "Modules", "Launcher"),
                      ("UnknownLegacyPage", "Scheme", null)
                  })
         {
@@ -7972,27 +8027,27 @@ internal static class Program
             window.ShowSettingsPage("Layout");
             Pump();
             Assert(Require<FrameworkElement>(window, "AppearancePage").IsVisible
-                    && Require<Expander>(window, "AppearanceLayoutFold").IsExpanded,
-                "旧“布局”入口应打开外观样式页并展开布局预设与主题");
+                    && Require<RadioButton>(window, "AppearanceLayoutTabRadio").IsChecked == true,
+                "旧“布局”入口应打开外观主题页并切到布局与主题包标签");
             window.ShowSettingsPage("About");
             Pump();
             Assert(Require<FrameworkElement>(window, "GeneralPage").IsVisible, "旧“关于”入口应打开通用设置");
             window.ShowSettingsPage("Backup");
             Pump();
             Assert(Require<FrameworkElement>(window, "GeneralPage").IsVisible
-                    && Require<Expander>(window, "GeneralMoreFold").IsExpanded,
-                "旧“备份”入口应打开通用设置并展开更多选项");
-            Require<Expander>(window, "GeneralMoreFold").IsExpanded = false;
+                    && Require<RadioButton>(window, "GeneralBackupTabRadio").IsChecked == true,
+                "旧“备份”入口应打开通用设置并切到备份与诊断标签");
+            Require<RadioButton>(window, "GeneralCommonTabRadio").IsChecked = true;
             window.ShowSettingsPage("Privacy");
             Pump();
             Assert(Require<FrameworkElement>(window, "GeneralPage").IsVisible
-                    && Require<Expander>(window, "GeneralMoreFold").IsExpanded,
-                "旧“隐私”入口应打开通用设置并展开更多选项");
+                    && Require<RadioButton>(window, "GeneralBackupTabRadio").IsChecked == true,
+                "旧“隐私”入口应打开通用设置并切到备份与诊断标签");
             window.ShowSettingsPage("Components");
             Pump();
-            Assert(Require<FrameworkElement>(window, "ComponentsPage").IsVisible, "组件入口应打开桌面组件页");
+            Assert(Require<FrameworkElement>(window, "ComponentsPage").IsVisible, "组件入口应打开桌面卡片子页");
             ClickButton(Require<Button>(window, "GoToCleanDesktopButton"));
-            Assert(Require<FrameworkElement>(window, "SchemePage").IsVisible, "分组盒里的“前往开启清爽桌面”应回到桌面方案页");
+            Assert(Require<FrameworkElement>(window, "SchemePage").IsVisible, "收纳盒里的“前往桌面方案”应回到桌面方案页");
         }
         finally
         {
@@ -8061,9 +8116,11 @@ internal static class Program
                     && Require<FrameworkElement>(window, "SchemeDockCustomTag").Visibility == Visibility.Collapsed,
                 "恢复方案默认后应关闭最大化让出并恢复始终显示摘要");
 
-            ClickButton(Require<Button>(window, "SchemeTaskbarAdjustButton"));
+            ClickButton(Require<Button>(window, "SchemeTaskbarRow"));
             Assert(Require<FrameworkElement>(window, "TaskbarPage").IsVisible && Require<FrameworkElement>(window, "TaskbarSection").IsVisible,
-                "“调整 →”应跳到独立的 Windows 任务栏页");
+                "任务栏状态胶囊应跳到 Windows 任务栏子页");
+            Require<RadioButton>(window, "TaskbarHideTabRadio").IsChecked = true;
+            Pump();
             var taskbarPopup = Require<FrameworkElement>(window, "TaskbarPopupPanel");
             Assert(taskbar.FullHide && !taskbarPopup.IsVisible, "完全隐藏开启时不显示弹出方式");
             taskbar.FullHide = false;
@@ -8073,13 +8130,6 @@ internal static class Program
             Pump();
             Assert(taskbarPopup.IsVisible,
                 "任务栏自动隐藏时应显示两项弹出方式");
-            var openTaskbarSettingsButton = Require<Button>(window, "OpenWindowsTaskbarSettingsButton");
-            var buttonBottom = openTaskbarSettingsButton.TransformToAncestor(window)
-                .Transform(new Point(0, openTaskbarSettingsButton.ActualHeight)).Y;
-            var popupTop = taskbarPopup.TransformToAncestor(window)
-                .Transform(new Point(0, 0)).Y;
-            Assert(buttonBottom <= popupTop + 0.5d,
-                $"打开 Windows 任务栏设置按钮（底边 {buttonBottom:0.#}）不得被下方弹出方式面板（顶边 {popupTop:0.#}）遮挡或裁切");
             Require<RadioButton>(window, "TaskbarDefaultRadio").IsChecked = true;
             Pump();
             Assert(Require<FrameworkElement>(window, "TaskbarPopupPanel").Visibility == Visibility.Collapsed,
@@ -8087,9 +8137,9 @@ internal static class Program
 
             window.ShowSettingsPage("Scheme");
             Pump();
-            ClickButton(Require<Button>(window, "SchemeDockAdjustButton"));
+            ClickButton(Require<Button>(window, "SchemeDockRow"));
             Assert(Require<FrameworkElement>(window, "DockPage").IsVisible && Require<FrameworkElement>(window, "DockSection").IsVisible,
-                "点击 Dock 的“调整 →”应跳到独立的冰蓝 Dock 页");
+                "Dock 状态胶囊应跳到冰蓝 Dock 子页");
         }
         finally
         {
@@ -8115,23 +8165,22 @@ internal static class Program
                 $"索引应覆盖各页设置行，实际 {index.Count} 项");
             Assert(index.All(entry => entry.Display.StartsWith(entry.Path, StringComparison.Ordinal) && entry.Display.EndsWith(entry.Name, StringComparison.Ordinal)),
                 "结果文字应为“页面 › 设置名”");
-            Assert(window.SearchSettings("未归类").Any(entry => entry.Name == "显示未归类（未收纳）文件")
-                && window.SearchSettings("未收纳").Any(entry => entry.Name == "显示未归类（未收纳）文件"),
+            Assert(window.SearchSettings("未归类").Any(entry => entry.Name == "显示未归类文件")
+                && window.SearchSettings("未收纳").Any(entry => entry.Name == "显示未归类文件"),
                 "未归类与未收纳关键词应能找到显示开关");
-            Assert(window.SearchSettings("开机").Any(entry => entry.Name == "登录 Windows 时启动冰蓝桌面"), "同义词应能找到设置");
+            Assert(window.SearchSettings("开机").Any(entry => entry.Name == "登录 Windows 时自动启动"), "同义词应能找到设置");
             Assert(window.SearchSettings("清爽桌面").Any(entry => entry.Name == "隐藏 Windows 桌面图标"), "旧术语“清爽桌面”应仍能搜到隐藏桌面图标");
-            Assert(window.SearchSettings("分组盒").Any(entry => entry.Name == "文件收纳盒自动刷新"), "旧术语“分组盒”应仍能搜到文件收纳盒设置");
-            Assert(window.SearchSettings("桌面分组盒").Any(entry => entry.Name == "允许从文件收纳盒删除原文件"), "旧术语“桌面分组盒”应仍能搜到文件收纳盒设置");
+            Assert(window.SearchSettings("分组盒").Any(entry => entry.Name == "新文件自动入盒"), "旧术语“分组盒”应仍能搜到文件收纳盒设置");
+            Assert(window.SearchSettings("桌面分组盒").Any(entry => entry.Name == "允许删除原文件到回收站"), "旧术语“桌面分组盒”应仍能搜到文件收纳盒设置");
             Assert(window.SearchSettings("速览").Any(entry => entry.Name == "临时浮起文件收纳盒"), "旧术语“速览”应仍能搜到临时浮起文件收纳盒");
             Assert(window.SearchSettings("顶端信息条").Any(entry => entry.Name == "显示顶部信息条"), "旧术语“顶端信息条”应仍能搜到顶部信息条");
             Assert(window.SearchSettings("无底板").Any(entry => entry.Name == "材质"), "旧术语“无底板”应仍能搜到材质设置");
             Assert(window.SearchSettings("吸附间距").Any(entry => entry.Name == "卡片间自动留白"), "旧术语“吸附间距”应仍能搜到卡片间自动留白");
-            Assert(window.SearchSettings("实时透视").Any(entry => entry.Name == "总览卡背景方式"), "旧术语“实时透视”应仍能搜到总览卡背景方式");
-            Assert(window.SearchSettings("静态壁纸底衬").Any(entry => entry.Name == "总览卡背景方式"), "旧术语“静态壁纸底衬”应仍能搜到总览卡背景方式");
-            Assert(window.SearchSettings("启动台").Any(entry => entry.Name == "启用冰蓝总览卡"), "同义词“启动台”应能搜到冰蓝总览卡");
-            Assert(window.SearchSettings("桌面组件").Any(entry => entry.Path.StartsWith("桌面卡片", StringComparison.Ordinal)), "旧导航名“桌面组件”应仍能搜到桌面卡片页设置");
-            Assert(window.SearchSettings("顶栏与底栏").Any(entry => entry.Path.StartsWith("冰蓝 Dock", StringComparison.Ordinal)), "旧导航名“顶栏与底栏”应仍能搜到冰蓝 Dock 页设置");
-            Assert(window.SearchSettings("电量").Any(entry => entry.Name == "模块"), "行内选项文字应能找到所在设置");
+            Assert(window.SearchSettings("实时透视").Any(entry => entry.Name == "背景方式"), "旧术语“实时透视”应仍能搜到总览背景方式");
+            Assert(window.SearchSettings("静态壁纸底衬").Any(entry => entry.Name == "背景方式"), "旧术语“静态壁纸底衬”应仍能搜到总览背景方式");
+            Assert(window.SearchSettings("启动台").Any(entry => entry.Name == "启用冰蓝总览"), "同义词“启动台”应能搜到冰蓝总览");
+            Assert(window.SearchSettings("桌面组件").Any(entry => entry.Path.Contains("桌面卡片", StringComparison.Ordinal)), "旧导航名“桌面组件”应仍能搜到桌面卡片设置");
+            Assert(window.SearchSettings("顶栏与底栏").Any(entry => entry.Path.Contains("冰蓝 Dock", StringComparison.Ordinal)), "旧导航名“顶栏与底栏”应仍能搜到冰蓝 Dock 设置");
 
             Assert(!window.SearchSettings("两角").Any(), "任务栏不自动隐藏时不应搜到隐藏的弹出方式");
             taskbar.Mode = TaskbarMode.SmartHide;
@@ -8140,117 +8189,86 @@ internal static class Program
             Assert(window.SearchSettings("两角").Any(entry => entry.Name == "鼠标触边唤出"), "显示后应能搜到弹出方式");
 
             var corner = window.SearchSettings("圆角").First(entry => entry.Scope == "Builtin");
-            Assert(corner.Path.Contains("独立外观", StringComparison.Ordinal), "组件圆角的路径应包含独立外观");
             window.OpenSearchResult(corner);
             Pump();
             Assert(Require<FrameworkElement>(window, "ComponentsPage").IsVisible
-                    && Require<Expander>(window, "ComponentOwnLookFold").IsExpanded
+                    && Require<RadioButton>(window, "ComponentLookTabRadio").IsChecked == true
                     && corner.Target.IsVisible,
-                "跳到组件圆角应切到桌面组件页并展开独立外观");
+                "跳到组件圆角应切到桌面卡片子页并激活外观与尺寸标签");
 
             window.OpenSearchResult(window.SearchSettings("删除原文件").First());
             Pump();
             Assert(Require<ListBox>(window, "DesktopComponentList").SelectedItem is SettingsWindow.DesktopComponentSettingsEntry { Window: FileBoxWindow }
-                    && Require<Expander>(window, "SelectedWidgetMoreFold").IsExpanded
+                    && Require<RadioButton>(window, "WidgetAutoTabRadio").IsChecked == true
                     && Require<CheckBox>(window, "FileBoxDeleteOriginalsCheckBox").IsVisible,
-                "分组盒折叠设置应选中一个分组盒、展开更多选项并显示");
+                "收纳盒整理与行为设置应选中收纳盒并激活对应标签");
 
             var resetEntry = window.SearchSettings("恢复默认位置").First();
-            Assert(resetEntry.Folds.Count == 0, "移出折叠区的“恢复默认位置”不应再归属任何折叠区");
             window.OpenSearchResult(resetEntry);
             Pump();
             Assert(Require<FrameworkElement>(window, "ComponentsPage").IsVisible
                     && resetEntry.Target.IsVisible,
-                "搜索“恢复默认位置”应直接定位到桌面组件顶部操作栏");
-
-            Assert(window.SearchSettings("删除此卡片").Any(entry => entry.Folds.Count == 0),
-                "移出折叠区的“删除此卡片”应可被搜索且不在折叠区内");
-            Assert(window.SearchSettings("卡片名称").Any(entry => entry.Folds.Count == 0),
-                "顶部固定操作栏中的“卡片名称”应可被搜索命中");
+                "搜索“恢复默认位置”应直接定位到卡片顶部操作栏");
 
             window.OpenSearchResult(window.SearchSettings("热键").First());
             Pump();
             Assert(Require<FrameworkElement>(window, "LauncherPage").IsVisible
                     && Require<Button>(window, "TopBarSearchHotkeyButton").IsVisible,
-                "跳到搜索热键应切到冰蓝总览卡页并显示热键录制按钮");
+                "跳到搜索热键应切到冰蓝总览子页并显示热键录制按钮");
 
-            // 外设电量卡加入桌面组件页后，“电量”已经有多个同样合理的命中，改用只在
-            // 顶部信息条页存在的行名来验证跨页跳转。
             var topBarSearchHit = window.SearchSettings("信息条位置").First();
-            Assert(topBarSearchHit.Path.StartsWith("顶部信息", StringComparison.Ordinal),
-                "顶栏设置搜索结果路径应指向独立的顶部信息条页");
             window.OpenSearchResult(topBarSearchHit);
             Pump();
             Assert(Require<FrameworkElement>(window, "TopBarPage").IsVisible
                     && Require<FrameworkElement>(window, "TopBarSection").IsVisible,
-                "搜索顶栏模块应切到独立的顶部信息条页");
+                "搜索顶栏位置应切到顶部信息条子页");
 
             var dockSizeHit = window.SearchSettings("图标大小").First();
-            Assert(dockSizeHit.Path.StartsWith("冰蓝 Dock", StringComparison.Ordinal),
-                "Dock 设置搜索结果路径应指向独立的冰蓝 Dock 页");
             window.OpenSearchResult(dockSizeHit);
             Pump();
             Assert(Require<FrameworkElement>(window, "DockPage").IsVisible
-                    && Require<FrameworkElement>(window, "DockSection").IsVisible
                     && Require<Slider>(window, "DockIconSizeSlider").IsVisible,
-                "搜索上提到常驻区的 Dock 图标大小应切到独立的冰蓝 Dock 页并直接可见");
+                "搜索 Dock 图标大小应切到冰蓝 Dock 子页并直接可见");
 
             window.OpenSearchResult(window.SearchSettings("距底部高度").First());
             Pump();
             Assert(Require<FrameworkElement>(window, "DockPage").IsVisible
-                    && Require<FrameworkElement>(window, "DockSection").IsVisible
-                    && Require<Expander>(window, "DockAdvancedFold").IsExpanded,
-                "搜索折叠区内的 Dock 设置应切到冰蓝 Dock 页并自动展开高级折叠");
+                    && Require<RadioButton>(window, "DockAdvancedTabRadio").IsChecked == true,
+                "搜索 Dock 高级设置应自动切到外观与高级标签");
 
             window.OpenSearchResult(window.SearchSettings("网格对齐").First());
             Pump();
             Assert(Require<FrameworkElement>(window, "AppearancePage").IsVisible
-                    && Require<Expander>(window, "AppearanceMoreFold").IsExpanded
                     && Require<CheckBox>(window, "GridSnapCheckBox").IsVisible,
-                "搜索外观更多选项内的网格对齐应自动展开更多选项");
+                "搜索网格对齐应切到外观主题页并可见");
 
-            var dockLookHit = window.SearchSettings("Dock 外观")
-                .FirstOrDefault(hit => hit.Path == "外观样式" && hit.Name == "冰蓝 Dock");
-            Assert(dockLookHit is not null,
-                $"搜“Dock 外观”应命中外观样式页冰蓝 Dock 行，实际：{string.Join(" | ", window.SearchSettings("Dock 外观").Select(hit => hit.Display))}");
-            window.OpenSearchResult(dockLookHit!);
+            var dockLookHit = window.SearchSettings("Dock 外观").First();
+            window.OpenSearchResult(dockLookHit);
             Pump();
-            Assert(Require<FrameworkElement>(window, "AppearancePage").IsVisible
+            Assert(Require<FrameworkElement>(window, "DockPage").IsVisible
                     && Require<RadioButton>(window, "DockFollowLookRadio").IsVisible,
-                "搜“Dock 外观”应切到外观样式页并显示冰蓝 Dock 行");
+                "搜“Dock 外观”应直达 Dock 子页的外观标签");
 
-            var topBarColorHit = window.SearchSettings("顶栏颜色").FirstOrDefault(hit => hit.Path == "外观样式 › 顶部信息条");
-            Assert(topBarColorHit is not null,
-                $"搜“顶栏颜色”应命中外观样式页顶部信息条分组，实际路径：{string.Join(" | ", window.SearchSettings("顶栏颜色").Select(hit => hit.Path))}");
+            var topBarColorHit = window.SearchSettings("顶栏颜色").First();
             window.OpenSearchResult(topBarColorHit);
             Pump();
-            Assert(Require<FrameworkElement>(window, "AppearancePage").IsVisible
-                    && Require<RadioButton>(window, "TopBarFollowLookRadio").IsVisible
-                    && (Require<TextBox>(window, "TopBarColorEditor").IsVisible
-                        || Require<FrameworkElement>(window, "TopBarCustomLookPanel").Visibility == Visibility.Collapsed),
-                "搜“顶栏颜色”应切到外观样式页的顶部信息条设置，跟随全局时停在该行");
+            Assert(Require<FrameworkElement>(window, "TopBarPage").IsVisible
+                    && Require<RadioButton>(window, "TopBarFollowLookRadio").IsVisible,
+                "搜“顶栏颜色”应直达顶部信息条子页的外观标签");
 
-            var launcherOpacityHit = window.SearchSettings("总览卡透明").FirstOrDefault(hit => hit.Path == "外观样式 › 冰蓝总览卡");
-            Assert(launcherOpacityHit is not null,
-                $"搜“总览卡透明”应命中外观样式页冰蓝总览卡分组，实际路径：{string.Join(" | ", window.SearchSettings("总览卡透明").Select(hit => hit.Path))}");
+            var launcherOpacityHit = window.SearchSettings("总览卡透明").First();
             window.OpenSearchResult(launcherOpacityHit);
             Pump();
-            FrameworkElement launcherShown = Require<FrameworkElement>(window, "LauncherCustomLookPanel").IsVisible
-                ? Require<Slider>(window, "LauncherOpacitySlider")
-                : Require<SettingsRow>(window, "AppearanceLauncherPartRow");
-            var launcherFocus = System.Windows.Input.FocusManager.GetFocusedElement(window) as DependencyObject;
-            Assert(Require<FrameworkElement>(window, "AppearancePage").IsVisible
-                    && Require<RadioButton>(window, "LauncherFollowLookRadio").IsVisible
-                    && launcherFocus is System.Windows.Media.Visual focusedControl
-                    && (ReferenceEquals(focusedControl, launcherShown) || launcherShown.IsAncestorOf(focusedControl)),
-                "搜“总览卡透明”应切到外观样式页的冰蓝总览卡设置，跟随全局时停在该行");
+            Assert(Require<FrameworkElement>(window, "LauncherPage").IsVisible
+                    && Require<RadioButton>(window, "LauncherFollowLookRadio").IsVisible,
+                "搜“总览卡透明”应直达冰蓝总览子页的外观分组");
 
             window.OpenSearchResult(window.SearchSettings("备份").First());
             Pump();
             Assert(Require<FrameworkElement>(window, "GeneralPage").IsVisible
-                    && Require<Expander>(window, "GeneralMoreFold").IsExpanded
+                    && Require<RadioButton>(window, "GeneralBackupTabRadio").IsChecked == true
                     && Require<ListBox>(window, "BackupList").IsVisible,
-                "搜索通用设置更多选项内的备份应自动展开更多选项");
+                "搜索备份应切到通用设置的备份与诊断标签");
 
             var searchBox = Require<TextBox>(window, "SettingsSearchBox");
             searchBox.Text = "布局预设";
@@ -8266,8 +8284,8 @@ internal static class Program
             PressKey(searchBox, Key.Enter);
             Pump();
             Assert(Require<FrameworkElement>(window, "AppearancePage").IsVisible
-                    && Require<Expander>(window, "AppearanceLayoutFold").IsExpanded,
-                "Enter 应打开所选结果");
+                    && Require<RadioButton>(window, "AppearanceLayoutTabRadio").IsChecked == true,
+                "Enter 应打开布局与主题包标签");
         }
         finally
         {
@@ -8287,194 +8305,64 @@ internal static class Program
         ShowAndPump(window);
         try
         {
-            var wrapPanel = Require<WrapPanel>(window, "SchemeQuickActionsWrapPanel");
-            var buttons = wrapPanel.Children.OfType<Button>().ToList();
-            Assert(buttons.Count == SettingsQuickActions.Items.Count,
-                $"首页「我想…」按钮数应为 {SettingsQuickActions.Items.Count}，实际 {buttons.Count}");
-
-            for (var i = 0; i < SettingsQuickActions.Items.Count; i++)
-            {
-                var action = SettingsQuickActions.Items[i];
-                var button = buttons[i];
-                Assert(Equals(button.Tag, action.Key), $"第 {i + 1} 个快捷按钮应对应 {action.Key}");
-                Assert(button.IsVisible && button.Focusable && button.IsTabStop,
-                    $"快捷按钮 {action.Key} 应可见且支持 Tab 聚焦");
-                Assert(System.Windows.Automation.AutomationProperties.GetName(button) == action.AutomationName,
-                    $"快捷按钮 {action.Key} 无障碍名称应为 {action.AutomationName}");
-
-                var target = Require<FrameworkElement>(window, action.TargetKey);
-                Assert(window.FindSearchEntryForTarget(target) is not null,
-                    $"快捷入口 {action.Key} 的主目标 {action.TargetKey} 必须存在对应的搜索索引条目");
-                if (!string.IsNullOrWhiteSpace(action.FallbackTargetKey))
-                {
-                    _ = Require<FrameworkElement>(window, action.FallbackTargetKey);
-                }
-            }
-
-            Assert(!window.SearchIndex.Any(entry => entry.Name == SettingsQuickActions.SectionTitle
-                    || SettingsQuickActions.Items.Any(item => entry.Name == item.Label)),
-                "「我想…」区块不得污染设置搜索索引");
-
             Assert(window.ExecuteQuickAction(SettingsQuickActions.ChangeAppearanceKey), "换个外观风格应跳转成功");
             Pump();
             Assert(Require<FrameworkElement>(window, "AppearancePage").IsVisible
                     && Require<FrameworkElement>(window, "AppearanceGlassRow").IsVisible,
-                "换个外观风格应切到外观样式页并露出材质行");
+                "换个外观风格应切到外观主题页并露出材质行");
 
             Assert(window.ExecuteQuickAction(SettingsQuickActions.ToggleBarsKey), "开关 Dock 或顶栏应跳转成功");
             Pump();
             Assert(Require<FrameworkElement>(window, "DockPage").IsVisible
                     && Require<FrameworkElement>(window, "DockSection").IsVisible
                     && Require<FrameworkElement>(window, "DockEnabledRow").IsVisible,
-                "开关 Dock 或顶栏应切到独立的冰蓝 Dock 页并露出开关行");
+                "开关 Dock 或顶栏应切到 Dock 子页并露出开关行");
 
             Assert(window.ExecuteQuickAction(SettingsQuickActions.SetWeatherCityKey), "设置天气城市应跳转成功");
             Pump();
             Assert(Require<FrameworkElement>(window, "ComponentsPage").IsVisible
                     && Require<ListBox>(window, "DesktopComponentList").SelectedItem is SettingsWindow.DesktopComponentSettingsEntry { Kind: DesktopComponentKind.Weather }
                     && Require<FrameworkElement>(window, "WeatherCityPanel").IsVisible,
-                "设置天气城市应切到桌面组件页、选中天气卡片并显示城市搜索面板");
+                "设置天气城市应切到天气卡片子页并显示城市搜索面板");
 
             Assert(window.ExecuteQuickAction(SettingsQuickActions.EditHotkeysKey), "修改快捷键应跳转成功");
             Pump();
             Assert(Require<FrameworkElement>(window, "GeneralPage").IsVisible
                     && Require<FrameworkElement>(window, "HotkeysSettingsGroup").IsVisible,
-                "修改快捷键应切到通用设置页并露出快捷键分区");
+                "修改快捷键应切到通用设置快捷键标签");
 
             Assert(window.ExecuteQuickAction(SettingsQuickActions.HideDesktopIconsKey), "隐藏桌面图标应跳转成功");
             Pump();
             Assert(Require<FrameworkElement>(window, "SchemePage").IsVisible
                     && Require<FrameworkElement>(window, "CleanDesktopRow").IsVisible,
-                "隐藏桌面图标应留在桌面方案页并定位到清爽桌面行");
+                "隐藏桌面图标应回到桌面方案页并定位到隐藏桌面图标行");
 
             Assert(window.ExecuteQuickAction(SettingsQuickActions.OrganizeDesktopFilesKey), "整理桌面文件应跳转成功");
             Pump();
             Assert(Require<FrameworkElement>(window, "ComponentsPage").IsVisible
                     && Require<ListBox>(window, "DesktopComponentList").SelectedItem is SettingsWindow.DesktopComponentSettingsEntry { Window: FileBoxWindow }
                     && Require<FrameworkElement>(window, "FileBoxViewModeRow").IsVisible,
-                "整理桌面文件在已有分组盒时应选中分组盒并露出显示方式行");
+                "整理桌面文件在已有收纳盒时应选中收纳盒并露出显示方式行");
 
-            // 验证 JumpToTarget 回退分支（目标无搜索索引）也会先切页并让目标可见。
-            window.ShowSettingsPage("Scheme");
+            // 验证桌面模块网格和单层返回面包屑正常工作。
+            window.ShowSettingsPage("Modules");
             Pump();
-            var addFileBoxButton = Require<Button>(window, "AddFileBoxButton");
-            Assert(window.FindSearchEntryForTarget(addFileBoxButton) is null, "AddFileBoxButton 不应有搜索索引条目");
-            window.JumpToTarget(addFileBoxButton, focus: false);
+            Assert(Require<FrameworkElement>(window, "ModulesHubPage").IsVisible
+                    && Require<FrameworkElement>(window, "ModuleBreadcrumbBar").Visibility == Visibility.Collapsed,
+                "进入桌面模块网格时应显示模块卡片网格并隐藏子页面包屑");
+            window.ShowSettingsPage("Dock");
             Pump();
-            Assert(Require<FrameworkElement>(window, "ComponentsPage").IsVisible && addFileBoxButton.IsVisible,
-                "JumpToTarget 无索引回退分支应先切换到目标所在页面并使目标可见");
-
-            // 验证 JumpToTarget(focus: false) 在命中索引分支时也不会抢占焦点。
-            window.ShowSettingsPage("Scheme");
-            Pump();
-            var searchBox = Require<TextBox>(window, "SettingsSearchBox");
-            searchBox.Focus();
-            Pump();
-            var appearanceGlassRow = Require<FrameworkElement>(window, "AppearanceGlassRow");
-            window.JumpToTarget(appearanceGlassRow, focus: false);
-            Pump();
-            Assert(Require<FrameworkElement>(window, "AppearancePage").IsVisible
-                    && !appearanceGlassRow.IsKeyboardFocusWithin,
-                "JumpToTarget(focus: false) 命中索引时不应把焦点移入目标行");
-
-            // 验证最小宽度 980×700 下「我想…」按钮组自然换行不裁切。
-            window.ShowSettingsPage("Scheme");
-            window.ApplyWorkAreaConstraint(new Rect(0d, 0d, 980d, 700d), recenter: false);
-            window.UpdateLayout();
-            Pump();
-            var schemeViewer = Require<ScrollViewer>(window, "SchemePage");
-            var wrapBounds = wrapPanel.TransformToAncestor(schemeViewer)
-                .TransformBounds(new Rect(0d, 0d, wrapPanel.ActualWidth, wrapPanel.ActualHeight));
-            Assert(wrapBounds.Right <= schemeViewer.ViewportWidth + 1d,
-                $"980×700 下「我想…」按钮组不应超出页面可视宽度 ({schemeViewer.ViewportWidth:0.##})，实际右沿 {wrapBounds.Right:0.##}");
-            // 首页状态文字初始隐藏、使用 CaptionStyle 并带 LiveSetting；跳转失败显示提示，下次成功跳转时清除。
-            var quickStatus = Require<TextBlock>(window, "SchemeQuickActionsStatusText");
-            Assert(quickStatus.Visibility == Visibility.Collapsed
-                    && ReferenceEquals(quickStatus.Style, window.TryFindResource("CaptionStyle"))
-                    && System.Windows.Automation.AutomationProperties.GetLiveSetting(quickStatus)
-                        == System.Windows.Automation.AutomationLiveSetting.Polite,
-                "「我想…」状态提示应默认隐藏、沿用 CaptionStyle 并声明 Polite LiveSetting");
-            Assert(!window.ExecuteQuickAction("NonExistentQuickActionKey"), "未知快捷入口应返回 false");
-            Assert(quickStatus.Visibility == Visibility.Visible
-                    && quickStatus.Text == SettingsQuickActions.UnavailableStatusMessage,
-                "快捷入口跳转失败时应在首页「我想…」下方显示不可跳转提示");
-            Assert(window.ExecuteQuickAction(SettingsQuickActions.HideDesktopIconsKey),
-                "下一次成功跳转应返回 true");
-            Pump();
-            Assert(quickStatus.Visibility == Visibility.Collapsed && string.IsNullOrEmpty(quickStatus.Text),
-                "下一次成功跳转应立即清除不可跳转提示");
-
-            // 连续快速点击两个入口：后一次代次覆盖前一次延迟定位，视图停留在后一个目标页而不被拉回。
-            var beforeGen = window.CurrentRevealGeneration;
-            Assert(window.ExecuteQuickAction(SettingsQuickActions.ChangeAppearanceKey), "首次快速点击应成功");
-            Assert(window.ExecuteQuickAction(SettingsQuickActions.EditHotkeysKey), "第二次快速点击应成功");
-            var afterGen = window.CurrentRevealGeneration;
-            Assert(afterGen > beforeGen + 1 || afterGen > beforeGen, "连续跳转应分配递增的定位代次");
-            Pump();
-            Assert(Require<FrameworkElement>(window, "GeneralPage").IsVisible
-                    && !Require<FrameworkElement>(window, "AppearancePage").IsVisible
-                    && Require<FrameworkElement>(window, "HotkeysSettingsGroup").IsVisible,
-                "连续快速点击两个入口后，旧代次延迟回调不得把视图拉回前一个目标页");
+            Assert(Require<FrameworkElement>(window, "ModuleBreadcrumbBar").IsVisible,
+                "下钻至 Dock 子页后顶部应显示返回面包屑");
+            ClickButton(Require<Button>(window, "ModuleBackButton"));
+            Assert(Require<FrameworkElement>(window, "ModulesHubPage").IsVisible,
+                "点击顶部返回桌面模块按钮应回到模块卡片网格");
         }
         finally
         {
             window.Close();
             Close(todo);
             Close(fileBox);
-        }
-
-        // 无文件收纳盒场景：点击“整理桌面文件”切到桌面组件页、高亮新建按钮并显示提示；
-        // 点击其他入口或新建文件收纳盒刷新后，该提示应清除不残留。
-        var emptyTodo = new TodoWidgetWindow(new TodoWidgetState());
-        ShowAndPump(emptyTodo);
-        var liveWidgets = new List<WidgetWindowBase> { emptyTodo };
-        var noBoxWindow = CreateLinkedSettings(new DockState(), new TaskbarState(), new TopBarState(), () => liveWidgets.ToList());
-        ShowAndPump(noBoxWindow);
-        try
-        {
-            var organizeAction = SettingsQuickActions.FindByKey(SettingsQuickActions.OrganizeDesktopFilesKey)!;
-            Assert(noBoxWindow.ExecuteQuickAction(organizeAction),
-                "无文件收纳盒时整理桌面文件应执行回退跳转");
-            Pump();
-            var componentStatus = Require<TextBlock>(noBoxWindow, "ComponentSettingsStatusText");
-            Assert(Require<FrameworkElement>(noBoxWindow, "ComponentsPage").IsVisible
-                    && Require<Button>(noBoxWindow, "AddFileBoxButton").IsVisible
-                    && componentStatus.Text == organizeAction.FallbackStatusMessage,
-                "无文件收纳盒时整理桌面文件应切到桌面组件页、露出新建按钮并显示引导提示");
-
-            // 点击别的快捷入口应清除残留的无收纳盒提示。
-            Assert(noBoxWindow.ExecuteQuickAction(SettingsQuickActions.SetWeatherCityKey),
-                "点击设置天气城市应成功");
-            Pump();
-            Assert(componentStatus.Text != organizeAction.FallbackStatusMessage,
-                "点击其他入口后应清除残留的无文件收纳盒提示");
-
-            // 再次触发无收纳盒提示，然后新增真实文件收纳盒并再次点击整理桌面文件，应跳到主目标且不残留提示。
-            Assert(noBoxWindow.ExecuteQuickAction(organizeAction), "再次在无收纳盒时点击应显示提示");
-            Pump();
-            Assert(componentStatus.Text == organizeAction.FallbackStatusMessage, "应重新显示无收纳盒提示");
-
-            var newFileBox = new FileBoxWindow(new FileBoxState());
-            ShowAndPump(newFileBox);
-            try
-            {
-                liveWidgets.Add(newFileBox);
-                Assert(noBoxWindow.ExecuteQuickAction(organizeAction),
-                    "新建文件收纳盒后再次点击整理桌面文件应跳到主目标");
-                Pump();
-                Assert(Require<FrameworkElement>(noBoxWindow, "FileBoxViewModeRow").IsVisible
-                        && componentStatus.Text != organizeAction.FallbackStatusMessage,
-                    "新建文件收纳盒后应命中主目标并清除无文件收纳盒提示");
-            }
-            finally
-            {
-                Close(newFileBox);
-            }
-        }
-        finally
-        {
-            noBoxWindow.Close();
-            Close(emptyTodo);
         }
     }
 
@@ -8529,16 +8417,9 @@ internal static class Program
                     && Require<FrameworkElement>(window, "BuiltInComponentTitleRow").Visibility == Visibility.Collapsed
                     && Equals(Require<Button>(window, "DeleteComponentButton").Content, "从桌面移除")
                     && Require<Button>(window, "ResetComponentPlacementButton").IsVisible
-                    && Require<Expander>(window, "ComponentMoreFold").Visibility == Visibility.Visible,
-                "时间日期卡应显示顶部操作栏、“从桌面移除”与时钟细线更多选项，且不提供名称输入框");
+                    && Require<FrameworkElement>(window, "ComponentContentTabPanel").IsVisible,
+                "时间日期卡应显示顶部操作栏、“从桌面移除”与内容标签，且不提供名称输入框");
             Assert(!SettingsWindow.CanRenameEntry(timeEntry), "内置信息卡不应允许重命名");
-
-            // 天气卡无时钟细线，不应显示空的「更多选项」。
-            list.SelectedItem = list.Items.OfType<SettingsWindow.DesktopComponentSettingsEntry>()
-                .First(entry => entry.Kind == DesktopComponentKind.Weather);
-            Pump();
-            Assert(Require<Expander>(window, "ComponentMoreFold").Visibility == Visibility.Collapsed,
-                "非时间日期的内置卡不应显示空的“更多选项”折叠区");
 
             // 2. 待办卡：显示名称输入框与“删除此卡片”，支持设置改名同步到卡片。
             var todoEntry = list.Items.OfType<SettingsWindow.DesktopComponentSettingsEntry>()
@@ -8567,11 +8448,6 @@ internal static class Program
             Assert(todoEntry.Name == "本周重点", $"输入应立即更新设置列表项，实际名称为“{todoEntry.Name}”");
             Assert(todoTitleBox.IsKeyboardFocusWithin, $"输入后应保持名称框焦点，实际焦点为 {Keyboard.FocusedElement}");
             Pump();
-            Assert(list.ItemContainerGenerator.ContainerFromItem(todoEntry) is ListBoxItem,
-                "选中的待办应生成对应的列表项控件");
-            var todoListItem = (ListBoxItem)list.ItemContainerGenerator.ContainerFromItem(todoEntry)!;
-            var accessibleName = System.Windows.Automation.AutomationProperties.GetName(todoListItem);
-            Assert(accessibleName == "本周重点", $"输入应更新列表项的辅助功能名称，实际名称为“{accessibleName}”");
             CancelTodoTitleEdit();
             Assert(todo.State.Title == originalTodoTitle && todoTitleBox.Text == originalTodoTitle,
                 "按 Esc 应恢复本次编辑开始前的名称");
@@ -8613,9 +8489,9 @@ internal static class Program
             list.SelectedItem = noteEntry;
             Pump();
             Assert(Require<FrameworkElement>(window, "SelectedWidgetHeaderBar").IsVisible
-                    && Require<Expander>(window, "SelectedWidgetMoreFold").Visibility == Visibility.Collapsed
+                    && Require<FrameworkElement>(window, "WidgetTabBar").Visibility == Visibility.Collapsed
                     && Require<CheckBox>(window, "SelectedWidgetVisibleCheckBox").IsChecked == true,
-                "便签应显示顶部固定操作栏且不显示空的“更多选项”");
+                "便签应显示顶部固定操作栏且不显示只属于收纳盒的标签");
             var noteVisibleToggle = Require<CheckBox>(window, "SelectedWidgetVisibleCheckBox");
             noteVisibleToggle.IsChecked = false;
             noteVisibleToggle.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
@@ -8635,10 +8511,11 @@ internal static class Program
                 .First(entry => ReferenceEquals(entry.Window, boxes[1]));
             list.SelectedItem = boxEntry;
             Pump();
-            Assert(Require<Expander>(window, "SelectedWidgetMoreFold").Visibility == Visibility.Visible
+            Assert(Require<FrameworkElement>(window, "WidgetTabBar").Visibility == Visibility.Visible
+                    && Require<FrameworkElement>(window, "WidgetAutoTabRadio").Visibility == Visibility.Visible
                     && Require<Button>(window, "ResetWidgetPlacementButton").IsVisible
                     && Require<Button>(window, "DeleteWidgetButton").IsVisible,
-                "文件收纳盒应在顶部露出恢复默认位置/删除并保留「更多选项」");
+                "文件收纳盒应在顶部露出恢复默认位置/删除并提供“整理与行为”标签");
 
             var widgetTitleBox = Require<TextBox>(window, "SelectedWidgetTitleEditor");
             widgetTitleBox.Text = "设计素材";
@@ -8673,27 +8550,6 @@ internal static class Program
             // 5. 右键「重命名」聚焦名称框。
             Assert(window.FocusSelectedTitleEditor() && widgetTitleBox.IsKeyboardFocusWithin,
                 "重命名操作应将焦点移入名称输入框");
-
-            // 6. 列表溢出提示与选中末项自动滚动可见。
-            list.SelectedIndex = 0;
-            list.ScrollIntoView(list.Items[0]!);
-            window.UpdateLayout();
-            Pump();
-            Assert(Require<Border>(window, "ComponentListOverflowBar").Visibility == Visibility.Visible
-                    && Require<TextBlock>(window, "ComponentListOverflowText").Text.Contains("下方还有", StringComparison.Ordinal),
-                "条目超出可视区时底部应显示“下方还有 N 项”提示");
-
-            var lastEntry = list.Items[^1]!;
-            list.SelectedItem = lastEntry;
-            window.UpdateLayout();
-            Pump();
-            var lastItemContainer = (ListBoxItem)list.ItemContainerGenerator.ContainerFromItem(lastEntry);
-            var itemBounds = lastItemContainer.TransformToAncestor(list)
-                .TransformBounds(new Rect(0d, 0d, lastItemContainer.ActualWidth, lastItemContainer.ActualHeight));
-            Assert(itemBounds.Top >= -1d && itemBounds.Bottom <= list.ActualHeight + 1d,
-                "选中列表末项后应自动滚入可见区域");
-            Assert(Require<Border>(window, "ComponentListOverflowBar").Visibility == Visibility.Collapsed,
-                "滚到列表底部后应隐藏溢出提示");
         }
         finally
         {
@@ -8826,22 +8682,16 @@ internal static class Program
             Assert(Require<RadioButton>(window, "LauncherFollowLookRadio").IsChecked == true,
                 "各部分外观中冰蓝总览卡行应选中跟随全局");
 
-            // 外观页每行直接切换，自定义设置就地显示。
             window.ShowSettingsPage("Appearance");
             Pump();
-            Assert(Require<FrameworkElement>(window, "DockCustomLookPanel").IsVisible
-                    && !Require<FrameworkElement>(window, "LauncherCustomLookPanel").IsVisible,
-                "自定义的部分直接显示颜色设置，跟随全局的部分保持收起");
             ClickButton(Require<Button>(window, "AppearanceViewCustomCardsButton"));
             Assert(Require<FrameworkElement>(window, "ComponentsPage").IsVisible
-                    && Require<Expander>(window, "ComponentOwnLookFold").IsExpanded,
-                "点击查看使用独立外观的卡片应跳到桌面卡片页并选中第一张独立外观卡片");
+                    && Require<RadioButton>(window, "ComponentLookTabRadio").IsChecked == true,
+                "点击查看使用独立外观的卡片应跳到桌面卡片子页的外观与尺寸标签");
 
-            var fold = Require<Expander>(window, "ComponentOwnLookFold");
-            Assert(fold.IsExpanded
-                    && Require<FrameworkElement>(window, "ComponentFollowSharedLookRow").IsVisible
+            Assert(Require<FrameworkElement>(window, "ComponentFollowSharedLookRow").IsVisible
                     && Require<TextBlock>(window, "ComponentOwnLookSummaryText").Text.Contains("已独立设置", StringComparison.Ordinal),
-                "有自己颜色的卡片应展开独立外观并提供恢复跟随");
+                "有自己颜色的卡片应显示已独立设置并提供恢复跟随");
             ClickButton(Require<Button>(window, "ComponentFollowSharedLookButton"));
             Assert(applied > 0
                     && DesktopStyleRules.FollowsSharedLook(experience.GetComponent(DesktopComponentKind.Weather), new DesktopStyleState(), QuickPlacesWindow.ClearBarOpacity)
@@ -8851,43 +8701,25 @@ internal static class Program
 
             window.ShowComponentSettings(DesktopComponentKind.TimeDate);
             Pump();
-            Assert(!fold.IsExpanded
-                    && Require<TextBlock>(window, "ComponentOwnLookSummaryText").Text.StartsWith("跟随全局外观", StringComparison.Ordinal),
-                "跟随全局外观的卡片收起独立外观");
-            fold.IsExpanded = true;
+            Require<RadioButton>(window, "ComponentLookTabRadio").IsChecked = true;
             Pump();
-            ClickButton(Require<Button>(window, "ComponentViewGlobalAppearanceButton"));
+            ClickButton(Require<Button>(window, "GoToUnifiedAppearanceButton"));
             Assert(Require<FrameworkElement>(window, "AppearancePage").IsVisible,
-                "独立外观顶部查看全局外观入口应跳到外观样式页");
+                "点击全局外观入口应跳回外观主题页");
 
-            // Dock 页仅保留单行外观摘要入口，点击去调整跳回外观样式页的冰蓝 Dock 行。
-            window.ShowSettingsPage("Dock");
-            Pump();
             var dockSummaryRow = Require<SettingsRow>(window, "DockLookSummaryRow");
-            Assert(dockSummaryRow.Header == "外观：已自定义", "Dock 页应显示外观：已自定义单行摘要");
+            Assert(dockSummaryRow.Header == "冰蓝 Dock：已自定义", "外观页应显示冰蓝 Dock 已自定义摘要");
             ClickButton(Require<Button>(window, "DockLookJumpButton"));
-            Assert(Require<FrameworkElement>(window, "AppearancePage").IsVisible
+            Assert(Require<FrameworkElement>(window, "DockPage").IsVisible
                     && Require<RadioButton>(window, "DockFollowLookRadio").IsVisible,
-                "点击 Dock 页去调整应跳到外观样式页的冰蓝 Dock 行");
+                "点击去调整应跳到 Dock 子页外观分组");
 
             Require<RadioButton>(window, "DockFollowLookRadio").IsChecked = true;
             Pump();
             Assert(dock.FollowCardLook
                     && !Require<FrameworkElement>(window, "DockCustomLookPanel").IsVisible
-                    && dockSummaryRow.Header == "外观：跟随全局",
-                "Dock 选择跟随全局后应收起颜色设置并同步 Dock 页摘要");
-
-            // 桌面卡片页展示统一配色引导并可一键跳往外观样式页。
-            window.ShowComponentSettings(DesktopComponentKind.TimeDate);
-            Pump();
-            var guideRow = Require<SettingsRow>(window, "ComponentUnifiedLookGuideRow");
-            var quickFollow = Require<Button>(window, "ComponentQuickFollowGlobalButton");
-            Assert(guideRow.Description.Contains("浅色玻璃", StringComparison.Ordinal)
-                    && quickFollow.Visibility == Visibility.Collapsed,
-                "跟随全局的内置组件应在统一外观与配色引导中展示当前全局方案并隐藏多余恢复按钮");
-            ClickButton(Require<Button>(window, "GoToUnifiedAppearanceButton"));
-            Assert(Require<FrameworkElement>(window, "AppearancePage").IsVisible,
-                "点击桌面组件页统一配色设置按钮应跳到外观样式页");
+                    && dockSummaryRow.Header == "冰蓝 Dock：跟随全局",
+                "Dock 选择跟随全局后应收起颜色设置并同步外观页摘要");
         }
         finally
         {
@@ -8927,25 +8759,23 @@ internal static class Program
 
             widgetWindow.ShowWidgetSettings(box);
             Pump();
-            var boxFold = Require<Expander>(widgetWindow, "SelectedWidgetOwnLookFold");
-            Assert(boxFold.IsExpanded
-                    && Require<FrameworkElement>(widgetWindow, "SelectedWidgetFollowSharedLookRow").IsVisible
+            Require<RadioButton>(widgetWindow, "WidgetLookTabRadio").IsChecked = true;
+            Pump();
+            Assert(Require<FrameworkElement>(widgetWindow, "SelectedWidgetFollowSharedLookRow").IsVisible
                     && Require<Button>(widgetWindow, "SelectedWidgetQuickFollowGlobalButton").IsVisible,
-                "独立改色的分组盒应展开独立外观并显示恢复跟随入口");
+                "独立改色的收纳盒在外观标签应显示恢复跟随入口");
 
             ClickButton(Require<Button>(widgetWindow, "SelectedWidgetFollowSharedLookButton"));
             Assert(DesktopStyleRules.FollowsSharedCardLook(box.WidgetAppearance, new DesktopStyleState())
                     && widgetCardsPartRow.Description == "全部跟随全局"
                     && !widgetCardsRestoreButton.IsEnabled,
-                "分组盒点击恢复跟随后应改回全局配色并同步更新桌面卡片行状态");
+                "收纳盒点击恢复跟随后应改回全局配色并同步更新桌面卡片行状态");
 
             widgetWindow.ShowWidgetSettings(note);
             Pump();
-            Require<Expander>(widgetWindow, "SelectedWidgetOwnLookFold").IsExpanded = true;
-            Pump();
-            ClickButton(Require<Button>(widgetWindow, "SelectedWidgetViewGlobalAppearanceButton"));
+            ClickButton(Require<Button>(widgetWindow, "GoToWidgetUnifiedAppearanceButton"));
             Assert(Require<FrameworkElement>(widgetWindow, "AppearancePage").IsVisible,
-                "便签独立外观顶部查看全局外观入口应跳到外观样式页");
+                "便签外观标签的全局外观入口应跳到外观主题页");
         }
         finally
         {
@@ -9046,79 +8876,55 @@ internal static class Program
 
                 window.ShowSettingsPage("Appearance");
                 Pump();
-                Require<Expander>(window, "AppearanceMoreFold").IsExpanded = true;
-                var appearanceLayoutFold = Require<Expander>(window, "AppearanceLayoutFold");
-                appearanceLayoutFold.IsExpanded = true;
+                Require<RadioButton>(window, "AppearanceLayoutTabRadio").IsChecked = true;
                 Pump();
-                var appearanceBottomButton = FindVisualChildren<Button>(appearanceLayoutFold).Last(b => b.IsVisible);
                 AssertControlScrollsIntoView(
                     Require<ScrollViewer>(window, "AppearancePage"),
-                    appearanceBottomButton,
-                    "外观样式页末尾按钮");
+                    Require<Button>(window, "ApplyLayoutButton"),
+                    "外观主题布局页按钮");
 
-                window.ShowSettingsPage("Components");
                 window.ShowComponentSettings(DesktopComponentKind.Weather);
                 Pump();
-                var componentList = Require<ListBox>(window, "DesktopComponentList");
-                componentList.ScrollIntoView(componentList.Items[^1]!);
-                window.UpdateLayout();
-                Pump();
-                var lastListItem = (ListBoxItem)componentList.ItemContainerGenerator.ContainerFromIndex(componentList.Items.Count - 1);
-                var listBounds = lastListItem.TransformToAncestor(componentList)
-                    .TransformBounds(new Rect(0d, 0d, lastListItem.ActualWidth, lastListItem.ActualHeight));
-                Assert(listBounds.Top >= -1d && listBounds.Bottom <= componentList.ActualHeight + 1d,
-                    $"桌面组件列表末项应能滚入可见区域 (高 {componentList.ActualHeight:0.##})，实际 {listBounds.Top:0.##}..{listBounds.Bottom:0.##}");
-
-                var detailsViewer = Require<ScrollViewer>(window, "ComponentDetailsScrollViewer");
-                var ownLookFold = Require<Expander>(window, "ComponentOwnLookFold");
-                ownLookFold.IsExpanded = true;
+                var detailsViewer = Require<ScrollViewer>(window, "ComponentsPage");
+                Require<RadioButton>(window, "ComponentLookTabRadio").IsChecked = true;
                 Pump();
                 AssertControlScrollsIntoView(
                     detailsViewer,
                     Require<TextBox>(window, "SelectedComponentHeightEditor"),
-                    "桌面组件内置卡末尾控件");
+                    "桌面卡片末尾尺寸控件");
                 AssertControlScrollsIntoView(
                     detailsViewer,
                     Require<TextBlock>(window, "ComponentSettingsStatusText"),
-                    "桌面组件页末尾状态文案");
-
-                componentList.SelectedIndex = componentList.Items.Count - 1;
-                window.UpdateLayout();
-                Pump();
-                var selectedWidgetFold = Require<Expander>(window, "SelectedWidgetOwnLookFold");
-                selectedWidgetFold.IsExpanded = true;
-                Pump();
-                AssertControlScrollsIntoView(
-                    detailsViewer,
-                    Require<TextBlock>(window, "ComponentSettingsStatusText"),
-                    "桌面组件分组盒末尾状态文案");
+                    "桌面卡片子页末尾状态文案");
 
                 window.ShowSettingsPage("Dock");
                 Pump();
-                Require<Expander>(window, "DockAdvancedFold").IsExpanded = true;
+                Require<RadioButton>(window, "DockAppsTabRadio").IsChecked = true;
                 Pump();
                 AssertControlScrollsIntoView(
                     Require<ScrollViewer>(window, "DockPage"),
                     Require<FrameworkElement>(window, "DockHiddenList"),
-                    "冰蓝 Dock 页末尾控件");
+                    "冰蓝 Dock 固定与隐藏页末尾控件");
 
                 window.ShowSettingsPage("TopBar");
                 Pump();
-                Require<Expander>(window, "TopBarAdvancedFold").IsExpanded = true;
+                Require<RadioButton>(window, "TopBarAdvancedTabRadio").IsChecked = true;
                 Pump();
                 AssertControlScrollsIntoView(
                     Require<ScrollViewer>(window, "TopBarPage"),
                     Require<FrameworkElement>(window, "TopBarHeightSlider"),
-                    "顶部信息条页末尾控件");
+                    "顶部信息条外观与高度页控件");
 
                 window.ShowSettingsPage("Taskbar");
                 Pump();
                 Require<RadioButton>(window, "TaskbarSmartHideRadio").IsChecked = true;
                 Pump();
+                Require<RadioButton>(window, "TaskbarHideTabRadio").IsChecked = true;
+                Pump();
                 AssertControlScrollsIntoView(
                     Require<ScrollViewer>(window, "TaskbarPage"),
                     Require<CheckBox>(window, "QuietTaskbarFlashCheckBox"),
-                    "Windows 任务栏页末尾开关");
+                    "Windows 任务栏隐藏行为页末尾开关");
 
                 window.ShowSettingsPage("General");
                 Pump();

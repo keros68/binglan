@@ -434,26 +434,22 @@ internal static class SettingsWindowTests
                 .Where(item => item.Tag is string)
                 .Select(item => (string)item.Tag)
                 .ToList();
-            Assert(tags.SequenceEqual(["Scheme", "Components", "TopBar", "Dock", "Taskbar", "Launcher", "Appearance", "Displays", "Diagnostics", "General"]),
-                "多屏设置、诊断反馈应依次排在外观样式之后、通用设置之前");
+            Assert(tags.SequenceEqual(["Scheme", "Modules", "Appearance", "General"]),
+                "左侧一级导航应精简为 4 项：桌面方案、桌面模块、外观主题、通用设置");
 
-            navigation.SelectedItem = navigation.Items
-                .OfType<ListBoxItem>()
-                .First(item => (item.Tag as string) == "Dock");
+            window.ShowSettingsPage("Dock");
             Pump();
             Assert(Require<FrameworkElement>(window, "DockPage").IsVisible
                 && !Require<FrameworkElement>(window, "TopBarPage").IsVisible
                 && !Require<FrameworkElement>(window, "TaskbarPage").IsVisible,
-                "切换到冰蓝 Dock 页后应只显示 Dock 设置");
+                "切换到冰蓝 Dock 子页后应只显示 Dock 设置");
 
-            navigation.SelectedItem = navigation.Items
-                .OfType<ListBoxItem>()
-                .First(item => (item.Tag as string) == "TopBar");
+            window.ShowSettingsPage("TopBar");
             Pump();
             Assert(Require<FrameworkElement>(window, "TopBarPage").IsVisible
                 && !Require<FrameworkElement>(window, "DockPage").IsVisible
                 && !Require<FrameworkElement>(window, "TaskbarPage").IsVisible,
-                "切换到顶部信息条页后应只显示顶部信息条设置");
+                "切换到顶部信息条子页后应只显示顶部信息条设置");
 
             var enabled = Require<CheckBox>(window, "TopBarEnabledCheckBox");
             Assert(enabled.IsChecked == false, "顶端信息条默认关闭");
@@ -469,6 +465,25 @@ internal static class SettingsWindowTests
             Assert(topBar.ShowAtBottom && applies == 2
                 && Equals(Require<RadioButton>(window, "TopBarReserveRadio").Content, "始终显示，预留底部空间"),
                 "选择底部应写入位置、立即应用并更新预留选项");
+
+            Require<RadioButton>(window, "TopBarDensityMacRadio").IsChecked = true;
+            Pump();
+            Assert(TopBarRules.DetectDensityPreset(topBar) == TopBarDensityPreset.MacMinimal,
+                "点击 Mac 极简预设应批量切换顶栏为极简纯图标风格");
+            Require<RadioButton>(window, "TopBarDensityDetailedRadio").IsChecked = true;
+            Pump();
+            Assert(TopBarRules.DetectDensityPreset(topBar) == TopBarDensityPreset.Detailed,
+                "点击信息流预设应恢复详细文字与居中搜索条");
+
+            var smartHide = Require<RadioButton>(window, "TopBarSmartHideRadio");
+            smartHide.IsChecked = true;
+            Pump();
+            Assert(topBar.VisibilityMode == TopBarVisibilityMode.SmartHide, "显示方式应写入状态");
+
+            Require<RadioButton>(window, "TopBarModulesTabRadio").IsChecked = true;
+            Pump();
+            var searchInline = Require<CheckBox>(window, "TopBarSearchInlineCheckBox");
+            Assert(searchInline.IsVisible, "顶栏内联搜索开关应在模块编排标签页直接可见");
 
             window.SelectTopBarModule(TopBarModuleKind.Volume);
             Pump();
@@ -486,23 +501,6 @@ internal static class SettingsWindowTests
                 Pump();
                 Assert(!topBar.Modules.TrayOverflow, "托盘入口开关应写入状态");
             }
-
-            Require<RadioButton>(window, "TopBarDensityMacRadio").IsChecked = true;
-            Pump();
-            Assert(TopBarRules.DetectDensityPreset(topBar) == TopBarDensityPreset.MacMinimal,
-                "点击 Mac 极简预设应批量切换顶栏为极简纯图标风格");
-            Require<RadioButton>(window, "TopBarDensityDetailedRadio").IsChecked = true;
-            Pump();
-            Assert(TopBarRules.DetectDensityPreset(topBar) == TopBarDensityPreset.Detailed,
-                "点击信息流预设应恢复详细文字与居中搜索条");
-
-            var smartHide = Require<RadioButton>(window, "TopBarSmartHideRadio");
-            smartHide.IsChecked = true;
-            Pump();
-            Assert(topBar.VisibilityMode == TopBarVisibilityMode.SmartHide, "显示方式应写入状态");
-
-            var searchInline = Require<CheckBox>(window, "TopBarSearchInlineCheckBox");
-            Assert(searchInline.IsVisible, "顶栏内联搜索开关应直接在页面可见，无需先点选搜索胶囊");
 
             var resetOrderButton = Require<Button>(window, "TopBarResetOrderButton");
             Assert(!resetOrderButton.IsEnabled, "默认顺序下恢复默认顺序按钮应禁用");
@@ -522,9 +520,7 @@ internal static class SettingsWindowTests
             Assert(TopBarRules.IsDefaultOrder(topBar) && !resetOrderButton.IsEnabled,
                 "点击恢复默认顺序应还原默认排布并禁用按钮");
 
-            var topBarAdvanced = Require<Expander>(window, "TopBarAdvancedFold");
-            Assert(!topBarAdvanced.IsExpanded, "顶端信息条高度默认收起");
-            topBarAdvanced.IsExpanded = true;
+            Require<RadioButton>(window, "TopBarAdvancedTabRadio").IsChecked = true;
             Pump();
 
             var height = Require<Slider>(window, "TopBarHeightSlider");
@@ -532,13 +528,16 @@ internal static class SettingsWindowTests
             Pump();
             Assert(Math.Abs(topBar.Height - 40d) < 0.001d, "高度应写入状态");
 
+            window.ShowSettingsPage("Appearance");
+            Pump();
             var topBarLookSummary = Require<SettingsRow>(window, "TopBarLookSummaryRow");
-            Assert(topBarLookSummary.Header == (topBar.FollowCardLook ? "外观：跟随全局" : "外观：已自定义"), $"顶部信息条页应显示与状态一致的外观单行摘要：实际「{topBarLookSummary.Header}」，跟随 {topBar.FollowCardLook}");
+            Assert(topBarLookSummary.Header == (topBar.FollowCardLook ? "顶部信息条：跟随全局" : "顶部信息条：已自定义"),
+                $"外观页应显示顶部信息条摘要：实际「{topBarLookSummary.Header}」");
             var appliesBeforeAppearance = applies;
             Click(Require<Button>(window, "TopBarLookJumpButton"));
-            Assert(Require<FrameworkElement>(window, "AppearancePage").IsVisible
+            Assert(Require<FrameworkElement>(window, "TopBarPage").IsVisible
                 && Require<RadioButton>(window, "TopBarCustomLookRadio").IsVisible,
-                "点击顶部信息条页去调整应跳到外观样式页的顶部信息条行");
+                "点击顶部信息条去调整应跳到顶部信息条子页的外观标签");
 
             var opacity = Require<Slider>(window, "TopBarOpacitySlider");
             Assert(opacity.Value == 0d && applies == appliesBeforeAppearance,
@@ -562,15 +561,13 @@ internal static class SettingsWindowTests
             Pump();
             AssertEqual(Visibility.Visible, customPanel.Visibility, "选择自定义应直接显示颜色设置");
             Assert(!topBar.FollowCardLook, "自定义外观应写入状态");
-            Assert(topBarLookSummary.Header == "外观：已自定义", "自定义后顶部信息条页摘要应同步更新为已自定义");
+            Assert(topBarLookSummary.Header == "顶部信息条：已自定义", "自定义后外观页摘要应同步更新为已自定义");
 
-            navigation.SelectedItem = navigation.Items
-                .OfType<ListBoxItem>()
-                .First(item => (item.Tag as string) == "TopBar");
+            Require<RadioButton>(window, "TopBarModulesTabRadio").IsChecked = true;
             Pump();
 
             var visualGrid = Require<Grid>(window, "TopBarVisualBarGrid");
-            foreach (var width in new[] { 900d, 1168d, 1600d })
+            foreach (var width in new[] { 920d, 1168d, 1600d })
             {
                 window.Width = width;
                 Pump();
@@ -578,39 +575,43 @@ internal static class SettingsWindowTests
                     "窄窗与宽窗中模拟顶栏编辑器均应正常展示");
             }
 
-            navigation.SelectedItem = navigation.Items
-                .OfType<ListBoxItem>()
-                .First(item => (item.Tag as string) == "Launcher");
+            window.ShowSettingsPage("Launcher");
             Pump();
-            Assert(Require<FrameworkElement>(window, "LauncherPage").IsVisible, "冰蓝总览卡应有独立设置页");
+            Assert(Require<FrameworkElement>(window, "LauncherPage").IsVisible, "冰蓝总览应有单层子页");
+            var backdropCombo = Require<ComboBox>(window, "LauncherBackdropModeComboBox");
+            Assert(backdropCombo.SelectedIndex == 0, "总览背景方式默认实时透视");
+            backdropCombo.SelectedIndex = 1;
+            Pump();
+            Assert(backdropMode == LauncherBackdropMode.WallpaperCanvas, "总览背景方式应支持用桌面壁纸作底");
+            backdropCombo.SelectedIndex = 2;
+            Pump();
+            Assert(backdropMode == LauncherBackdropMode.ShowDesktop, "总览背景方式应支持先切回桌面");
+
+            Require<RadioButton>(window, "LauncherContentTabRadio").IsChecked = true;
+            Pump();
             var everything = Require<CheckBox>(window, "LauncherEverythingCheckBox");
             Assert(everything.IsChecked == false, "Everything 搜索默认关闭");
             everything.IsChecked = true;
             Pump();
-            Assert(useEverything, "总览卡 Everything 选项应写入本机设置");
+            Assert(useEverything, "总览 Everything 选项应写入本机设置");
             var favCombo = Require<ComboBox>(window, "LauncherFavoriteModeComboBox");
-            Assert(favCombo.SelectedIndex == 0, "总览卡常用星标默认跟随 Dock");
+            Assert(favCombo.SelectedIndex == 0, "总览常用星标默认跟随 Dock");
             favCombo.SelectedIndex = 1;
             Pump();
-            Assert(favoriteMode == LauncherFavoriteMode.Independent, "总览卡星标偏好应支持切换为独立收藏");
+            Assert(favoriteMode == LauncherFavoriteMode.Independent, "总览星标偏好应支持切换为独立收藏");
             favCombo.SelectedIndex = 2;
             Pump();
-            Assert(favoriteMode == LauncherFavoriteMode.Off, "总览卡星标偏好应支持关闭");
-            var backdropCombo = Require<ComboBox>(window, "LauncherBackdropModeComboBox");
-            Assert(backdropCombo.SelectedIndex == 0, "总览卡背景方式默认实时透视");
-            backdropCombo.SelectedIndex = 1;
+            Assert(favoriteMode == LauncherFavoriteMode.Off, "总览星标偏好应支持关闭");
+
+            window.ShowSettingsPage("Appearance");
             Pump();
-            Assert(backdropMode == LauncherBackdropMode.WallpaperCanvas, "总览卡背景方式应支持静态壁纸底衬");
-            backdropCombo.SelectedIndex = 2;
-            Pump();
-            Assert(backdropMode == LauncherBackdropMode.ShowDesktop, "总览卡背景方式应支持弹出时切到桌面");
             var launcherLookSummary = Require<SettingsRow>(window, "LauncherLookSummaryRow");
-            Assert(launcherLookSummary.Header == "外观：跟随全局", "冰蓝总览卡页应显示外观跟随全局单行摘要");
+            Assert(launcherLookSummary.Header == "冰蓝总览：跟随全局", "外观页应显示冰蓝总览跟随全局摘要");
             Click(Require<Button>(window, "LauncherLookJumpButton"));
-            Assert(Require<FrameworkElement>(window, "AppearancePage").IsVisible
+            Assert(Require<FrameworkElement>(window, "LauncherPage").IsVisible
                 && !Require<FrameworkElement>(window, "LauncherCustomLookPanel").IsVisible
                 && Require<RadioButton>(window, "LauncherFollowLookRadio").IsVisible,
-                "点击冰蓝总览卡页去调整应跳到外观样式页的冰蓝总览卡行");
+                "点击冰蓝总览去调整应跳到总览子页的外观分组");
         }
         finally
         {

@@ -1405,7 +1405,7 @@ internal sealed class TaskbarAdapter : IDisposable
             // user's choice: keep the checkpoint and try again once Explorer is up.
             restored = false;
         }
-        var plan = TaskbarRecovery.Plan(checkpoint, ops.GetAutoHide());
+        var plan = TaskbarRecovery.Plan(checkpoint, ops.GetAutoHide(), ops.IsAutoHideStored());
         if (plan.ResetTransparency)
         {
             restored &= ops.TrySetAccent(ops.FindTaskbars(), TaskbarNativeMethods.AccentDisabled, out _);
@@ -1419,6 +1419,9 @@ internal sealed class TaskbarAdapter : IDisposable
         if (plan.SetAutoHide is { } autoHide && ops.HasTaskbarWindow())
         {
             restored &= ops.SetAutoHide(autoHide);
+            // A flag still stored for the next sign-in would bring auto-hide back, so the
+            // checkpoint stays until it is gone.
+            restored &= autoHide || !ops.IsAutoHideStored();
         }
         return restored;
     }
@@ -2452,6 +2455,7 @@ internal sealed class TaskbarPlatformOps
 
     internal Func<bool> GetAutoHide { get; init; } = TaskbarAdapter.GetAutoHide;
     internal Func<bool, bool> SetAutoHide { get; init; } = TaskbarAdapter.SetAutoHide;
+    internal Func<bool> IsAutoHideStored { get; init; } = () => TaskbarAdapter.IsAutoHideStored() == true;
     internal Func<bool> HasTaskbarWindow { get; init; } = TaskbarAdapter.HasTaskbarWindow;
     internal Func<(nint Window, uint ProcessId)> ReadTaskbarIdentity { get; init; } = TaskbarAdapter.ReadTaskbarIdentity;
     internal Func<bool> IsTaskbarResponsive { get; init; } = TaskbarAdapter.IsTaskbarResponsive;

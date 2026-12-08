@@ -194,17 +194,26 @@ public partial class SettingsWindow : Window
         {
             // Tests and older call sites construct the window without a top bar; every
             // place that shows or changes it stays out of sight.
-            TopBarNavItem.Visibility = Visibility.Collapsed;
             TopBarPage.Visibility = Visibility.Collapsed;
             TopBarSection.Visibility = Visibility.Collapsed;
             LauncherSearchHotkeyRow.Visibility = Visibility.Collapsed;
             SchemeTopBarRow.Visibility = Visibility.Collapsed;
             AppearanceTopBarPartRow.Visibility = Visibility.Collapsed;
             AppearanceTopBarPartEditor.Visibility = Visibility.Collapsed;
+            if (TopBarLookSummaryRow is not null)
+            {
+                TopBarLookSummaryRow.Visibility = Visibility.Collapsed;
+            }
         }
         else
         {
             LoadTopBarSettings();
+        }
+        if (ReplayOnboardingRow is not null)
+        {
+            ReplayOnboardingRow.Visibility = _maintenance.ReplayOnboarding is not null
+                ? Visibility.Visible
+                : Visibility.Collapsed;
         }
         LoadTaskbarSettings();
         LoadDesktopMode();
@@ -218,6 +227,8 @@ public partial class SettingsWindow : Window
         RefreshBackupList();
         InitializeComponentsPageEnhancements();
         InitializeMultiScreenUi();
+        RefreshModulesHub();
+        RefreshInlineAppearancePreview();
         _initializingNavigation = true;
         try
         {
@@ -569,7 +580,8 @@ public partial class SettingsWindow : Window
             SelectedWidgetEditorPanel.Visibility = Visibility.Collapsed;
             UpdateMoveScreenControls(null);
             RefreshUnclaimedDesktopSettings();
-            ComponentDetailsScrollViewer.ScrollToTop();
+            UpdateBreadcrumbBar();
+            ComponentsPage.ScrollToTop();
             return;
         }
         if (entry.Kind is { } kind)
@@ -583,9 +595,9 @@ public partial class SettingsWindow : Window
             BuiltInComponentEditorPanel.Visibility = Visibility.Visible;
             LoadSelectedComponentEditor(kind, entry.Window);
             UpdateBuiltInHeaderBarState(kind, entry);
-            // A card with its own colours opens its fold, so what was set is in view.
             ResetComponentMoreFolds();
-            ComponentOwnLookFold.IsExpanded = UpdateOwnLookSummary(kind);
+            UpdateOwnLookSummary(kind);
+            SyncBuiltInComponentTabsForSelection(kind);
             // 待办卡片自身走内置组件分支（DesktopExperience 有 Todo 组件项），
             // 周历设置面板必须在这里点亮；其余内置组件保持隐藏。
             if (kind == DesktopComponentKind.Todo && entry.Window is TodoWidgetWindow todoWindow)
@@ -607,7 +619,6 @@ public partial class SettingsWindow : Window
             ClockLayoutRow.Visibility = isTimeDate ? Visibility.Visible : Visibility.Collapsed;
             ClockAlignmentRow.Visibility = isTimeDate ? Visibility.Visible : Visibility.Collapsed;
             ClockDividerRow.Visibility = isTimeDate ? Visibility.Visible : Visibility.Collapsed;
-            ComponentMoreFold.Visibility = isTimeDate ? Visibility.Visible : Visibility.Collapsed;
             _loadingDisplaySettings = true;
             ShowClockDateCheckBox.IsChecked = _informationState.ShowDate;
             ShowClockLunarDateCheckBox.IsChecked = _informationState.ShowLunarDate;
@@ -652,7 +663,8 @@ public partial class SettingsWindow : Window
                 ReloadQuickPlaces();
             }
             UpdateMoveScreenControls(entry);
-            ComponentDetailsScrollViewer.ScrollToTop();
+            UpdateBreadcrumbBar();
+            ComponentsPage.ScrollToTop();
             return;
         }
 
@@ -678,9 +690,8 @@ public partial class SettingsWindow : Window
         SelectedWidgetAppearanceHost.Content = panel;
         UpdateSelectedWidgetHeaderBarState(entry);
         ResetComponentMoreFolds();
-        // 未归类视图的整理与原文件选项都不适用，折叠区里没有内容，不显示空的“更多选项”。
-        SelectedWidgetMoreFold.Visibility = fileBox is { IsUnclaimedDesktop: false } ? Visibility.Visible : Visibility.Collapsed;
-        SelectedWidgetOwnLookFold.IsExpanded = UpdateSelectedWidgetOwnLookSummary(entry.Window);
+        UpdateSelectedWidgetOwnLookSummary(entry.Window);
+        SyncWidgetTabsForSelection(fileBox);
         BuiltInComponentHeaderBar.Visibility = Visibility.Collapsed;
         BuiltInComponentEditorPanel.Visibility = Visibility.Collapsed;
         SelectedWidgetHeaderBar.Visibility = Visibility.Visible;
@@ -690,7 +701,8 @@ public partial class SettingsWindow : Window
         QuickPlacesSettingsCard.Visibility = Visibility.Collapsed;
         HideFocusSettingsSection();
         UpdateMoveScreenControls(entry);
-        ComponentDetailsScrollViewer.ScrollToTop();
+        UpdateBreadcrumbBar();
+        ComponentsPage.ScrollToTop();
     }
 
     private bool IsSecondaryTodoWindow(
@@ -1639,19 +1651,14 @@ public partial class SettingsWindow : Window
     public void ShowWidgetSettings(WidgetWindowBase window)
     {
         SyncActiveScreenForTargetWindow(window);
-        SelectNavigationPage("Components");
-        ShowPage("Components");
+        SelectNavigationPage(SettingsNavigationRules.ComponentsPageKey);
         RefreshComponentList(window);
+        UpdateBreadcrumbBar();
     }
 
-    /// <summary>
-    /// Opens the components page with one kind selected, for deep links from surfaces
-    /// that show a card's data without the card itself, like the top bar.
-    /// </summary>
     public void ShowUnclaimedDesktopSettings()
     {
-        SelectNavigationPage("Components");
-        ShowPage("Components");
+        SelectNavigationPage(SettingsNavigationRules.ComponentsPageKey);
         RefreshComponentList();
         if (DesktopComponentList.ItemsSource is IEnumerable<DesktopComponentSettingsEntry> entries
             && entries.FirstOrDefault(entry => entry.IsUnclaimedDesktop) is { } unclaimed)
@@ -1659,21 +1666,21 @@ public partial class SettingsWindow : Window
             DesktopComponentList.SelectedItem = unclaimed;
             ScrollSelectedComponentIntoView(unclaimed);
         }
+        UpdateBreadcrumbBar();
     }
 
     public void ShowComponentSettings(DesktopComponentKind kind)
     {
         var previousSelection = _selectedComponentEntry;
-        SelectNavigationPage("Components");
-        ShowPage("Components");
+        SelectNavigationPage(SettingsNavigationRules.ComponentsPageKey);
         RefreshComponentList(null, kind);
         if (kind == DesktopComponentKind.QuickLaunch
             && previousSelection?.Kind == kind
             && ReferenceEquals(_selectedComponentEntry, previousSelection))
         {
-            // The selector can retain an equal row when rebuilding the list.
             ReloadQuickPlaces();
         }
+        UpdateBreadcrumbBar();
     }
 
     private bool _loadingCollect;
@@ -2074,6 +2081,7 @@ public partial class SettingsWindow : Window
         if (box is { IsUnclaimedDesktop: true })
         {
             FileBoxCollectPanel.Visibility = Visibility.Collapsed;
+            FileBoxDesktopHintPanel.Visibility = Visibility.Collapsed;
             return;
         }
         FileBoxCollectPanel.Visibility = box is null ? Visibility.Collapsed : Visibility.Visible;
@@ -2234,31 +2242,55 @@ public partial class SettingsWindow : Window
     internal static (string Page, string? Section) ResolveSettingsLink(string link) =>
         SettingsNavigationRules.ResolveLink(link);
 
-    private void ShowPage(string page)
+    private void ShowPage(string page, string? moduleSubView = null)
     {
-        if (SchemePage is null || DisplaysPage is null || ComponentsPage is null || AppearancePage is null
-            || DockPage is null || TopBarPage is null || TaskbarPage is null
-            || LauncherPage is null || DiagnosticsPage is null || GeneralPage is null)
+        if (SchemePage is null || ModulesHubPage is null || DisplaysPage is null || ComponentsPage is null
+            || AppearancePage is null || DockPage is null || TopBarPage is null || TaskbarPage is null
+            || LauncherPage is null || GeneralPage is null)
         {
             return;
         }
 
-        page = SettingsNavigationRules.NormalizePageKey(page, topBarAvailable: _topBarState is not null);
+        if (SettingsNavigationRules.IsModuleSubViewKey(page))
+        {
+            moduleSubView = page;
+            page = SettingsNavigationRules.ModulesPageKey;
+        }
+        else
+        {
+            page = SettingsNavigationRules.NormalizePageKey(page, topBarAvailable: _topBarState is not null);
+        }
+
+        if (page != SettingsNavigationRules.ModulesPageKey)
+        {
+            moduleSubView = null;
+        }
+        else if (moduleSubView == SettingsNavigationRules.TopBarPageKey && _topBarState is null)
+        {
+            moduleSubView = SettingsNavigationRules.DockPageKey;
+        }
+
+        _activeTopPage = page;
+        _activeModuleSubView = moduleSubView;
         InvalidatePendingReveal();
         SettingsSearchPopup.IsOpen = false;
+
         SchemePage.Visibility = page == SettingsNavigationRules.SchemePageKey ? Visibility.Visible : Visibility.Collapsed;
-        DisplaysPage.Visibility = page == SettingsNavigationRules.DisplaysPageKey ? Visibility.Visible : Visibility.Collapsed;
-        ComponentsPage.Visibility = page == SettingsNavigationRules.ComponentsPageKey ? Visibility.Visible : Visibility.Collapsed;
-        AppearancePage.Visibility = page == SettingsNavigationRules.AppearancePageKey ? Visibility.Visible : Visibility.Collapsed;
-        DockPage.Visibility = page == SettingsNavigationRules.DockPageKey ? Visibility.Visible : Visibility.Collapsed;
-        TopBarPage.Visibility = page == SettingsNavigationRules.TopBarPageKey && _topBarState is not null
+        ModulesHubPage.Visibility = page == SettingsNavigationRules.ModulesPageKey && moduleSubView is null ? Visibility.Visible : Visibility.Collapsed;
+        DisplaysPage.Visibility = page == SettingsNavigationRules.ModulesPageKey && moduleSubView == SettingsNavigationRules.DisplaysPageKey ? Visibility.Visible : Visibility.Collapsed;
+        ComponentsPage.Visibility = page == SettingsNavigationRules.ModulesPageKey && moduleSubView == SettingsNavigationRules.ComponentsPageKey ? Visibility.Visible : Visibility.Collapsed;
+        DockPage.Visibility = page == SettingsNavigationRules.ModulesPageKey && moduleSubView == SettingsNavigationRules.DockPageKey ? Visibility.Visible : Visibility.Collapsed;
+        TopBarPage.Visibility = page == SettingsNavigationRules.ModulesPageKey && moduleSubView == SettingsNavigationRules.TopBarPageKey && _topBarState is not null
             ? Visibility.Visible
             : Visibility.Collapsed;
-        TaskbarPage.Visibility = page == SettingsNavigationRules.TaskbarPageKey ? Visibility.Visible : Visibility.Collapsed;
-        LauncherPage.Visibility = page == SettingsNavigationRules.LauncherPageKey ? Visibility.Visible : Visibility.Collapsed;
-        DiagnosticsPage.Visibility = page == SettingsNavigationRules.DiagnosticsPageKey ? Visibility.Visible : Visibility.Collapsed;
+        TaskbarPage.Visibility = page == SettingsNavigationRules.ModulesPageKey && moduleSubView == SettingsNavigationRules.TaskbarPageKey ? Visibility.Visible : Visibility.Collapsed;
+        LauncherPage.Visibility = page == SettingsNavigationRules.ModulesPageKey && moduleSubView == SettingsNavigationRules.LauncherPageKey ? Visibility.Visible : Visibility.Collapsed;
+        AppearancePage.Visibility = page == SettingsNavigationRules.AppearancePageKey ? Visibility.Visible : Visibility.Collapsed;
         GeneralPage.Visibility = page == SettingsNavigationRules.GeneralPageKey ? Visibility.Visible : Visibility.Collapsed;
+
+        UpdateBreadcrumbBar();
         RefreshSurfaceMonitorChoices();
+        UpdateMonitorRowVisibility();
         if (!_initializingNavigation)
         {
             _maintenance.SetLastSettingsPage?.Invoke(page);
@@ -2266,6 +2298,7 @@ public partial class SettingsWindow : Window
         if (page == SettingsNavigationRules.AppearancePageKey)
         {
             RefreshAppearanceOverrides();
+            RefreshInlineAppearancePreview();
             UpdatePresetPreview(GetSelectedPreset());
         }
         else if (IsPresetPreviewPageVisible())
@@ -2277,20 +2310,24 @@ public partial class SettingsWindow : Window
             RefreshBackupList();
         }
 
-        if (page is SettingsNavigationRules.ComponentsPageKey or SettingsNavigationRules.DisplaysPageKey)
+        if (page == SettingsNavigationRules.ModulesPageKey)
         {
             RefreshMultiScreenUi();
-        }
-        if (page == SettingsNavigationRules.ComponentsPageKey)
-        {
             RefreshComponentList(
                 _selectedComponentEntry?.Window,
                 _selectedComponentEntry?.Kind);
-            ScheduleComponentListOverflowUpdate();
+            if (moduleSubView is null)
+            {
+                RefreshModulesHub();
+            }
+            else if (moduleSubView == SettingsNavigationRules.ComponentsPageKey)
+            {
+                ScheduleComponentListOverflowUpdate();
+            }
         }
     }
 
-    internal void ShowSettingsPage(string page) => SelectNavigationPage(page);
+    public void ShowSettingsPage(string page) => SelectNavigationPage(page);
 
     // ---------------------------------------------------------------- 设置搜索
 
@@ -2299,14 +2336,13 @@ public partial class SettingsWindow : Window
     private (FrameworkElement Page, string Tag, string Title)[] SearchPages =>
     [
         (SchemePage, SettingsNavigationRules.SchemePageKey, "桌面方案"),
-        (ComponentsPage, SettingsNavigationRules.ComponentsPageKey, "桌面卡片"),
-        (DockPage, SettingsNavigationRules.DockPageKey, "冰蓝 Dock"),
-        (TopBarPage, SettingsNavigationRules.TopBarPageKey, "顶部信息"),
-        (TaskbarPage, SettingsNavigationRules.TaskbarPageKey, "任务栏设置"),
-        (LauncherPage, SettingsNavigationRules.LauncherPageKey, "冰蓝总览"),
-        (AppearancePage, SettingsNavigationRules.AppearancePageKey, "外观样式"),
-        (DisplaysPage, SettingsNavigationRules.DisplaysPageKey, "多屏设置"),
-        (DiagnosticsPage, SettingsNavigationRules.DiagnosticsPageKey, "诊断反馈"),
+        (ComponentsPage, SettingsNavigationRules.ComponentsPageKey, "桌面模块 › 桌面卡片"),
+        (DockPage, SettingsNavigationRules.DockPageKey, "桌面模块 › 冰蓝 Dock"),
+        (TopBarPage, SettingsNavigationRules.TopBarPageKey, "桌面模块 › 顶部信息条"),
+        (TaskbarPage, SettingsNavigationRules.TaskbarPageKey, "桌面模块 › Windows 任务栏"),
+        (LauncherPage, SettingsNavigationRules.LauncherPageKey, "桌面模块 › 冰蓝总览"),
+        (AppearancePage, SettingsNavigationRules.AppearancePageKey, "外观主题"),
+        (DisplaysPage, SettingsNavigationRules.DisplaysPageKey, "桌面模块 › 多屏设置"),
         (GeneralPage, SettingsNavigationRules.GeneralPageKey, "通用设置")
     ];
 
@@ -2360,10 +2396,15 @@ public partial class SettingsWindow : Window
         {
             SelectSearchScope(scope, entry.Target);
         }
+        if (entry.TabKey is { Length: > 0 } tabKey)
+        {
+            ActivateTab(tabKey);
+        }
         if (entry.AccordionPart is { Length: > 0 } partKey
             && partKey.StartsWith("TopBarModule:", StringComparison.Ordinal)
             && Enum.TryParse<TopBarModuleKind>(partKey["TopBarModule:".Length..], out var topBarModule))
         {
+            ActivateTab(SettingsTabRules.TopBarModulesTab);
             SelectTopBarModule(topBarModule);
         }
         foreach (var fold in entry.Folds)
@@ -2475,6 +2516,14 @@ public partial class SettingsWindow : Window
         {
             SettingsSearchBox.Focus();
             SettingsSearchBox.SelectAll();
+            e.Handled = true;
+            return;
+        }
+        if (e.Key == Key.System && e.SystemKey == Key.Left && Keyboard.Modifiers == ModifierKeys.Alt
+            && _activeTopPage == SettingsNavigationRules.ModulesPageKey && _activeModuleSubView is not null)
+        {
+            _activeModuleSubView = null;
+            ShowPage(SettingsNavigationRules.ModulesPageKey);
             e.Handled = true;
         }
     }
@@ -2698,6 +2747,7 @@ public partial class SettingsWindow : Window
         }
         UpdatePresetPreview(GetSelectedPreset());
         RefreshAppearanceOverrides();
+        RefreshInlineAppearancePreview();
         if (_selectedComponentEntry?.Kind is { } kind)
         {
             UpdateOwnLookSummary(kind);
@@ -3440,6 +3490,7 @@ public partial class SettingsWindow : Window
             : Visibility.Collapsed;
 
         RefreshSchemeSummary(match, activeMode, problem);
+        RefreshModulesHub();
     }
 
     // “当前状态”: what each bar really does now, marked where it left the mode's defaults.
@@ -3622,7 +3673,7 @@ public partial class SettingsWindow : Window
         WindowsAutoHidePanel.Visibility = showResidualWindowsAutoHide
             ? Visibility.Visible
             : Visibility.Collapsed;
-        DesktopModeWindowsAutoHideText.Text = "Windows 当前开启了“自动隐藏任务栏”，这不是冰蓝桌面设置的。";
+        DesktopModeWindowsAutoHideText.Text = "Windows 的“自动隐藏任务栏”仍处于开启状态，当前任务栏设置不需要它。";
         DesktopModeWindowsAutoHidePanel.Visibility = showResidualWindowsAutoHide
             ? Visibility.Visible
             : Visibility.Collapsed;
@@ -3747,7 +3798,6 @@ public partial class SettingsWindow : Window
         DockEnabledRow.Description = DockEdgeWording.EnabledDescription(edge);
         DockReserveRadio.Content = DockEdgeWording.ReserveLabel(edge);
         AutomationProperties.SetName(DockReserveRadio, DockEdgeWording.ReserveAutomationName(edge));
-        DockAdvancedCaptionText.Text = DockEdgeWording.AdvancedCaption(edge);
         DockGapRow.Header = DockEdgeWording.GapHeader(edge);
         DockGapRow.Description = DockEdgeWording.GapDescription(edge);
         AutomationProperties.SetName(DockBottomGapSlider, DockEdgeWording.GapAutomationName(edge));
@@ -4975,13 +5025,17 @@ public partial class SettingsWindow : Window
 
     private void SelectNavigationPage(string link)
     {
-        var (page, section) = SettingsNavigationRules.ResolveLink(link, topBarAvailable: _topBarState is not null);
+        var route = SettingsNavigationRules.ResolveRoute(link, topBarAvailable: _topBarState is not null);
+        var page = route.TopPage;
+        var subView = route.SubView;
+        var section = route.Section;
         var item = SettingsNavigationList.Items
             .OfType<ListBoxItem>()
             .FirstOrDefault(candidate => candidate.IsEnabled && candidate.Visibility == Visibility.Visible && Equals(candidate.Tag, page));
         if (item is null)
         {
             page = SettingsNavigationRules.DefaultPageKey;
+            subView = null;
             section = null;
             item = SettingsNavigationList.Items
                 .OfType<ListBoxItem>()
@@ -4992,25 +5046,41 @@ public partial class SettingsWindow : Window
             }
         }
 
-        var alreadySelected = ReferenceEquals(SettingsNavigationList.SelectedItem, item);
-        SettingsNavigationList.SelectedItem = item;
-        if (alreadySelected)
+        _initializingNavigation = true;
+        try
         {
-            ShowPage(page);
+            SettingsNavigationList.SelectedItem = item;
         }
+        finally
+        {
+            _initializingNavigation = false;
+        }
+
+        ShowPage(page, subView);
         ExpandFoldForSection(section);
         switch (section)
         {
             case "Layout":
-                RevealElement(AppearanceLayoutFold);
+                ActivateTab(SettingsTabRules.AppearanceLayoutTab);
+                RevealElement(ApplyLayoutButton);
                 break;
             case "CleanDesktop":
                 RevealElement(CleanDesktopRow);
                 break;
+            case "Hotkeys":
+                ActivateTab(SettingsTabRules.GeneralHotkeysTab);
+                RevealElement(HotkeysSettingsGroup);
+                break;
+            case "Diagnostics":
+                ActivateTab(SettingsTabRules.GeneralBackupTab);
+                RevealElement(CopyDiagnosticSummaryButton);
+                break;
             case "Backup":
+                ActivateTab(SettingsTabRules.GeneralBackupTab);
                 RevealElement(BackupList);
                 break;
             case "Privacy":
+                ActivateTab(SettingsTabRules.GeneralBackupTab);
                 RevealElement(DataDirectoryText);
                 break;
         }
@@ -5170,6 +5240,10 @@ public partial class SettingsWindow : Window
             UpdateMoveScreenControls(null);
         }
         ScheduleComponentListOverflowUpdate();
+        if (ModulesHubPage?.Visibility == Visibility.Visible)
+        {
+            RefreshModulesHub();
+        }
     }
 
     private DesktopComponentSettingsEntry CreateComponentEntry(

@@ -387,7 +387,7 @@ public partial class SettingsWindow
         ComponentEditorHost.Visibility = pendingSetup ? Visibility.Collapsed : Visibility.Visible;
         ComponentsPageSubtitle.Text = pendingSetup
             ? "复制主屏设置后，可在这里独立调整此屏。"
-            : "选择一张卡片，在右侧调整显示、内容和外观；修改立即生效。";
+            : "点击卡片进入详情，或直接切换右上角开关。";
     }
 
     private void SyncPresetRadiosForActiveScreen()

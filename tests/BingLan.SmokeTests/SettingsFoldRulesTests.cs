@@ -27,14 +27,26 @@ internal static class SettingsFoldRulesTests
 
         foreach (var exposure in SettingsFoldRules.PageExposures)
         {
-            Check(SettingsNavigationRules.IsKnownPageKey(exposure.PageKey),
+            Check(SettingsNavigationRules.IsKnownPageKey(exposure.PageKey)
+                    || SettingsNavigationRules.IsModuleSubViewKey(exposure.PageKey),
                 $"PageExposures 引用了无效页面键：{exposure.PageKey}");
             var isMinimalPage = exposure.ScopeKey is SettingsNavigationRules.SchemePageKey or SettingsNavigationRules.TaskbarPageKey;
             Check(isMinimalPage
-                    ? exposure.VisibleSettingCount is >= 1 and <= 8
-                    : exposure.VisibleSettingCount is >= 5 and <= 8,
-                $"页面 {exposure.PageKey}/{exposure.ScopeKey} 常驻设置数 {exposure.VisibleSettingCount} 应保持精简");
+                    ? exposure.VisibleSettingCount is >= 1 and <= 6
+                    : exposure.VisibleSettingCount is >= 5 and <= 6,
+                $"页面 {exposure.PageKey}/{exposure.ScopeKey} 常驻设置数 {exposure.VisibleSettingCount} 应保持精简（≤6）");
         }
+
+        // Verify flat horizontal tab routing rules replace nested folds.
+        Check(SettingsTabRules.ResolveTabForSection("Layout") == SettingsTabRules.AppearanceLayoutTab
+                && SettingsTabRules.ResolveTabForSection("Hotkeys") == SettingsTabRules.GeneralHotkeysTab
+                && SettingsTabRules.ResolveTabForSection("Backup") == SettingsTabRules.GeneralBackupTab
+                && SettingsTabRules.ResolveTabForSection("Diagnostics") == SettingsTabRules.GeneralBackupTab,
+            "深链分区必须准确解析到对应的横向分段标签");
+        Check(SettingsTabRules.TryGetTabForSetting("BackupList", out var backupTab) && backupTab == SettingsTabRules.GeneralBackupTab
+                && SettingsTabRules.TryGetTabForSetting("DockPinnedList", out var dockAppsTab) && dockAppsTab == SettingsTabRules.DockAppsTab
+                && SettingsTabRules.TryGetTabForSetting("TopBarVisualEditorPanel", out var topBarModTab) && topBarModTab == SettingsTabRules.TopBarModulesTab,
+            "子标签内控件必须映射到对应标签页键");
 
         // Folds 的 PageKey/SubScope 与 PageExposures 的 PageKey/ScopeKey 命名必须完全一致且一一对应。
         var foldsByKey = SettingsFoldRules.Folds.ToDictionary(fold => fold.FoldKey, StringComparer.Ordinal);

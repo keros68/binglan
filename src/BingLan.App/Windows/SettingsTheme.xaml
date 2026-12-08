@@ -18,20 +18,20 @@
 
     <Style x:Key="PageTitleStyle" TargetType="TextBlock">
         <Setter Property="FontSize" Value="24"/>
-        <Setter Property="FontWeight" Value="Medium"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
         <Setter Property="Margin" Value="0,0,0,2"/>
     </Style>
     <Style x:Key="PageSubtitleStyle" TargetType="TextBlock">
         <Setter Property="FontSize" Value="13"/>
         <Setter Property="Foreground" Value="{DynamicResource IceMutedInkBrush}"/>
         <Setter Property="TextWrapping" Value="Wrap"/>
-        <Setter Property="Margin" Value="0,2,0,6"/>
+        <Setter Property="Margin" Value="0,3,0,8"/>
     </Style>
     <Style x:Key="SectionHeaderStyle" TargetType="TextBlock">
         <Setter Property="FontSize" Value="12"/>
-        <Setter Property="FontWeight" Value="Medium"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
         <Setter Property="Foreground" Value="{DynamicResource IceMutedInkBrush}"/>
-        <Setter Property="Margin" Value="2,26,0,10"/>
+        <Setter Property="Margin" Value="2,22,0,10"/>
     </Style>
     <Style x:Key="CaptionStyle" TargetType="TextBlock">
         <Setter Property="FontSize" Value="12"/>
@@ -65,10 +65,10 @@
     <Style x:Key="SettingsPanelStyle" TargetType="Border">
         <Setter Property="Padding" Value="18"/>
         <Setter Property="Margin" Value="0,0,0,4"/>
-        <Setter Property="Background" Value="{DynamicResource SettingsSurfaceBrush}"/>
-        <Setter Property="BorderBrush" Value="{DynamicResource SettingsSurfaceBorderBrush}"/>
+        <Setter Property="Background" Value="{DynamicResource SettingsCardBrush}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource SettingsCardBorderBrush}"/>
         <Setter Property="BorderThickness" Value="1"/>
-        <Setter Property="CornerRadius" Value="12"/>
+        <Setter Property="CornerRadius" Value="14"/>
     </Style>
     <Style TargetType="local:SettingsRow">
         <Setter Property="Padding" Value="18,12"/>
@@ -158,9 +158,9 @@
             <Setter.Value>
                 <ControlTemplate TargetType="local:SettingsGroup">
                     <Grid>
-                        <Border Margin="0,2,0,-2" Background="{DynamicResource SettingsLiftShadowBrush}" CornerRadius="12"/>
-                        <Border Background="{DynamicResource SettingsSurfaceBrush}" CornerRadius="12"/>
-                        <Border BorderBrush="{DynamicResource SettingsSurfaceBorderBrush}" BorderThickness="1" CornerRadius="12">
+                        <Border Margin="0,2,0,-2" Background="{DynamicResource SettingsLiftShadowBrush}" CornerRadius="14"/>
+                        <Border Background="{DynamicResource SettingsCardBrush}" CornerRadius="14"/>
+                        <Border BorderBrush="{DynamicResource SettingsCardBorderBrush}" BorderThickness="1" CornerRadius="14">
                             <Border ClipToBounds="True">
                                 <ItemsPresenter Margin="0,-1,0,0"/>
                             </Border>
@@ -768,5 +768,125 @@
         <Setter Property="VerticalAlignment" Value="Center"/>
         <Setter Property="FontFamily" Value="{StaticResource SettingsIconFont}"/>
         <Setter Property="FontSize" Value="13"/>
+    </Style>
+
+    <!-- 页内轻分段标签栏（替代深层 Expander 折叠抽屉） -->
+    <Style x:Key="PageTabBarStyle" TargetType="Border">
+        <Setter Property="Padding" Value="3"/>
+        <Setter Property="Margin" Value="0,12,0,18"/>
+        <Setter Property="HorizontalAlignment" Value="Left"/>
+        <Setter Property="Background" Value="{DynamicResource SettingsPillTrackBrush}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource SettingsCardBorderBrush}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="CornerRadius" Value="10"/>
+    </Style>
+    <Style x:Key="PageTabRadioStyle" TargetType="RadioButton" BasedOn="{StaticResource {x:Type RadioButton}}">
+        <Setter Property="Foreground" Value="{DynamicResource IceMutedInkBrush}"/>
+        <Setter Property="FontSize" Value="13"/>
+        <Setter Property="FontWeight" Value="Medium"/>
+        <Setter Property="MinHeight" Value="30"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="RadioButton">
+                    <Grid>
+                        <Border x:Name="ActivePill"
+                                Background="{DynamicResource SettingsPillActiveBrush}"
+                                BorderBrush="{DynamicResource SettingsCardBorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Visibility="Collapsed"/>
+                        <Border x:Name="TabBody" Padding="14,5" Background="Transparent" CornerRadius="8">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter Property="Foreground" Value="{DynamicResource IceInkBrush}"/>
+                        </Trigger>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="ActivePill" Property="Visibility" Value="Visible"/>
+                            <Setter Property="Foreground" Value="{DynamicResource SettingsNavSelectedTextBrush}"/>
+                            <Setter Property="FontWeight" Value="SemiBold"/>
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.45"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Lume 风格可视化模块卡片 -->
+    <Style x:Key="ModuleTileCardStyle" TargetType="Border">
+        <Setter Property="Background" Value="{DynamicResource SettingsCardBrush}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource SettingsCardBorderBrush}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="CornerRadius" Value="14"/>
+        <Setter Property="Padding" Value="16,14"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Style.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+                <Setter Property="Background" Value="{DynamicResource SettingsCardHoverBrush}"/>
+                <Setter Property="BorderBrush" Value="{DynamicResource SettingsCardHoverBorderBrush}"/>
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+    <Style x:Key="ModuleTileIconBadgeStyle" TargetType="Border">
+        <Setter Property="Width" Value="36"/>
+        <Setter Property="Height" Value="36"/>
+        <Setter Property="CornerRadius" Value="10"/>
+        <Setter Property="Background" Value="{DynamicResource SettingsAccentFillBrush}"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+    <Style x:Key="RecommendedBadgeStyle" TargetType="Border">
+        <Setter Property="Padding" Value="7,2"/>
+        <Setter Property="CornerRadius" Value="8"/>
+        <Setter Property="Background" Value="{DynamicResource SettingsRecommendedBgBrush}"/>
+        <Setter Property="TextElement.Foreground" Value="{DynamicResource SettingsRecommendedTextBrush}"/>
+        <Setter Property="TextElement.FontSize" Value="11"/>
+        <Setter Property="TextElement.FontWeight" Value="SemiBold"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+
+    <!-- 首页紧凑状态胶囊按钮 -->
+    <Style x:Key="StatusPillButtonStyle" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+        <Setter Property="MinHeight" Value="36"/>
+        <Setter Property="Padding" Value="12,6"/>
+        <Setter Property="Background" Value="{DynamicResource SettingsCardBrush}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource SettingsCardBorderBrush}"/>
+        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Pill"
+                            Padding="{TemplateBinding Padding}"
+                            Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="11">
+                        <ContentPresenter VerticalAlignment="Center"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Pill" Property="Background" Value="{DynamicResource SettingsCardHoverBrush}"/>
+                            <Setter TargetName="Pill" Property="BorderBrush" Value="{DynamicResource SettingsCardHoverBorderBrush}"/>
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter Property="Opacity" Value="0.85"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- 单层模块子页顶部返回按钮 -->
+    <Style x:Key="BreadcrumbBackButtonStyle" TargetType="Button" BasedOn="{StaticResource GhostButtonStyle}">
+        <Setter Property="Foreground" Value="{DynamicResource IceInkBrush}"/>
+        <Setter Property="Padding" Value="10,4"/>
+        <Setter Property="MinHeight" Value="30"/>
+        <Setter Property="FontSize" Value="13.5"/>
+        <Setter Property="FontWeight" Value="Medium"/>
     </Style>
 </ResourceDictionary>

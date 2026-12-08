@@ -172,13 +172,14 @@ public static class TaskbarRecovery
     /// Restores only what the app changed. Auto-hide goes back to the recorded value
     /// unless the user has already changed it again themselves; the system
     /// transparency effects go back to off only when the app is the one that turned
-    /// them on.
+    /// them on. A flag Windows still stores for the next sign-in counts as on even when
+    /// the taskbar is already shown, so the checkpoint is not dropped while it remains.
     /// </summary>
-    public static TaskbarRestorePlan Plan(TaskbarCheckpoint checkpoint, bool currentAutoHide)
+    public static TaskbarRestorePlan Plan(TaskbarCheckpoint checkpoint, bool currentAutoHide, bool storedAutoHide = false)
     {
         ArgumentNullException.ThrowIfNull(checkpoint);
         bool? autoHide = checkpoint.AutoHideApplied
-            && currentAutoHide
+            && (currentAutoHide || storedAutoHide)
             && !checkpoint.OriginalAutoHide
                 ? false
                 : null;

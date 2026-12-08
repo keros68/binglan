@@ -56,15 +56,16 @@ public static class SettingsFoldRules
 
     public static IReadOnlyList<SettingsPageExposureSummary> PageExposures { get; } =
     [
-        new(SettingsNavigationRules.SchemePageKey, SettingsNavigationRules.SchemePageKey, 6, []),
-        new(SettingsNavigationRules.ComponentsPageKey, "Builtin", 8, [ComponentMoreFold, ComponentOwnLookFold]),
-        new(SettingsNavigationRules.ComponentsPageKey, "Widget", 8, [SelectedWidgetMoreFold, SelectedWidgetOwnLookFold]),
-        new(SettingsNavigationRules.AppearancePageKey, SettingsNavigationRules.AppearancePageKey, 6, [AppearanceMoreFold, AppearanceLayoutFold]),
-        new(SettingsNavigationRules.DockPageKey, SettingsNavigationRules.DockPageKey, 8, [DockPinnedFold, DockAdvancedFold]),
-        new(SettingsNavigationRules.TopBarPageKey, SettingsNavigationRules.TopBarPageKey, 7, [TopBarAdvancedFold]),
+        new(SettingsNavigationRules.SchemePageKey, SettingsNavigationRules.SchemePageKey, 5, []),
+        new(SettingsNavigationRules.ModulesPageKey, SettingsNavigationRules.ModulesPageKey, 6, []),
+        new(SettingsNavigationRules.ComponentsPageKey, "Builtin", 6, [ComponentMoreFold, ComponentOwnLookFold]),
+        new(SettingsNavigationRules.ComponentsPageKey, "Widget", 6, [SelectedWidgetMoreFold, SelectedWidgetOwnLookFold]),
+        new(SettingsNavigationRules.AppearancePageKey, SettingsNavigationRules.AppearancePageKey, 5, [AppearanceMoreFold, AppearanceLayoutFold]),
+        new(SettingsNavigationRules.DockPageKey, SettingsNavigationRules.DockPageKey, 6, [DockPinnedFold, DockAdvancedFold]),
+        new(SettingsNavigationRules.TopBarPageKey, SettingsNavigationRules.TopBarPageKey, 6, [TopBarAdvancedFold]),
         new(SettingsNavigationRules.TaskbarPageKey, SettingsNavigationRules.TaskbarPageKey, 3, []),
-        new(SettingsNavigationRules.LauncherPageKey, SettingsNavigationRules.LauncherPageKey, 6, [LauncherMoreFold]),
-        new(SettingsNavigationRules.GeneralPageKey, SettingsNavigationRules.GeneralPageKey, 7, [GeneralMoreFold])
+        new(SettingsNavigationRules.LauncherPageKey, SettingsNavigationRules.LauncherPageKey, 5, [LauncherMoreFold]),
+        new(SettingsNavigationRules.GeneralPageKey, SettingsNavigationRules.GeneralPageKey, 6, [GeneralMoreFold])
     ];
 
     private static readonly Dictionary<string, string> ControlToFold = new(StringComparer.Ordinal)

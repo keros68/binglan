@@ -23,7 +23,8 @@ internal sealed record SettingsSearchEntry(
     IReadOnlyList<Expander> Folds,
     string? Scope,
     string PageKeywords = "",
-    string? AccordionPart = null)
+    string? AccordionPart = null,
+    string? TabKey = null)
 {
     /// <summary>“页面 › 分区 › 设置名”, as the result list and screen readers show it.</summary>
     public string Display => $"{Path} › {Name}";
@@ -69,6 +70,13 @@ internal static class SettingsSearch
     public static readonly DependencyProperty AccordionPartProperty = DependencyProperty.RegisterAttached(
         "AccordionPart", typeof(string), typeof(SettingsSearch), new PropertyMetadata(null));
 
+    /// <summary>
+    /// Marks a horizontal tab content container (e.g. "General:Hotkeys", "Dock:Advanced")
+    /// so settings inside inactive tabs remain searchable and jump straight to the right tab.
+    /// </summary>
+    public static readonly DependencyProperty TabKeyProperty = DependencyProperty.RegisterAttached(
+        "TabKey", typeof(string), typeof(SettingsSearch), new PropertyMetadata(null));
+
     public static string GetKeywords(DependencyObject element) => (string)element.GetValue(KeywordsProperty);
     public static void SetKeywords(DependencyObject element, string value) => element.SetValue(KeywordsProperty, value);
     public static string? GetScope(DependencyObject element) => (string?)element.GetValue(ScopeProperty);
@@ -81,6 +89,8 @@ internal static class SettingsSearch
     public static void SetEntryName(DependencyObject element, string? value) => element.SetValue(EntryNameProperty, value);
     public static string? GetAccordionPart(DependencyObject element) => (string?)element.GetValue(AccordionPartProperty);
     public static void SetAccordionPart(DependencyObject element, string? value) => element.SetValue(AccordionPartProperty, value);
+    public static string? GetTabKey(DependencyObject element) => (string?)element.GetValue(TabKeyProperty);
+    public static void SetTabKey(DependencyObject element, string? value) => element.SetValue(TabKeyProperty, value);
 
     internal static List<SettingsSearchEntry> Build(
         IEnumerable<(FrameworkElement Page, string Title)> pages,
@@ -90,11 +100,11 @@ internal static class SettingsSearch
         var entries = new List<SettingsSearchEntry>();
         foreach (var (page, title) in pages)
         {
-            Walk(page, page, [title], [], null, GetKeywords(page), null);
+            Walk(page, page, [title], [], null, GetKeywords(page), null, null);
         }
         return entries;
 
-        void Walk(DependencyObject node, FrameworkElement page, List<string> path, List<Expander> folds, string? scope, string pageKeywords, string? accordionPart)
+        void Walk(DependencyObject node, FrameworkElement page, List<string> path, List<Expander> folds, string? scope, string pageKeywords, string? accordionPart, string? tabKey)
         {
             if (GetExclude(node))
             {
@@ -109,6 +119,10 @@ internal static class SettingsSearch
             {
                 accordionPart = nodePart;
             }
+            if (GetTabKey(node) is { Length: > 0 } nodeTab)
+            {
+                tabKey = nodeTab;
+            }
             if (node is not Expander && GetTitle(node) is { Length: > 0 } scopeTitle)
             {
                 path = [.. path, scopeTitle];
@@ -120,34 +134,31 @@ internal static class SettingsSearch
                     var foldTitle = GetTitle(fold) ?? AutomationProperties.GetName(fold);
                     if (foldTitle.Length > 0)
                     {
-                        entries.Add(Entry(foldTitle, path, fold, fold, page, folds, scope, pageKeywords, accordionPart, includeChoices: false));
+                        entries.Add(Entry(foldTitle, path, fold, fold, page, folds, scope, pageKeywords, accordionPart, tabKey, includeChoices: false));
                         path = [.. path, foldTitle];
                     }
                     folds = [.. folds, fold];
                     break;
                 case SettingsRow { Header.Length: > 0 } row:
-                    // A row without a control introduces the block below it, such as the
-                    // top bar's module list; that block's options describe the row.
                     var options = row.Content is null ? NextSibling(row) ?? row : row;
-                    entries.Add(Entry(row.Header, path, row, row, page, folds, scope, pageKeywords, accordionPart, row.Description, options: options));
+                    entries.Add(Entry(row.Header, path, row, row, page, folds, scope, pageKeywords, accordionPart, tabKey, row.Description, options: options));
                     break;
                 case TextBlock { Text.Length: > 0 } heading when ReferenceEquals(heading.Style, sectionHeaderStyle):
-                    // A heading stands for the block that follows it.
                     var block = NextSibling(heading) ?? heading;
-                    entries.Add(Entry(heading.Text, path, heading, block, page, folds, scope, pageKeywords, accordionPart));
+                    entries.Add(Entry(heading.Text, path, heading, block, page, folds, scope, pageKeywords, accordionPart, tabKey));
                     break;
                 case RadioButton card when ReferenceEquals(card.Style, choiceCardStyle)
                     && AutomationProperties.GetName(card) is { Length: > 0 } cardName:
-                    entries.Add(Entry(cardName, path, card, card, page, folds, scope, pageKeywords, accordionPart));
+                    entries.Add(Entry(cardName, path, card, card, page, folds, scope, pageKeywords, accordionPart, tabKey));
                     break;
                 case FrameworkElement element when GetEntryName(element) is { Length: > 0 } entryName:
-                    entries.Add(Entry(entryName, path, element, element, page, folds, scope, pageKeywords, accordionPart, includeChoices: false));
+                    entries.Add(Entry(entryName, path, element, element, page, folds, scope, pageKeywords, accordionPart, tabKey, includeChoices: false));
                     break;
             }
 
             foreach (var child in LogicalTreeHelper.GetChildren(node).OfType<DependencyObject>())
             {
-                Walk(child, page, path, folds, scope, pageKeywords, accordionPart);
+                Walk(child, page, path, folds, scope, pageKeywords, accordionPart, tabKey);
             }
         }
     }
@@ -162,12 +173,11 @@ internal static class SettingsSearch
         string? scope,
         string pageKeywords,
         string? accordionPart,
+        string? tabKey,
         string description = "",
         bool includeChoices = true,
         FrameworkElement? options = null)
     {
-        // Choices inside a row (switch labels, list options) count as keywords, so
-        // "电量" finds the module list and "把手" finds the Dock reveal setting.
         var choices = includeChoices
             ? Descendants(options ?? target)
                 .Select(child => child switch
@@ -179,7 +189,7 @@ internal static class SettingsSearch
                 .OfType<string>()
             : [];
         var keywords = string.Join(' ', new[] { GetKeywords(source) }.Concat(choices));
-        return new SettingsSearchEntry(name, string.Join(" › ", path), keywords, description, target, page, folds, scope, pageKeywords, accordionPart);
+        return new SettingsSearchEntry(name, string.Join(" › ", path), keywords, description, target, page, folds, scope, pageKeywords, accordionPart, tabKey);
     }
 
     private static IEnumerable<DependencyObject> Descendants(DependencyObject root)
@@ -263,7 +273,8 @@ internal static class SettingsSearch
         for (DependencyObject? node = element; node is not null && !ReferenceEquals(node, stop); node = LogicalTreeHelper.GetParent(node))
         {
             if (node is UIElement { Visibility: Visibility.Collapsed }
-                && string.IsNullOrEmpty(GetAccordionPart(node)))
+                && string.IsNullOrEmpty(GetAccordionPart(node))
+                && string.IsNullOrEmpty(GetTabKey(node)))
             {
                 return false;
             }
