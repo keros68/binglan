@@ -1562,13 +1562,13 @@ public partial class FileBoxWindow : WidgetWindowBase
         if (selected.Count == 1)
         {
             var tile = selected[0];
-            if (!tile.IsMissing && !string.IsNullOrEmpty(tile.SourceLabel))
-            {
-                var text = $"来源：{tile.SourceLabel}";
-                StatusText.Text = text;
-                StatusText.ToolTip = tile.Path;
-                _lastSelectionStatusText = text;
-            }
+            // 图标下的名称会被截断；单击选中后在状态行给出全名，来源排在后面，空间不足时先被截掉。
+            var text = !tile.IsMissing && !string.IsNullOrEmpty(tile.SourceLabel)
+                ? $"{tile.Name} · 来源：{tile.SourceLabel}"
+                : tile.Name;
+            StatusText.Text = text;
+            StatusText.ToolTip = tile.Path;
+            _lastSelectionStatusText = text;
             return;
         }
         if (selected.Count > 1)
