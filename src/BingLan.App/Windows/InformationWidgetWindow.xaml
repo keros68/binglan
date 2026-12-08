@@ -410,7 +410,7 @@
                                     Padding="6,0"
                                     Background="Transparent"
                                     BorderThickness="0"
-                                    FontSize="{StaticResource CardFont.Caption}"
+                                    FontSize="12"
                                     AutomationProperties.Name="切换到倒计时"
                                     Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
                                     Click="FocusMode_Click"/>
@@ -421,7 +421,7 @@
                                     Padding="6,0"
                                     Background="Transparent"
                                     BorderThickness="0"
-                                    FontSize="{StaticResource CardFont.Caption}"
+                                    FontSize="12"
                                     AutomationProperties.Name="切换到番茄钟"
                                     Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
                                     Click="FocusMode_Click"/>
@@ -432,7 +432,7 @@
                                     Padding="6,0"
                                     Background="Transparent"
                                     BorderThickness="0"
-                                    FontSize="{StaticResource CardFont.Caption}"
+                                    FontSize="12"
                                     AutomationProperties.Name="切换到循环提醒"
                                     Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
                                     Click="FocusMode_Click"/>
@@ -513,7 +513,7 @@
                                         Padding="0"
                                         Background="Transparent"
                                         BorderThickness="0"
-                                        FontSize="{StaticResource CardFont.Body}"
+                                        FontSize="14"
                                         Click="FocusPrimaryText_Click"
                                         Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"/>
                                 <!-- In pomodoro mode the task line itself is the editor: click it and type. -->
@@ -524,7 +524,7 @@
                                          Background="Transparent"
                                          BorderThickness="0,0,0,1"
                                          BorderBrush="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
-                                         FontSize="{StaticResource CardFont.Body}"
+                                         FontSize="14"
                                          ToolTip="输入本次专注任务名，回车或点击别处保存"
                                          AutomationProperties.Name="本次专注任务名"
                                          TextChanged="FocusTaskInlineEditor_TextChanged"
@@ -538,7 +538,7 @@
                                            IsHitTestVisible="False"
                                            Visibility="Collapsed"
                                            Text="输入任务名，回车或点击别处保存"
-                                           FontSize="{StaticResource CardFont.Body}"
+                                           FontSize="14"
                                            Foreground="{Binding WidgetSecondaryTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"/>
                                 <!-- Only the reminder tab has several entries to page through. -->
                                 <StackPanel x:Name="FocusReminderPager"

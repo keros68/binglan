@@ -1,0 +1,232 @@
+using BingLan.Core.Models;
+using static BingLan.InformationTests.TestSupport;
+
+namespace BingLan.InformationTests;
+
+/// <summary>
+/// The repeating reminder's missing-check-in path: a firing nobody answers must leave a record and
+/// restart the cycle, instead of only moving the next due instant forward in silence.
+/// </summary>
+internal static class FocusReminderTests
+{
+    private static readonly TimeSpan Offset = TimeSpan.FromHours(8);
+
+    private static DateTimeOffset At(int hour, int minute) =>
+        new(2026, 12, 8, hour, minute, 0, Offset);
+
+    private static (FocusAssistantState State, FocusReminder Reminder) Fresh()
+    {
+        var state = new FocusAssistantState { QuietHoursEnabled = true };
+        FocusAssistantRules.Normalize(state, At(10, 0));
+        var reminder = FocusAssistantRules.ActiveReminder(state)!;
+        reminder.IntervalMinutes = 30;
+        reminder.RepeatTimes = 0;
+        reminder.FiredToday = 0;
+        reminder.TodayCount = 0;
+        reminder.Paused = false;
+        return (state, reminder);
+    }
+
+    private static int MissedRows(FocusAssistantState state) =>
+        state.Usage?.Count(entry => entry.Kind == FocusUsageKind.Reminder
+            && entry.Phase == FocusAssistantRules.MissedCheckInPhase) ?? 0;
+
+    private static int CheckInRows(FocusAssistantState state) =>
+        state.Usage?.Count(entry => entry.Kind == FocusUsageKind.Reminder && entry.Phase == "打卡") ?? 0;
+
+    /// <summary>到点没打卡：先不记，下一次到点时补记一条未打卡，并把计时重置到新的周期。</summary>
+    public static void MissedFiringIsBookedOnNextFiring()
+    {
+        var (state, reminder) = Fresh();
+        var t0 = At(10, 0);
+        reminder.NextAt = t0;
+
+        Assert(FocusAssistantRules.IsReminderDue(state, reminder, t0), "到点应当判定为到期");
+        FocusAssistantRules.FireReminder(state, reminder, t0);
+        AssertEqual(t0, reminder.PendingAt, "触发后应当留下待打卡时刻");
+        AssertEqual(0, MissedRows(state), "刚触发时还不该记为未打卡");
+        AssertEqual(t0 + TimeSpan.FromMinutes(30), reminder.NextAt, "触发后计时重置到下一个周期");
+        AssertEqual(1, reminder.FiredToday, "触发要计入当天的提醒次数");
+
+        // 半个周期后仍然没人打卡，第二轮到点：上一轮落成一条未打卡。
+        var t1 = t0.AddMinutes(30);
+        FocusAssistantRules.FireReminder(state, reminder, t1);
+
+        AssertEqual(1, MissedRows(state), "未打卡应当补记一条");
+        var missed = state.Usage!.First(entry => entry.Phase == FocusAssistantRules.MissedCheckInPhase);
+        AssertEqual(t0, missed.At, "未打卡记在提醒本应响起的时刻");
+        AssertEqual("喝水", missed.Name, "未打卡要带提醒名称");
+        AssertEqual(t0 + TimeSpan.FromMinutes(60), reminder.NextAt, "第二轮同样重置到下一个周期");
+        AssertEqual(2, reminder.FiredToday, "两轮都算进当天的提醒次数");
+        AssertEqual(t1, reminder.PendingAt, "待打卡时刻跟着推进到本次触发");
+        AssertEqual(0, CheckInRows(state), "没有打卡就不该出现打卡记录");
+    }
+
+    /// <summary>正常打卡：记一条打卡，并且不再补记未打卡。</summary>
+    public static void CheckInAnswersThePendingFiring()
+    {
+        var (state, reminder) = Fresh();
+        var t0 = At(10, 0);
+        reminder.NextAt = t0;
+
+        FocusAssistantRules.FireReminder(state, reminder, t0);
+        FocusAssistantRules.CheckIn(state, reminder, t0.AddMinutes(2));
+
+        AssertEqual(1, CheckInRows(state), "打卡要留一条记录");
+        Assert(reminder.PendingAt is null, "打卡之后不该再有待打卡");
+        AssertEqual(1, reminder.TodayCount, "打卡计入当天次数");
+        AssertEqual(0, MissedRows(state), "打卡过的这一轮不算未打卡");
+
+        // 下一轮又没人打卡：只补这一轮，不会把已打卡的那轮也算成未打卡。
+        var t1 = t0.AddMinutes(32);
+        FocusAssistantRules.FireReminder(state, reminder, t1);
+        FocusAssistantRules.FireReminder(state, reminder, t1.AddMinutes(30));
+        AssertEqual(1, MissedRows(state), "只有第二轮没打卡");
+        AssertEqual(1, CheckInRows(state), "打卡记录保持一条");
+    }
+
+    /// <summary>跨日：昨天最后一轮没打卡，隔天结算时补一条并清零当天计数。</summary>
+    public static void DayRolloverBooksTheMissedFiring()
+    {
+        var (state, reminder) = Fresh();
+        var t0 = At(21, 0);
+        reminder.NextAt = t0;
+        FocusAssistantRules.FireReminder(state, reminder, t0);
+        AssertEqual(1, reminder.FiredToday, "昨天触发一次");
+
+        FocusAssistantRules.EnsureDay(state, At(9, 0).AddDays(1));
+
+        AssertEqual(1, MissedRows(state), "跨日结算要补记未打卡");
+        AssertEqual(t0, state.Usage!.First(entry => entry.Phase == FocusAssistantRules.MissedCheckInPhase).At,
+            "未打卡记在昨晚应有的提醒时刻");
+        AssertEqual(0, reminder.FiredToday, "新的一天提醒次数清零");
+        Assert(reminder.PendingAt is null, "新的一天不再挂着昨天的待打卡");
+        Assert(reminder.AwaitingStart, "新的一天要手动点才开始");
+        Assert(reminder.NextAt is null, "新的一天不自动开始计时");
+    }
+
+    /// <summary>没到点就打卡：同样记一条“提前打卡”，并把整段时间重新循环。</summary>
+    public static void EarlyCheckInIsRecordedAndRestartsTheCycle()
+    {
+        var (state, reminder) = Fresh();
+        var t0 = At(10, 0);
+        reminder.NextAt = t0.AddMinutes(30);
+
+        FocusAssistantRules.CheckIn(state, reminder, t0);
+
+        var early = state.Usage!.Where(entry => entry.Kind == FocusUsageKind.Reminder).ToList();
+        AssertEqual(1, early.Count, "提前打卡要留一条记录");
+        AssertEqual(FocusAssistantRules.EarlyCheckInPhase, early[0].Phase, "未到点打卡记成提前打卡");
+        AssertEqual(t0, early[0].At, "记录写在打卡的时刻");
+        AssertEqual("喝水", early[0].Name, "记录带提醒名称");
+        AssertEqual(1, reminder.TodayCount, "提前打卡计入打卡次数");
+        AssertEqual(t0.AddMinutes(30), reminder.NextAt, "计时从打卡时刻重新走满一个周期");
+        Assert(reminder.PendingAt is null, "提前打卡不产生待打卡");
+        AssertEqual(0, MissedRows(state), "提前打卡不是未打卡");
+
+        // 到点之后才打卡的那一次仍是普通打卡，不会被误标成提前。
+        var t1 = t0.AddMinutes(30);
+        FocusAssistantRules.FireReminder(state, reminder, t1);
+        FocusAssistantRules.CheckIn(state, reminder, t1.AddMinutes(1));
+        AssertEqual(1, CheckInRows(state), "到点后的打卡记成普通打卡");
+        AssertEqual(1, state.Usage!.Count(entry => entry.Phase == FocusAssistantRules.EarlyCheckInPhase),
+            "早打卡只记一条，不被后续打卡改写");
+    }
+
+    /// <summary>撤销打卡本身也要留一条记录，时间写撤销的那一刻。</summary>
+    public static void UndoCheckInIsRecordedWithItsOwnTime()
+    {
+        var (state, reminder) = Fresh();
+        var t0 = At(10, 0);
+        reminder.NextAt = t0.AddMinutes(30);
+
+        FocusAssistantRules.CheckIn(state, reminder, t0);
+        AssertEqual(1, state.Usage!.Count, "打卡先写一条");
+
+        FocusAssistantRules.UndoCheckIn(state, reminder, t0.AddMinutes(5));
+
+        AssertEqual(2, state.Usage!.Count, "撤销再写一条，打卡那条留着");
+        var undo = state.Usage![^1];
+        AssertEqual(FocusAssistantRules.UndoCheckInPhase, undo.Phase, "记录标成撤销打卡");
+        AssertEqual(t0.AddMinutes(5), undo.At, "时间写撤销的那一刻，不是打卡的时刻");
+        AssertEqual("喝水", undo.Name, "记录带提醒名称");
+        AssertEqual(0, reminder.TodayCount, "打卡数回到零");
+        AssertEqual(t0.AddMinutes(35), reminder.NextAt, "撤销后从撤销时刻重新排下一次");
+
+        // 已经没有打卡可撤时，按钮不该再写记录。
+        FocusAssistantRules.UndoCheckIn(state, reminder, t0.AddMinutes(6));
+        AssertEqual(2, state.Usage!.Count, "没打卡可撤就不写空记录");
+        AssertEqual(0, reminder.TodayCount, "打卡数不会减成负数");
+    }
+
+    /// <summary>今日次数用完后的那次提醒仍算待打卡，打卡能结清它。</summary>
+    public static void ExhaustedFiringStillWaitsForCheckIn()
+    {
+        var (state, reminder) = Fresh();
+        reminder.RepeatTimes = 1;
+        var t0 = At(10, 0);
+        reminder.NextAt = t0;
+
+        FocusAssistantRules.FireReminder(state, reminder, t0);
+
+        AssertEqual(1, reminder.FiredToday, "用掉今天的唯一一次");
+        Assert(reminder.NextAt is null, "次数用完不再排下一次");
+        AssertEqual(t0, reminder.PendingAt, "这一轮仍然在等打卡");
+
+        FocusAssistantRules.CheckIn(state, reminder, t0.AddMinutes(2));
+
+        Assert(reminder.PendingAt is null, "打卡把待打卡结清");
+        AssertEqual(1, reminder.TodayCount, "打卡计入今天");
+        Assert(reminder.NextAt is null, "次数用完不会因为打卡重新排期");
+        AssertEqual(0, MissedRows(state), "打卡过就不是未打卡");
+    }
+
+    /// <summary>入夜停在静默窗口，早上不自动开跑，必须点一下才开始计时。</summary>
+    public static void ReminderWaitsForManualStartAfterQuietHours()
+    {
+        var (state, reminder) = Fresh();
+        reminder.IntervalMinutes = 60;
+        var t0 = At(21, 30);
+        reminder.NextAt = t0;
+
+        FocusAssistantRules.FireReminder(state, reminder, t0);
+
+        Assert(reminder.AwaitingStart, "下一轮落进静默时段，应当停在待开始");
+        Assert(reminder.NextAt is null, "待开始时没有倒计时");
+        AssertEqual(t0, reminder.PendingAt, "这一轮仍然等着打卡");
+
+        // 08:00 静默结束：既不自动响，也不自动补排期。
+        var morning = At(8, 0).AddDays(1);
+        Assert(!FocusAssistantRules.IsReminderDue(state, reminder, morning), "静默结束后不该自动提醒");
+        FocusAssistantRules.EnsureSchedules(state, morning);
+        Assert(reminder.NextAt is null, "没有手动开始就不该自己排期");
+        Assert(reminder.AwaitingStart, "仍然停在待开始");
+
+        // 用户点了开始：从这一刻走满一个周期。
+        var startAt = At(8, 5).AddDays(1);
+        FocusAssistantRules.StartReminder(state, reminder, startAt);
+        Assert(!reminder.AwaitingStart, "开始后不再是待开始");
+        AssertEqual(startAt.AddMinutes(60), reminder.NextAt, "从点击时刻开始计时");
+        Assert(!FocusAssistantRules.IsReminderDue(state, reminder, startAt.AddMinutes(59)), "没到点不提醒");
+        Assert(FocusAssistantRules.IsReminderDue(state, reminder, startAt.AddMinutes(60)), "到点才提醒");
+    }
+
+    /// <summary>暂停时把挂着的待打卡结清，恢复后从新的周期开始。</summary>
+    public static void PausingSettlesThePendingFiring()
+    {
+        var (state, reminder) = Fresh();
+        var t0 = At(10, 0);
+        reminder.NextAt = t0;
+        FocusAssistantRules.FireReminder(state, reminder, t0);
+
+        FocusAssistantRules.ToggleReminder(state, reminder, t0.AddMinutes(5), paused: true);
+
+        AssertEqual(1, MissedRows(state), "暂停要把未回应的提醒记成未打卡");
+        Assert(reminder.PendingAt is null, "暂停后不再挂着待打卡");
+        Assert(reminder.NextAt is null, "暂停后没有下一次");
+
+        FocusAssistantRules.ToggleReminder(state, reminder, t0.AddMinutes(6), paused: false);
+        AssertEqual(1, MissedRows(state), "恢复不会重复记账");
+        AssertEqual(0, reminder.FiredToday, "恢复到新的一轮");
+    }
+}

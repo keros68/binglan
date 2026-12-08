@@ -119,7 +119,8 @@ public partial class InformationWidgetWindow : WidgetWindowBase
         {
             IsEnabled = false
         };
-        // One tick a second, and only while this window actually shows the focus card.
+        // One tick a second. It also runs while the card is hidden, because a reminder's schedule
+        // has to keep counting down even when nobody is looking at the card.
         _focusTimer = new DispatcherTimer(
             TimeSpan.FromSeconds(1d), DispatcherPriority.Background, OnFocusTick, Dispatcher)
         {
@@ -235,6 +236,12 @@ public partial class InformationWidgetWindow : WidgetWindowBase
             {
                 StartFocusClock();
             }
+            else if (_componentKind is null or DesktopComponentKind.FocusAssistant)
+            {
+                // A window that owns the focus card but happens to have it switched off keeps the
+                // reminder schedule alive: turning the card off must not freeze the reminders.
+                if (_focus is not null) _focusTimer.Start();
+            }
             ArmAmbientTimer();
         };
     }
@@ -268,14 +275,21 @@ public partial class InformationWidgetWindow : WidgetWindowBase
 
     private void OnFocusTick(object? sender, EventArgs e)
     {
-        if (!IsLoaded || !ShowsFocusAssistantCard)
+        if (!IsLoaded)
         {
             _focusTimer.Stop();
             return;
         }
+        // The schedule advances whether or not the card is on screen: a reminder that comes due
+        // while the card is hidden still books its firing and restarts its cycle instead of
+        // waking up stale when the card returns.
         if (AdvanceFocusClocks(DateTimeOffset.Now))
         {
             _requestSave?.Invoke();
+        }
+        if (!ShowsFocusAssistantCard)
+        {
+            return;
         }
         CommitFocusEditorsIfFocusLeft();
         UpdateFocusView();
@@ -289,7 +303,7 @@ public partial class InformationWidgetWindow : WidgetWindowBase
     private bool AdvanceFocusClocks(DateTimeOffset now)
     {
         if (_focus is not { } focus) return false;
-        FocusAssistantRules.Normalize(focus);
+        FocusAssistantRules.Normalize(focus, DateTimeOffset.Now);
         FocusAssistantRules.EnsureDay(focus, now);
 
         var changed = false;
@@ -340,6 +354,11 @@ public partial class InformationWidgetWindow : WidgetWindowBase
     {
         _focusAlert = true;
         _focusAlertStartedAt = now;
+        // A hidden card has nothing to lift or pulse; the firing is already booked in the state.
+        if (!ShowsFocusAssistantCard)
+        {
+            return;
+        }
         if (focus.AlertTopMost)
         {
             // Eight seconds is long enough to notice and short enough not to sit on top of
@@ -655,6 +674,9 @@ public partial class InformationWidgetWindow : WidgetWindowBase
         var item = FocusAssistantRules.ActiveReminder(focus);
         var intervalSeconds = Math.Max(1, (item?.IntervalMinutes ?? 45) * 60);
         var exhausted = item is not null && FocusAssistantRules.IsReminderExhausted(item);
+        // Parked after a night in the quiet window (or on a fresh day): nothing runs until the card
+        // is clicked, so the dial says so instead of showing a countdown nobody started.
+        var awaiting = item?.AwaitingStart == true && !exhausted;
         var remaining = item?.NextAt is { } due && !item.Paused
             ? Math.Max(0, (int)Math.Ceiling((due - now).TotalSeconds))
             : 0;
@@ -662,9 +684,11 @@ public partial class InformationWidgetWindow : WidgetWindowBase
             ? "暂停"
             : exhausted
                 ? "完成"
-                : item.NextAt is null
-                    ? "--:--"
-                    : FocusAssistantRules.FormatClock(remaining));
+                : awaiting
+                    ? "待开始"
+                    : item.NextAt is null
+                        ? "--:--"
+                        : FocusAssistantRules.FormatClock(remaining));
         SetFocusRing(item is null || item.Paused || item.NextAt is null
             ? 0d
             : 100d * FocusAssistantRules.Progress(remaining, intervalSeconds));
@@ -675,18 +699,48 @@ public partial class InformationWidgetWindow : WidgetWindowBase
         SetText(FocusReminderIndexText, many
             ? $"{Math.Clamp(focus.ActiveReminderIndex, 0, focus.Reminders.Count - 1) + 1}/{focus.Reminders.Count}"
             : string.Empty);
-        SetText(FocusSecondaryText, item is null
-            ? "在设置里添加提醒"
-            : item.Paused
-                ? $"已暂停 · 每 {item.IntervalMinutes} 分钟"
-                : exhausted
-                    ? $"今日已提醒 {item.RepeatTimes} 次 · 明天继续"
-                    : item.NextAt is { } nextAt
-                        ? item.RepeatTimes > 0
-                            ? $"下次 {nextAt:HH:mm} · 今日 {item.FiredToday}/{item.RepeatTimes} 次"
-                            : $"下次 {nextAt:HH:mm} · 今日 {item.TodayCount} 次"
-                        : $"每 {item.IntervalMinutes} 分钟");
-        SetContent(FocusPrimaryButton, "打卡");
+        string secondary;
+        if (item is null)
+        {
+            secondary = "在设置里添加提醒";
+        }
+        else if (item.Paused)
+        {
+            secondary = $"已暂停 · 每 {item.IntervalMinutes} 分钟";
+        }
+        else if (exhausted)
+        {
+            // The last firing of the day still hangs in the air while the loop is used up, so the
+            // pending stamp has to be shown here too; otherwise "明天继续" would hide a reminder
+            // that is still waiting for its check-in.
+            var pending = item.PendingAt is { } pendingAt ? $"未打卡 {pendingAt:HH:mm} · " : string.Empty;
+            secondary = _focusCompact
+                ? pending + "明天继续"
+                : pending + $"今日已提醒 {item.RepeatTimes} 次 · 打卡 {item.TodayCount} 次 · 明天继续";
+        }
+        else if (awaiting)
+        {
+            secondary = _focusCompact
+                ? $"待开始 · 每 {item.IntervalMinutes} 分钟"
+                : $"点开始后每 {item.IntervalMinutes} 分钟提醒";
+        }
+        else
+        {
+            var next = item.NextAt is { } nextAt
+                ? $"下次 {nextAt:HH:mm}"
+                : $"每 {item.IntervalMinutes} 分钟";
+            // A firing still waiting for its check-in stays on screen, so a reminder that went off
+            // while the card was covered does not read as a silent blip. The check-in total rides
+            // along as well: otherwise an early check-in moves the clock but leaves the line
+            // looking untouched.
+            var pending = item.PendingAt is { } pendingAt ? $"未打卡 {pendingAt:HH:mm} · " : string.Empty;
+            var counts = item.RepeatTimes > 0
+                ? $"提醒 {item.FiredToday}/{item.RepeatTimes} · 打卡 {item.TodayCount}"
+                : $"打卡 {item.TodayCount} 次";
+            secondary = _focusCompact ? pending + next : pending + next + " · " + counts;
+        }
+        SetText(FocusSecondaryText, secondary);
+        SetContent(FocusPrimaryButton, awaiting ? "开始" : "打卡");
         SetContent(FocusSecondaryButton, "撤销");
         SetContent(FocusTertiaryButton, item?.Paused == true ? "恢复" : "暂停");
     }
@@ -865,7 +919,19 @@ public partial class InformationWidgetWindow : WidgetWindowBase
                 }
                 break;
             default:
-                if (FocusAssistantRules.ActiveReminder(focus) is { } current) FocusAssistantRules.CheckIn(focus, current, now);
+                if (FocusAssistantRules.ActiveReminder(focus) is { } current)
+                {
+                    // A parked loop is started by this click; once it is running the button is the
+                    // check-in again.
+                    if (current.AwaitingStart && !FocusAssistantRules.IsReminderExhausted(current))
+                    {
+                        FocusAssistantRules.StartReminder(focus, current, now);
+                    }
+                    else
+                    {
+                        FocusAssistantRules.CheckIn(focus, current, now);
+                    }
+                }
                 break;
         }
         CommitFocusChange();
@@ -1301,6 +1367,11 @@ public partial class InformationWidgetWindow : WidgetWindowBase
             var caption = Math.Clamp(13.5d * typeScale, 11.5d, 24d);
             var body = Math.Clamp(16.5d * typeScale, 13.5d, 30d);
             var subhead = Math.Clamp(18.5d * typeScale, 15d, 35d);
+            // The three mode tabs and the card's headline sit a touch above the caption/body curve:
+            // they are what the eye lands on first and were reading a size smaller than they look
+            // in the rest of the app.
+            var tabFont = Math.Clamp(caption * 1.08d, 12d, 26d);
+            var headlineFont = Math.Clamp(body * 1.06d, 14d, 32d);
             var tabHeight = Math.Clamp(24d * typeScale, 20d, 38d);
             var buttonHeight = Math.Clamp(31d * typeScale, 26d, 50d);
             // Four labels in a row leave less room each: tighten the side padding and drop the
@@ -1315,7 +1386,7 @@ public partial class InformationWidgetWindow : WidgetWindowBase
 
             foreach (var tab in new[] { FocusCountdownTab, FocusPomodoroTab, FocusReminderTab })
             {
-                tab.FontSize = caption;
+                tab.FontSize = tabFont;
                 tab.Height = tabHeight;
                 var side = Math.Clamp(6d * scale, 4d, 12d);
                 tab.Padding = new Thickness(side, 0, side, 0);
@@ -1330,9 +1401,9 @@ public partial class InformationWidgetWindow : WidgetWindowBase
             }
             _focusButtonGap = buttonGap;
 
-            FocusPrimaryText.FontSize = body;
-            FocusTaskInlineEditor.FontSize = body;
-            FocusTaskEditHint.FontSize = body;
+            FocusPrimaryText.FontSize = headlineFont;
+            FocusTaskInlineEditor.FontSize = headlineFont;
+            FocusTaskEditHint.FontSize = headlineFont;
             FocusSecondaryText.FontSize = caption;
             FocusHintText.FontSize = caption;
             FocusReminderPrev.FontSize = body;

@@ -872,7 +872,7 @@ public partial class SettingsWindow : Window
             focus.LongBreakMinutes = Math.Clamp(longBreakMinutes, 1, 120);
         }
 
-        FocusAssistantRules.Normalize(focus);
+        FocusAssistantRules.Normalize(focus, DateTimeOffset.Now);
         var after = (focus.CountdownSeconds, focus.FocusMinutes, focus.ShortBreakMinutes,
             focus.LongBreakMinutes);
         if (before == after)
@@ -1084,13 +1084,9 @@ public partial class SettingsWindow : Window
         else if (field == "repeat")
         {
             if (!int.TryParse(box.Text.Trim(), out var times)) return;
+            // Typing a smaller loop than today's count ends today's loop; Normalize clears the
+            // due instant for a used-up loop, so settings never has to touch the schedule itself.
             reminder.RepeatTimes = Math.Clamp(times, 0, FocusAssistantRules.MaxRepeatTimes);
-            // Typing a smaller loop than today's count ends today's loop instead of leaving the
-            // reminder waiting for a firing that can never be counted.
-            if (FocusAssistantRules.IsReminderExhausted(reminder))
-            {
-                reminder.NextAt = null;
-            }
         }
         else if (int.TryParse(box.Text.Trim(), out var minutes))
         {
@@ -1102,7 +1098,7 @@ public partial class SettingsWindow : Window
             return;
         }
 
-        FocusAssistantRules.Normalize(focus);
+        FocusAssistantRules.Normalize(focus, DateTimeOffset.Now);
         _maintenance.SaveFocusAssistant();
         ComponentSettingsStatusText.Text = "已保存“循环提醒”设置";
 
@@ -1288,10 +1284,10 @@ public partial class SettingsWindow : Window
         if (!TryEditFocusAlert(out var focus)) return;
         focus.QuietHoursEnabled = FocusQuietHoursCheckBox.IsChecked == true;
         // Switching it on re-lays every reminder's next due instant, so a reminder that is already
-        // sitting inside tonight's window moves to the morning right away.
+        // sitting inside tonight's window parks until it is started by hand tomorrow.
         foreach (var reminder in focus.Reminders.Where(item => !item.Paused))
         {
-            reminder.NextAt = FocusAssistantRules.NextReminderAt(DateTimeOffset.Now, reminder.IntervalMinutes, focus);
+            FocusAssistantRules.ScheduleNext(focus, reminder, DateTimeOffset.Now);
         }
         SaveFocusAlertEdit(focus.QuietHoursEnabled
             ? "已开启静默时间：22:00–08:00 不提醒"
@@ -1304,7 +1300,7 @@ public partial class SettingsWindow : Window
         var focus = _maintenance.FocusAssistant();
         if (focus.Reminders.Count >= FocusAssistantRules.MaxReminders) return;
         FocusAssistantRules.AddReminder(focus, DateTimeOffset.Now);
-        FocusAssistantRules.Normalize(focus);
+        FocusAssistantRules.Normalize(focus, DateTimeOffset.Now);
         _maintenance.SaveFocusAssistant();
         ReloadFocusReminderRows(focus);
         ComponentSettingsStatusText.Text = "已添加一个循环提醒";
@@ -1319,8 +1315,8 @@ public partial class SettingsWindow : Window
         }
 
         var focus = _maintenance.FocusAssistant();
-        FocusAssistantRules.RemoveReminder(focus, id);
-        FocusAssistantRules.Normalize(focus);
+        FocusAssistantRules.RemoveReminder(focus, DateTimeOffset.Now, id);
+        FocusAssistantRules.Normalize(focus, DateTimeOffset.Now);
         _maintenance.SaveFocusAssistant();
         ReloadFocusReminderRows(focus);
         ComponentSettingsStatusText.Text = "已删除该循环提醒";

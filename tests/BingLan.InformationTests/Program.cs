@@ -22,6 +22,15 @@ internal static class Program
         Run("速率格式化", CoreLogicTests.RateFormatting, failures);
         Run("天气城市与坐标守卫", CoreLogicTests.WeatherCityGuard, failures);
 
+        Run("循环提醒未打卡补记记录", FocusReminderTests.MissedFiringIsBookedOnNextFiring, failures);
+        Run("循环提醒打卡结清待打卡", FocusReminderTests.CheckInAnswersThePendingFiring, failures);
+        Run("循环提醒跨日结算未打卡", FocusReminderTests.DayRolloverBooksTheMissedFiring, failures);
+        Run("循环提醒暂停结清待打卡", FocusReminderTests.PausingSettlesThePendingFiring, failures);
+        Run("循环提醒提前打卡记录并重新循环", FocusReminderTests.EarlyCheckInIsRecordedAndRestartsTheCycle, failures);
+        Run("循环提醒撤销打卡记下撤销时间", FocusReminderTests.UndoCheckInIsRecordedWithItsOwnTime, failures);
+        Run("循环提醒次数用完后仍等待打卡", FocusReminderTests.ExhaustedFiringStillWaitsForCheckIn, failures);
+        Run("循环提醒静默后需手动开始", FocusReminderTests.ReminderWaitsForManualStartAfterQuietHours, failures);
+
         Run("天气成功解析（离线桩）", WeatherOfflineTests.SuccessParse, failures);
         Run("天气超时（离线桩）", WeatherOfflineTests.TimeoutFailure, failures);
         Run("天气错误响应（离线桩）", WeatherOfflineTests.ErrorResponse, failures);
