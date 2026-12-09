@@ -112,11 +112,31 @@ code {
   line-height: 1;
 }
 
-.brand-icon {
+.brand-icon-wrap {
+  position: relative;
+  display: inline-flex;
   width: 40px;
   height: 40px;
   flex-shrink: 0;
-  filter: drop-shadow(0 6px 14px rgba(63, 127, 176, 0.28));
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: 0 6px 16px rgba(63, 127, 176, 0.3);
+}
+
+/* 图标上缓缓划过的一道光泽 */
+.brand-icon-wrap::after {
+  content: "";
+  position: absolute;
+  inset: -40% -80%;
+  background: linear-gradient(110deg, transparent 36%, rgba(255, 255, 255, 0.6) 50%, transparent 64%);
+  transform: translateX(-120%);
+  animation: brand-icon-sheen 4.4s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.brand-icon {
+  width: 100%;
+  height: 100%;
 }
 
 .brand-text {
@@ -130,6 +150,33 @@ code {
   font-weight: 700;
   letter-spacing: 0.02em;
   line-height: 1.05;
+  /* 深墨色字面上缓缓扫过一道冰蓝高光 */
+  background-image: linear-gradient(110deg, #14202e 0%, #14202e 32%, #2f6f9f 43%, #5ea3d6 50%, #2f6f9f 57%, #14202e 68%, #14202e 100%);
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: brand-shimmer 4.4s linear infinite;
+}
+
+@keyframes brand-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: 0% 0;
+  }
+}
+
+@keyframes brand-icon-sheen {
+  0%,
+  10% {
+    transform: translateX(-120%);
+  }
+  36%,
+  100% {
+    transform: translateX(120%);
+  }
 }
 
 .brand-sub {
@@ -717,9 +764,10 @@ code {
     display: none;
   }
 
-  .brand-icon {
+  .brand-icon-wrap {
     width: 32px;
     height: 32px;
+    border-radius: 8px;
   }
 
   .nav-links {
@@ -744,6 +792,16 @@ code {
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
+  }
+
+  .brand-name {
+    background-image: none;
+    color: var(--ink);
+    animation: none;
+  }
+
+  .brand-icon-wrap::after {
+    display: none;
   }
 
   *,
