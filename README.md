@@ -6,7 +6,7 @@
 
 **在一个轻量应用里管理 Windows 11 桌面信息、待办、文件收纳、Dock 与任务栏。**
 
-[官方网站与演示](https://binglan.win) · [下载 v0.9.14](https://github.com/keros68/binglan/releases/tag/v0.9.14) · [使用说明](docs/USER-GUIDE.md) · [开发说明](docs/DEVELOPMENT.md) · [English](README_en.md)
+[官方网站与演示](https://binglan.win) · [下载 v1.0.0](https://github.com/keros68/binglan/releases/tag/v1.0.0) · [使用说明](docs/USER-GUIDE.md) · [开发说明](docs/DEVELOPMENT.md) · [English](README_en.md)
 
 </div>
 
@@ -38,7 +38,7 @@
 ## 下载与快速开始
 
 - **推荐**：打开官网 **[binglan.win](https://binglan.win)** 获取加速直连下载（含安装版、免安装版与夸克网盘）。
-- **GitHub Releases**：[v0.9.14 发布页](https://github.com/keros68/binglan/releases/tag/v0.9.14) · [安装版](https://github.com/keros68/binglan/releases/download/v0.9.14/BingLan-Setup-0.9.14.exe) · [免安装版](https://github.com/keros68/binglan/releases/download/v0.9.14/BingLan-0.9.14-portable.zip) · `SHA256SUMS.txt`
+- **GitHub Releases**：[v1.0.0 发布页](https://github.com/keros68/binglan/releases/tag/v1.0.0) · [安装版](https://github.com/keros68/binglan/releases/download/v1.0.0/BingLan-Setup-1.0.0.exe) · [免安装版](https://github.com/keros68/binglan/releases/download/v1.0.0/BingLan-1.0.0-portable.zip) · `SHA256SUMS.txt`
 
 1. **安装或解压**：安装版按当前用户安装，无需管理员权限；免安装版解压后运行 `BingLan.exe`。两者均自带 .NET 运行时，尚未加入代码签名，首次运行需按 Windows 提示放行。
 2. **首次设置**：首次启动按四步引导选择桌面方案（默认「苹果式」）、天气城市和常用应用，完成后进入桌面；之后可从托盘图标、卡片右键或「通用设置 → 常规 → 重新运行引导」调整。
@@ -60,7 +60,7 @@
 ```powershell
 dotnet build .\BingLan.slnx -c Release
 dotnet run --project .\tests\BingLan.SmokeTests\BingLan.SmokeTests.csproj -c Release
-pwsh -NoProfile -File .\installer\build.ps1 -Version 0.9.14
+pwsh -NoProfile -File .\installer\build.ps1 -Version 1.0.0
 ```
 
 架构说明与测试命令见 [开发说明](docs/DEVELOPMENT.md)，打包选项见 [安装包说明](docs/INSTALLER.md)。

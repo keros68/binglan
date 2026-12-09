@@ -2,7 +2,7 @@
 ; installer\obj\publish and passes the version with /DAppVersion=x.y.z.
 
 #ifndef AppVersion
-  #define AppVersion "0.9.14"
+  #define AppVersion "1.0.0"
 #endif
 
 [Setup]
