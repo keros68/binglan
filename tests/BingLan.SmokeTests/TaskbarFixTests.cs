@@ -23,6 +23,7 @@ internal static class TaskbarFixTests
         TestXamlGuardCorruptAndFutureSchemaFailClosedAndRecovery();
         TestXamlGuardTransientNullStartTimeDoesNotFalseTrip();
         TestXamlGuardNotExportedInTheme();
+        TestXamlGuardStartupLazyFingerprintPolicyAndPendingTrip();
     }
 
     private static void TestStuckRectsClearAutoHideBit()
@@ -818,6 +819,57 @@ internal static class TaskbarFixTests
             Check(TaskbarStoredAutoHideCleanup.TryRunPending(marker, probe) && stored && clears == clearsBefore
                 && !File.Exists(marker),
                 "用户自己重新开启自动隐藏时应删除标记且不改存储位");
+        }
+        finally
+        {
+            CleanupDir(temp);
+        }
+    }
+
+    private static void TestXamlGuardStartupLazyFingerprintPolicyAndPendingTrip()
+    {
+        var temp = CreateTempDir("xaml-guard-lazy-fp");
+        try
+        {
+            var fpKey = SampleFingerprint().ToKey();
+            var t0 = new DateTime(2026, 12, 9, 9, 0, 0, DateTimeKind.Utc).Ticks;
+
+            // (1) No residual PendingAttempt + SystemDefault -> skip fingerprint computation.
+            var cleanState = new TaskbarXamlGuardState();
+            Check(!TaskbarXamlGuardRules.ShouldComputeFingerprintOnStartup(TaskbarMode.SystemDefault, cleanState),
+                "无残留 PendingAttempt 且为 SystemDefault 时不应计算指纹");
+            Check(TaskbarXamlGuardRules.ShouldComputeFingerprintOnStartup(TaskbarMode.Transparent, cleanState),
+                "请求 Transparent 时必须计算指纹");
+
+            // (2) Residual PendingAttempt on disk + SystemDefault -> MUST compute fingerprint and trip.
+            var guardPath = TaskbarXamlGuardStore.PathForDataDirectory(temp);
+            var store = new TaskbarXamlGuardStore(guardPath);
+            var pending = new TaskbarXamlPendingAttempt(fpKey, ExplorerPid: 6200, ExplorerStartUtcTicks: 810_000, HostPid: 9101, StartedAtUtcTicks: t0);
+            Check(store.TryRecordPreInjectionAttempt(pending, out _), "应能写入待确认尝试记录");
+
+            var reloadedStore = new TaskbarXamlGuardStore(guardPath);
+            Check(reloadedStore.TryLoad(out var loaded) && loaded.PendingAttempt is not null,
+                "重启加载应读出残留 PendingAttempt");
+            Check(TaskbarXamlGuardRules.ShouldComputeFingerprintOnStartup(TaskbarMode.SystemDefault, loaded),
+                "存在残留 PendingAttempt 时即使为 SystemDefault 也必须计算指纹并核对");
+
+            var fingerprintComputations = 0;
+            string? key = null;
+            if (TaskbarXamlGuardRules.ShouldComputeFingerprintOnStartup(TaskbarMode.SystemDefault, loaded))
+            {
+                fingerprintComputations++;
+                key = fpKey;
+                Check(reloadedStore.TryReconcileStartup(
+                        currentHostPid: 9202,
+                        (_, _) => false,
+                        t0 + 2_000,
+                        out var reconciled,
+                        key),
+                    "残留 PendingAttempt 启动核对应成功");
+                Check(reconciled.PendingAttempt is null && TaskbarXamlGuardRules.IsTrippedForKey(reconciled, fpKey),
+                    "残留 PendingAttempt 经启动核对后必须立即熔断该指纹键并清空 PendingAttempt");
+            }
+            Check(fingerprintComputations == 1 && key == fpKey, "残留 PendingAttempt 分支必须实际计算指纹");
         }
         finally
         {

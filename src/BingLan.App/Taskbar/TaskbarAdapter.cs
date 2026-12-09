@@ -73,6 +73,7 @@ internal sealed class TaskbarAdapter : IDisposable
     private uint _explorerProcessId;
     private long _explorerStartUtcTicks;
     private bool _startupGuardReconciled;
+    private bool _startupPendingChecked;
     private volatile bool _isXamlTransparentTripped;
     private volatile bool _isXamlGuardCorrupt;
     private volatile bool _retryResetAwaitingApply;
@@ -524,14 +525,19 @@ internal sealed class TaskbarAdapter : IDisposable
         if (_disposed || version != Volatile.Read(ref _requestVersion)) return;
         SetStatus(TaskbarMode.SystemDefault, string.Empty);
 
-        var environment = _ops.ReadEnvironment(true);
-        if (!_startupGuardReconciled)
+        var environment = mode == TaskbarMode.SystemDefault
+            ? _ops.ReadEnvironment(false)
+            : await Task.Run(() => _ops.ReadEnvironment(true), cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (_disposed || version != Volatile.Read(ref _requestVersion)) return;
+
+        if (!_startupGuardReconciled && (mode != TaskbarMode.SystemDefault || !_startupPendingChecked))
         {
             await Task.Run(() =>
             {
                 lock (_systemWriteLock)
                 {
-                    EnsureStartupGuardReconciledLocked(environment);
+                    EnsureStartupGuardReconciledLocked(environment, requestedMode: mode);
                 }
             }, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
@@ -1028,11 +1034,40 @@ internal sealed class TaskbarAdapter : IDisposable
         });
     }
 
-    private void EnsureStartupGuardReconciledLocked(TaskbarEnvironment environment, string? fingerprintKey = null)
+    private void EnsureStartupGuardReconciledLocked(
+        TaskbarEnvironment environment,
+        string? fingerprintKey = null,
+        TaskbarMode requestedMode = TaskbarMode.Transparent)
     {
         if (_startupGuardReconciled)
         {
             return;
+        }
+
+        if (fingerprintKey is null && requestedMode != TaskbarMode.Transparent)
+        {
+            if (!_xamlGuardStore.TryLoad(out var loadedState, out var loadStatus))
+            {
+                _isXamlGuardCorrupt = loadStatus == TaskbarXamlGuardLoadStatus.Corrupt;
+                return;
+            }
+
+            if (!TaskbarXamlGuardRules.ShouldComputeFingerprintOnStartup(requestedMode, loadedState))
+            {
+                _startupPendingChecked = true;
+                _isXamlGuardCorrupt = false;
+                foreach (var attempted in loadedState.AttemptedExplorers)
+                {
+                    _attemptedExplorers.Add((attempted.ExplorerPid, attempted.ExplorerStartUtcTicks));
+                }
+                if (string.IsNullOrEmpty(loadedState.TrippedFingerprintKey))
+                {
+                    _isXamlTransparentTripped = false;
+                    _trippedFingerprintKey = null;
+                    _startupGuardReconciled = true;
+                }
+                return;
+            }
         }
 
         var key = fingerprintKey ?? _ops.ReadXamlFingerprint(environment).ToKey();
@@ -1051,6 +1086,7 @@ internal sealed class TaskbarAdapter : IDisposable
             return;
         }
 
+        _startupPendingChecked = true;
         _startupGuardReconciled = true;
         _isXamlGuardCorrupt = false;
         foreach (var attempted in state.AttemptedExplorers)

@@ -47,6 +47,7 @@ internal static class BugFixRegressionTests
         TestTaskbarAdapterXamlCleanCancelDuringConnectDoesNotFalseTrip(pump, pumpUntil);
         TestTaskbarAdapterXamlExplorerExitWithinStabilityWindowTripsWithoutReconnect(pump, pumpUntil);
         TestTaskbarAdapterXamlGuardFailClosedRetryAndNullStartTime(pump, pumpUntil);
+        TestTaskbarAdapterSystemDefaultLazyFingerprintAndPendingReconcile(pump, pumpUntil);
         TestBackgroundWinEventPumpRetiringThreadDoesNotConsumeNewThreadQueue();
     }
 
@@ -1805,6 +1806,131 @@ internal static class BugFixRegressionTests
         {
             releaseOldThread.Set();
             sub2.Dispose();
+        }
+    }
+
+    private static void TestTaskbarAdapterSystemDefaultLazyFingerprintAndPendingReconcile(
+        Action pump,
+        Action<Func<bool>, string> pumpUntil)
+    {
+        var temp = Path.Combine(Path.GetTempPath(), $"BingLan-tb-lazy-fp-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(temp);
+        try
+        {
+            var fp = new BingLan.Core.Taskbar.TaskbarXamlFingerprint(26300, 9974, "10.0.26300.9974", "2609.12001.100.0+10.0.10011.16384", "AABBCCDD");
+            var fpKey = fp.ToKey();
+            var nowTicks = new DateTime(2026, 12, 9, 9, 30, 0, DateTimeKind.Utc).Ticks;
+
+            // Case 1: SystemDefault with NO residual PendingAttempt -> 0 competitor scans and 0 SHA-256 fingerprint reads.
+            var cleanDir = Path.Combine(temp, "clean");
+            Directory.CreateDirectory(cleanDir);
+            var cleanCompetitorScans = 0;
+            var cleanFingerprintReads = 0;
+            var cleanOps = new TaskbarPlatformOps
+            {
+                GetAutoHide = () => false,
+                SetAutoHide = _ => true,
+                HasTaskbarWindow = () => true,
+                ReadTaskbarIdentity = () => (9901, 8201),
+                IsTaskbarResponsive = () => true,
+                IsProcessRunning = _ => true,
+                ReadExplorerStartUtcTicks = _ => 920_000,
+                ReadXamlFingerprint = _ =>
+                {
+                    Interlocked.Increment(ref cleanFingerprintReads);
+                    return fp;
+                },
+                UtcNowTicks = () => nowTicks,
+                CurrentHostPid = () => 7501,
+                IsSystemTransparencyEnabled = () => true,
+                TryWriteSystemTransparency = _ => true,
+                ReadEnvironment = lookForCompetitors =>
+                {
+                    if (lookForCompetitors) Interlocked.Increment(ref cleanCompetitorScans);
+                    return new BingLan.Core.Taskbar.TaskbarEnvironment(26300, false, false, true, null, 9974);
+                },
+                FindTaskbars = () => [9901],
+                TrySetAccent = (IReadOnlyList<nint> _, int _, out string error) => { error = string.Empty; return true; }
+            };
+            using (var cleanAdapter = new TaskbarAdapter(
+                Path.Combine(cleanDir, "taskbar-recovery.json"),
+                ops: cleanOps))
+            {
+                var applyTask = cleanAdapter.ApplyAsync(TaskbarMode.SystemDefault);
+                pumpUntil(() => applyTask.IsCompleted, "SystemDefault 启动应用应完成");
+                applyTask.GetAwaiter().GetResult();
+                pump();
+                Check(Volatile.Read(ref cleanCompetitorScans) == 0,
+                    $"SystemDefault 启动不应扫描竞品进程（实际 {cleanCompetitorScans}）");
+                Check(Volatile.Read(ref cleanFingerprintReads) == 0,
+                    $"无残留 PendingAttempt 且为 SystemDefault 时不应计算 XAML 指纹（实际 {cleanFingerprintReads}）");
+                Check(!cleanAdapter.IsXamlTransparentTripped, "干净状态下不应误熔断");
+            }
+
+            // Case 2: SystemDefault WITH residual PendingAttempt in taskbar-xaml-guard.json -> MUST compute fingerprint and trip.
+            var pendingDir = Path.Combine(temp, "pending");
+            Directory.CreateDirectory(pendingDir);
+            var guardPath = BingLan.Core.Taskbar.TaskbarXamlGuardStore.PathForDataDirectory(pendingDir);
+            var seedStore = new BingLan.Core.Taskbar.TaskbarXamlGuardStore(guardPath);
+            Check(seedStore.TryRecordPreInjectionAttempt(
+                new BingLan.Core.Taskbar.TaskbarXamlPendingAttempt(fpKey, 8202, 921_000, 7500, nowTicks - 5_000),
+                out _), "应先写入残留 PendingAttempt");
+
+            var pendingCompetitorScans = 0;
+            var pendingFingerprintReads = 0;
+            var pendingOps = new TaskbarPlatformOps
+            {
+                GetAutoHide = () => false,
+                SetAutoHide = _ => true,
+                HasTaskbarWindow = () => true,
+                ReadTaskbarIdentity = () => (9902, 8203), // Explorer PID changed -> exited during pending attempt
+                IsTaskbarResponsive = () => true,
+                IsProcessRunning = pid => pid == 8203,
+                ReadExplorerStartUtcTicks = pid => pid == 8203 ? 922_000 : null,
+                ReadXamlFingerprint = _ =>
+                {
+                    Interlocked.Increment(ref pendingFingerprintReads);
+                    return fp;
+                },
+                UtcNowTicks = () => nowTicks,
+                CurrentHostPid = () => 7502,
+                IsSystemTransparencyEnabled = () => true,
+                TryWriteSystemTransparency = _ => true,
+                ReadEnvironment = lookForCompetitors =>
+                {
+                    if (lookForCompetitors) Interlocked.Increment(ref pendingCompetitorScans);
+                    return new BingLan.Core.Taskbar.TaskbarEnvironment(26300, false, false, true, null, 9974);
+                },
+                FindTaskbars = () => [9902],
+                TrySetAccent = (IReadOnlyList<nint> _, int _, out string error) => { error = string.Empty; return true; }
+            };
+            using (var pendingAdapter = new TaskbarAdapter(
+                Path.Combine(pendingDir, "taskbar-recovery.json"),
+                ops: pendingOps))
+            {
+                var applyTask = pendingAdapter.ApplyAsync(TaskbarMode.SystemDefault);
+                pumpUntil(() => applyTask.IsCompleted, "含残留 PendingAttempt 的 SystemDefault 启动应用应完成");
+                applyTask.GetAwaiter().GetResult();
+                pump();
+                Check(Volatile.Read(ref pendingCompetitorScans) == 0,
+                    $"SystemDefault 启动仍不应扫描竞品进程（实际 {pendingCompetitorScans}）");
+                Check(Volatile.Read(ref pendingFingerprintReads) == 1,
+                    $"存在残留 PendingAttempt 时启动必须计算指纹完成核对（实际 {pendingFingerprintReads}）");
+                Check(pendingAdapter.IsXamlTransparentTripped,
+                    "存在残留 PendingAttempt 时核对后必须立即进入熔断状态");
+                var verifyStore = new BingLan.Core.Taskbar.TaskbarXamlGuardStore(guardPath);
+                Check(verifyStore.TryLoad(out var persisted)
+                    && persisted.PendingAttempt is null
+                    && BingLan.Core.Taskbar.TaskbarXamlGuardRules.IsTrippedForKey(persisted, fpKey),
+                    "熔断结果与清理后的 PendingAttempt 必须持久化落盘");
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(temp))
+            {
+                Directory.Delete(temp, true);
+            }
         }
     }
 

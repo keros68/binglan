@@ -285,6 +285,20 @@ public static class TaskbarXamlGuardRules
     }
 
     /// <summary>
+    /// Determines whether startup guard reconciliation needs the full SHA-256 fingerprint.
+    /// A residual <see cref="TaskbarXamlGuardState.PendingAttempt"/> MUST always compute
+    /// the fingerprint and reconcile; skipping is only allowed when no pending attempt
+    /// exists and the requested mode is not Transparent.
+    /// </summary>
+    public static bool ShouldComputeFingerprintOnStartup(
+        Models.TaskbarMode requestedMode,
+        TaskbarXamlGuardState state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        return requestedMode == Models.TaskbarMode.Transparent || state.PendingAttempt is not null;
+    }
+
+    /// <summary>
     /// Reconciles an unconfirmed <see cref="TaskbarXamlGuardState.PendingAttempt"/> found on
     /// startup before this host has initiated any XAML attachment of its own. Any orphaned
     /// pending attempt means either Explorer exited or the previous BingLan host crashed /
