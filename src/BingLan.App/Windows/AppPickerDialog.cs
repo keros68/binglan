@@ -124,6 +124,8 @@ internal sealed class AppPickerDialog : Window
 
         var browse = new Button { Content = "浏览程序文件…" };
         browse.Click += (_, _) => Browse();
+        var browseFolder = new Button { Content = "选择文件夹…", Margin = new Thickness(8, 0, 0, 0) };
+        browseFolder.Click += (_, _) => BrowseFolder();
         var confirm = new Button { Content = "固定所选", Margin = new Thickness(8, 0, 0, 0), IsDefault = true };
         confirm.SetResourceReference(ForegroundProperty, "IceActionTextBrush");
         confirm.SetResourceReference(BackgroundProperty, "IceActionBrush");
@@ -134,9 +136,11 @@ internal sealed class AppPickerDialog : Window
 
         var buttons = new DockPanel { Margin = new Thickness(0, 14, 0, 0), LastChildFill = false };
         DockPanel.SetDock(browse, System.Windows.Controls.Dock.Left);
+        DockPanel.SetDock(browseFolder, System.Windows.Controls.Dock.Left);
         DockPanel.SetDock(cancel, System.Windows.Controls.Dock.Right);
         DockPanel.SetDock(confirm, System.Windows.Controls.Dock.Right);
         buttons.Children.Add(browse);
+        buttons.Children.Add(browseFolder);
         buttons.Children.Add(cancel);
         buttons.Children.Add(confirm);
 
@@ -248,6 +252,25 @@ internal sealed class AppPickerDialog : Window
             return;
         }
         Finish(apps);
+    }
+
+    private void BrowseFolder()
+    {
+        var dialog = new Microsoft.Win32.OpenFolderDialog
+        {
+            Title = "选择要固定到 Dock 的文件夹",
+            Multiselect = true
+        };
+        if (dialog.ShowDialog(this) != true)
+        {
+            return;
+        }
+
+        var folders = dialog.FolderNames
+            .Select(folder => DockPinRules.CreateFromPath(folder))
+            .OfType<DockPinnedApp>()
+            .ToList();
+        Finish(folders);
     }
 
     private static DataTemplate CreateRowTemplate()

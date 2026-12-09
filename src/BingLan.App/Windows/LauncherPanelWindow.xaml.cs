@@ -1023,7 +1023,7 @@ public partial class LauncherPanelWindow : Window
         return icon;
     }
 
-    private static string IconIdentity(LauncherPanelEntry entry) =>
+    internal static string IconIdentity(LauncherPanelEntry entry) =>
         (entry.IconSource ?? entry.Candidate.Path) + '\0' + entry.Pinned?.AppUserModelId + '\0' + entry.Pinned?.IconFile;
 
     private void UpdateFilters()

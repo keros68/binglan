@@ -81,6 +81,7 @@ Run("隐藏的应用不出现在 Dock 且可恢复", TestDockHiddenApps);
 Run("已固定应用不被跨身份隐藏项吞掉窗口组且隔离浏览器 PWA", TestDockHiddenPinnedCrossIdentity);
 Run("总览卡和独立托盘临时持有前台时 Dock 评估原窗口", TestDockForegroundRules);
 Run("文件夹与文件固定项：识别、去重、不匹配运行窗口", TestPathPins);
+Run("Dock 文件夹栈：只对普通路径固定项生效，两级浏览与条目上限", TestFolderStackRules);
 Run("文件夹与文件固定项保存往返且不进入主题导出", TestPathPinsPersistAndStayOutOfThemes);
 Run("拖拽文件到应用判定是否直接打开及收集有效目标", TestDockFileDropCanOpenFilesAndDecide);
 Run("拖拽文件命令行参数转义与悬停 500ms 唤起状态机", TestDockFileDropLaunchArgumentsAndHoverState);
@@ -5295,6 +5296,29 @@ static void TestDockPreviewHighDpiMinimizedStubThreshold()
     Assert(!DockPreviewRules.IsUsableThumbnailSourceSize(320, 56, isMinimized: true, dpiScale: 2d), "200% DPI 下 320x56 最小化存根应拒绝");
     Assert(DockPreviewRules.IsUsableThumbnailSourceSize(1280, 720, isMinimized: true, dpiScale: 2d), "200% DPI 下完整 DWM 保留画面应接受");
     Assert(DockPreviewRules.IsUsableThumbnailSourceSize(160, 28, isMinimized: false, dpiScale: 1d), "非最小化小窗口不应被存根规则误拒");
+}
+
+static void TestFolderStackRules()
+{
+    Assert(DockFolderStackRules.MayOpenAsStack(DockPinRules.CreateFromPath(@"D:\Work")!), "普通文件夹固定项应尝试文件夹栈");
+    Assert(DockFolderStackRules.MayOpenAsStack(DockPinRules.CreateFromPath(@"\\server\share\docs")!), "网络路径应尝试文件夹栈");
+    Assert(!DockFolderStackRules.MayOpenAsStack(DockPinRules.CreateFromSystemPlace(QuickPlaceRules.ComputerTarget)!), "此电脑应直接打开");
+    Assert(!DockFolderStackRules.MayOpenAsStack(DockPinRules.CreateFromSystemPlace(QuickPlaceRules.RecycleBinTarget)!), "回收站应直接打开");
+    Assert(!DockFolderStackRules.MayOpenAsStack(new DockPinnedApp { DisplayName = "记事本", ExecutablePath = @"C:\Windows\notepad.exe" }),
+        "应用固定项不应走文件夹栈");
+    Assert(!DockFolderStackRules.MayOpenAsStack(new DockPinnedApp { DisplayName = "x", TargetPath = "shell:Downloads" }),
+        "shell 位置应直接打开");
+
+    Assert(DockFolderStackRules.CanBrowseInto(0), "第一级里的子文件夹应可进入");
+    Assert(!DockFolderStackRules.CanBrowseInto(1), "第二级里的子文件夹应改为在资源管理器中打开");
+    Assert(!DockFolderStackRules.CanBrowseInto(-1), "非法层级不可进入");
+
+    AssertEqual(0, DockFolderStackRules.VisibleCount(0), "空文件夹不列条目");
+    AssertEqual(12, DockFolderStackRules.VisibleCount(12), "未超上限时全部列出");
+    AssertEqual(DockFolderStackRules.MaxRows, DockFolderStackRules.VisibleCount(300), "超出上限时截断");
+    Assert(!DockFolderStackRules.HasMore(DockFolderStackRules.MaxRows, listingTruncated: false), "恰好等于上限不提示更多");
+    Assert(DockFolderStackRules.HasMore(DockFolderStackRules.MaxRows + 1, listingTruncated: false), "超出上限应提示更多");
+    Assert(DockFolderStackRules.HasMore(5, listingTruncated: true), "读取已截断时应提示更多");
 }
 
 static void AssertEqual<T>(T expected, T actual, string message)

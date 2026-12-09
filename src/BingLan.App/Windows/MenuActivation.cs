@@ -204,7 +204,11 @@ internal sealed class NonActivatingPopupMenu
             ? source.Handle
             : 0;
 
-    internal void AddItem(string header, Action action, ImageSource? icon = null)
+    /// <summary>
+    /// Adds a row. With <paramref name="reserveIcon"/> the 16 px icon slot is kept even
+    /// without <paramref name="icon"/>, and the returned image takes an icon loaded later.
+    /// </summary>
+    internal Image? AddItem(string header, Action action, ImageSource? icon = null, bool reserveIcon = false)
     {
         var label = new TextBlock
         {
@@ -217,9 +221,10 @@ internal sealed class NonActivatingPopupMenu
         };
 
         UIElement rowContent;
-        if (icon is not null)
+        Image? image = null;
+        if (icon is not null || reserveIcon)
         {
-            var image = new Image
+            image = new Image
             {
                 Source = icon,
                 Width = 16,
@@ -297,6 +302,7 @@ internal sealed class NonActivatingPopupMenu
         _itemsPanel.Children.Add(row);
         _itemCount++;
         _lastWasSeparator = false;
+        return image;
     }
 
     internal void AddSeparator()

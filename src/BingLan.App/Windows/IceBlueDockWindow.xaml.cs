@@ -1580,7 +1580,7 @@ public partial class IceBlueDockWindow : Window
             {
                 LaunchNewInstance(current, currentName);
             }
-            else
+            else if (!TryOpenFolderStack(current, button))
             {
                 InvokeFromButton(current, button);
             }
@@ -3348,6 +3348,11 @@ public partial class IceBlueDockWindow : Window
         }
 
         var isPathPin = item.Pinned is { } pathPin && DockPinRules.IsPathPin(pathPin);
+        if (item.Pinned is { } stackPin && DockFolderStackRules.MayOpenAsStack(stackPin))
+        {
+            // A plain click on a folder lists its contents, so the menu keeps a direct way to open it.
+            menu.AddItem("打开", async () => ReportWithAnchor(await WindowCommandService.LaunchAsync(stackPin), anchor));
+        }
         var executablePath = item.LaunchTarget?.ExecutablePath
             ?? item.Pinned?.TargetPath
             ?? item.Group?.Windows
@@ -4314,7 +4319,7 @@ public partial class IceBlueDockWindow : Window
                     revealDepth,
                     edge),
             PointerOverDock: pointerOverDock,
-            InteractionActive: _menuOpen || _hintOpen || _dragging || _externalDragActive
+            InteractionActive: _menuOpen || _folderStackLoading || _hintOpen || _dragging || _externalDragActive
                 || _windowPreview.IsActive || ShellSurfaceService.IsShellMenuInteractionActive
                 || now < _attentionRevealUntil || now < _handleRevealUntil,
             OverlapIsMaximizedWindow: effectiveOverlapMaximized);
