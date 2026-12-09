@@ -118,8 +118,7 @@ public partial class IceBlueDockWindow : Window
     private const int HshellRudeAppActivated = 0x8004;
     private const int HshellFlash = 0x8006;
     private bool _dragging;
-    private Point? _dragStart;
-    private DockItem? _dragItem;
+    private readonly DockPressDragTracker<DockItem> _pressDrag = new();
     private readonly DockDragHoverState _dragHover = new();
     private readonly DispatcherTimer _dragHoverTimer;
     private DockButtonParts? _hoveredDragParts;
@@ -1626,9 +1625,11 @@ public partial class IceBlueDockWindow : Window
             _windowPreview.Close();
             if (button.Item is not DockItem current) return;
             // Pinned apps are dragged to reorder; running apps are dragged in to pin them.
-            _dragStart = eventArgs.GetPosition(this);
-            _dragItem = current;
+            var start = eventArgs.GetPosition(this);
+            _pressDrag.Press(button, current, start.X, start.Y);
         };
+        button.PreviewMouseLeftButtonUp += (_, _) => _pressDrag.Reset();
+        button.LostMouseCapture += (_, _) => _pressDrag.Reset();
         button.PreviewMouseMove += OnItemMouseMove;
 
         var parts = new DockButtonParts(button, icon, iconHost, dot, iconScale);
@@ -3510,21 +3511,22 @@ public partial class IceBlueDockWindow : Window
 
     private void OnItemMouseMove(object sender, MouseEventArgs e)
     {
-        if (_dragStart is not { } start
-            || _dragItem is not { } dragged
-            || e.LeftButton != MouseButtonState.Pressed)
+        if (!_pressDrag.HasPress)
+        {
+            return;
+        }
+        var position = e.GetPosition(this);
+        if (_pressDrag.TryStart(
+                sender,
+                position.X,
+                position.Y,
+                e.LeftButton == MouseButtonState.Pressed,
+                SystemParameters.MinimumHorizontalDragDistance,
+                SystemParameters.MinimumVerticalDragDistance) is not { } dragged)
         {
             return;
         }
 
-        var offset = e.GetPosition(this) - start;
-        if (Math.Abs(offset.X) < SystemParameters.MinimumHorizontalDragDistance
-            && Math.Abs(offset.Y) < SystemParameters.MinimumVerticalDragDistance)
-        {
-            return;
-        }
-
-        _dragStart = null;
         _dragging = true;
         try
         {
@@ -3540,7 +3542,6 @@ public partial class IceBlueDockWindow : Window
         finally
         {
             _dragging = false;
-            _dragItem = null;
         }
     }
 

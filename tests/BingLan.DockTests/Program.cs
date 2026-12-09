@@ -82,6 +82,7 @@ Run("已固定应用不被跨身份隐藏项吞掉窗口组且隔离浏览器 PW
 Run("总览卡和独立托盘临时持有前台时 Dock 评估原窗口", TestDockForegroundRules);
 Run("文件夹与文件固定项：识别、去重、不匹配运行窗口", TestPathPins);
 Run("Dock 文件夹栈：只对普通路径固定项生效，两级浏览与条目上限", TestFolderStackRules);
+Run("Dock 拖动排序：点击后残留的按下记录不会让之后别处的按住滑动拖走该图标", TestPressDragTracker);
 Run("文件夹与文件固定项保存往返且不进入主题导出", TestPathPinsPersistAndStayOutOfThemes);
 Run("拖拽文件到应用判定是否直接打开及收集有效目标", TestDockFileDropCanOpenFilesAndDecide);
 Run("拖拽文件命令行参数转义与悬停 500ms 唤起状态机", TestDockFileDropLaunchArgumentsAndHoverState);
@@ -5319,6 +5320,36 @@ static void TestFolderStackRules()
     Assert(!DockFolderStackRules.HasMore(DockFolderStackRules.MaxRows, listingTruncated: false), "恰好等于上限不提示更多");
     Assert(DockFolderStackRules.HasMore(DockFolderStackRules.MaxRows + 1, listingTruncated: false), "超出上限应提示更多");
     Assert(DockFolderStackRules.HasMore(5, listingTruncated: true), "读取已截断时应提示更多");
+}
+
+static void TestPressDragTracker()
+{
+    var buttonA = new object();
+    var buttonFirst = new object();
+    var appA = DockPinRules.CreateFromPath(@"D:\A")!;
+
+    // Click on A: press then release without moving.
+    var tracker = new DockPressDragTracker<DockPinnedApp>();
+    tracker.Press(buttonA, appA, 300, 20);
+    tracker.Reset();
+    Assert(!tracker.HasPress, "松开鼠标后应结束按下记录");
+    // Later: press on a blank part of the dock and slide over the first icon.
+    Assert(tracker.TryStart(buttonFirst, 40, 20, leftButtonPressed: true, 4, 4) is null,
+        "点击过的图标不应被之后在别处的按住滑动拖走");
+
+    // Even if the release was missed, a move over another icon must not drag A.
+    tracker.Press(buttonA, appA, 300, 20);
+    Assert(tracker.TryStart(buttonFirst, 40, 20, leftButtonPressed: true, 4, 4) is null,
+        "只有在按下的那个图标上移动才可开始拖动");
+    // A move with the left button already up ends the stale press.
+    Assert(tracker.TryStart(buttonA, 330, 20, leftButtonPressed: false, 4, 4) is null && !tracker.HasPress,
+        "左键已松开时应丢弃按下记录");
+
+    // A real drag of A still starts once past the threshold.
+    tracker.Press(buttonA, appA, 300, 20);
+    Assert(tracker.TryStart(buttonA, 302, 21, leftButtonPressed: true, 4, 4) is null, "未超过拖动阈值不应开始拖动");
+    Assert(ReferenceEquals(tracker.TryStart(buttonA, 306, 20, leftButtonPressed: true, 4, 4), appA), "超过阈值应拖动按下的图标");
+    Assert(!tracker.HasPress, "开始拖动后应清除按下记录");
 }
 
 static void AssertEqual<T>(T expected, T actual, string message)
