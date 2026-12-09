@@ -274,10 +274,16 @@
                            Source="{Binding Icon}"
                            Stretch="Uniform"/>
                     <StackPanel Grid.Row="1" Margin="1,2,1,0">
-                        <TextBlock HorizontalAlignment="Center"
+                        <!-- 文件名最多两行，固定行高让两行恰好落在格子剩余高度内；失效项让出一行给“已失效”。 -->
+                        <TextBlock x:Name="TileName"
+                                   HorizontalAlignment="Center"
                                    Style="{StaticResource FramelessIconNameTextStyle}"
                                    FontSize="{StaticResource CardFont.Body}"
+                                   LineStackingStrategy="BlockLineHeight"
+                                   LineHeight="16"
+                                   MaxHeight="32"
                                    TextAlignment="Center"
+                                   TextWrapping="Wrap"
                                    TextTrimming="CharacterEllipsis"
                                    Text="{Binding Name}"/>
                         <TextBlock x:Name="InvalidLabel"
@@ -293,6 +299,7 @@
                 <DataTrigger Binding="{Binding IsMissing}" Value="True">
                     <Setter TargetName="TileIcon" Property="Opacity" Value="0.4"/>
                     <Setter TargetName="InvalidLabel" Property="Visibility" Value="Visible"/>
+                    <Setter TargetName="TileName" Property="MaxHeight" Value="16"/>
                 </DataTrigger>
                 <DataTrigger Binding="{Binding IsNewUnclaimedItem}" Value="True">
                     <Setter TargetName="SelectionHighlight" Property="Visibility" Value="Visible"/>
