@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>冰蓝桌面 — Windows 11 轻量桌面伴侣</title>
   <meta name="description" content="冰蓝桌面基于 .NET 10 与 WPF，在一个轻量应用里统一管理 Windows 11 桌面信息、待办周历、文件收纳盒、Dock、顶部信息条与任务栏外观。">
-  <meta name="theme-color" content="#080e16">
+  <meta name="theme-color" content="#9CC6E4">
   <meta property="og:type" content="website">
   <meta property="og:title" content="冰蓝桌面 — Windows 11 轻量桌面伴侣">
   <meta property="og:description" content="在一个轻量应用里统一管理 Windows 11 桌面信息、待办周历、文件收纳盒、冰蓝 Dock、顶部信息条与任务栏外观。">
@@ -16,14 +16,10 @@
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <div class="grain-layer" aria-hidden="true"></div>
-
   <header class="nav-bar" id="nav-bar">
     <div class="shell nav-inner">
       <a class="brand" href="#top">
-        <span class="brand-icon-wrap">
-          <img src="assets/icon.png" alt="" width="42" height="42" class="brand-icon">
-        </span>
+        <img src="assets/icon.png" alt="" width="40" height="40" class="brand-icon">
         <span class="brand-text">
           <span class="brand-name">冰蓝桌面</span>
           <span class="brand-sub">BingLan</span>
@@ -32,6 +28,7 @@
       <nav class="nav-links" aria-label="主导航">
         <a href="#capabilities">核心能力</a>
         <a href="#boundaries">本地边界</a>
+        <a href="#official">官方渠道</a>
         <a href="https://github.com/keros68/binglan/blob/main/docs/USER-GUIDE.md" target="_blank" rel="noopener noreferrer">使用说明</a>
         <a href="https://github.com/keros68/binglan" target="_blank" rel="noopener noreferrer">GitHub</a>
       </nav>
@@ -39,12 +36,14 @@
   </header>
 
   <main id="top">
-    <!-- 全幅薄磨砂海岸融图 Hero：左文案下载 + 右纯净无壳实拍切换，零右侧空洞 -->
+    <!-- 晴空雪线 Hero：左文案下载，右实拍切换 -->
     <section class="hero">
-      <div class="hero-media" aria-hidden="true">
-        <img src="assets/hero-bg.jpg" alt="">
+      <div class="hero-sky" aria-hidden="true">
+        <svg class="hero-snow" viewBox="0 0 1440 220" preserveAspectRatio="none">
+          <path d="M0 96C210 40 400 58 600 86C820 118 1010 30 1200 38C1320 44 1395 66 1440 78V220H0Z" fill="#E6F1F8"/>
+          <path d="M0 160C250 128 480 136 720 150C960 164 1200 126 1440 136V220H0Z" fill="#F7FAFC"/>
+        </svg>
       </div>
-      <div class="hero-scrim" aria-hidden="true"></div>
 
       <div class="shell hero-grid">
         <div class="hero-copy">
@@ -73,6 +72,7 @@
               <button type="button" class="hero-link" id="open-notes-btn" hidden>更新说明</button>
               <a class="hero-link" data-release-page href="https://github.com/keros68/binglan/releases/latest" target="_blank" rel="noopener noreferrer">全部版本 ↗</a>
             </div>
+            <p class="hero-trust">官方下载仅限 binglan.win 与 GitHub · 个人非商用免费 · 作者 keros68</p>
           </div>
 
           <div class="spectrum-stage">
@@ -174,6 +174,24 @@
               <p>不替换 Windows Shell，不修改磁盘上的系统文件，任务栏外观与隐藏桌面图标随时可关闭恢复。</p>
             </li>
           </ul>
+        </div>
+      </div>
+    </section>
+
+    <section class="shell official-band" id="official">
+      <h2 class="band-title">官方出品，欢迎分享</h2>
+      <div class="official-grid">
+        <div class="official-card">
+          <h3>作者与开源</h3>
+          <p>冰蓝桌面由 keros68 独立开发，源代码在 GitHub 公开，问题与建议都在仓库里处理。</p>
+        </div>
+        <div class="official-card">
+          <h3>认准官方渠道</h3>
+          <p>官网 binglan.win 与 GitHub Releases 提供附 SHA256 校验的安装包。个人使用免费，以冰蓝桌面名义收费的都不是官方。</p>
+        </div>
+        <div class="official-card">
+          <h3>转载请注明出处</h3>
+          <p>欢迎在视频和文章里介绍冰蓝桌面，请保留作者 keros68 与官网 binglan.win 链接。</p>
         </div>
       </div>
     </section>
