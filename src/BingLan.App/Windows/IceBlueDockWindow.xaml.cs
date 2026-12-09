@@ -198,6 +198,8 @@ public partial class IceBlueDockWindow : Window
     private readonly DesktopStyleState _style;
     private readonly DispatcherTimer _backdropTimer;
     private int _backdropSampleInFlight;
+    private int _backdropUnchangedStreak;
+    private bool _sessionLocked;
     private ColorContrastRules.SrgbColor? _sampledBackdrop;
     private bool? _lastAdaptiveDarkInk;
     private DockAdaptiveColors? _appliedAdaptiveColors;
@@ -241,12 +243,17 @@ public partial class IceBlueDockWindow : Window
         _morph.CollapseCompleted += OnCollapseMorphCompleted;
         _watcher = new WindowEventWatcher(Dispatcher);
         _watcher.SnapshotInvalidated += RefreshWindows;
+        _watcher.ActivityObserved += _runtime.NotifyActivity;
         _runtime.BackgroundPinsChanged += RefreshWindows;
         // Start, a tray panel or the taskbar taking the foreground is answered at once
         // instead of on the next poll, so the dock steps aside while the taskbar slides in.
         _watcher.ForegroundChanged += () =>
         {
-            if (!_closing) UpdateForForeground();
+            if (!_closing)
+            {
+                ResetBackdropSamplingInterval();
+                UpdateForForeground();
+            }
         };
         _watcher.WindowMinimized += handle =>
         {
@@ -1922,9 +1929,28 @@ public partial class IceBlueDockWindow : Window
         Resources["DockDividerBrush"] = CreateFrozenBrush(adaptive.Divider);
     }
 
+    internal void SetSessionLocked(bool locked)
+    {
+        if (_closing || _sessionLocked == locked)
+        {
+            return;
+        }
+        _sessionLocked = locked;
+        _watcher.SetPaused(locked);
+        if (locked)
+        {
+            _backdropTimer.Stop();
+            _foregroundTimer.Stop();
+            return;
+        }
+        _foregroundTimer.Start();
+        UpdateBackdropSampling(immediate: true);
+        UpdateForForeground();
+    }
+
     private void UpdateBackdropSampling(bool immediate)
     {
-        if (_closing || !IsVisible || _hiddenBySmartHide || _trueFullScreenForeground
+        if (_closing || _sessionLocked || !IsVisible || _hiddenBySmartHide || _trueFullScreenForeground
             || AccessibilityThemeManager.IsHighContrastEnabled || SystemParameters.HighContrast)
         {
             _backdropTimer.Stop();
@@ -1938,6 +1964,11 @@ public partial class IceBlueDockWindow : Window
             return;
         }
 
+        if (immediate)
+        {
+            _backdropUnchangedStreak = 0;
+            _backdropTimer.Interval = TimeSpan.FromMilliseconds(BarAdaptiveInkRules.BackdropSampleInitialIntervalMs);
+        }
         if (!_backdropTimer.IsEnabled)
         {
             _backdropTimer.Start();
@@ -1948,9 +1979,19 @@ public partial class IceBlueDockWindow : Window
         }
     }
 
+    private void ResetBackdropSamplingInterval()
+    {
+        _backdropUnchangedStreak = 0;
+        var initial = TimeSpan.FromMilliseconds(BarAdaptiveInkRules.BackdropSampleInitialIntervalMs);
+        if (_backdropTimer.Interval > initial)
+        {
+            _backdropTimer.Interval = initial;
+        }
+    }
+
     private void ScheduleBackdropSample()
     {
-        if (_closing || !IsVisible || _hiddenBySmartHide || _trueFullScreenForeground
+        if (_closing || _sessionLocked || !IsVisible || _hiddenBySmartHide || _trueFullScreenForeground
             || AccessibilityThemeManager.IsHighContrastEnabled || SystemParameters.HighContrast)
         {
             return;
@@ -1990,14 +2031,21 @@ public partial class IceBlueDockWindow : Window
                 if (_closing || sampled is null) return;
                 Dispatcher.BeginInvoke(() =>
                 {
-                    if (_closing || !IsVisible || _hiddenBySmartHide) return;
+                    if (_closing || _sessionLocked || !IsVisible || _hiddenBySmartHide) return;
                     if (AccessibilityThemeManager.IsHighContrastEnabled || SystemParameters.HighContrast) return;
+                    var previousBackdrop = _sampledBackdrop;
+                    var previousDark = _lastAdaptiveDarkInk;
                     _sampledBackdrop = sampled;
                     var currentGlass = DesktopStyleRules.Dock(_style, _state);
                     var stillNeedsSampling = BarAdaptiveInkRules.NeedsBackdropSampling(
                         currentGlass.Surface,
                         hasDarkAcrylicScrim: false);
                     ApplyDockAdaptiveResources(currentGlass, stillNeedsSampling);
+                    var changed = previousDark != _lastAdaptiveDarkInk
+                        || BarAdaptiveInkRules.HasMeaningfulBackdropChange(previousBackdrop, sampled);
+                    _backdropUnchangedStreak = changed ? 0 : Math.Min(_backdropUnchangedStreak + 1, 10);
+                    _backdropTimer.Interval = TimeSpan.FromMilliseconds(
+                        BarAdaptiveInkRules.ResolveBackdropSampleIntervalMs(_backdropUnchangedStreak));
                 });
             }
             finally
@@ -4458,6 +4506,7 @@ public partial class IceBlueDockWindow : Window
             return;
         }
 
+        var expanding = _hiddenBySmartHide || !IsVisible || _morph.IsCollapsing;
         _hiddenBySmartHide = false;
         if (_morph.IsCollapsing)
         {
@@ -4479,6 +4528,10 @@ public partial class IceBlueDockWindow : Window
                 _morph.BeginReappear(BottomEdgeCentre(placement), Motion);
             }
             Show();
+        }
+        if (expanding)
+        {
+            UpdateBackdropSampling(immediate: true);
         }
         if (_refreshPending)
         {

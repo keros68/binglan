@@ -1243,6 +1243,21 @@ public static class TopBarTests
         var leftStrip = BarAdaptiveInkRules.ComputeDockSampleStrip(leftDock, monitor, DockEdge.Left);
         Assert(leftStrip is { Width: 1, Left: < 20 }, "左侧 Dock 应在胶囊外侧采样");
 
+        // 10b. Backdrop sampling exponential backoff and luminance-change threshold.
+        Assert(BarAdaptiveInkRules.ResolveBackdropSampleIntervalMs(0) == 1500
+            && BarAdaptiveInkRules.ResolveBackdropSampleIntervalMs(1) == 3000
+            && BarAdaptiveInkRules.ResolveBackdropSampleIntervalMs(2) == 6000
+            && BarAdaptiveInkRules.ResolveBackdropSampleIntervalMs(3) == 10000
+            && BarAdaptiveInkRules.ResolveBackdropSampleIntervalMs(4) == 15000
+            && BarAdaptiveInkRules.ResolveBackdropSampleIntervalMs(99) == 15000,
+            "背景采样连续无变化时应按 1.5s→3s→6s→10s→15s 退避并封顶");
+        var nearWhite = new ColorContrastRules.SrgbColor(0.995, 0.995, 0.995, 1);
+        Assert(!BarAdaptiveInkRules.HasMeaningfulBackdropChange(white, nearWhite)
+            && BarAdaptiveInkRules.HasMeaningfulBackdropChange(white, black)
+            && BarAdaptiveInkRules.HasMeaningfulBackdropChange(null, white)
+            && !BarAdaptiveInkRules.HasMeaningfulBackdropChange(null, null),
+            "背景亮度差异阈值应过滤微小抖动并识别真实明暗变化");
+
         // 11. Top bar clock formatting: weekday carries "周", follows ShowDate and ShowLunarDate.
         var sampleDay = new DateTime(2026, 11, 24, 20, 24, 0); // Tuesday
         var withLunar = TopBarModuleRules.FormatClock(sampleDay, use24HourClock: true, showDate: true, showLunarDate: true);

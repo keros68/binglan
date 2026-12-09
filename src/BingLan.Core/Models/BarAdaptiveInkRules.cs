@@ -67,6 +67,34 @@ public static class BarAdaptiveInkRules
     public const double BrightBackdropExitLuminance = 0.42d;
     private const double InitialBrightBackdropLuminance = 0.48d;
 
+    /// <summary>Adaptive backoff cadence for translucent bar backdrop sampling on static wallpapers.</summary>
+    public const int BackdropSampleInitialIntervalMs = 1500;
+    public const double BackdropLuminanceChangeEpsilon = 0.015d;
+
+    public static int ResolveBackdropSampleIntervalMs(int unchangedStreak) =>
+        unchangedStreak switch
+        {
+            <= 0 => BackdropSampleInitialIntervalMs,
+            1 => 3000,
+            2 => 6000,
+            3 => 10000,
+            _ => 15000
+        };
+
+    public static bool HasMeaningfulBackdropChange(
+        ColorContrastRules.SrgbColor? previous,
+        ColorContrastRules.SrgbColor? current)
+    {
+        if (previous is null || current is null)
+        {
+            return previous != current;
+        }
+
+        return Math.Abs(
+            ColorContrastRules.RelativeLuminance(previous.Value)
+            - ColorContrastRules.RelativeLuminance(current.Value)) > BackdropLuminanceChangeEpsilon;
+    }
+
     /// <summary>Minimum opacity for top bar flyouts/tooltips so transparent bars still open readable popups.</summary>
     public const double MinimumDarkFlyoutOpacity = 0.90d;
     public const double MinimumLightFlyoutOpacity = 0.92d;

@@ -21,6 +21,7 @@ internal sealed class DockHost : IDisposable
     private readonly ElevatedWindowHelperClient _elevatedHelper = new();
     private bool _lastAllowElevatedWindowControl;
     private bool _suppressed;
+    private bool _sessionLocked;
 
     internal DockHost(
         DockState state,
@@ -92,6 +93,13 @@ internal sealed class DockHost : IDisposable
     internal void RefreshForegroundStates()
     {
         foreach (var window in _windows.Values.ToArray()) window.RefreshForegroundState();
+    }
+
+    internal void SetSessionLocked(bool locked)
+    {
+        _sessionLocked = locked;
+        _runtime.SetPaused(locked);
+        foreach (var window in _windows.Values.ToArray()) window.SetSessionLocked(locked);
     }
 
     internal bool IsSuppressed => _suppressed;
@@ -293,6 +301,10 @@ internal sealed class DockHost : IDisposable
         };
         _windows.Add(target.Key, window);
         window.Show();
+        if (_sessionLocked)
+        {
+            window.SetSessionLocked(true);
+        }
     }
 
     private void RefreshSharedItems()

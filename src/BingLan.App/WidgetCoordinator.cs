@@ -962,10 +962,12 @@ public sealed partial class WidgetCoordinator : IDisposable
         }
 
         var hasVisiblePerformanceCard = !_desktopHidden
+            && !_sessionLocked
             && _windows.OfType<InformationWidgetWindow>().Any(window =>
                 window.IsVisible
                 && window.ComponentKind is null or DesktopComponentKind.Performance);
         var hasTopBarPerformance = _topBar.HasWindow
+            && !_sessionLocked
             && !_gameModeActive
             && TopBarRules.IsModuleOn(_state.TopBar.Modules, TopBarModuleKind.Performance);
         if (hasVisiblePerformanceCard || hasTopBarPerformance)
@@ -997,6 +999,10 @@ public sealed partial class WidgetCoordinator : IDisposable
         if (window.ComponentKind != DesktopComponentKind.AudioVisualizer)
         {
             return false;
+        }
+        if (_sessionLocked)
+        {
+            return true;
         }
 
         var monitorHandle = window.WindowHandle is var handle && handle != 0
@@ -1084,12 +1090,44 @@ public sealed partial class WidgetCoordinator : IDisposable
         OnDisplayLayoutChanged();
     }
 
+    private bool _sessionLocked;
+
     private void OnSessionSwitch(object? sender, SessionSwitchEventArgs e)
     {
-        if (e.Reason == SessionSwitchReason.SessionUnlock && !_isExiting)
+        if (_isExiting)
+        {
+            return;
+        }
+        if (e.Reason is not (SessionSwitchReason.SessionLock or SessionSwitchReason.SessionUnlock))
+        {
+            return;
+        }
+
+        var locked = e.Reason == SessionSwitchReason.SessionLock;
+        var dispatcher = System.Windows.Application.Current?.Dispatcher;
+        if (dispatcher is not null && !dispatcher.HasShutdownStarted && !dispatcher.CheckAccess())
+        {
+            _ = dispatcher.BeginInvoke(() => ApplySessionLockState(locked));
+            return;
+        }
+        ApplySessionLockState(locked);
+    }
+
+    private void ApplySessionLockState(bool locked)
+    {
+        if (_isExiting || _sessionLocked == locked)
+        {
+            return;
+        }
+        _sessionLocked = locked;
+        if (!locked)
         {
             _desktopIconsWatcher.Rebind();
         }
+        _fullScreenWatcher.SetPaused(locked);
+        _dock.SetSessionLocked(locked);
+        _topBar.SetSessionLocked(locked);
+        UpdateSamplingMode();
     }
 
     // Cards go back to where they last sat on the arrangement now in use; an arrangement

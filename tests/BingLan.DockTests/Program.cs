@@ -109,6 +109,7 @@ Run("静默托盘首次补齐期间 Dock 不对瞬态任务栏或折叠区让位
 Run("Dock 托盘闭环唤醒防连点自取消：覆盖双开微信、启动器路径差异与跨应用取代", TestRapidRepeatClickProtectionRules);
 Run("Steam 跨模块归属一致性：SameApp、先隐藏后固定、隐藏过滤与后台运行小点", TestSteamCrossModuleConsistency);
 Run("Dock 悬停预览高 DPI 最小化标题栏存根阈值过滤", TestDockPreviewHighDpiMinimizedStubThreshold);
+Run("Dock 后台进程扫描退避规则：无变化递增至 10 秒，有活动立即回落 2 秒", TestDockBackgroundScanBackoffRules);
 
 if (failures.Count > 0)
 {
@@ -5350,6 +5351,16 @@ static void TestPressDragTracker()
     Assert(tracker.TryStart(buttonA, 302, 21, leftButtonPressed: true, 4, 4) is null, "未超过拖动阈值不应开始拖动");
     Assert(ReferenceEquals(tracker.TryStart(buttonA, 306, 20, leftButtonPressed: true, 4, 4), appA), "超过阈值应拖动按下的图标");
     Assert(!tracker.HasPress, "开始拖动后应清除按下记录");
+}
+
+static void TestDockBackgroundScanBackoffRules()
+{
+    AssertEqual(2_000, DockBackgroundScanRules.ResolveIntervalMs(-1), "负数计数应返回活跃间隔");
+    AssertEqual(2_000, DockBackgroundScanRules.ResolveIntervalMs(0), "首次或重置后应为 2 秒");
+    AssertEqual(4_000, DockBackgroundScanRules.ResolveIntervalMs(1), "连续 1 次无变化应退避至 4 秒");
+    AssertEqual(6_000, DockBackgroundScanRules.ResolveIntervalMs(2), "连续 2 次无变化应退避至 6 秒");
+    AssertEqual(10_000, DockBackgroundScanRules.ResolveIntervalMs(3), "连续 3 次无变化应退避至 10 秒");
+    AssertEqual(10_000, DockBackgroundScanRules.ResolveIntervalMs(20), "后台扫描退避应封顶 10 秒");
 }
 
 static void AssertEqual<T>(T expected, T actual, string message)

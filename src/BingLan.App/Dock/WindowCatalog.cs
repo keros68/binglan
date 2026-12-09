@@ -9,6 +9,11 @@ internal sealed class WindowCatalog
 {
     private const int ErrorInsufficientBuffer = 122;
     private const long NullAumidRetryMs = 5000;
+    private static readonly object RunningProcessCacheGate = new();
+    private static readonly Dictionary<uint, (long CreationTime, RunningAppProcess? Identity)> RunningProcessCache = [];
+    private static readonly HashSet<uint> SeenRunningPids = [];
+    private static uint[] _runningPidBuffer = new uint[1024];
+    private static RunningAppProcess[]? _lastRunningProcesses;
     private readonly object _cacheGate = new();
     private readonly Dictionary<uint, (long CreationTime, ProcessIdentity Identity)> _processCache = [];
     private readonly Dictionary<nint, (uint ProcessId, string? AppUserModelId, long CheckedTick)> _windowAumidCache = [];
@@ -355,48 +360,109 @@ internal sealed class WindowCatalog
             return [];
         }
 
-        // Only PIDs are needed here. Materializing Process objects also captures thread
-        // metadata for the entire machine on each refresh.
-        var pids = new uint[1024];
-        uint bytes;
-        while (true)
+        lock (RunningProcessCacheGate)
         {
-            var capacity = checked((uint)pids.Length * sizeof(uint));
-            if (!DockNativeMethods.K32EnumProcesses(pids, capacity, out bytes))
+            // Only PIDs are needed here. Materializing Process objects also captures thread
+            // metadata for the entire machine on each refresh.
+            uint bytes;
+            while (true)
             {
-                return [];
+                var capacity = checked((uint)_runningPidBuffer.Length * sizeof(uint));
+                if (!DockNativeMethods.K32EnumProcesses(_runningPidBuffer, capacity, out bytes))
+                {
+                    return [];
+                }
+                if (bytes < capacity) break;
+                _runningPidBuffer = new uint[checked(_runningPidBuffer.Length * 2)];
             }
-            if (bytes < capacity) break;
-            pids = new uint[checked(pids.Length * 2)];
-        }
 
-        var identities = new HashSet<RunningAppProcess>();
-        var pathBuffer = new StringBuilder(512);
-        for (var index = 0; index < bytes / sizeof(uint); index++)
-        {
-            var pid = pids[index];
-            if (pid == 0 || pid == currentPid) continue;
-            var handle = DockNativeMethods.OpenProcess(DockNativeMethods.ProcessQueryLimitedInformation, false, pid);
-            if (handle == 0) continue;
-            try
+            SeenRunningPids.Clear();
+            var topologyChanged = _lastRunningProcesses is null;
+            StringBuilder? pathBuffer = null;
+            var count = (int)(bytes / sizeof(uint));
+            for (var index = 0; index < count; index++)
             {
+                var pid = _runningPidBuffer[index];
+                if (pid == 0 || pid == currentPid) continue;
+                // Filter out Session 0 and other sessions before opening a process handle.
                 if (!DockNativeMethods.ProcessIdToSessionId(pid, out var session) || session != currentSession)
                 {
                     continue;
                 }
-                var path = TryGetExecutablePath(handle, pathBuffer);
-                var appId = TryGetAppUserModelId(handle);
-                if (path is not null || appId is not null)
+
+                var handle = DockNativeMethods.OpenProcess(DockNativeMethods.ProcessQueryLimitedInformation, false, pid);
+                if (handle == 0) continue;
+                try
                 {
-                    identities.Add(new RunningAppProcess(path, appId));
+                    var hasCreationTime = DockNativeMethods.GetProcessTimes(
+                        handle, out var creationTime, out _, out _, out _);
+                    if (hasCreationTime
+                        && RunningProcessCache.TryGetValue(pid, out var cached)
+                        && cached.CreationTime == creationTime)
+                    {
+                        SeenRunningPids.Add(pid);
+                        continue;
+                    }
+
+                    pathBuffer ??= new StringBuilder(512);
+                    var path = TryGetExecutablePath(handle, pathBuffer);
+                    var appId = TryGetAppUserModelId(handle);
+                    RunningAppProcess? identity = path is not null || appId is not null
+                        ? new RunningAppProcess(path, appId)
+                        : null;
+                    if (hasCreationTime)
+                    {
+                        RunningProcessCache[pid] = (creationTime, identity);
+                        SeenRunningPids.Add(pid);
+                    }
+                    else
+                    {
+                        RunningProcessCache.Remove(pid);
+                    }
+                    topologyChanged = true;
+                }
+                finally
+                {
+                    DockNativeMethods.CloseHandle(handle);
                 }
             }
-            finally
+
+            if (RunningProcessCache.Count > SeenRunningPids.Count)
             {
-                DockNativeMethods.CloseHandle(handle);
+                List<uint>? stale = null;
+                foreach (var pid in RunningProcessCache.Keys)
+                {
+                    if (!SeenRunningPids.Contains(pid))
+                    {
+                        (stale ??= []).Add(pid);
+                    }
+                }
+                if (stale is not null)
+                {
+                    foreach (var pid in stale)
+                    {
+                        RunningProcessCache.Remove(pid);
+                    }
+                    topologyChanged = true;
+                }
             }
+
+            if (!topologyChanged && _lastRunningProcesses is not null)
+            {
+                return _lastRunningProcesses;
+            }
+
+            var identities = new HashSet<RunningAppProcess>();
+            foreach (var entry in RunningProcessCache.Values)
+            {
+                if (entry.Identity is { } identity)
+                {
+                    identities.Add(identity);
+                }
+            }
+            _lastRunningProcesses = identities.ToArray();
+            return _lastRunningProcesses;
         }
-        return identities.ToArray();
     }
 
     internal static string? AppUserModelIdOf(uint processId)

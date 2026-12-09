@@ -14,6 +14,7 @@ internal sealed class WindowEventWatcher : IDisposable
     private int _disposed;
     private int _refreshQueued;
     private int _foregroundQueued;
+    private bool _paused;
 
     internal WindowEventWatcher(Dispatcher dispatcher, BackgroundWinEventPump? pump = null)
     {
@@ -34,6 +35,9 @@ internal sealed class WindowEventWatcher : IDisposable
     }
 
     internal event Action? SnapshotInvalidated;
+
+    /// <summary>Raised when a real window WinEvent arrives (not on the periodic reconcile timer).</summary>
+    internal event Action? ActivityObserved;
 
     /// <summary>Raised on the next input turn after the foreground window changes, without the snapshot debounce.</summary>
     internal event Action? ForegroundChanged;
@@ -121,13 +125,33 @@ internal sealed class WindowEventWatcher : IDisposable
         _dispatcher.BeginInvoke(DispatcherPriority.Background, QueueRefresh);
     }
 
-    private void QueueRefresh()
+    internal void SetPaused(bool paused)
     {
-        Interlocked.Exchange(ref _refreshQueued, 0);
-        if (Volatile.Read(ref _disposed) != 0)
+        if (Volatile.Read(ref _disposed) != 0 || _paused == paused)
         {
             return;
         }
+        _paused = paused;
+        if (paused)
+        {
+            _debounceTimer.Stop();
+            _reconcileTimer.Stop();
+        }
+        else if (_subscriptions.Count > 0)
+        {
+            _reconcileTimer.Start();
+            SnapshotInvalidated?.Invoke();
+        }
+    }
+
+    private void QueueRefresh()
+    {
+        Interlocked.Exchange(ref _refreshQueued, 0);
+        if (Volatile.Read(ref _disposed) != 0 || _paused)
+        {
+            return;
+        }
+        ActivityObserved?.Invoke();
         _debounceTimer.Stop();
         _debounceTimer.Start();
     }

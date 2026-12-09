@@ -27,6 +27,7 @@ internal sealed class FullScreenWatcher : IDisposable
     private readonly HashSet<nint> _visibleFullScreenMonitors = [];
     private BackgroundWinEventPump.WinEventSubscription? _foregroundHook;
     private int _checkQueued;
+    private bool _paused;
     private bool _disposed;
 
     internal FullScreenWatcher()
@@ -119,9 +120,27 @@ internal sealed class FullScreenWatcher : IDisposable
         _foregroundHook = null;
     }
 
+    internal void SetPaused(bool paused)
+    {
+        if (_disposed || _paused == paused)
+        {
+            return;
+        }
+        _paused = paused;
+        if (paused)
+        {
+            _timer.Stop();
+        }
+        else
+        {
+            Check(forceScanRefresh: true);
+            _timer.Start();
+        }
+    }
+
     internal void RefreshNow()
     {
-        if (!_disposed)
+        if (!_disposed && !_paused)
         {
             Check(forceScanRefresh: true);
         }
@@ -129,14 +148,14 @@ internal sealed class FullScreenWatcher : IDisposable
 
     private void ScheduleImmediateCheck()
     {
-        if (_disposed || _dispatcher.HasShutdownStarted || Interlocked.Exchange(ref _checkQueued, 1) != 0)
+        if (_disposed || _paused || _dispatcher.HasShutdownStarted || Interlocked.Exchange(ref _checkQueued, 1) != 0)
         {
             return;
         }
         _ = _dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
         {
             Interlocked.Exchange(ref _checkQueued, 0);
-            if (!_disposed)
+            if (!_disposed && !_paused)
             {
                 Check(forceScanRefresh: true);
             }

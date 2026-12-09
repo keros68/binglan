@@ -274,6 +274,9 @@ public sealed partial class TopBarWindow : Window
     private readonly DispatcherTimer _minuteTimer;
     private readonly DispatcherTimer _backdropTimer;
     private int _backdropSampleInFlight;
+    private int _backdropUnchangedStreak;
+    private nint _lastBackdropForeground;
+    private bool _sessionLocked;
     private ColorContrastRules.SrgbColor? _sampledBackdrop;
     private bool? _lastAdaptiveDarkInk;
     private bool _hasAppliedAdaptivePalette;
@@ -947,7 +950,7 @@ public sealed partial class TopBarWindow : Window
 
     private void OnAmbientTick()
     {
-        if (_closing || !IsLoaded)
+        if (_closing || _sessionLocked || !IsLoaded)
         {
             return;
         }
@@ -973,16 +976,25 @@ public sealed partial class TopBarWindow : Window
     private void OnSampled(PerformanceSnapshot snapshot)
     {
         _lastSnapshot = snapshot;
+        if (_sessionLocked)
+        {
+            return;
+        }
         // System facts are read off the UI thread: network enumeration and the volume COM
         // call are not free. The tick counter keeps them on their slower cadence.
         TopBarSystemFacts? facts = null;
-        if (_ownsGlobalEvents && Interlocked.Increment(ref _tick) % SystemInfoTickDivisor == 0)
+        var needsBattery = TopBarRules.IsModuleOn(_state.Modules, TopBarModuleKind.Battery);
+        var needsVolume = TopBarRules.IsModuleOn(_state.Modules, TopBarModuleKind.Volume);
+        var needsNetwork = TopBarRules.IsModuleOn(_state.Modules, TopBarModuleKind.Network);
+        if (_ownsGlobalEvents
+            && (needsBattery || needsVolume || needsNetwork)
+            && Interlocked.Increment(ref _tick) % SystemInfoTickDivisor == 0)
         {
-            facts = ReadSystemFacts();
+            facts = ReadSystemFacts(needsBattery, needsVolume, needsNetwork);
         }
         Dispatcher.BeginInvoke(() =>
         {
-            if (_closing) return;
+            if (_closing || _sessionLocked) return;
             if (_ownsGlobalEvents)
             {
                 if (facts is not null)
@@ -1001,14 +1013,22 @@ public sealed partial class TopBarWindow : Window
         });
     }
 
-    private static TopBarSystemFacts ReadSystemFacts() => new(
-        TopBarSystemInfo.ReadBattery(),
-        TopBarSystemInfo.ReadVolume(),
-        TopBarSystemInfo.ReadNetwork());
+    private static TopBarSystemFacts ReadSystemFacts(bool readBattery, bool readVolume, bool readNetwork) => new(
+        readBattery ? TopBarSystemInfo.ReadBattery() : (-1, TopBarBatteryStatus.Unknown),
+        readVolume ? TopBarSystemInfo.ReadVolume() : null,
+        readNetwork ? TopBarSystemInfo.ReadNetwork() : new TopBarNetworkStatus(false, false, string.Empty, null, null, string.Empty));
 
     private void RefreshSystemFacts()
     {
-        if (_closing || !_ownsGlobalEvents)
+        if (_closing || _sessionLocked || !_ownsGlobalEvents)
+        {
+            return;
+        }
+
+        var readBattery = TopBarRules.IsModuleOn(_state.Modules, TopBarModuleKind.Battery);
+        var readVolume = TopBarRules.IsModuleOn(_state.Modules, TopBarModuleKind.Volume);
+        var readNetwork = TopBarRules.IsModuleOn(_state.Modules, TopBarModuleKind.Network);
+        if (!readBattery && !readVolume && !readNetwork)
         {
             return;
         }
@@ -1017,12 +1037,12 @@ public sealed partial class TopBarWindow : Window
         // are not free, and ApplyState can run on every display or settings change.
         Task.Run(() =>
         {
-            if (_closing || !_ownsGlobalEvents)
+            if (_closing || _sessionLocked || !_ownsGlobalEvents)
             {
                 return;
             }
 
-            var facts = ReadSystemFacts();
+            var facts = ReadSystemFacts(readBattery, readVolume, readNetwork);
             Dispatcher.BeginInvoke(() =>
             {
                 if (_closing || !_ownsGlobalEvents)
@@ -4286,11 +4306,18 @@ public sealed partial class TopBarWindow : Window
 
     // ---------------------------------------------------------------- appearance
 
+    private const int WmSettingChange = 0x001A;
+    private const nint SpiSetDeskWallpaper = 0x0014;
+
     private nint OnCompositionMessage(nint hwnd, int message, nint wParam, nint lParam, ref bool handled)
     {
         if (message == NativeMethods.WmDwmCompositionChanged)
         {
             Dispatcher.BeginInvoke(DispatcherPriority.Background, ReapplyAcrylicAfterEnvironmentChange);
+        }
+        else if (message == WmSettingChange && wParam == SpiSetDeskWallpaper)
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.Background, () => UpdateBackdropSampling(immediate: true));
         }
         return 0;
     }
@@ -4475,7 +4502,30 @@ public sealed partial class TopBarWindow : Window
         Resources["TopBarAttentionBrush"] = FrozenBrush(palette.AttentionForeground);
     }
 
-    private bool CanSampleBackdrop => !_closing && !IsCapsule && IsVisible && !_trueFullScreenForeground
+    internal void SetSessionLocked(bool locked)
+    {
+        if (_closing || _sessionLocked == locked)
+        {
+            return;
+        }
+        _sessionLocked = locked;
+        if (locked)
+        {
+            _backdropTimer.Stop();
+            _foregroundTimer.Stop();
+            _ambientTimer.Stop();
+            _minuteTimer.Stop();
+            return;
+        }
+        _foregroundTimer.Start();
+        _ambientTimer.Start();
+        ArmMinuteTimer();
+        UpdateBackdropSampling(immediate: true);
+        RefreshSystemFacts();
+        UpdateForForeground();
+    }
+
+    private bool CanSampleBackdrop => !_closing && !_sessionLocked && !IsCapsule && IsVisible && !_trueFullScreenForeground
         && !AccessibilityThemeManager.IsHighContrastEnabled && !SystemParameters.HighContrast;
 
     private bool IsBackdropSampleObstructed => HasAnyOpenFlyout || _searchPopup is not null || _menuOpen;
@@ -4495,6 +4545,11 @@ public sealed partial class TopBarWindow : Window
             return;
         }
 
+        if (immediate)
+        {
+            _backdropUnchangedStreak = 0;
+            _backdropTimer.Interval = TimeSpan.FromMilliseconds(BarAdaptiveInkRules.BackdropSampleInitialIntervalMs);
+        }
         if (!_backdropTimer.IsEnabled)
         {
             _backdropTimer.Start();
@@ -4502,6 +4557,16 @@ public sealed partial class TopBarWindow : Window
         if (immediate)
         {
             ScheduleBackdropSample();
+        }
+    }
+
+    private void ResetBackdropSamplingInterval()
+    {
+        _backdropUnchangedStreak = 0;
+        var initial = TimeSpan.FromMilliseconds(BarAdaptiveInkRules.BackdropSampleInitialIntervalMs);
+        if (_backdropTimer.Interval > initial)
+        {
+            _backdropTimer.Interval = initial;
         }
     }
 
@@ -4546,9 +4611,15 @@ public sealed partial class TopBarWindow : Window
                         || sampledOverlap != _smartHideOverlappingWindow) return;
                     var currentGlass = DesktopStyleRules.TopBar(_style, _state);
                     if (surface != currentGlass.Surface || sampledAcrylic != _acrylicBackdrop) return;
+                    var previousBackdrop = _sampledBackdrop;
                     _sampledBackdrop = sampled;
                     var previousDark = _palette.UseDarkInk;
                     ApplyAdaptivePalette(currentGlass, _acrylicBackdrop, highContrast: false);
+                    var changed = previousDark != _palette.UseDarkInk
+                        || BarAdaptiveInkRules.HasMeaningfulBackdropChange(previousBackdrop, sampled);
+                    _backdropUnchangedStreak = changed ? 0 : Math.Min(_backdropUnchangedStreak + 1, 10);
+                    _backdropTimer.Interval = TimeSpan.FromMilliseconds(
+                        BarAdaptiveInkRules.ResolveBackdropSampleIntervalMs(_backdropUnchangedStreak));
                     if (previousDark != _palette.UseDarkInk)
                     {
                         Surface.BorderBrush = FrozenBrush(_palette.BarBorderColor);
@@ -4612,6 +4683,14 @@ public sealed partial class TopBarWindow : Window
         var taskbarOverlaps = _state.ShowAtBottom && liveTaskbar is { Edge: DockEdge.Bottom, AutoHidden: true }
             && TaskbarEdgeGuard.IsVisibleTaskbarOverlapping(monitor, bounds);
         var foreground = ForegroundWindowRect(out var foregroundBounds, out var foregroundWindow);
+        if (foregroundWindow != 0 && foregroundWindow != _lastBackdropForeground)
+        {
+            _lastBackdropForeground = foregroundWindow;
+            if (CanSampleBackdrop)
+            {
+                ResetBackdropSamplingInterval();
+            }
+        }
         var hasBacking = TransientForegroundResolver.TryResolveBackingWindow(foregroundWindow, _handle, out var backing);
         // The keyboard layout follows the focused window, and the IME's own
         // Chinese/English toggle changes no window at all, so the module re-reads on

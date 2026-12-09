@@ -28,6 +28,7 @@ internal sealed class TopBarHost : IDisposable
     private bool _disposed;
     private bool _desktopShown;
     private bool _desktopTopmost;
+    private bool _sessionLocked;
     private TopBarSuppressionReason _suppressionReasons;
 
     internal TopBarHost(
@@ -68,6 +69,12 @@ internal sealed class TopBarHost : IDisposable
     internal void RefreshSystemModules()
     {
         foreach (var window in _windows.Values.ToArray()) window.RefreshSystemModules();
+    }
+
+    internal void SetSessionLocked(bool locked)
+    {
+        _sessionLocked = locked;
+        foreach (var window in _windows.Values.ToArray()) window.SetSessionLocked(locked);
     }
 
     internal bool HasWindow => _windows.Count > 0;
@@ -317,6 +324,10 @@ internal sealed class TopBarHost : IDisposable
         };
         _windows[target.Key] = window;
         window.Show();
+        if (_sessionLocked)
+        {
+            window.SetSessionLocked(true);
+        }
     }
 
     private void Close()
