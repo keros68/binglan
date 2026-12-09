@@ -406,12 +406,12 @@ public class WidgetWindowBase : Window
         };
         Loaded += (_, _) =>
         {
-            RefreshBackdrop();
+            EnsureBackdropApplied();
         };
         ContentRendered += (_, _) =>
         {
             EnsureTaskbarSafeBounds();
-            RefreshBackdrop();
+            EnsureBackdropApplied();
             SendToBack();
         };
         // Cards belong to the desktop: once another window is used they drop behind every
@@ -796,6 +796,16 @@ public class WidgetWindowBase : Window
     internal bool HasDisplayLayoutMemory() =>
         _placement is not null && WindowScreenRecovery.HasCurrentLayout(_placement);
 
+    private nint _backdropAppliedHandle;
+
+    private void EnsureBackdropApplied()
+    {
+        if (_source is not null && !_source.IsDisposed && _backdropAppliedHandle != _source.Handle)
+        {
+            RefreshBackdrop();
+        }
+    }
+
     public void RefreshBackdrop()
     {
         if (_source is null || _source.IsDisposed)
@@ -806,6 +816,7 @@ public class WidgetWindowBase : Window
         try
         {
             BackdropResult = WidgetBackdropController.Apply(this, _source);
+            _backdropAppliedHandle = _source.Handle;
         }
         catch (Exception exception)
         {

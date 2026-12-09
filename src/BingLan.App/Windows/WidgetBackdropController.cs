@@ -9,6 +9,15 @@ namespace BingLan.App.Windows;
 
 internal static class WidgetBackdropController
 {
+    private static readonly SolidColorBrush TransparentBrush = CreateTransparentBrush();
+
+    private static SolidColorBrush CreateTransparentBrush()
+    {
+        var brush = new SolidColorBrush(Color.FromArgb(0, 0, 0, 0));
+        brush.Freeze();
+        return brush;
+    }
+
     internal static WidgetBackdropResult Apply(WidgetWindowBase window, HwndSource source)
     {
         PrepareTransparentHost(window, source);
@@ -41,9 +50,7 @@ internal static class WidgetBackdropController
     {
         var color = Color.FromArgb(0, 0, 0, 0);
         source.CompositionTarget.BackgroundColor = color;
-        var brush = new SolidColorBrush(color);
-        brush.Freeze();
-        window.Background = brush;
+        window.Background = TransparentBrush;
     }
 
 }
