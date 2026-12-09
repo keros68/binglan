@@ -1,0 +1,232 @@
+using BingLan.Core.Models;
+
+namespace BingLan.Core.Services;
+
+public enum OriginalFileRenameBlock
+{
+    None,
+    ShellEntry,
+    Missing,
+    ProtectedLocation
+}
+
+public enum OriginalFileRenameResult
+{
+    Renamed,
+    NameTaken,
+    Failed
+}
+
+/// <summary>
+/// The part of a file name the rename box edits. Shortcut and program suffixes that a
+/// box hides (<see cref="FileMappingService.IsLauncherName"/>) stay outside the editable
+/// text and are put back, so a rename cannot break a shortcut by dropping ".lnk".
+/// <see cref="SelectLength"/> covers the name before the extension, as Explorer selects it.
+/// </summary>
+public sealed record EditableFileName(string Editable, string HiddenSuffix, int SelectLength);
+
+/// <summary>
+/// Renames an original file or folder from a file box. Renaming is its own menu action,
+/// separate from changing the display name and from removing the mapping; it never
+/// deletes anything and can be reversed by renaming again. Drive roots, well-known
+/// folders and system entries are refused, like deleting originals. After a rename every
+/// mapping of the old path, and of anything inside a renamed folder, follows the new path.
+/// </summary>
+public static class OriginalFileRenameRules
+{
+    private const int MaxNameLength = 255;
+
+    private static readonly HashSet<string> ReservedNames = new(
+        ["CON", "PRN", "AUX", "NUL",
+         "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+         "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"],
+        StringComparer.OrdinalIgnoreCase);
+
+    public static OriginalFileRenameBlock Check(string path, bool exists, IEnumerable<string> protectedFolders) =>
+        OriginalFileDeleteRules.Check(path, exists, onFixedLocalDrive: true, protectedFolders) switch
+        {
+            OriginalFileDeleteBlock.None => OriginalFileRenameBlock.None,
+            OriginalFileDeleteBlock.ShellEntry => OriginalFileRenameBlock.ShellEntry,
+            OriginalFileDeleteBlock.Missing => OriginalFileRenameBlock.Missing,
+            _ => OriginalFileRenameBlock.ProtectedLocation
+        };
+
+    public static string Describe(OriginalFileRenameBlock block) => block switch
+    {
+        OriginalFileRenameBlock.ShellEntry => "系统入口不能重命名，可以修改显示名称",
+        OriginalFileRenameBlock.Missing => "原文件已不存在，可以重新定位或移除映射",
+        OriginalFileRenameBlock.ProtectedLocation => "这是磁盘根目录或系统文件夹，不能从文件收纳盒重命名",
+        _ => string.Empty
+    };
+
+    public static EditableFileName SplitName(string path, bool isDirectory)
+    {
+        var name = Path.GetFileName(Path.TrimEndingDirectorySeparator(path));
+        if (isDirectory)
+        {
+            return new EditableFileName(name, string.Empty, name.Length);
+        }
+
+        var extension = Path.GetExtension(name);
+        var stem = Path.GetFileNameWithoutExtension(name);
+        if (stem.Length == 0)
+        {
+            return new EditableFileName(name, string.Empty, name.Length);
+        }
+        return FileMappingService.IsLauncherName(name)
+            ? new EditableFileName(stem, extension, stem.Length)
+            : new EditableFileName(name, string.Empty, extension.Length > 0 ? stem.Length : name.Length);
+    }
+
+    /// <summary>
+    /// Returns the full new path for <paramref name="input"/> typed in the rename box, or
+    /// null with <paramref name="error"/> set when the name cannot be used. An unchanged
+    /// name returns null with no error.
+    /// </summary>
+    public static string? BuildTargetPath(string oldPath, string input, string hiddenSuffix, out string? error)
+    {
+        error = null;
+        var trimmed = (input ?? string.Empty).Trim();
+        if (trimmed.Length == 0)
+        {
+            error = "名称不能为空";
+            return null;
+        }
+        if (trimmed.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+        {
+            error = "名称不能包含下列字符：\\ / : * ? \" < > |";
+            return null;
+        }
+        if (trimmed.EndsWith('.') || trimmed is "." or "..")
+        {
+            error = "名称不能以“.”结尾";
+            return null;
+        }
+
+        var name = trimmed + hiddenSuffix;
+        var stem = name.Split('.')[0];
+        if (ReservedNames.Contains(stem.TrimEnd()))
+        {
+            error = $"“{stem}”是系统保留名称，请换一个名称";
+            return null;
+        }
+        if (name.Length > MaxNameLength)
+        {
+            error = "名称过长";
+            return null;
+        }
+
+        var source = Path.TrimEndingDirectorySeparator(oldPath);
+        if (string.Equals(Path.GetFileName(source), name, StringComparison.Ordinal))
+        {
+            return null;
+        }
+        var directory = Path.GetDirectoryName(source);
+        if (string.IsNullOrEmpty(directory))
+        {
+            error = "无法确定所在文件夹";
+            return null;
+        }
+        return Path.Combine(directory, name);
+    }
+
+    /// <summary>
+    /// Renames on disk. A change of letter case only is allowed; any other existing item
+    /// with the new name is left untouched and reported as taken.
+    /// </summary>
+    public static OriginalFileRenameResult Rename(string oldPath, string newPath)
+    {
+        var source = Path.TrimEndingDirectorySeparator(oldPath);
+        var target = Path.TrimEndingDirectorySeparator(newPath);
+        var caseOnly = string.Equals(source, target, StringComparison.OrdinalIgnoreCase);
+        if (!caseOnly && (File.Exists(target) || Directory.Exists(target)))
+        {
+            return OriginalFileRenameResult.NameTaken;
+        }
+
+        try
+        {
+            if (Directory.Exists(source))
+            {
+                if (caseOnly)
+                {
+                    // Directory.Move refuses a target that differs from the source only in case.
+                    var interim = source + ".binglan-rename-" + Guid.NewGuid().ToString("N")[..8];
+                    Directory.Move(source, interim);
+                    Directory.Move(interim, target);
+                }
+                else
+                {
+                    Directory.Move(source, target);
+                }
+            }
+            else if (File.Exists(source))
+            {
+                File.Move(source, target);
+            }
+            else
+            {
+                return OriginalFileRenameResult.Failed;
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return OriginalFileRenameResult.Failed;
+        }
+        return OriginalFileRenameResult.Renamed;
+    }
+
+    /// <summary>
+    /// Points every mapping of <paramref name="oldPath"/>, and of anything inside it when a
+    /// folder was renamed, at the new path, including the paths a box keeps out of automatic
+    /// collection. The renamed item itself drops its custom display name so it shows the new
+    /// name. Returns how many mappings changed.
+    /// </summary>
+    public static int RewritePaths(IEnumerable<FileBoxState> boxes, string oldPath, string newPath)
+    {
+        ArgumentNullException.ThrowIfNull(boxes);
+        var source = Path.TrimEndingDirectorySeparator(oldPath);
+        var target = Path.TrimEndingDirectorySeparator(newPath);
+        var changed = 0;
+        foreach (var box in boxes)
+        {
+            foreach (var item in box.Items)
+            {
+                if (Rebase(item.Path, source, target) is { } rebased)
+                {
+                    if (string.Equals(Path.TrimEndingDirectorySeparator(item.Path), source, StringComparison.OrdinalIgnoreCase))
+                    {
+                        item.Title = null;
+                    }
+                    item.Path = rebased;
+                    changed++;
+                }
+            }
+            for (var index = 0; index < box.AutoCollectExcludedPaths.Count; index++)
+            {
+                if (Rebase(box.AutoCollectExcludedPaths[index], source, target) is { } rebased)
+                {
+                    box.AutoCollectExcludedPaths[index] = rebased;
+                }
+            }
+        }
+        return changed;
+    }
+
+    private static string? Rebase(string path, string source, string target)
+    {
+        if (string.IsNullOrEmpty(path))
+        {
+            return null;
+        }
+        var trimmed = Path.TrimEndingDirectorySeparator(path);
+        if (string.Equals(trimmed, source, StringComparison.OrdinalIgnoreCase))
+        {
+            return target;
+        }
+        var prefix = source + Path.DirectorySeparatorChar;
+        return trimmed.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+            ? target + trimmed[source.Length..]
+            : null;
+    }
+}

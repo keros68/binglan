@@ -86,6 +86,7 @@ public partial class FileBoxWindow : WidgetWindowBase
         State = state;
         ConfirmDeleteOriginal = AskDeleteOriginal;
         ConfirmDeleteOriginals = AskDeleteOriginals;
+        AllBoxStates = () => _tabs.Concat(OtherBoxes().SelectMany(other => other.Tabs));
         _items = new ObservableCollection<FileTile>(
             state.Items.OrderBy(x => x.Order).Select(x => new FileTile(x, null)));
         InitializeComponent();
@@ -692,6 +693,9 @@ public partial class FileBoxWindow : WidgetWindowBase
 
     /// <summary>The other open boxes a mapping can be transferred to.</summary>
     internal Func<IReadOnlyList<FileBoxWindow>> OtherBoxes { get; set; } = () => [];
+
+    /// <summary>Every saved box, including tabs and boxes of disconnected screens; renaming an original updates them all.</summary>
+    internal Func<IEnumerable<FileBoxState>> AllBoxStates { get; set; }
 
     /// <summary>Whether the user turned on deleting originals to the Recycle Bin.</summary>
     internal Func<bool> IsDeleteOriginalsEnabled { get; set; } = () => false;
@@ -1719,6 +1723,11 @@ public partial class FileBoxWindow : WidgetWindowBase
             element.Visibility = deleteVisibility;
         }
         foreach (var element in menu.Items.OfType<FrameworkElement>()
+                     .Where(element => Equals(element.Tag, "RenameOriginal")))
+        {
+            element.Visibility = tile.IsShellEntry || tile.IsMissing ? Visibility.Collapsed : Visibility.Visible;
+        }
+        foreach (var element in menu.Items.OfType<FrameworkElement>()
                      .Where(element => Equals(element.Tag, "UnclaimedArea")))
         {
             if (element is System.Windows.Controls.MenuItem revealItem
@@ -1775,7 +1784,7 @@ public partial class FileBoxWindow : WidgetWindowBase
     {
         var dialog = new TextPromptDialog(
             "修改显示名称",
-            "留空则恢复原名称。",
+            "只修改收纳盒中显示的名称，原文件名不变。留空则恢复原名称。",
             tile.Name)
         {
             Owner = this
@@ -1783,6 +1792,14 @@ public partial class FileBoxWindow : WidgetWindowBase
         if (RunModalInteraction(() => dialog.ShowDialog() == true))
         {
             RenameMapping(tile, dialog.Value);
+        }
+    }
+
+    private async void RenameOriginal_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is FileTile tile)
+        {
+            await RenameOriginalAsync(tile);
         }
     }
 
@@ -1795,12 +1812,115 @@ public partial class FileBoxWindow : WidgetWindowBase
             var selected = SelectedTiles();
             if (selected.Count <= 1 || !_selectedIds.Contains(focusedTile.Mapping.Id))
             {
-                PromptRenameMapping(focusedTile);
+                // F2 renames the original like Explorer; system entries and missing items
+                // have no file to rename, so for them it changes the display name.
+                if (focusedTile.IsShellEntry || focusedTile.IsMissing)
+                {
+                    PromptRenameMapping(focusedTile);
+                }
+                else
+                {
+                    _ = RenameOriginalAsync(focusedTile);
+                }
                 return true;
             }
         }
 
         return base.HandleRenameKey();
+    }
+
+    /// <summary>
+    /// Renames the original file or folder on disk, then points every mapping of it (in
+    /// all boxes, and of anything inside a renamed folder) at the new path. Renaming
+    /// deletes nothing and is reversed by renaming again.
+    /// </summary>
+    internal async Task<bool> RenameOriginalAsync(FileTile tile)
+    {
+        if (_renamingOriginal)
+        {
+            return false;
+        }
+
+        var oldPath = tile.Path;
+        var isDirectory = Directory.Exists(oldPath);
+        var block = OriginalFileRenameRules.Check(
+            oldPath,
+            isDirectory || File.Exists(oldPath),
+            RecycleBin.ProtectedFolders());
+        if (block != OriginalFileRenameBlock.None)
+        {
+            StatusText.Text = OriginalFileRenameRules.Describe(block);
+            return false;
+        }
+
+        var parts = OriginalFileRenameRules.SplitName(oldPath, isDirectory);
+        var description = isDirectory
+            ? "修改文件夹在磁盘上的名称，收纳盒同步更新。"
+            : "修改文件在磁盘上的名称，收纳盒同步更新。";
+        string? newPath = null;
+        var input = parts.Editable;
+        int? selectLength = parts.SelectLength;
+        while (newPath is null)
+        {
+            var dialog = new TextPromptDialog("重命名", description, input, selectLength)
+            {
+                Owner = this
+            };
+            if (!RunModalInteraction(() => dialog.ShowDialog() == true))
+            {
+                return false;
+            }
+            input = dialog.Value;
+            selectLength = null;
+            newPath = OriginalFileRenameRules.BuildTargetPath(oldPath, input, parts.HiddenSuffix, out var error);
+            if (newPath is null)
+            {
+                if (error is null)
+                {
+                    return false;
+                }
+                // Ask again with the reason in place of the explanation.
+                description = error;
+            }
+        }
+
+        _renamingOriginal = true;
+        OriginalFileRenameResult result;
+        try
+        {
+            result = await Task.Run(() => OriginalFileRenameRules.Rename(oldPath, newPath));
+        }
+        finally
+        {
+            _renamingOriginal = false;
+        }
+        if (result != OriginalFileRenameResult.Renamed)
+        {
+            StatusText.Text = result == OriginalFileRenameResult.NameTaken
+                ? $"已有名为“{Path.GetFileName(newPath)}”的项目，未重命名"
+                : "未能重命名，文件可能正在使用或没有权限";
+            return false;
+        }
+
+        // Rewrite before anything else awaits, so the desktop watcher's next pass already
+        // sees the new path as mapped instead of importing it again.
+        CaptureState();
+        OriginalFileRenameRules.RewritePaths(AllBoxStates(), oldPath, newPath);
+        ReloadItems();
+        foreach (var other in OtherBoxes())
+        {
+            other.ReloadAfterOriginalRename();
+        }
+        NotifyStateChanged();
+        StatusText.Text = $"已重命名为“{FileMappingService.GetDisplayName(newPath)}”";
+        return true;
+    }
+
+    /// <summary>Redraws the visible tab after another box renamed an original it maps.</summary>
+    internal void ReloadAfterOriginalRename()
+    {
+        CaptureState();
+        ReloadItems();
     }
 
     internal void RenameMapping(FileTile tile, string displayName)
@@ -2313,6 +2433,7 @@ public partial class FileBoxWindow : WidgetWindowBase
     }
 
     private bool _deletingOriginal;
+    private bool _renamingOriginal;
 
     /// <summary>
     /// Moves the item's original to the Recycle Bin after the user confirms, then removes

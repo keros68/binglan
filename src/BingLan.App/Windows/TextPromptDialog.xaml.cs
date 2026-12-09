@@ -6,7 +6,9 @@ namespace BingLan.App.Windows;
 /// <summary>Asks for one line of text, with a heading and a short explanation.</summary>
 public partial class TextPromptDialog : Window
 {
-    public TextPromptDialog(string heading, string description, string value)
+    /// <param name="selectLength">Characters selected from the start, such as a file name
+    /// without its extension; null selects all.</param>
+    public TextPromptDialog(string heading, string description, string value, int? selectLength = null)
     {
         InitializeComponent();
         Title = heading;
@@ -16,7 +18,14 @@ public partial class TextPromptDialog : Window
         AutomationProperties.SetName(ValueEditor, heading);
         Loaded += (_, _) =>
         {
-            ValueEditor.SelectAll();
+            if (selectLength is { } length)
+            {
+                ValueEditor.Select(0, Math.Clamp(length, 0, value.Length));
+            }
+            else
+            {
+                ValueEditor.SelectAll();
+            }
             ValueEditor.Focus();
         };
     }

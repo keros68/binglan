@@ -189,6 +189,7 @@ Run("单实例再次启动唤醒设置与 Dock 自启动识别", SingleInstanceA
 Run("顶栏电源动作文案映射、能力判定与两步确认状态机", PowerActionTests.Run);
 Run("顶栏断网图标对齐、PDH CPU 采样与输入法 CapsLock 徽标修复", TopBarFixesTests.Run);
 Run("文件收纳盒单盒整理范围、未设规则仅清理与启动延迟重探", FileBoxFixesTests.Run);
+Run("文件收纳盒重命名原文件：名称规则、磁盘改名、同名保护与映射跟随", OriginalFileRenameTests.Run);
 Run("本机文件搜索规则（Everything/Windows 索引与提示）与托盘双开/Defender 菜单放置规则", SearchAndTrayFixesTests.Run);
 Run("频谱逐屏暂停与不透明度、天气宽高自适应缩放与收纳盒紧凑标题组共享", PrCardsBatchTests.Run);
 Run("媒体与歌词：LRC/YRC 解析、自适应时间轴钳制、LRCLIB 响应解析、本地路径安全、默认关闭与主题隔离", LyricsSmtcTests.Run);

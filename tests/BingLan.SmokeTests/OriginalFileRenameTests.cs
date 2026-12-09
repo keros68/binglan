@@ -1,0 +1,135 @@
+using BingLan.Core.Models;
+using BingLan.Core.Services;
+
+namespace BingLan.SmokeTests;
+
+/// <summary>Renaming originals from a file box: name rules, the disk rename and mapping updates.</summary>
+public static class OriginalFileRenameTests
+{
+    private static void Assert(bool condition, string message)
+    {
+        if (!condition)
+        {
+            throw new InvalidOperationException(message);
+        }
+    }
+
+    public static void Run()
+    {
+        TestNameRules();
+        TestBlocks();
+        TestDiskRenameAndMappings();
+    }
+
+    private static void TestNameRules()
+    {
+        var doc = OriginalFileRenameRules.SplitName(@"C:\D\报告 v2.docx", isDirectory: false);
+        Assert(doc is { Editable: "报告 v2.docx", HiddenSuffix: "", SelectLength: 5 }, "普通文件应编辑完整文件名并只选中扩展名前的部分");
+        var shortcut = OriginalFileRenameRules.SplitName(@"C:\D\微信.lnk", isDirectory: false);
+        Assert(shortcut is { Editable: "微信", HiddenSuffix: ".lnk", SelectLength: 2 }, "快捷方式应隐藏 .lnk 后缀");
+        var folder = OriginalFileRenameRules.SplitName(@"C:\D\项目.备份\", isDirectory: true);
+        Assert(folder is { Editable: "项目.备份", HiddenSuffix: "", SelectLength: 5 }, "文件夹应整名编辑");
+
+        Assert(OriginalFileRenameRules.BuildTargetPath(@"C:\D\微信.lnk", " 聊天 ", ".lnk", out var error) == @"C:\D\聊天.lnk"
+            && error is null, "快捷方式改名应补回后缀并去掉首尾空格");
+        Assert(OriginalFileRenameRules.BuildTargetPath(@"C:\D\a.txt", "a.txt", "", out error) is null && error is null,
+            "名称未变时不应改名也不报错");
+        Assert(OriginalFileRenameRules.BuildTargetPath(@"C:\D\a.txt", "A.txt", "", out error) == @"C:\D\A.txt",
+            "只改大小写应视为改名");
+        foreach (var bad in new[] { "", "   ", "a/b", "a:b", "a?.txt", "x.", "CON", "nul.txt", "Com1.log" })
+        {
+            Assert(OriginalFileRenameRules.BuildTargetPath(@"C:\D\a.txt", bad, "", out error) is null && error is not null,
+                $"非法名称“{bad}”应被拒绝并给出原因");
+        }
+        Assert(OriginalFileRenameRules.BuildTargetPath(@"C:\D\a.txt", "console.txt", "", out error) is not null,
+            "只有与保留名完全相同的名称才拒绝");
+        Assert(OriginalFileRenameRules.BuildTargetPath(@"C:\D\a.txt", new string('x', 256), "", out error) is null && error is not null,
+            "超长名称应被拒绝");
+    }
+
+    private static void TestBlocks()
+    {
+        var protectedFolders = new[] { @"C:\Users\me\Desktop", @"C:\Users\me" };
+        Assert(OriginalFileRenameRules.Check("shell:MyComputerFolder", exists: true, protectedFolders) == OriginalFileRenameBlock.ShellEntry,
+            "系统入口不能重命名");
+        Assert(OriginalFileRenameRules.Check(@"C:\Users\me\Desktop\a.txt", exists: false, protectedFolders) == OriginalFileRenameBlock.Missing,
+            "失效项不能重命名");
+        Assert(OriginalFileRenameRules.Check(@"D:\", exists: true, protectedFolders) == OriginalFileRenameBlock.ProtectedLocation,
+            "磁盘根目录不能重命名");
+        Assert(OriginalFileRenameRules.Check(@"C:\Users\me\Desktop", exists: true, protectedFolders) == OriginalFileRenameBlock.ProtectedLocation,
+            "桌面文件夹本身不能重命名");
+        Assert(OriginalFileRenameRules.Check(@"C:\Users\me\Desktop\a.txt", exists: true, protectedFolders) == OriginalFileRenameBlock.None,
+            "桌面上的文件可以重命名");
+        Assert(OriginalFileRenameRules.Check(@"\\server\share\a.txt", exists: true, protectedFolders) == OriginalFileRenameBlock.None,
+            "网络位置上的文件可以重命名");
+    }
+
+    private static void TestDiskRenameAndMappings()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "BingLan-Verify", $"rename-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        try
+        {
+            var file = Path.Combine(root, "旧名.txt");
+            File.WriteAllText(file, "内容");
+            var work = Path.Combine(root, "Work");
+            var workshop = Path.Combine(root, "Workshop");
+            Directory.CreateDirectory(work);
+            Directory.CreateDirectory(workshop);
+            var inner = Path.Combine(work, "inner.md");
+            File.WriteAllText(inner, "x");
+            var taken = Path.Combine(root, "已有.txt");
+            File.WriteAllText(taken, "别动");
+
+            var boxA = new FileBoxState();
+            var fileMapping = new FileMappingState { Path = file, Title = "误改的显示名" };
+            var workMapping = new FileMappingState { Path = work };
+            boxA.Items.AddRange([fileMapping, workMapping]);
+            var boxB = new FileBoxState();
+            var innerMapping = new FileMappingState { Path = inner, Title = "保留" };
+            var workshopMapping = new FileMappingState { Path = workshop };
+            boxB.Items.AddRange([innerMapping, workshopMapping]);
+            boxB.AutoCollectExcludedPaths.Add(file);
+
+            // File rename.
+            var newFile = Path.Combine(root, "新名.txt");
+            Assert(OriginalFileRenameRules.Rename(file, newFile) == OriginalFileRenameResult.Renamed
+                && File.Exists(newFile) && !File.Exists(file) && File.ReadAllText(newFile) == "内容", "文件应在磁盘上改名且内容不变");
+            Assert(OriginalFileRenameRules.RewritePaths([boxA, boxB], file, newFile) == 1, "只应改写一个映射");
+            Assert(fileMapping.Path == newFile && fileMapping.Title is null, "被改名的映射应指向新路径并显示新名称");
+            Assert(boxB.AutoCollectExcludedPaths.Single() == newFile, "不自动收纳的路径也应跟随改名");
+
+            // Name taken: nothing moves, nothing is overwritten.
+            Assert(OriginalFileRenameRules.Rename(newFile, taken) == OriginalFileRenameResult.NameTaken
+                && File.ReadAllText(taken) == "别动" && File.Exists(newFile), "同名项目已存在时不应改名或覆盖");
+
+            // Folder rename: mappings inside follow, a sibling with the same prefix does not.
+            var project = Path.Combine(root, "Project");
+            Assert(OriginalFileRenameRules.Rename(work, project) == OriginalFileRenameResult.Renamed && Directory.Exists(project),
+                "文件夹应在磁盘上改名");
+            Assert(OriginalFileRenameRules.RewritePaths([boxA, boxB], work, project) == 2, "文件夹及其中的映射都应改写");
+            Assert(workMapping.Path == project, "文件夹映射应指向新路径");
+            Assert(innerMapping.Path == Path.Combine(project, "inner.md") && innerMapping.Title == "保留"
+                && File.Exists(innerMapping.Path), "其他收纳盒中文件夹内的映射应跟随且保留其显示名称");
+            Assert(workshopMapping.Path == workshop, "名称前缀相同的同级文件夹不应被改写");
+
+            // Case-only renames for a file and a folder.
+            var upperFile = Path.Combine(root, "新名.TXT");
+            Assert(OriginalFileRenameRules.Rename(newFile, upperFile) == OriginalFileRenameResult.Renamed
+                && Directory.GetFiles(root, "新名.*").Single() == upperFile, "文件只改大小写应生效");
+            var upperFolder = Path.Combine(root, "PROJECT");
+            Assert(OriginalFileRenameRules.Rename(project, upperFolder) == OriginalFileRenameResult.Renamed
+                && Directory.GetDirectories(root, "project").Single() == upperFolder
+                && File.Exists(Path.Combine(upperFolder, "inner.md")), "文件夹只改大小写应生效且内容保留");
+            Assert(Directory.GetDirectories(root).Length == 2, "只改大小写不应留下临时文件夹");
+
+            // A source that vanished reports failure.
+            Assert(OriginalFileRenameRules.Rename(Path.Combine(root, "不存在.txt"), Path.Combine(root, "x.txt")) == OriginalFileRenameResult.Failed,
+                "原文件不存在时应失败");
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+}

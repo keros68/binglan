@@ -9,6 +9,7 @@ public sealed partial class WidgetCoordinator
     private void WireFileBoxMappings(FileBoxWindow window)
     {
         window.ClaimedPaths = () => FileMappingService.ClaimedPaths(_state.FileBoxes);
+        window.AllBoxStates = () => _state.FileBoxes;
         window.ExcludeClaimedByOtherBoxes = (target, paths) =>
             FileMappingService.WithoutPathsClaimedByOtherBoxes(_state.FileBoxes, target, paths);
         window.ReleaseFromOtherBoxes = (target, added) =>
