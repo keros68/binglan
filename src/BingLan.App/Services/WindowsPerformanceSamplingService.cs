@@ -23,6 +23,7 @@ public sealed class WindowsPerformanceSamplingService : IPerformanceSamplingServ
     private nint _pdhCpuCounter;
     private int _pdhConsecutiveFailures;
     private bool _hasCpuBaseline;
+    private bool _hasNetworkBaseline;
     private ulong _lastIdleTicks;
     private ulong _lastKernelTicks;
     private ulong _lastUserTicks;
@@ -59,14 +60,18 @@ public sealed class WindowsPerformanceSamplingService : IPerformanceSamplingServ
             NetworkChange.NetworkAddressChanged += OnNetworkChanged;
             NetworkChange.NetworkAvailabilityChanged += OnNetworkChanged;
             CaptureSystemTimesBaseline();
-            CaptureNetworkBaseline();
+            _hasNetworkBaseline = false;
             _timer = new Timer(OnTick, generation, CurrentInterval, CurrentInterval);
             IsRunning = true;
         }
 
-        // Open and baseline the PDH counter off the UI thread so a slow counter provider
-        // never stalls startup or UI sampling-mode changes.
-        _ = Task.Run(() => EnsurePdhBaselineOnWorker(generation));
+        // Open PDH and enumerate network adapters off the UI thread so a slow counter provider
+        // or virtual/VPN adapter list never stalls startup or UI sampling-mode changes.
+        _ = Task.Run(() =>
+        {
+            EnsureNetworkBaselineOnWorker(generation);
+            EnsurePdhBaselineOnWorker(generation);
+        });
     }
 
     public void SetMode(PerformanceSamplingMode mode)
@@ -89,6 +94,7 @@ public sealed class WindowsPerformanceSamplingService : IPerformanceSamplingServ
             _timer?.Dispose();
             _timer = null;
             _hasCpuBaseline = false;
+            _hasNetworkBaseline = false;
             IsRunning = false;
         }
 
@@ -402,16 +408,47 @@ public sealed class WindowsPerformanceSamplingService : IPerformanceSamplingServ
         return PerformanceSamplingRules.ClampPercent(status.MemoryLoad);
     }
 
+    private void EnsureNetworkBaselineOnWorker(long generation)
+    {
+        if (Volatile.Read(ref _sessionGeneration) != generation)
+        {
+            return;
+        }
+
+        try
+        {
+            lock (_gate)
+            {
+                if (!IsRunning || _hasNetworkBaseline || Volatile.Read(ref _sessionGeneration) != generation)
+                {
+                    return;
+                }
+                CaptureNetworkBaseline();
+            }
+        }
+        catch (Exception exception) when (exception is NetworkInformationException or InvalidOperationException)
+        {
+            // 后台基线采集失败时留待下一次采样周期重试，不阻塞启动。
+        }
+    }
+
     private void CaptureNetworkBaseline()
     {
         var (sent, received) = SumNetworkCounters();
         _lastSentBytes = sent;
         _lastReceivedBytes = received;
         _lastNetworkSampleAt = DateTimeOffset.Now;
+        _hasNetworkBaseline = true;
     }
 
     private (double Upload, double Download) CaptureNetworkRates(DateTimeOffset now)
     {
+        if (!_hasNetworkBaseline)
+        {
+            CaptureNetworkBaseline();
+            return (0d, 0d);
+        }
+
         var (sent, received) = SumNetworkCounters();
         var elapsed = now - _lastNetworkSampleAt;
         var upload = PerformanceSamplingRules.ComputeThroughputBytesPerSecond(
