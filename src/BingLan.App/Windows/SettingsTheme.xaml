@@ -832,11 +832,29 @@
             </Trigger>
         </Style.Triggers>
     </Style>
-    <Style x:Key="ModuleTileIconBadgeStyle" TargetType="Border">
+    <!-- 桌面沙盘里的缩略部件 -->
+    <Style x:Key="HeroMiniStyle" TargetType="Border">
+        <Setter Property="CornerRadius" Value="7"/>
+        <Setter Property="Background" Value="{DynamicResource SettingsHeroMiniBrush}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource SettingsHeroMiniHotBrush}"/>
+        <Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="Cursor" Value="Hand"/>
+    </Style>
+    <Style x:Key="HeroDockIconStyle" TargetType="TextBlock">
+        <Setter Property="Width" Value="18"/>
+        <Setter Property="Height" Value="18"/>
+        <Setter Property="Margin" Value="0,0,5,0"/>
+        <Setter Property="Padding" Value="0,3,0,0"/>
+        <Setter Property="TextAlignment" Value="Center"/>
+        <Setter Property="FontSize" Value="11"/>
+        <Setter Property="FontFamily" Value="{StaticResource SettingsIconFont}"/>
+        <Setter Property="Foreground" Value="{DynamicResource SettingsHeroAccentBrush}"/>
+        <Setter Property="Background" Value="{DynamicResource SettingsHeroIconBgBrush}"/>
+    </Style>    <Style x:Key="ModuleTileIconBadgeStyle" TargetType="Border">
         <Setter Property="Width" Value="36"/>
         <Setter Property="Height" Value="36"/>
-        <Setter Property="CornerRadius" Value="10"/>
-        <Setter Property="Background" Value="{DynamicResource SettingsAccentFillBrush}"/>
+        <Setter Property="CornerRadius" Value="9"/>
+        <Setter Property="Background" Value="{DynamicResource SettingsTileIconBgBrush}"/>
         <Setter Property="VerticalAlignment" Value="Center"/>
     </Style>
     <Style x:Key="RecommendedBadgeStyle" TargetType="Border">

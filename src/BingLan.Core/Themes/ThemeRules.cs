@@ -17,6 +17,9 @@ public sealed record ThemeBindingResult(
 public static class ThemeRules
 {
     public const int MaximumNameLength = 64;
+
+    /// <summary>Written into every exported package so a shared theme points back to the official app.</summary>
+    public const string OfficialSource = "冰蓝桌面 · binglan.win";
     public const int MaximumBindings = 40;
     public const int MaximumIcons = 16;
     private const double MinimumFraction = 0.02d;
@@ -34,7 +37,8 @@ public static class ThemeRules
             Manifest = new ThemeManifest
             {
                 Name = CleanName(name),
-                MinimumAppVersion = $"{appVersion.Major}.{appVersion.Minor}.{Math.Max(0, appVersion.Build)}"
+                MinimumAppVersion = $"{appVersion.Major}.{appVersion.Minor}.{Math.Max(0, appVersion.Build)}",
+                Source = OfficialSource
             },
             Layout = new ThemeLayout { Preset = state.DesktopExperience.ActivePreset },
             Bindings = new ThemeBindings
@@ -237,6 +241,9 @@ public static class ThemeRules
         package.Manifest ??= new ThemeManifest();
         package.Manifest.Name = CleanName(package.Manifest.Name);
         package.Manifest.Author = CleanText(package.Manifest.Author, MaximumNameLength);
+        package.Manifest.Source = string.IsNullOrWhiteSpace(package.Manifest.Source)
+            ? null
+            : CleanText(package.Manifest.Source, MaximumNameLength);
         package.Tokens ??= new ThemeTokens();
         package.Layout ??= new ThemeLayout();
         package.Bindings ??= new ThemeBindings();

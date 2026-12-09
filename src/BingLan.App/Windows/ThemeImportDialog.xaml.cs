@@ -15,6 +15,11 @@ public partial class ThemeImportDialog : Window
         ArgumentNullException.ThrowIfNull(package);
 
         ThemeNameText.Text = $"“{package.Manifest.Name}”";
+        if (!string.IsNullOrWhiteSpace(package.Manifest.Source))
+        {
+            ThemeSourceText.Text = $"制作于 {package.Manifest.Source}";
+            ThemeSourceText.Visibility = Visibility.Visible;
+        }
         if (previewPng is { Length: > 0 } && Decode(previewPng) is { } bitmap)
         {
             PreviewImage.Source = bitmap;

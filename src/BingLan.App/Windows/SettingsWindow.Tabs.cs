@@ -13,7 +13,7 @@ namespace BingLan.App.Windows;
 public partial class SettingsWindow
 {
     private bool _switchingTabs;
-    private bool _inlinePreviewDarkWallpaper = true;
+    private bool _inlinePreviewDarkWallpaper;
 
     private void SettingsTab_Checked(object sender, RoutedEventArgs e)
     {
@@ -244,10 +244,10 @@ public partial class SettingsWindow
                 new System.Windows.Point(0, 0),
                 new System.Windows.Point(1, 1))
             : new LinearGradientBrush(
-                (Color)ColorConverter.ConvertFromString("#DCEAF7")!,
-                (Color)ColorConverter.ConvertFromString("#9CC5E6")!,
+                (Color)ColorConverter.ConvertFromString("#9CC6E4")!,
+                (Color)ColorConverter.ConvertFromString("#5E93C0")!,
                 new System.Windows.Point(0, 0),
-                new System.Windows.Point(1, 1));
+                new System.Windows.Point(0, 1));
 
         var style = _maintenance.Style;
         var appearance = DesktopStyleRules.Appearance(style);

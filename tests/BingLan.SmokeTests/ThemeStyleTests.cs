@@ -107,6 +107,23 @@ internal static class ThemeStyleTests
     }
 
     // 设置中心“未跟随全局的部分”与组件“独立外观”判断依据：内置卡片的颜色是否等于整体材质给它的颜色。
+    internal static void TestThemeSourceProvenance()
+    {
+        var exported = ThemeRules.Export(new AppState(), "出处测试", Area, AppVersion);
+        Check(exported.Manifest.Source == ThemeRules.OfficialSource, "导出的主题包应写入官方出处");
+
+        var older = ThemeRules.Export(new AppState(), "旧主题", Area, AppVersion);
+        older.Manifest.Source = "   ";
+        ThemeRules.Normalize(older);
+        Check(older.Manifest.Source is null, "没有出处的旧主题包导入后应保持为空，不显示出处");
+
+        var edited = ThemeRules.Export(new AppState(), "超长出处", Area, AppVersion);
+        edited.Manifest.Source = "  冰蓝桌面\n" + new string('x', 200);
+        ThemeRules.Normalize(edited);
+        Check(edited.Manifest.Source is { Length: <= ThemeRules.MaximumNameLength } source && !source.Contains('\n'),
+            "导入时出处应去掉控制字符并截断到名称长度上限");
+    }
+
     internal static void TestComponentLookFollowsSharedMaterial()
     {
         const double clearBar = 0.18;

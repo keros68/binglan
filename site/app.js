@@ -264,7 +264,7 @@
       const padX = 16 * DPR;
 
       // 极淡辅助刻度线，让较高频谱画布保持节奏而不空洞
-      ctx.strokeStyle = "rgba(180, 218, 250, 0.055)";
+      ctx.strokeStyle = "rgba(63, 127, 176, 0.07)";
       ctx.lineWidth = 1 * DPR;
       for (const ratio of [0.34, 0.67]) {
         const gy = Math.round(baseY - (baseY - 12 * DPR) * ratio) + 0.5;
@@ -274,7 +274,7 @@
         ctx.stroke();
       }
 
-      ctx.strokeStyle = "rgba(180, 218, 250, 0.22)";
+      ctx.strokeStyle = "rgba(63, 127, 176, 0.22)";
       ctx.lineWidth = 1 * DPR;
       ctx.beginPath();
       ctx.moveTo(padX, baseY);
@@ -302,8 +302,8 @@
         const alphaTop = 0.32 + env * 0.66;
         const alphaBot = 0.14 + env * 0.34;
         const grad = ctx.createLinearGradient(0, y, 0, baseY);
-        grad.addColorStop(0, `rgba(134, 212, 255, ${alphaTop.toFixed(3)})`);
-        grad.addColorStop(1, `rgba(74, 174, 240, ${alphaBot.toFixed(3)})`);
+        grad.addColorStop(0, `rgba(111, 168, 212, ${alphaTop.toFixed(3)})`);
+        grad.addColorStop(1, `rgba(63, 127, 176, ${alphaBot.toFixed(3)})`);
         ctx.fillStyle = grad;
         ctx.beginPath();
         ctx.roundRect(x, y, barW, h, [barW * 0.5, barW * 0.5, 1 * DPR, 1 * DPR]);

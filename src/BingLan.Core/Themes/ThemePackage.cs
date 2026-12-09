@@ -27,6 +27,9 @@ public sealed class ThemeManifest
     public string Author { get; set; } = string.Empty;
     public string ThemeVersion { get; set; } = "1.0.0";
     public string MinimumAppVersion { get; set; } = "0.1.0";
+
+    /// <summary>Where the package was made: the app and its official site. Absent in older packages.</summary>
+    public string? Source { get; set; }
 }
 
 public sealed class ThemeTokens

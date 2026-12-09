@@ -77,14 +77,20 @@
             <ColumnDefinition Width="*"/>
         </Grid.ColumnDefinitions>
 
-        <!-- 顶栏：品牌名、模块面包屑与全局搜索 -->
-        <Border Grid.ColumnSpan="2" Background="{DynamicResource SettingsNavigationBrush}" BorderBrush="{DynamicResource SettingsSurfaceBorderBrush}" BorderThickness="0,0,0,1"/>
+        <!-- 窗口底部雪线：浅色主题的装饰层，深色与高对比度下令牌为透明 -->
+        <Grid Grid.RowSpan="2" Grid.ColumnSpan="2" Height="180" VerticalAlignment="Bottom" IsHitTestVisible="False" Panel.ZIndex="-2">
+            <Path Stretch="Fill" Fill="{DynamicResource SettingsSnowBackBrush}"
+                  Data="M0,62 C160,22 300,34 440,54 C600,78 760,14 900,20 C1000,24 1070,42 1120,52 L1120,220 L0,220 Z"/>
+            <Path Stretch="Fill" Fill="{DynamicResource SettingsSnowFrontBrush}" Margin="0,100,0,0"
+                  Data="M0,50 C200,26 380,32 560,44 C740,58 920,26 1120,36 L1120,140 L0,140 Z"/>
+        </Grid>
+        <!-- 顶栏：品牌名、模块面包屑与全局搜索；右侧与内容区同一片底色，不另铺底 -->
         <StackPanel Margin="20,0,0,0" Orientation="Horizontal" VerticalAlignment="Center">
-            <Border Width="24" Height="24" CornerRadius="7" Background="{DynamicResource SettingsAccentFillBrush}" Margin="0,0,9,0">
-                <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center"
-                           FontFamily="{StaticResource SettingsIconFont}" FontSize="12"
-                           Foreground="{DynamicResource IceActionTextBrush}" Text="&#xE7F4;"/>
-            </Border>
+            <Image Width="26" Height="26" Margin="0,0,9,0" RenderOptions.BitmapScalingMode="HighQuality">
+                <Image.Source>
+                    <BitmapImage UriSource="pack://application:,,,/BingLan;component/Assets/Brand/binglan-icon.png" DecodePixelWidth="64"/>
+                </Image.Source>
+            </Image>
             <TextBlock VerticalAlignment="Center" FontSize="15.5" FontWeight="SemiBold"
                        Foreground="{DynamicResource IceInkBrush}" Text="冰蓝桌面"/>
         </StackPanel>
@@ -193,12 +199,16 @@
             </Grid>
         </Grid>
 
-        <!-- 左侧精简 4 项一级导航 -->
-        <Border Grid.Row="1"
+        <!-- 内容滚到顶部时的短渐隐，避免被行边界硬切 -->
+        <Rectangle Grid.Row="1" Grid.Column="1" Height="14" VerticalAlignment="Top" Margin="0,0,14,0"
+                   IsHitTestVisible="False" Panel.ZIndex="1" Fill="{DynamicResource SettingsTopFadeBrush}"/>
+
+        <!-- 左侧精简 4 项一级导航：从窗口顶部通到底，品牌名落在其上 -->
+        <Border Grid.Row="0" Grid.RowSpan="2" Panel.ZIndex="-1"
                 Background="{DynamicResource SettingsNavigationBrush}"
                 BorderBrush="{DynamicResource SettingsSurfaceBorderBrush}"
                 BorderThickness="0,0,1,0">
-            <DockPanel Margin="10,14,10,14">
+            <DockPanel Margin="10,70,10,14">
                 <StackPanel Margin="10,8,10,0" DockPanel.Dock="Bottom">
                     <Button x:Name="NavUpdateBadgeButton"
                             Margin="0,0,0,6"
@@ -290,7 +300,7 @@
                             <StackPanel>
                                 <Border Style="{StaticResource ModePreviewStyle}">
                                     <Grid>
-                                        <Border Height="13" VerticalAlignment="Top" Background="#B52B3440"/>
+                                        <Border Height="13" VerticalAlignment="Top" Background="#C8FFFFFF"/>
                                         <TextBlock Text="11:24" Foreground="White" FontSize="24" FontWeight="Light" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                         <Border Style="{StaticResource ModePreviewDockStyle}" Margin="0,0,0,8">
                                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
@@ -348,9 +358,9 @@
                                 <Border Style="{StaticResource ModePreviewStyle}">
                                     <Grid>
                                         <TextBlock Text="11:24" Foreground="White" FontSize="24" FontWeight="Light" Margin="16,12,0,0" HorizontalAlignment="Left" VerticalAlignment="Top"/>
-                                        <Border Height="15" VerticalAlignment="Bottom" Background="#FF22303F">
+                                        <Border Height="15" VerticalAlignment="Bottom" Background="#D92F3D4E">
                                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                                                <Border Width="8" Height="8" Margin="4" Background="#77B9E8"/>
+                                                <Border Width="8" Height="8" Margin="4" Background="#7FB1D8"/>
                                                 <Border Width="8" Height="8" Margin="4" Background="#D8E5EF"/>
                                                 <Border Width="8" Height="8" Margin="4" Background="#D8E5EF"/>
                                             </StackPanel>
@@ -575,9 +585,115 @@
                         </StackPanel>
                     </Grid>
 
-                    <!-- 工具栏与全局面板（2 列大卡） -->
+                    <!-- 桌面沙盘：按当前开关显示的桌面缩略，点击部件进入对应设置 -->
+                    <Border x:Name="HeroStage" Margin="0,18,0,0" Height="196" CornerRadius="18" Padding="8"
+                            Background="{DynamicResource SettingsCardBrush}"
+                            BorderBrush="{DynamicResource SettingsCardBorderBrush}" BorderThickness="1">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="2*"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Border x:Name="HeroSky" CornerRadius="11" Background="{DynamicResource SettingsHeroSkyBrush}" SizeChanged="HeroSky_SizeChanged">
+                                <Grid>
+                                    <Viewbox Stretch="Fill" IsHitTestVisible="False">
+                                        <Canvas Width="520" Height="170">
+                                            <Path Fill="{DynamicResource SettingsSkySheenBrush}" Data="M260,0 L355,0 L215,170 L120,170 Z"/>
+                                            <Path Fill="{DynamicResource SettingsSnowBackBrush}" Data="M0,128 C70,114 130,108 200,118 C278,132 338,102 416,104 C468,106 498,114 520,120 L520,170 L0,170 Z"/>
+                                            <Path Fill="{DynamicResource SettingsSnowFrontBrush}" Data="M0,150 C95,138 173,141 260,147 C347,152 425,136 520,141 L520,170 L0,170 Z"/>
+                                        </Canvas>
+                                    </Viewbox>
+                                    <Border x:Name="HeroMiniTopBar" Tag="TopBar" Height="17" VerticalAlignment="Top" Style="{StaticResource HeroMiniStyle}" CornerRadius="0">
+                                                <Grid Margin="10,0">
+                                                    <TextBlock FontSize="10" VerticalAlignment="Center" Foreground="{DynamicResource SettingsHeroInkBrush}" Text="12月9日 周二"/>
+                                                    <TextBlock FontSize="10" VerticalAlignment="Center" HorizontalAlignment="Right" Foreground="{DynamicResource SettingsHeroInkBrush}" Text="09:41 · 18° 晴"/>
+                                                </Grid>
+                                            </Border>
+                                    <Viewbox Stretch="Uniform" Margin="0,17,0,0">
+                                        <Grid Width="520" Height="153">
+                                            <!-- 左列：时间、问候、天气；右列：待办、计时、收纳盒。关掉的部件折叠，其余依次补位 -->
+                                            <StackPanel Width="118" Margin="16,12,0,0" HorizontalAlignment="Left" VerticalAlignment="Top">
+                                                <Border x:Name="HeroMiniClock" Tag="TimeDate" Padding="11,7" Margin="0,0,0,6" Style="{StaticResource HeroMiniStyle}">
+                                                    <StackPanel>
+                                                        <TextBlock FontSize="24" FontWeight="Light" Foreground="{DynamicResource SettingsHeroInkBrush}" Text="09:41"/>
+                                                        <TextBlock FontSize="10" Foreground="{DynamicResource SettingsHeroMutedBrush}" Text="12月9日 周二"/>
+                                                    </StackPanel>
+                                                </Border>
+                                                <Border x:Name="HeroMiniGreeting" Tag="Greeting" Padding="11,5" Margin="0,0,0,6" Style="{StaticResource HeroMiniStyle}">
+                                                    <TextBlock FontSize="11" Foreground="{DynamicResource SettingsHeroInkBrush}" Text="上午好"/>
+                                                </Border>
+                                                <Border x:Name="HeroMiniWeather" Tag="Weather" Padding="11,5" Style="{StaticResource HeroMiniStyle}">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <TextBlock FontFamily="{StaticResource SettingsIconFont}" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource SettingsHeroAccentBrush}" Text="&#xE753;"/>
+                                                        <TextBlock Margin="6,0,0,0" FontSize="11" VerticalAlignment="Center" Foreground="{DynamicResource SettingsHeroInkBrush}" Text="18° 晴"/>
+                                                    </StackPanel>
+                                                </Border>
+                                            </StackPanel>
+                                            <StackPanel Width="132" Margin="0,12,16,0" HorizontalAlignment="Right" VerticalAlignment="Top">
+                                                <Border x:Name="HeroMiniTodo" Tag="Todo" Padding="11,6" Margin="0,0,0,6" Style="{StaticResource HeroMiniStyle}">
+                                                    <StackPanel>
+                                                        <TextBlock FontSize="10" Foreground="{DynamicResource SettingsHeroMutedBrush}" Text="今日待办"/>
+                                                        <TextBlock Margin="0,3,0,0" FontSize="10.5" Foreground="{DynamicResource SettingsHeroInkBrush}" Text="○  周报定稿"/>
+                                                        <TextBlock FontSize="10.5" Foreground="{DynamicResource SettingsHeroInkBrush}" Text="○  预约体检"/>
+                                                    </StackPanel>
+                                                </Border>
+                                                <Border x:Name="HeroMiniTimer" Tag="FocusAssistant" Padding="11,5" Margin="0,0,0,6" Style="{StaticResource HeroMiniStyle}">
+                                                    <Grid>
+                                                        <TextBlock FontSize="10" VerticalAlignment="Center" Foreground="{DynamicResource SettingsHeroMutedBrush}" Text="专注"/>
+                                                        <TextBlock FontSize="12" HorizontalAlignment="Right" Foreground="{DynamicResource SettingsHeroInkBrush}" Text="25:00"/>
+                                                    </Grid>
+                                                </Border>
+                                                <Border x:Name="HeroMiniFileBox" Tag="FileBox" Padding="11,6" Style="{StaticResource HeroMiniStyle}">
+                                                    <StackPanel>
+                                                        <TextBlock FontSize="10" Foreground="{DynamicResource SettingsHeroMutedBrush}" Text="文件收纳盒"/>
+                                                        <StackPanel Margin="0,4,0,0" Orientation="Horizontal">
+                                                            <TextBlock Style="{StaticResource HeroDockIconStyle}" Text="&#xE8B7;"/>
+                                                            <TextBlock Style="{StaticResource HeroDockIconStyle}" Text="&#xE8A5;"/>
+                                                            <TextBlock Style="{StaticResource HeroDockIconStyle}" Text="&#xEB9F;"/>
+                                                            <TextBlock Style="{StaticResource HeroDockIconStyle}" Margin="0" Text="&#xE8A5;"/>
+                                                        </StackPanel>
+                                                    </StackPanel>
+                                                </Border>
+                                            </StackPanel>
+                                            <Border x:Name="HeroMiniDock" Tag="Dock" Margin="0,0,0,10" Padding="6,5" CornerRadius="10"
+                                                    HorizontalAlignment="Center" VerticalAlignment="Bottom" Style="{StaticResource HeroMiniStyle}">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Style="{StaticResource HeroDockIconStyle}" Text="&#xE8B7;"/>
+                                                    <TextBlock Style="{StaticResource HeroDockIconStyle}" Text="&#xE774;"/>
+                                                    <TextBlock Style="{StaticResource HeroDockIconStyle}" Text="&#xE715;"/>
+                                                    <TextBlock Style="{StaticResource HeroDockIconStyle}" Text="&#xE943;"/>
+                                                    <TextBlock Style="{StaticResource HeroDockIconStyle}" Text="&#xE8A5;"/>
+                                                    <TextBlock Style="{StaticResource HeroDockIconStyle}" Margin="0" Text="&#xE8D6;"/>
+                                                </StackPanel>
+                                            </Border>
+                                        </Grid>
+                                    </Viewbox>
+                                </Grid>
+                            </Border>
+                            <Grid Grid.Column="1" Margin="16,8,8,4">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="*"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+                                <StackPanel Orientation="Horizontal">
+                                    <Ellipse Width="6" Height="6" Fill="{DynamicResource SettingsOkBrush}" VerticalAlignment="Center"/>
+                                    <TextBlock Margin="6,0,0,0" FontSize="12" Foreground="{DynamicResource IceMutedInkBrush}" Text="运行中"/>
+                                </StackPanel>
+                                <TextBlock Grid.Row="1" Margin="0,8,0,0" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource IceInkBrush}" Text="当前桌面"/>
+                                <TextBlock x:Name="HeroSummaryText" Grid.Row="2" Margin="0,4,0,0" FontSize="12.5" TextWrapping="Wrap" Foreground="{DynamicResource IceMutedInkBrush}"/>
+                                <UniformGrid Grid.Row="4" Columns="2">
+                                    <Button Margin="0,0,4,0" Content="切换方案" Click="HeroOpenScheme_Click"/>
+                                    <Button Margin="4,0,0,0" Content="调整外观" Click="HeroOpenAppearance_Click"/>
+                                </UniformGrid>
+                            </Grid>
+                        </Grid>
+                    </Border>
+                    <!-- 工具栏与全局面板（4 列） -->
                     <TextBlock Style="{StaticResource SectionHeaderStyle}" Margin="2,18,0,10" Text="工具栏与面板"/>
-                    <UniformGrid x:Name="ModulesBarTilesGrid" Columns="2"/>
+                    <UniformGrid x:Name="ModulesBarTilesGrid" Columns="4"/>
 
                     <!-- 桌面卡片网格（3 列动态卡片） -->
                     <Grid Margin="2,22,0,10">
@@ -2704,7 +2820,7 @@
                             </local:SettingsRow>
                             <TextBlock x:Name="UninstallStatusText" Margin="18,4,18,8" Style="{StaticResource CaptionStyle}"
                                        AutomationProperties.LiveSetting="Polite" Visibility="Collapsed"/>
-                            <local:SettingsRow Header="官网与开源仓库" Description="binglan.win · github.com/keros68/binglan"
+                            <local:SettingsRow Header="官网与开源仓库" Description="binglan.win&#10;github.com/keros68/binglan"
                                                local:SettingsSearch.Keywords="官网 主页 仓库 GitHub 关于 keros68">
                                 <StackPanel Orientation="Horizontal">
                                     <Button Content="打开官网" AutomationProperties.Name="打开冰蓝桌面官方网站" Click="OpenWebsite_Click"/>

@@ -135,6 +135,7 @@ Run("主状态文件缺失时从备份恢复", () => CleanDesktopTests.TestState
 Run("整体风格迁移与取值范围", ThemeStyleTests.TestStyleMigrationAndLimits);
 Run("卡片外观配色与居中时钟布局", ThemeStyleTests.TestGlassAndCenterClockPreset);
 Run("内置卡片是否跟随全局外观", ThemeStyleTests.TestComponentLookFollowsSharedMaterial);
+Run("主题包写入并清洗官方出处", ThemeStyleTests.TestThemeSourceProvenance);
 Run("内置材质在亮暗壁纸上的墨色对比度", ThemeStyleTests.TestBuiltInMaterialReadabilityContrast);
 Run("天气卡片最小高度随字号与疏密缩放", ThemeStyleTests.TestWeatherCardMinimumHeightScalesWithFontAndDensity);
 Run("卡片折叠与条目增删动效规格", ThemeStyleTests.TestWp6CardMotionRules);

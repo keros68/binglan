@@ -92,14 +92,99 @@ public partial class SettingsWindow
         _rebuildingModuleTiles = true;
         try
         {
+            _heroOpeners.Clear();
             BuildBarModuleTiles();
             BuildDesktopCardTiles();
+            UpdateHeroStage();
         }
         finally
         {
             _rebuildingModuleTiles = false;
         }
     }
+
+    // ---------------------------------------------------------------- 桌面沙盘
+
+    // Opens the settings of the module a sandbox part stands for; filled while the tiles are built.
+    private readonly Dictionary<string, Action> _heroOpeners = new(StringComparer.Ordinal);
+    private bool _heroWired;
+
+    private Border[] HeroMinis() =>
+        [HeroMiniTopBar, HeroMiniClock, HeroMiniGreeting, HeroMiniWeather, HeroMiniFileBox, HeroMiniTimer, HeroMiniTodo, HeroMiniDock];
+
+    private void UpdateHeroStage()
+    {
+        if (HeroStage is null)
+        {
+            return;
+        }
+
+        var experience = ActiveDesktopExperience;
+        bool Shown(DesktopComponentKind kind) => experience.GetComponent(kind).IsVisible;
+        var topBarOn = _topBarState?.IsEnabled == true;
+        var fileBoxOn = _widgetProvider().OfType<FileBoxWindow>().Any(box => !box.IsUnclaimedDesktop && IsWidgetShown(box));
+        HeroMiniTopBar.Visibility = topBarOn ? Visibility.Visible : Visibility.Collapsed;
+        HeroMiniDock.Visibility = _dockState.IsEnabled ? Visibility.Visible : Visibility.Collapsed;
+        HeroMiniClock.Visibility = Shown(DesktopComponentKind.TimeDate) ? Visibility.Visible : Visibility.Collapsed;
+        HeroMiniGreeting.Visibility = Shown(DesktopComponentKind.Greeting) ? Visibility.Visible : Visibility.Collapsed;
+        HeroMiniWeather.Visibility = Shown(DesktopComponentKind.Weather) ? Visibility.Visible : Visibility.Collapsed;
+        HeroMiniTodo.Visibility = Shown(DesktopComponentKind.Todo) ? Visibility.Visible : Visibility.Collapsed;
+        HeroMiniTimer.Visibility = Shown(DesktopComponentKind.FocusAssistant) ? Visibility.Visible : Visibility.Collapsed;
+        HeroMiniFileBox.Visibility = fileBoxOn ? Visibility.Visible : Visibility.Collapsed;
+
+        var shownCards = (DesktopComponentList?.ItemsSource as IEnumerable<DesktopComponentSettingsEntry>)?
+            .Count(entry => entry.Kind is { } kind ? Shown(kind) : entry.Window is { } window && !entry.IsUnclaimedDesktop && IsWidgetShown(window)) ?? 0;
+        var parts = new List<string>();
+        if (topBarOn) parts.Add("顶部信息条");
+        if (_dockState.IsEnabled) parts.Add("Dock");
+        parts.Add($"{shownCards} 张卡片");
+        HeroSummaryText.Text = string.Join(" · ", parts);
+
+        if (_heroWired)
+        {
+            return;
+        }
+        _heroWired = true;
+        foreach (var mini in HeroMinis())
+        {
+            var captured = mini;
+            captured.MouseEnter += (_, _) => SetHeroHot(captured.Tag as string);
+            captured.MouseLeave += (_, _) => SetHeroHot(null);
+            captured.MouseLeftButtonUp += (_, _) =>
+            {
+                if (captured.Tag is string key && _heroOpeners.TryGetValue(key, out var open))
+                {
+                    open();
+                }
+            };
+        }
+    }
+
+    private void SetHeroHot(string? key)
+    {
+        if (HeroStage is null)
+        {
+            return;
+        }
+        foreach (var mini in HeroMinis())
+        {
+            mini.BorderThickness = new Thickness(key is not null && Equals(mini.Tag, key) ? 2 : 0);
+        }
+    }
+
+    private void HeroSky_SizeChanged(object sender, SizeChangedEventArgs e) =>
+        HeroSky.Clip = new RectangleGeometry(new Rect(e.NewSize), 11, 11);
+
+    private void HeroOpenScheme_Click(object sender, RoutedEventArgs e) =>
+        SelectNavigationPage(SettingsNavigationRules.SchemePageKey);
+
+    private void HeroOpenAppearance_Click(object sender, RoutedEventArgs e) =>
+        SelectNavigationPage(SettingsNavigationRules.AppearancePageKey);
+
+    private static string? HeroKeyFor(DesktopComponentSettingsEntry entry) =>
+        entry.Kind is { } kind
+            ? kind.ToString()
+            : entry.Window is FileBoxWindow { IsUnclaimedDesktop: false } ? "FileBox" : null;
 
     private void BuildBarModuleTiles()
     {
@@ -125,7 +210,8 @@ public partial class SettingsWindow
                     RefreshModulesHub();
                 },
                 onOpen: () => SelectNavigationPage(SettingsNavigationRules.TopBarPageKey),
-                margin: new Thickness(0, 0, 10, 10)));
+                margin: new Thickness(0, 0, 10, 10),
+                heroKey: "TopBar"));
         }
 
         var dockSummary = !_dockState.IsEnabled
@@ -146,7 +232,8 @@ public partial class SettingsWindow
                 RefreshModulesHub();
             },
             onOpen: () => SelectNavigationPage(SettingsNavigationRules.DockPageKey),
-            margin: new Thickness(0, 0, 10, 10)));
+            margin: new Thickness(0, 0, 10, 10),
+            heroKey: "Dock"));
 
         var (activeTaskbarMode, _) = _taskbarStatus();
         var taskbarSummary = _taskbarState.FullHide && _topBarState is { IsEnabled: true } && TopBarWindow.CanShowTrayPanel
@@ -244,7 +331,9 @@ public partial class SettingsWindow
                 isEnabled: toggleValue,
                 onToggle: onToggle,
                 onOpen: () => OpenCardDetailFromHub(captured),
-                margin: new Thickness(0, 0, 10, 10)));
+                margin: new Thickness(0, 0, 10, 10),
+                heroKey: HeroKeyFor(captured),
+                compact: true));
         }
     }
 
@@ -289,17 +378,24 @@ public partial class SettingsWindow
         bool? isEnabled,
         Action<bool>? onToggle,
         Action onOpen,
-        Thickness margin)
+        Thickness margin,
+        string? heroKey = null,
+        bool compact = false)
     {
         var card = new Border
         {
             Style = (Style)FindResource("ModuleTileCardStyle"),
             Margin = margin,
-            MinHeight = 88
+            MinHeight = compact ? 0 : 88
         };
+        if (compact)
+        {
+            card.Padding = new Thickness(12, 9, 12, 9);
+        }
         AutomationProperties.SetName(card, $"{title}，{summary}");
 
         var root = new Grid();
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
@@ -308,11 +404,26 @@ public partial class SettingsWindow
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
+        // Every card keeps the same surface so the switch alone reads as on or off; a
+        // switched-off module only greys its icon and title.
+        var switchedOff = isEnabled == false;
+        var glyphBrushKey = switchedOff ? "SettingsTileGlyphOffBrush" : "SettingsTileGlyphBrush";
+
         var badge = new Border
         {
             Style = (Style)FindResource("ModuleTileIconBadgeStyle"),
-            Margin = new Thickness(0, 0, 12, 0)
+            Margin = new Thickness(0, 0, compact ? 10 : 12, 0)
         };
+        if (compact)
+        {
+            badge.Width = 30;
+            badge.Height = 30;
+            badge.CornerRadius = new CornerRadius(8);
+        }
+        if (switchedOff)
+        {
+            badge.SetResourceReference(Border.BackgroundProperty, "SettingsTileIconOffBgBrush");
+        }
         if (iconResourceKey is not null && TryFindResource(iconResourceKey) is Geometry geometry)
         {
             var path = new Path
@@ -328,7 +439,7 @@ public partial class SettingsWindow
                 StrokeStartLineCap = PenLineCap.Round,
                 StrokeEndLineCap = PenLineCap.Round
             };
-            path.SetResourceReference(Shape.StrokeProperty, "SettingsTileGlyphBrush");
+            path.SetResourceReference(Shape.StrokeProperty, glyphBrushKey);
             badge.Child = path;
         }
         else
@@ -341,7 +452,7 @@ public partial class SettingsWindow
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center
             };
-            glyphText.SetResourceReference(TextBlock.ForegroundProperty, "SettingsTileGlyphBrush");
+            glyphText.SetResourceReference(TextBlock.ForegroundProperty, glyphBrushKey);
             badge.Child = glyphText;
         }
         header.Children.Add(badge);
@@ -354,9 +465,15 @@ public partial class SettingsWindow
             VerticalAlignment = VerticalAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis
         };
-        titleBlock.SetResourceReference(TextBlock.ForegroundProperty, "IceInkBrush");
-        Grid.SetColumn(titleBlock, 1);
-        header.Children.Add(titleBlock);
+        titleBlock.SetResourceReference(TextBlock.ForegroundProperty, switchedOff ? "IceMutedInkBrush" : "IceInkBrush");
+        // Compact rows keep the title beside the icon; the larger tiles set it under the icon,
+        // which leaves room for the switch even at the narrowest window.
+        if (compact)
+        {
+            titleBlock.FontSize = 13;
+            Grid.SetColumn(titleBlock, 1);
+            header.Children.Add(titleBlock);
+        }
 
         if (isEnabled.HasValue && onToggle is not null)
         {
@@ -395,8 +512,15 @@ public partial class SettingsWindow
         }
 
         root.Children.Add(header);
+        if (!compact)
+        {
+            titleBlock.FontSize = 14.5;
+            titleBlock.Margin = new Thickness(0, 14, 0, 0);
+            Grid.SetRow(titleBlock, 1);
+            root.Children.Add(titleBlock);
+        }
 
-        var footer = new Grid { Margin = new Thickness(0, 10, 0, 0) };
+        var footer = new Grid { Margin = new Thickness(0, 3, 0, 0) };
         footer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         footer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
@@ -410,22 +534,38 @@ public partial class SettingsWindow
         summaryBlock.SetResourceReference(TextBlock.ForegroundProperty, "IceMutedInkBrush");
         footer.Children.Add(summaryBlock);
 
-        if (isEnabled.HasValue)
+        Grid.SetRow(footer, 2);
+        if (!compact)
         {
-            var detailHint = new TextBlock
-            {
-                Text = "设置 ›",
-                FontSize = 11.5,
-                Margin = new Thickness(8, 0, 0, 0),
-                VerticalAlignment = VerticalAlignment.Center
-            };
-            detailHint.SetResourceReference(TextBlock.ForegroundProperty, "SettingsFaintInkBrush");
-            Grid.SetColumn(detailHint, 1);
-            footer.Children.Add(detailHint);
+            root.Children.Add(footer);
         }
 
-        Grid.SetRow(footer, 1);
-        root.Children.Add(footer);
+        // Ice rim: a thin line of cold light along the top edge while the pointer is over the card.
+        var rim = new Rectangle
+        {
+            Height = 1,
+            Margin = new Thickness(4, -card.Padding.Top - 1, 4, 0),
+            VerticalAlignment = VerticalAlignment.Top,
+            Opacity = 0,
+            IsHitTestVisible = false
+        };
+        rim.SetResourceReference(Shape.FillProperty, "SettingsRimLightBrush");
+        Grid.SetRowSpan(rim, 3);
+        root.Children.Add(rim);
+        card.MouseEnter += (_, _) =>
+        {
+            rim.Opacity = 1;
+            SetHeroHot(heroKey);
+        };
+        card.MouseLeave += (_, _) =>
+        {
+            rim.Opacity = 0;
+            SetHeroHot(null);
+        };
+        if (heroKey is not null)
+        {
+            _heroOpeners.TryAdd(heroKey, onOpen);
+        }
         card.Child = root;
 
         card.MouseLeftButtonUp += (_, args) =>
