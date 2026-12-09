@@ -137,7 +137,7 @@ public sealed partial class WidgetCoordinator : IDisposable
         _startup = new StartupRegistration(
             Environment.ProcessPath ?? string.Empty,
             canModify: dataDirectory is null && Environment.ProcessPath is not null);
-        _store = new LocalStateStore(dataDirectory);
+        _store = new LocalStateStore(dataDirectory, preloadBackupInBackground: true);
         _state = _store.Load();
         _lastAppliedStyle = _state.Style.Clone();
         _performanceSampler = new WindowsPerformanceSamplingService();

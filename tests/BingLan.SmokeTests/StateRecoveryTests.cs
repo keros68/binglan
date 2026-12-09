@@ -683,6 +683,158 @@ internal static class StateRecoveryTests
         Check(normalized.All(item => item.Name != "空"), "没有位置的项不保存");
     }
 
+    internal static void TestFirstSaveAfterLoadSkipsRedundantDiskReadAndPreservesProtections()
+    {
+        var diskReadField = typeof(LocalStateStore).GetField("_diskReadCount",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        var deserField = typeof(LocalStateStore).GetField("_deserializationCount",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        var bgTaskField = typeof(LocalStateStore).GetField("_backupValidationTask",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+
+        // 1. Unchanged first Save after Load reuses cached primary and background-validated .bak with 0 UI-thread re-reads.
+        var temp = Directory.CreateTempSubdirectory("BingLan-state-load-save-reuse-");
+        try
+        {
+            var seedStore = new LocalStateStore(temp.FullName);
+            var seed = LocalStateStore.CreateDefault();
+            seed.NoteWidgets.Add(new NoteWidgetState { Content = "第一版" });
+            seedStore.Save(seed);
+            seed.NoteWidgets[0].Content = "第二版";
+            seedStore.Save(seed);
+            var originalBak = File.ReadAllText(seedStore.StatePath + ".bak");
+
+            var store = new LocalStateStore(temp.FullName, preloadBackupInBackground: true);
+            var loaded = store.Load();
+            (bgTaskField.GetValue(store) as Task)?.GetAwaiter().GetResult();
+            var readsAfterLoad = (int)diskReadField.GetValue(store)!;
+            var desersAfterLoad = (int)deserField.GetValue(store)!;
+            Check(readsAfterLoad == 1 && desersAfterLoad == 1,
+                $"正常 Load 应只读盘并反序列化一次主文件（实际读盘={readsAfterLoad}，反序列化={desersAfterLoad}）");
+
+            // First SaveNow with unchanged state must not re-read or re-deserialize widgets.json or .bak on caller thread.
+            store.Save(loaded);
+            Check((int)diskReadField.GetValue(store)! == readsAfterLoad
+                && (int)deserField.GetValue(store)! == desersAfterLoad,
+                "Load 后首次 Save(未变) 在后台 .bak 校验完成后不应重新读盘或反序列化 widgets.json 与 .bak");
+            Check(File.ReadAllText(store.StatePath + ".bak") == originalBak,
+                "首次无变化保存不得覆盖已有有效 .bak");
+
+            // First Save with a real modification must also reuse cached primary (0 extra reads) and still write temp+replace rotating valid .bak.
+            loaded.NoteWidgets[0].Content = "第三版";
+            store.Save(loaded);
+            Check((int)diskReadField.GetValue(store)! == readsAfterLoad
+                && (int)deserField.GetValue(store)! == desersAfterLoad,
+                "Load 后首次修改保存应复用已加载主文件元数据而不重读磁盘");
+            var bakVerifyDir = Path.Combine(temp.FullName, "verify-bak");
+            Directory.CreateDirectory(bakVerifyDir);
+            File.Copy(store.StatePath + ".bak", Path.Combine(bakVerifyDir, "widgets.json"), overwrite: true);
+            Check(!File.Exists(store.StatePath + ".tmp")
+                && new LocalStateStore(temp.FullName).Load().NoteWidgets.Single().Content == "第三版"
+                && new LocalStateStore(bakVerifyDir).Load().NoteWidgets.Single().Content == "第二版",
+                "修改保存应经临时文件原子替换并轮换上一版为有效 .bak");
+
+            // Main file held open for writing by another process (FileAccess.Write, FileShare.Read) must still report Unavailable.
+            var writeLockedThrew = false;
+            using (File.Open(store.StatePath, FileMode.Open, FileAccess.Write, FileShare.Read))
+            {
+                try
+                {
+                    store.Save(loaded);
+                }
+                catch (IOException)
+                {
+                    writeLockedThrew = true;
+                }
+            }
+            Check(writeLockedThrew, "主文件被其他进程以写方式占用时，保存仍必须报 IOException（不可用）");
+
+            // 2. Corrupt .bak: unchanged Save MUST rebuild a valid .bak from primary.
+            var corruptBakDir = Path.Combine(temp.FullName, "corrupt-bak");
+            Directory.CreateDirectory(corruptBakDir);
+            var corruptSeed = new LocalStateStore(corruptBakDir);
+            var corruptState = LocalStateStore.CreateDefault();
+            corruptState.NoteWidgets.Add(new NoteWidgetState { Content = "完好主文件" });
+            corruptSeed.Save(corruptState);
+            File.WriteAllText(corruptSeed.StatePath + ".bak", "{ broken json backup }");
+
+            var corruptStore = new LocalStateStore(corruptBakDir, preloadBackupInBackground: true);
+            var loadedWithCorruptBak = corruptStore.Load();
+            (bgTaskField.GetValue(corruptStore) as Task)?.GetAwaiter().GetResult();
+            corruptStore.Save(loadedWithCorruptBak);
+            var corruptBakVerify = Path.Combine(temp.FullName, "verify-corrupt-bak");
+            Directory.CreateDirectory(corruptBakVerify);
+            File.Copy(corruptStore.StatePath + ".bak", Path.Combine(corruptBakVerify, "widgets.json"), overwrite: true);
+            Check(new LocalStateStore(corruptBakVerify).Load().NoteWidgets.Single().Content == "完好主文件",
+                ".bak 损坏时，内容未变的保存仍必须用主文件重建有效备份");
+
+            // 3. Newer-schema .bak: unchanged Save MUST rebuild a valid current-schema .bak from primary.
+            var futureBakDir = Path.Combine(temp.FullName, "future-bak");
+            Directory.CreateDirectory(futureBakDir);
+            var futureBakSeed = new LocalStateStore(futureBakDir);
+            var futureBakState = LocalStateStore.CreateDefault();
+            futureBakState.NoteWidgets.Add(new NoteWidgetState { Content = "当前版本主文件" });
+            futureBakSeed.Save(futureBakState);
+            File.WriteAllText(futureBakSeed.StatePath + ".bak",
+                $$"""{"SchemaVersion":{{AppState.CurrentSchemaVersion + 5}},"NoteWidgets":[{"Content":"新版备份"}]}""");
+
+            var futureBakStore = new LocalStateStore(futureBakDir, preloadBackupInBackground: true);
+            var loadedWithFutureBak = futureBakStore.Load();
+            (bgTaskField.GetValue(futureBakStore) as Task)?.GetAwaiter().GetResult();
+            futureBakStore.Save(loadedWithFutureBak);
+            var futureBakVerify = Path.Combine(temp.FullName, "verify-future-bak");
+            Directory.CreateDirectory(futureBakVerify);
+            File.Copy(futureBakStore.StatePath + ".bak", Path.Combine(futureBakVerify, "widgets.json"), overwrite: true);
+            Check(new LocalStateStore(futureBakVerify).Load().NoteWidgets.Single().Content == "当前版本主文件",
+                ".bak 为较新 SchemaVersion 时，内容未变的保存仍必须用主文件重建当前版本有效备份");
+
+            // 4. Newer SchemaVersion in primary is still archived on Load and Save.
+            var newerDir = Path.Combine(temp.FullName, "newer");
+            Directory.CreateDirectory(newerDir);
+            var newerStore = new LocalStateStore(newerDir);
+            var futureJson = $$"""{"SchemaVersion":{{AppState.CurrentSchemaVersion + 5}},"NoteWidgets":[{"Content":"新版数据"}]}""";
+            File.WriteAllText(newerStore.StatePath, futureJson);
+            var loadedFuture = newerStore.Load();
+            Check(newerStore.ListBackups().Any(path => Path.GetFileName(path).StartsWith("widgets-newer-schema-", StringComparison.Ordinal)),
+                "读到较新 SchemaVersion 时 Load 必须先存档");
+            newerStore.Save(loadedFuture);
+            Check(newerStore.ListBackups().Any(path => File.ReadAllText(path) == futureJson),
+                "读到较新 SchemaVersion 时 Save 仍必须保留原文件存档");
+
+            // 5. Unavailable primary on Load must keep _loadedFromUnavailableState semantics and refuse Save.
+            var lockedDir = Path.Combine(temp.FullName, "locked");
+            Directory.CreateDirectory(lockedDir);
+            var lockedSeed = new LocalStateStore(lockedDir);
+            var lockedState = LocalStateStore.CreateDefault();
+            lockedState.NoteWidgets.Add(new NoteWidgetState { Content = "受保护原件" });
+            lockedSeed.Save(lockedState);
+            lockedState.NoteWidgets[0].Content = "受保护最新";
+            lockedSeed.Save(lockedState);
+            var lockedStore = new LocalStateStore(lockedDir);
+            AppState recoveredFromBak;
+            using (File.Open(lockedStore.StatePath, FileMode.Open, FileAccess.ReadWrite, FileShare.Delete))
+            {
+                recoveredFromBak = lockedStore.Load();
+            }
+            Check(lockedStore.RequiresReloadBeforeSaving, "主文件不可用时 _loadedFromUnavailableState 语义必须保持");
+            var threw = false;
+            try
+            {
+                lockedStore.Save(recoveredFromBak);
+            }
+            catch (IOException)
+            {
+                threw = true;
+            }
+            Check(threw && new LocalStateStore(lockedDir).Load().NoteWidgets.Single().Content == "受保护最新",
+                "主文件不可用恢复后即使锁已释放也不得用备份覆盖原主文件");
+        }
+        finally
+        {
+            temp.Delete(true);
+        }
+    }
+
     private static void Check(bool condition, string message)
     {
         if (!condition)

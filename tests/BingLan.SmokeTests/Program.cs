@@ -178,6 +178,7 @@ Run("待办折叠状态迁移与持久化", StateRecoveryTests.TestTodoCollapseS
 Run("像素尺寸过大的 PNG 被拒绝", StateRecoveryTests.TestHugePngIsRejected);
 Run("读取 Rainmeter 皮肤的字体、颜色和底板", RainmeterLookTests.TestPerformanceSkinLook);
 Run("快捷入口列表规则", StateRecoveryTests.TestQuickPlaceRules);
+Run("LocalStateStore 首次 SaveNow 复用 Load 结果且保持所有安全保护", StateRecoveryTests.TestFirstSaveAfterLoadSkipsRedundantDiskReadAndPreservesProtections);
 Run("Rainmeter 皮肤变量与空皮肤", RainmeterLookTests.TestVariablesAndEmptySkins);
 Run("显示桌面受控窗口遮挡判定与回落边界", TestDesktopSurfaceRegression);
 Run("清空待办与隐藏快捷入口在重启和迁移后不复活", TestEmptyTodoAndHiddenQuickLaunchDoNotResurrect);
