@@ -10,6 +10,7 @@ internal static class TaskbarFixTests
     internal static void Run()
     {
         TestStuckRectsClearAutoHideBit();
+        TestStoredAutoHideCleanupMarker();
         TestXamlGuardPreInjectionAndStabilityWindow();
         TestXamlGuardStartupReconcilesHostAndExplorerCrashes();
         TestXamlGuardCompositeKeyPersistenceAutoClearAndManualReset();
@@ -422,15 +423,14 @@ internal static class TaskbarFixTests
 
     private static void TestXamlKnownBadBlocklistAndNonBlocklistedWin11Builds()
     {
-        var ready = new TaskbarEnvironment(26100, false, false, true, null, WindowsUpdateRevision: 3912);
+        var ready = new TaskbarEnvironment(26300, false, false, true, null, WindowsUpdateRevision: 9974);
 
-        // All standard Win11 builds (22000/22621/22631/26100/26200/26300) are allowed when not blocklisted/tripped/exhausted.
-        foreach (var build in new[] { 22000, 22621, 22631, 26100, 26200, 26300 })
-        {
-            var result = TaskbarCompatibility.Assess(TaskbarMode.Transparent, ready with { WindowsBuild = build });
-            Check(result is { IsSupported: true, SubstituteMode: null },
-                $"未在黑名单中的 Windows 11 Build {build} 应支持原生 XAML 透明");
-        }
+        // Verified builds are allowed when not blocklisted/tripped/exhausted; others use blur.
+        Check(TaskbarCompatibility.Assess(TaskbarMode.Transparent, ready) is { IsSupported: true, SubstituteMode: null },
+            "已验证的 26300.9974 应支持原生 XAML 透明");
+        Check(TaskbarCompatibility.Assess(TaskbarMode.Transparent, ready with { WindowsBuild = 26100, WindowsUpdateRevision = 3912 })
+            is { IsSupported: true, SubstituteMode: TaskbarMode.Blur },
+            "未验证的 Windows 11 版本应回退窗口模糊");
 
         // Known-bad blocklist supports both specific (Build, Ubr) and build-wide (Build, null).
         var blocklist = new HashSet<(int Build, int? Ubr)>
@@ -485,7 +485,7 @@ internal static class TaskbarFixTests
         try
         {
             var guardPath = TaskbarXamlGuardStore.PathForDataDirectory(temp);
-            var env = new TaskbarEnvironment(26100, false, false, true, null, WindowsUpdateRevision: 3912);
+            var env = new TaskbarEnvironment(26300, false, false, true, null, WindowsUpdateRevision: 9974);
             var key = SampleFingerprint().ToKey();
             var t0 = new DateTime(2026, 12, 7, 9, 0, 0, DateTimeKind.Utc).Ticks;
             var initCalls = 0;
@@ -766,6 +766,64 @@ internal static class TaskbarFixTests
         ExplorerFileVersion: "10.0.26100.3912",
         TaskbarModuleVersion: "10.0.10011.16384",
         DllSha256: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA");
+
+    private static void TestStoredAutoHideCleanupMarker()
+    {
+        var temp = CreateTempDir("autohide-marker");
+        try
+        {
+            var marker = Path.Combine(temp, TaskbarStoredAutoHideCleanup.MarkerFileName);
+            var taskbar = true;
+            var liveOn = false;
+            var stored = true;
+            var writable = false;
+            var clears = 0;
+            var probe = new StoredAutoHideProbe(
+                () => taskbar,
+                () => liveOn,
+                () => stored,
+                () =>
+                {
+                    clears++;
+                    if (writable)
+                    {
+                        stored = false;
+                    }
+                    return writable;
+                });
+
+            Check(TaskbarStoredAutoHideCleanup.TryRunPending(marker, probe) && clears == 0,
+                "没有标记时不应动注册表");
+
+            TaskbarStoredAutoHideCleanup.MarkPending(marker);
+            Check(File.Exists(marker), "清不掉存储位时应留下待清理标记");
+
+            Check(!TaskbarStoredAutoHideCleanup.TryRunPending(marker, probe) && File.Exists(marker) && clears == 1,
+                "注册表仍写不进时应保留标记，下次再试");
+
+            taskbar = false;
+            Check(!TaskbarStoredAutoHideCleanup.TryRunPending(marker, probe) && clears == 1,
+                "找不到任务栏时无法判断用户设置，应等待而不清除");
+            taskbar = true;
+
+            writable = true;
+            Check(TaskbarStoredAutoHideCleanup.TryRunPending(marker, probe) && !stored && !File.Exists(marker),
+                "可写入后应清除存储位并删除标记");
+
+            // The user turned auto-hide on again themselves: their choice is kept.
+            TaskbarStoredAutoHideCleanup.MarkPending(marker);
+            stored = true;
+            liveOn = true;
+            var clearsBefore = clears;
+            Check(TaskbarStoredAutoHideCleanup.TryRunPending(marker, probe) && stored && clears == clearsBefore
+                && !File.Exists(marker),
+                "用户自己重新开启自动隐藏时应删除标记且不改存储位");
+        }
+        finally
+        {
+            CleanupDir(temp);
+        }
+    }
 
     private static string CreateTempDir(string prefix)
     {

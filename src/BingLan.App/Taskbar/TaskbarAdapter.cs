@@ -107,6 +107,9 @@ internal sealed class TaskbarAdapter : IDisposable
         };
         _keepAliveTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = KeepAliveInterval };
         _keepAliveTimer.Tick += (_, _) => Guard(KeepAlive);
+        // A stored auto-hide flag a previous run could not clear is cleared on start, off the UI thread.
+        var startupOps = _ops;
+        _ = Task.Run(() => startupOps.RunStoredAutoHideCleanup());
     }
 
     /// <summary>The mode currently held on the taskbar.</summary>
@@ -1315,6 +1318,7 @@ internal sealed class TaskbarAdapter : IDisposable
             try
             {
                 var restored = RecoverFromCheckpoint(_checkpointPath, _ops, session);
+                _ops.RunStoredAutoHideCleanup();
                 if (pending is not null && ReferenceEquals(_pendingXamlAttempt, pending))
                 {
                     _pendingXamlAttempt = null;
@@ -1419,9 +1423,13 @@ internal sealed class TaskbarAdapter : IDisposable
         if (plan.SetAutoHide is { } autoHide && ops.HasTaskbarWindow())
         {
             restored &= ops.SetAutoHide(autoHide);
-            // A flag still stored for the next sign-in would bring auto-hide back, so the
-            // checkpoint stays until it is gone.
-            restored &= autoHide || !ops.IsAutoHideStored();
+            // The taskbar is shown again. A flag still stored for the next sign-in would bring
+            // auto-hide back; when it could not be cleared, a marker has it cleared on a later
+            // start or mode change, without holding the restore (and every other mode) back.
+            if (!autoHide && ops.IsAutoHideStored())
+            {
+                ops.MarkStoredAutoHideCleanup();
+            }
         }
         return restored;
     }
@@ -1861,9 +1869,12 @@ internal sealed class TaskbarAdapter : IDisposable
                     {
                         try
                         {
-                            if (ReferenceEquals(_pendingXamlAttempt, pending))
+                            // Forget the attempt only once the guard file says so; a failed
+                            // write keeps it here, so the next check (or the clean stop on
+                            // exit) writes again instead of leaving a stale attempt on disk.
+                            if (ReferenceEquals(_pendingXamlAttempt, pending)
+                                && _xamlGuardStore.ConfirmStability(pending))
                             {
-                                _xamlGuardStore.ConfirmStability(pending);
                                 _pendingXamlAttempt = null;
                             }
                         }
@@ -2236,6 +2247,18 @@ internal sealed class TaskbarAdapter : IDisposable
     /// What Windows keeps for the next sign-in or Explorer restart. The live state can be
     /// off while this still says hidden; null when it cannot be read.
     /// </summary>
+    /// <summary>Per user, like the flag it stands for: the preview and the installed app share it.</summary>
+    internal static string StoredAutoHideMarkerPath { get; } = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "BingLanWidgets",
+        TaskbarStoredAutoHideCleanup.MarkerFileName);
+
+    internal static StoredAutoHideProbe LiveStoredAutoHideProbe { get; } = new(
+        HasTaskbarWindow,
+        GetAutoHide,
+        () => IsAutoHideStored() == true,
+        TryClearStoredAutoHideBit);
+
     internal static bool? IsAutoHideStored()
     {
         try
@@ -2456,6 +2479,10 @@ internal sealed class TaskbarPlatformOps
     internal Func<bool> GetAutoHide { get; init; } = TaskbarAdapter.GetAutoHide;
     internal Func<bool, bool> SetAutoHide { get; init; } = TaskbarAdapter.SetAutoHide;
     internal Func<bool> IsAutoHideStored { get; init; } = () => TaskbarAdapter.IsAutoHideStored() == true;
+    internal Action MarkStoredAutoHideCleanup { get; init; } =
+        () => TaskbarStoredAutoHideCleanup.MarkPending(TaskbarAdapter.StoredAutoHideMarkerPath);
+    internal Action RunStoredAutoHideCleanup { get; init; } =
+        () => TaskbarStoredAutoHideCleanup.TryRunPending(TaskbarAdapter.StoredAutoHideMarkerPath, TaskbarAdapter.LiveStoredAutoHideProbe);
     internal Func<bool> HasTaskbarWindow { get; init; } = TaskbarAdapter.HasTaskbarWindow;
     internal Func<(nint Window, uint ProcessId)> ReadTaskbarIdentity { get; init; } = TaskbarAdapter.ReadTaskbarIdentity;
     internal Func<bool> IsTaskbarResponsive { get; init; } = TaskbarAdapter.IsTaskbarResponsive;

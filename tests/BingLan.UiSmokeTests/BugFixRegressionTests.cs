@@ -986,7 +986,7 @@ internal static class BugFixRegressionTests
                     ReadTaskbarIdentity = () => (taskbarWindow, explorerPid),
                     IsSystemTransparencyEnabled = () => true,
                     TryWriteSystemTransparency = _ => true,
-                    ReadEnvironment = _ => new BingLan.Core.Taskbar.TaskbarEnvironment(26100, false, false, true, null, 3912),
+                    ReadEnvironment = _ => new BingLan.Core.Taskbar.TaskbarEnvironment(26300, false, false, true, null, 9974),
                     FindTaskbars = () => [taskbarWindow],
                     TrySetAccent = (IReadOnlyList<nint> _, int _, out string error) => { error = string.Empty; return true; }
                 };
@@ -1105,7 +1105,7 @@ internal static class BugFixRegressionTests
                 CurrentHostPid = () => hostPid,
                 IsSystemTransparencyEnabled = () => true,
                 TryWriteSystemTransparency = _ => true,
-                ReadEnvironment = _ => new BingLan.Core.Taskbar.TaskbarEnvironment(26100, false, false, true, null, 3912),
+                ReadEnvironment = _ => new BingLan.Core.Taskbar.TaskbarEnvironment(26300, false, false, true, null, 9974),
                 FindTaskbars = () => [taskbarHandle],
                 TrySetAccent = (IReadOnlyList<nint> _, int _, out string error) => { error = string.Empty; return true; },
                 XamlTargetWaitTimeoutForTests = TimeSpan.FromMilliseconds(300),
@@ -1295,7 +1295,7 @@ internal static class BugFixRegressionTests
                     IsSystemTransparencyEnabled = () => true,
                     TryWriteSystemTransparency = _ => true,
                     ReadEnvironment = look => new BingLan.Core.Taskbar.TaskbarEnvironment(
-                        26100, false, false, true, look ? Volatile.Read(ref competitor) : null, 3912),
+                        26300, false, false, true, look ? Volatile.Read(ref competitor) : null, 9974),
                     FindTaskbars = () => [(nint)100],
                     TrySetAccent = (IReadOnlyList<nint> _, int _, out string error) =>
                     {
@@ -1370,7 +1370,7 @@ internal static class BugFixRegressionTests
                 CurrentHostPid = () => 7300,
                 IsSystemTransparencyEnabled = () => true,
                 TryWriteSystemTransparency = _ => true,
-                ReadEnvironment = _ => new BingLan.Core.Taskbar.TaskbarEnvironment(26100, false, false, true, null, 3912),
+                ReadEnvironment = _ => new BingLan.Core.Taskbar.TaskbarEnvironment(26300, false, false, true, null, 9974),
                 FindTaskbars = () => [taskbarHandle],
                 TrySetAccent = (IReadOnlyList<nint> _, int _, out string error) => { error = string.Empty; return true; },
                 ConnectXamlForTests = session =>
@@ -1446,7 +1446,7 @@ internal static class BugFixRegressionTests
                 CurrentHostPid = () => 7100,
                 IsSystemTransparencyEnabled = () => true,
                 TryWriteSystemTransparency = _ => true,
-                ReadEnvironment = _ => new BingLan.Core.Taskbar.TaskbarEnvironment(26100, false, false, true, null, 3912),
+                ReadEnvironment = _ => new BingLan.Core.Taskbar.TaskbarEnvironment(26300, false, false, true, null, 9974),
                 FindTaskbars = () => [taskbarHandle],
                 TrySetAccent = (IReadOnlyList<nint> _, int _, out string error) => { error = string.Empty; return true; },
                 ConnectXamlForTests = session =>
@@ -1539,7 +1539,7 @@ internal static class BugFixRegressionTests
                 CurrentHostPid = () => 7400,
                 IsSystemTransparencyEnabled = () => true,
                 TryWriteSystemTransparency = _ => true,
-                ReadEnvironment = _ => new BingLan.Core.Taskbar.TaskbarEnvironment(26100, false, false, true, null, 3912),
+                ReadEnvironment = _ => new BingLan.Core.Taskbar.TaskbarEnvironment(26300, false, false, true, null, 9974),
                 FindTaskbars = () => [taskbarHandle],
                 TrySetAccent = (IReadOnlyList<nint> _, int _, out string error) => { error = string.Empty; return true; },
                 XamlTargetWaitTimeoutForTests = TimeSpan.FromMilliseconds(300),
@@ -1655,7 +1655,7 @@ internal static class BugFixRegressionTests
                 CurrentHostPid = () => 7401,
                 IsSystemTransparencyEnabled = () => true,
                 TryWriteSystemTransparency = _ => true,
-                ReadEnvironment = _ => new BingLan.Core.Taskbar.TaskbarEnvironment(26100, false, false, true, null, 3912),
+                ReadEnvironment = _ => new BingLan.Core.Taskbar.TaskbarEnvironment(26300, false, false, true, null, 9974),
                 FindTaskbars = () => [(nint)9901],
                 TrySetAccent = (IReadOnlyList<nint> _, int _, out string error) => { error = string.Empty; return true; },
                 ConnectXamlForTests = _ => { Interlocked.Increment(ref corruptConnects); return 0; }

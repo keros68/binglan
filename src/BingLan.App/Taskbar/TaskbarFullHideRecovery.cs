@@ -104,7 +104,14 @@ internal static class TaskbarFullHideRecovery
                         && (journal.OriginalAppBarFlags & TaskbarNativeMethods.AbsAutoHide) == 0
                         && TaskbarAdapter.IsAutoHideStored() == true)
                     {
-                        _ = TaskbarAdapter.TryClearStoredAutoHideBit();
+                        // The live flags already show the bars; the bit Windows stores for the
+                        // next sign-in is read back after clearing. If it stuck, a marker has it
+                        // cleared on a later start or mode change; this record is not kept for
+                        // it, because a kept record would stop the next full hide from starting.
+                        if (!ClearStoredAutoHideVerified())
+                        {
+                            TaskbarStoredAutoHideCleanup.MarkPending(TaskbarAdapter.StoredAutoHideMarkerPath);
+                        }
                     }
                 }
                 foreach (var window in bars)
@@ -170,6 +177,9 @@ internal static class TaskbarFullHideRecovery
         internal ProcessWaitHandle(Process process) =>
             SafeWaitHandle = new Microsoft.Win32.SafeHandles.SafeWaitHandle(process.Handle, ownsHandle: false);
     }
+
+    private static bool ClearStoredAutoHideVerified() =>
+        TaskbarAdapter.TryClearStoredAutoHideBit() && TaskbarAdapter.IsAutoHideStored() != true;
 
     private static TaskbarFullHideJournal? Read()
     {

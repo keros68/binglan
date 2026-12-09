@@ -43,6 +43,26 @@ public static class TaskbarCompatibility
     public static readonly IReadOnlySet<(int Build, int? Ubr)> KnownBadTransparentVersions =
         new HashSet<(int Build, int? Ubr)>();
 
+    /// <summary>
+    /// Windows 11 builds (any revision when <c>Ubr</c> is null) the XAML taskbar background
+    /// was verified on, live, for the visual effect, a clean exit, a host crash and an
+    /// Explorer restart. Until the fault-injection check of AGENTS.md §7 (f) and the
+    /// two-display checks pass, other builds use the blur accent; the structure check and
+    /// the crash breaker apply on these builds as well.
+    /// </summary>
+    public static readonly IReadOnlySet<(int Build, int? Ubr)> VerifiedTransparentVersions =
+        new HashSet<(int Build, int? Ubr)> { (26200, null), (26300, 9711), (26300, 9974) };
+
+    public static bool IsVerifiedTransparentVersion(
+        int windowsBuild,
+        int? windowsUpdateRevision,
+        IReadOnlySet<(int Build, int? Ubr)>? allowlist = null)
+    {
+        var active = allowlist ?? VerifiedTransparentVersions;
+        return active.Contains((windowsBuild, null))
+            || (windowsUpdateRevision is { } ubr && active.Contains((windowsBuild, ubr)));
+    }
+
     public static bool IsKnownBadTransparentVersion(
         int windowsBuild,
         int? windowsUpdateRevision,
@@ -97,6 +117,11 @@ public static class TaskbarCompatibility
                     knownBadVersions))
             {
                 return new(true, "此 Windows 版本存在已知任务栏透明兼容问题，暂用模糊代替", TaskbarMode.Blur);
+            }
+
+            if (!IsVerifiedTransparentVersion(environment.WindowsBuild, environment.WindowsUpdateRevision))
+            {
+                return new(true, "此 Windows 版本暂用模糊代替透明，以保持资源管理器稳定", TaskbarMode.Blur);
             }
 
             if (environment.IsXamlKeyTripped)
