@@ -67,11 +67,8 @@ public sealed class WindowsPerformanceSamplingService : IPerformanceSamplingServ
 
         // Open PDH and enumerate network adapters off the UI thread so a slow counter provider
         // or virtual/VPN adapter list never stalls startup or UI sampling-mode changes.
-        _ = Task.Run(() =>
-        {
-            EnsureNetworkBaselineOnWorker(generation);
-            EnsurePdhBaselineOnWorker(generation);
-        });
+        _ = Task.Run(() => EnsureNetworkBaselineOnWorker(generation));
+        _ = Task.Run(() => EnsurePdhBaselineOnWorker(generation));
     }
 
     public void SetMode(PerformanceSamplingMode mode)

@@ -379,6 +379,7 @@ internal sealed class WindowCatalog
             SeenRunningPids.Clear();
             var topologyChanged = _lastRunningProcesses is null;
             StringBuilder? pathBuffer = null;
+            List<RunningAppProcess>? uncachedIdentities = null;
             var count = (int)(bytes / sizeof(uint));
             for (var index = 0; index < count; index++)
             {
@@ -410,16 +411,23 @@ internal sealed class WindowCatalog
                     RunningAppProcess? identity = path is not null || appId is not null
                         ? new RunningAppProcess(path, appId)
                         : null;
-                    if (hasCreationTime)
+                    // Only a process with a known creation time and a readable identity is cached;
+                    // anything else is read again on the next scan and still counted this time.
+                    if (hasCreationTime && identity is not null)
                     {
                         RunningProcessCache[pid] = (creationTime, identity);
                         SeenRunningPids.Add(pid);
+                        topologyChanged = true;
                     }
                     else
                     {
-                        RunningProcessCache.Remove(pid);
+                        topologyChanged |= RunningProcessCache.Remove(pid);
+                        if (identity is not null)
+                        {
+                            (uncachedIdentities ??= []).Add(identity.Value);
+                            topologyChanged = true;
+                        }
                     }
-                    topologyChanged = true;
                 }
                 finally
                 {
@@ -452,7 +460,9 @@ internal sealed class WindowCatalog
                 return _lastRunningProcesses;
             }
 
-            var identities = new HashSet<RunningAppProcess>();
+            var identities = uncachedIdentities is null
+                ? new HashSet<RunningAppProcess>()
+                : new HashSet<RunningAppProcess>(uncachedIdentities);
             foreach (var entry in RunningProcessCache.Values)
             {
                 if (entry.Identity is { } identity)

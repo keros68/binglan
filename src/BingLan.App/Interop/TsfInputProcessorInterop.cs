@@ -157,7 +157,7 @@ internal static class TsfInputProcessorInterop
             {
                 return action(session);
             }
-            catch (Exception ex) when (ex is COMException or InvalidCastException or InvalidOperationException)
+            catch (Exception ex) when (ex is COMException or InvalidComObjectException or InvalidCastException or InvalidOperationException)
             {
                 ReleaseThreadCache();
                 throw;
@@ -305,7 +305,7 @@ internal static class TsfInputProcessorInterop
                 return new ActiveProfileSnapshot(layoutKey, null, IsInputProcessor: false, profile.LanguageId, layout);
             });
         }
-        catch (Exception ex) when (ex is COMException or InvalidCastException or InvalidOperationException)
+        catch (Exception ex) when (ex is COMException or InvalidComObjectException or InvalidCastException or InvalidOperationException)
         {
             Debug.WriteLine($"读取活动输入法失败：{ex.Message}");
             return default;
@@ -431,7 +431,7 @@ internal static class TsfInputProcessorInterop
                 return TopBarModuleRules.NormalizeInputMethodOptions(raw);
             });
         }
-        catch (Exception ex) when (ex is COMException or InvalidCastException or InvalidOperationException)
+        catch (Exception ex) when (ex is COMException or InvalidComObjectException or InvalidCastException or InvalidOperationException)
         {
             Debug.WriteLine($"枚举输入法失败：{ex.Message}");
             return [];
@@ -494,7 +494,7 @@ internal static class TsfInputProcessorInterop
                 return hr == 0;
             });
         }
-        catch (Exception ex) when (ex is COMException or InvalidCastException or InvalidOperationException)
+        catch (Exception ex) when (ex is COMException or InvalidComObjectException or InvalidCastException or InvalidOperationException)
         {
             Debug.WriteLine($"切换输入法失败：{ex.Message}");
             return false;

@@ -141,6 +141,7 @@ internal sealed class DockRuntime
         DockBackgroundPinMatcher matcher, IReadOnlyList<RunningAppProcess>? cachedProcesses)
     {
         var changed = false;
+        var succeeded = false;
         var previousProcesses = _backgroundProcesses;
         var matcherAlreadyApplied = ReferenceEquals(matcher, _matchedBy);
         try
@@ -180,6 +181,7 @@ internal sealed class DockRuntime
                     changed = true;
                 }
             }
+            succeeded = true;
         }
         catch (Exception exception)
         {
@@ -188,13 +190,14 @@ internal sealed class DockRuntime
         finally
         {
             _backgroundScanRunning = false;
-            if (ReferenceEquals(matcher, _backgroundMatcher))
+            // A failed scan neither counts as applied to this matcher nor lengthens the back-off.
+            if (succeeded && ReferenceEquals(matcher, _backgroundMatcher))
             {
                 _matchedBy = matcher;
             }
             if (cachedProcesses is null)
             {
-                _unchangedBackgroundScans = changed ? 0 : Math.Min(_unchangedBackgroundScans + 1, 10);
+                _unchangedBackgroundScans = changed || !succeeded ? 0 : Math.Min(_unchangedBackgroundScans + 1, 10);
                 _nextBackgroundScan = _backgroundTick() + DockBackgroundScanRules.ResolveIntervalMs(_unchangedBackgroundScans);
             }
         }

@@ -29,24 +29,19 @@ public sealed class LocalStateStore
 
     private readonly object _saveGate = new();
     private readonly object _deferredSaveGate = new();
-    private readonly object _backupCacheGate = new();
-    private readonly bool _preloadBackupInBackground;
     private byte[]? _deferredSnapshot;
     private Task<Exception?>? _deferredWriter;
     private byte[]? _lastSavedState;
     private byte[]? _lastValidBackupState;
-    private CachedStateFile? _loadedPrimary;
-    private CachedStateFile? _loadedBackup;
-    private CachedStateFile? _backgroundValidatedBackup;
-    private Task? _backupValidationTask;
-    private int _backupValidationGeneration;
+    private readonly bool _preloadBackupInBackground;
+    // Guards the background read of .bak; a save takes it before writing so the read never
+    // holds the file while it is replaced, and a result read before that write is discarded.
+    private readonly object _backupPreloadGate = new();
+    private int _backupPreloadGeneration;
+    private byte[]? _preloadedBackupState;
+    private Task? _backupPreloadTask;
     private (byte[] Bytes, string Path)? _stateArchive;
     private bool _loadedFromUnavailableState;
-    private int _diskReadCount;
-    private int _deserializationCount;
-
-    private readonly record struct FileStamp(long Length, long LastWriteUtcTicks);
-    private readonly record struct CachedStateFile(FileStamp Stamp, StateFile File);
 
     public LocalStateStore(string? dataDirectory = null, bool preloadBackupInBackground = false)
     {
@@ -68,52 +63,38 @@ public sealed class LocalStateStore
         lock (_saveGate)
         {
             Directory.CreateDirectory(DataDirectory);
-            var backupValidationGeneration = InvalidateBackgroundBackupValidation();
-            WaitForBackgroundBackupValidation();
             ApplyPendingRestore();
             _loadedFromUnavailableState = false;
-            _loadedPrimary = null;
-            _loadedBackup = null;
-            _lastSavedState = null;
-            _lastValidBackupState = null;
+            InvalidateBackupPreload();
 
-            var primary = ReadStateFileTracked(StatePath);
+            var primary = ReadStateFile(StatePath);
             if (primary.State is { } state)
             {
-                if (TryReadFileStamp(StatePath, out var primaryStamp))
-                {
-                    _loadedPrimary = new(primaryStamp, primary with { State = null });
-                }
                 if (primary.SchemaVersion == AppState.CurrentSchemaVersion && !primary.MigratedDates)
                 {
+                    // Validated in full just now, so the first save can compare bytes instead
+                    // of deserializing the file again.
                     _lastSavedState = primary.Bytes;
+                    if (_preloadBackupInBackground)
+                    {
+                        StartBackupPreload(StatePath + ".bak");
+                    }
                 }
                 if (primary.SchemaVersion > AppState.CurrentSchemaVersion)
                 {
                     TryArchiveState(NewerSchemaBackup, primary.Bytes!);
                 }
                 SaveMigratedDates(state, primary);
-                if (_preloadBackupInBackground
-                    && primary.SchemaVersion == AppState.CurrentSchemaVersion
-                    && !primary.MigratedDates)
-                {
-                    ScheduleBackgroundBackupValidation(StatePath + ".bak", backupValidationGeneration);
-                }
                 return state;
             }
 
-            var backupPath = StatePath + ".bak";
-            var backup = ReadStateFileTracked(backupPath);
+            var backup = ReadStateFile(StatePath + ".bak");
             // Data read from a fallback must not overwrite a temporarily hidden original,
             // even when its lock is released later during this session.
             _loadedFromUnavailableState =
                 primary.Status == StateFileStatus.Unavailable || backup.Status == StateFileStatus.Unavailable;
             if (backup.State is { } recovered)
             {
-                if (TryReadFileStamp(backupPath, out var backupStamp))
-                {
-                    _loadedBackup = new(backupStamp, backup with { State = null });
-                }
                 if (backup.SchemaVersion > AppState.CurrentSchemaVersion)
                 {
                     TryArchiveState(NewerSchemaBackup, backup.Bytes!);
@@ -153,29 +134,12 @@ public sealed class LocalStateStore
         }
     }
 
-    private StateFile ReadStateFileTracked(string path, byte[]? knownState = null)
-    {
-        return ReadStateFileCore(path, knownState, ref _diskReadCount, ref _deserializationCount);
-    }
-
     private static StateFile ReadStateFile(string path, byte[]? knownState = null)
-    {
-        var ignoredReads = 0;
-        var ignoredDesers = 0;
-        return ReadStateFileCore(path, knownState, ref ignoredReads, ref ignoredDesers);
-    }
-
-    private static StateFile ReadStateFileCore(
-        string path,
-        byte[]? knownState,
-        ref int diskReads,
-        ref int deserializations)
     {
         byte[] bytes;
         try
         {
             bytes = File.ReadAllBytes(path);
-            diskReads++;
         }
         catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
         {
@@ -192,169 +156,7 @@ public sealed class LocalStateStore
             return new(StateFileStatus.Valid, bytes, SchemaVersion: AppState.CurrentSchemaVersion);
         }
 
-        deserializations++;
         return ReadStateBytes(bytes);
-    }
-
-    private static bool TryReadFileStamp(string path, out FileStamp stamp)
-    {
-        try
-        {
-            var info = new FileInfo(path);
-            if (!info.Exists)
-            {
-                stamp = default;
-                return false;
-            }
-            stamp = new(info.Length, info.LastWriteTimeUtc.Ticks);
-            return true;
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            stamp = default;
-            return false;
-        }
-    }
-
-    private static bool TryVerifyCachedStateFile(string path, CachedStateFile cached, out StateFile verified)
-    {
-        try
-        {
-            // Match File.ReadAllBytes's FileShare.Read so a file held open for writing by
-            // another process is reported as Unavailable rather than treated as unchanged.
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-            var writeTicks = File.GetLastWriteTimeUtc(path).Ticks;
-            if (stream.Length == cached.Stamp.Length && writeTicks == cached.Stamp.LastWriteUtcTicks)
-            {
-                verified = cached.File;
-                return true;
-            }
-            verified = default;
-            return false;
-        }
-        catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
-        {
-            verified = new(StateFileStatus.Missing, Error: exception);
-            return true;
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            verified = new(StateFileStatus.Unavailable, Error: exception);
-            return true;
-        }
-    }
-
-    private int InvalidateBackgroundBackupValidation()
-    {
-        lock (_backupCacheGate)
-        {
-            _backgroundValidatedBackup = null;
-            return ++_backupValidationGeneration;
-        }
-    }
-
-    private void WaitForBackgroundBackupValidation()
-    {
-        Task? task;
-        lock (_backupCacheGate)
-        {
-            task = _backupValidationTask;
-            _backupValidationTask = null;
-        }
-        task?.GetAwaiter().GetResult();
-    }
-
-    private void ScheduleBackgroundBackupValidation(string backupPath, int generation)
-    {
-        var task = Task.Run(() =>
-        {
-            if (Volatile.Read(ref _backupValidationGeneration) != generation || !File.Exists(backupPath))
-            {
-                return;
-            }
-
-            byte[] bytes;
-            FileStamp stamp;
-            try
-            {
-                using (var stream = new FileStream(backupPath, FileMode.Open, FileAccess.Read, FileShare.Read))
-                {
-                    var length = stream.Length;
-                    if (length <= 0 || length > 32 * 1024 * 1024)
-                    {
-                        return;
-                    }
-                    bytes = new byte[length];
-                    stream.ReadExactly(bytes);
-                    var writeTicks = File.GetLastWriteTimeUtc(backupPath).Ticks;
-                    stamp = new(length, writeTicks);
-                }
-            }
-            catch (Exception exception) when (exception is FileNotFoundException
-                or DirectoryNotFoundException
-                or IOException
-                or UnauthorizedAccessException)
-            {
-                return;
-            }
-
-            if (Volatile.Read(ref _backupValidationGeneration) != generation)
-            {
-                return;
-            }
-
-            var backup = ReadStateBytes(bytes);
-            if (backup.Status != StateFileStatus.Valid || backup.SchemaVersion > AppState.CurrentSchemaVersion)
-            {
-                return;
-            }
-
-            lock (_backupCacheGate)
-            {
-                if (_backupValidationGeneration == generation)
-                {
-                    _backgroundValidatedBackup = new(stamp, backup with { State = null });
-                }
-            }
-        });
-
-        lock (_backupCacheGate)
-        {
-            if (_backupValidationGeneration == generation)
-            {
-                _backupValidationTask = task;
-            }
-        }
-    }
-
-    private CachedStateFile? ConsumeBackgroundValidatedBackup()
-    {
-        lock (_backupCacheGate)
-        {
-            var validated = _backgroundValidatedBackup;
-            _backgroundValidatedBackup = null;
-            return validated;
-        }
-    }
-
-    private StateFile ResolveStateFileForSave(string path, ref CachedStateFile? cache, byte[]? knownState)
-    {
-        if (cache is { } cached && TryVerifyCachedStateFile(path, cached, out var verified))
-        {
-            if (verified.Status != StateFileStatus.Valid)
-            {
-                cache = null;
-            }
-            return verified;
-        }
-
-        cache = null;
-        var fresh = ReadStateFileTracked(path, knownState);
-        if (fresh.Status == StateFileStatus.Valid && TryReadFileStamp(path, out var stamp))
-        {
-            cache = new(stamp, fresh with { State = null });
-        }
-        return fresh;
     }
 
     private static StateFile ReadStateBytes(byte[] bytes, bool recoverMissingMappingPaths = false)
@@ -465,7 +267,7 @@ public sealed class LocalStateStore
                 throw new IOException("启动时无法读取原设置。请在文件可访问后重新启动，然后再保存设置。");
             }
 
-            var primary = ResolveStateFileForSave(StatePath, ref _loadedPrimary, _lastSavedState);
+            var primary = ReadStateFile(StatePath, _lastSavedState);
             ThrowIfUnavailable(primary);
             var backupPath = StatePath + ".bak";
             var temporaryPath = StatePath + ".tmp";
@@ -483,9 +285,7 @@ public sealed class LocalStateStore
             StateFile migrationBackup = default;
             if (!rotateCurrentPrimary)
             {
-                migrationBackup = primary.Status == StateFileStatus.Valid
-                    ? primary
-                    : ResolveStateFileForSave(backupPath, ref _loadedBackup, _lastValidBackupState);
+                migrationBackup = primary.Status == StateFileStatus.Valid ? primary : ReadStateFile(backupPath);
                 ThrowIfUnavailable(migrationBackup);
             }
 
@@ -496,32 +296,7 @@ public sealed class LocalStateStore
                 && primary.Bytes is not null
                 && bytes.AsSpan().SequenceEqual(primary.Bytes))
             {
-                if (_loadedBackup is null && ConsumeBackgroundValidatedBackup() is { } bgBackup)
-                {
-                    _loadedBackup = bgBackup;
-                }
-
-                if (_loadedBackup is { } cachedBackup
-                    && TryVerifyCachedStateFile(backupPath, cachedBackup, out var verifiedBackup))
-                {
-                    if (verifiedBackup.Status == StateFileStatus.Valid
-                        && verifiedBackup.SchemaVersion <= AppState.CurrentSchemaVersion)
-                    {
-                        _lastSavedState = primary.Bytes;
-                        _lastValidBackupState = verifiedBackup.SchemaVersion == AppState.CurrentSchemaVersion
-                            && !verifiedBackup.MigratedDates
-                            ? verifiedBackup.Bytes
-                            : null;
-                        return;
-                    }
-                    _loadedBackup = null;
-                }
-                else
-                {
-                    _loadedBackup = null;
-                }
-
-                var existingBackup = ReadStateFileTracked(backupPath, _lastValidBackupState);
+                var existingBackup = ReadStateFile(backupPath, _lastValidBackupState ?? TakePreloadedBackup());
                 if (existingBackup.Status == StateFileStatus.Valid
                     && existingBackup.SchemaVersion <= AppState.CurrentSchemaVersion)
                 {
@@ -530,16 +305,11 @@ public sealed class LocalStateStore
                         && !existingBackup.MigratedDates
                         ? existingBackup.Bytes
                         : null;
-                    if (TryReadFileStamp(backupPath, out var verifiedStamp))
-                    {
-                        _loadedBackup = new(verifiedStamp, existingBackup with { State = null });
-                    }
                     return;
                 }
             }
 
-            _ = InvalidateBackgroundBackupValidation();
-            WaitForBackgroundBackupValidation();
+            InvalidateBackupPreload();
             Directory.CreateDirectory(DataDirectory);
             File.WriteAllBytes(temporaryPath, bytes);
 
@@ -548,9 +318,6 @@ public sealed class LocalStateStore
                 File.Replace(temporaryPath, StatePath, backupPath, ignoreMetadataErrors: true);
                 _lastValidBackupState = primary.SchemaVersion == AppState.CurrentSchemaVersion && !primary.MigratedDates
                     ? primary.Bytes
-                    : null;
-                _loadedBackup = TryReadFileStamp(backupPath, out var rotatedBackupStamp)
-                    ? new(rotatedBackupStamp, primary with { State = null })
                     : null;
             }
             else
@@ -562,28 +329,86 @@ public sealed class LocalStateStore
                     File.WriteAllBytes(temporaryBackupPath, migrated);
                     File.Move(temporaryBackupPath, backupPath, true);
                     _lastValidBackupState = migrated;
-                    _loadedBackup = TryReadFileStamp(backupPath, out var migratedBackupStamp)
-                        ? new(migratedBackupStamp, new(StateFileStatus.Valid, migrated, SchemaVersion: AppState.CurrentSchemaVersion))
-                        : null;
                 }
                 else if (migrationBackup.Status == StateFileStatus.Invalid)
                 {
                     WriteBackup("widgets-unreadable", migrationBackup.Bytes!);
                     _lastValidBackupState = null;
-                    _loadedBackup = null;
                 }
                 else if (migrationBackup.SchemaVersion > AppState.CurrentSchemaVersion)
                 {
                     ArchiveState(NewerSchemaBackup, migrationBackup.Bytes!);
                     _lastValidBackupState = null;
-                    _loadedBackup = null;
                 }
                 File.Move(temporaryPath, StatePath, true);
             }
             _lastSavedState = bytes;
-            _loadedPrimary = TryReadFileStamp(StatePath, out var savedStamp)
-                ? new(savedStamp, new(StateFileStatus.Valid, bytes, SchemaVersion: AppState.CurrentSchemaVersion))
-                : null;
+        }
+    }
+
+    private void StartBackupPreload(string backupPath)
+    {
+        int generation;
+        lock (_backupPreloadGate)
+        {
+            generation = ++_backupPreloadGeneration;
+            _preloadedBackupState = null;
+        }
+
+        _backupPreloadTask = Task.Run(() =>
+        {
+            byte[] bytes;
+            lock (_backupPreloadGate)
+            {
+                if (generation != _backupPreloadGeneration)
+                {
+                    return;
+                }
+                try
+                {
+                    bytes = File.ReadAllBytes(backupPath);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    return;
+                }
+            }
+
+            // Only a fully validated current-version backup may later skip deserialization;
+            // anything else leaves the save to read and judge .bak as before.
+            var backup = ReadStateBytes(bytes);
+            if (backup.Status != StateFileStatus.Valid
+                || backup.SchemaVersion != AppState.CurrentSchemaVersion
+                || backup.MigratedDates)
+            {
+                return;
+            }
+            lock (_backupPreloadGate)
+            {
+                if (generation == _backupPreloadGeneration)
+                {
+                    _preloadedBackupState = bytes;
+                }
+            }
+        });
+    }
+
+    private void InvalidateBackupPreload()
+    {
+        lock (_backupPreloadGate)
+        {
+            _backupPreloadGeneration++;
+            _preloadedBackupState = null;
+        }
+    }
+
+    private byte[]? TakePreloadedBackup()
+    {
+        lock (_backupPreloadGate)
+        {
+            var bytes = _preloadedBackupState;
+            _preloadedBackupState = null;
+            return bytes;
         }
     }
 

@@ -1105,7 +1105,11 @@ public sealed partial class WidgetCoordinator : IDisposable
 
         var locked = e.Reason == SessionSwitchReason.SessionLock;
         var dispatcher = System.Windows.Application.Current?.Dispatcher;
-        if (dispatcher is not null && !dispatcher.HasShutdownStarted && !dispatcher.CheckAccess())
+        if (dispatcher is null || dispatcher.HasShutdownStarted)
+        {
+            return;
+        }
+        if (!dispatcher.CheckAccess())
         {
             _ = dispatcher.BeginInvoke(() => ApplySessionLockState(locked));
             return;

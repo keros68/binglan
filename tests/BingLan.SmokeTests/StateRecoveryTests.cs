@@ -685,14 +685,10 @@ internal static class StateRecoveryTests
 
     internal static void TestFirstSaveAfterLoadSkipsRedundantDiskReadAndPreservesProtections()
     {
-        var diskReadField = typeof(LocalStateStore).GetField("_diskReadCount",
-            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
-        var deserField = typeof(LocalStateStore).GetField("_deserializationCount",
-            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
-        var bgTaskField = typeof(LocalStateStore).GetField("_backupValidationTask",
+        var preloadTaskField = typeof(LocalStateStore).GetField("_backupPreloadTask",
             System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
 
-        // 1. Unchanged first Save after Load reuses cached primary and background-validated .bak with 0 UI-thread re-reads.
+        // 1. A first save right after Load keeps a valid .bak and still rotates on a real change.
         var temp = Directory.CreateTempSubdirectory("BingLan-state-load-save-reuse-");
         try
         {
@@ -706,26 +702,13 @@ internal static class StateRecoveryTests
 
             var store = new LocalStateStore(temp.FullName, preloadBackupInBackground: true);
             var loaded = store.Load();
-            (bgTaskField.GetValue(store) as Task)?.GetAwaiter().GetResult();
-            var readsAfterLoad = (int)diskReadField.GetValue(store)!;
-            var desersAfterLoad = (int)deserField.GetValue(store)!;
-            Check(readsAfterLoad == 1 && desersAfterLoad == 1,
-                $"正常 Load 应只读盘并反序列化一次主文件（实际读盘={readsAfterLoad}，反序列化={desersAfterLoad}）");
-
-            // First SaveNow with unchanged state must not re-read or re-deserialize widgets.json or .bak on caller thread.
+            (preloadTaskField.GetValue(store) as Task)?.GetAwaiter().GetResult();
             store.Save(loaded);
-            Check((int)diskReadField.GetValue(store)! == readsAfterLoad
-                && (int)deserField.GetValue(store)! == desersAfterLoad,
-                "Load 后首次 Save(未变) 在后台 .bak 校验完成后不应重新读盘或反序列化 widgets.json 与 .bak");
             Check(File.ReadAllText(store.StatePath + ".bak") == originalBak,
                 "首次无变化保存不得覆盖已有有效 .bak");
 
-            // First Save with a real modification must also reuse cached primary (0 extra reads) and still write temp+replace rotating valid .bak.
             loaded.NoteWidgets[0].Content = "第三版";
             store.Save(loaded);
-            Check((int)diskReadField.GetValue(store)! == readsAfterLoad
-                && (int)deserField.GetValue(store)! == desersAfterLoad,
-                "Load 后首次修改保存应复用已加载主文件元数据而不重读磁盘");
             var bakVerifyDir = Path.Combine(temp.FullName, "verify-bak");
             Directory.CreateDirectory(bakVerifyDir);
             File.Copy(store.StatePath + ".bak", Path.Combine(bakVerifyDir, "widgets.json"), overwrite: true);
@@ -733,6 +716,29 @@ internal static class StateRecoveryTests
                 && new LocalStateStore(temp.FullName).Load().NoteWidgets.Single().Content == "第三版"
                 && new LocalStateStore(bakVerifyDir).Load().NoteWidgets.Single().Content == "第二版",
                 "修改保存应经临时文件原子替换并轮换上一版为有效 .bak");
+
+            // A primary replaced behind the store with the same length and timestamp is judged by
+            // its bytes, so an unreadable file is archived instead of rotated over the valid .bak.
+            var spoofDir = Path.Combine(temp.FullName, "spoof");
+            Directory.CreateDirectory(spoofDir);
+            var spoofSeed = new LocalStateStore(spoofDir);
+            var spoofState = LocalStateStore.CreateDefault();
+            spoofState.NoteWidgets.Add(new NoteWidgetState { Content = "旧版" });
+            spoofSeed.Save(spoofState);
+            spoofState.NoteWidgets[0].Content = "新版";
+            spoofSeed.Save(spoofState);
+            var spoofStore = new LocalStateStore(spoofDir, preloadBackupInBackground: true);
+            var spoofLoaded = spoofStore.Load();
+            (preloadTaskField.GetValue(spoofStore) as Task)?.GetAwaiter().GetResult();
+            var spoofBak = File.ReadAllText(spoofStore.StatePath + ".bak");
+            var primaryInfo = new FileInfo(spoofStore.StatePath);
+            var stamp = primaryInfo.LastWriteTimeUtc;
+            File.WriteAllBytes(spoofStore.StatePath, Enumerable.Repeat((byte)'x', (int)primaryInfo.Length).ToArray());
+            File.SetLastWriteTimeUtc(spoofStore.StatePath, stamp);
+            spoofStore.Save(spoofLoaded);
+            Check(File.ReadAllText(spoofStore.StatePath + ".bak") == spoofBak
+                && spoofStore.ListBackups().Any(path => Path.GetFileName(path).StartsWith("widgets-unreadable-", StringComparison.Ordinal)),
+                "被替换成同长度、同修改时间的坏主文件必须存档，不得轮换进 .bak");
 
             // Main file held open for writing by another process (FileAccess.Write, FileShare.Read) must still report Unavailable.
             var writeLockedThrew = false;
@@ -760,7 +766,7 @@ internal static class StateRecoveryTests
 
             var corruptStore = new LocalStateStore(corruptBakDir, preloadBackupInBackground: true);
             var loadedWithCorruptBak = corruptStore.Load();
-            (bgTaskField.GetValue(corruptStore) as Task)?.GetAwaiter().GetResult();
+            (preloadTaskField.GetValue(corruptStore) as Task)?.GetAwaiter().GetResult();
             corruptStore.Save(loadedWithCorruptBak);
             var corruptBakVerify = Path.Combine(temp.FullName, "verify-corrupt-bak");
             Directory.CreateDirectory(corruptBakVerify);
@@ -780,7 +786,7 @@ internal static class StateRecoveryTests
 
             var futureBakStore = new LocalStateStore(futureBakDir, preloadBackupInBackground: true);
             var loadedWithFutureBak = futureBakStore.Load();
-            (bgTaskField.GetValue(futureBakStore) as Task)?.GetAwaiter().GetResult();
+            (preloadTaskField.GetValue(futureBakStore) as Task)?.GetAwaiter().GetResult();
             futureBakStore.Save(loadedWithFutureBak);
             var futureBakVerify = Path.Combine(temp.FullName, "verify-future-bak");
             Directory.CreateDirectory(futureBakVerify);

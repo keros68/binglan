@@ -983,6 +983,7 @@ public sealed partial class TopBarWindow : Window
         // System facts are read off the UI thread: network enumeration and the volume COM
         // call are not free. The tick counter keeps them on their slower cadence.
         TopBarSystemFacts? facts = null;
+        var factsVersion = Volatile.Read(ref _systemFactsVersion);
         var needsBattery = TopBarRules.IsModuleOn(_state.Modules, TopBarModuleKind.Battery);
         var needsVolume = TopBarRules.IsModuleOn(_state.Modules, TopBarModuleKind.Volume);
         var needsNetwork = TopBarRules.IsModuleOn(_state.Modules, TopBarModuleKind.Network);
@@ -997,7 +998,7 @@ public sealed partial class TopBarWindow : Window
             if (_closing || _sessionLocked) return;
             if (_ownsGlobalEvents)
             {
-                if (facts is not null)
+                if (facts is not null && factsVersion == Volatile.Read(ref _systemFactsVersion))
                 {
                     ApplySharedSystemFacts(facts);
                     SystemFactsChanged?.Invoke(facts);
@@ -1012,6 +1013,10 @@ public sealed partial class TopBarWindow : Window
             RenderModules();
         });
     }
+
+    // A read only fills the modules that were on when it started. Changing the modules starts a
+    // new version, so a read begun under the old switches cannot overwrite a newer result.
+    private int _systemFactsVersion;
 
     private static TopBarSystemFacts ReadSystemFacts(bool readBattery, bool readVolume, bool readNetwork) => new(
         readBattery ? TopBarSystemInfo.ReadBattery() : (-1, TopBarBatteryStatus.Unknown),
@@ -1035,6 +1040,7 @@ public sealed partial class TopBarWindow : Window
 
         // The reads leave the UI thread: enumerating interfaces and the volume COM call
         // are not free, and ApplyState can run on every display or settings change.
+        var version = Interlocked.Increment(ref _systemFactsVersion);
         Task.Run(() =>
         {
             if (_closing || _sessionLocked || !_ownsGlobalEvents)
@@ -1045,7 +1051,7 @@ public sealed partial class TopBarWindow : Window
             var facts = ReadSystemFacts(readBattery, readVolume, readNetwork);
             Dispatcher.BeginInvoke(() =>
             {
-                if (_closing || !_ownsGlobalEvents)
+                if (_closing || !_ownsGlobalEvents || version != Volatile.Read(ref _systemFactsVersion))
                 {
                     return;
                 }
