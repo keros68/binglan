@@ -2925,17 +2925,11 @@ static void TestTaskbarCompatibility()
     Assert(TaskbarCompatibility.Assess(TaskbarMode.Transparent, ready).IsSupported, "Windows 11 应支持透明");
     Assert(TaskbarCompatibility.Assess(TaskbarMode.SmartHide, ready).IsSupported, "Windows 11 应支持自动隐藏");
     Assert(TaskbarCompatibility.Assess(TaskbarMode.Blur, ready).IsSupported, "Windows 11 应支持模糊");
-    foreach (var (build, ubr) in new[] { (26200, 3912), (26200, 1), (26300, 9711), (26300, 9974) })
+    foreach (var (build, ubr) in new (int, int?)[] { (22000, 1), (22621, 4460), (22631, 4460), (26100, 3912), (26200, 1), (26300, 9975), (26300, null) })
     {
         var assessed = TaskbarCompatibility.Assess(TaskbarMode.Transparent, ready with { WindowsBuild = build, WindowsUpdateRevision = ubr });
         Assert(assessed is { IsSupported: true, SubstituteMode: null },
-            $"已验证的 Windows 11 {build}.{ubr} 应支持原生 XAML 透明");
-    }
-    foreach (var (build, ubr) in new (int, int?)[] { (22000, 1), (22631, 4460), (26100, 3912), (26300, 9975), (26300, null) })
-    {
-        var assessed = TaskbarCompatibility.Assess(TaskbarMode.Transparent, ready with { WindowsBuild = build, WindowsUpdateRevision = ubr });
-        Assert(assessed is { IsSupported: true, SubstituteMode: TaskbarMode.Blur },
-            $"未验证的 Windows 11 {build}.{ubr} 应回退窗口模糊");
+            $"未在黑名单中的 Windows 11 {build}.{ubr} 应支持原生 XAML 透明");
     }
     var knownBad = new HashSet<(int Build, int? Ubr)> { (26300, 9975), (25999, null) };
     Assert(TaskbarCompatibility.Assess(TaskbarMode.Transparent,

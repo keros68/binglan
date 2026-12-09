@@ -426,12 +426,13 @@ internal static class TaskbarFixTests
     {
         var ready = new TaskbarEnvironment(26300, false, false, true, null, WindowsUpdateRevision: 9974);
 
-        // Verified builds are allowed when not blocklisted/tripped/exhausted; others use blur.
-        Check(TaskbarCompatibility.Assess(TaskbarMode.Transparent, ready) is { IsSupported: true, SubstituteMode: null },
-            "已验证的 26300.9974 应支持原生 XAML 透明");
-        Check(TaskbarCompatibility.Assess(TaskbarMode.Transparent, ready with { WindowsBuild = 26100, WindowsUpdateRevision = 3912 })
-            is { IsSupported: true, SubstituteMode: TaskbarMode.Blur },
-            "未验证的 Windows 11 版本应回退窗口模糊");
+        // All standard Win11 builds are allowed when not blocklisted/tripped/exhausted.
+        foreach (var build in new[] { 22000, 22621, 22631, 26100, 26200, 26300 })
+        {
+            var result = TaskbarCompatibility.Assess(TaskbarMode.Transparent, ready with { WindowsBuild = build });
+            Check(result is { IsSupported: true, SubstituteMode: null },
+                $"未在黑名单中的 Windows 11 Build {build} 应支持原生 XAML 透明");
+        }
 
         // Known-bad blocklist supports both specific (Build, Ubr) and build-wide (Build, null).
         var blocklist = new HashSet<(int Build, int? Ubr)>
