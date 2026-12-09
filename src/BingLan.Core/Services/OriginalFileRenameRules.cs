@@ -134,8 +134,23 @@ public static class OriginalFileRenameRules
     /// Renames on disk. A change of letter case only is allowed; any other existing item
     /// with the new name is left untouched and reported as taken.
     /// </summary>
-    public static OriginalFileRenameResult Rename(string oldPath, string newPath)
+    public static OriginalFileRenameResult Rename(string oldPath, string newPath) =>
+        Rename(oldPath, newPath, Directory.Move, out _);
+
+    /// <summary>
+    /// <see cref="Rename(string, string)"/> with the folder move supplied, so a failing
+    /// second step of a case-only folder rename can be tested. When that step fails the
+    /// folder is moved back to its original name; if even that fails,
+    /// <paramref name="strandedPath"/> names where the folder now is.
+    /// </summary>
+    public static OriginalFileRenameResult Rename(
+        string oldPath,
+        string newPath,
+        Action<string, string> moveDirectory,
+        out string? strandedPath)
     {
+        ArgumentNullException.ThrowIfNull(moveDirectory);
+        strandedPath = null;
         var source = Path.TrimEndingDirectorySeparator(oldPath);
         var target = Path.TrimEndingDirectorySeparator(newPath);
         var caseOnly = string.Equals(source, target, StringComparison.OrdinalIgnoreCase);
@@ -148,16 +163,31 @@ public static class OriginalFileRenameRules
         {
             if (Directory.Exists(source))
             {
-                if (caseOnly)
+                if (!caseOnly)
                 {
-                    // Directory.Move refuses a target that differs from the source only in case.
-                    var interim = source + ".binglan-rename-" + Guid.NewGuid().ToString("N")[..8];
-                    Directory.Move(source, interim);
-                    Directory.Move(interim, target);
+                    moveDirectory(source, target);
+                    return OriginalFileRenameResult.Renamed;
                 }
-                else
+
+                // Directory.Move refuses a target that differs from the source only in case,
+                // so the folder passes through a short temporary name in the same folder.
+                var interim = InterimPath(source);
+                moveDirectory(source, interim);
+                try
                 {
-                    Directory.Move(source, target);
+                    moveDirectory(interim, target);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    try
+                    {
+                        moveDirectory(interim, source);
+                    }
+                    catch (Exception rollback) when (rollback is IOException or UnauthorizedAccessException)
+                    {
+                        strandedPath = interim;
+                    }
+                    return OriginalFileRenameResult.Failed;
                 }
             }
             else if (File.Exists(source))
@@ -176,11 +206,21 @@ public static class OriginalFileRenameRules
         return OriginalFileRenameResult.Renamed;
     }
 
+    private static string InterimPath(string source)
+    {
+        var directory = Path.GetDirectoryName(source) ?? string.Empty;
+        var name = Path.GetFileName(source);
+        var suffix = "~bl" + Guid.NewGuid().ToString("N")[..4];
+        var interimName = name.Length + suffix.Length <= MaxNameLength ? name + suffix : suffix;
+        return Path.Combine(directory, interimName);
+    }
+
     /// <summary>
     /// Points every mapping of <paramref name="oldPath"/>, and of anything inside it when a
     /// folder was renamed, at the new path, including the paths a box keeps out of automatic
     /// collection. The renamed item itself drops its custom display name so it shows the new
-    /// name. Returns how many mappings changed.
+    /// name. A box that already held the new path (such as a mapping left behind by a deleted
+    /// file of that name) keeps only the renamed mapping. Returns how many mappings changed.
     /// </summary>
     public static int RewritePaths(IEnumerable<FileBoxState> boxes, string oldPath, string newPath)
     {
@@ -190,6 +230,7 @@ public static class OriginalFileRenameRules
         var changed = 0;
         foreach (var box in boxes)
         {
+            var rewritten = new List<FileMappingState>();
             foreach (var item in box.Items)
             {
                 if (Rebase(item.Path, source, target) is { } rebased)
@@ -199,19 +240,35 @@ public static class OriginalFileRenameRules
                         item.Title = null;
                     }
                     item.Path = rebased;
+                    rewritten.Add(item);
                     changed++;
                 }
             }
-            for (var index = 0; index < box.AutoCollectExcludedPaths.Count; index++)
+            if (rewritten.Count > 0)
             {
-                if (Rebase(box.AutoCollectExcludedPaths[index], source, target) is { } rebased)
+                var newPaths = rewritten.Select(item => SamePathKey(item.Path)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                box.Items.RemoveAll(item => !rewritten.Contains(item) && newPaths.Contains(SamePathKey(item.Path)));
+            }
+
+            var excluded = new List<string>();
+            var excludedKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var path in box.AutoCollectExcludedPaths)
+            {
+                var next = Rebase(path, source, target) ?? path;
+                if (excludedKeys.Add(SamePathKey(next)))
                 {
-                    box.AutoCollectExcludedPaths[index] = rebased;
+                    excluded.Add(next);
                 }
             }
+            box.AutoCollectExcludedPaths.Clear();
+            box.AutoCollectExcludedPaths.AddRange(excluded);
         }
         return changed;
     }
+
+    // A folder saved with or without its trailing separator is the same entry.
+    private static string SamePathKey(string path) =>
+        string.IsNullOrEmpty(path) ? string.Empty : Path.TrimEndingDirectorySeparator(path);
 
     private static string? Rebase(string path, string source, string target)
     {

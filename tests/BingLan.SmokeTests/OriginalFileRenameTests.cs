@@ -123,6 +123,72 @@ public static class OriginalFileRenameTests
                 && File.Exists(Path.Combine(upperFolder, "inner.md")), "文件夹只改大小写应生效且内容保留");
             Assert(Directory.GetDirectories(root).Length == 2, "只改大小写不应留下临时文件夹");
 
+            // Case-only folder rename whose second step fails: the folder goes back to its name.
+            var keep = Path.Combine(root, "Keep");
+            Directory.CreateDirectory(keep);
+            File.WriteAllText(Path.Combine(keep, "k.txt"), "k");
+            var calls = 0;
+            void FailSecondMove(string from, string to)
+            {
+                if (++calls == 2)
+                {
+                    throw new IOException("目标被占用");
+                }
+                Directory.Move(from, to);
+            }
+            Assert(OriginalFileRenameRules.Rename(keep, Path.Combine(root, "KEEP"), FailSecondMove, out var stranded)
+                    == OriginalFileRenameResult.Failed && stranded is null,
+                "第二步失败应报告失败并已改回");
+            Assert(Directory.GetDirectories(root, "keep").Single() == keep && File.Exists(Path.Combine(keep, "k.txt")),
+                "第二步失败后文件夹应恢复原名且内容保留");
+            Assert(!Directory.GetDirectories(root).Any(dir => Path.GetFileName(dir).Contains("~bl")), "不应留下临时文件夹");
+
+            // Second step and the move back both fail: the caller learns where the folder is.
+            calls = 0;
+            void FailAfterFirstMove(string from, string to)
+            {
+                if (++calls >= 2)
+                {
+                    throw new IOException("被占用");
+                }
+                Directory.Move(from, to);
+            }
+            Assert(OriginalFileRenameRules.Rename(keep, Path.Combine(root, "KEEP"), FailAfterFirstMove, out stranded)
+                    == OriginalFileRenameResult.Failed && stranded is not null && Directory.Exists(stranded),
+                "改回也失败时应告知文件夹当前所在的临时名");
+            Directory.Move(stranded!, keep);
+
+            // A box that already maps the new path keeps only the renamed mapping.
+            var gone = Path.Combine(root, "后来的名字.txt");
+            var source2 = Path.Combine(root, "先前.txt");
+            File.WriteAllText(source2, "s");
+            var boxC = new FileBoxState();
+            var staleMapping = new FileMappingState { Path = gone };
+            var liveMapping = new FileMappingState { Path = source2 };
+            boxC.Items.AddRange([staleMapping, liveMapping]);
+            boxC.AutoCollectExcludedPaths.AddRange([gone, source2]);
+            Assert(OriginalFileRenameRules.Rename(source2, gone) == OriginalFileRenameResult.Renamed, "改成失效项的名字应可改名");
+            OriginalFileRenameRules.RewritePaths([boxC], source2, gone);
+            Assert(boxC.Items.Count == 1 && ReferenceEquals(boxC.Items[0], liveMapping) && liveMapping.Path == gone,
+                "同一收纳盒应只保留刚改名的那条映射");
+            Assert(boxC.AutoCollectExcludedPaths.Count == 1 && boxC.AutoCollectExcludedPaths[0] == gone,
+                "不自动收纳记录应去重");
+
+            // A stale folder mapping saved with a trailing separator is the same entry.
+            var oldDir = Path.Combine(root, "旧目录");
+            var newDir = Path.Combine(root, "新目录");
+            Directory.CreateDirectory(oldDir);
+            var boxD = new FileBoxState();
+            var staleDir = new FileMappingState { Path = newDir + Path.DirectorySeparatorChar };
+            var liveDir = new FileMappingState { Path = oldDir };
+            boxD.Items.AddRange([staleDir, liveDir]);
+            boxD.AutoCollectExcludedPaths.AddRange([newDir + Path.DirectorySeparatorChar, oldDir]);
+            Assert(OriginalFileRenameRules.Rename(oldDir, newDir) == OriginalFileRenameResult.Renamed, "文件夹应可改名");
+            OriginalFileRenameRules.RewritePaths([boxD], oldDir, newDir);
+            Assert(boxD.Items.Count == 1 && ReferenceEquals(boxD.Items[0], liveDir),
+                "末尾带分隔符的同一路径也应去重");
+            Assert(boxD.AutoCollectExcludedPaths.Count == 1, "末尾带分隔符的不自动收纳记录也应去重");
+
             // A source that vanished reports failure.
             Assert(OriginalFileRenameRules.Rename(Path.Combine(root, "不存在.txt"), Path.Combine(root, "x.txt")) == OriginalFileRenameResult.Failed,
                 "原文件不存在时应失败");

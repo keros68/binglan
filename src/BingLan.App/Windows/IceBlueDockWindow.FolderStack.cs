@@ -23,7 +23,7 @@ public partial class IceBlueDockWindow
 
     private string? _folderStackClosedKey;
     private long _folderStackClosedAt;
-    private bool _folderStackLoading;
+    private int _folderStackLoading;
 
     // NotFolder: a file or a missing target, opened the usual way so its own messages apply.
     private sealed record FolderStackRead(bool NotFolder, LauncherDirectoryListing? Listing);
@@ -56,14 +56,21 @@ public partial class IceBlueDockWindow
         var (generation, token) = BeginInvocation();
         CloseActionHint();
         FolderStackRead? read;
+        // Not disposed here: the read can outlive this method after a timeout, and it still
+        // reads the token. The source holds no timer, so leaving it to the collector is safe.
+        var readCts = CancellationTokenSource.CreateLinkedTokenSource(token);
+        var readToken = readCts.Token;
         // Between two levels no menu is open; keep a smart-hidden dock shown meanwhile.
-        _folderStackLoading = true;
+        // A count, so a superseded read finishing late does not end a newer one's hold.
+        _folderStackLoading++;
         try
         {
-            read = await Task.Run(() => ReadFolderStack(path, token), token).WaitAsync(FolderStackReadTimeout, token);
+            read = await Task.Run(() => ReadFolderStack(path, readToken), readToken)
+                .WaitAsync(FolderStackReadTimeout, token);
         }
         catch (TimeoutException)
         {
+            readCts.Cancel();
             read = null;
         }
         catch (OperationCanceledException)
@@ -72,14 +79,23 @@ public partial class IceBlueDockWindow
         }
         finally
         {
-            _folderStackLoading = false;
+            _folderStackLoading--;
         }
         if (!IsInvocationCurrent(generation) || !anchor.IsVisible)
         {
             return;
         }
 
-        if (read is { NotFolder: true })
+        // A slow location says so and leaves the choice to the user. The path could be a file
+        // as well as a folder, so the button opens it the usual way: a file with its program,
+        // a folder in Explorer.
+        if (read is null)
+        {
+            var name = parents.Count == 0 ? DisplayNameOf(item) : Path.GetFileName(path);
+            ShowActionHint($"“{name}”读取较慢，未列出内容", anchor, "直接打开", () => OpenFolderStackEntry(path, anchor));
+            return;
+        }
+        if (read.NotFolder)
         {
             if (parents.Count == 0)
             {
@@ -91,13 +107,13 @@ public partial class IceBlueDockWindow
             }
             return;
         }
-        var name = parents.Count == 0 ? DisplayNameOf(item) : Path.GetFileName(path);
-        if (read?.Listing is not { Error: null } listing)
+        if (read.Listing is not { Error: null } listing)
         {
-            var message = read is null
-                ? $"读取“{name}”超时"
-                : read.Listing?.Error ?? "文件夹暂时无法访问";
-            ShowActionHint(message, anchor, "在资源管理器中打开", () => OpenFolderStackEntry(path, anchor));
+            ShowActionHint(
+                read.Listing?.Error ?? "文件夹暂时无法访问",
+                anchor,
+                "在资源管理器中打开",
+                () => OpenFolderStackEntry(path, anchor));
             return;
         }
 
@@ -160,8 +176,13 @@ public partial class IceBlueDockWindow
         menu.Closed += (_, _) =>
         {
             iconCts.Cancel();
-            _folderStackClosedKey = item.Key;
-            _folderStackClosedAt = Environment.TickCount64;
+            // Only a press on this same pin closes the stack for good; the click that follows
+            // that press is then ignored. Esc or a click elsewhere leaves the next click alone.
+            if (Mouse.LeftButton == MouseButtonState.Pressed && anchor.IsMouseOver)
+            {
+                _folderStackClosedKey = item.Key;
+                _folderStackClosedAt = Environment.TickCount64;
+            }
         };
         menu.IsOpen = true;
         foreach (var pending in pendingIcons)

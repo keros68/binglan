@@ -4320,7 +4320,7 @@ public partial class IceBlueDockWindow : Window
                     revealDepth,
                     edge),
             PointerOverDock: pointerOverDock,
-            InteractionActive: _menuOpen || _folderStackLoading || _hintOpen || _dragging || _externalDragActive
+            InteractionActive: _menuOpen || _folderStackLoading > 0 || _hintOpen || _dragging || _externalDragActive
                 || _windowPreview.IsActive || ShellSurfaceService.IsShellMenuInteractionActive
                 || now < _attentionRevealUntil || now < _handleRevealUntil,
             OverlapIsMaximizedWindow: effectiveOverlapMaximized);

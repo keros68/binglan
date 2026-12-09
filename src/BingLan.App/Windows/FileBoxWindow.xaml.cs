@@ -1836,17 +1836,41 @@ public partial class FileBoxWindow : WidgetWindowBase
     /// </summary>
     internal async Task<bool> RenameOriginalAsync(FileTile tile)
     {
-        if (_renamingOriginal)
+        if (_renamingOriginal || _deletingOriginal)
         {
             return false;
         }
 
         var oldPath = tile.Path;
-        var isDirectory = Directory.Exists(oldPath);
-        var block = OriginalFileRenameRules.Check(
-            oldPath,
-            isDirectory || File.Exists(oldPath),
-            RecycleBin.ProtectedFolders());
+        (bool Exists, bool IsDirectory) probe;
+        _renamingOriginal = true;
+        try
+        {
+            // An offline network path can take long to answer, so the check runs off the UI thread.
+            probe = await Task.Run(() =>
+            {
+                var directory = Directory.Exists(oldPath);
+                return (directory || File.Exists(oldPath), directory);
+            }).WaitAsync(RenameProbeTimeout);
+        }
+        catch (TimeoutException)
+        {
+            StatusText.Text = "此位置暂时无法访问，请稍后再试";
+            return false;
+        }
+        finally
+        {
+            _renamingOriginal = false;
+        }
+
+        // The box may have closed, or the item gone, while the check ran.
+        if (_closeCts.IsCancellationRequested || !State.Items.Any(mapping => mapping.Id == tile.Mapping.Id))
+        {
+            return false;
+        }
+
+        var isDirectory = probe.IsDirectory;
+        var block = OriginalFileRenameRules.Check(oldPath, probe.Exists, RecycleBin.ProtectedFolders());
         if (block != OriginalFileRenameBlock.None)
         {
             StatusText.Text = OriginalFileRenameRules.Describe(block);
@@ -1886,9 +1910,15 @@ public partial class FileBoxWindow : WidgetWindowBase
 
         _renamingOriginal = true;
         OriginalFileRenameResult result;
+        string? strandedPath = null;
         try
         {
-            result = await Task.Run(() => OriginalFileRenameRules.Rename(oldPath, newPath));
+            result = await Task.Run(() =>
+            {
+                var outcome = OriginalFileRenameRules.Rename(oldPath, newPath, Directory.Move, out var stranded);
+                strandedPath = stranded;
+                return outcome;
+            });
         }
         finally
         {
@@ -1898,29 +1928,47 @@ public partial class FileBoxWindow : WidgetWindowBase
         {
             StatusText.Text = result == OriginalFileRenameResult.NameTaken
                 ? $"已有名为“{Path.GetFileName(newPath)}”的项目，未重命名"
-                : "未能重命名，文件可能正在使用或没有权限";
+                : strandedPath is not null
+                    ? $"未能重命名，文件夹暂时名为“{Path.GetFileName(strandedPath)}”，请在资源管理器中改回“{Path.GetFileName(oldPath)}”"
+                    : "未能重命名，文件可能正在使用或没有权限";
             return false;
         }
 
-        // Rewrite before anything else awaits, so the desktop watcher's next pass already
-        // sees the new path as mapped instead of importing it again.
-        CaptureState();
+        // The rename is done; rewrite before any further await, so the desktop watcher's next
+        // pass already sees the new path as mapped instead of importing it again.
+        // Every open box first saves its visible tiles into its state, so the rewrite (which
+        // may also drop duplicates) is not undone by a later capture.
+        // The file is renamed either way; a box closed meanwhile still gets its mappings rewritten.
+        var open = !_closeCts.IsCancellationRequested;
+        var others = OtherBoxes();
+        if (open)
+        {
+            CaptureState();
+        }
+        foreach (var other in others)
+        {
+            other.CaptureState();
+        }
         OriginalFileRenameRules.RewritePaths(AllBoxStates(), oldPath, newPath);
-        ReloadItems();
-        foreach (var other in OtherBoxes())
+        foreach (var other in others)
         {
             other.ReloadAfterOriginalRename();
         }
         NotifyStateChanged();
-        StatusText.Text = $"已重命名为“{FileMappingService.GetDisplayName(newPath)}”";
+        if (open)
+        {
+            ReloadItems();
+            PruneSelection();
+            StatusText.Text = $"已重命名为“{FileMappingService.GetDisplayName(newPath)}”";
+        }
         return true;
     }
 
     /// <summary>Redraws the visible tab after another box renamed an original it maps.</summary>
     internal void ReloadAfterOriginalRename()
     {
-        CaptureState();
         ReloadItems();
+        PruneSelection();
     }
 
     internal void RenameMapping(FileTile tile, string displayName)
@@ -2434,6 +2482,7 @@ public partial class FileBoxWindow : WidgetWindowBase
 
     private bool _deletingOriginal;
     private bool _renamingOriginal;
+    private static readonly TimeSpan RenameProbeTimeout = TimeSpan.FromSeconds(2);
 
     /// <summary>
     /// Moves the item's original to the Recycle Bin after the user confirms, then removes
@@ -2441,7 +2490,7 @@ public partial class FileBoxWindow : WidgetWindowBase
     /// </summary>
     internal async Task<bool> DeleteOriginalAsync(FileTile tile)
     {
-        if (_deletingOriginal || !IsDeleteOriginalsEnabled())
+        if (_deletingOriginal || _renamingOriginal || !IsDeleteOriginalsEnabled())
         {
             return false;
         }
@@ -2514,7 +2563,7 @@ public partial class FileBoxWindow : WidgetWindowBase
     /// </summary>
     internal async Task<int> DeleteOriginalsAsync(IReadOnlyList<FileTile> tiles)
     {
-        if (_deletingOriginal || !IsDeleteOriginalsEnabled() || tiles.Count == 0)
+        if (_deletingOriginal || _renamingOriginal || !IsDeleteOriginalsEnabled() || tiles.Count == 0)
         {
             return 0;
         }
