@@ -387,11 +387,11 @@ public partial class TopBarWindow
         });
         _lyricsFlyout = flyout;
 
+        // Open first: the content update skips a flyout that is not open.
+        flyout.IsOpen = true;
         var snapshot = _environment.ReadMediaSnapshot();
         var currentLine = ResolveCurrentFlyoutLyricLine(snapshot);
         UpdateLyricsFlyoutContent(snapshot, currentLine, _environment.ReadCurrentLyricSourceLabel());
-
-        flyout.IsOpen = true;
         OnFlyoutOpened();
     }
 

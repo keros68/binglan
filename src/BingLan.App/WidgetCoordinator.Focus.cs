@@ -207,10 +207,12 @@ public sealed partial class WidgetCoordinator
 
         var anyEditing = _windows.OfType<FocusWidgetWindow>()
             .Any(win => !win.IsClosingOrClosed && win.IsVisible && win.IsInlineEditing);
+        // An unacknowledged alert keeps its "时间到" text, but needs the 1 s tick only while
+        // the card is still breathing.
         var nextInterval = FocusAssistantRules.ResolveTimerInterval(
             _state.FocusAssistant,
             now,
-            _focusAlertActive,
+            _focusAlertActive && now - _focusAlertStartedAt < FocusAssistantRules.AlertBreathDuration,
             _focusAlertLiftedWindow is not null,
             anyEditing);
 
@@ -454,10 +456,11 @@ public sealed partial class WidgetCoordinator
         }
 
         ReleaseActiveFocusAlertLifts();
+        // Hiding the card ends its alert; showing it again later must not bring back a stale one.
+        _focusAlertActive = false;
 
         if (disposing)
         {
-            _focusAlertActive = false;
             _focusAlertTone?.Dispose();
             _focusAlertTone = null;
         }

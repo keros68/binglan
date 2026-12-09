@@ -95,8 +95,9 @@ internal static class LocalLyricsReader
                 return LyricDocument.Empty;
             }
 
-            using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
-            var text = reader.ReadToEnd();
+            var bytes = new byte[stream.Length];
+            stream.ReadExactly(bytes);
+            var text = LocalLyricsRules.DecodeLyricBytes(bytes);
             var document = LyricParserRules.Parse(text);
             return document.HasLines && !LyricParserRules.IsPlaceholder(document)
                 ? document

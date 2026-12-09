@@ -407,6 +407,17 @@ internal static class FocusAssistantTests
 
         // IsReminderDue inside quiet hours returns false and defers NextAt to 08:00.
         var reminder = state.Reminders[0];
+        Check(reminder.Name == "喝水" && reminder.Paused && reminder.NextAt is null,
+            "自带的喝水提醒应默认暂停，用户启动后才计时");
+        reminder.Paused = false;
+
+        // A reminder still ahead keeps its time during quiet hours.
+        var startedEarly = new DateTimeOffset(2026, 6, 2, 7, 45, 0, offset);
+        reminder.NextAt = startedEarly.AddMinutes(45);
+        Check(!FocusAssistantRules.IsReminderDue(state, reminder, startedEarly.AddMinutes(1))
+            && reminder.NextAt == startedEarly.AddMinutes(45),
+            "静默时段内尚未到期的提醒应保持原时间，不得提前到 08:00");
+
         reminder.NextAt = new DateTimeOffset(2026, 6, 1, 22, 30, 0, offset);
         var atNight = new DateTimeOffset(2026, 6, 1, 23, 0, 0, offset);
         Check(!FocusAssistantRules.IsReminderDue(state, reminder, atNight)

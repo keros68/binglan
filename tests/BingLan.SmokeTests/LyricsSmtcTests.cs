@@ -18,6 +18,29 @@ internal static class LyricsSmtcTests
         ParsesLrclibResponsesAndBuildsHttpsUris();
         ValidatesLocalLyricsPathsAndMatchesFiles();
         EnforcesDefaultOffAndThemeExclusion();
+        DecodesLyricFilesWithoutByteOrderMark();
+    }
+
+    private static void DecodesLyricFilesWithoutByteOrderMark()
+    {
+        const string text = "[00:12.00]第一行歌词";
+        System.Text.Encoding.RegisterProvider(System.Text.CodePagesEncodingProvider.Instance);
+        var gbk = System.Text.Encoding.GetEncoding(54936).GetBytes(text);
+        Assert(LocalLyricsRules.DecodeLyricBytes(gbk) == text, "无 BOM 的 GB18030 歌词应正确解码");
+        var utf8 = System.Text.Encoding.UTF8.GetBytes(text);
+        Assert(LocalLyricsRules.DecodeLyricBytes(utf8) == text, "无 BOM 的 UTF-8 歌词应正确解码");
+        var utf8Bom = new byte[] { 0xEF, 0xBB, 0xBF }.Concat(utf8).ToArray();
+        Assert(LocalLyricsRules.DecodeLyricBytes(utf8Bom) == text, "带 BOM 的 UTF-8 歌词应去掉 BOM");
+        var utf16 = new byte[] { 0xFF, 0xFE }.Concat(System.Text.Encoding.Unicode.GetBytes(text)).ToArray();
+        Assert(LocalLyricsRules.DecodeLyricBytes(utf16) == text, "UTF-16 歌词应按 BOM 解码");
+        var utf32Le = new System.Text.UTF32Encoding(false, true).GetPreamble()
+            .Concat(new System.Text.UTF32Encoding(false, false).GetBytes(text)).ToArray();
+        Assert(LocalLyricsRules.DecodeLyricBytes(utf32Le) == text, "UTF-32 LE 歌词应按 BOM 解码，不能误判为 UTF-16");
+        var utf32Be = new System.Text.UTF32Encoding(true, true).GetPreamble()
+            .Concat(new System.Text.UTF32Encoding(true, false).GetBytes(text)).ToArray();
+        Assert(LocalLyricsRules.DecodeLyricBytes(utf32Be) == text, "UTF-32 BE 歌词应按 BOM 解码");
+        var document = LyricParserRules.Parse(LocalLyricsRules.DecodeLyricBytes(gbk));
+        Assert(document.HasLines && document.Lines[0].Text == "第一行歌词", "GB18030 歌词解码后应能解析");
     }
 
     private static void ParsesLrcAndYrcTimestamps()

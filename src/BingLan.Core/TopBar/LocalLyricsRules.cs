@@ -11,6 +11,49 @@ public static class LocalLyricsRules
     public const int MaxFileSizeBytes = 512 * 1024;
     public const int MaxEnumeratedFiles = 2000;
 
+    private const int Gb18030CodePage = 54936;
+    private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+
+    /// <summary>
+    /// Decodes a lyric file: a byte-order mark decides when present, otherwise strict UTF-8,
+    /// and text that is not valid UTF-8 is read as GB18030, the encoding of the many Chinese
+    /// <c>.lrc</c> files saved without a mark.
+    /// </summary>
+    public static string DecodeLyricBytes(byte[] bytes)
+    {
+        ArgumentNullException.ThrowIfNull(bytes);
+        if (bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF)
+        {
+            return Encoding.UTF8.GetString(bytes, 3, bytes.Length - 3);
+        }
+        // UTF-32 marks first: the little-endian one starts with the UTF-16 mark.
+        if (bytes.Length >= 4 && bytes[0] == 0xFF && bytes[1] == 0xFE && bytes[2] == 0 && bytes[3] == 0)
+        {
+            return new UTF32Encoding(bigEndian: false, byteOrderMark: false).GetString(bytes, 4, bytes.Length - 4);
+        }
+        if (bytes.Length >= 4 && bytes[0] == 0 && bytes[1] == 0 && bytes[2] == 0xFE && bytes[3] == 0xFF)
+        {
+            return new UTF32Encoding(bigEndian: true, byteOrderMark: false).GetString(bytes, 4, bytes.Length - 4);
+        }
+        if (bytes.Length >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE)
+        {
+            return Encoding.Unicode.GetString(bytes, 2, bytes.Length - 2);
+        }
+        if (bytes.Length >= 2 && bytes[0] == 0xFE && bytes[1] == 0xFF)
+        {
+            return Encoding.BigEndianUnicode.GetString(bytes, 2, bytes.Length - 2);
+        }
+        try
+        {
+            return StrictUtf8.GetString(bytes);
+        }
+        catch (DecoderFallbackException)
+        {
+            Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+            return Encoding.GetEncoding(Gb18030CodePage).GetString(bytes);
+        }
+    }
+
     private static readonly char[] InvalidFileNameCharacters =
     [
         '<', '>', ':', '"', '/', '\\', '|', '?', '*'

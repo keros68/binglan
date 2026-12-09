@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <cstring>
 #include <deque>
+#include <memory>
 #include <mutex>
 #include <thread>
 
@@ -158,33 +159,30 @@ namespace
     bool WaitAsyncWithStop(TAsync const& operation, int maxWaitMs = 2000) noexcept
     {
         constexpr int kSliceMs = 50;
-        int elapsed = 0;
-        while (elapsed < maxWaitMs)
+        try
         {
-            if (g_stopRequested.load(std::memory_order_acquire))
+            // An operation's Completed handler may be assigned only once (wait_for assigns
+            // one on every call), so a single handler signals an event and the loop waits on
+            // that event in slices while it watches the stop flag. The event is shared with
+            // the handler, which can still run after this function has given up.
+            auto done = std::make_shared<winrt::handle>(
+                winrt::check_pointer(::CreateEventW(nullptr, TRUE, FALSE, nullptr)));
+            operation.Completed([done](auto&&, AsyncStatus) noexcept { ::SetEvent(done->get()); });
+            for (int elapsed = 0; elapsed < maxWaitMs; elapsed += kSliceMs)
             {
-                try { operation.Cancel(); } catch (...) {}
-                return false;
-            }
-
-            try
-            {
-                const auto status = operation.wait_for(std::chrono::milliseconds(kSliceMs));
-                if (status == AsyncStatus::Completed)
+                if (g_stopRequested.load(std::memory_order_acquire))
                 {
-                    return true;
+                    break;
                 }
-                if (status != AsyncStatus::Started)
+                if (::WaitForSingleObject(done->get(), static_cast<DWORD>(kSliceMs)) == WAIT_OBJECT_0)
                 {
-                    return false;
+                    return operation.Status() == AsyncStatus::Completed;
                 }
             }
-            catch (...)
-            {
-                return false;
-            }
-
-            elapsed += kSliceMs;
+        }
+        catch (...)
+        {
+            return false;
         }
 
         try { operation.Cancel(); } catch (...) {}

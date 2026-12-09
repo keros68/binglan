@@ -104,11 +104,14 @@ public static class FocusAssistantRules
         state.Reminders ??= [];
         if (state.Reminders.Count == 0)
         {
+            // The card always lists one reminder; the starter one waits until the user starts
+            // it, so a card used only for the countdown or pomodoro never fires it.
             state.Reminders.Add(new FocusReminder
             {
                 Name = "喝水",
                 IntervalMinutes = 45,
-                DayKey = DayKey(now)
+                DayKey = DayKey(now),
+                Paused = true
             });
         }
         if (state.Reminders.Count > MaxReminders)
@@ -595,16 +598,17 @@ public static class FocusAssistantRules
     {
         ArgumentNullException.ThrowIfNull(state);
         ArgumentNullException.ThrowIfNull(reminder);
-        if (reminder.Paused || reminder.NextAt is not { } next)
+        if (reminder.Paused || reminder.NextAt is not { } next || now < next)
         {
             return false;
         }
+        // Only a reminder that is due waits out quiet hours; one still ahead keeps its time.
         if (IsQuietHour(state, now.Hour))
         {
             reminder.NextAt = DeferPastQuietHours(now);
             return false;
         }
-        return now >= next;
+        return true;
     }
 
     // ---- Alert elevation policy ----
