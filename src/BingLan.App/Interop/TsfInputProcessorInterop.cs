@@ -55,14 +55,144 @@ internal static class TsfInputProcessorInterop
     private static readonly Guid ProfileActivationSinkIid =
         new("71c6e74e-0f28-11d8-a82a-00065b84435c");
 
-    private static object CreateComObject(Guid clsid)
+    private static readonly Lazy<Type?> ThreadMgrType = new(() => Type.GetTypeFromCLSID(ThreadMgrClsid));
+    private static readonly Lazy<Type?> InputProcessorProfilesType = new(() => Type.GetTypeFromCLSID(InputProcessorProfilesClsid));
+
+    [ThreadStatic]
+    private static ThreadSession? _threadSession;
+    private static int _sessionCreations;
+
+    internal static int CachedSessionCreationsForDiagnostics => Volatile.Read(ref _sessionCreations);
+
+    private static object CreateComObject(Type? type, Guid clsid)
     {
         // Activator keeps the RCW a plain __ComObject; the interface cast below asks the
         // QueryInterface that matters, sidestepping ComImport coclass quirks.
-        var type = Type.GetTypeFromCLSID(clsid)
-            ?? throw new InvalidOperationException($"TSF 类 {clsid} 不可用");
+        if (type is null)
+        {
+            throw new InvalidOperationException($"TSF 类 {clsid} 不可用");
+        }
         return Activator.CreateInstance(type)
             ?? throw new InvalidOperationException($"TSF 类 {clsid} 创建失败");
+    }
+
+    private sealed class ThreadSession : IDisposable
+    {
+        internal ITfThreadMgr ThreadMgr { get; }
+        internal object Profiles { get; }
+        internal ITfInputProcessorProfileMgr ProfileManager { get; }
+        internal ITfInputProcessorProfiles ProfileDescriptions { get; }
+        private bool _disposed;
+
+        internal ThreadSession(ITfThreadMgr threadMgr, object profiles)
+        {
+            ThreadMgr = threadMgr;
+            Profiles = profiles;
+            ProfileManager = (ITfInputProcessorProfileMgr)profiles;
+            ProfileDescriptions = (ITfInputProcessorProfiles)profiles;
+        }
+
+        public void Dispose()
+        {
+            if (_disposed)
+            {
+                return;
+            }
+            _disposed = true;
+            try
+            {
+                ThreadMgr.Deactivate();
+            }
+            catch (Exception ex) when (ex is COMException or InvalidCastException or InvalidOperationException)
+            {
+                Debug.WriteLine($"释放 TSF 线程激活失败：{ex.Message}");
+            }
+            ReleaseComObjectSafe(Profiles);
+            ReleaseComObjectSafe(ThreadMgr);
+        }
+    }
+
+    private static ThreadSession CreateSession()
+    {
+        var threadMgr = (ITfThreadMgr)CreateComObject(ThreadMgrType.Value, ThreadMgrClsid);
+        var activated = false;
+        object? profiles = null;
+        try
+        {
+            threadMgr.Activate(out _);
+            activated = true;
+            profiles = CreateComObject(InputProcessorProfilesType.Value, InputProcessorProfilesClsid);
+            var session = new ThreadSession(threadMgr, profiles);
+            Interlocked.Increment(ref _sessionCreations);
+            return session;
+        }
+        catch
+        {
+            if (profiles is not null)
+            {
+                ReleaseComObjectSafe(profiles);
+            }
+            if (activated)
+            {
+                try
+                {
+                    threadMgr.Deactivate();
+                }
+                catch (Exception ex) when (ex is COMException or InvalidCastException or InvalidOperationException)
+                {
+                    Debug.WriteLine($"清理 TSF 线程激活失败：{ex.Message}");
+                }
+            }
+            ReleaseComObjectSafe(threadMgr);
+            throw;
+        }
+    }
+
+    private static T WithThreadSession<T>(Func<ThreadSession, T> action)
+    {
+        if (Thread.CurrentThread.GetApartmentState() == ApartmentState.STA)
+        {
+            var session = _threadSession ??= CreateSession();
+            try
+            {
+                return action(session);
+            }
+            catch (Exception ex) when (ex is COMException or InvalidCastException or InvalidOperationException)
+            {
+                ReleaseThreadCache();
+                throw;
+            }
+        }
+
+        using var transient = CreateSession();
+        return action(transient);
+    }
+
+    /// <summary>
+    /// Releases the cached STA-thread TSF COM objects for the calling thread. Call during
+    /// application shutdown (or tests) to deterministically release RCWs.
+    /// </summary>
+    internal static void ReleaseThreadCache()
+    {
+        var session = _threadSession;
+        _threadSession = null;
+        session?.Dispose();
+    }
+
+    private static void ReleaseComObjectSafe(object? comObject)
+    {
+        if (comObject is null || !Marshal.IsComObject(comObject))
+        {
+            return;
+        }
+        try
+        {
+            Marshal.ReleaseComObject(comObject);
+        }
+        catch (Exception ex) when (ex is COMException or InvalidComObjectException or InvalidOperationException)
+        {
+            Debug.WriteLine($"释放 TSF COM 对象失败：{ex.Message}");
+        }
     }
 
     [ComImport, Guid("aa80e801-2021-11d2-93e0-0060b067b86e")]
@@ -145,21 +275,17 @@ internal static class TsfInputProcessorInterop
     {
         try
         {
-            var threadMgr = (ITfThreadMgr)CreateComObject(ThreadMgrClsid);
-            threadMgr.Activate(out _);
-            try
+            return WithThreadSession(static session =>
             {
-                var profiles = CreateComObject(InputProcessorProfilesClsid);
-                var manager = (ITfInputProcessorProfileMgr)profiles;
                 var category = KeyboardCategory;
-                if (manager.GetActiveProfile(ref category, out var profile) != 0)
+                if (session.ProfileManager.GetActiveProfile(ref category, out var profile) != 0)
                 {
                     return default;
                 }
 
                 if (profile.ProfileType == ProfileTypeInputProcessor)
                 {
-                    var name = ReadProfileDescription((ITfInputProcessorProfiles)profiles, ref profile);
+                    var name = ReadProfileDescription(session.ProfileDescriptions, ref profile);
                     var key = TopBarModuleRules.BuildInputMethodKey(
                         isInputProcessor: true,
                         profile.LanguageId,
@@ -177,11 +303,7 @@ internal static class TsfInputProcessorInterop
                     Guid.Empty,
                     layout);
                 return new ActiveProfileSnapshot(layoutKey, null, IsInputProcessor: false, profile.LanguageId, layout);
-            }
-            finally
-            {
-                threadMgr.Deactivate();
-            }
+            });
         }
         catch (Exception ex) when (ex is COMException or InvalidCastException or InvalidOperationException)
         {
@@ -207,13 +329,10 @@ internal static class TsfInputProcessorInterop
     {
         try
         {
-            var threadMgr = (ITfThreadMgr)CreateComObject(ThreadMgrClsid);
-            threadMgr.Activate(out _);
-            try
+            return WithThreadSession(session =>
             {
-                var profiles = CreateComObject(InputProcessorProfilesClsid);
-                var manager = (ITfInputProcessorProfileMgr)profiles;
-                var descriptions = (ITfInputProcessorProfiles)profiles;
+                var manager = session.ProfileManager;
+                var descriptions = session.ProfileDescriptions;
 
                 var activeKey = string.Empty;
                 var category = KeyboardCategory;
@@ -310,11 +429,7 @@ internal static class TsfInputProcessorInterop
                 }
 
                 return TopBarModuleRules.NormalizeInputMethodOptions(raw);
-            }
-            finally
-            {
-                threadMgr.Deactivate();
-            }
+            });
         }
         catch (Exception ex) when (ex is COMException or InvalidCastException or InvalidOperationException)
         {
@@ -332,12 +447,9 @@ internal static class TsfInputProcessorInterop
     {
         try
         {
-            var threadMgr = (ITfThreadMgr)CreateComObject(ThreadMgrClsid);
-            threadMgr.Activate(out _);
-            try
+            return WithThreadSession(session =>
             {
-                var profiles = CreateComObject(InputProcessorProfilesClsid);
-                var manager = (ITfInputProcessorProfileMgr)profiles;
+                var manager = session.ProfileManager;
                 var profileType = option.IsInputProcessor ? ProfileTypeInputProcessor : ProfileTypeKeyboardLayout;
                 var clsid = option.IsInputProcessor ? option.Clsid : Guid.Empty;
                 var profileGuid = option.IsInputProcessor ? option.ProfileGuid : Guid.Empty;
@@ -380,11 +492,7 @@ internal static class TsfInputProcessorInterop
                 }
 
                 return hr == 0;
-            }
-            finally
-            {
-                threadMgr.Deactivate();
-            }
+            });
         }
         catch (Exception ex) when (ex is COMException or InvalidCastException or InvalidOperationException)
         {
@@ -401,23 +509,30 @@ internal static class TsfInputProcessorInterop
     {
         try
         {
-            var threadMgr = (ITfThreadMgr)CreateComObject(ThreadMgrClsid);
-            threadMgr.Activate(out _);
+            var threadMgr = (ITfThreadMgr)CreateComObject(ThreadMgrType.Value, ThreadMgrClsid);
+            var activated = false;
             try
             {
+                threadMgr.Activate(out _);
+                activated = true;
                 var source = (ITfSource)threadMgr;
                 var sink = new ProfileActivationSink(onActivated);
                 var iid = ProfileActivationSinkIid;
                 if (source.AdviseSink(ref iid, sink, out var cookie) != 0)
                 {
                     threadMgr.Deactivate();
+                    ReleaseComObjectSafe(threadMgr);
                     return null;
                 }
                 return new ProfileActivationSubscription(threadMgr, source, sink, cookie);
             }
             catch
             {
-                threadMgr.Deactivate();
+                if (activated)
+                {
+                    threadMgr.Deactivate();
+                }
+                ReleaseComObjectSafe(threadMgr);
                 throw;
             }
         }
@@ -502,6 +617,7 @@ internal static class TsfInputProcessorInterop
             {
                 Debug.WriteLine($"释放 TSF 线程激活失败：{ex.Message}");
             }
+            ReleaseComObjectSafe(threadMgr);
             GC.KeepAlive(_sink);
         }
     }

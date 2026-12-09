@@ -440,7 +440,12 @@ internal sealed class DockAppBarController : IDisposable
             || _workAreaCheck.NeedsResubmit(workAreaEdge, stripInnerEdge))
         {
             data.Rectangle = ToNative(adjusted);
-            if (DockNativeMethods.SHAppBarMessage(DockNativeMethods.AbmSetPos, ref data) == 0)
+            nuint submitted;
+            using (UiDiagnostics.Measure("AppBar 提交位置"))
+            {
+                submitted = DockNativeMethods.SHAppBarMessage(DockNativeMethods.AbmSetPos, ref data);
+            }
+            if (submitted == 0)
             {
                 return null;
             }

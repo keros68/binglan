@@ -276,6 +276,10 @@ public sealed partial class TopBarWindow : Window
     private int _backdropSampleInFlight;
     private ColorContrastRules.SrgbColor? _sampledBackdrop;
     private bool? _lastAdaptiveDarkInk;
+    private bool _hasAppliedAdaptivePalette;
+    private bool _appliedAdaptiveHighContrast;
+    private bool? _appliedAdaptiveInkShadow;
+    private TopBarAdaptivePalette? _appliedAdaptivePalette;
     private TopBarAdaptivePalette _palette = BarAdaptiveInkRules.ResolveTopBarPalette(
         DesktopStyleRules.TopBar(new DesktopStyleState(), new TopBarState()),
         hasAcrylicBackdrop: true,
@@ -4378,6 +4382,9 @@ public sealed partial class TopBarWindow : Window
         {
             _backdropTimer.Stop();
             ModuleHeader.Effect = CenterHost.Effect = null;
+            _hasAppliedAdaptivePalette = false;
+            _appliedAdaptivePalette = null;
+            _appliedAdaptiveInkShadow = null;
             if (!frosted)
             {
                 _capsuleGlass?.Dispose();
@@ -4421,11 +4428,25 @@ public sealed partial class TopBarWindow : Window
             acrylic,
             _sampledBackdrop,
             _lastAdaptiveDarkInk);
+        var needsSampling = BarAdaptiveInkRules.NeedsBackdropSampling(glass.Surface);
+        var inkShadowDark = !highContrast && needsSampling ? (bool?)palette.UseDarkInk : null;
         _palette = palette;
-        _lastAdaptiveDarkInk = BarAdaptiveInkRules.NeedsBackdropSampling(glass.Surface)
-            ? palette.UseDarkInk
-            : null;
-        ModuleHeader.Effect = CenterHost.Effect = !highContrast && _lastAdaptiveDarkInk is { } usesDarkInk
+        _lastAdaptiveDarkInk = needsSampling ? palette.UseDarkInk : null;
+
+        if (_hasAppliedAdaptivePalette
+            && _appliedAdaptiveHighContrast == highContrast
+            && _appliedAdaptiveInkShadow == inkShadowDark
+            && (highContrast || Equals(_appliedAdaptivePalette, palette)))
+        {
+            return;
+        }
+
+        _hasAppliedAdaptivePalette = true;
+        _appliedAdaptiveHighContrast = highContrast;
+        _appliedAdaptiveInkShadow = inkShadowDark;
+        _appliedAdaptivePalette = palette;
+
+        ModuleHeader.Effect = CenterHost.Effect = inkShadowDark is { } usesDarkInk
             ? PopupGlassBackdrop.InkShadow(usesDarkInk)
             : null;
 

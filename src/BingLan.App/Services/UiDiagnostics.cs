@@ -52,8 +52,12 @@ internal static class UiDiagnostics
     private static readonly long[] Counts = new long[Names.Length];
     private static readonly long[] WindowStart = new long[Names.Length];
     private static readonly Stack<(DispatcherOperation Operation, long Started)> Running = new();
+    private static readonly Stack<(string Name, long Started)> ActiveSpans = new();
     private static DispatcherOperation? _current;
     private static long _currentStarted;
+    private static string? _activeSpanName;
+    private static long _activeSpanStarted;
+    private static int _uiThreadId;
     private static int _lastActivity = -1;
     private static long _answeredAt;
     private static string? _path;
@@ -85,21 +89,44 @@ internal static class UiDiagnostics
         }
     }
 
-    internal readonly struct Span(string name) : IDisposable
+    internal readonly struct Span : IDisposable
     {
-        private readonly long _startedAt = NowMilliseconds();
-        private readonly string _name = name;
+        private readonly long _startedAt;
+        private readonly string _name;
+        private readonly bool _trackedOnUiThread;
 
-        public void Dispose() =>
+        internal Span(string name)
+        {
+            _startedAt = NowMilliseconds();
+            _name = name;
+            _trackedOnUiThread = TryPushSpan(name, _startedAt);
+        }
+
+        public void Dispose()
+        {
+            if (_trackedOnUiThread)
+            {
+                PopSpan(_name);
+            }
             RecordSpan(_name, Math.Max(0, NowMilliseconds() - _startedAt));
+        }
     }
 
     internal static Span Measure(string name) => new(name);
+
+    internal static bool ShouldTrackOperations(string? envValue, bool isPreviewBuild) =>
+        envValue switch
+        {
+            "1" => true,
+            "0" => false,
+            _ => isPreviewBuild
+        };
 
     /// <summary>Starts the watchdog once; a later call only moves the log to that directory.</summary>
     internal static void Start(Dispatcher dispatcher, string dataDirectory, bool trackOperations = true)
     {
         _path = Path.Combine(dataDirectory, "stall.log");
+        Volatile.Write(ref _uiThreadId, dispatcher.Thread.ManagedThreadId);
         if (trackOperations && !_hooksAttached)
         {
             _hooksAttached = true;
@@ -197,6 +224,39 @@ internal static class UiDiagnostics
         }
     }
 
+    private static bool TryPushSpan(string name, long startedAt)
+    {
+        var uiThreadId = Volatile.Read(ref _uiThreadId);
+        if (uiThreadId == 0 || Environment.CurrentManagedThreadId != uiThreadId)
+        {
+            return false;
+        }
+        ActiveSpans.Push((name, startedAt));
+        PublishActiveSpan();
+        return true;
+    }
+
+    private static void PopSpan(string name)
+    {
+        while (ActiveSpans.Count > 0 && !ReferenceEquals(ActiveSpans.Pop().Name, name))
+        {
+        }
+        PublishActiveSpan();
+    }
+
+    private static void PublishActiveSpan()
+    {
+        if (ActiveSpans.TryPeek(out var top))
+        {
+            Volatile.Write(ref _activeSpanStarted, top.Started);
+            Volatile.Write(ref _activeSpanName, top.Name);
+        }
+        else
+        {
+            Volatile.Write(ref _activeSpanName, null);
+        }
+    }
+
     private static void OnPowerModeChanged(object? sender, PowerModeChangedEventArgs e)
     {
         if (e.Mode is PowerModes.Suspend or PowerModes.Resume)
@@ -214,7 +274,7 @@ internal static class UiDiagnostics
         long lastFloodLog = -FloodLogIntervalMs;
         var cpuAt = windowBegan;
         var cpuTime = CpuTime();
-        Write($"监测启动：冰蓝 {StartupLog.BuildVersion}，Windows {Environment.OSVersion.Version}");
+        Write($"监测启动：冰蓝 {StartupLog.BuildVersion}，Windows {Environment.OSVersion.Version}（{(_hooksAttached ? "调度追踪已开启" : "调度追踪未开启")}）");
 
         while (!_stopping && !dispatcher.HasShutdownStarted)
         {
@@ -284,26 +344,33 @@ internal static class UiDiagnostics
             _hooksAttached,
             Volatile.Read(ref _lastActivity),
             Volatile.Read(ref _currentStarted),
-            NowMilliseconds());
+            NowMilliseconds(),
+            Volatile.Read(ref _activeSpanName),
+            Volatile.Read(ref _activeSpanStarted));
 
     internal static string FormatDescription(
         DispatcherOperation? operation,
         bool hooksAttached,
         int lastActivity,
         long currentStarted,
-        long now)
+        long now,
+        string? activeSpan = null,
+        long activeSpanStarted = 0)
     {
         var lastText = lastActivity >= 0 && lastActivity < Names.Length
             ? $"，最近计数路径：{Names[lastActivity]}"
             : string.Empty;
+        var spanText = !string.IsNullOrEmpty(activeSpan)
+            ? $"，正在段：{activeSpan}（已运行 {Math.Max(0, now - activeSpanStarted) / 1000.0:0.0} 秒）"
+            : string.Empty;
         if (operation is null)
         {
             return hooksAttached
-                ? $"不在调度任务中（处理 Windows 消息或回调）{lastText}"
-                : $"未启用调度追踪{lastText}";
+                ? $"不在调度任务中（处理 Windows 消息或回调）{spanText}{lastText}"
+                : $"未启用调度追踪{spanText}{lastText}";
         }
         var elapsed = Math.Max(0, now - currentStarted);
-        return $"正在执行 {OperationName(operation)}（{operation.Priority}，已运行 {elapsed / 1000.0:0.0} 秒）{lastText}";
+        return $"正在执行 {OperationName(operation)}（{operation.Priority}，已运行 {elapsed / 1000.0:0.0} 秒）{spanText}{lastText}";
     }
 
     internal static long NowMilliseconds() =>

@@ -200,6 +200,7 @@ public partial class IceBlueDockWindow : Window
     private int _backdropSampleInFlight;
     private ColorContrastRules.SrgbColor? _sampledBackdrop;
     private bool? _lastAdaptiveDarkInk;
+    private DockAdaptiveColors? _appliedAdaptiveColors;
 
     internal IceBlueDockWindow(DockState state, DesktopStyleState? style = null, DockRuntime? runtime = null)
     {
@@ -1879,6 +1880,7 @@ public partial class IceBlueDockWindow : Window
         {
             _sampledBackdrop = null;
             _lastAdaptiveDarkInk = null;
+            _appliedAdaptiveColors = null;
             _backdropTimer.Stop();
             Resources.Remove("DockRunningDotBrush");
             Resources.Remove("DockSurfaceBorderBrush");
@@ -1909,7 +1911,12 @@ public partial class IceBlueDockWindow : Window
             needsSampling ? _sampledBackdrop : null,
             needsSampling ? _lastAdaptiveDarkInk : null);
         _lastAdaptiveDarkInk = needsSampling ? adaptive.UseDarkInk : null;
+        if (Equals(_appliedAdaptiveColors, adaptive))
+        {
+            return;
+        }
 
+        _appliedAdaptiveColors = adaptive;
         Resources["DockRunningDotBrush"] = CreateFrozenBrush(adaptive.RunningDot);
         Resources["DockSurfaceBorderBrush"] = CreateFrozenBrush(adaptive.Border);
         Resources["DockDividerBrush"] = CreateFrozenBrush(adaptive.Divider);

@@ -413,6 +413,7 @@ public partial class App : System.Windows.Application
         Services.UiDiagnostics.Stop();
         Services.RuntimeDiagnostics.Stop();
         _coordinator?.Dispose();
+        Interop.TsfInputProcessorInterop.ReleaseThreadCache();
         _singleInstanceGate?.Dispose();
         base.OnExit(e);
     }

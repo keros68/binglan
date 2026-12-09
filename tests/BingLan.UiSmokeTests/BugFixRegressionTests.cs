@@ -34,6 +34,8 @@ internal static class BugFixRegressionTests
         TestBoxMarqueePhysicalPlacement(pump, pumpUntil);
         TestWidgetCoordinatorDisposeStopsTimerAndDisposesServices(pump, pumpUntil);
         TestUiDiagnosticsUntrackedDescription();
+        TestUiDiagnosticsActiveSpanDescription();
+        TestTsfInputProcessorSessionReuse();
         TestUiDiagnosticsKeepsSystemEventsHealthy(pump, pumpUntil);
         TestInteractiveQaCleanDesktopIsolation(pump);
         TestTaskbarAdapterDisposeSerializesInFlightAutoHideWrite(pump, pumpUntil);
@@ -559,6 +561,54 @@ internal static class BugFixRegressionTests
             now: 1000);
         Check(tracked.Contains("不在调度任务中", StringComparison.Ordinal),
             $"启用调度钩子且当前无活动任务时应提示「不在调度任务中」，实际：{tracked}");
+    }
+
+    private static void TestUiDiagnosticsActiveSpanDescription()
+    {
+        var withSpan = UiDiagnostics.FormatDescription(
+            operation: null,
+            hooksAttached: true,
+            lastActivity: (int)UiActivity.GlassSync,
+            currentStarted: 0,
+            now: 3200,
+            activeSpan: "Dock 玻璃同步",
+            activeSpanStarted: 1000);
+        Check(withSpan.Contains("正在段：Dock 玻璃同步（已运行 2.2 秒）", StringComparison.Ordinal)
+            && withSpan.Contains("最近计数路径：玻璃同步", StringComparison.Ordinal),
+            $"卡顿描述应包含正在运行的慢段名称与持续时间，实际：{withSpan}");
+
+        Check(UiDiagnostics.ShouldTrackOperations(null, isPreviewBuild: true)
+            && !UiDiagnostics.ShouldTrackOperations(null, isPreviewBuild: false)
+            && UiDiagnostics.ShouldTrackOperations("1", isPreviewBuild: false)
+            && !UiDiagnostics.ShouldTrackOperations("0", isPreviewBuild: true),
+            "调度追踪应仅在预览版默认开启，并尊重 BINGLAN_DIAG_HOOKS 显式开关");
+    }
+
+    private static void TestTsfInputProcessorSessionReuse()
+    {
+        TsfInputProcessorInterop.ReleaseThreadCache();
+        try
+        {
+            var before = TsfInputProcessorInterop.CachedSessionCreationsForDiagnostics;
+            for (var i = 0; i < 20; i++)
+            {
+                _ = TsfInputProcessorInterop.ReadActiveInputProcessor();
+            }
+            var afterReads = TsfInputProcessorInterop.CachedSessionCreationsForDiagnostics;
+            Check(afterReads - before <= 1,
+                $"STA 线程连续读取活动输入法应复用同一 TSF 会话，实际新建次数：{afterReads - before}");
+
+            var sub = TsfInputProcessorInterop.SubscribeProfileActivation(static () => { });
+            sub?.Dispose();
+            _ = TsfInputProcessorInterop.ReadActiveInputProcessor();
+            var afterSubDispose = TsfInputProcessorInterop.CachedSessionCreationsForDiagnostics;
+            Check(afterSubDispose == afterReads,
+                $"释放输入法切换订阅后不应破坏已缓存的 TSF 会话，期望 {afterReads}，实际 {afterSubDispose}");
+        }
+        finally
+        {
+            TsfInputProcessorInterop.ReleaseThreadCache();
+        }
     }
 
     private static void TestUiDiagnosticsKeepsSystemEventsHealthy(

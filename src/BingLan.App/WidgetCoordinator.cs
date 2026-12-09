@@ -243,7 +243,9 @@ public sealed partial class WidgetCoordinator : IDisposable
         UiDiagnostics.Start(
             Dispatcher.CurrentDispatcher,
             _store.DataDirectory,
-            trackOperations: Environment.GetEnvironmentVariable("BINGLAN_DIAG_HOOKS") == "1");
+            trackOperations: UiDiagnostics.ShouldTrackOperations(
+                Environment.GetEnvironmentVariable("BINGLAN_DIAG_HOOKS"),
+                App.CurrentHasPreviewMarker));
         _cleanDesktop = new CleanDesktopAdapter(
             CleanDesktopCheckpointPath(_store.DataDirectory),
             disableShellMutations: interactiveQa);
