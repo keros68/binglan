@@ -14,23 +14,23 @@
   <img src="docs/images/desktop.jpg" alt="BingLan Desktop: top bar, folded file groups and to-dos, centered clock and weather, live audio spectrum, quick launch, and glass dock">
 </p>
 
-BingLan Desktop (冰蓝桌面) is built with .NET 10 and WPF to replace separate tools for desktop widgets, file organizing, a dock, and taskbar styling in a single process and settings window. Core features require no administrator rights and restore the native taskbar and desktop icons on exit. Live demo and mirror downloads are available at **[binglan.win](https://binglan.win)**.
+BingLan Desktop (冰蓝桌面) is a .NET 10 / WPF app that provides desktop cards, file groups, a dock, and taskbar styling in one process with one settings window. Core features need no administrator rights, and the taskbar and desktop icons are restored on exit. Demo and mirror downloads: **[binglan.win](https://binglan.win)**.
 
 *The app interface is in Simplified Chinese.*
 
-## Core modules
+## Features
 
-- **Desktop info & audio spectrum**: independent cards for clock/lunar date (4 presets), greeting, weather, CPU / RAM / network, and a local real-time audio spectrum. Cards stay on the desktop layer without covering normal windows and remain visible after `Win+D`.
-- **To-dos & notes**: switch between today's list and a 1–5-week lunar calendar with deadlines, linked files, and incomplete-task carry-over (on by default), and right-click copy of this/last week's report as text, alongside multiline sticky notes.
-- **File groups & clean desktop**: organize files and apps into foldable, auto-hiding, edge-docking, idle-transparent, or multi-tab boxes with a global peek hotkey; optionally hide native desktop icons while keeping unassigned items accessible. Records paths only and never moves or deletes originals by default.
-- **Dock & Overview Card**: pinned/running apps, tray running indicators, unread badges, live DWM hover window previews, optional magnification, smart hide, and drag-and-drop launch; the Overview Card (`Ctrl+Alt+F`) unifies app categories, favorite folders, and local search (optional Everything); icon size is adjustable (small/standard/large) on the card and in file boxes, and pictures in file boxes show thumbnails with a hover preview.
-- **Top bar, tray & taskbar**: top or bottom full-width bar (optionally hidden while desktop icons are visible) with built-in volume, power (scheduled non-forced shutdown & optional sleep/confirmed restart/shutdown button), network, IME, peripheral battery ([BatteryHub](https://github.com/ekmope/BatteryHub/releases) or read-only local MyFinder cache), and system tray flyouts; taskbar supports transparent, blur, smart hide, and full hide with automatic tray icon syncing.
-- **Appearance, multi-monitor & settings**: light glass, dark glass, and borderless clear presets, read-only font/color import from Rainmeter skins, per-monitor layouts, sanitized theme export, global hotkey recording, and settings search (`Ctrl+F`).
+- **Desktop cards**: clock with lunar date, weather, CPU / RAM / network, and an audio spectrum; optional peripheral-battery and timer cards (countdown, pomodoro, repeating reminders), off by default. Cards stay on the desktop layer and remain visible after `Win+D`.
+- **To-dos & notes**: today's list and a 1–5-week lunar calendar with deadlines, linked files, and carry-over of unfinished items; copy a weekly report or export a date range.
+- **File groups**: sort desktop files and apps by type into boxes that fold, dock to screen edges, or merge into tabs, with image thumbnails; native desktop icons can be hidden. Only paths are recorded; originals are never moved.
+- **Dock & Overview Card**: pin apps and folders, see running state and window thumbnails, smart hide; the Overview Card (`Ctrl+Alt+F`) gathers app categories, favorite folders, and local search.
+- **Top bar & taskbar**: volume, battery, network, IME, peripheral battery, and optional now-playing with lyrics; the taskbar can be transparent, blurred, smart-hidden, or fully hidden.
+- **Appearance & settings**: light glass, dark glass, and clear materials, per-monitor layouts, theme export without personal data, and settings search (`Ctrl+F`).
 
 See the [User Guide (Chinese)](docs/USER-GUIDE.md) for full details.
 
 <p align="center">
-  <img src="docs/images/settings.png" width="760" alt="BingLan Desktop Settings (0.9.4): desktop scheme page, quick task actions, and sidebar navigation">
+  <img src="docs/images/settings.png" width="760" alt="BingLan Desktop settings">
 </p>
 
 <p align="center">
@@ -43,7 +43,7 @@ See the [User Guide (Chinese)](docs/USER-GUIDE.md) for full details.
 - **GitHub Releases**: [v1.0.0](https://github.com/keros68/binglan/releases/tag/v1.0.0) · [Installer](https://github.com/keros68/binglan/releases/download/v1.0.0/BingLan-Setup-1.0.0.exe) · [Portable](https://github.com/keros68/binglan/releases/download/v1.0.0/BingLan-1.0.0-portable.zip) · `SHA256SUMS.txt`
 
 1. **Install or extract**: the installer installs per-user without admin rights; the portable ZIP runs directly via `BingLan.exe`. Both bundle the .NET runtime and are not code-signed yet, so Windows prompts on first run.
-2. **Configure**: pick a desktop scheme on first launch, then open Settings anytime from the tray icon or any card's right-click menu.
+2. **Configure**: on first launch, a short guide sets the desktop scheme, card material, and weather city; open Settings later from the tray icon or any card's right-click menu.
 3. **Update & uninstall**: installer builds support in-app updates and uninstall via Settings or the Start menu; portable builds update by exiting the app and extracting the new ZIP over the same folder. Data lives in `%LOCALAPPDATA%\BingLanWidgets`.
 
 Requires Windows 11 x64 (Windows 10 2004+ also runs, though taskbar styling is not yet verified on real Windows 10 hardware and Settings omits Mica).
@@ -51,8 +51,9 @@ Requires Windows 11 x64 (Windows 10 2004+ also runs, though taskbar styling is n
 ## Privacy & boundaries
 
 - **Local only**: no telemetry; to-dos, notes, file paths, app lists, and window titles stay in `%LOCALAPPDATA%\BingLanWidgets`.
+- **Online lyrics**: off by default; when enabled and no local `.lrc` matches, the title, artist, album, and duration of the current track are sent to `lrclib.net`.
 - **Manual weather city**: no IP or device geolocation ([city data sources & licenses](docs/CITY-DATA.md#在线搜索数据)).
-- **Non-destructive file groups**: adding, sorting, or removing items changes mappings only; deleting originals is opt-in and always asks first.
+- **Original files**: adding, sorting, or removing items changes mappings only; renaming an original (F2) is a separate menu action; deleting originals is opt-in and always asks first.
 - **Optional update checks**: checks once daily via `dl.binglan.win` (falling back to GitHub) without sending personal data; toggleable in General settings.
 
 ## Build from source
