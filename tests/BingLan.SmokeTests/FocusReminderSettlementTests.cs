@@ -19,6 +19,7 @@ internal static class FocusReminderSettlementTests
         ExhaustedFiringStillWaitsForCheckIn();
         ReminderWaitsForManualStartAfterQuietHours();
         StillAheadInQuietHoursKeepsItsTime();
+        AutoStartResumesAfterQuietHours();
     }
 
     private static readonly TimeSpan Offset = TimeSpan.FromHours(8);
@@ -252,6 +253,29 @@ internal static class FocusReminderSettlementTests
         Assert(!FocusAssistantRules.IsReminderDue(state, reminder, At(7, 50)), "没到点不提醒");
         Assert(!reminder.AwaitingStart && reminder.NextAt == startAt.AddMinutes(30), "静默时段内未到期的循环保持计时");
         Assert(FocusAssistantRules.IsReminderDue(state, reminder, At(8, 10)), "08:10 到点提醒");
+    }
+
+    /// <summary>打开“每天自动开始”：夜里停住，08:00 之后自己接着计时，不用点开始。</summary>
+    public static void AutoStartResumesAfterQuietHours()
+    {
+        var (state, reminder) = Fresh();
+        Assert(!state.ReminderAutoStart, "自动开始默认关闭");
+        state.ReminderAutoStart = true;
+        reminder.IntervalMinutes = 60;
+        reminder.NextAt = At(21, 30);
+        FocusAssistantRules.FireReminder(state, reminder, At(21, 30));
+        Assert(reminder.AwaitingStart && reminder.NextAt is null, "下一轮落进静默时段仍先停住");
+
+        FocusAssistantRules.EnsureDay(state, At(0, 0).AddDays(1));
+        FocusAssistantRules.EnsureSchedules(state, At(0, 0).AddDays(1));
+        Assert(reminder.AwaitingStart && reminder.NextAt is null, "静默时段内不自动开始");
+        Assert(FocusAssistantRules.ResolveTimerInterval(state, At(0, 0).AddDays(1), false, false, false) is not null,
+            "等待自动开始时计时器不能完全停掉");
+
+        var morning = At(8, 0).AddDays(1);
+        FocusAssistantRules.EnsureSchedules(state, morning);
+        Assert(!reminder.AwaitingStart, "静默结束后自动开始");
+        AssertEqual(morning.AddMinutes(60), reminder.NextAt, "从静默结束那一刻走满一个周期");
     }
 
     private static void Assert(bool condition, string message)

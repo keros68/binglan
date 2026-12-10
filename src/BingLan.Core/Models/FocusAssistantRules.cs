@@ -542,24 +542,33 @@ public static class FocusAssistantRules
     }
 
     /// <summary>
-    /// Lays down a schedule for any running reminder that has none yet, but never for one that is
-    /// waiting to be started by hand.
+    /// Lays down a schedule for any running reminder that has none yet. A parked loop is resumed
+    /// here only with <see cref="FocusAssistantState.ReminderAutoStart"/> on and outside the quiet
+    /// window; otherwise it waits for the card's "开始".
     /// </summary>
     public static void EnsureSchedules(FocusAssistantState state, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(state);
         foreach (var reminder in state.Reminders ?? [])
         {
-            if (reminder is not null
-                && !reminder.Paused
-                && !reminder.AwaitingStart
-                && reminder.NextAt is null
-                && !IsReminderExhausted(reminder))
+            if (reminder is null
+                || reminder.Paused
+                || reminder.NextAt is not null
+                || IsReminderExhausted(reminder))
             {
-                ScheduleNext(state, reminder, now);
+                continue;
             }
+            if (reminder.AwaitingStart && !CanAutoStart(state, now))
+            {
+                continue;
+            }
+            ScheduleNext(state, reminder, now);
         }
     }
+
+    /// <summary>True when parked loops may resume by themselves right now.</summary>
+    public static bool CanAutoStart(FocusAssistantState state, DateTimeOffset now) =>
+        state.ReminderAutoStart && !IsQuietHour(state, now.Hour);
 
     /// <summary>
     /// Closes a firing nobody answered: it lands in the usage log as "未打卡" at the instant the
@@ -822,6 +831,8 @@ public static class FocusAssistantRules
             return TimeSpan.FromSeconds(1d);
         }
 
+        // A used-up loop waits for midnight, and a parked one under auto-start waits for the day or
+        // the quiet window to end: both only need a coarse check.
         var hasExhaustedReminder = false;
         foreach (var reminder in state.Reminders ?? [])
         {
@@ -829,7 +840,7 @@ public static class FocusAssistantRules
             {
                 continue;
             }
-            if (IsReminderExhausted(reminder))
+            if (IsReminderExhausted(reminder) || (reminder.AwaitingStart && state.ReminderAutoStart))
             {
                 hasExhaustedReminder = true;
                 continue;

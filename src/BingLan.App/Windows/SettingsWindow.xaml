@@ -1271,6 +1271,13 @@
                                                   Style="{StaticResource ToggleSwitchStyle}"
                                                   Checked="FocusQuietHours_Changed" Unchecked="FocusQuietHours_Changed"/>
                                     </local:SettingsRow>
+                                    <local:SettingsRow x:Name="FocusReminderAutoStartRow" Header="循环提醒每天自动开始"
+                                                       Description="关闭时，每天和夜间静默后需在卡片上点“开始”"
+                                                       local:SettingsSearch.Keywords="计时 循环提醒 自动开始 每天">
+                                        <CheckBox x:Name="FocusReminderAutoStartCheckBox" AutomationProperties.Name="循环提醒每天自动开始"
+                                                  Style="{StaticResource ToggleSwitchStyle}"
+                                                  Checked="FocusReminderAutoStart_Changed" Unchecked="FocusReminderAutoStart_Changed"/>
+                                    </local:SettingsRow>
                                     <local:SettingsRow x:Name="FocusAlertColorRow" Header="提醒闪光颜色"
                                                        local:SettingsSearch.Keywords="计时 提醒 颜色 光圈 闪光">
                                         <StackPanel Orientation="Horizontal">

@@ -30,6 +30,7 @@ public partial class SettingsWindow
         FocusAlertGlowCheckBox.IsChecked = focus.AlertGlow;
         FocusAlertTopMostCheckBox.IsChecked = focus.AlertTopMost;
         FocusQuietHoursCheckBox.IsChecked = focus.QuietHoursEnabled;
+        FocusReminderAutoStartCheckBox.IsChecked = focus.ReminderAutoStart;
         UpdateFocusAlertSwatches(FocusAlertPalette.Normalize(focus.AlertGlowColor));
         FocusCountdownMinutesEditor.Text = (focus.CountdownSeconds / 60d).ToString("0.##", CultureInfo.InvariantCulture);
         FocusMinutesEditor.Text = focus.FocusMinutes.ToString(CultureInfo.InvariantCulture);
@@ -522,6 +523,19 @@ public partial class SettingsWindow
         SaveFocusAlertEdit(focus.QuietHoursEnabled
             ? "已开启静默时间：22:00–08:00 不提醒"
             : "已关闭静默时间：按间隔一直提醒");
+    }
+
+    private void FocusReminderAutoStart_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!TryEditFocusAlert(out var focus))
+        {
+            return;
+        }
+        focus.ReminderAutoStart = FocusReminderAutoStartCheckBox.IsChecked == true;
+        FocusAssistantRules.EnsureSchedules(focus, DateTimeOffset.Now);
+        SaveFocusAlertEdit(focus.ReminderAutoStart
+            ? "循环提醒每天和静默结束后自动开始"
+            : "循环提醒每天需在卡片上点“开始”");
     }
 
     private void FocusReminderAdd_Click(object sender, RoutedEventArgs e)
