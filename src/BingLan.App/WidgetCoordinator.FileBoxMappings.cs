@@ -61,19 +61,52 @@ public sealed partial class WidgetCoordinator
         }
     }
 
+    // Renames whose chain had not reached an existing name yet, carried into the next batch,
+    // and the mapped paths waiting on them (kept from being cleared as gone meanwhile).
+    private IReadOnlyList<(string OldPath, string NewPath)> _carriedRenames = [];
+    private HashSet<string> _renamesInFlight = new(StringComparer.OrdinalIgnoreCase);
+    private int _renameCarryRounds;
+
+    private bool IsRenameInFlight(string path) =>
+        _renamesInFlight.Count > 0 && _renamesInFlight.Contains(Path.TrimEndingDirectorySeparator(path));
+
     private async Task FollowPendingRenamesAsync()
     {
-        var renames = _mappingWatcher.TakeRenames();
-        if (renames.Count == 0 || _isExiting)
+        var renames = _carriedRenames.Concat(_mappingWatcher.TakeRenames()).ToArray();
+        _carriedRenames = [];
+        if (renames.Length == 0 || _isExiting)
         {
             return;
         }
         var mapped = _state.FileBoxes
             .SelectMany(box => box.Items.Select(item => item.Path).Concat(box.AutoCollectExcludedPaths))
             .ToArray();
-        var rewrites = await Task.Run(() => OriginalFileRenameRules.ResolveExternalRenames(
-            renames, mapped, path => File.Exists(path) || Directory.Exists(path)));
-        if (rewrites.Count == 0 || _isExiting)
+        var (rewrites, unfinished) = await Task.Run(() =>
+        {
+            var resolved = OriginalFileRenameRules.ResolveExternalRenames(
+                renames, mapped, path => File.Exists(path) || Directory.Exists(path), out var pending);
+            return (resolved, pending);
+        });
+        if (_isExiting)
+        {
+            return;
+        }
+
+        // A second rename can land between taking a batch and checking the disk: a→b is
+        // seen while b is already c. Carry the batch so the next one, with b→c, ends at c.
+        if (unfinished.Count > 0 && _renameCarryRounds < OriginalFileRenameRules.MaxRenameCarryRounds)
+        {
+            _renameCarryRounds++;
+            _carriedRenames = renames;
+            _renamesInFlight = new HashSet<string>(unfinished, StringComparer.OrdinalIgnoreCase);
+            _mappingWatcher.RequestSweep();
+        }
+        else
+        {
+            _renameCarryRounds = 0;
+            _renamesInFlight = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        }
+        if (rewrites.Count == 0)
         {
             return;
         }

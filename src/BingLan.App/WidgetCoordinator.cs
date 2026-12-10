@@ -4783,14 +4783,17 @@ public sealed partial class WidgetCoordinator : IDisposable
                 var items = _state.FileBoxes.Where(box => !box.IsUnclaimedDesktop)
                     .SelectMany(box => box.Items).Select(item => (item.Id, item.Path)).ToArray();
                 var excluded = _state.FileBoxes.SelectMany(box => box.AutoCollectExcludedPaths).Distinct().ToArray();
+                // Mappings mid-way through a rename chain are not gone yet.
+                var goneCandidates = items.Where(item => !IsRenameInFlight(item.Path)).ToArray();
+                var goneExclusionCandidates = excluded.Where(path => !IsRenameInFlight(path)).ToArray();
                 var readDesktop = _state.CleanDesktopEnabled;
                 var (gonePaths, parents, desktop, goneExclusions) = await Task.Run(() =>
                 {
                     var desktop = readDesktop ? FileMappingService.ReadDesktopEntries(DesktopDirectories()) : null;
-                    return (FileMappingService.CollectGonePaths(items),
+                    return (FileMappingService.CollectGonePaths(goneCandidates),
                         FileMappingService.CollectExistingParentDirectories(items.Select(item => item.Path)),
                         desktop,
-                        FileMappingService.CollectGoneAutoCollectionExclusions(excluded));
+                        FileMappingService.CollectGoneAutoCollectionExclusions(goneExclusionCandidates));
                 });
                 if (_isExiting || !UnclaimedDesktopRules.IsAutomationEffective(_state))
                 {

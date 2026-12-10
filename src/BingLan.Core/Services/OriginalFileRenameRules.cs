@@ -276,11 +276,34 @@ public static class OriginalFileRenameRules
     public static IReadOnlyList<(string OldPath, string NewPath)> ResolveExternalRenames(
         IReadOnlyList<(string OldPath, string NewPath)> renames,
         IEnumerable<string> mappedPaths,
-        Func<string, bool> exists)
+        Func<string, bool> exists) =>
+        ResolveExternalRenames(renames, mappedPaths, exists, out _);
+
+    /// <summary>
+    /// Rounds a batch of renames may be carried into the next one while a mapped path is
+    /// still unfinished. A later rename event usually completes the chain within one round;
+    /// past this the mapping is left to the gone-mapping sweep.
+    /// </summary>
+    public const int MaxRenameCarryRounds = 3;
+
+    /// <summary>
+    /// As <see cref="ResolveExternalRenames(IReadOnlyList{ValueTuple{string, string}}, IEnumerable{string}, Func{string, bool})"/>.
+    /// <paramref name="unfinished"/> lists the mapped paths (without a trailing separator)
+    /// that no longer exist and whose renames end at a path that does not exist either: a
+    /// further rename may not have been seen yet, so the caller carries the batch into the
+    /// next one and keeps these mappings from being cleared as gone meanwhile.
+    /// </summary>
+    public static IReadOnlyList<(string OldPath, string NewPath)> ResolveExternalRenames(
+        IReadOnlyList<(string OldPath, string NewPath)> renames,
+        IEnumerable<string> mappedPaths,
+        Func<string, bool> exists,
+        out IReadOnlyList<string> unfinished)
     {
         ArgumentNullException.ThrowIfNull(renames);
         ArgumentNullException.ThrowIfNull(mappedPaths);
         ArgumentNullException.ThrowIfNull(exists);
+        var pending = new List<string>();
+        unfinished = pending;
         var steps = renames
             .Where(rename => !string.IsNullOrEmpty(rename.OldPath) && !string.IsNullOrEmpty(rename.NewPath))
             .Select(rename => (Source: Path.TrimEndingDirectorySeparator(rename.OldPath),
@@ -307,11 +330,17 @@ public static class OriginalFileRenameRules
             }
             // A rename that only changes letter case leaves the old spelling "existing".
             var caseOnly = string.Equals(current, start, StringComparison.OrdinalIgnoreCase);
-            if (!string.Equals(current, start, StringComparison.Ordinal)
-                && (caseOnly || !exists(start))
-                && exists(current))
+            if (string.Equals(current, start, StringComparison.Ordinal) || (!caseOnly && exists(start)))
+            {
+                continue;
+            }
+            if (exists(current))
             {
                 rewrites.Add((start, current));
+            }
+            else if (!caseOnly)
+            {
+                pending.Add(start);
             }
         }
         return rewrites;

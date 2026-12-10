@@ -57,6 +57,21 @@ public static class OriginalFileRenameTests
 
         var vanished = Resolve([], [@"C:\D\a.txt"], (@"C:\D\a.txt", @"C:\D\b.txt"));
         Assert(vanished.Count == 0, "改名后又被删除时不应改映射，留给失效清理");
+
+        // 第二次改名落在取出第一批与核对磁盘之间：a→b 被取出时 b 已改成 c。
+        (string, string)[] firstBatch = [(@"C:\D\a.txt", @"C:\D\b.txt")];
+        var onDiskNow = new HashSet<string>([@"C:\D\c.txt"], StringComparer.OrdinalIgnoreCase);
+        var early = OriginalFileRenameRules.ResolveExternalRenames(firstBatch, [@"C:\D\a.txt", @"C:\D\无关.txt"],
+            onDiskNow.Contains, out var unfinished);
+        Assert(early.Count == 0 && unfinished.SequenceEqual([@"C:\D\a.txt"]),
+            $"改名链终点尚不存在时应标为未完成而不是丢弃，实际 {string.Join("、", unfinished)}");
+        var carried = OriginalFileRenameRules.ResolveExternalRenames(
+            [.. firstBatch, (@"C:\D\b.txt", @"C:\D\c.txt")], [@"C:\D\a.txt"], onDiskNow.Contains, out unfinished);
+        Assert(carried.SequenceEqual([(@"C:\D\a.txt", @"C:\D\c.txt")]) && unfinished.Count == 0,
+            "带入下一批后应跟到最后的名字");
+        OriginalFileRenameRules.ResolveExternalRenames([(@"C:\D\Readme.txt", @"C:\D\README.txt")], [@"C:\D\Readme.txt"],
+            _ => false, out unfinished);
+        Assert(unfinished.Count == 0, "只改大小写不应标为未完成");
         var unrelated = Resolve([@"C:\D\b.txt"], [@"C:\D\other.txt"], (@"C:\D\a.txt", @"C:\D\b.txt"));
         Assert(unrelated.Count == 0, "与映射无关的改名不应产生改写");
         var echo = Resolve([@"C:\D\b.txt"], [@"C:\D\b.txt"], (@"C:\D\a.txt", @"C:\D\b.txt"));
