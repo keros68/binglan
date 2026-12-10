@@ -114,6 +114,9 @@ public sealed class DesktopComponentState
     /// <summary>The resting line of the bar styles; the curve style has none.</summary>
     public bool ShowSpectrumBaseline { get; set; } = true;
 
+    /// <summary>Draws the spectrum in rainbow colours across its width instead of the card's text colour.</summary>
+    public bool SpectrumRainbow { get; set; }
+
     /// <summary>How thick that line is, from 1 to 6 DIPs.</summary>
     public double SpectrumBaselineThickness
     {

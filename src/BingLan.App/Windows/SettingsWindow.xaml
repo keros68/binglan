@@ -921,6 +921,12 @@
                                         <ComboBoxItem Content="连续曲线"/>
                                     </ComboBox>
                                 </local:SettingsRow>
+                                <local:SettingsRow Header="彩虹颜色" Description="从左到右按彩虹色渐变；关闭时跟随卡片文字颜色"
+                                                   local:SettingsSearch.Keywords="频谱 音频 彩虹 颜色 渐变 七彩">
+                                    <CheckBox x:Name="SpectrumRainbowCheckBox" AutomationProperties.Name="频谱使用彩虹颜色"
+                                              Style="{StaticResource ToggleSwitchStyle}"
+                                              Checked="SpectrumRainbow_Changed" Unchecked="SpectrumRainbow_Changed"/>
+                                </local:SettingsRow>
                                 <local:SettingsRow x:Name="SpectrumBarWidthRow" Header="柱宽"
                                                    local:SettingsSearch.Keywords="频谱 音频 柱宽 宽度 粗细">
                                     <StackPanel Orientation="Horizontal">

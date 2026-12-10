@@ -381,6 +381,7 @@ public partial class InformationWidgetWindow : WidgetWindowBase
         _spectrumView.SpectrumBrush = GetComponentTextBrush(component);
         _spectrumView.BarWidth = component.SpectrumBarWidth;
         _spectrumView.SpectrumStyle = component.SpectrumStyle;
+        _spectrumView.Rainbow = component.SpectrumRainbow;
         _spectrumView.ShowBaseline = component.ShowSpectrumBaseline;
         _spectrumView.BaselineThickness = component.SpectrumBaselineThickness;
         Title = DesktopExperienceRules.GetComponentName(component.Kind);

@@ -212,6 +212,12 @@ internal static class SettingsWindowTests
             AssertEqual("播放时显示连续曲线，静音时淡出",
                 Require<SettingsRow>(window, "SpectrumStyleRow").Description, "连续曲线说明");
             AssertEqual(0.52d, spectrum.SpectrumBarWidth, "切换曲线应保留音柱柱宽");
+            var rainbow = Require<CheckBox>(window, "SpectrumRainbowCheckBox");
+            AssertEqual(false, rainbow.IsChecked == true, "频谱默认跟随卡片文字颜色");
+            rainbow.IsChecked = true;
+            AssertEqual(true, spectrum.SpectrumRainbow, "打开彩虹颜色应立即写入频谱组件");
+            AssertEqual(true, componentApplied!.GetComponent(DesktopComponentKind.AudioVisualizer).SpectrumRainbow,
+                "彩虹颜色应立即通知组件宿主");
             window.ShowComponentSettings(DesktopComponentKind.TimeDate);
             AssertEqual(Visibility.Collapsed, Require<SettingsGroup>(window, "SpectrumSettingsCard").Visibility,
                 "其他卡片应隐藏频谱专属设置");

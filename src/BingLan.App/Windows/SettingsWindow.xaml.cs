@@ -752,6 +752,7 @@ public partial class SettingsWindow : Window
             SpectrumBarWidthValueText.Text = $"{component.SpectrumBarWidth * 100:0}%";
             SpectrumStyleSelector.SelectedIndex = (int)component.SpectrumStyle;
             SpectrumBaselineCheckBox.IsChecked = component.ShowSpectrumBaseline;
+            SpectrumRainbowCheckBox.IsChecked = component.SpectrumRainbow;
             SpectrumBaselineThicknessSlider.Value = component.SpectrumBaselineThickness;
             SpectrumBaselineThicknessText.Text = $"{component.SpectrumBaselineThickness:0.##} px";
             SpectrumOpacitySlider.Value = component.SpectrumOpacity;
@@ -1414,6 +1415,7 @@ public partial class SettingsWindow : Window
                 component.SpectrumBarWidth = SpectrumBarWidthSlider.Value;
                 component.SpectrumStyle = (AudioSpectrumStyle)SpectrumStyleSelector.SelectedIndex;
                 component.ShowSpectrumBaseline = SpectrumBaselineCheckBox.IsChecked == true;
+                component.SpectrumRainbow = SpectrumRainbowCheckBox.IsChecked == true;
                 component.SpectrumBaselineThickness = SpectrumBaselineThicknessSlider.Value;
                 component.SpectrumOpacity = SpectrumOpacitySlider.Value;
             }
