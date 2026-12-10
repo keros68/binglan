@@ -12,6 +12,7 @@ using BingLan.App.Taskbar;
 using BingLan.App.Windows;
 using BingLan.Core.Dock;
 using BingLan.Core.Models;
+using BingLan.Core.Services;
 using BingLan.Core.TopBar;
 
 /// <summary>
@@ -30,6 +31,7 @@ internal static class BugFixRegressionTests
         TestLauncherPanelWindowCollectsAfterClose(show, pump);
         TestFileMappingWatchServiceSkipsBadDirectoryAndWatchesValidOnes(pump, pumpUntil);
         TestFileMappingWatchServiceRunsDuringAttributeChanges(pumpUntil);
+        TestFileMappingWatchServiceRecordsRenamesForSweep(pump, pumpUntil);
         TestMixedDpiAndNegativeOffsetPlacementRules();
         TestBoxMarqueePhysicalPlacement(pump, pumpUntil);
         TestWidgetCoordinatorDisposeStopsTimerAndDisposesServices(pump, pumpUntil);
@@ -334,6 +336,46 @@ internal static class BugFixRegressionTests
         {
             watcher.Dispose();
             try { Directory.Delete(root, true); } catch (IOException) { }
+        }
+    }
+
+    private static void TestFileMappingWatchServiceRecordsRenamesForSweep(
+        Action pump,
+        Action<Func<bool>, string> pumpUntil)
+    {
+        var root = Directory.CreateTempSubdirectory("BingLan-watch-renames-");
+        var first = Path.Combine(root.FullName, "a.txt");
+        var second = Path.Combine(root.FullName, "b.txt");
+        var third = Path.Combine(root.FullName, "c.txt");
+        File.WriteAllText(first, "");
+
+        var renames = new List<(string OldPath, string NewPath)>();
+        FileMappingWatchService? watcher = null;
+        watcher = new FileMappingWatchService(
+            () =>
+            {
+                renames.AddRange(watcher!.TakeRenames());
+                return Task.CompletedTask;
+            },
+            static _ => Task.FromResult<IReadOnlySet<string>>(System.Collections.Frozen.FrozenSet<string>.Empty));
+        try
+        {
+            watcher.UpdateWatchedDirectories([root.FullName]);
+            pump();
+            File.Move(first, second);
+            File.Move(second, third);
+            pumpUntil(() => renames.Count >= 2, "外部改名应记录下来交给失效清理处理");
+            Check(renames.SequenceEqual([(first, second), (second, third)]),
+                "改名记录应保持发生顺序，供映射一路跟到最后的名字");
+            Check(watcher.TakeRenames().Count == 0, "取走后改名记录应清空");
+            Check(OriginalFileRenameRules.ResolveExternalRenames(renames, [first], File.Exists)
+                    .SequenceEqual([(first, third)]),
+                "真实改名记录应把映射解析到磁盘上的新名字");
+        }
+        finally
+        {
+            watcher.Dispose();
+            try { root.Delete(true); } catch (IOException) { }
         }
     }
 

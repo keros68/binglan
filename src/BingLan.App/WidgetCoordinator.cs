@@ -4734,6 +4734,8 @@ public sealed partial class WidgetCoordinator : IDisposable
             do
             {
                 _sweepGoneAgain = false;
+                // Renamed originals keep their mappings instead of being cleared as gone.
+                await FollowExternalRenamesAsync();
                 var revision = _fileBoxAutomationRevision;
                 var items = _state.FileBoxes.Where(box => !box.IsUnclaimedDesktop)
                     .SelectMany(box => box.Items).Select(item => (item.Id, item.Path)).ToArray();
@@ -4840,6 +4842,8 @@ public sealed partial class WidgetCoordinator : IDisposable
         {
             return System.Collections.Frozen.FrozenSet<string>.Empty;
         }
+        // A renamed desktop item already mapped in a box stays there instead of arriving as new.
+        await FollowExternalRenamesAsync();
         var revision = _fileBoxAutomationRevision;
         var prepared = await Task.Run(() => FileMappingService.PrepareAutomaticDesktopEntries(paths));
         if (_isExiting || !UnclaimedDesktopRules.IsAutomationEffective(_state) || revision != _fileBoxAutomationRevision)
