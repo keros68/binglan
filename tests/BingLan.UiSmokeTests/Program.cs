@@ -284,6 +284,7 @@ internal static class Program
         Run("卡片自己跟随指针拖动，锁定后不动，边缘不缩放", TestNativeHitTesting, failures);
         Run("分组盒图标按宽度均分成整列", TestFileBoxTilesFillRow, failures);
         Run("分组盒盒间转移与 Ctrl 复制映射", () => FileBoxTransferTests.Run(ShowAndPump, Pump), failures);
+        Run("文件盒长文件名两行不被裁切", () => FileTileNameFitTests.Run(ShowAndPump, Pump), failures);
         Run("文件收纳盒向上展开、标题位置与折叠保存", () => FileBoxExpansionWindowTests.Run(ShowAndPump, Pump, PumpUntil), failures);
         Run("快捷入口显示系统位置图标", TestQuickPlaces, failures);
         Run("快捷入口拖放排序、编辑和选中屏保存", QuickPlaceReorderTests.Run, failures);
