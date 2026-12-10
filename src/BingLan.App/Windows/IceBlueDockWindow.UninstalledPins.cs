@@ -1,4 +1,5 @@
 using System.IO;
+using System.Windows.Threading;
 using BingLan.App.Dock;
 using BingLan.Core.Dock;
 using BingLan.Core.Models;
@@ -6,38 +7,51 @@ using BingLan.Core.Models;
 namespace BingLan.App.Windows;
 
 /// <summary>
-/// Removes pins of uninstalled apps. Runs from the Dock's own refresh at most once per
-/// <see cref="DockUninstalledPinRules.CheckInterval"/>, probes the disk and shell off the UI
-/// thread, and removes a pin only when two checks in a row find it gone
-/// (<see cref="DockUninstalledPinRules"/>).
+/// Removes pins of uninstalled apps. The Dock's own refresh starts a check at most once per
+/// <see cref="DockUninstalledPinRules.CheckInterval"/>; a pin found missing is checked again
+/// after <see cref="DockUninstalledPinRules.ConfirmDelay"/> and removed when still missing.
+/// A failed launch from the Dock checks at once and removes what is missing right away.
+/// Disk and shell probes run off the UI thread (<see cref="DockUninstalledPinRules"/>).
 /// </summary>
 public partial class IceBlueDockWindow
 {
     private DateTime _lastUninstalledPinCheckUtc = DateTime.MinValue;
     private HashSet<string> _uninstalledPinSuspects = new(StringComparer.Ordinal);
+    private HashSet<string> _runningPinKeys = new(StringComparer.Ordinal);
+    private DispatcherTimer? _uninstalledPinConfirmTimer;
     private bool _uninstalledPinCheckRunning;
 
     private void ScheduleUninstalledPinCheck(IReadOnlyList<DockItem> items)
     {
-        var now = DateTime.UtcNow;
-        if (_uninstalledPinCheckRunning || !DockUninstalledPinRules.IsCheckDue(_lastUninstalledPinCheckUtc, now))
+        // A pinned app that is running is installed, even if its exe is being replaced.
+        _runningPinKeys = items
+            .Where(item => item.Pinned is not null && (item.Group is not null || item.IsRunningInBackground))
+            .Select(item => DockPinRules.IdentityKey(item.Pinned!))
+            .ToHashSet(StringComparer.Ordinal);
+        if (DockUninstalledPinRules.IsCheckDue(_lastUninstalledPinCheckUtc, DateTime.UtcNow))
+        {
+            StartUninstalledPinCheck(confirmAtOnce: false);
+        }
+    }
+
+    /// <summary>Checks right after a launch from the Dock failed; missing pins go at once.</summary>
+    private void CheckUninstalledPinsAfterFailedLaunch() => StartUninstalledPinCheck(confirmAtOnce: true);
+
+    private void StartUninstalledPinCheck(bool confirmAtOnce)
+    {
+        if (_uninstalledPinCheckRunning || _closing)
         {
             return;
         }
 
-        _lastUninstalledPinCheckUtc = now;
-        // A pinned app that is running is installed, even if its exe is being replaced.
-        var running = items
-            .Where(item => item.Pinned is not null && (item.Group is not null || item.IsRunningInBackground))
-            .Select(item => DockPinRules.IdentityKey(item.Pinned!))
-            .ToHashSet(StringComparer.Ordinal);
+        _lastUninstalledPinCheckUtc = DateTime.UtcNow;
         var pins = _state.PinnedApps
-            .Where(pin => !DockPinRules.IsPathPin(pin) && !running.Contains(DockPinRules.IdentityKey(pin)))
+            .Where(pin => !DockPinRules.IsPathPin(pin) && !_runningPinKeys.Contains(DockPinRules.IdentityKey(pin)))
             .ToArray();
-        _ = CheckUninstalledPinsAsync(pins);
+        _ = CheckUninstalledPinsAsync(pins, confirmAtOnce);
     }
 
-    private async Task CheckUninstalledPinsAsync(DockPinnedApp[] pins)
+    private async Task CheckUninstalledPinsAsync(DockPinnedApp[] pins, bool confirmAtOnce)
     {
         _uninstalledPinCheckRunning = true;
         try
@@ -52,7 +66,10 @@ public partial class IceBlueDockWindow
                 return;
             }
 
-            var (remove, suspects) = DockUninstalledPinRules.Confirm(_uninstalledPinSuspects, missing);
+            var previous = confirmAtOnce
+                ? missing.ToHashSet(StringComparer.Ordinal)
+                : _uninstalledPinSuspects;
+            var (remove, suspects) = DockUninstalledPinRules.Confirm(previous, missing);
             _uninstalledPinSuspects = suspects;
             var removed = false;
             foreach (var key in remove)
@@ -68,6 +85,10 @@ public partial class IceBlueDockWindow
             {
                 PinsChanged();
             }
+            if (suspects.Count > 0)
+            {
+                ArmUninstalledPinConfirm();
+            }
         }
         catch (Exception exception)
         {
@@ -77,6 +98,24 @@ public partial class IceBlueDockWindow
         {
             _uninstalledPinCheckRunning = false;
         }
+    }
+
+    private void ArmUninstalledPinConfirm()
+    {
+        if (_uninstalledPinConfirmTimer is null)
+        {
+            _uninstalledPinConfirmTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher)
+            {
+                Interval = DockUninstalledPinRules.ConfirmDelay
+            };
+            _uninstalledPinConfirmTimer.Tick += (_, _) =>
+            {
+                _uninstalledPinConfirmTimer.Stop();
+                StartUninstalledPinCheck(confirmAtOnce: false);
+            };
+        }
+        _uninstalledPinConfirmTimer.Stop();
+        _uninstalledPinConfirmTimer.Start();
     }
 
     private static bool IsOnReadyFixedDrive(string path)

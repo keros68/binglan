@@ -3184,6 +3184,10 @@ public partial class IceBlueDockWindow : Window
 
     private void ReportWithAnchor(WindowCommandResult result, UIElement? anchor)
     {
+        if (!result.Succeeded)
+        {
+            CheckUninstalledPinsAfterFailedLaunch();
+        }
         if (!result.Succeeded && !string.IsNullOrWhiteSpace(result.Message))
         {
             var offerElevatedButton = result.OfferEnableElevatedControl

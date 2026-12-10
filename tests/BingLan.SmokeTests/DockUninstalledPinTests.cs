@@ -4,7 +4,7 @@ using BingLan.Core.Models;
 namespace BingLan.SmokeTests;
 
 /// <summary>
-/// Pins of uninstalled apps leave the Dock after two checks in a row find them gone;
+/// Pins of uninstalled apps leave the Dock once a check and its confirmation find them gone;
 /// offline drives, still-registered packaged apps and folder/file pins stay.
 /// </summary>
 internal static class DockUninstalledPinTests
@@ -54,9 +54,11 @@ internal static class DockUninstalledPinTests
 
         var start = new DateTime(2026, 12, 10, 8, 0, 0, DateTimeKind.Utc);
         Assert(DockUninstalledPinRules.IsCheckDue(DateTime.MinValue, start)
-            && !DockUninstalledPinRules.IsCheckDue(start, start.AddMinutes(9))
+            && !DockUninstalledPinRules.IsCheckDue(start, start.AddSeconds(59))
             && DockUninstalledPinRules.IsCheckDue(start, start.Add(DockUninstalledPinRules.CheckInterval)),
             "卸载检查应在启动后首次刷新时运行，之后按间隔节流");
+        Assert(DockUninstalledPinRules.ConfirmDelay < DockUninstalledPinRules.CheckInterval,
+            "疑似卸载的复查应早于下一轮常规检查");
     }
 
     private static void Assert(bool condition, string message)
