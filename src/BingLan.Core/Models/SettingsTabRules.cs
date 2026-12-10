@@ -111,8 +111,6 @@ public static class SettingsTabRules
         ["TopBarSearchBehaviorGroup"] = TopBarModulesTab,
         ["TopBarSearchInlineCheckBox"] = TopBarModulesTab,
         ["TopBarResetOrderButton"] = TopBarModulesTab,
-        ["TopBarLyricsPanel"] = TopBarModulesTab,
-        ["TopBarOnlineLyricsCheckBox"] = TopBarModulesTab,
 
         // TopBar -> Advanced & Appearance
         ["TopBarHeightSlider"] = TopBarAdvancedTab,

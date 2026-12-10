@@ -5808,12 +5808,6 @@ public sealed partial class WidgetCoordinator : IDisposable
             return _mediaService?.CurrentSnapshot ?? SmtcMediaSnapshot.Empty;
         }
 
-        public LyricDocument ReadCurrentLyrics() =>
-            _mediaService?.CurrentLyrics ?? LyricDocument.Empty;
-
-        public string ReadCurrentLyricSourceLabel() =>
-            _mediaService?.CurrentLyricSourceLabel ?? string.Empty;
-
         public bool SendMediaCommand(SmtcCommand command) =>
             _mediaService?.SendCommand(command) == true;
 
@@ -5841,7 +5835,7 @@ public sealed partial class WidgetCoordinator : IDisposable
                 _mediaService = service;
             }
 
-            _mediaService.EnsureStarted(settings.LocalLyricsDirectory, settings.OnlineLyricsEnabled);
+            _mediaService.EnsureStarted();
         }
 
         public void StopMediaService()

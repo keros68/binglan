@@ -123,7 +123,7 @@ public enum TopBarModuleKind
     PeripheralBattery,
     // 电源按钮追加在末尾以免既有枚举值漂移。
     Power,
-    // 媒体与歌词追加在末尾以免既有枚举值漂移。
+    // 正在播放（成员名沿用 Lyrics）追加在末尾以免既有枚举值漂移。
     Lyrics
 }
 
@@ -144,7 +144,7 @@ public sealed class TopBarModuleSwitches
     public bool PeripheralBattery { get; set; }
     // 电源按钮默认关闭，由用户按需开启。
     public bool Power { get; set; }
-    // 媒体与歌词模块默认关闭，由用户按需开启。
+    // 正在播放模块默认关闭，由用户按需开启。
     public bool Lyrics { get; set; }
 
     [JsonExtensionData]
@@ -278,19 +278,8 @@ public sealed class TopBarState
     /// <summary>Whether the search entry sits centered as a pill bar or joins left/right modules as a compact icon.</summary>
     public TopBarSearchPlacement? SearchPlacement { get; set; }
 
-    /// <summary>Alignment of now-playing/lyric text within its fixed-width slot; null defaults to Left.</summary>
+    /// <summary>Alignment of the now-playing text within its fixed-width slot; null defaults to Left.</summary>
     public TopBarLyricAlignment? LyricAlignment { get; set; }
-
-    /// <summary>
-    /// Whether the lyrics module may query the public HTTPS LRCLIB service when no local <c>.lrc</c> file matches.
-    /// Machine-local opt-in privacy switch (defaults to false); never exported with a theme.
-    /// </summary>
-    public bool OnlineLyricsEnabled { get; set; }
-
-    /// <summary>
-    /// Optional local directory containing <c>.lrc</c> lyric files. Machine-local absolute path; never exported with a theme.
-    /// </summary>
-    public string? LocalLyricsDirectory { get; set; }
 
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? ExtensionData { get; set; }
@@ -572,7 +561,7 @@ public static class TopBarRules
         TopBarModuleKind.TrayOverflow => "系统托盘",
         TopBarModuleKind.PeripheralBattery => "外设电量",
         TopBarModuleKind.Power => "电源",
-        TopBarModuleKind.Lyrics => "媒体与歌词",
+        TopBarModuleKind.Lyrics => "正在播放",
         _ => kind.ToString()
     };
 
@@ -953,7 +942,6 @@ public static class TopBarRules
         {
             state.LyricAlignment = null;
         }
-        state.LocalLyricsDirectory = LocalLyricsRules.NormalizeDirectoryPath(state.LocalLyricsDirectory);
         state.SurfaceColor = WidgetAppearanceRules.CoerceBackgroundColor(state.SurfaceColor);
         if (double.IsNaN(state.SurfaceOpacity) || double.IsInfinity(state.SurfaceOpacity))
         {

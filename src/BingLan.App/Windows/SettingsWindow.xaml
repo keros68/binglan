@@ -2003,7 +2003,7 @@
                         <StackPanel x:Name="TopBarModulesTabPanel" Visibility="Collapsed" local:SettingsSearch.TabKey="TopBar:Modules">
                             <Border x:Name="TopBarVisualEditorPanel" Style="{StaticResource SettingsPanelStyle}" Padding="16,14"
                                     local:SettingsSearch.EntryName="顶栏模块编排"
-                                    local:SettingsSearch.Keywords="模块 排序 拖拽 音量 网络 WLAN Wi-Fi 电量 输入法 天气 性能 托盘 搜索 媒体 歌词">
+                                    local:SettingsSearch.Keywords="模块 排序 拖拽 音量 网络 WLAN Wi-Fi 电量 输入法 天气 性能 托盘 搜索 媒体 正在播放">
                                 <StackPanel>
                                     <Grid Margin="0,0,0,10">
                                         <Grid.ColumnDefinitions>
@@ -2125,23 +2125,6 @@
                                                         <TextBlock x:Name="TopBarMyFinderStatusText" Margin="0,4,0,0" Style="{StaticResource CaptionStyle}"/>
                                                         <TextBlock x:Name="TopBarMyFinderPathText" Margin="0,2,0,0" Style="{StaticResource CaptionStyle}"/>
                                                     </StackPanel>
-                                                </StackPanel>
-
-                                                <StackPanel x:Name="TopBarLyricsPanel" Visibility="Collapsed" Margin="0,6,0,0" local:SettingsSearch.AccordionPart="TopBarModule:Lyrics">
-                                                    <local:SettingsRow Header="本地歌词文件夹（.lrc）" local:SettingsSearch.Keywords="媒体 歌词 本地歌词 lrc SMTC">
-                                                        <WrapPanel>
-                                                            <Button Content="选择文件夹…" Click="TopBarLocalLyricsChoose_Click"/>
-                                                            <Button x:Name="TopBarLocalLyricsClearButton" Margin="8,0,0,0" Content="清除" Click="TopBarLocalLyricsClear_Click"/>
-                                                        </WrapPanel>
-                                                    </local:SettingsRow>
-                                                    <TextBlock x:Name="TopBarLocalLyricsPathText" Margin="0,2,0,6" Style="{StaticResource CaptionStyle}"/>
-                                                    <local:SettingsRow Header="在线歌词（LRCLIB）"
-                                                                       Description="未命中本地 .lrc 时经 HTTPS 发送歌名、歌手、专辑与时长至 lrclib.net 查词（不写盘缓存）"
-                                                                       local:SettingsSearch.Keywords="在线歌词 LRCLIB lrclib.net 联网 歌词">
-                                                        <CheckBox x:Name="TopBarOnlineLyricsCheckBox" Style="{StaticResource ToggleSwitchStyle}"
-                                                                  AutomationProperties.Name="启用在线歌词（LRCLIB）"
-                                                                  Checked="TopBarOnlineLyrics_Changed" Unchecked="TopBarOnlineLyrics_Changed"/>
-                                                    </local:SettingsRow>
                                                 </StackPanel>
 
                                                 <TextBlock x:Name="TopBarSelectedModuleNote" Style="{StaticResource CaptionStyle}" Margin="0,2,0,0" Visibility="Collapsed"/>
@@ -2988,7 +2971,7 @@
                         <Border Style="{StaticResource SettingsPanelStyle}" Padding="16,12">
                             <StackPanel>
                                 <TextBlock Style="{StaticResource CaptionStyle}" Text="· 个人设置、待办、便签与文件路径仅保存在本机，不采集遥测。"/>
-                                <TextBlock Margin="0,4,0,0" Style="{StaticResource CaptionStyle}" Text="· 仅在主动搜索城市、刷新天气、检查更新或开启在线歌词时联网，不通过 IP 或设备定位。"/>
+                                <TextBlock Margin="0,4,0,0" Style="{StaticResource CaptionStyle}" Text="· 仅在主动搜索城市、刷新天气或检查更新时联网，不通过 IP 或设备定位。"/>
                                 <TextBlock Margin="0,4,0,0" Style="{StaticResource CaptionStyle}" Text="· 诊断导出自动脱敏用户目录名，不含个人内容或 widgets.json；反馈邮箱 keros68@qq.com。"/>
                             </StackPanel>
                         </Border>

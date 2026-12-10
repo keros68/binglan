@@ -24,7 +24,7 @@ BingLan Desktop (冰蓝桌面) is a .NET 10 / WPF app that provides desktop card
 - **To-dos & notes**: today's list and a 1–5-week lunar calendar with deadlines, linked files, and carry-over of unfinished items; copy a weekly report or export a date range.
 - **File groups**: sort desktop files and apps by type into boxes that fold, dock to screen edges, or merge into tabs, with image thumbnails; native desktop icons can be hidden. Only paths are recorded; originals are never moved.
 - **Dock & Overview Card**: pin apps and folders, see running state and window thumbnails, smart hide; the Overview Card (`Ctrl+Alt+F`) gathers app categories, favorite folders, and local search; an optional resident card keeps an app icon board on the desktop (off by default).
-- **Top bar & taskbar**: volume, battery, network, IME, peripheral battery, and optional now-playing with lyrics; the taskbar can be transparent, blurred, smart-hidden, or fully hidden.
+- **Top bar & taskbar**: volume, battery, network, IME, peripheral battery, and optional now-playing; the taskbar can be transparent, blurred, smart-hidden, or fully hidden.
 - **Appearance & settings**: light glass, dark glass, and clear materials, per-monitor layouts, theme export without personal data, and settings search (`Ctrl+F`).
 
 See the [User Guide (Chinese)](docs/USER-GUIDE.md) for full details.
@@ -51,7 +51,6 @@ Requires Windows 11 x64 (Windows 10 2004+ also runs, though taskbar styling is n
 ## Privacy & boundaries
 
 - **Local only**: no telemetry; to-dos, notes, file paths, app lists, and window titles stay in `%LOCALAPPDATA%\BingLanWidgets`.
-- **Online lyrics**: off by default; when enabled and no local `.lrc` matches, the title, artist, album, and duration of the current track are sent to `lrclib.net`.
 - **Manual weather city**: no IP or device geolocation ([city data sources & licenses](docs/CITY-DATA.md#在线搜索数据)).
 - **Original files**: adding, sorting, or removing items changes mappings only; renaming an original (F2) is a separate menu action; deleting originals is opt-in and always asks first.
 - **Optional update checks**: checks once daily via `dl.binglan.win` (falling back to GitHub) without sending personal data; toggleable in General settings.

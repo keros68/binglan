@@ -77,19 +77,13 @@ internal interface ITopBarEnvironment
     /// <summary>Latest local Windows SMTC session snapshot from the shared media service.</summary>
     SmtcMediaSnapshot ReadMediaSnapshot() => SmtcMediaSnapshot.Empty;
 
-    /// <summary>Current single track's parsed lyrics held in memory (never cached on disk).</summary>
-    LyricDocument ReadCurrentLyrics() => LyricDocument.Empty;
-
-    /// <summary>Human-readable source label for the active track's lyrics, or empty when none.</summary>
-    string ReadCurrentLyricSourceLabel() => string.Empty;
-
     /// <summary>Queues a basic SMTC transport command (play/pause, next, previous) on the native bridge.</summary>
     bool SendMediaCommand(SmtcCommand command) => false;
 
     /// <summary>Starts or stops the shared SMTC media bridge based on active TopBar state.</summary>
     void UpdateMediaService() { }
 
-    /// <summary>Shuts down the shared SMTC media bridge and clears in-memory lyrics.</summary>
+    /// <summary>Shuts down the shared SMTC media bridge.</summary>
     void StopMediaService() { }
 
     int CountIncompleteTodos();
