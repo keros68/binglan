@@ -266,6 +266,57 @@ public static class OriginalFileRenameRules
         return changed;
     }
 
+    /// <summary>
+    /// Turns renames seen outside the app, in the order they happened, into path rewrites
+    /// for <paramref name="mappedPaths"/>. Each mapped path is carried through every rename of
+    /// it or of a folder above it; it is rewritten only when it no longer exists and the
+    /// path it ends at does. A safe-save that renames the original away and a new copy back
+    /// (as Office does) leaves the original in place, so it is not rewritten.
+    /// </summary>
+    public static IReadOnlyList<(string OldPath, string NewPath)> ResolveExternalRenames(
+        IReadOnlyList<(string OldPath, string NewPath)> renames,
+        IEnumerable<string> mappedPaths,
+        Func<string, bool> exists)
+    {
+        ArgumentNullException.ThrowIfNull(renames);
+        ArgumentNullException.ThrowIfNull(mappedPaths);
+        ArgumentNullException.ThrowIfNull(exists);
+        var steps = renames
+            .Where(rename => !string.IsNullOrEmpty(rename.OldPath) && !string.IsNullOrEmpty(rename.NewPath))
+            .Select(rename => (Source: Path.TrimEndingDirectorySeparator(rename.OldPath),
+                Target: Path.TrimEndingDirectorySeparator(rename.NewPath)))
+            .ToArray();
+        var rewrites = new List<(string, string)>();
+        if (steps.Length == 0)
+        {
+            return rewrites;
+        }
+
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var mapped in mappedPaths)
+        {
+            var start = SamePathKey(mapped);
+            if (start.Length == 0 || !seen.Add(start))
+            {
+                continue;
+            }
+            var current = start;
+            foreach (var (source, target) in steps)
+            {
+                current = Rebase(current, source, target) ?? current;
+            }
+            // A rename that only changes letter case leaves the old spelling "existing".
+            var caseOnly = string.Equals(current, start, StringComparison.OrdinalIgnoreCase);
+            if (!string.Equals(current, start, StringComparison.Ordinal)
+                && (caseOnly || !exists(start))
+                && exists(current))
+            {
+                rewrites.Add((start, current));
+            }
+        }
+        return rewrites;
+    }
+
     // A folder saved with or without its trailing separator is the same entry.
     private static string SamePathKey(string path) =>
         string.IsNullOrEmpty(path) ? string.Empty : Path.TrimEndingDirectorySeparator(path);

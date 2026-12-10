@@ -19,6 +19,56 @@ public static class OriginalFileRenameTests
         TestNameRules();
         TestBlocks();
         TestDiskRenameAndMappings();
+        TestExternalRenames();
+    }
+
+    private static void TestExternalRenames()
+    {
+        IReadOnlyList<(string, string)> Resolve(string[] onDisk, string[] mapped, params (string, string)[] renames)
+        {
+            var disk = onDisk.ToHashSet(StringComparer.OrdinalIgnoreCase);
+            return OriginalFileRenameRules.ResolveExternalRenames(renames, mapped, disk.Contains);
+        }
+
+        var plain = Resolve([@"C:\D\新.txt"], [@"C:\D\旧.txt"], (@"C:\D\旧.txt", @"C:\D\新.txt"));
+        Assert(plain.SequenceEqual([(@"C:\D\旧.txt", @"C:\D\新.txt")]), "外部改名应把映射指向新名字");
+
+        var chain = Resolve([@"C:\D\c.txt"], [@"C:\D\a.txt"],
+            (@"C:\D\a.txt", @"C:\D\b.txt"), (@"C:\D\b.txt", @"C:\D\c.txt"));
+        Assert(chain.SequenceEqual([(@"C:\D\a.txt", @"C:\D\c.txt")]), "连续改名应跟到最后的名字");
+
+        // Word 安全保存：原件改成临时名，新副本改回原名，临时文件随后删除。
+        var office = Resolve([@"C:\D\报告.docx"], [@"C:\D\报告.docx"],
+            (@"C:\D\报告.docx", @"C:\D\~WRL0001.tmp"), (@"C:\D\~WRD0002.tmp", @"C:\D\报告.docx"));
+        Assert(office.Count == 0, "Office 安全保存后原路径仍在，映射不应改到临时文件");
+        var officeBeforeCleanup = Resolve([@"C:\D\报告.docx", @"C:\D\~WRL0001.tmp"], [@"C:\D\报告.docx"],
+            (@"C:\D\报告.docx", @"C:\D\~WRL0001.tmp"), (@"C:\D\~WRD0002.tmp", @"C:\D\报告.docx"));
+        Assert(officeBeforeCleanup.Count == 0, "临时文件尚未删除时也不应改映射");
+
+        var folder = Resolve([@"C:\D\新文件夹", @"C:\D\新文件夹\x.txt"], [@"C:\D\旧文件夹\x.txt", @"C:\D\旧文件夹\"],
+            (@"C:\D\旧文件夹", @"C:\D\新文件夹"));
+        Assert(folder.Count == 2
+            && folder.Contains((@"C:\D\旧文件夹", @"C:\D\新文件夹"))
+            && folder.Contains((@"C:\D\旧文件夹\x.txt", @"C:\D\新文件夹\x.txt")),
+            "文件夹改名应同时带上文件夹本身和其中被收纳的项目");
+
+        var caseOnly = Resolve([@"C:\D\Readme.txt"], [@"C:\D\readme.txt"], (@"C:\D\readme.txt", @"C:\D\Readme.txt"));
+        Assert(caseOnly.SequenceEqual([(@"C:\D\readme.txt", @"C:\D\Readme.txt")]), "只改大小写也应更新映射");
+
+        var vanished = Resolve([], [@"C:\D\a.txt"], (@"C:\D\a.txt", @"C:\D\b.txt"));
+        Assert(vanished.Count == 0, "改名后又被删除时不应改映射，留给失效清理");
+        var unrelated = Resolve([@"C:\D\b.txt"], [@"C:\D\other.txt"], (@"C:\D\a.txt", @"C:\D\b.txt"));
+        Assert(unrelated.Count == 0, "与映射无关的改名不应产生改写");
+        var echo = Resolve([@"C:\D\b.txt"], [@"C:\D\b.txt"], (@"C:\D\a.txt", @"C:\D\b.txt"));
+        Assert(echo.Count == 0, "应用内改名已改写映射后，监视到的同一改名不应再改动");
+
+        var box = new FileBoxState();
+        box.Items.Add(new FileMappingState { Path = @"C:\D\旧.txt", Title = "自定义", Order = 3 });
+        foreach (var (oldPath, newPath) in plain)
+        {
+            OriginalFileRenameRules.RewritePaths([box], oldPath, newPath);
+        }
+        Assert(box.Items.Single() is { Path: @"C:\D\新.txt", Order: 3 }, "外部改名应保留原盒子与排序位置");
     }
 
     private static void TestNameRules()

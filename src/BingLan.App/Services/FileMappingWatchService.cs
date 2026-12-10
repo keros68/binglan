@@ -7,7 +7,8 @@ namespace BingLan.App.Services;
 /// <summary>
 /// Watches the folders that hold file-box mappings, plus the desktop folders. Deletes and
 /// renames request a coalesced sweep so mappings whose originals were deleted stop lingering
-/// as “已失效”; creations and in-place renames on the desktops request a coalesced import so
+/// as “已失效”, and renames are also kept, in order, for the sweep to carry mappings over to
+/// the new names (<see cref="TakeRenames"/>); creations and in-place renames on the desktops request a coalesced import so
 /// new desktop items join their boxes on their own. One service covers every box; each
 /// folder gets a single watcher. Callbacks start on the UI thread and must do filesystem
 /// work off it; they return tasks that are discarded, so failures must be caught inside.
@@ -15,9 +16,12 @@ namespace BingLan.App.Services;
 public sealed class FileMappingWatchService : IDisposable
 {
     private static readonly TimeSpan BatchDelay = TimeSpan.FromSeconds(1);
+    // Renames are taken at every sweep; the cap only bounds a burst between two sweeps.
+    private const int MaxPendingRenames = 4096;
 
     private readonly Dictionary<string, FileSystemWatcher> _watchers = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _pendingImports = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<(string OldPath, string NewPath)> _pendingRenames = [];
     private readonly Dictionary<string, long> _visibilityCandidates = new(StringComparer.OrdinalIgnoreCase);
     private readonly DispatcherTimer _sweepTimer;
     private readonly DispatcherTimer _importTimer;
@@ -133,6 +137,28 @@ public sealed class FileMappingWatchService : IDisposable
             _sweepTimer.Start();
         });
 
+    /// <summary>Returns and clears the renames seen since the last call, oldest first. UI thread.</summary>
+    public IReadOnlyList<(string OldPath, string NewPath)> TakeRenames()
+    {
+        var renames = _pendingRenames.ToArray();
+        _pendingRenames.Clear();
+        return renames;
+    }
+
+    private void RecordRename(string oldPath, string newPath) =>
+        _sweepTimer.Dispatcher.BeginInvoke(() =>
+        {
+            if (_disposed)
+            {
+                return;
+            }
+            if (_pendingRenames.Count >= MaxPendingRenames)
+            {
+                _pendingRenames.RemoveAt(0);
+            }
+            _pendingRenames.Add((oldPath, newPath));
+        });
+
     private FileSystemWatcher? CreateWatcher(string directory)
     {
         FileSystemWatcher? watcher = null;
@@ -150,6 +176,7 @@ public sealed class FileMappingWatchService : IDisposable
             };
             watcher.Renamed += (sender, e) =>
             {
+                RecordRename(e.OldFullPath, e.FullPath);
                 RequestSweep();
                 // An in-place rename lands the new name in this folder; a finished download
                 // (.crdownload → final name) arrives exactly this way.
@@ -391,6 +418,7 @@ public sealed class FileMappingWatchService : IDisposable
         _sweepTimer.Stop();
         _importTimer.Stop();
         _pendingImports.Clear();
+        _pendingRenames.Clear();
         _visibilityCandidates.Clear();
         foreach (var watcher in _watchers.Values)
         {
