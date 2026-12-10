@@ -242,9 +242,7 @@ public partial class SettingsWindow
 
             var countLabel = new TextBlock
             {
-                Text = reminder.RepeatTimes > 0
-                    ? $"今日已提醒 {reminder.FiredToday}/{reminder.RepeatTimes} 次"
-                    : $"今日 {reminder.TodayCount} 次 · 循环填 0 表示不限",
+                Text = CountLine(reminder),
                 Margin = new Thickness(0, 6, 0, 0),
                 Opacity = 0.55,
                 TextWrapping = TextWrapping.Wrap
@@ -255,18 +253,114 @@ public partial class SettingsWindow
                 countLabel.Opacity = 0.55;
             }
 
+            // Cross-day belongs to the reminder it is on, not to the whole list: 喝水 can run on a
+            // weekly cycle while 起身活动 still settles every night.
+            var crossBox = new CheckBox
+            {
+                Content = "跨天累计",
+                IsChecked = reminder.CrossDay,
+                Tag = $"crossday:{reminder.Id}",
+                VerticalAlignment = VerticalAlignment.Center,
+                ToolTip = "打开后这条提醒的计数和排程跨过零点，按周期天数结算；关掉则每天零点结算"
+            };
+            AutomationProperties.SetName(crossBox, $"跨天累计（{reminder.Name}）");
+            crossBox.Checked += FocusReminderCrossDay_Changed;
+            crossBox.Unchecked += FocusReminderCrossDay_Changed;
+
+            var daysBox = new TextBox
+            {
+                // The shared field style carries 9,4 of padding and the row is only a few digits
+                // wide, so the box keeps one box more width than the interval field and trims its
+                // inner padding — otherwise a two-digit cycle looked cut off.
+                Width = 64,
+                MinWidth = 64,
+                Padding = new Thickness(4, 4, 4, 4),
+                Margin = new Thickness(6, 0, 0, 0),
+                Text = reminder.CycleDays.ToString(CultureInfo.InvariantCulture),
+                Tag = $"cycledays:{reminder.Id}",
+                VerticalContentAlignment = VerticalAlignment.Center,
+                TextAlignment = TextAlignment.Center,
+                ToolTip = $"跨天时按几天一个周期结算（{FocusAssistantRules.MinReminderCycleDays}–{FocusAssistantRules.MaxReminderCycleDays}）"
+            };
+            AutomationProperties.SetName(daysBox, $"周期天数（{reminder.Name}）");
+            daysBox.TextChanged += FocusReminderText_Changed;
+            daysBox.LostFocus += (_, _) =>
+            {
+                // A half-typed or emptied field falls back to what is actually stored, so the row
+                // never shows a blank cycle length that no longer matches the reminder.
+                if (_loadingComponentEditor)
+                {
+                    return;
+                }
+                var stored = focus.Reminders.Find(item =>
+                    string.Equals(item.Id, reminder.Id, StringComparison.Ordinal));
+                if (stored is not null)
+                {
+                    daysBox.Text = stored.CycleDays.ToString(CultureInfo.InvariantCulture);
+                }
+            };
+
+            var daysHost = new StackPanel
+            {
+                Orientation = System.Windows.Controls.Orientation.Horizontal,
+                Margin = new Thickness(12, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                // Nothing to set while the switch is off, so the field dims instead of disappearing —
+                // the row keeps its height and the switch never jumps.
+                IsEnabled = reminder.CrossDay,
+                Opacity = reminder.CrossDay ? 1d : 0.45d
+            };
+            daysHost.Children.Add(new TextBlock
+            {
+                Text = "周期",
+                VerticalAlignment = VerticalAlignment.Center,
+                Opacity = 0.7
+            });
+            daysHost.Children.Add(daysBox);
+            daysHost.Children.Add(new TextBlock
+            {
+                Text = "天",
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(4, 0, 0, 0),
+                Opacity = 0.7
+            });
+
+            var crossRow = new StackPanel
+            {
+                Orientation = System.Windows.Controls.Orientation.Horizontal,
+                Margin = new Thickness(0, 8, 0, 0)
+            };
+            crossRow.Children.Add(crossBox);
+            crossRow.Children.Add(daysHost);
+
             boxes.Children.Add(nameBox);
             boxes.Children.Add(intervalStack);
             boxes.Children.Add(loopStack);
             boxes.Children.Add(remove);
 
-            var row = new StackPanel { Margin = new Thickness(0, 0, 0, 12) };
+            var row = new StackPanel { Margin = new Thickness(0, 0, 0, 14) };
             row.Children.Add(boxes);
             row.Children.Add(countLabel);
+            row.Children.Add(crossRow);
             FocusReminderList.Children.Add(row);
         }
 
         FocusReminderAddButton.IsEnabled = focus.Reminders.Count < FocusAssistantRules.MaxReminders;
+    }
+
+    /// <summary>
+    /// One reminder row's status line: its firings and check-ins for the current period, prefixed
+    /// with the day of the cycle when this reminder spans several days.
+    /// </summary>
+    private static string CountLine(FocusReminder reminder)
+    {
+        var counts = reminder.RepeatTimes > 0
+            ? $"提醒 {reminder.FiredToday}/{reminder.RepeatTimes} 次 · 打卡 {reminder.TodayCount} 次"
+            : $"打卡 {reminder.TodayCount} 次 · 循环填 0 表示不限";
+        var cycleLength = FocusAssistantRules.ReminderCycleLength(reminder);
+        return cycleLength > FocusAssistantRules.MinReminderCycleDays
+            ? $"第 {Math.Clamp(reminder.CycleDayIndex, 1, cycleLength)}/{cycleLength} 天 · 本周期{counts}"
+            : $"今日{counts}";
     }
 
     private void FocusReminderText_Changed(object sender, TextChangedEventArgs e)
@@ -296,6 +390,21 @@ public partial class SettingsWindow
         if (field == "name")
         {
             reminder.Name = box.Text;
+        }
+        else if (field == "cycledays")
+        {
+            if (!int.TryParse(box.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var days))
+            {
+                return;
+            }
+            reminder.CycleDays = Math.Clamp(
+                days,
+                FocusAssistantRules.MinReminderCycleDays,
+                FocusAssistantRules.MaxReminderCycleDays);
+            FocusAssistantRules.Normalize(focus);
+            _maintenance.SaveFocusAssistant();
+            ComponentSettingsStatusText.Text = $"“{reminder.Name}”的周期是 {reminder.CycleDays} 天";
+            return;
         }
         else if (field == "repeat")
         {
@@ -349,6 +458,7 @@ public partial class SettingsWindow
                 {
                     var value when value.StartsWith("interval:", StringComparison.Ordinal) => $"提醒间隔分钟（{reminder.Name}）",
                     var value when value.StartsWith("repeat:", StringComparison.Ordinal) => $"循环次数（{reminder.Name}）",
+                    var value when value.StartsWith("cycledays:", StringComparison.Ordinal) => $"周期天数（{reminder.Name}）",
                     _ => $"提醒名称（{reminder.Name}）"
                 });
             }
@@ -507,6 +617,65 @@ public partial class SettingsWindow
             : "时间到不改变卡片层级");
     }
 
+    /// <summary>
+    /// Flips cross-day for one reminder only. Turning it on hands the cycle-length field over ready
+    /// to be typed over; turning it off settles that reminder nightly like every other day-only one.
+    /// </summary>
+    private void FocusReminderCrossDay_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loadingComponentEditor
+            || _selectedComponentEntry?.Kind != DesktopComponentKind.FocusAssistant
+            || sender is not CheckBox { Tag: string tag } box)
+        {
+            return;
+        }
+        var separator = tag.IndexOf(':');
+        if (separator <= 0)
+        {
+            return;
+        }
+        var focus = _maintenance.FocusAssistant();
+        var reminder = focus.Reminders.Find(item =>
+            string.Equals(item.Id, tag[(separator + 1)..], StringComparison.Ordinal));
+        if (reminder is null)
+        {
+            return;
+        }
+
+        var on = box.IsChecked == true;
+        reminder.CrossDay = on;
+        FocusAssistantRules.Normalize(focus);
+        _maintenance.SaveFocusAssistant();
+
+        // The days field next to the switch follows it in place: no rebuild, so the click keeps focus.
+        var rowPanel = box.Parent as Panel;
+        if (rowPanel is not null)
+        {
+            foreach (var sibling in rowPanel.Children.OfType<StackPanel>())
+            {
+                sibling.IsEnabled = on;
+                sibling.Opacity = on ? 1d : 0.45d;
+            }
+        }
+        if (on
+            && rowPanel?.Children.OfType<StackPanel>()
+                .SelectMany(panel => panel.Children.OfType<TextBox>())
+                .FirstOrDefault() is { } daysEditor)
+        {
+            var stored = reminder.CycleDays.ToString(CultureInfo.InvariantCulture);
+            if (!string.Equals(daysEditor.Text, stored, StringComparison.Ordinal))
+            {
+                daysEditor.Text = stored;
+            }
+            daysEditor.Focus();
+            daysEditor.SelectAll();
+        }
+
+        ComponentSettingsStatusText.Text = on
+            ? $"“{reminder.Name}”按 {FocusAssistantRules.ReminderCycleLength(reminder)} 天一个周期累计，周期结束才结算"
+            : $"“{reminder.Name}”每天零点结算，第二天等你点「开始」";
+    }
+
     private void FocusQuietHours_Changed(object sender, RoutedEventArgs e)
     {
         if (!TryEditFocusAlert(out var focus))
@@ -517,10 +686,10 @@ public partial class SettingsWindow
         var now = DateTimeOffset.Now;
         foreach (var reminder in focus.Reminders.Where(item => !item.Paused && !FocusAssistantRules.IsReminderExhausted(item)))
         {
-            reminder.NextAt = FocusAssistantRules.NextReminderAt(now, reminder.IntervalMinutes, focus);
+            FocusAssistantRules.ScheduleNext(focus, reminder, now);
         }
         SaveFocusAlertEdit(focus.QuietHoursEnabled
-            ? "已开启静默时间：22:00–08:00 不提醒"
+            ? "已开启静默时间：22:00–08:00 不提醒，到点的那次停在「待开始」"
             : "已关闭静默时间：按间隔一直提醒");
     }
 

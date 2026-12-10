@@ -241,9 +241,9 @@ public sealed partial class WidgetCoordinator
     private bool AdvanceFocusClocks(DateTimeOffset now)
     {
         var focus = _state.FocusAssistant;
-        FocusAssistantRules.Normalize(focus, now);
-        FocusAssistantRules.EnsureDay(focus, now);
-        FocusAssistantRules.EnsureSchedules(focus, now);
+        // The repair pass belongs to load, not to a per-second tick: it allocates and re-parses
+        // dates. Rolling the day over and filling an empty schedule are the only per-tick duties.
+        FocusAssistantRules.Tick(focus, now);
 
         var changed = false;
         var alerted = false;
@@ -262,6 +262,16 @@ public sealed partial class WidgetCoordinator
 
         foreach (var item in focus.Reminders)
         {
+            // A parked loop asks to be started once in the morning. It is a nudge, not a firing:
+            // nothing is counted, and it only repeats on the next new day.
+            if (FocusAssistantRules.IsStartPromptDue(focus, item, now))
+            {
+                item.StartPromptAt = null;
+                alerted = true;
+                changed = true;
+                continue;
+            }
+
             if (!FocusAssistantRules.IsReminderDue(focus, item, now))
             {
                 continue;
@@ -313,6 +323,12 @@ public sealed partial class WidgetCoordinator
         {
             _focusAlertTone ??= new FocusAlertTone();
             _focusAlertTone.Play();
+        }
+        else if (!wantsSound)
+        {
+            // The sound was switched off since the last alert: hand the player and its stream back
+            // now instead of keeping a media handle open for the rest of the session.
+            _focusAlertTone?.StopAndRelease();
         }
     }
 

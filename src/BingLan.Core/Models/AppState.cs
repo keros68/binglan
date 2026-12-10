@@ -5,7 +5,15 @@ namespace BingLan.Core.Models;
 
 public sealed class AppState
 {
-    public const int CurrentSchemaVersion = 79;
+    /// <summary>
+    /// 79: the opt-in resident overview card, reset to its own hidden defaults on upgrade.
+    /// 80: reminders gained PendingAt / AwaitingStart / UndoStreak / PauseStreak / StartPromptAt.
+    /// Missing values fall back to "nothing pending, running, no morning nudge owed", so an upgraded
+    /// file keeps working without a rewrite.
+    /// 81: cross-day moved from one switch for the whole reminder list onto each reminder
+    /// (CrossDay / CycleDays); the migration copies the old global pair into every reminder.
+    /// </summary>
+    public const int CurrentSchemaVersion = 81;
 
     public int SchemaVersion { get; set; } = CurrentSchemaVersion;
 

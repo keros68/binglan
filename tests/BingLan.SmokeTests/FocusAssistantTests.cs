@@ -16,6 +16,7 @@ internal static class FocusAssistantTests
         TestPomodoroPhaseTransitionsAndSkipFix();
         TestRecurringRemindersAndQuietHours();
         TestDailyRollover();
+        TestCrossDayIsPerReminder();
         TestUsageMaxEntriesCapAndCsvFormatting();
         TestIdleTimerScheduling();
         TestLengthParsingFormattingAndMinHeight();
@@ -91,6 +92,34 @@ internal static class FocusAssistantTests
                 && reloaded.FocusAssistant.TaskName == "深度编码"
                 && reloaded.FocusAssistant.Usage.Count == 1,
                 "计时配置与使用记录应正确持久化");
+
+            // Schema 80 kept cross-day as one switch for the whole list; 81 moves it onto each
+            // reminder, and the old global pair has to land on every existing reminder.
+            var v80Json = """
+            {
+              "SchemaVersion": 80,
+              "FocusAssistant": {
+                "Mode": 2,
+                "ReminderCrossDay": true,
+                "ReminderCycleDays": 5,
+                "Reminders": [
+                  { "Id": "a", "Name": "喝水", "IntervalMinutes": 45, "RepeatTimes": 8 },
+                  { "Id": "b", "Name": "起身活动", "IntervalMinutes": 60, "RepeatTimes": 4 }
+                ]
+              }
+            }
+            """;
+            File.WriteAllText(store.StatePath, v80Json);
+            var upgraded = store.Load();
+            var upgradedFocus = upgraded.FocusAssistant;
+            Check(upgraded.SchemaVersion == AppState.CurrentSchemaVersion,
+                "v80 状态应升级到当前 schema");
+            Check(upgradedFocus.Reminders.Count == 2
+                && upgradedFocus.Reminders.All(item => item.CrossDay && item.CycleDays == 5),
+                "v80 的全局跨天开关与天数应迁移到每一条现有提醒上");
+            Check(upgradedFocus.ExtensionData is null
+                || !upgradedFocus.ExtensionData.ContainsKey("ReminderCrossDay"),
+                "迁移后不应把旧的全局键残留成扩展数据");
         }
         finally
         {
@@ -266,19 +295,17 @@ internal static class FocusAssistantTests
             && Math.Abs(state.Usage[0].Minutes - 20d) < 0.01d,
             "倒计时完成应写入使用记录");
 
-        // Repeat restarts immediately from full duration.
-        FocusAssistantRules.RepeatCountdown(state, finished);
-        Check(state.CountdownRunning && state.CountdownEndsAt == finished.AddMinutes(20),
-            "RepeatCountdown 应按完整时长重新开始");
+        // There is no 再次 for a countdown: 重置 is the only way to run it again.
+        Check(!state.CountdownRunning && state.CountdownRemainingSeconds == 0,
+            "倒计时没有自动续跑，也没有单独的再次入口");
 
-        // Loop mode restarts automatically on CompleteCountdown.
-        state.CountdownLoop = true;
-        var loopDone = finished.AddMinutes(20);
-        FocusAssistantRules.CompleteCountdown(state, loopDone);
-        Check(state.CountdownRunning
-            && state.CountdownEndsAt == loopDone.AddMinutes(20)
+        // A finished countdown stays finished: it never starts the next round by itself.
+        var finishedRound = finished.AddMinutes(20);
+        FocusAssistantRules.CompleteCountdown(state, finishedRound);
+        Check(!state.CountdownRunning
+            && state.CountdownRemainingSeconds == 0
             && state.Usage.Count == 2,
-            "循环模式下倒计时结束应自动续跑并记录使用日志");
+            "倒计时结束后应停在 0，不得自动续跑");
 
         // Reset restores full length and stops timer.
         FocusAssistantRules.ResetCountdown(state);
@@ -389,77 +416,136 @@ internal static class FocusAssistantTests
             && !FocusAssistantRules.IsQuietHour(state, 12)
             && !FocusAssistantRules.IsQuietHour(state, 21), "08:00–21:59 不属于静默时段");
 
-        // NextReminderAt defers hits inside 22:00-08:00 cleanly to 08:00.
-        var lateEvening = new DateTimeOffset(2026, 6, 1, 21, 45, 0, offset);
-        var deferredEvening = FocusAssistantRules.NextReminderAt(lateEvening, 45, state);
-        Check(deferredEvening == new DateTimeOffset(2026, 6, 2, 8, 0, 0, offset),
-            "21:45 + 45 分钟落入夜间静默时应顺延到次日 08:00");
-
-        var earlyMorning = new DateTimeOffset(2026, 6, 2, 2, 30, 0, offset);
-        var deferredMorning = FocusAssistantRules.NextReminderAt(earlyMorning, 45, state);
-        Check(deferredMorning == new DateTimeOffset(2026, 6, 2, 8, 0, 0, offset),
-            "02:30 + 45 分钟落入凌晨静默时应顺延到当日 08:00");
-
-        var justBeforeEnd = new DateTimeOffset(2026, 6, 2, 7, 30, 0, offset);
-        var afterEnd = FocusAssistantRules.NextReminderAt(justBeforeEnd, 45, state);
-        Check(afterEnd == new DateTimeOffset(2026, 6, 2, 8, 15, 0, offset),
-            "07:30 + 45 分钟 = 08:15 已离开静默时段，不应顺延");
-
-        // IsReminderDue inside quiet hours returns false and defers NextAt to 08:00.
+        // A cycle that would land inside 22:00–08:00 is not laid down at all: the reminder parks
+        // and waits for a manual start instead of quietly resuming at 08:00.
         var reminder = state.Reminders[0];
         Check(reminder.Name == "喝水" && reminder.Paused && reminder.NextAt is null,
             "自带的喝水提醒应默认暂停，用户启动后才计时");
+
+        var lateEvening = new DateTimeOffset(2026, 6, 1, 21, 45, 0, offset);
+        reminder.Paused = false;
+        reminder.AwaitingStart = false;
+        reminder.NextAt = null;
+        FocusAssistantRules.ScheduleNext(state, reminder, lateEvening);
+        Check(reminder.AwaitingStart && reminder.NextAt is null,
+            "21:45 + 45 分钟落入夜间静默时应停在待开始，不排下次时间");
+
+        var earlyMorning = new DateTimeOffset(2026, 6, 2, 2, 30, 0, offset);
+        reminder.NextAt = null;
+        FocusAssistantRules.ScheduleNext(state, reminder, earlyMorning);
+        Check(reminder.AwaitingStart && reminder.NextAt is null,
+            "凌晨排程落入静默时段时也应停在待开始");
+
+        var justBeforeEnd = new DateTimeOffset(2026, 6, 2, 7, 30, 0, offset);
+        reminder.NextAt = null;
+        FocusAssistantRules.ScheduleNext(state, reminder, justBeforeEnd);
+        Check(!reminder.AwaitingStart && reminder.NextAt == new DateTimeOffset(2026, 6, 2, 8, 15, 0, offset),
+            "07:30 + 45 分钟 = 08:15 已离开静默时段，应正常排程");
+
+        // IsReminderDue inside quiet hours parks the loop instead of firing it.
         reminder.Paused = false;
 
         // A reminder still ahead keeps its time during quiet hours.
         var startedEarly = new DateTimeOffset(2026, 6, 2, 7, 45, 0, offset);
+        reminder.AwaitingStart = false;
         reminder.NextAt = startedEarly.AddMinutes(45);
         Check(!FocusAssistantRules.IsReminderDue(state, reminder, startedEarly.AddMinutes(1))
             && reminder.NextAt == startedEarly.AddMinutes(45),
-            "静默时段内尚未到期的提醒应保持原时间，不得提前到 08:00");
+            "静默时段内尚未到期的提醒应保持原时间");
 
         reminder.NextAt = new DateTimeOffset(2026, 6, 1, 22, 30, 0, offset);
         var atNight = new DateTimeOffset(2026, 6, 1, 23, 0, 0, offset);
         Check(!FocusAssistantRules.IsReminderDue(state, reminder, atNight)
-            && reminder.NextAt == new DateTimeOffset(2026, 6, 2, 8, 0, 0, offset),
-            "静默时段内到期的提醒不得触发，应顺延至次日 08:00");
+            && reminder.AwaitingStart
+            && reminder.NextAt is null,
+            "静默时段内到期的提醒不得触发，应停在待开始等用户点开始");
 
-        // Quiet hours disabled -> fires on schedule at night.
+        // Quiet hours disabled -> schedules and fires on time at night.
         state.QuietHoursEnabled = false;
-        var unquietNext = FocusAssistantRules.NextReminderAt(lateEvening, 45, state);
-        Check(unquietNext == new DateTimeOffset(2026, 6, 1, 22, 30, 0, offset),
+        reminder.AwaitingStart = false;
+        reminder.NextAt = null;
+        FocusAssistantRules.ScheduleNext(state, reminder, lateEvening);
+        Check(reminder.NextAt == new DateTimeOffset(2026, 6, 1, 22, 30, 0, offset),
             "关闭静默时间后 21:45 + 45 分钟应准时安排在 22:30");
-        reminder.NextAt = unquietNext;
-        Check(FocusAssistantRules.IsReminderDue(state, reminder, unquietNext),
+        Check(FocusAssistantRules.IsReminderDue(state, reminder, reminder.NextAt!.Value),
             "关闭静默时间后夜间到点提醒应正常触发");
 
-        // RepeatTimes cap, exhaust, RestartReminder, CheckIn & UndoCheckIn.
+        // RepeatTimes cap, unresolved firing settlement, RestartReminder, CheckIn & UndoCheckIn.
         reminder.RepeatTimes = 2;
         reminder.FiredToday = 0;
         reminder.DayKey = FocusAssistantRules.DayKey(daytime);
         reminder.NextAt = daytime;
+        reminder.PendingAt = null;
         FocusAssistantRules.FireReminder(state, reminder, daytime);
-        Check(reminder.FiredToday == 1 && !FocusAssistantRules.IsReminderExhausted(reminder) && reminder.NextAt is not null,
-            "第 1 次触发后应继续排定下次提醒");
+        Check(reminder.FiredToday == 1
+            && reminder.PendingAt == daytime
+            && !FocusAssistantRules.IsReminderExhausted(reminder)
+            && reminder.NextAt is not null,
+            "第 1 次触发后应记下待打卡并按间隔排定下次");
         FocusAssistantRules.FireReminder(state, reminder, daytime.AddMinutes(45));
-        Check(reminder.FiredToday == 2 && FocusAssistantRules.IsReminderExhausted(reminder) && reminder.NextAt is null,
+        Check(reminder.FiredToday == 2
+            && FocusAssistantRules.IsReminderExhausted(reminder)
+            && reminder.NextAt is null
+            && reminder.PendingAt == daytime.AddMinutes(45),
             "达到每日循环次数上限后应耗尽并清空 NextAt");
+        Check(FocusUsageRules.Count(state, FocusUsageKind.Reminder) == 1
+            && state.Usage.Any(entry => entry.Kind == FocusUsageKind.Reminder && entry.Phase == FocusAssistantRules.MissedCheckInPhase),
+            "上一响没打卡就再次触发时，应补记一条“未打卡”");
 
         FocusAssistantRules.CheckIn(state, reminder, daytime.AddMinutes(50));
-        Check(reminder.TodayCount == 1 && FocusUsageRules.Count(state, FocusUsageKind.Reminder) == 1,
-            "打卡应增加今日次数并记录提醒日志");
+        Check(reminder.TodayCount == 1
+            && reminder.PendingAt is null
+            && state.Usage.Any(entry => entry.Kind == FocusUsageKind.Reminder && entry.Phase == FocusAssistantRules.CheckInPhase),
+            "打卡应结算待打卡、增加今日次数并记录日志");
         FocusAssistantRules.RestartReminder(state, reminder, daytime.AddMinutes(55));
         Check(reminder.FiredToday == 0 && reminder.TodayCount == 1 && !reminder.Paused && reminder.NextAt is not null,
             "RestartReminder 应清零今日触发次数、保留打卡统计并重新排程");
-        FocusAssistantRules.UndoCheckIn(state, reminder, daytime.AddMinutes(56));
-        Check(reminder.TodayCount == 0, "撤销打卡应减 1 且不小于 0");
+        Check(!FocusAssistantRules.UndoCheckIn(state, reminder, daytime.AddMinutes(56)) && reminder.TodayCount == 0,
+            "撤销打卡应减 1 且未到三次时不询问");
 
-        // Pause & resume.
-        FocusAssistantRules.ToggleReminder(state, reminder, daytime.AddMinutes(60), paused: true);
+        // Three undos in a row asks whether to start the reminder over.
+        reminder.TodayCount = 5;
+        reminder.UndoStreak = 0;
+        var askedAt = daytime.AddMinutes(57);
+        Check(!FocusAssistantRules.UndoCheckIn(state, reminder, askedAt), "第 1 次撤销不询问");
+        Check(!FocusAssistantRules.UndoCheckIn(state, reminder, askedAt), "第 2 次撤销不询问");
+        Check(FocusAssistantRules.UndoCheckIn(state, reminder, askedAt), "第 3 次连续撤销应询问是否从头开始");
+        FocusAssistantRules.RestartFromScratch(state, reminder, askedAt);
+        Check(reminder.TodayCount == 0 && reminder.FiredToday == 0 && reminder.UndoStreak == 0,
+            "从头开始应清零今日打卡与触发次数");
+        // No check-in left to take back: the presses still count, so three in a row still asks.
+        reminder.TodayCount = 0;
+        reminder.UndoStreak = 0;
+        Check(!FocusAssistantRules.UndoCheckIn(state, reminder, askedAt), "打卡为 0 时第 1 次撤销不询问");
+        Check(!FocusAssistantRules.UndoCheckIn(state, reminder, askedAt), "打卡为 0 时第 2 次撤销不询问");
+        Check(FocusAssistantRules.UndoCheckIn(state, reminder, askedAt), "打卡为 0 时第 3 次撤销仍应询问");
+        reminder.UndoStreak = 0;
+        reminder.TodayCount = 3;
+
+        // Pause & resume, and three pause presses in a row.
+        Check(!FocusAssistantRules.ToggleReminder(state, reminder, daytime.AddMinutes(60), paused: true),
+            "第 1 次暂停不询问");
         Check(reminder.Paused && reminder.NextAt is null, "暂停提醒应清空 NextAt");
-        FocusAssistantRules.ToggleReminder(state, reminder, daytime.AddMinutes(65), paused: false);
-        Check(!reminder.Paused && reminder.NextAt == daytime.AddMinutes(65 + reminder.IntervalMinutes),
-            "恢复提醒应重新安排 NextAt");
+        Check(!FocusAssistantRules.ToggleReminder(state, reminder, daytime.AddMinutes(61), paused: true)
+            && reminder.PauseStreak == 2,
+            "重复按暂停应累计次数而不切换状态");
+        Check(FocusAssistantRules.ToggleReminder(state, reminder, daytime.AddMinutes(62), paused: true),
+            "连续三次暂停应询问是否关闭提醒");
+        reminder.PauseStreak = 0;
+        Check(!FocusAssistantRules.ToggleReminder(state, reminder, daytime.AddMinutes(63), paused: false)
+            && !reminder.Paused
+            && reminder.PauseStreak == 0
+            && reminder.NextAt == daytime.AddMinutes(63).AddMinutes(reminder.IntervalMinutes),
+            "恢复提醒应清零暂停连击并重新安排 NextAt");
+
+        // Close for today parks the loop until a manual start.
+        FocusAssistantRules.CloseForToday(state, reminder, daytime.AddMinutes(70));
+        Check(!reminder.Paused && reminder.AwaitingStart && reminder.NextAt is null,
+            "关闭提醒后应停在待开始，而不是标记为暂停");
+
+        // Ticking never lays a schedule for a parked reminder.
+        FocusAssistantRules.Tick(state, daytime.AddMinutes(75));
+        Check(reminder.NextAt is null, "Ticking 不得替待开始的提醒排程");
 
         // Add / Remove bounds (1..8) and name truncation.
         for (var i = 0; i < 10; i++)
@@ -528,13 +614,122 @@ internal static class FocusAssistantTests
         Check(state.Reminders[0].DayKey == "2026-06-02"
             && state.Reminders[0].TodayCount == 0
             && state.Reminders[0].FiredToday == 0
-            && state.Reminders[0].NextAt == day2.AddMinutes(45),
-            "跨天应重置活跃提醒计数并重新排程");
+            && state.Reminders[0].AwaitingStart
+            && state.Reminders[0].NextAt is null,
+            "跨天应重置活跃提醒计数，并停在待开始等用户手动点开始");
         Check(state.Reminders[1].DayKey == "2026-06-02"
             && state.Reminders[1].TodayCount == 0
             && state.Reminders[1].FiredToday == 0
             && state.Reminders[1].NextAt is null,
             "跨天重置暂停提醒计数时应保持暂停（NextAt 为 null）");
+
+        // A fresh day nudges once in the morning instead of staying silent until the user notices.
+        var active = state.Reminders[0];
+        Check(active.StartPromptAt == new DateTimeOffset(2026, 6, 2, 9, 0, 0, offset),
+            "跨天后应在当天 08:00 之后立刻提示手动开始（已过点则用当前时刻）");
+        Check(!FocusAssistantRules.IsStartPromptDue(state, active, day2.AddMinutes(-1)),
+            "提示时间未到不应打扰");
+        Check(FocusAssistantRules.IsStartPromptDue(state, active, day2.AddMinutes(1)),
+            "跨天后的早上应提示一次，让用户手动开始");
+        Check(state.Reminders[1].StartPromptAt is null,
+            "暂停中的提醒跨天后不应排队早上提示");
+        // Starting it by hand clears the nudge: it is a one-shot, not a recurring alarm.
+        FocusAssistantRules.StartReminder(state, active, day2.AddMinutes(2));
+        Check(active.StartPromptAt is null && !active.AwaitingStart && active.NextAt is not null,
+            "手动开始后应清掉早上提示并正常排程");
+
+        // Cross-day is each reminder's own switch: the same counters ride through midnight until
+        // that reminder's cycle runs out.
+        var cycle = new FocusReminder
+        {
+            Name = "喝水",
+            IntervalMinutes = 45,
+            RepeatTimes = 3,
+            FiredToday = 2,
+            TodayCount = 2,
+            Paused = false,
+            CrossDay = true,
+            CycleDays = 3,
+            DayKey = FocusAssistantRules.DayKey(day2),
+            CycleDayIndex = 1
+        };
+        state.Reminders = [cycle];
+        FocusAssistantRules.EnsureDay(state, day2.AddDays(1));
+        Check(cycle.CycleDayIndex == 2 && cycle.TodayCount == 2 && cycle.FiredToday == 2 && cycle.NextAt is null,
+            "跨天开启后周期内跨夜应只推进第几天，计数与待结算都保留");
+
+        // A machine that slept through days: the cycle counts the days it skipped.
+        FocusAssistantRules.EnsureDay(state, day2.AddDays(2));
+        Check(cycle.CycleDayIndex == 3 && cycle.TodayCount == 2,
+            "机器睡过一天后仍按实际天数推进周期");
+
+        // Day 4 is past the 3-day cycle: settle and open a fresh one.
+        FocusAssistantRules.EnsureDay(state, day2.AddDays(3));
+        Check(cycle.CycleDayIndex == 1 && cycle.TodayCount == 0 && cycle.FiredToday == 0 && cycle.AwaitingStart,
+            "周期用完后应结算并重开，回到待开始");
+
+        // Turning cross-day off puts that reminder back on the nightly settle.
+        cycle.CrossDay = false;
+        cycle.DayKey = FocusAssistantRules.DayKey(day2.AddDays(3));
+        cycle.TodayCount = 2;
+        cycle.FiredToday = 2;
+        cycle.AwaitingStart = false;
+        FocusAssistantRules.EnsureDay(state, day2.AddDays(4));
+        Check(cycle.CycleDayIndex == 1 && cycle.TodayCount == 0 && cycle.FiredToday == 0 && cycle.AwaitingStart,
+            "关闭跨天后应恢复每天零点结算");
+    }
+
+    /// <summary>One reminder crossing midnight must leave the one next to it settling as usual.</summary>
+    private static void TestCrossDayIsPerReminder()
+    {
+        var offset = TimeSpan.FromHours(8);
+        var day1 = new DateTimeOffset(2026, 6, 1, 10, 0, 0, offset);
+        var day2 = day1.AddDays(1);
+        var state = new FocusAssistantState
+        {
+            Reminders =
+            [
+                new FocusReminder
+                {
+                    Name = "喝水",
+                    RepeatTimes = 5,
+                    FiredToday = 3,
+                    TodayCount = 2,
+                    CrossDay = true,
+                    CycleDays = 3,
+                    DayKey = FocusAssistantRules.DayKey(day1)
+                },
+                new FocusReminder
+                {
+                    Name = "起身活动",
+                    RepeatTimes = 5,
+                    FiredToday = 3,
+                    TodayCount = 2,
+                    CrossDay = false,
+                    CycleDays = 3,
+                    DayKey = FocusAssistantRules.DayKey(day1)
+                }
+            ]
+        };
+
+        FocusAssistantRules.EnsureDay(state, day2);
+        var crossing = state.Reminders[0];
+        var daily = state.Reminders[1];
+        Check(crossing.CycleDayIndex == 2 && crossing.FiredToday == 3 && crossing.TodayCount == 2,
+            "只开跨天的那条提醒跨夜后应保留计数与周期天数");
+        Check(daily.CycleDayIndex == 1 && daily.FiredToday == 0 && daily.TodayCount == 0 && daily.AwaitingStart,
+            "没开跨天的提醒即使邻居跨天，也应在零点结算并等手动开始");
+        Check(FocusAssistantRules.ReminderCycleLength(crossing) == 3
+            && FocusAssistantRules.ReminderCycleLength(daily) == 1,
+            "同一列表里两条提醒的结算周期应各自独立");
+
+        // A cycle length typed for the daily reminder stays inert until that one is switched on.
+        daily.CycleDays = 9;
+        Check(FocusAssistantRules.ReminderCycleLength(daily) == 1,
+            "没开跨天时天数设置不应生效");
+        daily.CrossDay = true;
+        Check(FocusAssistantRules.ReminderCycleLength(daily) == 9,
+            "打开跨天后应按自己填的天数结算");
     }
 
     private static void TestUsageMaxEntriesCapAndCsvFormatting()

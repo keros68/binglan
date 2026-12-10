@@ -33,51 +33,27 @@ internal static class FocusAlertPalette
         new FocusAlertSwatch("white", "白", Color.FromRgb(0xFF, 0xFF, 0xFF))
     ];
 
+    /// <summary>Key → swatch, so a lookup is one hash hit instead of three linear scans.</summary>
+    private static readonly Dictionary<string, FocusAlertSwatch> ByKey =
+        All.ToDictionary(swatch => swatch.Key, StringComparer.OrdinalIgnoreCase);
+
     private static readonly Dictionary<Color, FocusAlertGlowBrushes> GlowCache = [];
 
-    public static string Normalize(string? key)
-    {
-        if (string.IsNullOrWhiteSpace(key))
-        {
-            return DefaultKey;
-        }
-        var trimmed = key.Trim();
-        foreach (var swatch in All)
-        {
-            if (string.Equals(swatch.Key, trimmed, StringComparison.OrdinalIgnoreCase))
-            {
-                return swatch.Key;
-            }
-        }
-        return DefaultKey;
-    }
+    /// <summary>
+    /// The cache is keyed by colour and normally only ever sees the eight swatches, but a colour is
+    /// an open value, so the bound keeps a stray caller from growing it forever.
+    /// </summary>
+    private const int MaxCachedGlowBrushes = 16;
 
-    public static Color Resolve(string? key)
-    {
-        var normalized = Normalize(key);
-        foreach (var swatch in All)
-        {
-            if (swatch.Key == normalized)
-            {
-                return swatch.Color;
-            }
-        }
-        return All[1].Color;
-    }
+    private static FocusAlertSwatch Find(string? key) =>
+        key is not null && ByKey.TryGetValue(key.Trim(), out var swatch) ? swatch : All[1];
+
+    public static string Normalize(string? key) => Find(key).Key;
+
+    public static Color Resolve(string? key) => Find(key).Color;
 
     /// <summary>The swatch's own name, for the settings status line.</summary>
-    public static string Label(string? key)
-    {
-        var normalized = Normalize(key);
-        foreach (var swatch in All)
-        {
-            if (swatch.Key == normalized)
-            {
-                return swatch.Label;
-            }
-        }
-        return All[1].Label;
-    }
+    public static string Label(string? key) => Find(key).Label;
 
     /// <summary>Returns cached, frozen rim/border brushes for <paramref name="color"/>.</summary>
     public static FocusAlertGlowBrushes GetGlowBrushes(Color color)
@@ -85,6 +61,11 @@ internal static class FocusAlertPalette
         if (GlowCache.TryGetValue(color, out var cached))
         {
             return cached;
+        }
+
+        if (GlowCache.Count >= MaxCachedGlowBrushes)
+        {
+            GlowCache.Clear();
         }
 
         var background = new RadialGradientBrush

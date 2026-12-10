@@ -1570,6 +1570,40 @@ public sealed class LocalStateStore
                 }
             }
         }
+        if (state.SchemaVersion < 81)
+        {
+            // Cross-day used to be one switch for the whole reminder list. It is now a choice each
+            // reminder makes for itself, so the old global pair is copied into every reminder and
+            // then dropped from the file; a state that never had it keeps the daily default.
+            var focus = state.FocusAssistant;
+            var crossDay = false;
+            var cycleDays = FocusAssistantRules.DefaultReminderCycleDays;
+            if (focus.ExtensionData is { } focusExtension)
+            {
+                if (focusExtension.TryGetValue("ReminderCrossDay", out var crossDayElement)
+                    && crossDayElement.ValueKind == JsonValueKind.True)
+                {
+                    crossDay = true;
+                }
+                if (focusExtension.TryGetValue("ReminderCycleDays", out var cycleDaysElement)
+                    && cycleDaysElement.TryGetInt32(out var storedDays))
+                {
+                    cycleDays = storedDays;
+                }
+                focusExtension.Remove("ReminderCrossDay");
+                focusExtension.Remove("ReminderCycleDays");
+            }
+            focus.Reminders ??= [];
+            foreach (var reminder in focus.Reminders)
+            {
+                if (reminder is null)
+                {
+                    continue;
+                }
+                reminder.CrossDay = crossDay;
+                reminder.CycleDays = cycleDays;
+            }
+        }
         state.UnclaimedDesktopDismissedPaths = UnclaimedDesktopRules.NormalizePaths(
             state.UnclaimedDesktopDismissedPaths);
         if (state.ExtensionData is { } extensionData)
