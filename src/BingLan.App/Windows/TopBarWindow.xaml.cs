@@ -96,6 +96,9 @@ internal interface ITopBarEnvironment
 
     void OpenTopBarSettings();
 
+    /// <summary>Opens the settings window on its home page.</summary>
+    void OpenAppSettings() => OpenTopBarSettings();
+
     void OpenTopBarSettings(TopBarModuleKind? focusModule) => OpenTopBarSettings();
 
     void TopBarStateChanged() { }
@@ -1202,6 +1205,11 @@ public sealed partial class TopBarWindow : Window
         if (TrayOverflowController.IsSupported && !_state.Modules.TrayOverflow)
         {
             _environment.CloseTrayOverflow();
+        }
+
+        if (TopBarRules.ShowsAppMenuButton(_state))
+        {
+            AddAppMenuButton(LeftModules);
         }
 
         var (leftOrder, rightOrder) = TopBarRules.ResolveOrder(_state);

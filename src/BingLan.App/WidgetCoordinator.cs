@@ -5960,6 +5960,8 @@ public sealed partial class WidgetCoordinator : IDisposable
 
         public void OpenTopBarSettings() => owner.OpenSettings("TopBar");
 
+        public void OpenAppSettings() => owner.OpenSettings();
+
         public void OpenTopBarSettings(TopBarModuleKind? focusModule) => owner.OpenTopBarSettings(focusModule);
 
         public void TopBarStateChanged()

@@ -23,6 +23,7 @@ public static class TopBarTests
     public static void Run()
     {
         TestDefaultsAndNormalize();
+        TestAppMenuButton();
         TestFrostedScrimRule();
         TestPersistenceAndMigration();
         TestDesktopModeOrchestration();
@@ -38,6 +39,21 @@ public static class TopBarTests
         TestTrayAccessibleFilterRules();
     }
 
+    private static void TestAppMenuButton()
+    {
+        var state = new TopBarState();
+        Assert(TopBarRules.ShowsAppMenuButton(state), "新状态的顶栏应显示冰蓝菜单按钮，方便新用户找到设置");
+        var shown = TopBarRules.LayoutSignature(state);
+        state.ShowAppMenuButton = false;
+        Assert(!TopBarRules.ShowsAppMenuButton(state), "关闭后不应显示冰蓝菜单按钮");
+        Assert(TopBarRules.LayoutSignature(state) != shown, "开关冰蓝菜单按钮应触发顶栏重建");
+
+        var app = new AppState();
+        app.TopBar.ShowAppMenuButton = false;
+        var json = System.Text.Json.JsonSerializer.Serialize(
+            BingLan.Core.Themes.ThemeRules.Export(app, "菜单按钮", new BingLan.Core.Themes.ThemeArea(0, 0, 1920, 1040), new Version(1, 2, 0)));
+        Assert(!json.Contains(nameof(TopBarState.ShowAppMenuButton), StringComparison.Ordinal), "冰蓝菜单按钮开关属于本机设置，不进主题包");
+    }
     private static void TestDefaultsAndNormalize()
     {
         var state = new TopBarState();

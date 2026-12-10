@@ -1995,6 +1995,11 @@
                                                       Style="{StaticResource ToggleSwitchStyle}" Checked="TopBarSetting_Changed" Unchecked="TopBarSetting_Changed"/>
                                         </StackPanel>
                                     </local:SettingsRow>
+                                    <local:SettingsRow Header="显示冰蓝菜单按钮" Description="顶栏最左侧的冰蓝图标，点开可进入设置或退出"
+                                                       local:SettingsSearch.Keywords="冰蓝菜单 菜单按钮 设置入口 打开设置 图标">
+                                        <CheckBox x:Name="TopBarAppMenuButtonCheckBox" AutomationProperties.Name="显示冰蓝菜单按钮"
+                                                  Style="{StaticResource ToggleSwitchStyle}" Checked="TopBarSetting_Changed" Unchecked="TopBarSetting_Changed"/>
+                                    </local:SettingsRow>
                                 </StackPanel>
                             </local:SettingsGroup>
                         </StackPanel>

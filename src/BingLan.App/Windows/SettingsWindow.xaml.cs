@@ -4172,6 +4172,7 @@ public partial class SettingsWindow : Window
             TopBarReserveRadio.IsChecked = state.VisibilityMode == TopBarVisibilityMode.ReserveTopEdge;
             TopBarSmartHideRadio.IsChecked = state.VisibilityMode == TopBarVisibilityMode.SmartHide;
             TopBarHideWhenDesktopIconsVisibleCheckBox.IsChecked = state.HideWhenDesktopIconsVisible;
+            TopBarAppMenuButtonCheckBox.IsChecked = TopBarRules.ShowsAppMenuButton(state);
             UpdateTopBarDesktopIconsHint();
             TopBarPositionComboBox.SelectedIndex = state.ShowAtBottom ? 1 : 0;
             ApplyTopBarPositionWording(state.ShowAtBottom);
@@ -4211,6 +4212,7 @@ public partial class SettingsWindow : Window
             ? TopBarVisibilityMode.SmartHide
             : TopBarVisibilityMode.ReserveTopEdge;
         state.HideWhenDesktopIconsVisible = TopBarHideWhenDesktopIconsVisibleCheckBox?.IsChecked == true;
+        state.ShowAppMenuButton = TopBarAppMenuButtonCheckBox?.IsChecked != false;
         UpdateTopBarDesktopIconsHint();
         if (ReferenceEquals(sender, TopBarPositionComboBox) && TopBarPositionComboBox.SelectedIndex >= 0)
         {

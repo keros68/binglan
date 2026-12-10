@@ -281,6 +281,12 @@ public sealed class TopBarState
     /// <summary>Alignment of the now-playing text within its fixed-width slot; null defaults to Left.</summary>
     public TopBarLyricAlignment? LyricAlignment { get; set; }
 
+    /// <summary>
+    /// Whether the BingLan menu button sits at the bar's leading edge, so the settings are one
+    /// click away; null means shown. Machine-local, not part of a theme.
+    /// </summary>
+    public bool? ShowAppMenuButton { get; set; }
+
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? ExtensionData { get; set; }
 }
@@ -313,6 +319,13 @@ public static class TopBarRules
 
     public static bool IsOrderable(TopBarModuleKind kind) =>
         IsOrderable(kind, includeSearch: false);
+
+    /// <summary>Whether the bar shows the BingLan menu button; on unless the user turned it off.</summary>
+    public static bool ShowsAppMenuButton(TopBarState state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        return state.ShowAppMenuButton ?? true;
+    }
 
     public static bool IsOrderable(TopBarModuleKind kind, bool includeSearch) =>
         Enum.IsDefined(kind) && (includeSearch || kind != TopBarModuleKind.Search);
@@ -683,7 +696,7 @@ public static class TopBarRules
     public static string LayoutSignature(TopBarState state)
     {
         ArgumentNullException.ThrowIfNull(state);
-        return $"{OrderSignature(state)}|{EffectiveSearchPlacement(state)}|{EffectivePerformanceStyle(state)}|{EffectiveClockStyle(state)}|{EffectiveAttentionStyle(state)}|{EffectiveTrayIconOnly(state)}";
+        return $"{OrderSignature(state)}|{EffectiveSearchPlacement(state)}|{EffectivePerformanceStyle(state)}|{EffectiveClockStyle(state)}|{EffectiveAttentionStyle(state)}|{EffectiveTrayIconOnly(state)}|{ShowsAppMenuButton(state)}";
     }
 
     private static bool ShouldPreserveSearchInStoredOrder(TopBarState state) =>
