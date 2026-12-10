@@ -18,7 +18,8 @@ public static class IconNormalizationRules
     /// <summary>
     /// The smallest square, centred on the visible art and kept inside the image, that
     /// holds every pixel above <see cref="AlphaThreshold"/>. Null when the image is empty,
-    /// or when the art already fills the image so cropping would change nothing.
+    /// when the art already fills the image so cropping would change nothing, or when no
+    /// such square fits inside a non-square image.
     /// </summary>
     public static IconCropRect? FindSquareCrop(byte[] bgra, int width, int height, int stride)
     {
@@ -47,7 +48,11 @@ public static class IconNormalizationRules
         }
 
         var side = Math.Max(right - left + 1, bottom - top + 1);
-        side = Math.Min(side, Math.Min(width, height));
+        if (side > Math.Min(width, height))
+        {
+            // No square inside a non-square image holds all the art; keep it whole.
+            return null;
+        }
         var centerX = (left + right + 1) / 2d;
         var centerY = (top + bottom + 1) / 2d;
         var x0 = (int)Math.Round(centerX - side / 2d);

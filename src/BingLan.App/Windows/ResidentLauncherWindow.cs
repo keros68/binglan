@@ -514,9 +514,15 @@ public sealed class ResidentLauncherWindow : WidgetWindowBase
             Keyboard.ClearFocus();
             e.Handled = true;
         }
-        else if (e.Key == Key.Enter && _tiles.Children.OfType<Button>().FirstOrDefault()?.Tag is TileInfo first)
+        else if (e.Key == Key.Enter)
         {
-            LaunchRequested?.Invoke(first.App.Entry);
+            if (_searchDebounce.IsEnabled)
+            {
+                _searchDebounce.Stop();
+                RenderTiles();
+            }
+            if (_tiles.Children.OfType<Button>().FirstOrDefault()?.Tag is TileInfo first)
+                LaunchRequested?.Invoke(first.App.Entry);
             e.Handled = true;
         }
     }

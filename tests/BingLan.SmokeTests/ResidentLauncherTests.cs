@@ -191,6 +191,13 @@ internal static class ResidentLauncherTests
             "低于阈值的半透明边不应计入内容");
 
         Check(IconNormalizationRules.FindSquareCrop(new byte[4], size, size, stride) is null, "缓冲区不足时应放弃裁切");
+
+        // A wide image filled edge to edge: no square inside it holds the art, so nothing is cut off.
+        const int wideW = 8, wideH = 4, wideStride = wideW * 4;
+        var wide = new byte[wideStride * wideH];
+        for (var i = 3; i < wide.Length; i += 4) wide[i] = 255;
+        Check(IconNormalizationRules.FindSquareCrop(wide, wideW, wideH, wideStride) is null,
+            "非正方形图片里装不下内容时不应裁掉内容");
     }
 
     private static byte[] Filled(int size, int x, int y, int w, int h)

@@ -2280,6 +2280,7 @@ public partial class IceBlueDockWindow : Window
         _revealPendingGeneration = generation;
         _revealPendingItemKey = item.Key;
         _revealPendingKey = launchTarget.ExecutablePath;
+        NoteDockLaunch(launchTarget);
         try
         {
             var revealResult = await WindowCommandService.RevealOrLaunchAsync(
@@ -2471,6 +2472,7 @@ public partial class IceBlueDockWindow : Window
         _revealPendingGeneration = generation;
         _revealPendingItemKey = itemKey;
         _revealPendingKey = targetPin.ExecutablePath;
+        NoteDockLaunch(targetPin);
         try
         {
             var result = await WindowCommandService.RevealOrLaunchAsync(
@@ -3187,6 +3189,10 @@ public partial class IceBlueDockWindow : Window
         if (!result.Succeeded)
         {
             CheckUninstalledPinsAfterFailedLaunch();
+        }
+        else
+        {
+            _lastLaunchedPinKey = null;
         }
         if (!result.Succeeded && !string.IsNullOrWhiteSpace(result.Message))
         {
