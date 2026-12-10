@@ -1255,9 +1255,9 @@
                                             <TextBox x:Name="LongBreakMinutesEditor" Width="56" Margin="6,0,0,0" AutomationProperties.Name="长休分钟数" TextChanged="FocusSetting_TextChanged"/>
                                         </StackPanel>
                                     </local:SettingsRow>
-                                    <local:SettingsRow x:Name="FocusReminderRow" Header="循环提醒" Description="间隔 5–180 分钟，循环填 0 表示持续提醒"
+                                    <local:SettingsRow x:Name="FocusReminderRow" Header="循环提醒" Description="每个提醒有自己的名字、间隔（5–180 分钟）和是否跨天；卡片上用 ‹ › 切换；循环填 0 表示一直提醒下去。"
                                                        Style="{StaticResource StackedSettingsRowStyle}"
-                                                       local:SettingsSearch.Keywords="计时 循环提醒 喝水 站起">
+                                                       local:SettingsSearch.Keywords="计时 循环提醒 喝水 站起 名称 间隔 循环次数 跨天 周期 天数 添加 删除">
                                         <StackPanel x:Name="FocusReminderHost">
                                             <StackPanel x:Name="FocusReminderList"/>
                                             <Button x:Name="FocusReminderAddButton" Content="＋ 添加提醒" Margin="0,8,0,0" Padding="10,4"
@@ -1266,10 +1266,24 @@
                                         </StackPanel>
                                     </local:SettingsRow>
                                     <local:SettingsRow x:Name="FocusQuietHoursRow" Header="夜间静默（22:00–08:00）"
-                                                       local:SettingsSearch.Keywords="计时 静默 夜间 不提醒">
+                                                       Description="开启后这段时间不提醒，期间到点的那次停在「待开始」，早上也要手动点「开始」。"
+                                                       local:SettingsSearch.Keywords="计时 静默 夜间 不提醒 待开始">
                                         <CheckBox x:Name="FocusQuietHoursCheckBox" AutomationProperties.Name="静默时间 22点到8点不提醒"
                                                   Style="{StaticResource ToggleSwitchStyle}"
                                                   Checked="FocusQuietHours_Changed" Unchecked="FocusQuietHours_Changed"/>
+                                    </local:SettingsRow>
+                                    <local:SettingsRow x:Name="FocusReminderHelpRow" Header="提醒怎么用"
+                                                       Description="几条容易踩空的规则，照着用就不会觉得它没反应。"
+                                                       Style="{StaticResource StackedSettingsRowStyle}"
+                                                       local:SettingsSearch.Keywords="计时 提醒 规则 说明 手动开始 未打卡 提前打卡 暂停 撤销 关闭">
+                                        <StackPanel Margin="0,2,0,0">
+                                            <TextBlock Text="• 每天第一次要手动点「开始」，之后按间隔自己走；静默时段结束也不会自己复活。" FontSize="12" LineHeight="20" TextWrapping="Wrap" Foreground="{DynamicResource IceMutedInkBrush}"/>
+                                            <TextBlock Text="• 到点没打卡：下一轮补一条「未打卡」，时间记在本该响的那一刻。" Margin="0,4,0,0" FontSize="12" LineHeight="20" TextWrapping="Wrap" Foreground="{DynamicResource IceMutedInkBrush}"/>
+                                            <TextBlock Text="• 没到点就打卡：记一条「提前打卡」，同时占用当天的一次提醒次数。" Margin="0,4,0,0" FontSize="12" LineHeight="20" TextWrapping="Wrap" Foreground="{DynamicResource IceMutedInkBrush}"/>
+                                            <TextBlock Text="• 连按三次「暂停」会问是否关闭今天的提醒；关掉后点「开始」才重新计时。" Margin="0,4,0,0" FontSize="12" LineHeight="20" TextWrapping="Wrap" Foreground="{DynamicResource IceMutedInkBrush}"/>
+                                            <TextBlock Text="• 连按三次「撤销」会问是否让这条提醒从头开始。" Margin="0,4,0,0" FontSize="12" LineHeight="20" TextWrapping="Wrap" Foreground="{DynamicResource IceMutedInkBrush}"/>
+                                            <TextBlock Text="• 只有开了「跨天累计」的那条提醒才按周期累计；没开的每天零点结算，第二天等你点「开始」。" Margin="0,4,0,0" FontSize="12" LineHeight="20" TextWrapping="Wrap" Foreground="{DynamicResource IceMutedInkBrush}"/>
+                                        </StackPanel>
                                     </local:SettingsRow>
                                     <local:SettingsRow x:Name="FocusAlertColorRow" Header="提醒闪光颜色"
                                                        local:SettingsSearch.Keywords="计时 提醒 颜色 光圈 闪光">

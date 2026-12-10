@@ -72,7 +72,6 @@ public sealed class FocusAssistantState
     public DateTimeOffset? CountdownEndsAt { get; set; }
     public int CountdownRemainingSeconds { get; set; } = 25 * 60;
     public bool CountdownRunning { get; set; }
-    public bool CountdownLoop { get; set; }
     public string CountdownTaskName { get; set; } = string.Empty;
 
     // ---- Pomodoro ----
@@ -101,6 +100,9 @@ public sealed class FocusAssistantState
     /// state file and a fresh install both start silent at night; the switch turns it off.
     /// </summary>
     public bool QuietHoursEnabled { get; set; } = true;
+
+    // Cross-day cycles live on each FocusReminder (CrossDay / CycleDays): one reminder may run on a
+    // weekly cycle while another still settles every night.
 
     // ---- Usage log ----
     /// <summary>Finished runs of the three timers; exported one kind at a time from the settings.</summary>
