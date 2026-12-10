@@ -11,7 +11,7 @@
 </div>
 
 <p align="center">
-  <img src="docs/images/desktop.jpg" alt="冰蓝桌面实拍：顶部信息条、文件收纳盒与待办、时钟天气、实时音频频谱、快捷入口与冰蓝 Dock">
+  <img src="docs/images/desktop.jpg" alt="冰蓝桌面 1.0 实拍：顶部信息条、折叠的收纳盒与待办、时钟、性能与天气卡片、外设电量条和冰蓝 Dock">
 </p>
 
 冰蓝桌面基于 .NET 10 与 WPF，在一个进程和一个设置中心里提供桌面卡片、文件收纳、Dock 和任务栏外观。核心功能无需管理员权限，退出后任务栏和桌面图标恢复原状。演示与国内直连下载见 **[binglan.win](https://binglan.win)**。
@@ -28,7 +28,7 @@
 各项设置的详细用法见 [使用说明](docs/USER-GUIDE.md)。
 
 <p align="center">
-  <img src="docs/images/settings.png" width="760" alt="冰蓝桌面设置中心">
+  <img src="docs/images/settings.png" width="760" alt="冰蓝桌面设置中心：桌面方案页">
 </p>
 
 <p align="center">

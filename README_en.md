@@ -11,7 +11,7 @@
 </div>
 
 <p align="center">
-  <img src="docs/images/desktop.jpg" alt="BingLan Desktop: top bar, folded file groups and to-dos, centered clock and weather, live audio spectrum, quick launch, and glass dock">
+  <img src="docs/images/desktop.jpg" alt="BingLan Desktop 1.0: top bar, folded file groups and to-dos, clock, performance and weather cards, peripheral battery strip, and dock">
 </p>
 
 BingLan Desktop (冰蓝桌面) is a .NET 10 / WPF app that provides desktop cards, file groups, a dock, and taskbar styling in one process with one settings window. Core features need no administrator rights, and the taskbar and desktop icons are restored on exit. Demo and mirror downloads: **[binglan.win](https://binglan.win)**.
@@ -30,7 +30,7 @@ BingLan Desktop (冰蓝桌面) is a .NET 10 / WPF app that provides desktop card
 See the [User Guide (Chinese)](docs/USER-GUIDE.md) for full details.
 
 <p align="center">
-  <img src="docs/images/settings.png" width="760" alt="BingLan Desktop settings">
+  <img src="docs/images/settings.png" width="760" alt="BingLan Desktop settings: desktop scheme page">
 </p>
 
 <p align="center">
