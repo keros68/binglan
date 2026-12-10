@@ -22,6 +22,18 @@ public static class FocusAssistantRules
     /// <summary>Most times a reminder may fire in one day; 0 in the state means "no limit".</summary>
     public const int MaxRepeatTimes = 99;
 
+    /// <summary>The usage-log wording for a reminder answered after it went off.</summary>
+    public const string CheckInPhase = "打卡";
+
+    /// <summary>The usage-log wording for a firing that was never checked in.</summary>
+    public const string MissedCheckInPhase = "未打卡";
+
+    /// <summary>The usage-log wording for a check-in pressed before the reminder was due.</summary>
+    public const string EarlyCheckInPhase = "提前打卡";
+
+    /// <summary>The usage-log wording for taking a check-in back, stamped with the undo's own time.</summary>
+    public const string UndoCheckInPhase = "撤销打卡";
+
     /// <summary>The quiet window's bounds (22:00–08:00), fixed and shown in the settings description.</summary>
     public const int QuietStartHour = 22;
 
@@ -146,6 +158,21 @@ public static class FocusAssistantRules
             reminder.RepeatTimes = Math.Clamp(reminder.RepeatTimes, 0, MaxRepeatTimes);
             reminder.FiredToday = Math.Clamp(reminder.FiredToday, 0, 999);
             reminder.TodayCount = Math.Clamp(reminder.TodayCount, 0, 999);
+            // A pending stamp from the future can only come from a clock that was wound back; it
+            // would otherwise be booked as a miss at a time that has not happened yet.
+            if (reminder.PendingAt > now.AddMinutes(5))
+            {
+                reminder.PendingAt = null;
+            }
+            // Only a running loop carries a due instant; a used-up loop waits for tomorrow.
+            if (reminder.Paused || reminder.AwaitingStart || IsReminderExhausted(reminder))
+            {
+                reminder.NextAt = null;
+            }
+            if (reminder.Paused)
+            {
+                reminder.AwaitingStart = false;
+            }
             if (!IsDayKey(reminder.DayKey))
             {
                 reminder.DayKey = DayKey(now);
@@ -173,18 +200,20 @@ public static class FocusAssistantRules
         {
             Name = trimmed,
             IntervalMinutes = 45,
-            DayKey = DayKey(now),
-            NextAt = NextReminderAt(now, 45, state)
+            DayKey = DayKey(now)
         };
         state.Reminders.Add(reminder);
+        // Adding a reminder is a manual act: it starts counting right away, unless its first
+        // cycle would end in the quiet window.
+        ScheduleNext(state, reminder, now);
         state.ActiveReminderIndex = state.Reminders.Count - 1;
         return reminder;
     }
 
     /// <summary>Drops a reminder; the list never shrinks below one entry.</summary>
-    public static void RemoveReminder(FocusAssistantState state, string reminderId)
+    public static void RemoveReminder(FocusAssistantState state, DateTimeOffset now, string reminderId)
     {
-        NormalizeReminders(state);
+        NormalizeReminders(state, now);
         if (state.Reminders.Count <= 1)
         {
             return;
@@ -194,6 +223,7 @@ public static class FocusAssistantRules
         {
             return;
         }
+        SettlePendingReminder(state, state.Reminders[index]);
         state.Reminders.RemoveAt(index);
         if (state.ActiveReminderIndex >= state.Reminders.Count)
         {
@@ -250,11 +280,15 @@ public static class FocusAssistantRules
             {
                 continue;
             }
+            // Yesterday's last firing never got its check-in: book it before the counters reset.
+            SettlePendingReminder(state, reminder);
             reminder.DayKey = key;
             reminder.TodayCount = 0;
-            // A new day starts the loop over: yesterday's count does not silence today.
+            // A new day starts the loop over: yesterday's count does not silence today. It also
+            // starts idle: a fresh day waits for the card's "开始" instead of counting by itself.
             reminder.FiredToday = 0;
-            reminder.NextAt = reminder.Paused ? null : NextReminderAt(now, reminder.IntervalMinutes, state);
+            reminder.NextAt = null;
+            reminder.AwaitingStart = !reminder.Paused;
         }
     }
 
@@ -475,106 +509,173 @@ public static class FocusAssistantRules
     public static bool IsQuietHour(FocusAssistantState state, int hour) =>
         state.QuietHoursEnabled && (hour >= QuietStartHour || hour < QuietEndHour);
 
-    /// <summary>
-    /// Next due instant, one interval from <paramref name="from"/>; with quiet hours on, an instant
-    /// falling inside 22:00–08:00 is deferred directly to the next 08:00.
-    /// </summary>
-    public static DateTimeOffset NextReminderAt(DateTimeOffset from, int intervalMinutes, FocusAssistantState state)
-    {
-        ArgumentNullException.ThrowIfNull(state);
-        var next = from.AddMinutes(Math.Clamp(intervalMinutes, MinIntervalMinutes, MaxIntervalMinutes));
-        if (!IsQuietHour(state, next.Hour))
-        {
-            return next;
-        }
-
-        return DeferPastQuietHours(next);
-    }
-
-    private static DateTimeOffset DeferPastQuietHours(DateTimeOffset instant)
-    {
-        var morningDate = instant.Hour >= QuietStartHour
-            ? instant.Date.AddDays(1)
-            : instant.Date;
-        return new DateTimeOffset(
-            morningDate.Year,
-            morningDate.Month,
-            morningDate.Day,
-            QuietEndHour,
-            0,
-            0,
-            instant.Offset);
-    }
-
     /// <summary>True when this reminder has used up today's loop (a 0 count means "endless").</summary>
     public static bool IsReminderExhausted(FocusReminder reminder) =>
         reminder.RepeatTimes > 0 && reminder.FiredToday >= reminder.RepeatTimes;
 
-    /// <summary>Lays down a schedule for any reminder that has none yet.</summary>
+    /// <summary>
+    /// Schedules the next cycle one interval from <paramref name="now"/>, or parks the loop: with
+    /// quiet hours on, a cycle that would end inside 22:00–08:00 is not laid down at all, and the
+    /// reminder waits for a manual start instead of resuming by itself in the morning.
+    /// </summary>
+    public static void ScheduleNext(FocusAssistantState state, FocusReminder reminder, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        ArgumentNullException.ThrowIfNull(reminder);
+        var next = now.AddMinutes(Math.Clamp(reminder.IntervalMinutes, MinIntervalMinutes, MaxIntervalMinutes));
+        if (IsQuietHour(state, next.Hour))
+        {
+            reminder.AwaitingStart = true;
+            reminder.NextAt = null;
+            return;
+        }
+        reminder.AwaitingStart = false;
+        reminder.NextAt = next;
+    }
+
+    /// <summary>Starts the loop from this moment, on the card's "开始".</summary>
+    public static void StartReminder(FocusAssistantState state, FocusReminder reminder, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(reminder);
+        reminder.Paused = false;
+        ScheduleNext(state, reminder, now);
+    }
+
+    /// <summary>
+    /// Lays down a schedule for any running reminder that has none yet, but never for one that is
+    /// waiting to be started by hand.
+    /// </summary>
     public static void EnsureSchedules(FocusAssistantState state, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(state);
         foreach (var reminder in state.Reminders ?? [])
         {
-            if (reminder is not null && !reminder.Paused && reminder.NextAt is null && !IsReminderExhausted(reminder))
+            if (reminder is not null
+                && !reminder.Paused
+                && !reminder.AwaitingStart
+                && reminder.NextAt is null
+                && !IsReminderExhausted(reminder))
             {
-                reminder.NextAt = NextReminderAt(now, reminder.IntervalMinutes, state);
+                ScheduleNext(state, reminder, now);
             }
         }
     }
 
     /// <summary>
-    /// Marks one firing: counts it against the day's loop and schedules the next one, or leaves the
-    /// reminder idle until tomorrow when the loop is used up.
+    /// Closes a firing nobody answered: it lands in the usage log as "未打卡" at the instant the
+    /// reminder went off. Returns true when a row was written.
+    /// </summary>
+    public static bool SettlePendingReminder(FocusAssistantState state, FocusReminder reminder)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        ArgumentNullException.ThrowIfNull(reminder);
+        if (reminder.PendingAt is not { } firedAt)
+        {
+            return false;
+        }
+        reminder.PendingAt = null;
+        FocusUsageRules.Log(
+            state,
+            FocusUsageKind.Reminder,
+            reminder.Name,
+            MissedCheckInPhase,
+            reminder.IntervalMinutes,
+            firedAt);
+        return true;
+    }
+
+    /// <summary>
+    /// Marks one firing: the previous firing that was never checked in is booked as a miss, the
+    /// firing counts against today's loop, and the next cycle starts from now. When the loop is
+    /// used up the reminder waits for tomorrow instead.
     /// </summary>
     public static void FireReminder(FocusAssistantState state, FocusReminder reminder, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(state);
         ArgumentNullException.ThrowIfNull(reminder);
         EnsureDay(state, now);
+        SettlePendingReminder(state, reminder);
+        // Stamped with the instant it was due, so a reminder caught up after sleep still records
+        // when it should have gone off.
+        reminder.PendingAt = reminder.NextAt ?? now;
         reminder.FiredToday = Math.Min(999, reminder.FiredToday + 1);
-        reminder.NextAt = reminder.Paused || IsReminderExhausted(reminder)
-            ? null
-            : NextReminderAt(now, reminder.IntervalMinutes, state);
+        RescheduleAfterAction(state, reminder, now);
     }
 
-    /// <summary>A check-in: counts for today and pushes the reminder one interval further.</summary>
+    /// <summary>
+    /// A check-in: counts for today, answers the pending firing and starts a whole new cycle from
+    /// now. Checking in before the reminder is due is recorded as "提前打卡".
+    /// </summary>
     public static void CheckIn(FocusAssistantState state, FocusReminder reminder, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(state);
         ArgumentNullException.ThrowIfNull(reminder);
         EnsureDay(state, now);
+        var early = reminder.PendingAt is null && reminder.NextAt is { } due && now < due;
+        reminder.PendingAt = null;
         reminder.TodayCount = Math.Min(999, reminder.TodayCount + 1);
-        reminder.NextAt = reminder.Paused || IsReminderExhausted(reminder)
-            ? null
-            : NextReminderAt(now, reminder.IntervalMinutes, state);
-        FocusUsageRules.Log(state, FocusUsageKind.Reminder, reminder.Name, "打卡", reminder.IntervalMinutes, now);
+        RescheduleAfterAction(state, reminder, now);
+        FocusUsageRules.Log(
+            state,
+            FocusUsageKind.Reminder,
+            reminder.Name,
+            early ? EarlyCheckInPhase : CheckInPhase,
+            reminder.IntervalMinutes,
+            now);
     }
 
+    /// <summary>
+    /// Undoes the last check-in: the count goes back, the cycle is laid down again from now, and
+    /// the undo itself is logged with its own time. Does nothing when there is no check-in today.
+    /// </summary>
     public static void UndoCheckIn(FocusAssistantState state, FocusReminder reminder, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(state);
         ArgumentNullException.ThrowIfNull(reminder);
-        reminder.TodayCount = Math.Max(0, reminder.TodayCount - 1);
-        reminder.NextAt = reminder.Paused || IsReminderExhausted(reminder)
-            ? null
-            : NextReminderAt(now, reminder.IntervalMinutes, state);
+        if (reminder.TodayCount <= 0)
+        {
+            return;
+        }
+        reminder.TodayCount--;
+        RescheduleAfterAction(state, reminder, now);
+        FocusUsageRules.Log(
+            state,
+            FocusUsageKind.Reminder,
+            reminder.Name,
+            UndoCheckInPhase,
+            reminder.IntervalMinutes,
+            now);
+    }
+
+    private static void RescheduleAfterAction(FocusAssistantState state, FocusReminder reminder, DateTimeOffset now)
+    {
+        if (reminder.Paused || IsReminderExhausted(reminder))
+        {
+            reminder.NextAt = null;
+            return;
+        }
+        ScheduleNext(state, reminder, now);
     }
 
     /// <summary>
-    /// Pauses or resumes a reminder. Resuming starts the day's loop over, so a reminder whose count
-    /// ran out can be brought back without waiting for midnight.
+    /// Pauses or resumes a reminder. Pausing books the firing still waiting for an answer as a
+    /// miss; resuming starts the day's loop over, so a used-up reminder can be brought back
+    /// without waiting for midnight.
     /// </summary>
     public static void ToggleReminder(FocusAssistantState state, FocusReminder reminder, DateTimeOffset now, bool paused)
     {
         ArgumentNullException.ThrowIfNull(state);
         ArgumentNullException.ThrowIfNull(reminder);
         reminder.Paused = paused;
-        if (!paused)
+        if (paused)
         {
-            reminder.FiredToday = 0;
+            SettlePendingReminder(state, reminder);
+            reminder.AwaitingStart = false;
+            reminder.NextAt = null;
+            return;
         }
-        reminder.NextAt = paused ? null : NextReminderAt(now, reminder.IntervalMinutes, state);
+        reminder.FiredToday = 0;
+        ScheduleNext(state, reminder, now);
     }
 
     /// <summary>
@@ -585,27 +686,29 @@ public static class FocusAssistantRules
     {
         ArgumentNullException.ThrowIfNull(state);
         ArgumentNullException.ThrowIfNull(reminder);
+        SettlePendingReminder(state, reminder);
         reminder.FiredToday = 0;
         reminder.Paused = false;
-        reminder.NextAt = NextReminderAt(now, reminder.IntervalMinutes, state);
+        ScheduleNext(state, reminder, now);
     }
 
     /// <summary>
-    /// True when this reminder is due. With quiet hours on, a due reminder inside 22:00–08:00 is
-    /// deferred to 08:00 instead of waking anyone.
+    /// True when this reminder is due. A reminder waiting for a manual start is never due. One that
+    /// came due inside 22:00–08:00 (the app was closed or the machine asleep) does not fire; it
+    /// parks until it is started by hand. One still ahead keeps its time.
     /// </summary>
     public static bool IsReminderDue(FocusAssistantState state, FocusReminder reminder, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(state);
         ArgumentNullException.ThrowIfNull(reminder);
-        if (reminder.Paused || reminder.NextAt is not { } next || now < next)
+        if (reminder.Paused || reminder.AwaitingStart || reminder.NextAt is not { } next || now < next)
         {
             return false;
         }
-        // Only a reminder that is due waits out quiet hours; one still ahead keeps its time.
         if (IsQuietHour(state, now.Hour))
         {
-            reminder.NextAt = DeferPastQuietHours(now);
+            reminder.AwaitingStart = true;
+            reminder.NextAt = null;
             return false;
         }
         return true;
@@ -682,23 +785,43 @@ public static class FocusAssistantRules
         DateTimeOffset now,
         bool alertActive,
         bool alertLifted,
-        bool editingInline)
+        bool editingInline,
+        bool cardVisible = true)
     {
         ArgumentNullException.ThrowIfNull(state);
 
-        if (alertActive || alertLifted || editingInline || state.CountdownRunning || state.PhaseRunning)
+        if (cardVisible && (alertActive || alertLifted || editingInline || state.CountdownRunning || state.PhaseRunning))
         {
             return TimeSpan.FromSeconds(1d);
         }
 
-        if (state.Mode == FocusCardMode.Reminder
+        // A hidden card has nothing to repaint: it only has to wake when a timer or a reminder is
+        // due, so the clocks keep advancing and logging without a 1 s tick.
+        DateTimeOffset? earliestDue = null;
+        if (!cardVisible)
+        {
+            if (state.CountdownRunning)
+            {
+                earliestDue = now.AddSeconds(CountdownRemaining(state, now));
+            }
+            if (state.PhaseRunning)
+            {
+                var phaseDue = now.AddSeconds(PhaseRemaining(state, now));
+                if (earliestDue is null || phaseDue < earliestDue.Value)
+                {
+                    earliestDue = phaseDue;
+                }
+            }
+        }
+
+        if (cardVisible
+            && state.Mode == FocusCardMode.Reminder
             && ActiveReminder(state) is { Paused: false, NextAt: not null } activeReminder
             && !IsReminderExhausted(activeReminder))
         {
             return TimeSpan.FromSeconds(1d);
         }
 
-        DateTimeOffset? earliestDue = null;
         var hasExhaustedReminder = false;
         foreach (var reminder in state.Reminders ?? [])
         {

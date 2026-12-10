@@ -534,6 +534,9 @@ public partial class FocusWidgetWindow : WidgetWindowBase
         var item = FocusAssistantRules.ActiveReminder(_focus);
         var intervalSeconds = Math.Max(1, (item?.IntervalMinutes ?? 45) * 60);
         var exhausted = item is not null && FocusAssistantRules.IsReminderExhausted(item);
+        // Parked after a cycle that would end in the quiet window, or on a new day: nothing runs
+        // until the card is clicked, so the dial says so instead of showing a stale countdown.
+        var awaiting = item is { AwaitingStart: true, Paused: false } && !exhausted;
         var remaining = item?.NextAt is { } due && !item.Paused
             ? Math.Max(0, (int)Math.Ceiling((due - now).TotalSeconds))
             : 0;
@@ -541,9 +544,11 @@ public partial class FocusWidgetWindow : WidgetWindowBase
             ? "暂停"
             : exhausted
                 ? "完成"
-                : item.NextAt is null
-                    ? "--:--"
-                    : FocusAssistantRules.FormatClock(remaining));
+                : awaiting
+                    ? "待开始"
+                    : item.NextAt is null
+                        ? "--:--"
+                        : FocusAssistantRules.FormatClock(remaining));
         SetFocusRing(item is null || item.Paused || item.NextAt is null
             ? 0d
             : 100d * FocusAssistantRules.Progress(remaining, intervalSeconds));
@@ -554,20 +559,44 @@ public partial class FocusWidgetWindow : WidgetWindowBase
         SetText(FocusReminderIndexText, many
             ? $"{Math.Clamp(_focus.ActiveReminderIndex, 0, _focus.Reminders.Count - 1) + 1}/{_focus.Reminders.Count}"
             : string.Empty);
-        SetText(FocusSecondaryText, item is null
-            ? "在设置里添加提醒"
-            : item.Paused
-                ? $"已暂停 · 每 {item.IntervalMinutes} 分钟"
-                : exhausted
-                    ? $"今日已提醒 {item.RepeatTimes} 次 · 明天继续"
-                    : item.NextAt is { } nextAt
-                        ? item.RepeatTimes > 0
-                            ? $"下次 {nextAt:HH:mm} · 今日 {item.FiredToday}/{item.RepeatTimes} 次"
-                            : $"下次 {nextAt:HH:mm} · 今日 {item.TodayCount} 次"
-                        : $"每 {item.IntervalMinutes} 分钟");
-        SetContent(FocusPrimaryButton, "打卡");
+        SetText(FocusSecondaryText, ReminderStatusLine(item, exhausted, awaiting));
+        SetContent(FocusPrimaryButton, awaiting ? "开始" : "打卡");
         SetContent(FocusSecondaryButton, "撤销");
         SetContent(FocusTertiaryButton, item?.Paused == true ? "恢复" : "暂停");
+    }
+
+    private string ReminderStatusLine(FocusReminder? item, bool exhausted, bool awaiting)
+    {
+        if (item is null)
+        {
+            return "在设置里添加提醒";
+        }
+        if (item.Paused)
+        {
+            return $"已暂停 · 每 {item.IntervalMinutes} 分钟";
+        }
+
+        // A firing still waiting for its check-in stays on screen, so a reminder that went off
+        // while the card was covered does not pass unnoticed.
+        var pending = item.PendingAt is { } pendingAt ? $"未打卡 {pendingAt:HH:mm} · " : string.Empty;
+        if (exhausted)
+        {
+            return _compact
+                ? pending + "明天继续"
+                : pending + $"今日已提醒 {item.RepeatTimes} 次 · 打卡 {item.TodayCount} 次 · 明天继续";
+        }
+        if (awaiting)
+        {
+            return _compact
+                ? pending + $"待开始 · 每 {item.IntervalMinutes} 分钟"
+                : pending + $"点开始后每 {item.IntervalMinutes} 分钟提醒";
+        }
+
+        var next = item.NextAt is { } nextAt ? $"下次 {nextAt:HH:mm}" : $"每 {item.IntervalMinutes} 分钟";
+        var counts = item.RepeatTimes > 0
+            ? $"提醒 {item.FiredToday}/{item.RepeatTimes} · 打卡 {item.TodayCount}"
+            : $"打卡 {item.TodayCount} 次";
+        return _compact ? pending + next : pending + next + " · " + counts;
     }
 
     private void ApplyInkBrushes(DesktopComponentState component, double renderedBackgroundOpacity)
@@ -899,7 +928,15 @@ public partial class FocusWidgetWindow : WidgetWindowBase
             default:
                 if (FocusAssistantRules.ActiveReminder(_focus) is { } current)
                 {
-                    FocusAssistantRules.CheckIn(_focus, current, now);
+                    // A parked loop is started by this click; once it runs the button checks in.
+                    if (current.AwaitingStart && !FocusAssistantRules.IsReminderExhausted(current))
+                    {
+                        FocusAssistantRules.StartReminder(_focus, current, now);
+                    }
+                    else
+                    {
+                        FocusAssistantRules.CheckIn(_focus, current, now);
+                    }
                 }
                 break;
         }

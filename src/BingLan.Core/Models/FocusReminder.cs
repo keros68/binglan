@@ -24,7 +24,19 @@ public sealed class FocusReminder
     /// <summary>When this reminder is next due; null while it is paused or exhausted for today.</summary>
     public DateTimeOffset? NextAt { get; set; }
 
+    /// <summary>
+    /// When it last fired and nobody has checked in since. The next firing (or the day's rollover)
+    /// books it as a miss, so a skipped check-in still leaves a row in the usage log.
+    /// </summary>
+    public DateTimeOffset? PendingAt { get; set; }
+
     public bool Paused { get; set; }
+
+    /// <summary>
+    /// True when the loop is sitting idle and only the card's "开始" starts it: after a cycle that
+    /// would end in the quiet window, or on a new day. Nothing counts down on its own in this state.
+    /// </summary>
+    public bool AwaitingStart { get; set; }
 
     public int TodayCount { get; set; }
 

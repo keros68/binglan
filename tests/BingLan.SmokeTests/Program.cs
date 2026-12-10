@@ -195,6 +195,7 @@ Run("本机文件搜索规则（Everything/Windows 索引与提示）与托盘�
 Run("频谱逐屏暂停与不透明度、天气宽高自适应缩放与收纳盒紧凑标题组共享", PrCardsBatchTests.Run);
 Run("媒体与歌词：LRC/YRC 解析、自适应时间轴钳制、LRCLIB 响应解析、本地路径安全、默认关闭与主题隔离", LyricsSmtcTests.Run);
 Run("计时卡片：默认关闭与安全迁移、置顶抑制矩阵、倒计时/番茄/提醒规则、使用日志与主题隐私隔离", FocusAssistantTests.Run);
+Run("循环提醒：未打卡补记、提前与撤销打卡留痕、跨日与暂停结算、静默后手动开始", FocusReminderSettlementTests.Run);
 Run("第三步联合集成：v77→v78 多屏安全迁移与跨模块主题隐私导出隔离", Step3IntegrationTests.Run);
 Run("任务栏 StuckRects3 持久化清理、XAML 六项熔断保护与故障注入防崩溃循环", TaskbarFixTests.Run);
 

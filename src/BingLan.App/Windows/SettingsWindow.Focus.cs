@@ -303,11 +303,8 @@ public partial class SettingsWindow
             {
                 return;
             }
+            // A loop smaller than today's count ends today's loop; Normalize clears its due time.
             reminder.RepeatTimes = Math.Clamp(times, 0, FocusAssistantRules.MaxRepeatTimes);
-            if (FocusAssistantRules.IsReminderExhausted(reminder))
-            {
-                reminder.NextAt = null;
-            }
         }
         else if (int.TryParse(box.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var minutes))
         {
@@ -515,9 +512,12 @@ public partial class SettingsWindow
         }
         focus.QuietHoursEnabled = FocusQuietHoursCheckBox.IsChecked == true;
         var now = DateTimeOffset.Now;
-        foreach (var reminder in focus.Reminders.Where(item => !item.Paused && !FocusAssistantRules.IsReminderExhausted(item)))
+        // Running loops restart from now under the new rule; one whose cycle would now end in the
+        // quiet window waits for a manual start.
+        foreach (var reminder in focus.Reminders.Where(item =>
+                     !item.Paused && !item.AwaitingStart && !FocusAssistantRules.IsReminderExhausted(item)))
         {
-            reminder.NextAt = FocusAssistantRules.NextReminderAt(now, reminder.IntervalMinutes, focus);
+            FocusAssistantRules.ScheduleNext(focus, reminder, now);
         }
         SaveFocusAlertEdit(focus.QuietHoursEnabled
             ? "已开启静默时间：22:00–08:00 不提醒"
@@ -551,7 +551,7 @@ public partial class SettingsWindow
         }
 
         var focus = _maintenance.FocusAssistant();
-        FocusAssistantRules.RemoveReminder(focus, id);
+        FocusAssistantRules.RemoveReminder(focus, DateTimeOffset.Now, id);
         FocusAssistantRules.Normalize(focus);
         _maintenance.SaveFocusAssistant();
         ReloadFocusReminderRows(focus);
