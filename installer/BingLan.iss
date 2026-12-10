@@ -495,7 +495,8 @@ var
   ResultCode: Integer;
 begin
   Result := True;
-  if (CurPageID <> wpReady) or HasDesktopRuntime() then exit;
+  // Silent setups call this too; there PrepareToInstall stops instead of asking.
+  if WizardSilent() or (CurPageID <> wpReady) or HasDesktopRuntime() then exit;
   if MsgBox('冰蓝桌面需要微软 .NET 10 桌面运行库（约 55 MB）。安装程序将从微软下载并安装它，安装时 Windows 会请求管理员权限。' + #13#10#13#10 +
     '不想授予管理员权限，可以改用完整安装包 BingLan-Setup-{#AppVersion}.exe。' + #13#10#13#10 + '继续吗？',
     mbConfirmation, MB_YESNO) <> IDYES then
