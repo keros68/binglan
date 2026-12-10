@@ -15,7 +15,7 @@
 | `tests/BingLan.UiSmokeTests` | 真实 WPF 窗口、命中测试、DPI、主题与交互回归测试 |
 | `tests/BingLan.InformationTests` | 桌面信息卡片、更新器与设置中心测试 |
 | `tests/BingLan.NoteTests` | 普通便签与排版交互测试 |
-| `installer/` | Inno Setup 安装脚本与自包含/免安装打包脚本，详见 [安装包说明](INSTALLER.md) |
+| `installer/` | Inno Setup 安装脚本与自包含安装包、小安装包、免安装包的打包脚本，详见 [安装包说明](INSTALLER.md) |
 | `scripts/Start-Preview.ps1` | 在 `%LOCALAPPDATA%\BingLan-Preview` 生成独立预览构建并使用隔离配置运行 |
 
 ## 技术与架构边界
@@ -83,7 +83,7 @@ GitHub Actions 工作流说明：
 - `.github/workflows/ci.yml`：推送到 `main` 或发起 PR 时执行 Release 构建以及 `SmokeTests`、`DockTests`、`NoteTests`、`InformationTests`。
 - `.github/workflows/ui-smoke.yml`：手动触发，在 Windows runner 上运行 `UiSmokeTests`、`InformationTests`、`NoteTests`。
 - `.github/workflows/release.yml`：推送 `v*` 标签后运行全部五套测试，打包安装版、免安装版及 `SHA256SUMS.txt` 并创建草稿 Release。
-- `.github/workflows/mirror-r2.yml`：GitHub 正式发布（`published` / `edited`）或手动触发时，校验 `SHA256SUMS.txt` 后同步安装包、免安装版与 `latest.json` 到 Cloudflare R2（`dl.binglan.win`），供客户端优先直连更新并在异常时回退 GitHub。
+- `.github/workflows/mirror-r2.yml`：GitHub 正式发布（`published` / `edited`）或手动触发时，校验 `SHA256SUMS.txt` 后同步安装包、小安装包、免安装版与 `latest.json`（其中只列完整安装包） 到 Cloudflare R2（`dl.binglan.win`），供客户端优先直连更新并在异常时回退 GitHub。
 
 ## 打包与发布
 
@@ -93,4 +93,4 @@ GitHub Actions 工作流说明：
 pwsh -NoProfile -File .\installer\build.ps1 -Version 1.1.0
 ```
 
-完整打包选项（含轻量框架依赖便携包）、安装卸载行为与第三方依赖详见 [安装包说明](INSTALLER.md) 与 [NOTICE](../NOTICE.md)。
+完整打包选项（含小安装包与轻量框架依赖便携包）、安装卸载行为与第三方依赖详见 [安装包说明](INSTALLER.md) 与 [NOTICE](../NOTICE.md)。

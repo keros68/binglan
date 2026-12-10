@@ -1,5 +1,5 @@
 # 发布：推送 v* 标签后在云端构建、跑全部五套测试（含会创建真实窗口的三套）、打安装包与
-# 免安装包、生成 SHA256SUMS.txt，并建立草稿 Release 上传这三个文件。发布说明在草稿里补写，
+# 小安装包与免安装包、生成 SHA256SUMS.txt，并建立草稿 Release 上传这四个文件。发布说明在草稿里补写，
 # 确认后再转为正式发布。手动触发运行相同的测试并保存构建附件，用于试包。
 name: 发布
 
@@ -87,7 +87,11 @@ jobs:
         shell: pwsh
         env:
           BINGLAN_RELEASE_VERSION: ${{ steps.version.outputs.version }}
-        run: pwsh -NoProfile -File installer/build.ps1 -Version $env:BINGLAN_RELEASE_VERSION
+        run: |
+          pwsh -NoProfile -File installer/build.ps1 -Version $env:BINGLAN_RELEASE_VERSION
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pwsh -NoProfile -File installer/build.ps1 -Version $env:BINGLAN_RELEASE_VERSION -Online
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: 生成 SHA256SUMS.txt
         shell: pwsh
@@ -95,7 +99,7 @@ jobs:
           BINGLAN_RELEASE_VERSION: ${{ steps.version.outputs.version }}
         run: |
           $version = $env:BINGLAN_RELEASE_VERSION
-          $files = "BingLan-Setup-$version.exe", "BingLan-$version-portable.zip"
+          $files = "BingLan-Setup-$version.exe", "BingLan-OnlineSetup-$version.exe", "BingLan-$version-portable.zip"
           $lines = $files | ForEach-Object { "$((Get-FileHash (Join-Path installer/bin $_) -Algorithm SHA256).Hash)  $_" }
           [IO.File]::WriteAllText((Join-Path installer/bin 'SHA256SUMS.txt'), ($lines -join "`n") + "`n")
           Get-Content installer/bin/SHA256SUMS.txt
@@ -107,6 +111,7 @@ jobs:
           name: binglan-${{ steps.version.outputs.version }}-${{ github.run_attempt }}
           path: |
             installer/bin/BingLan-Setup-${{ steps.version.outputs.version }}.exe
+            installer/bin/BingLan-OnlineSetup-${{ steps.version.outputs.version }}.exe
             installer/bin/BingLan-${{ steps.version.outputs.version }}-portable.zip
             installer/bin/SHA256SUMS.txt
           if-no-files-found: error
@@ -137,7 +142,7 @@ jobs:
           $version = $env:BINGLAN_RELEASE_VERSION
           $tag = "v$version"
           $repoApi = "repos/$env:GITHUB_REPOSITORY"
-          $packageNames = "BingLan-Setup-$version.exe", "BingLan-$version-portable.zip"
+          $packageNames = "BingLan-Setup-$version.exe", "BingLan-OnlineSetup-$version.exe", "BingLan-$version-portable.zip"
           $assets = foreach ($name in ($packageNames + 'SHA256SUMS.txt')) {
             $path = Join-Path release-assets $name
             $hash = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()

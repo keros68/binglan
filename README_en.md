@@ -42,7 +42,7 @@ See the [User Guide (Chinese)](docs/USER-GUIDE.md) for full details.
 - **Website**: **[binglan.win](https://binglan.win)** (direct mirror downloads for installer and portable builds).
 - **GitHub Releases**: [v1.1.0](https://github.com/keros68/binglan/releases/tag/v1.1.0) · [Installer](https://github.com/keros68/binglan/releases/download/v1.1.0/BingLan-Setup-1.1.0.exe) · [Portable](https://github.com/keros68/binglan/releases/download/v1.1.0/BingLan-1.1.0-portable.zip) · `SHA256SUMS.txt`
 
-1. **Install or extract**: the installer installs per-user without admin rights; the portable ZIP runs directly via `BingLan.exe`. Both bundle the .NET runtime and are not code-signed yet, so Windows prompts on first run.
+1. **Install or extract**: the installer installs per-user without admin rights; the portable ZIP runs directly via `BingLan.exe`. Both bundle the .NET runtime and are not code-signed yet, so Windows prompts on first run. From 1.2.0 there is also a small online installer, `BingLan-OnlineSetup-x.y.z.exe` (about 6 MB, no bundled .NET runtime): if the .NET 10 Desktop Runtime is missing, it downloads it from Microsoft and asks once for administrator rights to install it.
 2. **Configure**: on first launch, a short guide sets the desktop scheme, card material, and weather city; open Settings later from the tray icon or any card's right-click menu.
 3. **Update & uninstall**: installer builds support in-app updates and uninstall via Settings or the Start menu; portable builds update by exiting the app and extracting the new ZIP over the same folder. Data lives in `%LOCALAPPDATA%\BingLanWidgets`.
 

@@ -40,7 +40,7 @@
 - **推荐**：打开官网 **[binglan.win](https://binglan.win)** 获取加速直连下载（含安装版、免安装版与夸克网盘）。
 - **GitHub Releases**：[v1.1.0 发布页](https://github.com/keros68/binglan/releases/tag/v1.1.0) · [安装版](https://github.com/keros68/binglan/releases/download/v1.1.0/BingLan-Setup-1.1.0.exe) · [免安装版](https://github.com/keros68/binglan/releases/download/v1.1.0/BingLan-1.1.0-portable.zip) · `SHA256SUMS.txt`
 
-1. **安装或解压**：安装版按当前用户安装，无需管理员权限；免安装版解压后运行 `BingLan.exe`。两者均自带 .NET 运行时，尚未加入代码签名，首次运行需按 Windows 提示放行。
+1. **安装或解压**：安装版按当前用户安装，无需管理员权限；免安装版解压后运行 `BingLan.exe`。两者均自带 .NET 运行时，尚未加入代码签名，首次运行需按 Windows 提示放行。从 1.2.0 起另有小安装包 `BingLan-OnlineSetup-x.y.z.exe`（约 6 MB，不含 .NET 运行时）：电脑缺少 .NET 10 桌面运行库时会从微软下载，并请求一次管理员权限安装。
 2. **首次设置**：首次启动按引导选择桌面方案、卡片材质和天气城市；之后可从托盘图标或卡片右键菜单打开设置，也可在「通用设置 → 常规」重新运行引导。
 3. **更新与卸载**：安装版支持应用内更新，可在设置「通用设置 → 常规」或开始菜单卸载；免安装版从发布页下载新版 ZIP，退出冰蓝桌面后解压覆盖原目录，删除目录即可卸载。配置保存在 `%LOCALAPPDATA%\BingLanWidgets`。
 
