@@ -992,7 +992,7 @@ public partial class LauncherPanelWindow : Window
         }
     }
 
-    private static ImageSource? ExtractIcon(LauncherPanelEntry entry, string iconKey, string name)
+    internal static ImageSource? ExtractIcon(LauncherPanelEntry entry, string iconKey, string name)
     {
         ImageSource? icon;
         if (entry.Pinned is { } customPin

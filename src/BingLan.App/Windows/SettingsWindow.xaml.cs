@@ -644,14 +644,18 @@ public partial class SettingsWindow : Window
             SpectrumSettingsCard.Visibility = isSpectrum ? Visibility.Visible : Visibility.Collapsed;
             var materialVisibility = isSpectrum ? Visibility.Collapsed : Visibility.Visible;
             ComponentMaterialRow.Visibility = materialVisibility;
-            ComponentFontScaleRow.Visibility = materialVisibility;
+            // The resident card's name size lives with its icon settings on the overview card page.
+            ComponentFontScaleRow.Visibility = kind == DesktopComponentKind.ResidentLauncher
+                ? Visibility.Collapsed
+                : materialVisibility;
             ComponentPaletteRow.Visibility = materialVisibility;
             ComponentBackgroundColorRow.Visibility = materialVisibility;
             ComponentOpacityRow.Visibility = materialVisibility;
             ComponentCornerRadiusRow.Visibility = materialVisibility;
             ComponentTextColorRow.Header = isSpectrum ? "频谱颜色" : "文字颜色";
             AutomationProperties.SetName(SelectedComponentTextColorEditor, ComponentTextColorRow.Header);
-            SelectedComponentFontRow.Visibility = isSpectrum || kind == DesktopComponentKind.QuickLaunch
+            SelectedComponentFontRow.Visibility = isSpectrum || kind is DesktopComponentKind.QuickLaunch
+                    or DesktopComponentKind.ResidentLauncher
                 ? Visibility.Collapsed
                 : Visibility.Visible;
             SelectedComponentDensityRow.Visibility = kind is DesktopComponentKind.Weather or
@@ -2532,6 +2536,7 @@ public partial class SettingsWindow : Window
     {
         LoadDesktopExperience();
         RefreshAppearanceOverrides();
+        LoadResidentLauncher();
     }
 
     internal void RefreshDockSettings()
@@ -5298,6 +5303,9 @@ public partial class SettingsWindow : Window
             case FocusWidgetWindow focus:
                 kind = focus.ComponentKind;
                 return true;
+            case ResidentLauncherWindow resident:
+                kind = resident.ComponentKind;
+                return true;
             default:
                 kind = default;
                 return false;
@@ -5433,6 +5441,8 @@ public partial class SettingsWindow : Window
                 DesktopExperienceRules.PeripheralBatteryMinWidth,
                 DesktopExperienceRules.CalculatePeripheralBatteryMinHeight(fontScale, density, showPeripheralBatteryHeader)),
             DesktopComponentKind.FocusAssistant => (240d, DesktopExperienceRules.CalculateFocusAssistantMinHeight(fontScale, density)),
+            DesktopComponentKind.ResidentLauncher => (DesktopExperienceRules.ResidentLauncherMinWidth,
+                DesktopExperienceRules.ResidentLauncherMinHeight),
             _ => (180d, 72d)
         };
 

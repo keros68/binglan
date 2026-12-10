@@ -187,6 +187,7 @@ public sealed partial class WidgetCoordinator
         QuickPlacesWindow => _state.DesktopExperience.GetComponent(DesktopComponentKind.QuickLaunch).Placement,
         PeripheralBatteryWidgetWindow => _state.DesktopExperience.GetComponent(DesktopComponentKind.PeripheralBattery).Placement,
         FocusWidgetWindow => _state.DesktopExperience.GetComponent(DesktopComponentKind.FocusAssistant).Placement,
+        ResidentLauncherWindow => _state.DesktopExperience.GetComponent(DesktopComponentKind.ResidentLauncher).Placement,
         _ => null
     };
 
@@ -276,6 +277,7 @@ public sealed partial class WidgetCoordinator
             CreatePeripheralBatteryWindow = CreateSecondaryPeripheralBatteryWindow,
             OnPeripheralBatteryChanged = OnSecondaryPeripheralBatteryChanged,
             CreateFocusWidgetWindow = CreateFocusWidgetWindow,
+            CreateResidentLauncherWindow = CreateResidentLauncherWindow,
             ApplyTodoComponent = ApplyTodoComponent,
             CopyTodoLookFromComponent = CopyTodoLookFromComponent,
             SyncComponentFromTodo = SyncComponentFromTodo,

@@ -357,6 +357,7 @@ public sealed partial class WidgetCoordinator : IDisposable
             ApplyQuickPlaces();
             ApplyPeripheralBatteryCard();
             ApplyFocusAssistantCard();
+            ApplyResidentLauncherCard();
             var todoComponent = _state.DesktopExperience.GetComponent(DesktopComponentKind.Todo);
             var primaryTodos = ScreenProfileAccessor.GetTodosForScreen(_state, screenKey: null);
             // Reconcile legacy/inconsistent state where Todo remained marked visible with no cards,
@@ -2016,6 +2017,11 @@ public sealed partial class WidgetCoordinator : IDisposable
             case FocusWidgetWindow focus:
                 CaptureFocusWindow(focus);
                 break;
+            case ResidentLauncherWindow resident:
+                var residentComponent = _state.DesktopExperience.GetComponent(DesktopComponentKind.ResidentLauncher);
+                resident.CopyPlacementTo(residentComponent.Placement);
+                residentComponent.IsLocked = resident.IsWidgetLocked;
+                break;
         }
         if (suppressPlacement is null)
         {
@@ -2566,6 +2572,7 @@ public sealed partial class WidgetCoordinator : IDisposable
                     _state.LauncherPreferences.HideSystemToolsInOverview = enabled;
                     ScheduleSave();
                     _launcherPanel?.RefreshAppVisibilityPreferences();
+                    _ = RefreshResidentLaunchersAsync();
                 },
                 GetLauncherHiddenAppCount = () => _state.LauncherPreferences.HiddenAppKeys.Count,
                 ClearLauncherHiddenApps = () =>
@@ -2575,8 +2582,24 @@ public sealed partial class WidgetCoordinator : IDisposable
                     {
                         ScheduleSave();
                         _launcherPanel?.RefreshAppVisibilityPreferences();
+                        _ = RefreshResidentLaunchersAsync();
                     }
                     return cleared;
+                },
+                IsResidentLauncherVisible = () =>
+                    _state.DesktopExperience.GetComponent(DesktopComponentKind.ResidentLauncher).IsVisible,
+                SetResidentLauncherVisible = visible =>
+                {
+                    _state.DesktopExperience.GetComponent(DesktopComponentKind.ResidentLauncher).IsVisible = visible;
+                    ApplyDesktopExperience(_state.DesktopExperience);
+                    _settingsWindow?.RefreshDesktopExperience();
+                },
+                GetLauncherResidentPreferences = () => _state.LauncherPreferences.Resident,
+                SaveLauncherResidentPreferences = () =>
+                {
+                    _state.LauncherPreferences.Resident.Normalize();
+                    ApplyResidentLauncherPreferences();
+                    ScheduleSave();
                 },
                 GetLauncherFavoriteMode = () => _state.LauncherPreferences.FavoriteMode,
                 SetLauncherFavoriteMode = mode =>
@@ -2754,6 +2777,7 @@ public sealed partial class WidgetCoordinator : IDisposable
         ApplyQuickPlaces();
         ApplyPeripheralBatteryCard();
         ApplyFocusAssistantCard();
+        ApplyResidentLauncherCard();
         UpdateSamplingMode();
 
         if (saveImmediate)
@@ -3939,6 +3963,9 @@ public sealed partial class WidgetCoordinator : IDisposable
             case FocusWidgetWindow:
                 _state.DesktopExperience.GetComponent(DesktopComponentKind.FocusAssistant).IsLocked = isLocked;
                 break;
+            case ResidentLauncherWindow:
+                _state.DesktopExperience.GetComponent(DesktopComponentKind.ResidentLauncher).IsLocked = isLocked;
+                break;
             case TodoWidgetWindow todo
                 when IsPrimaryTodo(todo.State):
                 _state.DesktopExperience
@@ -4001,17 +4028,28 @@ public sealed partial class WidgetCoordinator : IDisposable
         {
             PeripheralBatteryWidgetWindow => DesktopComponentKind.PeripheralBattery,
             FocusWidgetWindow => DesktopComponentKind.FocusAssistant,
+            ResidentLauncherWindow => DesktopComponentKind.ResidentLauncher,
             _ => (DesktopComponentKind?)null
         };
-        if (resolvedKind is DesktopComponentKind.PeripheralBattery or DesktopComponentKind.FocusAssistant)
+        if (resolvedKind is DesktopComponentKind.PeripheralBattery or DesktopComponentKind.FocusAssistant
+            or DesktopComponentKind.ResidentLauncher)
         {
             var component = _state.DesktopExperience.GetComponent(resolvedKind.Value);
-            var (defaultLeft, defaultTop, defaultW, defaultH) = resolvedKind.Value == DesktopComponentKind.PeripheralBattery
-                ? (536d, 517d, 328d, DesktopExperienceRules.DefaultPeripheralBatteryCardHeight)
-                : (536d, 270d, 328d, DesktopExperienceRules.DefaultFocusAssistantCardHeight);
-            var targetWindow = window ?? (resolvedKind.Value == DesktopComponentKind.PeripheralBattery
-                ? (WidgetWindowBase?)_windows.OfType<PeripheralBatteryWidgetWindow>().FirstOrDefault(win => !IsSecondaryWindow(win))
-                : _windows.OfType<FocusWidgetWindow>().FirstOrDefault(win => !IsSecondaryWindow(win)));
+            var (defaultLeft, defaultTop, defaultW, defaultH) = resolvedKind.Value switch
+            {
+                DesktopComponentKind.PeripheralBattery => (536d, 517d, 328d, DesktopExperienceRules.DefaultPeripheralBatteryCardHeight),
+                DesktopComponentKind.ResidentLauncher => (DesktopExperienceRules.DefaultResidentLauncherLeft, 92d, DesktopExperienceRules.DefaultResidentLauncherWidth,
+                    DesktopExperienceRules.DefaultResidentLauncherHeight),
+                _ => (536d, 270d, 328d, DesktopExperienceRules.DefaultFocusAssistantCardHeight)
+            };
+            var targetWindow = window ?? resolvedKind.Value switch
+            {
+                DesktopComponentKind.PeripheralBattery =>
+                    (WidgetWindowBase?)_windows.OfType<PeripheralBatteryWidgetWindow>().FirstOrDefault(win => !IsSecondaryWindow(win)),
+                DesktopComponentKind.ResidentLauncher =>
+                    _windows.OfType<ResidentLauncherWindow>().FirstOrDefault(win => !IsSecondaryWindow(win)),
+                _ => _windows.OfType<FocusWidgetWindow>().FirstOrDefault(win => !IsSecondaryWindow(win))
+            };
             var targetPlacement = component.Placement;
             if (targetWindow is not null)
             {
@@ -4170,6 +4208,7 @@ public sealed partial class WidgetCoordinator : IDisposable
             QuickPlacesWindow => "将从桌面隐藏“快捷入口”。继续吗？",
             PeripheralBatteryWidgetWindow => "将从桌面隐藏“外设电量”。继续吗？",
             FocusWidgetWindow => "将从桌面隐藏“计时”。继续吗？",
+            ResidentLauncherWindow => "将从桌面隐藏“常驻总览卡”。继续吗？",
             InformationWidgetWindow => "将删除此桌面信息组件及其本机设置。继续吗？",
             TodoWidgetWindow => "将删除此待办及其中的项目。继续吗？",
             FileBoxWindow box when box.IsGrouped =>
@@ -4241,6 +4280,10 @@ public sealed partial class WidgetCoordinator : IDisposable
                 break;
             case FocusWidgetWindow:
                 _state.DesktopExperience.GetComponent(DesktopComponentKind.FocusAssistant).IsVisible = false;
+                _settingsWindow?.RefreshDesktopExperience();
+                break;
+            case ResidentLauncherWindow:
+                _state.DesktopExperience.GetComponent(DesktopComponentKind.ResidentLauncher).IsVisible = false;
                 _settingsWindow?.RefreshDesktopExperience();
                 break;
             case InformationWidgetWindow information:

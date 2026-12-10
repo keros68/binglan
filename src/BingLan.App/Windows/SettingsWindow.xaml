@@ -2444,6 +2444,66 @@
                             </local:SettingsRow>
                         </local:SettingsGroup>
 
+                        <TextBlock Style="{StaticResource SectionHeaderStyle}" Text="常驻桌面"/>
+                        <local:SettingsGroup local:SettingsSearch.Title="常驻总览卡">
+                            <local:SettingsRow x:Name="ResidentLauncherVisibleRow" Header="在桌面常驻"
+                                               Description="主屏桌面上保留一块应用图标板，Win+D 后仍可见；颜色与透明度在桌面组件中调整"
+                                               local:SettingsSearch.Keywords="常驻 桌面 启动台 应用墙 图标板">
+                                <CheckBox x:Name="ResidentLauncherVisibleCheckBox" AutomationProperties.Name="在桌面常驻总览卡"
+                                          Style="{StaticResource ToggleSwitchStyle}" Click="ResidentLauncherVisible_Click"/>
+                            </local:SettingsRow>
+                            <local:SettingsRow Header="图标大小" local:SettingsSearch.Keywords="常驻 图标大小">
+                                <StackPanel Orientation="Horizontal">
+                                    <Slider x:Name="ResidentIconSizeSlider" Width="160" Minimum="32" Maximum="96" SmallChange="2" LargeChange="8"
+                                            IsSnapToTickEnabled="True" TickFrequency="2" AutomationProperties.Name="常驻总览卡图标大小" ValueChanged="ResidentLauncherSlider_Changed"/>
+                                    <TextBlock x:Name="ResidentIconSizeText" Margin="8,0,0,0" MinWidth="44" Style="{StaticResource ValueTextStyle}"/>
+                                </StackPanel>
+                            </local:SettingsRow>
+                            <local:SettingsRow Header="横向间距" local:SettingsSearch.Keywords="常驻 图标间距">
+                                <StackPanel Orientation="Horizontal">
+                                    <Slider x:Name="ResidentGapXSlider" Width="160" Minimum="0" Maximum="48" SmallChange="1" LargeChange="4"
+                                            IsSnapToTickEnabled="True" TickFrequency="1" AutomationProperties.Name="常驻总览卡横向间距" ValueChanged="ResidentLauncherSlider_Changed"/>
+                                    <TextBlock x:Name="ResidentGapXText" Margin="8,0,0,0" MinWidth="44" Style="{StaticResource ValueTextStyle}"/>
+                                </StackPanel>
+                            </local:SettingsRow>
+                            <local:SettingsRow Header="纵向间距" local:SettingsSearch.Keywords="常驻 图标间距 行距">
+                                <StackPanel Orientation="Horizontal">
+                                    <Slider x:Name="ResidentGapYSlider" Width="160" Minimum="0" Maximum="40" SmallChange="1" LargeChange="4"
+                                            IsSnapToTickEnabled="True" TickFrequency="1" AutomationProperties.Name="常驻总览卡纵向间距" ValueChanged="ResidentLauncherSlider_Changed"/>
+                                    <TextBlock x:Name="ResidentGapYText" Margin="8,0,0,0" MinWidth="44" Style="{StaticResource ValueTextStyle}"/>
+                                </StackPanel>
+                            </local:SettingsRow>
+                            <local:SettingsRow Header="应用名称" local:SettingsSearch.Keywords="常驻 名称 文字 字号">
+                                <StackPanel Orientation="Horizontal">
+                                    <ComboBox x:Name="ResidentLabelModeComboBox" Width="110" AutomationProperties.Name="常驻总览卡应用名称" SelectionChanged="ResidentLauncherOption_Changed">
+                                        <ComboBoxItem Content="单行"/>
+                                        <ComboBoxItem Content="两行"/>
+                                        <ComboBoxItem Content="隐藏"/>
+                                    </ComboBox>
+                                    <Slider x:Name="ResidentLabelSizeSlider" Width="100" Margin="12,0,0,0" Minimum="10" Maximum="16" SmallChange="0.5" LargeChange="1"
+                                            IsSnapToTickEnabled="True" TickFrequency="0.5" AutomationProperties.Name="常驻总览卡名称字号" ValueChanged="ResidentLauncherSlider_Changed"/>
+                                    <TextBlock x:Name="ResidentLabelSizeText" Margin="8,0,0,0" MinWidth="36" Style="{StaticResource ValueTextStyle}"/>
+                                </StackPanel>
+                            </local:SettingsRow>
+                            <local:SettingsRow Header="搜索与分组栏" local:SettingsSearch.Keywords="常驻 搜索框 分组 悬停">
+                                <ComboBox x:Name="ResidentChromeModeComboBox" Width="180" AutomationProperties.Name="常驻总览卡搜索与分组栏" SelectionChanged="ResidentLauncherOption_Changed">
+                                    <ComboBoxItem Content="鼠标移上时显示（默认）"/>
+                                    <ComboBoxItem Content="一直显示"/>
+                                    <ComboBoxItem Content="不显示"/>
+                                </ComboBox>
+                            </local:SettingsRow>
+                            <local:SettingsRow Header="高清图标" Description="图标较大或屏幕缩放较高时更清晰"
+                                               local:SettingsSearch.Keywords="常驻 高清 清晰 模糊">
+                                <CheckBox x:Name="ResidentHighResolutionCheckBox" AutomationProperties.Name="常驻总览卡使用高清图标"
+                                          Style="{StaticResource ToggleSwitchStyle}" Click="ResidentLauncherOption_Changed"/>
+                            </local:SettingsRow>
+                            <local:SettingsRow Header="统一图标大小" Description="裁掉图标自带的透明边，让每个图标看起来一样大"
+                                               local:SettingsSearch.Keywords="常驻 图标 大小不一 透明边">
+                                <CheckBox x:Name="ResidentNormalizeCheckBox" AutomationProperties.Name="常驻总览卡统一图标大小"
+                                          Style="{StaticResource ToggleSwitchStyle}" Click="ResidentLauncherOption_Changed"/>
+                            </local:SettingsRow>
+                        </local:SettingsGroup>
+
                         <TextBlock Style="{StaticResource SectionHeaderStyle}" Text="面板外观"/>
                         <local:SettingsGroup>
                             <local:SettingsRow x:Name="AppearanceLauncherPartRow" Header="颜色与材质"

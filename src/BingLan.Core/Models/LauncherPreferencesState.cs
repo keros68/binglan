@@ -118,6 +118,7 @@ public sealed class LauncherPreferencesState
     public bool HideSystemToolsInOverview { get; set; }
     public LauncherFavoriteMode FavoriteMode { get; set; } = LauncherFavoriteMode.FollowDock;
     public LauncherBackdropMode BackdropMode { get; set; } = LauncherBackdropMode.LiveWindow;
+    public LauncherResidentPreferences Resident { get; set; } = new();
     public List<string> FavoriteKeys { get; set; } = [];
     public List<string> HiddenAppKeys { get; set; } = [];
     public List<string> PinnedFolders { get; set; } = [];
@@ -145,6 +146,8 @@ public sealed class LauncherPreferencesState
         {
             BackdropMode = LauncherBackdropMode.LiveWindow;
         }
+        Resident ??= new LauncherResidentPreferences();
+        Resident.Normalize();
         FavoriteKeys = (FavoriteKeys ?? [])
             .Where(key => !string.IsNullOrWhiteSpace(key))
             .Select(key => key.Trim())

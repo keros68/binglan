@@ -23,7 +23,7 @@ BingLan Desktop (冰蓝桌面) is a .NET 10 / WPF app that provides desktop card
 - **Desktop cards**: clock with lunar date, weather, CPU / RAM / network, and an audio spectrum; optional peripheral-battery and timer cards (countdown, pomodoro, repeating reminders), off by default. Cards stay on the desktop layer and remain visible after `Win+D`.
 - **To-dos & notes**: today's list and a 1–5-week lunar calendar with deadlines, linked files, and carry-over of unfinished items; copy a weekly report or export a date range.
 - **File groups**: sort desktop files and apps by type into boxes that fold, dock to screen edges, or merge into tabs, with image thumbnails; native desktop icons can be hidden. Only paths are recorded; originals are never moved.
-- **Dock & Overview Card**: pin apps and folders, see running state and window thumbnails, smart hide; the Overview Card (`Ctrl+Alt+F`) gathers app categories, favorite folders, and local search.
+- **Dock & Overview Card**: pin apps and folders, see running state and window thumbnails, smart hide; the Overview Card (`Ctrl+Alt+F`) gathers app categories, favorite folders, and local search; an optional resident card keeps an app icon board on the desktop (off by default).
 - **Top bar & taskbar**: volume, battery, network, IME, peripheral battery, and optional now-playing with lyrics; the taskbar can be transparent, blurred, smart-hidden, or fully hidden.
 - **Appearance & settings**: light glass, dark glass, and clear materials, per-monitor layouts, theme export without personal data, and settings search (`Ctrl+F`).
 

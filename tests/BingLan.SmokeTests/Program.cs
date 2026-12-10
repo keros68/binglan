@@ -60,6 +60,7 @@ Run("启动面板用途分类、维护入口与人工归类保存", TestLauncher
 Run("总览卡应用身份合并、变体折叠与可读性下限", LauncherIdentityTests.Run);
 Run("总览卡应用隐藏与隐藏系统工具偏好、持久化与主题隐私隔离", LauncherHideTests.RunAll);
 Run("启动面板多屏幕尺寸、缩放与竖屏自适应布局", TestLauncherLayoutBounds);
+Run("常驻总览卡：默认关闭、升级不开启、本机设置往返与图标裁边", ResidentLauncherTests.RunAll);
 Run("卡片按显示器排列记住位置", DisplayLayoutTests.TestPositionPerArrangement);
 Run("按排列记住的位置保存与 v21 迁移", DisplayLayoutTests.TestPersistenceAndMigration);
 Run("隐藏卡片重新显示时按工作区收拢越界位置", DisplayLayoutTests.TestResolveShownBounds);

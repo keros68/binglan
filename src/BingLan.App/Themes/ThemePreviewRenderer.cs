@@ -202,6 +202,7 @@ internal static class ThemePreviewRenderer
         DesktopComponentKind.QuickLaunch => "快捷",
         DesktopComponentKind.PeripheralBattery => "电量",
         DesktopComponentKind.FocusAssistant => "计时",
+        DesktopComponentKind.ResidentLauncher => "应用",
         _ => string.Empty
     };
 }

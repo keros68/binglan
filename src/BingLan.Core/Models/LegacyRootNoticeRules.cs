@@ -47,7 +47,8 @@ public static class LegacyRootNoticeRules
         }
 
         if (experience.GetComponent(DesktopComponentKind.QuickLaunch).IsVisible
-            || experience.GetComponent(DesktopComponentKind.FocusAssistant).IsVisible)
+            || experience.GetComponent(DesktopComponentKind.FocusAssistant).IsVisible
+            || experience.GetComponent(DesktopComponentKind.ResidentLauncher).IsVisible)
         {
             return true;
         }

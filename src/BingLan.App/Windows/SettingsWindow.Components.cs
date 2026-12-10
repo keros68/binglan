@@ -397,6 +397,7 @@ public partial class SettingsWindow
             DesktopComponentKind.AudioVisualizer => "随默认扬声器或耳机的声音跳动，低音在中间，高音在两侧。",
             DesktopComponentKind.PeripheralBattery => "显示蓝牙与 HID 外设电量，未锁定时可直接拖动空白区或缩放调整大小。",
             DesktopComponentKind.FocusAssistant => "倒计时、番茄钟与循环提醒，未锁定时可直接拖动空白区。",
+            DesktopComponentKind.ResidentLauncher => "把总览卡的应用常驻在桌面上，图标与名称在「冰蓝总览卡」页调整；未锁定时可拖动空白区或缩放。",
             _ => "未锁定时可直接拖动桌面空白区。"
         };
 

@@ -178,6 +178,11 @@ public sealed class SettingsMaintenance
     public Func<BingLan.Core.Models.LauncherFavoriteMode> GetLauncherFavoriteMode { get; init; } =
         () => BingLan.Core.Models.LauncherFavoriteMode.FollowDock;
     public Action<BingLan.Core.Models.LauncherFavoriteMode> SetLauncherFavoriteMode { get; init; } = _ => { };
+    public Func<BingLan.Core.Models.LauncherResidentPreferences> GetLauncherResidentPreferences { get; init; } =
+        () => new BingLan.Core.Models.LauncherResidentPreferences();
+    public Action SaveLauncherResidentPreferences { get; init; } = () => { };
+    public Func<bool> IsResidentLauncherVisible { get; init; } = () => false;
+    public Action<bool> SetResidentLauncherVisible { get; init; } = _ => { };
     public Func<BingLan.Core.Models.LauncherBackdropMode> GetLauncherBackdropMode { get; init; } =
         () => BingLan.Core.Models.LauncherBackdropMode.LiveWindow;
     public Action<BingLan.Core.Models.LauncherBackdropMode> SetLauncherBackdropMode { get; init; } = _ => { };

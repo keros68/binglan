@@ -597,6 +597,7 @@ public partial class SettingsWindow
             DesktopComponentKind.AudioVisualizer => "\uE8D6",
             DesktopComponentKind.PeripheralBattery => "\uE83F",
             DesktopComponentKind.FocusAssistant => "\uE916",
+            DesktopComponentKind.ResidentLauncher => "\uE8A9",
             _ when entry.Window is FileBoxWindow => "\uE8B7",
             _ when entry.Window is NoteWidgetWindow => "\uE70B",
             _ => "\uE74C"

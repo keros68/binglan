@@ -99,7 +99,8 @@ public sealed partial class WidgetCoordinator
         if (!ScreenProfileAccessor.MatchesScreen(sourceKey, targetKey))
         {
             foreach (var window in GetWindowsForScreen(targetKey)
-                         .Where(window => window is InformationWidgetWindow or QuickPlacesWindow or PeripheralBatteryWidgetWindow or FocusWidgetWindow or TodoWidgetWindow))
+                         .Where(window => window is InformationWidgetWindow or QuickPlacesWindow or PeripheralBatteryWidgetWindow or FocusWidgetWindow
+                             or ResidentLauncherWindow or TodoWidgetWindow))
             {
                 Capture(window);
                 _multiScreen?.UntrackSecondaryWindow(window);

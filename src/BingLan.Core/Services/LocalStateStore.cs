@@ -525,7 +525,8 @@ public sealed class LocalStateStore
                 or DesktopComponentKind.Weather or DesktopComponentKind.Performance
                 or DesktopComponentKind.AudioVisualizer
                 or DesktopComponentKind.PeripheralBattery
-                or DesktopComponentKind.FocusAssistant)
+                or DesktopComponentKind.FocusAssistant
+                or DesktopComponentKind.ResidentLauncher)
             .Count(kind => state.DesktopExperience.GetComponent(kind).IsVisible);
         var cards = informationCards + state.TodoWidgets.Count + state.NoteWidgets.Count + state.FileBoxes.Count;
         return new BackupSummary(
@@ -1556,6 +1557,19 @@ public sealed class LocalStateStore
             state.TopBar.Modules.Lyrics = false;
             state.TopBar.OnlineLyricsEnabled = false;
         }
+        if (state.SchemaVersion < 79)
+        {
+            // The resident overview card is new in v79 and opt-in: upgrades start it from its own
+            // hidden defaults on every screen, untouched by older steps that restyle all cards.
+            ResetToDefault(state.DesktopExperience, DesktopComponentKind.ResidentLauncher, state.Style);
+            if (state.MultiScreen is not null)
+            {
+                foreach (var screen in state.MultiScreen.Screens.Values)
+                {
+                    ResetToDefault(screen.Experience, DesktopComponentKind.ResidentLauncher, state.Style);
+                }
+            }
+        }
         state.UnclaimedDesktopDismissedPaths = UnclaimedDesktopRules.NormalizePaths(
             state.UnclaimedDesktopDismissedPaths);
         if (state.ExtensionData is { } extensionData)
@@ -1568,6 +1582,25 @@ public sealed class LocalStateStore
             }
         }
         state.SchemaVersion = AppState.CurrentSchemaVersion;
+    }
+
+    private static void ResetToDefault(DesktopExperienceState experience, DesktopComponentKind kind, DesktopStyleState style)
+    {
+        experience.Components ??= [];
+        var index = experience.Components.FindIndex(component => component.Kind == kind);
+        var fresh = DesktopExperienceRules.CreateDefaultComponent(kind);
+        var look = DesktopStyleRules.ComponentLook(kind, style, 0d);
+        fresh.Appearance.BackgroundColor = look.BackgroundColor;
+        fresh.Appearance.BackgroundOpacity = look.BackgroundOpacity;
+        fresh.Appearance.TextColor = look.TextColor;
+        if (index >= 0)
+        {
+            experience.Components[index] = fresh;
+        }
+        else
+        {
+            experience.Components.Add(fresh);
+        }
     }
 
     private static void MigrateLegacyLayeredPlacement(WindowPlacement placement)

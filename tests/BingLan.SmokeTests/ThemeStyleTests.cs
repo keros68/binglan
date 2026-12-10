@@ -971,7 +971,9 @@ internal static class ThemeStyleTests
             Check(note.BodyTypography.Color == "#1E2B3C", "便签正文旧默认墨色应同步迁移为 #1E2B3C");
             foreach (var component in migrated.DesktopExperience.Components)
             {
-                Check(Math.Abs(component.CornerRadius - 12d) < 0.0001d
+                // Cards added after v46 keep their own default corner.
+                var expectedRadius = component.Kind == DesktopComponentKind.ResidentLauncher ? 22d : 12d;
+                Check(Math.Abs(component.CornerRadius - expectedRadius) < 0.0001d
                     && DesktopStyleRules.FollowsSharedLook(component, migrated.Style, 0.18d),
                     $"迁移后默认组件 {component.Kind} 应跟随全局外观");
             }

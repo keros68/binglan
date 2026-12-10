@@ -13,6 +13,7 @@ public partial class SettingsWindow
 {
     private bool _loadingLauncherLook;
     private bool _loadingLauncherEnabled = true;
+    private bool _loadingResidentLauncher;
 
     private void InitializeLauncherLook()
     {
@@ -91,6 +92,7 @@ public partial class SettingsWindow
             {
                 TopBarSearchHotkeyButton.IsEnabled = enabled && _topBarState is not null;
             }
+            LoadResidentLauncher();
         }
         finally
         {
@@ -203,6 +205,76 @@ public partial class SettingsWindow
         };
         _maintenance.SetLauncherFavoriteMode(mode);
         LoadLauncherEnabled();
+    }
+
+    private void LoadResidentLauncher()
+    {
+        if (ResidentLauncherVisibleCheckBox is null)
+        {
+            return;
+        }
+        _loadingResidentLauncher = true;
+        try
+        {
+            LoadResidentLauncherValues();
+        }
+        finally
+        {
+            _loadingResidentLauncher = false;
+        }
+    }
+
+    private void LoadResidentLauncherValues()
+    {
+        var resident = _maintenance.GetLauncherResidentPreferences();
+        ResidentLauncherVisibleCheckBox.IsChecked = _maintenance.IsResidentLauncherVisible();
+        ResidentIconSizeSlider.Value = resident.IconSize;
+        ResidentGapXSlider.Value = resident.GapX;
+        ResidentGapYSlider.Value = resident.GapY;
+        ResidentLabelSizeSlider.Value = resident.LabelSize;
+        ResidentLabelModeComboBox.SelectedIndex = (int)resident.LabelMode;
+        ResidentChromeModeComboBox.SelectedIndex = (int)resident.ChromeMode;
+        ResidentHighResolutionCheckBox.IsChecked = resident.HighResolutionIcons;
+        ResidentNormalizeCheckBox.IsChecked = resident.NormalizeIcons;
+        UpdateResidentLauncherValueTexts();
+    }
+
+    private void UpdateResidentLauncherValueTexts()
+    {
+        ResidentIconSizeText.Text = $"{ResidentIconSizeSlider.Value:0} px";
+        ResidentGapXText.Text = $"{ResidentGapXSlider.Value:0}";
+        ResidentGapYText.Text = $"{ResidentGapYSlider.Value:0}";
+        ResidentLabelSizeText.Text = $"{ResidentLabelSizeSlider.Value:0.#}";
+    }
+
+    private void ResidentLauncherVisible_Click(object sender, RoutedEventArgs e)
+    {
+        if (_loadingLauncherEnabled || _loadingResidentLauncher) return;
+        _maintenance.SetResidentLauncherVisible(ResidentLauncherVisibleCheckBox.IsChecked == true);
+    }
+
+    private void ResidentLauncherSlider_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (ResidentLabelSizeText is null) return;
+        UpdateResidentLauncherValueTexts();
+        SaveResidentLauncher();
+    }
+
+    private void ResidentLauncherOption_Changed(object sender, RoutedEventArgs e) => SaveResidentLauncher();
+
+    private void SaveResidentLauncher()
+    {
+        if (_loadingLauncherEnabled || _loadingResidentLauncher || ResidentNormalizeCheckBox is null) return;
+        var resident = _maintenance.GetLauncherResidentPreferences();
+        resident.IconSize = ResidentIconSizeSlider.Value;
+        resident.GapX = ResidentGapXSlider.Value;
+        resident.GapY = ResidentGapYSlider.Value;
+        resident.LabelSize = ResidentLabelSizeSlider.Value;
+        resident.LabelMode = (ResidentLabelMode)Math.Max(0, ResidentLabelModeComboBox.SelectedIndex);
+        resident.ChromeMode = (ResidentChromeMode)Math.Max(0, ResidentChromeModeComboBox.SelectedIndex);
+        resident.HighResolutionIcons = ResidentHighResolutionCheckBox.IsChecked == true;
+        resident.NormalizeIcons = ResidentNormalizeCheckBox.IsChecked == true;
+        _maintenance.SaveLauncherResidentPreferences();
     }
 
     private void LauncherBackdropMode_Changed(object sender, RoutedEventArgs e)

@@ -96,6 +96,8 @@ public sealed partial class WidgetCoordinator
             }
             LauncherDesktopBackdropService.ScheduleReleaseWallpaperCache();
             ScheduleIdleMemoryTrim(WindowClosedMemoryTrimDelay);
+            // Groups, hidden apps and categories may have been edited in the pop-up card.
+            _ = RefreshResidentLaunchersAsync();
         };
         panel.Show();
     }
@@ -115,6 +117,7 @@ public sealed partial class WidgetCoordinator
         }
         _dock.Apply();
         _topBar.Apply();
+        ApplyResidentLauncherPreferences();
         SyncGlobalHotkeys();
         ScheduleSave();
     }

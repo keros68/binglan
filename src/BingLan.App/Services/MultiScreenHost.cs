@@ -27,6 +27,7 @@ internal sealed class MultiScreenCoordinatorCallbacks
     public Func<PeripheralBatteryWidgetWindow>? CreatePeripheralBatteryWindow { get; init; }
     public Action? OnPeripheralBatteryChanged { get; init; }
     public Func<FocusWidgetWindow>? CreateFocusWidgetWindow { get; init; }
+    public Func<ResidentLauncherWindow>? CreateResidentLauncherWindow { get; init; }
     public required Action<TodoWidgetWindow, DesktopComponentState> ApplyTodoComponent { get; init; }
     public required Action<TodoWidgetState, DesktopComponentState> CopyTodoLookFromComponent { get; init; }
     public required Action<DesktopComponentState, TodoWidgetState> SyncComponentFromTodo { get; init; }
@@ -580,15 +581,20 @@ internal sealed class MultiScreenHost : IDisposable
         {
             PeripheralBatteryWidgetWindow => DesktopComponentKind.PeripheralBattery,
             FocusWidgetWindow => DesktopComponentKind.FocusAssistant,
+            ResidentLauncherWindow => DesktopComponentKind.ResidentLauncher,
             _ => (DesktopComponentKind?)null
         };
-        if (resolvedKind is DesktopComponentKind.PeripheralBattery or DesktopComponentKind.FocusAssistant)
+        if (resolvedKind is DesktopComponentKind.PeripheralBattery or DesktopComponentKind.FocusAssistant
+            or DesktopComponentKind.ResidentLauncher)
         {
             var component = profile.Experience.GetComponent(resolvedKind.Value);
-            var (compLeft, compTop, compFallbackW, compFallbackH) =
-                resolvedKind.Value == DesktopComponentKind.PeripheralBattery
-                    ? (536d, 517d, 328d, DesktopExperienceRules.DefaultPeripheralBatteryCardHeight)
-                    : (536d, 270d, 328d, DesktopExperienceRules.DefaultFocusAssistantCardHeight);
+            var (compLeft, compTop, compFallbackW, compFallbackH) = resolvedKind.Value switch
+            {
+                DesktopComponentKind.PeripheralBattery => (536d, 517d, 328d, DesktopExperienceRules.DefaultPeripheralBatteryCardHeight),
+                DesktopComponentKind.ResidentLauncher => (DesktopExperienceRules.DefaultResidentLauncherLeft, 92d, DesktopExperienceRules.DefaultResidentLauncherWidth,
+                    DesktopExperienceRules.DefaultResidentLauncherHeight),
+                _ => (536d, 270d, 328d, DesktopExperienceRules.DefaultFocusAssistantCardHeight)
+            };
             var liveWindow = window ?? FindLiveComponentWindow(normalized, resolvedKind.Value);
             if (liveWindow is not null)
             {
@@ -1051,6 +1057,57 @@ internal sealed class MultiScreenHost : IDisposable
                 _callbacks.SaveNow();
                 return new MoveWidgetResult(true, $"已将“计时”移至 {targetMonitor.DisplayLabel}", focusWindow);
             }
+            case ResidentLauncherWindow residentWindow:
+            {
+                var destExperience = ScreenProfileAccessor.GetExperience(_state, destKey);
+                var destComponent = destExperience.GetComponent(DesktopComponentKind.ResidentLauncher);
+                if (destComponent.IsVisible)
+                {
+                    return new MoveWidgetResult(
+                        false,
+                        $"{targetMonitor.DisplayLabel} 已开启“常驻总览卡”",
+                        null);
+                }
+
+                var srcExperience = ScreenProfileAccessor.GetExperience(_state, sourceKey);
+                var srcComponent = srcExperience.GetComponent(DesktopComponentKind.ResidentLauncher);
+                CopyComponentSettings(destComponent, srcComponent);
+                destComponent.IsVisible = true;
+                srcComponent.IsVisible = false;
+                if (destKey is null)
+                {
+                    destComponent.Placement.MonitorLocal = null;
+                }
+
+                var targetPx = ScreenProfileAccessor.ComputeMovedWidgetPixelBounds(
+                    sourceBounds,
+                    sourceWork,
+                    sourceDpi,
+                    targetMonitor.WorkingArea,
+                    targetMonitor.Dpi,
+                    srcComponent.Placement.Width,
+                    srcComponent.Placement.Height);
+
+                if (destKey is null)
+                {
+                    RetireOtherPrimaryComponentWindows(residentWindow, DesktopComponentKind.ResidentLauncher);
+                }
+                UpdateWindowScreenTag(residentWindow, destKey, DesktopComponentKind.ResidentLauncher);
+                _callbacks.RunSuppressingExperienceChanges(() =>
+                {
+                    residentWindow.ApplyComponent(destComponent);
+                    using (WindowScreenRecovery.DeferShowRecovery())
+                    {
+                        if (!residentWindow.IsVisible)
+                        {
+                            residentWindow.Show();
+                        }
+                        ApplyPhysicalBounds(residentWindow, targetPx, targetMonitor.Dpi, destComponent.Placement, layoutKey, targetWorkArea);
+                    }
+                });
+                _callbacks.SaveNow();
+                return new MoveWidgetResult(true, $"已将“常驻总览卡”移至 {targetMonitor.DisplayLabel}", residentWindow);
+            }
             default:
                 return new MoveWidgetResult(false, "当前卡片不支持跨屏移动", null);
         }
@@ -1278,6 +1335,31 @@ internal sealed class MultiScreenHost : IDisposable
                 _callbacks.RefreshSettingsUi();
                 return true;
             }
+            case ResidentLauncherWindow residentWindow:
+            {
+                var destExperience = ScreenProfileAccessor.GetExperience(_state, destinationKey);
+                var destComponent = destExperience.GetComponent(DesktopComponentKind.ResidentLauncher);
+                if (destComponent.IsVisible)
+                {
+                    RestoreDeclinedBuiltInDrop(residentWindow, previousKey, DesktopComponentKind.ResidentLauncher, landingLayoutKey);
+                    return false;
+                }
+
+                var srcExperience = ScreenProfileAccessor.GetExperience(_state, previousKey);
+                var srcComponent = srcExperience.GetComponent(DesktopComponentKind.ResidentLauncher);
+                CopyComponentSettings(destComponent, srcComponent);
+                destComponent.IsVisible = true;
+                srcComponent.IsVisible = false;
+                UpdateMonitorLocalForLanding(destComponent.Placement);
+                if (destinationKey is null)
+                {
+                    RetireOtherPrimaryComponentWindows(residentWindow, DesktopComponentKind.ResidentLauncher);
+                }
+                UpdateWindowScreenTag(residentWindow, destinationKey, DesktopComponentKind.ResidentLauncher);
+                residentWindow.ApplyComponent(destComponent);
+                _callbacks.RefreshSettingsUi();
+                return true;
+            }
             default:
                 return false;
         }
@@ -1399,6 +1481,9 @@ internal sealed class MultiScreenHost : IDisposable
                 case FocusWidgetWindow:
                     profile.Experience.GetComponent(DesktopComponentKind.FocusAssistant).IsLocked = isLocked;
                     break;
+                case ResidentLauncherWindow:
+                    profile.Experience.GetComponent(DesktopComponentKind.ResidentLauncher).IsLocked = isLocked;
+                    break;
                 case TodoWidgetWindow todo
                     when ScreenProfileAccessor.GetPrimaryTodoId(_state, tag.ScreenKey) == todo.State.Id:
                     profile.Experience.GetComponent(DesktopComponentKind.Todo).IsLocked = isLocked;
@@ -1477,6 +1562,12 @@ internal sealed class MultiScreenHost : IDisposable
                     profile.Experience.GetComponent(DesktopComponentKind.FocusAssistant).IsVisible = false;
                 }
                 break;
+            case ResidentLauncherWindow:
+                if (profile is not null)
+                {
+                    profile.Experience.GetComponent(DesktopComponentKind.ResidentLauncher).IsVisible = false;
+                }
+                break;
             case InformationWidgetWindow { ComponentKind: { } infoKind }:
                 if (profile is not null)
                 {
@@ -1536,6 +1627,10 @@ internal sealed class MultiScreenHost : IDisposable
                     case FocusWidgetWindow focus:
                         focus.ApplyComponent(profile.Experience.GetComponent(DesktopComponentKind.FocusAssistant));
                         focus.ApplyStyle(nextStyle);
+                        break;
+                    case ResidentLauncherWindow resident:
+                        resident.ApplyComponent(profile.Experience.GetComponent(DesktopComponentKind.ResidentLauncher));
+                        resident.ApplyStyle(nextStyle);
                         break;
                     case TodoWidgetWindow todo
                         when ScreenProfileAccessor.GetPrimaryTodoId(_state, tag.ScreenKey) == todo.State.Id:
@@ -1642,6 +1737,7 @@ internal sealed class MultiScreenHost : IDisposable
         SyncQuickPlacesWindow(profile, monitor, layoutKey);
         SyncPeripheralBatteryWindow(profile, monitor, layoutKey);
         SyncFocusWidgetWindow(profile, monitor, layoutKey);
+        SyncResidentLauncherWindow(profile, monitor, layoutKey);
 
         // 3. To-do cards owned by this screen.
         var todoComponent = experience.GetComponent(DesktopComponentKind.Todo);
@@ -1900,6 +1996,43 @@ internal sealed class MultiScreenHost : IDisposable
         }
     }
 
+    private void SyncResidentLauncherWindow(
+        ScreenProfileState profile,
+        ResolvedMonitor monitor,
+        string layoutKey)
+    {
+        var component = profile.Experience.GetComponent(DesktopComponentKind.ResidentLauncher);
+        var existing = FindLiveComponentWindow(profile.MonitorKey, DesktopComponentKind.ResidentLauncher) as ResidentLauncherWindow;
+        if (!component.IsVisible)
+        {
+            if (existing is not null)
+            {
+                CaptureSecondaryWindow(existing);
+                DestroySecondaryWindow(existing);
+            }
+            return;
+        }
+
+        if (existing is null)
+        {
+            if (_callbacks.CreateResidentLauncherWindow is null)
+            {
+                return;
+            }
+            existing = _callbacks.CreateResidentLauncherWindow();
+            _secondaryWindows[existing] = new WindowScreenTag(profile.MonitorKey, DesktopComponentKind.ResidentLauncher);
+        }
+
+        existing.ApplyComponent(component);
+        existing.ApplyPlacement(component.Placement, component.IsLocked);
+        var targetPx = ResolveTargetPixelBounds(component.Placement, monitor, layoutKey);
+        if (!_callbacks.IsDesktopHidden())
+        {
+            existing.Show();
+            ApplyPhysicalBounds(existing, targetPx, monitor.Dpi, component.Placement, layoutKey, monitor.WorkingArea);
+        }
+    }
+
     private void ApplyPresetPixelMapToLiveWindows(
         string screenKey,
         ResolvedMonitor monitor,
@@ -2066,6 +2199,15 @@ internal sealed class MultiScreenHost : IDisposable
                     component.IsLocked = focus.IsWidgetLocked;
                 }
                 break;
+            case ResidentLauncherWindow resident:
+                if (profile is not null)
+                {
+                    var component = profile.Experience.GetComponent(DesktopComponentKind.ResidentLauncher);
+                    resident.CopyPlacementTo(component.Placement);
+                    RecordLocal(component.Placement);
+                    component.IsLocked = resident.IsWidgetLocked;
+                }
+                break;
         }
     }
 
@@ -2096,6 +2238,7 @@ internal sealed class MultiScreenHost : IDisposable
                 && ((kind == DesktopComponentKind.QuickLaunch && candidate is QuickPlacesWindow)
                     || (kind == DesktopComponentKind.PeripheralBattery && candidate is PeripheralBatteryWidgetWindow)
                     || (kind == DesktopComponentKind.FocusAssistant && candidate is FocusWidgetWindow)
+                    || (kind == DesktopComponentKind.ResidentLauncher && candidate is ResidentLauncherWindow)
                     || (candidate is InformationWidgetWindow info && info.ComponentKind == kind)))
             .ToList();
         foreach (var duplicate in duplicates)
