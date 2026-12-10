@@ -108,6 +108,7 @@ public partial class FileBoxWindow : WidgetWindowBase
         WidgetCornerRadius = state.CornerRadius;
         RefreshExpansionLayout();
         InitializeGroups();
+        InitializeRecycleBinWatch();
         RefreshCount();
         if (state.IsCollapsed)
         {
@@ -659,6 +660,7 @@ public partial class FileBoxWindow : WidgetWindowBase
         DisposeUnclaimedFrameless();
         DisposeHoverReveal();
         DisposeGroups();
+        DisposeRecycleBinWatch();
         _closeCts.Cancel();
         _closeCts.Dispose();
         base.OnClosed(e);
