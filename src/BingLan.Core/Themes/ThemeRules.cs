@@ -98,6 +98,7 @@ public static class ThemeRules
                 SpectrumBarWidth = component.SpectrumBarWidth,
                 SpectrumStyle = component.SpectrumStyle,
                 ShowSpectrumBaseline = component.ShowSpectrumBaseline,
+                SpectrumRainbow = component.SpectrumRainbow,
                 SpectrumBaselineThickness = component.SpectrumBaselineThickness,
                 SpectrumOpacity = component.SpectrumOpacity,
                 ShowWeatherTopLine = component.ShowWeatherTopLine,
@@ -542,6 +543,7 @@ public static class ThemeRules
             component.SpectrumBarWidth = tokens.SpectrumBarWidth;
             component.SpectrumStyle = tokens.SpectrumStyle;
             component.ShowSpectrumBaseline = tokens.ShowSpectrumBaseline;
+            component.SpectrumRainbow = tokens.SpectrumRainbow;
             component.SpectrumBaselineThickness = tokens.SpectrumBaselineThickness;
             component.SpectrumOpacity = tokens.SpectrumOpacity;
             component.ShowWeatherTopLine = tokens.ShowWeatherTopLine;

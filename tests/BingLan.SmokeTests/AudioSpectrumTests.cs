@@ -283,6 +283,17 @@ internal static class AudioSpectrumTests
         Check(spectrum.SpectrumStyle == AudioSpectrumStyle.Mirror && secondary.SpectrumBarWidth == 0.63d,
             "副屏应可独立切换曲线并保留音柱柱宽");
 
+        Check(!LocalStateStore.CreateDefault().DesktopExperience.GetComponent(DesktopComponentKind.AudioVisualizer).SpectrumRainbow,
+            "频谱默认不用彩虹颜色");
+        var rainbowState = LocalStateStore.CreateDefault();
+        rainbowState.DesktopExperience.GetComponent(DesktopComponentKind.AudioVisualizer).SpectrumRainbow = true;
+        var rainbowTheme = BingLan.Core.Themes.ThemeRules.Export(
+            rainbowState, "彩虹频谱", new BingLan.Core.Themes.ThemeArea(0, 0, 1920, 1040), new Version(1, 2, 0));
+        var themedExperience = LocalStateStore.CreateDefault().DesktopExperience;
+        BingLan.Core.Themes.ThemeRules.ApplyVisuals(rainbowTheme, themedExperience, new BingLan.Core.Themes.ThemeArea(0, 0, 1920, 1040));
+        Check(themedExperience.GetComponent(DesktopComponentKind.AudioVisualizer).SpectrumRainbow,
+            "彩虹颜色应随主题导出并在导入时应用");
+
         var directory = Path.Combine(Path.GetTempPath(), $"BingLanSpectrumStyle-{Guid.NewGuid():N}");
         try
         {
