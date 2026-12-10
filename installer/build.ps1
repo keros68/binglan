@@ -1,15 +1,19 @@
-﻿# Builds the self-contained installer and portable archive, or the framework-dependent archive.
+﻿# Builds the self-contained installer and portable archive, the framework-dependent archive,
+# or (-Online) the small installer that installs the .NET 10 Desktop Runtime when it is missing.
 param(
     [string]$Version = "1.1.0",
-    [switch]$FrameworkDependentPortable
+    [switch]$FrameworkDependentPortable,
+    [switch]$Online
 )
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 $guide = Join-Path $root "docs\USER-GUIDE.md"
 $fontLicenses = @(Get-ChildItem -Path (Join-Path $root "src\BingLan.App\Assets\Fonts\LICENSE-*.txt") -File)
-$selfContained = -not $FrameworkDependentPortable
-$variant = if ($selfContained) { "" } else { "-framework-dependent" }
-if ($selfContained) {
+if ($FrameworkDependentPortable -and $Online) { throw "-FrameworkDependentPortable 与 -Online 只能选一个。" }
+$selfContained = -not ($FrameworkDependentPortable -or $Online)
+$variant = if ($selfContained) { "" } elseif ($Online) { "-online" } else { "-framework-dependent" }
+$buildsInstaller = $selfContained -or $Online
+if ($buildsInstaller) {
     $iscc = @(
         (Get-Command ISCC.exe -ErrorAction SilentlyContinue)?.Source,
         "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe",
@@ -28,7 +32,31 @@ foreach ($fileName in @("BingLan.exe", "BingLan.Composition.dll", "BingLan.Taskb
         throw "发布目录缺少 $fileName。"
     }
 }
-if ($selfContained) {
+$isccArgs = @("/DAppVersion=$Version", "/DPublishDir=obj\publish$variant")
+if ($Online) {
+    # Pin the exact Windows Desktop Runtime the setup may install: the URL comes from Microsoft's
+    # release metadata, the download is checked against its SHA-512, and Setup gets the SHA-256.
+    $metadata = Invoke-RestMethod "https://builds.dotnet.microsoft.com/dotnet/release-metadata/10.0/releases.json"
+    $release = @($metadata.releases | Where-Object { $_.'release-version' -eq $metadata.'latest-release' })[0]
+    $runtime = @($release.windowsdesktop.files | Where-Object { $_.name -eq "windowsdesktop-runtime-win-x64.exe" })[0]
+    if (-not $runtime -or $runtime.url -notmatch '\Ahttps://builds\.dotnet\.microsoft\.com/') {
+        throw "未在 .NET 10 发布元数据中找到 Windows Desktop Runtime x64 安装程序。"
+    }
+    $runtimeVersion = $release.windowsdesktop.version
+    $runtimeFile = Join-Path $PSScriptRoot "obj\windowsdesktop-runtime-$runtimeVersion-win-x64.exe"
+    if (-not (Test-Path -LiteralPath $runtimeFile) -or
+        (Get-FileHash -LiteralPath $runtimeFile -Algorithm SHA512).Hash -ne $runtime.hash) {
+        New-Item -ItemType Directory -Path (Split-Path $runtimeFile) -Force | Out-Null
+        Invoke-WebRequest -Uri $runtime.url -OutFile $runtimeFile
+        if ((Get-FileHash -LiteralPath $runtimeFile -Algorithm SHA512).Hash -ne $runtime.hash) {
+            Remove-Item -LiteralPath $runtimeFile
+            throw "下载的 .NET Desktop Runtime 与微软发布元数据的 SHA-512 不一致。"
+        }
+    }
+    $runtimeSha256 = (Get-FileHash -LiteralPath $runtimeFile -Algorithm SHA256).Hash.ToLowerInvariant()
+    $isccArgs += "/DOnline=1", "/DRuntimeVersion=$runtimeVersion", "/DRuntimeUrl=$($runtime.url)", "/DRuntimeSha256=$runtimeSha256"
+}
+if ($buildsInstaller) {
     $packageHashes = & {
         foreach ($file in (Get-ChildItem -LiteralPath $publish -File -Recurse)) {
             $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash
@@ -49,8 +77,12 @@ if ($selfContained) {
     $manifest += "end;"
     $manifest | Set-Content -LiteralPath (Join-Path $PSScriptRoot "obj\package-manifest.iss") -Encoding utf8BOM
 
-    & $iscc "/DAppVersion=$Version" (Join-Path $PSScriptRoot "BingLan.iss")
+    & $iscc @isccArgs (Join-Path $PSScriptRoot "BingLan.iss")
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+}
+if ($Online) {
+    Write-Host "已生成 installer\bin\BingLan-OnlineSetup-$Version.exe（缺少时安装 .NET Desktop Runtime $runtimeVersion）"
+    exit 0
 }
 
 # Keep the publish output and the additional documentation under a single BingLan root.
