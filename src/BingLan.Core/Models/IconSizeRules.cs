@@ -45,12 +45,20 @@ public static class IconSizeRules
     /// <summary>The height reserved for the icon above the name in a file box tile.</summary>
     public static double FileBoxIconRow(IconSizeLevel level) => FileBoxIcon(level) + 2d;
 
-    public static double FileBoxTileHeight(IconSizeLevel level) => Normalize(level) switch
-    {
-        IconSizeLevel.Small => 72d,
-        IconSizeLevel.Large => 94d,
-        _ => 82d
-    };
+    /// <summary>Line height of a file box tile name; matches TileName in FileBoxWindow.xaml.</summary>
+    public const double FileBoxNameLineHeight = 16d;
+
+    public const int FileBoxNameMaxLines = 2;
+
+    /// <summary>
+    /// Vertical space in a file box tile outside the icon row and the name lines:
+    /// tile padding 3 + 2, name top margin 2, and the 1 + 1 tile border of the high-contrast theme.
+    /// </summary>
+    public const double FileBoxTileChrome = 9d;
+
+    /// <summary>Tall enough for the icon row plus two full name lines, so the second line is never clipped.</summary>
+    public static double FileBoxTileHeight(IconSizeLevel level) =>
+        FileBoxIconRow(level) + FileBoxTileChrome + FileBoxNameLineHeight * FileBoxNameMaxLines;
 
     public static double FileBoxTileMinWidth(IconSizeLevel level) => Normalize(level) switch
     {
