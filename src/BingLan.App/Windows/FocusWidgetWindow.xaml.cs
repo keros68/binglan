@@ -70,6 +70,10 @@ public partial class FocusWidgetWindow : WidgetWindowBase
     private string _dialText = string.Empty;
     private double _ringPercent = double.NaN;
     private bool? _hintAlerting;
+    // One line under the pomodoro dial explaining a click that changed nothing, e.g. a skipped
+    // focus that is deliberately left out of the day's count. It clears on the next real action.
+    private string _pomodoroHint = string.Empty;
+    private PomodoroPhase? _pomodoroHintPhase;
 
     private double _layoutWidth;
     private double _layoutHeight;
@@ -326,7 +330,16 @@ public partial class FocusWidgetWindow : WidgetWindowBase
         var startPrompt = alerting
             && _focus.Mode == FocusCardMode.Reminder
             && FocusAssistantRules.ActiveReminder(_focus) is { AwaitingStart: true, Paused: false };
-        SetText(FocusHintText, alerting ? (startPrompt ? "该开始了" : "时间到") : string.Empty);
+        // One line, two sources: the alert outranks the pomodoro's "this press booked nothing" note,
+        // which is only shown while nothing is alerting. Deciding both here keeps the hint from
+        // sticking around after an alert has already cleared it.
+        if (_pomodoroHintPhase is { } hinted && hinted != _focus.Phase)
+        {
+            _pomodoroHint = string.Empty;
+            _pomodoroHintPhase = null;
+        }
+        var note = _focus.Mode == FocusCardMode.Pomodoro ? _pomodoroHint : string.Empty;
+        SetText(FocusHintText, alerting ? (startPrompt ? "该开始了" : "时间到") : note);
         if (_hintAlerting != alerting)
         {
             _hintAlerting = alerting;
@@ -529,8 +542,26 @@ public partial class FocusWidgetWindow : WidgetWindowBase
             : remaining <= 0
                 ? "已结束"
                 : remaining >= _focus.CountdownSeconds ? "未开始" : "已暂停");
-        SetContent(FocusPrimaryButton, _focus.CountdownRunning ? "暂停" : "开始");
-        SetContent(FocusSecondaryButton, "重置");
+        var primary = _focus.CountdownRunning ? "暂停" : "开始";
+        SetActionButtons(primary, "重置", secondaryName: "重置");
+    }
+
+    /// <summary>
+    /// Writes the three action slots once: the visible Content and the UIA Name a screen reader
+    /// hears. Keeping them in one place stops a tab from announcing another tab's button.
+    /// </summary>
+    private void SetActionButtons(string primary, string secondary, string? tertiary = null, string? secondaryName = null)
+    {
+        SetContent(FocusPrimaryButton, primary);
+        SetContent(FocusSecondaryButton, secondary);
+        AutomationProperties.SetName(FocusPrimaryButton, primary);
+        AutomationProperties.SetName(FocusSecondaryButton, secondaryName ?? secondary);
+        if (tertiary is null)
+        {
+            return;
+        }
+        SetContent(FocusTertiaryButton, tertiary);
+        AutomationProperties.SetName(FocusTertiaryButton, tertiary);
     }
 
     private void UpdatePomodoroView(DateTimeOffset now)
@@ -542,14 +573,16 @@ public partial class FocusWidgetWindow : WidgetWindowBase
 
         var name = string.IsNullOrWhiteSpace(_focus.TaskName) ? "未命名专注" : _focus.TaskName.Trim();
         SetContent(FocusPrimaryText, $"{FocusAssistantRules.PhaseName(_focus.Phase)} · {name}");
-        var round = Math.Min(_focus.CompletedInCycle + 1, _focus.LongBreakEvery);
-        var rounds = $"第 {round}/{_focus.LongBreakEvery} 轮";
+        // Only a focus phase that ran to its end counts, so the line reports finished rounds instead
+        // of "which round is this": 跳过 and 重置 leave the numbers alone on purpose, and a label
+        // that never moves has to say why.
+        var done = Math.Min(_focus.CompletedInCycle, _focus.LongBreakEvery);
+        var rounds = $"已完成 {done}/{_focus.LongBreakEvery} 轮";
         SetText(FocusSecondaryText, _compact
             ? rounds
             : rounds + $" · 今日 {_focus.TodayPomodoros} 个 · {_focus.TodayFocusMinutes} 分钟");
-        SetContent(FocusPrimaryButton, _focus.PhaseRunning ? "暂停" : "开始");
-        SetContent(FocusSecondaryButton, "重置本轮");
-        SetContent(FocusTertiaryButton, "跳过");
+        var primary = _focus.PhaseRunning ? "暂停" : "开始";
+        SetActionButtons(primary, "重置本轮", "跳过");
     }
 
     private void UpdateReminderView(DateTimeOffset now)
@@ -637,13 +670,7 @@ public partial class FocusWidgetWindow : WidgetWindowBase
         // A paused loop is brought back by the main button, so it says what the click will do.
         var paused = item?.Paused == true;
         var primaryLabel = paused ? "恢复" : awaiting ? "开始" : "打卡";
-        SetContent(FocusPrimaryButton, primaryLabel);
-        SetContent(FocusSecondaryButton, "撤销");
-        SetContent(FocusTertiaryButton, "暂停");
-        // Screen readers get the live label, not the XAML's generic "开始或暂停".
-        AutomationProperties.SetName(FocusPrimaryButton, primaryLabel);
-        AutomationProperties.SetName(FocusSecondaryButton, "撤销打卡");
-        AutomationProperties.SetName(FocusTertiaryButton, "暂停");
+        SetActionButtons(primaryLabel, "撤销", "暂停", secondaryName: "撤销打卡");
     }
 
     private void ApplyInkBrushes(DesktopComponentState component, double renderedBackgroundOpacity)
@@ -937,6 +964,8 @@ public partial class FocusWidgetWindow : WidgetWindowBase
     private void FocusMode_Click(object sender, RoutedEventArgs e)
     {
         AcknowledgeAlert();
+        _pomodoroHint = string.Empty;
+        _pomodoroHintPhase = null;
         EndTaskEdit(commit: true);
         EndLengthEdit(commit: false);
         _focus.Mode = ReferenceEquals(sender, FocusPomodoroTab)
@@ -950,6 +979,7 @@ public partial class FocusWidgetWindow : WidgetWindowBase
     private void FocusPrimary_Click(object sender, RoutedEventArgs e)
     {
         AcknowledgeAlert();
+        _pomodoroHint = string.Empty;
         var now = DateTimeOffset.Now;
         switch (_focus.Mode)
         {
@@ -1006,6 +1036,7 @@ public partial class FocusWidgetWindow : WidgetWindowBase
     private void FocusSecondary_Click(object sender, RoutedEventArgs e)
     {
         AcknowledgeAlert();
+        _pomodoroHint = string.Empty;
         var now = DateTimeOffset.Now;
         switch (_focus.Mode)
         {
@@ -1050,6 +1081,7 @@ public partial class FocusWidgetWindow : WidgetWindowBase
     private void FocusTertiary_Click(object sender, RoutedEventArgs e)
     {
         AcknowledgeAlert();
+        _pomodoroHint = string.Empty;
         var now = DateTimeOffset.Now;
         switch (_focus.Mode)
         {
@@ -1057,7 +1089,12 @@ public partial class FocusWidgetWindow : WidgetWindowBase
                 // A plain countdown has no third action; the slot is hidden in UpdateFocusView.
                 break;
             case FocusCardMode.Pomodoro:
+                var skippedFocus = _focus.Phase == PomodoroPhase.Focus;
                 FocusAssistantRules.SkipPhase(_focus);
+                // A skipped focus books nothing, so the counters stay put by design; say it out
+                // loud instead of leaving the user staring at numbers that never move.
+                _pomodoroHint = skippedFocus ? "已跳过这一次，不计入轮次" : string.Empty;
+                _pomodoroHintPhase = skippedFocus ? _focus.Phase : null;
                 break;
             default:
                 if (FocusAssistantRules.ActiveReminder(_focus) is not { } current) break;
@@ -1095,6 +1132,7 @@ public partial class FocusWidgetWindow : WidgetWindowBase
     private void FocusRepeat_Click(object sender, RoutedEventArgs e)
     {
         AcknowledgeAlert();
+        _pomodoroHint = string.Empty;
         var now = DateTimeOffset.Now;
         if (_focus.Mode == FocusCardMode.Pomodoro)
         {
