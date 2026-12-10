@@ -4,13 +4,16 @@ namespace BingLan.Core.Dock;
 
 /// <summary>
 /// Decides when an app pinned to the Dock has been uninstalled and its pin can be removed.
-/// A pin is removed only after two checks at least <see cref="CheckInterval"/> apart both
-/// find it gone, so an app being updated or a shell that is still starting is not mistaken
-/// for an uninstall. Folder and file pins are never removed here.
+/// Checks run at most once per <see cref="CheckInterval"/>; a pin found gone is checked again
+/// after <see cref="ConfirmDelay"/> and removed only if it is still gone, so an app whose exe
+/// is being replaced by an update is not mistaken for an uninstall. Folder and file pins are
+/// never removed here.
 /// </summary>
 public static class DockUninstalledPinRules
 {
-    public static readonly TimeSpan CheckInterval = TimeSpan.FromMinutes(10);
+    public static readonly TimeSpan CheckInterval = TimeSpan.FromMinutes(1);
+
+    public static readonly TimeSpan ConfirmDelay = TimeSpan.FromSeconds(30);
 
     public static bool IsCheckDue(DateTime lastCheckUtc, DateTime nowUtc) =>
         nowUtc - lastCheckUtc >= CheckInterval;
