@@ -2451,6 +2451,8 @@ internal sealed class MultiScreenHost : IDisposable
         target.SpectrumStyle = source.SpectrumStyle;
         target.ShowSpectrumBaseline = source.ShowSpectrumBaseline;
         target.SpectrumRainbow = source.SpectrumRainbow;
+        target.Tile = source.Tile;
+        target.TileStyle = source.TileStyle;
         target.SpectrumBaselineThickness = source.SpectrumBaselineThickness;
         target.ShowWeatherTopLine = source.ShowWeatherTopLine;
         target.ShowPeripheralBatteryHeader = source.ShowPeripheralBatteryHeader;

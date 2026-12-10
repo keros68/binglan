@@ -105,6 +105,8 @@ public static class ThemeRules
                 ShowPeripheralBatteryHeader = component.ShowPeripheralBatteryHeader,
                 CornerRadius = component.CornerRadius,
                 Density = component.Density,
+                Tile = component.Tile,
+                TileStyle = component.TileStyle,
                 Appearance = CopyAppearance(component.Appearance)
             });
             package.Layout.Components.Add(new ThemeComponentPlacement
@@ -268,6 +270,13 @@ public static class ThemeRules
             {
                 component.Density = DesktopInformationDensity.Standard;
             }
+            if (component.Tile is { } tile && (!Enum.IsDefined(tile) || !CardTileRules.SupportsTiles(component.Kind)))
+            {
+                component.Tile = null;
+            }
+            component.TileStyle = component.Tile is { } current
+                ? CardTileRules.CoerceStyle(component.Kind, current, component.TileStyle)
+                : 0;
             component.Appearance = CopyAppearance(component.Appearance ?? new WidgetAppearanceState());
         }
 
@@ -550,6 +559,8 @@ public static class ThemeRules
             component.ShowPeripheralBatteryHeader = tokens.ShowPeripheralBatteryHeader;
             component.CornerRadius = tokens.CornerRadius;
             component.Density = tokens.Density;
+            component.Tile = tokens.Tile;
+            component.TileStyle = tokens.TileStyle;
             component.Appearance = CopyAppearance(tokens.Appearance);
         }
 

@@ -1,0 +1,101 @@
+namespace BingLan.Core.Models;
+
+/// <summary>The grid sizes a tile card can take: one cell, two cells side by side, or two by two.</summary>
+public enum CardTile
+{
+    Small = 0,
+    Standard = 1,
+    Large = 2
+}
+
+/// <summary>
+/// Sizes, styles and scale of tile cards (time, weather, performance). Sizes are DIPs at card
+/// scale 1, which Windows display scaling already enlarges per monitor; the per-screen card
+/// scale only adjusts that when the user wants larger or smaller cards. A card without a tile
+/// keeps the free size it had before tiles existed.
+/// </summary>
+public static class CardTileRules
+{
+    public const double CellSize = 168d;
+    public const double CellGap = 12d;
+    public const double DefaultCardScale = 1d;
+    public const double MinimumCardScale = 0.75d;
+    public const double MaximumCardScale = 1.5d;
+
+    // A resize past this share of the next cell picks the bigger tile.
+    private const double TileThreshold = 1.45d;
+
+    public static bool SupportsTiles(DesktopComponentKind kind) =>
+        kind is DesktopComponentKind.TimeDate or DesktopComponentKind.Weather or DesktopComponentKind.Performance;
+
+    public static (int Columns, int Rows) Cells(CardTile tile) => tile switch
+    {
+        CardTile.Small => (1, 1),
+        CardTile.Large => (2, 2),
+        _ => (2, 1)
+    };
+
+    /// <summary>The tile's size in DIPs at the given card scale.</summary>
+    public static (double Width, double Height) Size(CardTile tile, double cardScale)
+    {
+        var (columns, rows) = Cells(tile);
+        var scale = CoerceCardScale(cardScale);
+        return ((columns * CellSize + (columns - 1) * CellGap) * scale, (rows * CellSize + (rows - 1) * CellGap) * scale);
+    }
+
+    /// <summary>The tile nearest to a size the user dragged a card to.</summary>
+    public static CardTile NearestTile(double width, double height, double cardScale)
+    {
+        var pitch = (CellSize + CellGap) * CoerceCardScale(cardScale);
+        if (!double.IsFinite(width) || !double.IsFinite(height) || pitch <= 0)
+        {
+            return CardTile.Standard;
+        }
+        if (height / pitch > TileThreshold)
+        {
+            return CardTile.Large;
+        }
+        return width / pitch > TileThreshold ? CardTile.Standard : CardTile.Small;
+    }
+
+    /// <summary>
+    /// Styles a card offers at a tile. The standard time card keeps the four clock layouts it
+    /// already had (<see cref="ClockLayoutPreset"/>); every other tile has two.
+    /// </summary>
+    public static int StyleCount(DesktopComponentKind kind, CardTile tile) =>
+        kind == DesktopComponentKind.TimeDate && tile == CardTile.Standard
+            ? Enum.GetValues<ClockLayoutPreset>().Length
+            : 2;
+
+    public static int CoerceStyle(DesktopComponentKind kind, CardTile tile, int style) =>
+        style >= 0 && style < StyleCount(kind, tile) ? style : 0;
+
+    /// <summary>The style a card starts with when it first takes a tile.</summary>
+    public static int InitialStyle(DesktopComponentKind kind, CardTile tile, ClockLayoutPreset clockLayout) =>
+        kind == DesktopComponentKind.TimeDate && tile == CardTile.Standard && Enum.IsDefined(clockLayout)
+            ? (int)clockLayout
+            : 0;
+
+    public static double CoerceCardScale(double value) =>
+        double.IsFinite(value) ? Math.Clamp(value, MinimumCardScale, MaximumCardScale) : DefaultCardScale;
+
+    /// <summary>Snaps an offset from the work area's edge to the nearest cell boundary.</summary>
+    public static double SnapToGrid(double offset, double cardScale)
+    {
+        var pitch = (CellSize + CellGap) * CoerceCardScale(cardScale);
+        return double.IsFinite(offset) ? Math.Max(0, Math.Round(offset / pitch)) * pitch : 0;
+    }
+
+    /// <summary>Clears a tile a card kind does not support and keeps the style within range.</summary>
+    public static void Normalize(DesktopComponentState component)
+    {
+        ArgumentNullException.ThrowIfNull(component);
+        if (component.Tile is { } tile && (!Enum.IsDefined(tile) || !SupportsTiles(component.Kind)))
+        {
+            component.Tile = null;
+        }
+        component.TileStyle = component.Tile is { } current
+            ? CoerceStyle(component.Kind, current, component.TileStyle)
+            : 0;
+    }
+}

@@ -131,16 +131,34 @@ public sealed class DesktopComponentState
         set => _spectrumOpacity = DesktopExperienceRules.CoerceSpectrumOpacity(value);
     }
 
+    /// <summary>The grid size of a tile card; null keeps the free size the card had before tiles.</summary>
+    public CardTile? Tile { get; set; }
+
+    /// <summary>Which layout the card uses at its tile; see <see cref="CardTileRules.StyleCount"/>.</summary>
+    public int TileStyle { get; set; }
+
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? ExtensionData { get; set; }
 }
 
 public sealed class DesktopExperienceState
 {
+    private double _cardScale = CardTileRules.DefaultCardScale;
+
     public DesktopLayoutPreset ActivePreset { get; set; } =
         DesktopLayoutPreset.QuietInformation;
     public List<DesktopComponentState> Components { get; set; } =
         DesktopExperienceRules.CreateDefaultComponents();
+
+    /// <summary>
+    /// Size of tile cards on this screen relative to Windows display scaling (0.75–1.5, default 1).
+    /// Machine-local: not part of a theme.
+    /// </summary>
+    public double CardScale
+    {
+        get => _cardScale;
+        set => _cardScale = CardTileRules.CoerceCardScale(value);
+    }
 
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? ExtensionData { get; set; }
@@ -305,6 +323,7 @@ public static class DesktopExperienceRules
             {
                 component.Density = DesktopInformationDensity.Standard;
             }
+            CardTileRules.Normalize(component);
         }
 
         state.Components = ComponentOrder

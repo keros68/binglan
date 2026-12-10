@@ -88,6 +88,8 @@ public sealed class ThemeComponentTokens
     public bool ShowPeripheralBatteryHeader { get; set; } = true;
     public double CornerRadius { get; set; } = WidgetAppearanceRules.DefaultCornerRadius;
     public DesktopInformationDensity Density { get; set; } = DesktopInformationDensity.Standard;
+    public CardTile? Tile { get; set; }
+    public int TileStyle { get; set; }
     public WidgetAppearanceState Appearance { get; set; } = new();
 }
 
