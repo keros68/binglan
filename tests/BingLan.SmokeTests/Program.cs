@@ -77,6 +77,7 @@ Run("任务栏设置持久化与 v13-v14 迁移", TestTaskbarPersistence);
 Run("三种桌面模式编排 Dock 与任务栏", TestDesktopModes);
 Run("Dock 与悬浮图标形变动效规格", DockMorphTests.Run);
 Run("Dock 智能隐藏的延迟与最大化立即收起", DockSmartHideTests.Run);
+Run("Dock 自动移除已卸载应用的固定项", DockUninstalledPinTests.Run);
 Run("顶端信息条模型、持久化与编排", TopBarTests.Run);
 Run("顶栏多原因抑制与桌面图标可见自动隐藏规则", TopBarVisibilityTests.Run);
 Run("托盘折叠区按需加载、同进程去重、降级和焦点", TestTrayOverflowBootstrap);

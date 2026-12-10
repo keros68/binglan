@@ -1000,6 +1000,7 @@ public partial class IceBlueDockWindow : Window
                 _runningOrder = items.Where(item => item.IsInRunningSection).Select(item => item.RunningOrderKey).ToArray();
                 ApplyItems(items);
                 BounceFlashedItems();
+                ScheduleUninstalledPinCheck(items);
             }
             while (_refreshQueued);
         }
