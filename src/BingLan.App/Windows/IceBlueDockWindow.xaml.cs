@@ -4222,8 +4222,11 @@ public partial class IceBlueDockWindow : Window
         var isSystemSurface = ShellSurfaceNativeMethods.TryGetSystemMenu(activeWindow, out var surfaceKind, out var surfaceBounds);
         var temporaryTaskbarReveal = IsTemporaryTaskbarRevealActive?.Invoke() == true
             && (edge == DockEdge.Bottom || TaskbarCoversDock());
+        // Windows' hidden-icons panel this Dock opened shows first at its usual place, over the
+        // Dock, and only then moves above it; yielding to it would make the Dock flicker.
         var shouldYield = temporaryTaskbarReveal
             || (!ShellSurfaceService.IsShellMenuInteractionActive
+                && !(_nativeTrayOpening || NativeTrayShownFromDock)
                 && isSystemSurface
                 && DockVacateRules.ShouldYieldToSystemSurface(
                     surfaceKind,

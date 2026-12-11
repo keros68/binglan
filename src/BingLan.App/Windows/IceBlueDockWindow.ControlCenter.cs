@@ -30,6 +30,7 @@ public partial class IceBlueDockWindow
     private NonActivatingPopupMenu? _controlCenterMenu;
     private TrayPanelWindow? _trayPanel;
     private bool _nativeTrayShown;
+    private bool _nativeTrayOpening;
 
     /// <summary>
     /// Keeps the Dock shown while Windows' tray panel it opened is up. The window lookup runs
@@ -167,7 +168,17 @@ public partial class IceBlueDockWindow
                 (int)Math.Round(TrayPanelGapDip * scale.DpiScaleX),
                 PreferAbove: true,
                 AlignRight: true);
-            switch (await services.Environment.OpenAnchoredTrayOverflowAsync(spec))
+            NativeTrayOverflowOpenResult result;
+            _nativeTrayOpening = true;
+            try
+            {
+                result = await services.Environment.OpenAnchoredTrayOverflowAsync(spec);
+            }
+            finally
+            {
+                _nativeTrayOpening = false;
+            }
+            switch (result)
             {
                 case NativeTrayOverflowOpenResult.Opened:
                     _nativeTrayShown = true;
