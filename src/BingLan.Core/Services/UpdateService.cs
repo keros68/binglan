@@ -26,7 +26,7 @@ public sealed record UpdateRelease(Version Version, string Notes, Uri PageUrl, U
 public static class UpdateNotesText
 {
     /// <summary>
-    /// Drops heading marks, bold and code marks, keeps link text, shows list items with a
+    /// Drops heading marks, ** bold and code marks, keeps link text, shows list items with a
     /// bullet and collapses runs of blank lines. The settings page shows the notes in a plain
     /// text box, where the raw marks read as noise.
     /// </summary>
@@ -52,8 +52,8 @@ public static class UpdateNotesText
                 trimmed = "• " + trimmed[2..];
             }
             trimmed = System.Text.RegularExpressions.Regex.Replace(trimmed, @"\[([^\]]+)\]\([^)]+\)", "$1");
+            // 只去掉 ** 粗体：__ 常出现在文件名里（如 __init__.py），不当作标记。
             trimmed = trimmed.Replace("**", string.Empty, StringComparison.Ordinal)
-                .Replace("__", string.Empty, StringComparison.Ordinal)
                 .Replace("`", string.Empty, StringComparison.Ordinal);
             var text = indent + trimmed;
             if (text.Length == 0 && (lines.Count == 0 || lines[^1].Length == 0))

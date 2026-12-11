@@ -36,6 +36,7 @@ internal static class UpdateServiceTests
         Check(plain == string.Join(Environment.NewLine, "冰蓝桌面 1.1.1。", "", "改进", "", "• 新建：右键 新建，见 发布页", "• 第二条"),
             $"更新说明应去掉标题、粗体、代码与链接标记，列表改为圆点并合并空行，实际：{plain}");
         Check(UpdateNotesText.ToPlainText("  ") == string.Empty, "空说明返回空字符串");
+        Check(UpdateNotesText.ToPlainText("修复 `__init__.py` 读取") == "修复 __init__.py 读取", "文件名里的双下划线应保留");
     }
 
     internal static void TestReleaseParsing()

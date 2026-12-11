@@ -36,6 +36,7 @@ public sealed class WindowsPerformanceSamplingService : IPerformanceSamplingServ
     // at most a minute, in case a change goes unreported).
     private static readonly TimeSpan AdapterListLifetime = TimeSpan.FromMinutes(1);
     private NetworkInterface[] _adapters = [];
+    private bool _adapterSetChanged;
     private DateTimeOffset _adaptersListedAt;
     private volatile bool _adaptersStale = true;
 
@@ -447,6 +448,15 @@ public sealed class WindowsPerformanceSamplingService : IPerformanceSamplingServ
         }
 
         var (sent, received) = SumNetworkCounters();
+        if (_adapterSetChanged)
+        {
+            // 统计的网卡换了一组时，新旧累计值不可相减；这一次只重建基线，显示 0。
+            _adapterSetChanged = false;
+            _lastSentBytes = sent;
+            _lastReceivedBytes = received;
+            _lastNetworkSampleAt = now;
+            return (0d, 0d);
+        }
         var elapsed = now - _lastNetworkSampleAt;
         var upload = PerformanceSamplingRules.ComputeThroughputBytesPerSecond(
             _lastSentBytes, sent, elapsed);
@@ -465,7 +475,12 @@ public sealed class WindowsPerformanceSamplingService : IPerformanceSamplingServ
         try
         {
             var properties = adapter.GetIPProperties();
-            var index = properties.GetIPv4Properties()?.Index ?? properties.GetIPv6Properties()?.Index ?? 0;
+            // 只启用了 IPv6 的网卡读 IPv4 属性会抛异常，先看支持哪种协议再取接口序号。
+            var index = adapter.Supports(NetworkInterfaceComponent.IPv4)
+                ? properties.GetIPv4Properties()?.Index ?? 0
+                : adapter.Supports(NetworkInterfaceComponent.IPv6)
+                    ? properties.GetIPv6Properties()?.Index ?? 0
+                    : 0;
             return PerformanceNativeMethods.IsHardwareInterface(index);
         }
         catch (Exception exception) when (exception is NetworkInformationException or InvalidOperationException
@@ -486,7 +501,12 @@ public sealed class WindowsPerformanceSamplingService : IPerformanceSamplingServ
                 .Where(adapter => adapter.OperationalStatus == OperationalStatus.Up
                     && adapter.NetworkInterfaceType != NetworkInterfaceType.Loopback)
                 .ToArray();
-            _adapters = [.. PerformanceSamplingRules.SelectThroughputAdapters(up, IsPhysicalAdapter)];
+            NetworkInterface[] selected = [.. PerformanceSamplingRules.SelectThroughputAdapters(up, IsPhysicalAdapter)];
+            if (!selected.Select(adapter => adapter.Id).ToHashSet(StringComparer.Ordinal).SetEquals(_adapters.Select(adapter => adapter.Id)))
+            {
+                _adapterSetChanged = _adapters.Length > 0;
+            }
+            _adapters = selected;
         }
 
         long sent = 0;
