@@ -69,21 +69,50 @@ public static class OriginalFileRenameTests
             [.. firstBatch, (@"C:\D\b.txt", @"C:\D\c.txt")], [@"C:\D\a.txt"], onDiskNow.Contains, out unfinished);
         Assert(carried.SequenceEqual([(@"C:\D\a.txt", @"C:\D\c.txt")]) && unfinished.Count == 0,
             "带入下一批后应跟到最后的名字");
-        // 已改好的映射不得重放带入的旧改名：d→b 已完成、x→y 未完成时整批带入；
-        // 之后 b 改成 e，旧记录里的 b→c 不能把映射带到别的文件 c。
-        (string, string)[] batch1 = [(@"C:\D\a.txt", @"C:\D\b.txt"), (@"C:\D\b.txt", @"C:\D\c.txt"),
-            (@"C:\D\d.txt", @"C:\D\b.txt"), (@"C:\D\x.txt", @"C:\D\y.txt")];
-        var diskAfter1 = new HashSet<string>([@"C:\D\b.txt", @"C:\D\c.txt"], StringComparer.OrdinalIgnoreCase);
-        var round1 = OriginalFileRenameRules.ResolveExternalRenames([], batch1, [@"C:\D\d.txt", @"C:\D\x.txt"],
-            new HashSet<string>(), diskAfter1.Contains, out var pending1);
-        Assert(round1.SequenceEqual([(@"C:\D\d.txt", @"C:\D\b.txt")]) && pending1.SequenceEqual([@"C:\D\x.txt"]),
-            "第一批应改好 d→b，x 标为未完成");
-        var diskAfter2 = new HashSet<string>([@"C:\D\c.txt", @"C:\D\e.txt"], StringComparer.OrdinalIgnoreCase);
-        var round2 = OriginalFileRenameRules.ResolveExternalRenames(batch1, [(@"C:\D\b.txt", @"C:\D\e.txt")],
-            [@"C:\D\b.txt", @"C:\D\x.txt"], new HashSet<string>(pending1, StringComparer.OrdinalIgnoreCase),
-            diskAfter2.Contains, out _);
-        Assert(round2.SequenceEqual([(@"C:\D\b.txt", @"C:\D\e.txt")]),
-            $"已改好的映射只应跟随新改名到 e，不得被旧记录带到 c，实际 {string.Join("、", round2)}");
+        // 按协调器的做法连续处理几批改名：改好的映射写回，未完成的记下已走到的名字，下一批从那里接着跟。
+        var mappedNow = new List<string>();
+        var ends = (IReadOnlyDictionary<string, string>)new Dictionary<string, string>();
+        var disk = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        void Batch(params (string, string)[] renames)
+        {
+            var rewrites = OriginalFileRenameRules.ResolveExternalRenames(renames, mappedNow, ends, disk.Contains, out var left);
+            foreach (var (from, to) in rewrites)
+            {
+                mappedNow[mappedNow.FindIndex(path => string.Equals(path, from, StringComparison.OrdinalIgnoreCase))] = to;
+            }
+            ends = left;
+        }
+
+        // 已改好的映射不得重放旧改名：d→b 完成、x→y 未完成；之后 b 改成 e，旧的 b→c 不能把映射带到 c。
+        mappedNow.AddRange([@"C:\D\d.txt", @"C:\D\x.txt"]);
+        disk.UnionWith([@"C:\D\b.txt", @"C:\D\c.txt"]);
+        Batch((@"C:\D\a.txt", @"C:\D\b.txt"), (@"C:\D\b.txt", @"C:\D\c.txt"),
+            (@"C:\D\d.txt", @"C:\D\b.txt"), (@"C:\D\x.txt", @"C:\D\y.txt"));
+        Assert(mappedNow[0] == @"C:\D\b.txt" && ends.ContainsKey(@"C:\D\x.txt"), "第一批应改好 d→b，x 标为未完成");
+        disk.ExceptWith([@"C:\D\b.txt"]);
+        disk.Add(@"C:\D\e.txt");
+        Batch((@"C:\D\b.txt", @"C:\D\e.txt"));
+        Assert(mappedNow[0] == @"C:\D\e.txt", $"已改好的映射只应跟随新改名到 e，实际 {mappedNow[0]}");
+
+        // 中途才变成未完成的映射也不得重放更早的改名：e→f→g 连续改名，这一批只看到 e→f。
+        disk.ExceptWith([@"C:\D\e.txt"]);
+        disk.Add(@"C:\D\g.txt");
+        Batch((@"C:\D\e.txt", @"C:\D\f.txt"));
+        Assert(mappedNow[0] == @"C:\D\e.txt" && ends.TryGetValue(@"C:\D\e.txt", out var reached) && reached == @"C:\D\f.txt",
+            "终点尚不存在时应记下已走到 f");
+        Batch((@"C:\D\f.txt", @"C:\D\g.txt"));
+        Assert(mappedNow[0] == @"C:\D\g.txt" && !ends.ContainsKey(@"C:\D\e.txt"),
+            $"下一批应从 f 接着跟到 g，实际 {mappedNow[0]}");
+
+        // 一批里改名很多时也不会丢掉链头：a→b 后跟大量无关改名，b→c 下一批才到。
+        mappedNow.Clear();
+        mappedNow.Add(@"C:\E\a.txt");
+        disk.Clear();
+        disk.Add(@"C:\E\c.txt");
+        ends = new Dictionary<string, string>();
+        Batch([(@"C:\E\a.txt", @"C:\E\b.txt"), .. Enumerable.Range(0, 1200).Select(n => ($@"C:\E\无关{n}.txt", $@"C:\E\无关{n}-新.txt"))]);
+        Batch((@"C:\E\b.txt", @"C:\E\c.txt"));
+        Assert(mappedNow[0] == @"C:\E\c.txt", $"大批改名后仍应跟到最后的名字，实际 {mappedNow[0]}");
 
         // 续查次数按路径各算各的：旧链用完次数后，新出现的未完成链仍受保护。
         var rounds = (IReadOnlyDictionary<string, int>)new Dictionary<string, int>();
