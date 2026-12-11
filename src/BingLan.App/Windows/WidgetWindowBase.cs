@@ -802,6 +802,13 @@ public class WidgetWindowBase : Window
         WindowScreenRecovery.RememberLayout(this, placement);
     }
 
+    /// <summary>
+    /// A size in DIPs the card's own layout fixes (a tile card), or null when the card is
+    /// freely sized. Restoring a remembered spot then moves the card but keeps this size, since
+    /// the spot may have been remembered before the card changed tile.
+    /// </summary>
+    internal virtual (double Width, double Height)? FixedLayoutSize => null;
+
     /// <summary>Puts the card back where it last sat on the arrangement of monitors now in use.</summary>
     internal bool RestoreDisplayLayout() =>
         _placement is not null && WindowScreenRecovery.RestoreLayout(this, _placement);

@@ -34,6 +34,11 @@ public partial class InformationWidgetWindow
             ? _experience.GetComponent(kind).Tile
             : null;
 
+    internal override (double Width, double Height)? FixedLayoutSize =>
+        ActiveTile is { } tile && _experience is not null
+            ? CardTileRules.Size(tile, CardTileRules.CoerceCardScale(_experience.CardScale))
+            : null;
+
     private void ApplyTileLayout(bool visible)
     {
         RestoreCardPanels();

@@ -2355,6 +2355,7 @@ internal sealed class MultiScreenHost : IDisposable
         }
 
         var scale = ScreenProfileAccessor.ResolveScale(targetDpi);
+        targetPx = WindowScreenRecovery.KeepFixedSize(window, targetPx, scale);
         var minWidth = window.MinWidth > 0d ? (int)Math.Ceiling(window.MinWidth * scale) : 1;
         var minHeight = window.MinHeight > 0d ? (int)Math.Ceiling(window.MinHeight * scale) : 1;
         var clamped = new PixelRect(
