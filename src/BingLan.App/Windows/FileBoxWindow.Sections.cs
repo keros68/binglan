@@ -133,7 +133,9 @@ public partial class FileBoxWindow
         ActiveSectionHeader.Visibility = Visibility.Visible;
         // The same outer spacing as SectionTemplate (margin 0,2,0,4 and bottom padding 2), so
         // the stack does not shift when another section becomes current.
-        ActiveSectionHeader.Margin = new Thickness(0, 2, 0, 0);
+        // A folded current section keeps the bottom spacing on its header, since the hidden
+        // list takes no space.
+        ActiveSectionHeader.Margin = new Thickness(0, 2, 0, State.IsSectionCollapsed ? 6 : 0);
         FileList.Margin = new Thickness(0, 0, 0, 6);
         FileList.Visibility = State.IsSectionCollapsed ? Visibility.Collapsed : Visibility.Visible;
         // Keep the reader's place when the active section moves within the stack.
@@ -407,7 +409,7 @@ public partial class FileBoxWindow
         {
             tab.GroupLayout = layout;
         }
-        StatusText.Text = string.Empty;
+        SetOperationStatus(string.Empty);
         RefreshTabStripLayout();
         RefreshSectionLayout();
         NotifyTitleChanged();
