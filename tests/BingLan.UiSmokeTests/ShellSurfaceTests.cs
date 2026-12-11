@@ -15,6 +15,7 @@ using BingLan.Core.Dock;
 using BingLan.Core.Models;
 using BingLan.Core.Services;
 using BingLan.Core.Themes;
+using BingLan.Core.TopBar;
 using Button = System.Windows.Controls.Button;
 
 internal static class ShellSurfaceTests
@@ -287,10 +288,41 @@ internal static class ShellSurfaceTests
             FrameworkElement Find(string name) =>
                 Descendants(root).FirstOrDefault(element => AutomationProperties.GetName(element) == name)
                 ?? throw new InvalidOperationException($"找不到“{name}”");
-            Find("WLAN：未连接");
+            Find("WLAN：Home5G");
             Find("麦克风：没有麦克风");
-            Find("音量：没有输出设备");
+            Find("音量：60%");
+            Find("屏幕亮度");
+            Find("打开托盘图标");
             var tiles = Descendants(root).Count(element => element is Border { CornerRadius.TopLeft: 12 });
+            var environment = (TopBarWindowTests.FakeEnvironment)services.Environment;
+            Click(Find("WLAN：Home5G"));
+            pump();
+            Assert(Descendants(root).Any(element => AutomationProperties.GetName(element) == "返回控制中心")
+                    && Descendants(root).Any(element => element is TextBlock { Text: "信号 90%" }),
+                "点 WLAN 应在面板里翻到 WLAN 页，而不是打开设置");
+            Click(Find("连接到已保存 WLAN Office5G"));
+            pump();
+            Assert(environment.ConnectedWifiProfiles.SequenceEqual(["Office5G"]), "在 WLAN 页可直接连接已保存的网络");
+            Click(Find("返回控制中心"));
+            pump();
+            Click(Find("音量详细设置"));
+            pump();
+            Click(Find("切换到 蓝牙耳机"));
+            pump();
+            Assert(environment.SwitchedAudioDevices.SequenceEqual(["dev-bt"]), "在声音页可直接切换输出设备");
+            Assert(Descendants(root).Any(element => AutomationProperties.GetName(element) == "Edge 音量"), "声音页列出应用音量");
+            Click(Find("返回控制中心"));
+            pump();
+            Assert(environment.OpenedSettingsUris.Count == 0, "以上操作都不应打开 Windows 设置");
+            Click(Find("重启"));
+            pump();
+            Assert(Descendants(root).Any(element => AutomationProperties.GetName(element) == "确认重启"),
+                "重启要先点一次进入确认");
+            Thread.Sleep(PowerConfirmStateMachine.DefaultDoubleClickGuard + TimeSpan.FromMilliseconds(80));
+            Click(Find("确认重启"));
+            pump();
+            Assert(Descendants(root).Any(element => element is TextBlock { Text: "电源操作暂不可用。" }),
+                "电源操作的结果写在面板里");
             Assert(tiles == 8, $"默认 8 个磁贴，实际 {tiles} 个");
 
             Click(Find("增删或排列磁贴"));

@@ -38,7 +38,7 @@ internal interface IDockControlCenterServices
 /// edit mode that adds, removes and reorders them. It lives inside the Dock's own popup, so
 /// it takes the Dock's colours and glass and closes like the Dock's menus.
 /// </summary>
-internal sealed class DockControlCenterPanel
+internal sealed partial class DockControlCenterPanel
 {
     internal const double PanelWidth = 328d;
     private const double PanelMaxHeight = 560d;
@@ -48,6 +48,7 @@ internal sealed class DockControlCenterPanel
     private readonly IDockControlCenterServices _services;
     private readonly Action _layoutChanged;
     private readonly Action<string> _report;
+    private readonly Action? _openTray;
     private readonly NonActivatingPopupMenu _menu;
     private readonly StackPanel _root = new() { Width = PanelWidth, Margin = new Thickness(4, 2, 4, 4) };
     private readonly Brush _onBrush;
@@ -62,8 +63,10 @@ internal sealed class DockControlCenterPanel
         DockState state,
         IDockControlCenterServices services,
         Action layoutChanged,
-        Action<string> report)
+        Action<string> report,
+        Action? openTray = null)
     {
+        _openTray = openTray;
         _menu = menu;
         _state = state;
         _services = services;
@@ -74,9 +77,17 @@ internal sealed class DockControlCenterPanel
         _tileBrush = highContrast ? SystemColors.ControlBrush : _menu.HoverBrush;
         AutomationProperties.SetName(_root, "控制中心");
         _menu.AddContent(_root, PanelMaxHeight);
+        _menu.Closed += (_, _) => OnMenuClosed();
         Render();
         _ = RefreshAsync();
     }
+
+    private static Page? PageOf(string id) => id switch
+    {
+        DockControlCenterRules.Wifi => Page.Wifi,
+        DockControlCenterRules.Volume => Page.Sound,
+        _ => null
+    };
 
     internal static string? GlyphOf(string id) => id switch
     {
@@ -103,7 +114,11 @@ internal sealed class DockControlCenterPanel
             var network = environment.ReadNetworkSnapshotAsync();
             var audio = environment.ReadAudioSnapshotAsync();
             var microphone = environment.ReadMicrophoneMutedAsync();
-            await Task.WhenAll(network, audio, microphone);
+            var battery = environment.ReadBatterySnapshotAsync();
+            await Task.WhenAll(network, audio, microphone, battery);
+            _network = network.Result;
+            _audio = audio.Result;
+            _battery = battery.Result;
             var wifiConnected = network.Result.IsConnected && network.Result.IsWireless;
             _snapshot = new DockControlCenterSnapshot(
                 wifiConnected,
@@ -124,6 +139,11 @@ internal sealed class DockControlCenterPanel
     private void Render()
     {
         _root.Children.Clear();
+        if (_page != Page.Tiles)
+        {
+            RenderPage();
+            return;
+        }
         _root.Children.Add(BuildHeader());
 
         var large = new UniformGrid { Columns = 2, Margin = new Thickness(0, 6, 0, 0) };
@@ -150,6 +170,22 @@ internal sealed class DockControlCenterPanel
         }
         else
         {
+            if (BuildSliders() is { } sliders)
+            {
+                _root.Children.Add(sliders);
+            }
+            if (_openTray is { } openTray)
+            {
+                var tray = BuildRow("\uE8A9", "托盘图标", "\u203A", () =>
+                {
+                    _menu.IsOpen = false;
+                    openTray();
+                });
+                AutomationProperties.SetName(tray, "打开托盘图标");
+                tray.Margin = new Thickness(2, 4, 2, 0);
+                _root.Children.Add(tray);
+            }
+            _root.Children.Add(BuildPowerRow());
             _root.Children.Add(BuildLink("Windows 快速设置 ›", "打开 Windows 快速设置（Win+A）", async () =>
             {
                 _menu.IsOpen = false;
@@ -209,6 +245,12 @@ internal sealed class DockControlCenterPanel
             });
         }
         var row = new DockPanel();
+        if (!_editing && PageOf(id) is { } page)
+        {
+            var chevron = BuildIconButton("\uE76C", $"{DockControlCenterRules.DisplayName(id)}详细设置", () => OpenPage(page));
+            DockPanel.SetDock(chevron, System.Windows.Controls.Dock.Right);
+            row.Children.Add(chevron);
+        }
         var icon = Glyph(id, 18);
         DockPanel.SetDock(icon, System.Windows.Controls.Dock.Left);
         row.Children.Add(icon);
@@ -327,7 +369,7 @@ internal sealed class DockControlCenterPanel
         switch (id)
         {
             case DockControlCenterRules.Wifi:
-                Close(() => ShellSurfaceService.OpenSystemSettings("ms-settings:network-wifi"));
+                OpenPage(Page.Wifi);
                 break;
             case DockControlCenterRules.Bluetooth:
                 Close(() => ShellSurfaceService.OpenSystemSettings("ms-settings:bluetooth"));
@@ -427,6 +469,10 @@ internal sealed class DockControlCenterPanel
             if (await _services.Environment.SetMasterMuteAsync(!muted))
             {
                 _snapshot = _snapshot with { SpeakerMuted = !muted };
+                if (_audio is { } audio)
+                {
+                    _audio = audio with { MasterMuted = !muted };
+                }
             }
             else
             {

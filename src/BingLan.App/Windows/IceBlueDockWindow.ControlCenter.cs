@@ -1,6 +1,16 @@
+using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
-using System.Windows.Automation;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Threading;
+using BingLan.App.Dock;
+using BingLan.App.Interop;
+using BingLan.App.Tray;
+using BingLan.Core.Dock;
+using Color = System.Windows.Media.Color;
+using SolidColorBrush = System.Windows.Media.SolidColorBrush;
 
 namespace BingLan.App.Windows;
 
@@ -12,7 +22,10 @@ public partial class IceBlueDockWindow
 {
     private const long ControlCenterToggleMilliseconds = 400;
 
+    private const double TrayPanelGapDip = 8d;
+
     private long _controlCenterClosedAt;
+    private TrayPanelWindow? _trayPanel;
 
     /// <summary>The app services behind the tiles; the button shows only when this is set.</summary>
     internal IDockControlCenterServices? ControlCenterServices { get; set; }
@@ -61,7 +74,8 @@ public partial class IceBlueDockWindow
             _state,
             services,
             () => DockStateChanged?.Invoke(),
-            message => CommandFailed?.Invoke(message));
+            message => CommandFailed?.Invoke(message),
+            () => OpenTrayPanel(anchor, services));
         menu.Closed += (_, _) =>
         {
             if (Mouse.LeftButton == MouseButtonState.Pressed && anchor.IsMouseOver)
@@ -70,5 +84,124 @@ public partial class IceBlueDockWindow
             }
         };
         menu.IsOpen = true;
+    }
+
+    /// <summary>
+    /// Opens the same tray panel the top bar uses, next to the control center button, for
+    /// people who keep the top bar off. It takes the Dock's colours and closes when it loses focus.
+    /// </summary>
+    private void OpenTrayPanel(Button anchor, IDockControlCenterServices services)
+    {
+        if (_closing || !anchor.IsLoaded || _appBar?.Monitor is not { } monitor)
+        {
+            return;
+        }
+        _trayPanel?.Close();
+        var environment = services.Environment;
+        var previous = DockNativeMethods.GetForegroundWindow();
+        var palette = BingLan.Core.TopBar.TopBarSearchLookRules.ResolveForDock(_style, _state);
+        var highContrast = AccessibilityThemeManager.IsHighContrastEnabled || SystemParameters.HighContrast;
+        var panel = new TrayPanelWindow(anchored: true, activateApp: TrayPanelWindow.ActivateTrayAppAsync)
+        {
+            LoadHiddenIconsAsync = environment.LoadHiddenTrayIconsAsync,
+            ReadAttentionProcessIds = environment.ReadActiveAttentionProcessIds,
+            OpenWindowsTray = () =>
+            {
+                _trayPanel?.Close();
+                environment.OpenTrayOverflow();
+            },
+            WindowStartupLocation = WindowStartupLocation.Manual
+        };
+        if (!highContrast)
+        {
+            panel.Resources["Surface"] = Brush(palette.FallbackSurface);
+            panel.Resources["Edge"] = Brush(palette.Border);
+            panel.Resources["Ink"] = Brush(palette.Foreground);
+            panel.Resources["SoftInk"] = Brush(palette.MutedForeground);
+            panel.Resources["Hover"] = Brush(palette.HoverRowBackground);
+            panel.Resources["FocusRing"] = Brush("#1EA9FF");
+            if (palette.UseTextShadow)
+            {
+                panel.ApplyCaptionShadow(palette.UseDarkInk ? Colors.White : Colors.Black);
+            }
+            if (palette.AllowBackdropBlur)
+            {
+                _ = new PopupGlassBackdrop(panel, panel.SurfaceCard, new PopupBackdropSpec(
+                    ColorOf(palette.GlassTint), ColorOf(palette.FallbackSurface), ColorOf(palette.Border), AllowBackdropBlur: true));
+            }
+        }
+
+        var edge = CurrentEdge;
+        var scale = VisualTreeHelper.GetDpi(anchor);
+        var workArea = DockAppBarController.GetLiveWorkingArea(monitor);
+        if (!workArea.HasArea) workArea = monitor.Bounds;
+        var gap = TrayPanelGapDip * scale.DpiScaleY;
+        var origin = anchor.PointToScreen(new Point());
+        var end = anchor.PointToScreen(new Point(anchor.ActualWidth, anchor.ActualHeight));
+        panel.PreferMenuAbove = edge == DockEdge.Bottom;
+        panel.MaxHeight = Math.Max(1, (edge == DockEdge.Bottom ? origin.Y - gap - workArea.Top : workArea.Height) / scale.DpiScaleY);
+
+        void Place()
+        {
+            var handle = new WindowInteropHelper(panel).Handle;
+            if (handle == 0 || !ReferenceEquals(_trayPanel, panel)) return;
+            var width = (panel.ActualWidth > 0 ? panel.ActualWidth : panel.Width) * scale.DpiScaleX;
+            var height = (panel.ActualHeight > 0 ? panel.ActualHeight : panel.DesiredSize.Height) * scale.DpiScaleY;
+            var (left, top) = edge switch
+            {
+                DockEdge.Left => (end.X + gap, end.Y - height),
+                DockEdge.Right => (origin.X - gap - width, end.Y - height),
+                _ => (end.X - width, origin.Y - gap - height)
+            };
+            left = Math.Clamp(left, workArea.Left, Math.Max(workArea.Left, workArea.Right - width));
+            top = Math.Clamp(top, workArea.Top, Math.Max(workArea.Top, workArea.Bottom - height));
+            NativeMethods.SetWindowPos(handle, 0, (int)Math.Round(left), (int)Math.Round(top), 0, 0,
+                NativeMethods.SwpNoSize | NativeMethods.SwpNoZOrder | NativeMethods.SwpNoActivate);
+        }
+
+        panel.SourceInitialized += (_, _) =>
+        {
+            var handle = new WindowInteropHelper(panel).Handle;
+            NativeMethods.SetWindowLongPtr(handle, NativeMethods.GwlExStyle,
+                (nint)(NativeMethods.GetExStyleOf(handle) | NativeMethods.WsExToolWindow));
+            Place();
+        };
+        panel.Loaded += (_, _) => Place();
+        panel.SizeChanged += (_, _) => Place();
+        panel.Deactivated += (_, _) => Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
+        {
+            if (ReferenceEquals(_trayPanel, panel) && !panel.IsActive
+                && !panel.IsContextMenuOpen && !panel.IsLoadingHiddenIcons)
+            {
+                panel.Close();
+            }
+        });
+        panel.Closing += (_, _) =>
+        {
+            // Closing a focused window lets Windows pick the taskbar; go back to the earlier window.
+            if (panel.IsActive && previous != 0 && DockNativeMethods.IsWindow(previous))
+            {
+                DockNativeMethods.SetForegroundWindow(previous);
+            }
+        };
+        panel.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_trayPanel, panel)) _trayPanel = null;
+        };
+        _trayPanel = panel;
+        panel.Show();
+        if (DockNativeMethods.GetForegroundWindow() != new WindowInteropHelper(panel).Handle && panel.Activate())
+        {
+            panel.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
+        }
+
+        static Color ColorOf(string value) => (Color)ColorConverter.ConvertFromString(value);
+
+        static SolidColorBrush Brush(string value)
+        {
+            var brush = new SolidColorBrush(ColorOf(value));
+            brush.Freeze();
+            return brush;
+        }
     }
 }

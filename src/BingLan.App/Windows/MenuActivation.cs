@@ -42,6 +42,7 @@ internal sealed class NonActivatingPopupMenu
     private readonly Brush _textBrush;
     private readonly Brush _hoverBrush;
     private readonly Brush _separatorBrush;
+    private readonly bool _useDarkInk;
     private PopupGlassBackdrop? _glassBackdrop;
     private Border? _pressedRow;
     private bool _watchingInput;
@@ -112,6 +113,7 @@ internal sealed class NonActivatingPopupMenu
             _separatorBrush = FrozenBrush(Color.FromArgb(0x22, 0x1E, 0x2B, 0x3C));
         }
 
+        _useDarkInk = useDarkInk;
         _itemsPanel = new StackPanel { Orientation = Orientation.Vertical };
         if (useTextShadow)
         {
@@ -323,6 +325,8 @@ internal sealed class NonActivatingPopupMenu
     internal Brush HoverBrush => _hoverBrush;
 
     internal Brush SeparatorBrush => _separatorBrush;
+
+    internal bool UseDarkInk => _useDarkInk;
 
     internal void AddSeparator()
     {
