@@ -184,6 +184,7 @@ public sealed partial class WidgetCoordinator : IDisposable
         _dock.LauncherRequested += ToggleLauncherPanel;
         _dock.IsLauncherEnabled = () => _state.LauncherEnabled;
         _dock.ControlCenterServices = new DockControlCenterServices(this);
+        _dock.Applied += () => _topBarEnvironment.UpdateMediaService();
         _dock.ReadFileBoxes = ReadLauncherFileBoxes;
         _dock.SendToFileBox = SendLauncherPathToFileBoxAsync;
         _dock.ReadScreenPreferences = ReadScreenSurfacePreferences;
@@ -5857,8 +5858,8 @@ public sealed partial class WidgetCoordinator : IDisposable
             var active = !owner._isExiting
                 && !owner._sessionEndedHandled
                 && !owner._gameModeActive
-                && owner._topBar.HasWindow
-                && TopBarRules.IsModuleOn(settings.Modules, TopBarModuleKind.Lyrics);
+                && ((owner._topBar.HasWindow && TopBarRules.IsModuleOn(settings.Modules, TopBarModuleKind.Lyrics))
+                    || (owner._state.Dock.ShowMusicWidget && owner._dock.HasWindows));
             if (!active)
             {
                 if (_mediaService is not null)
@@ -5905,6 +5906,7 @@ public sealed partial class WidgetCoordinator : IDisposable
                     if (!owner._isExiting)
                     {
                         owner._topBar.RefreshLyrics();
+                        owner._dock.RefreshMusicWidgets();
                     }
                 });
         }

@@ -69,7 +69,7 @@ public partial class IceBlueDockWindow : Window
     private bool _bounceRequested;
     private string _lastSignature = string.Empty;
     private string _lastStructureKey = string.Empty;
-    private (bool Start, bool Launcher, bool Desktop, bool TaskView, bool QuickSettings, bool ControlCenter) _renderedCommandButtons;
+    private (bool Start, bool Launcher, bool Desktop, bool TaskView, bool QuickSettings, bool ControlCenter, bool Music, bool TrayClock) _renderedCommandButtons;
     private nint _handle;
     private bool _closing;
     private CancellationTokenSource? _quickLinkWatchCts;
@@ -898,6 +898,8 @@ public partial class IceBlueDockWindow : Window
     {
         _closing = true;
         CancelQuickLinkWatch();
+        ResetWidgets();
+        _musicLingerTimer?.Stop();
         InvalidatePendingInvocations();
         if (_openMenu is { } menu)
         {
@@ -1069,6 +1071,7 @@ public partial class IceBlueDockWindow : Window
         _lastStructureKey = structureKey;
         _itemButtons.Clear();
         _magSlots.Clear();
+        ResetWidgets();
         ItemPanel.Children.Clear();
         if (commands.Start)
         {
@@ -1104,12 +1107,20 @@ public partial class IceBlueDockWindow : Window
             _itemButtons.Add(parts);
             ItemPanel.Children.Add(parts.Button);
         }
+        if (TrailingButtonCount > 0 && items.Count > 0)
+        {
+            ItemPanel.Children.Add(BuildDivider());
+        }
+        if (commands.Music)
+        {
+            ItemPanel.Children.Add(BuildMusicWidget());
+        }
+        if (commands.TrayClock)
+        {
+            ItemPanel.Children.Add(BuildTrayClockWidget());
+        }
         if (commands.ControlCenter)
         {
-            if (items.Count > 0)
-            {
-                ItemPanel.Children.Add(BuildDivider());
-            }
             ItemPanel.Children.Add(BuildControlCenterButton());
         }
 
@@ -4094,23 +4105,35 @@ public partial class IceBlueDockWindow : Window
                + (DividerCount(_items) * DockLayoutMetrics.DividerDip);
     }
 
-    private (bool Start, bool Launcher, bool Desktop, bool TaskView, bool QuickSettings, bool ControlCenter) VisibleCommands =>
+    private (bool Start, bool Launcher, bool Desktop, bool TaskView, bool QuickSettings, bool ControlCenter, bool Music, bool TrayClock) VisibleCommands =>
         (_state.ShowStartMenuButton, LauncherEnabled && _state.ShowLauncherButton && LauncherRequested is not null,
             _state.ShowDesktopButton, _state.ShowTaskViewButton, _state.ShowQuickSettingsButton,
-            _state.ShowControlCenterButton && ControlCenterServices is not null);
+            _state.ShowControlCenterButton && ControlCenterServices is not null,
+            _musicShown && _state.ShowMusicWidget && ControlCenterServices is not null,
+            _state.ShowTrayClockWidget && ControlCenterServices is not null);
 
     private int LeadingButtonCount
     {
         get
         {
-            var (start, launcher, desktop, taskView, quickSettings, _) = VisibleCommands;
+            var (start, launcher, desktop, taskView, quickSettings, _, _, _) = VisibleCommands;
             return (start ? 1 : 0) + (launcher ? 1 : 0) + (desktop ? 1 : 0) + (taskView ? 1 : 0)
                 + (quickSettings ? 1 : 0);
         }
     }
 
-    /// <summary>The control center button sits at the trailing end of the row.</summary>
-    private int TrailingButtonCount => VisibleCommands.ControlCenter ? 1 : 0;
+    /// <summary>
+    /// Cells taken at the trailing end of the row: the music and the tray and time widgets,
+    /// then the control center button.
+    /// </summary>
+    private int TrailingButtonCount
+    {
+        get
+        {
+            var commands = VisibleCommands;
+            return DockWidgetRules.TrailingCells(IsVertical, commands.Music, commands.TrayClock, commands.ControlCenter);
+        }
+    }
 
     private int DividerCount(IReadOnlyList<DockItem> items) =>
         (LeadingButtonCount > 0 && items.Count > 0 ? 1 : 0)

@@ -1912,6 +1912,12 @@
                                     <local:SettingsRow x:Name="DockControlCenterButtonRow" Header="控制中心按钮" Description="在 Dock 右端打开 WLAN、蓝牙、音量、定时关机等常用开关" local:SettingsSearch.Keywords="控制中心 磁贴 WLAN 蓝牙 音量 定时关机 截图 投影 麦克风 托盘">
                                         <CheckBox x:Name="DockControlCenterButtonCheckBox" AutomationProperties.Name="显示控制中心按钮" Style="{StaticResource ToggleSwitchStyle}" Checked="DockSetting_Changed" Unchecked="DockSetting_Changed"/>
                                     </local:SettingsRow>
+                                    <local:SettingsRow x:Name="DockMusicWidgetRow" Header="音乐小组件" Description="有歌在播放时在 Dock 右端显示歌名和播放控制" local:SettingsSearch.Keywords="音乐 正在播放 歌名 上一首 下一首 暂停 小组件">
+                                        <CheckBox x:Name="DockMusicWidgetCheckBox" AutomationProperties.Name="显示音乐小组件" Style="{StaticResource ToggleSwitchStyle}" Checked="DockSetting_Changed" Unchecked="DockSetting_Changed"/>
+                                    </local:SettingsRow>
+                                    <local:SettingsRow x:Name="DockTrayClockWidgetRow" Header="托盘和时间小组件" Description="在 Dock 右端显示时间，点箭头打开托盘图标，点时间打开日历" local:SettingsSearch.Keywords="托盘 时间 日期 日历 时钟 小组件">
+                                        <CheckBox x:Name="DockTrayClockWidgetCheckBox" AutomationProperties.Name="显示托盘和时间小组件" Style="{StaticResource ToggleSwitchStyle}" Checked="DockSetting_Changed" Unchecked="DockSetting_Changed"/>
+                                    </local:SettingsRow>
                                     <local:SettingsRow Header="图标过多时自动缩小">
                                         <CheckBox x:Name="DockAutoIconSizeCheckBox" IsChecked="True" AutomationProperties.Name="Dock 自动缩小图标" Style="{StaticResource ToggleSwitchStyle}" Checked="DockAutoIconSize_Changed" Unchecked="DockAutoIconSize_Changed"/>
                                     </local:SettingsRow>

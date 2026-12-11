@@ -87,6 +87,10 @@ public sealed class DockState
     public bool ShowQuickSettingsButton { get; set; }
     /// <summary>Whether to show the BingLan control center button. Machine-local, off by default.</summary>
     public bool ShowControlCenterButton { get; set; }
+    /// <summary>Whether the music widget shows at the Dock's trailing end while something plays. Machine-local, off by default.</summary>
+    public bool ShowMusicWidget { get; set; }
+    /// <summary>Whether the tray and time widget shows at the Dock's trailing end. Machine-local, off by default.</summary>
+    public bool ShowTrayClockWidget { get; set; }
     /// <summary>
     /// Large tiles of the control center in order, or null for the defaults. Ids are the
     /// constants in <see cref="DockControlCenterRules"/>. Machine-local.

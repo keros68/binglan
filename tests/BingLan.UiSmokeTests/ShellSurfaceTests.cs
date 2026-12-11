@@ -231,6 +231,7 @@ internal static class ShellSurfaceTests
                 "关闭快速设置后同一应用快照应移除按钮和分隔线");
 
             TestControlCenter(dock, state, apps, panel, apply, length, pump);
+            TestDockWidgets(dock, state, apps, panel, apply, length, pump);
         }
         finally
         {
@@ -247,6 +248,73 @@ internal static class ShellSurfaceTests
             "本机启动面板入口开关不能进入主题包");
         Assert(!JsonSerializer.Serialize(theme).Contains("ShowDesktopButton", StringComparison.Ordinal),
             "本机“显示桌面”按钮开关不能进入主题包");
+    }
+
+    private static void TestDockWidgets(
+        IceBlueDockWindow dock,
+        DockState state,
+        IReadOnlyList<DockItem> apps,
+        Panel panel,
+        MethodInfo apply,
+        MethodInfo length,
+        Action pump)
+    {
+        var services = new FakeControlCenterServices();
+        var environment = (TopBarWindowTests.FakeEnvironment)services.Environment;
+        environment.Media = new SmtcMediaSnapshot(true, "music", "富士山下", "陈奕迅", "", TimeSpan.Zero, TimeSpan.Zero,
+            default, SmtcPlaybackStatus.Playing);
+        dock.ControlCenterServices = services;
+        state.ShowMusicWidget = true;
+        state.ShowTrayClockWidget = true;
+        try
+        {
+            dock.RefreshMusicWidget();
+            apply.Invoke(dock, [apps]);
+            pump();
+            FrameworkElement? Named(string name) =>
+                Descendants(panel).FirstOrDefault(element => AutomationProperties.GetName(element) == name);
+            Assert(Named("正在播放：富士山下 · 陈奕迅") is not null, "有歌在播放时 Dock 应显示音乐小组件和歌名");
+            Assert(Named("托盘图标和时间") is not null, "开启后 Dock 应显示托盘和时间小组件");
+            Assert((double)length.Invoke(dock, null)!
+                    == DockLayoutMetrics.ContentLengthForItems(apps.Count + 5, state.IconSize) + DockLayoutMetrics.DividerDip,
+                "音乐占 3 格、托盘和时间占 2 格，都计入 Dock 宽度");
+            ((Button)Named("播放或暂停")!).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert(environment.MediaCommands.SequenceEqual([SmtcCommand.TogglePlayPause]), "播放键应发出播放或暂停");
+            environment.Media = environment.Media with { Title = "红豆", Artist = "王菲" };
+            var before = panel.Children.Count;
+            dock.RefreshMusicWidget();
+            Assert(Named("正在播放：红豆 · 王菲") is not null && panel.Children.Count == before,
+                "切歌只更新文字，不重建 Dock");
+            var clock = Descendants(panel).OfType<TextBlock>()
+                .Any(text => text.Text == BingLan.Core.Dock.DockWidgetRules.ClockDate(DateTime.Now));
+            Assert(clock, "托盘和时间小组件应显示今天的日期");
+        }
+        finally
+        {
+            state.ShowMusicWidget = false;
+            state.ShowTrayClockWidget = false;
+            dock.RefreshMusicWidget();
+            dock.ControlCenterServices = null;
+            apply.Invoke(dock, [apps]);
+        }
+        Assert((double)length.Invoke(dock, null)! == DockLayoutMetrics.ContentLengthForItems(apps.Count, state.IconSize),
+            "关闭小组件后 Dock 恢复原宽度");
+
+        static IEnumerable<FrameworkElement> Descendants(DependencyObject parent)
+        {
+            for (var index = 0; index < System.Windows.Media.VisualTreeHelper.GetChildrenCount(parent); index++)
+            {
+                if (System.Windows.Media.VisualTreeHelper.GetChild(parent, index) is not FrameworkElement child)
+                {
+                    continue;
+                }
+                yield return child;
+                foreach (var nested in Descendants(child))
+                {
+                    yield return nested;
+                }
+            }
+        }
     }
 
     private static void TestControlCenter(

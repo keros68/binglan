@@ -3995,6 +3995,8 @@ public partial class SettingsWindow : Window
             DockTaskViewButtonCheckBox.IsChecked = _dockState.ShowTaskViewButton;
             DockQuickSettingsButtonCheckBox.IsChecked = _dockState.ShowQuickSettingsButton;
             DockControlCenterButtonCheckBox.IsChecked = _dockState.ShowControlCenterButton;
+            DockMusicWidgetCheckBox.IsChecked = _dockState.ShowMusicWidget;
+            DockTrayClockWidgetCheckBox.IsChecked = _dockState.ShowTrayClockWidget;
             DockShowRunningPinsSeparatelyCheckBox.IsChecked = _dockState.ShowRunningPinsSeparately;
             DockAllowElevatedWindowControlCheckBox.IsChecked = _dockState.AllowElevatedWindowControl;
             DockBottomGapSlider.Value = _dockState.BottomGapDip;
@@ -4176,6 +4178,8 @@ public partial class SettingsWindow : Window
         _dockState.ShowTaskViewButton = DockTaskViewButtonCheckBox.IsChecked == true;
         _dockState.ShowQuickSettingsButton = DockQuickSettingsButtonCheckBox.IsChecked == true;
         _dockState.ShowControlCenterButton = DockControlCenterButtonCheckBox.IsChecked == true;
+        _dockState.ShowMusicWidget = DockMusicWidgetCheckBox.IsChecked == true;
+        _dockState.ShowTrayClockWidget = DockTrayClockWidgetCheckBox.IsChecked == true;
         _dockState.ShowRunningPinsSeparately = DockShowRunningPinsSeparatelyCheckBox.IsChecked == true;
         _dockState.AllowElevatedWindowControl = DockAllowElevatedWindowControlCheckBox.IsChecked == true;
         if (ReferenceEquals(sender, DockMonitorComboBox)

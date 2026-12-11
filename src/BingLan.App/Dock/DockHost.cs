@@ -75,6 +75,17 @@ internal sealed class DockHost : IDisposable
 
     internal Func<bool> IsLauncherEnabled { get; set; } = () => true;
     internal IDockControlCenterServices? ControlCenterServices { get; set; }
+
+    /// <summary>Raised after every <see cref="Apply"/>, so shared services can follow the widgets' switches.</summary>
+    internal event Action? Applied;
+
+    internal bool HasWindows => _windows.Count > 0;
+
+    /// <summary>Updates every Dock's music widget after what plays changed.</summary>
+    internal void RefreshMusicWidgets()
+    {
+        foreach (var window in _windows.Values.ToArray()) window.RefreshMusicWidget();
+    }
     internal Func<IReadOnlyDictionary<string, ScreenSurfacePreferences>?>? ReadScreenPreferences { get; set; }
     internal Func<string, ScreenSurfacePreferences?>? GetOrCreateScreenPreferences { get; set; }
 
@@ -135,6 +146,19 @@ internal sealed class DockHost : IDisposable
     }
 
     internal void Apply()
+    {
+        try
+        {
+            ApplyWindows();
+        }
+        finally
+        {
+            Applied?.Invoke();
+            RefreshMusicWidgets();
+        }
+    }
+
+    private void ApplyWindows()
     {
         SyncElevatedHelperPolicy();
         if (_suppressed)

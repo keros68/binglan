@@ -111,6 +111,7 @@ Run("Steam 跨模块归属一致性：SameApp、先隐藏后固定、隐藏过�
 Run("Dock 悬停预览高 DPI 最小化标题栏存根阈值过滤", TestDockPreviewHighDpiMinimizedStubThreshold);
 Run("Dock 后台进程扫描退避规则：无变化递增至 10 秒，有活动立即回落 2 秒", TestDockBackgroundScanBackoffRules);
 Run("Dock 控制中心磁贴：默认 8 项、增删排序与上限、未知项丢弃", TestDockControlCenterTiles);
+Run("Dock 小组件：占格、音乐收起延迟、歌名与时间文字", TestDockWidgets);
 
 if (failures.Count > 0)
 {
@@ -2911,6 +2912,7 @@ static void TestStartMenuMigration()
         Assert(!state.Dock.ShowTaskViewButton, "旧配置的任务视图按钮应默认关闭");
         Assert(!state.Dock.ShowQuickSettingsButton, "旧配置的快速设置按钮应默认关闭");
         Assert(!state.Dock.ShowControlCenterButton && state.Dock.ControlCenterLargeTiles is null, "旧配置升级后不出现控制中心按钮，磁贴用默认布局");
+        Assert(!state.Dock.ShowMusicWidget && !state.Dock.ShowTrayClockWidget, "旧配置升级后不出现 Dock 小组件");
         Assert(state.Dock.ReleaseForBackgroundMaximizedWindow, "没有后台最大化设置的配置应使用默认开启");
         Assert(!state.Dock.ShowRunningPinsSeparately, "旧配置应保留固定应用在原位亮点的布局");
         AssertEqual(DockRevealMode.EdgeAndHandle, state.Dock.RevealMode, "旧版本迁移后唤出方式应为底边和把手");
@@ -2938,6 +2940,8 @@ static void TestDockStateRoundTrip()
         state.Dock.ShowTaskViewButton = true;
         state.Dock.ShowQuickSettingsButton = true;
         state.Dock.ShowControlCenterButton = true;
+        state.Dock.ShowMusicWidget = true;
+        state.Dock.ShowTrayClockWidget = true;
         DockControlCenterRules.Remove(state.Dock, DockControlCenterRules.Bluetooth);
         state.Dock.ShowRunningPinsSeparately = true;
         state.Dock.MonitorDeviceName = @"\\.\DISPLAY1";
@@ -2973,6 +2977,7 @@ static void TestDockStateRoundTrip()
         Assert(loaded.Dock.ShowTaskViewButton, "开启任务视图按钮的个人设置应保留");
         Assert(loaded.Dock.ShowQuickSettingsButton, "开启快速设置按钮的个人设置应保留");
         Assert(loaded.Dock.ShowControlCenterButton, "开启控制中心按钮的个人设置应保留");
+        Assert(loaded.Dock.ShowMusicWidget && loaded.Dock.ShowTrayClockWidget, "开启的 Dock 小组件应保留");
         AssertEqual("wifi,volume,shutdown-timer", string.Join(",", loaded.Dock.ControlCenterLargeTiles!), "控制中心磁贴布局应保留");
         Assert(loaded.Dock.ShowRunningPinsSeparately, "运行中的固定应用分组应保留");
         var theme = ThemeRules.Export(loaded, "测试", new ThemeArea(0, 0, 1920, 1040), new Version(0, 1, 0));
@@ -2982,7 +2987,9 @@ static void TestDockStateRoundTrip()
         Assert(!themeJson.Contains(nameof(DockState.ShowQuickSettingsButton), StringComparison.Ordinal)
             && !themeJson.Contains(nameof(DockState.ReleaseForBackgroundMaximizedWindow), StringComparison.Ordinal)
             && !themeJson.Contains(nameof(DockState.ShowControlCenterButton), StringComparison.Ordinal)
-            && !themeJson.Contains(nameof(DockState.ControlCenterLargeTiles), StringComparison.Ordinal),
+            && !themeJson.Contains(nameof(DockState.ControlCenterLargeTiles), StringComparison.Ordinal)
+            && !themeJson.Contains(nameof(DockState.ShowMusicWidget), StringComparison.Ordinal)
+            && !themeJson.Contains(nameof(DockState.ShowTrayClockWidget), StringComparison.Ordinal),
             "快速设置按钮和后台最大化让出是本机设置，不进入主题包");
 
         Assert(loaded.Dock.IsEnabled, "Dock 启用状态未保留");
@@ -5406,6 +5413,28 @@ static void AssertThrows<TException>(Action action, string message)
     }
 
     throw new InvalidOperationException(message);
+}
+
+static void TestDockWidgets()
+{
+    AssertEqual(6, DockWidgetRules.TrailingCells(vertical: false, music: true, trayClock: true, controlCenter: true),
+        "横向 Dock：音乐 3 格、托盘和时间 2 格、控制中心 1 格");
+    AssertEqual(3, DockWidgetRules.TrailingCells(vertical: true, music: true, trayClock: true, controlCenter: true),
+        "竖向 Dock 每个小组件只占 1 格");
+    AssertEqual(0, DockWidgetRules.TrailingCells(false, false, false, false), "都关闭时不占位");
+    var now = new DateTimeOffset(2026, 12, 11, 20, 0, 0, TimeSpan.Zero);
+    Assert(DockWidgetRules.ShowMusic(true, true, null, now), "有播放会话时显示音乐小组件");
+    Assert(!DockWidgetRules.ShowMusic(false, true, null, now), "关闭开关时不显示");
+    Assert(DockWidgetRules.ShowMusic(true, false, now.AddSeconds(-3), now), "刚停止播放的几秒内仍显示，切歌不会让 Dock 跳动");
+    Assert(!DockWidgetRules.ShowMusic(true, false, now.AddSeconds(-30), now), "停止播放较久后收起");
+    Assert(!DockWidgetRules.ShowMusic(true, false, null, now), "从未播放时不显示");
+    AssertEqual("富士山下 · 陈奕迅", DockWidgetRules.MusicLine(" 富士山下 ", "陈奕迅"), "歌名与歌手");
+    AssertEqual("富士山下", DockWidgetRules.MusicLine("富士山下", ""), "没有歌手时只显示歌名");
+    AssertEqual("陈奕迅", DockWidgetRules.MusicLine(null, "陈奕迅"), "没有歌名时显示歌手");
+    AssertEqual("正在播放", DockWidgetRules.MusicLine(null, null), "都没有时显示正在播放");
+    AssertEqual("12/11 周五", DockWidgetRules.ClockDate(new DateTime(2026, 12, 11)), "日期带星期");
+    AssertEqual("9:05", DockWidgetRules.ClockTime(new DateTime(2026, 12, 11, 9, 5, 0),
+        new System.Globalization.CultureInfo("zh-CN")), "时间按系统短时间格式");
 }
 
 static void TestDockControlCenterTiles()
