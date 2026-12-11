@@ -1130,8 +1130,12 @@ internal static class FileBoxRuleTests
             "向已有组合盒合入新盒应复用 GroupId 并激活新标签");
 
         var allBoxes = new List<FileBoxState> { boxA, boxB, boxC };
+        Assert(FileBoxGroupRules.FormatGroupDisplayTitle(allBoxes) == "文档（分组 · 3 个分区）",
+            "分区显示的分组盒标题摘要应包含当前分区名称与分区数");
+        allBoxes.ForEach(box => box.GroupLayout = FileBoxGroupLayout.Tabs);
         Assert(FileBoxGroupRules.FormatGroupDisplayTitle(allBoxes) == "文档（组合 · 3 页）",
-            "组合盒标题摘要应包含当前页名称与总页数");
+            "标签页显示的组合盒标题摘要应包含当前页名称与总页数");
+        allBoxes.ForEach(box => box.GroupLayout = FileBoxGroupLayout.Sections);
 
         // Move tab up/down.
         Assert(FileBoxGroupRules.MoveTab(allBoxes, boxC.Id, -1) && boxC.TabOrder == 1 && boxB.TabOrder == 2,

@@ -203,6 +203,7 @@ public partial class FileBoxWindow
         ApplyViewMode();
         ReloadItemsFromCache();
         RefreshTabStripItems();
+        RefreshSectionLayout();
         RefreshCount();
         RefreshEdgeDockTabToolTip();
         StatusText.Text = string.Empty;
@@ -219,8 +220,9 @@ public partial class FileBoxWindow
             return;
         }
 
-        var showStrip = IsGrouped && !State.IsCollapsed && !(IsEdgeDocked && !IsEdgeDockExpanded);
+        var showStrip = IsGrouped && !IsSectionLayout && !State.IsCollapsed && !(IsEdgeDocked && !IsEdgeDockExpanded);
         TabStripHost.Visibility = showStrip ? Visibility.Visible : Visibility.Collapsed;
+        RefreshSectionLayout();
 
         if (!(IsEdgeDocked && !IsEdgeDockExpanded))
         {
@@ -243,6 +245,9 @@ public partial class FileBoxWindow
         {
             return;
         }
+        RefreshActiveSectionHeader();
+        // Items added to another member (automatic filing, a move) show in its section.
+        RefreshSectionLayout();
 
         if (!IsGrouped)
         {
@@ -642,7 +647,7 @@ public partial class FileBoxWindow
         }
 
         // Then tabs/boxes from other open FileBoxWindow instances.
-        foreach (var other in OtherBoxes())
+        foreach (var other in OtherBoxes().Where(other => !other.IsFolderView))
         {
             foreach (var tab in other.Tabs.Where(tab => !tab.IsUnclaimedDesktop).OrderBy(t => t.TabOrder))
             {

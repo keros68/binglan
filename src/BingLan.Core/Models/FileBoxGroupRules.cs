@@ -63,7 +63,9 @@ public static class FileBoxGroupRules
             ?? members.FirstOrDefault(m => m.IsActiveTab)
             ?? members[0];
         var title = WidgetTitleRules.CommitTitle(active.Title, EditableWidgetTitleKind.FileBox);
-        return $"{title}（组合 · {members.Count} 页）";
+        return active.GroupLayout == FileBoxGroupLayout.Sections
+            ? $"{title}（分组 · {members.Count} 个分区）"
+            : $"{title}（组合 · {members.Count} 页）";
     }
 
     public static string FormatCollapsedSummary(int itemCount, int tabCount) =>
@@ -113,6 +115,8 @@ public static class FileBoxGroupRules
                 box.TabOrder = 0;
                 box.IsActiveTab = false;
                 box.HoverSwitchTabs = false;
+                box.GroupLayout = null;
+                box.IsSectionCollapsed = false;
             }
         }
 
@@ -131,6 +135,8 @@ public static class FileBoxGroupRules
                 lone.TabOrder = 0;
                 lone.IsActiveTab = false;
                 lone.HoverSwitchTabs = false;
+                lone.GroupLayout = null;
+                lone.IsSectionCollapsed = false;
                 continue;
             }
 
@@ -184,6 +190,7 @@ public static class FileBoxGroupRules
             member.EdgeDockOffsetDip = source.EdgeDockOffsetDip;
             member.EdgeDockMonitorDeviceName = source.EdgeDockMonitorDeviceName;
             member.HoverSwitchTabs = source.HoverSwitchTabs;
+            member.GroupLayout = source.GroupLayout;
             member.CornerRadius = source.CornerRadius;
             member.ScreenKey = MultiScreenRules.NormalizeScreenKey(source.ScreenKey);
             CopyAppearance(source.Appearance, member.Appearance);
@@ -235,6 +242,13 @@ public static class FileBoxGroupRules
             ? firstAdded
             : targetLead;
 
+        // A group formed now shows its members as sections; joining an existing group keeps
+        // whichever layout that group already uses.
+        if (targetLead.GroupId is null || targetLead.GroupId == Guid.Empty)
+        {
+            targetLead.GroupLayout = FileBoxGroupLayout.Sections;
+        }
+
         SyncGroupSharedProperties(targetLead, combined);
         for (var i = 0; i < combined.Count; i++)
         {
@@ -284,6 +298,8 @@ public static class FileBoxGroupRules
             lone.TabOrder = 0;
             lone.IsActiveTab = false;
             lone.HoverSwitchTabs = false;
+            lone.GroupLayout = null;
+            lone.IsSectionCollapsed = false;
         }
         else if (remaining.Count > 1)
         {
@@ -324,6 +340,8 @@ public static class FileBoxGroupRules
         tab.TabOrder = 0;
         tab.IsActiveTab = false;
         tab.HoverSwitchTabs = false;
+        tab.GroupLayout = null;
+        tab.IsSectionCollapsed = false;
 
         return remaining;
     }
@@ -374,6 +392,8 @@ public static class FileBoxGroupRules
             box.TabOrder = 0;
             box.IsActiveTab = false;
             box.HoverSwitchTabs = false;
+            box.GroupLayout = null;
+            box.IsSectionCollapsed = false;
         }
 
         return ordered;

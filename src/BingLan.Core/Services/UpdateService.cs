@@ -22,6 +22,54 @@ public sealed record UpdateAsset(
 /// </summary>
 public sealed record UpdateRelease(Version Version, string Notes, Uri PageUrl, UpdateAsset? Installer);
 
+/// <summary>Turns release notes written in Markdown into plain text for the settings page.</summary>
+public static class UpdateNotesText
+{
+    /// <summary>
+    /// Drops heading marks, ** bold and code marks, keeps link text, shows list items with a
+    /// bullet and collapses runs of blank lines. The settings page shows the notes in a plain
+    /// text box, where the raw marks read as noise.
+    /// </summary>
+    public static string ToPlainText(string? markdown)
+    {
+        if (string.IsNullOrWhiteSpace(markdown))
+        {
+            return string.Empty;
+        }
+
+        var lines = new List<string>();
+        foreach (var raw in markdown.Replace("\r\n", "\n").Split('\n'))
+        {
+            var line = raw.TrimEnd();
+            var trimmed = line.TrimStart();
+            var indent = line[..(line.Length - trimmed.Length)];
+            if (trimmed.StartsWith('#'))
+            {
+                trimmed = trimmed.TrimStart('#').TrimStart();
+            }
+            else if (trimmed.StartsWith("- ", StringComparison.Ordinal) || trimmed.StartsWith("* ", StringComparison.Ordinal))
+            {
+                trimmed = "• " + trimmed[2..];
+            }
+            trimmed = System.Text.RegularExpressions.Regex.Replace(trimmed, @"\[([^\]]+)\]\([^)]+\)", "$1");
+            // 只去掉 ** 粗体：__ 常出现在文件名里（如 __init__.py），不当作标记。
+            trimmed = trimmed.Replace("**", string.Empty, StringComparison.Ordinal)
+                .Replace("`", string.Empty, StringComparison.Ordinal);
+            var text = indent + trimmed;
+            if (text.Length == 0 && (lines.Count == 0 || lines[^1].Length == 0))
+            {
+                continue;
+            }
+            lines.Add(text);
+        }
+        while (lines.Count > 0 && lines[^1].Length == 0)
+        {
+            lines.RemoveAt(lines.Count - 1);
+        }
+        return string.Join(Environment.NewLine, lines);
+    }
+}
+
 public enum UpdateCheckStatus
 {
     UpToDate,

@@ -48,6 +48,25 @@ public static class TopBarFixesTests
 
     private static void TestCpuSamplingDeltaUnderflowAndPdhFallback()
     {
+        // 网速只算物理网卡：代理 TUN、VPN、Hyper-V 的虚拟网卡与物理网卡走的是同一份流量。
+        (string Name, bool? Physical)[] mixed = [("WLAN", true), ("Clash TUN", false), ("vEthernet", false)];
+        Assert(PerformanceSamplingRules.SelectThroughputAdapters(mixed, adapter => adapter.Physical)
+                .Select(adapter => adapter.Name).SequenceEqual(["WLAN"]),
+            "有物理网卡时只统计物理网卡，避免虚拟网卡重复计入");
+        (string Name, bool? Physical)[] virtualOnly = [("VM 网卡", false), ("未知", null)];
+        Assert(PerformanceSamplingRules.SelectThroughputAdapters(virtualOnly, adapter => adapter.Physical).Count == 2,
+            "没有可确认的物理网卡时统计全部网卡，不让网速一直显示 0");
+
+        // 网速按网卡分别求差：网卡增减、断开后恢复、单次读取失败都不能把历史流量算成当前网速。
+        var before = new Dictionary<string, (long Sent, long Received)> { ["wlan"] = (1_000, 5_000) };
+        var after = new Dictionary<string, (long Sent, long Received)> { ["wlan"] = (1_300, 5_900), ["eth"] = (9_000_000, 9_000_000) };
+        Assert(PerformanceSamplingRules.SumAdapterDeltas(before, after) == (300L, 900L),
+            "新出现的网卡本次不计入，只算前后都读到的网卡");
+        Assert(PerformanceSamplingRules.SumAdapterDeltas(new Dictionary<string, (long, long)>(), after) == (0L, 0L),
+            "全部网卡断开后恢复的第一次采样应为 0，不能把累计流量当成网速");
+        var reset = new Dictionary<string, (long Sent, long Received)> { ["wlan"] = (10, 20) };
+        Assert(PerformanceSamplingRules.SumAdapterDeltas(before, reset) == (0L, 0L), "计数器回绕或重置时不计入");
+
         // Normal GetSystemTimes delta: kernel includes idle; idle=750, kernel=900, user=100 => total=1000 => 25%.
         var normal = PerformanceSamplingRules.ComputeCpuPercentFromSystemTimes(
             1_000, 1_200, 300,

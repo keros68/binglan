@@ -27,8 +27,8 @@ public sealed class WindowsPerformanceSamplingService : IPerformanceSamplingServ
     private ulong _lastIdleTicks;
     private ulong _lastKernelTicks;
     private ulong _lastUserTicks;
-    private long _lastSentBytes;
-    private long _lastReceivedBytes;
+    private IReadOnlyDictionary<string, (long Sent, long Received)> _lastAdapterCounters =
+        new Dictionary<string, (long Sent, long Received)>();
     private DateTimeOffset _lastNetworkSampleAt;
 
     // Listing adapters costs ~15 ms on a machine with VPN and virtual adapters, reading
@@ -431,9 +431,7 @@ public sealed class WindowsPerformanceSamplingService : IPerformanceSamplingServ
 
     private void CaptureNetworkBaseline()
     {
-        var (sent, received) = SumNetworkCounters();
-        _lastSentBytes = sent;
-        _lastReceivedBytes = received;
+        _lastAdapterCounters = ReadAdapterCounters();
         _lastNetworkSampleAt = DateTimeOffset.Now;
         _hasNetworkBaseline = true;
     }
@@ -446,48 +444,66 @@ public sealed class WindowsPerformanceSamplingService : IPerformanceSamplingServ
             return (0d, 0d);
         }
 
-        var (sent, received) = SumNetworkCounters();
+        var counters = ReadAdapterCounters();
+        var (sent, received) = PerformanceSamplingRules.SumAdapterDeltas(_lastAdapterCounters, counters);
         var elapsed = now - _lastNetworkSampleAt;
-        var upload = PerformanceSamplingRules.ComputeThroughputBytesPerSecond(
-            _lastSentBytes, sent, elapsed);
-        var download = PerformanceSamplingRules.ComputeThroughputBytesPerSecond(
-            _lastReceivedBytes, received, elapsed);
-        _lastSentBytes = sent;
-        _lastReceivedBytes = received;
+        var upload = PerformanceSamplingRules.ComputeThroughputBytesPerSecond(0, sent, elapsed);
+        var download = PerformanceSamplingRules.ComputeThroughputBytesPerSecond(0, received, elapsed);
+        _lastAdapterCounters = counters;
         _lastNetworkSampleAt = now;
         return (upload, download);
     }
 
     private void OnNetworkChanged(object? sender, EventArgs e) => _adaptersStale = true;
 
-    private (long Sent, long Received) SumNetworkCounters()
+    private static bool? IsPhysicalAdapter(NetworkInterface adapter)
+    {
+        try
+        {
+            var properties = adapter.GetIPProperties();
+            // 只启用了 IPv6 的网卡读 IPv4 属性会抛异常，先看支持哪种协议再取接口序号。
+            var index = adapter.Supports(NetworkInterfaceComponent.IPv4)
+                ? properties.GetIPv4Properties()?.Index ?? 0
+                : adapter.Supports(NetworkInterfaceComponent.IPv6)
+                    ? properties.GetIPv6Properties()?.Index ?? 0
+                    : 0;
+            return PerformanceNativeMethods.IsHardwareInterface(index);
+        }
+        catch (Exception exception) when (exception is NetworkInformationException or InvalidOperationException
+            or PlatformNotSupportedException)
+        {
+            return null;
+        }
+    }
+
+    // 每块网卡各记上次的累计值，只对前后两次都读到的网卡求差，网卡增减或单次读取失败都不会制造峰值。
+    private IReadOnlyDictionary<string, (long Sent, long Received)> ReadAdapterCounters()
     {
         var now = DateTimeOffset.UtcNow;
         if (_adaptersStale || now - _adaptersListedAt >= AdapterListLifetime)
         {
             _adaptersStale = false;
             _adaptersListedAt = now;
-            _adapters = NetworkInterface.GetAllNetworkInterfaces()
+            var up = NetworkInterface.GetAllNetworkInterfaces()
                 .Where(adapter => adapter.OperationalStatus == OperationalStatus.Up
                     && adapter.NetworkInterfaceType != NetworkInterfaceType.Loopback)
                 .ToArray();
+            _adapters = [.. PerformanceSamplingRules.SelectThroughputAdapters(up, IsPhysicalAdapter)];
         }
 
-        long sent = 0;
-        long received = 0;
+        var counters = new Dictionary<string, (long Sent, long Received)>(StringComparer.Ordinal);
         foreach (var adapter in _adapters)
         {
             try
             {
-                var statistics = adapter.GetIPv4Statistics();
-                sent += statistics.BytesSent;
-                received += statistics.BytesReceived;
+                var statistics = adapter.GetIPStatistics();
+                counters[adapter.Id] = (statistics.BytesSent, statistics.BytesReceived);
             }
             catch (NetworkInformationException)
             {
                 // 单个适配器读取失败时跳过，不影响其余适配器。
             }
         }
-        return (sent, received);
+        return counters;
     }
 }

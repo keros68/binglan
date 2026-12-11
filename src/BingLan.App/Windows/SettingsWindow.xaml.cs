@@ -1831,11 +1831,12 @@ public partial class SettingsWindow : Window
             var previousMergeTarget = (FileBoxMergeTargetComboBox.SelectedItem as ComboBoxItem)?.Tag as FileBoxWindow;
             FileBoxMergeTargetComboBox.Items.Clear();
             ComboBoxItem? restoredMergeTargetItem = null;
-            if (!box.IsEdgeDocked && !box.IsUnclaimedDesktop)
+            if (!box.IsEdgeDocked && !box.IsUnclaimedDesktop && !box.IsFolderView)
             {
                 foreach (var other in GetActiveScreenWindows().OfType<FileBoxWindow>())
                 {
-                    if (ReferenceEquals(other, box) || !other.IsVisible || other.IsEdgeDocked || other.IsUnclaimedDesktop)
+                    if (ReferenceEquals(other, box) || !other.IsVisible || other.IsEdgeDocked || other.IsUnclaimedDesktop
+                        || other.IsFolderView)
                     {
                         continue;
                     }
@@ -4936,7 +4937,8 @@ public partial class SettingsWindow : Window
         {
             UpdateAvailableCard.Visibility = Visibility.Visible;
             UpdateAvailableTitle.Text = $"新版本 {release.Version.ToString(3)}";
-            UpdateNotesText.Text = release.Notes.Length > 0 ? release.Notes : "这个版本没有附更新说明。";
+            var notes = BingLan.Core.Services.UpdateNotesText.ToPlainText(release.Notes);
+            UpdateNotesText.Text = notes.Length > 0 ? notes : "这个版本没有附更新说明。";
             var installable = updater.IsInstalled && release.Installer is not null;
             InstallUpdateButton.Visibility = installable ? Visibility.Visible : Visibility.Collapsed;
             InstallUpdateButton.IsEnabled = !updater.IsBusy;

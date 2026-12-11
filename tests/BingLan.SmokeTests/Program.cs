@@ -49,6 +49,8 @@ Run("文件映射去重与移除", TestMappings);
 Run("桌面项目导入去重、排序与持久化", TestDesktopGrouping);
 Run("桌面软件、文件夹和文件安全分类", TestDesktopClassification);
 Run("文件盒系统入口、失效判定与重新定位", FileBoxRuleTests.Run);
+Run("文件夹收纳盒：跳过规则、排序、上限与不参与整理", FolderViewRulesTests.Run);
+Run("分组收纳盒分区显示：新合成默认分区、旧分组保持标签页、拆开清除", FileBoxSectionRulesTests.Run);
 Run("未归类桌面收纳盒与设置迁移", UnclaimedDesktopTests.Run);
 Run("文件收纳盒向上展开、DPI 几何与保存隔离", FileBoxExpansionTests.Run);
 Run("文件收纳盒展开遮挡临时隐藏、优先级防互杀与 DPI 阈值", FileBoxOverlapTests.Run);

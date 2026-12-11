@@ -59,6 +59,45 @@ internal static class PerformanceNativeMethods
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static extern bool GlobalMemoryStatusEx(ref MemoryStatusEx buffer);
 
+    // MIB_IF_ROW2 is 1352 bytes; GetIfEntry2 looks the row up by InterfaceIndex (offset 8)
+    // when the LUID is zero. Byte 1152 is InterfaceAndOperStatusFlags, bit 0 HardwareInterface.
+    private const int MibIfRow2Size = 1352;
+    private const int MibIfRow2InterfaceIndexOffset = 8;
+    private const int MibIfRow2FlagsOffset = 1152;
+    private const byte HardwareInterfaceFlag = 0x01;
+
+    [DllImport("iphlpapi.dll")]
+    private static extern int GetIfEntry2(nint row);
+
+    /// <summary>Whether Windows marks the interface as a physical adapter; null if it cannot tell.</summary>
+    internal static bool? IsHardwareInterface(int interfaceIndex)
+    {
+        if (interfaceIndex <= 0)
+        {
+            return null;
+        }
+        var row = Marshal.AllocHGlobal(MibIfRow2Size);
+        try
+        {
+            for (var offset = 0; offset < MibIfRow2Size; offset += sizeof(long))
+            {
+                Marshal.WriteInt64(row, offset, 0);
+            }
+            Marshal.WriteInt32(row, MibIfRow2InterfaceIndexOffset, interfaceIndex);
+            return GetIfEntry2(row) == 0
+                ? (Marshal.ReadByte(row, MibIfRow2FlagsOffset) & HardwareInterfaceFlag) != 0
+                : null;
+        }
+        catch (Exception exception) when (exception is DllNotFoundException or EntryPointNotFoundException)
+        {
+            return null;
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(row);
+        }
+    }
+
     [DllImport("pdh.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
     internal static extern uint PdhOpenQueryW(
         string? dataSource,

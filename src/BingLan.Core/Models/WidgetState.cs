@@ -15,6 +15,13 @@ public enum DesktopGroupCategory
     Files
 }
 
+/// <summary>How a group of file boxes shows its members.</summary>
+public enum FileBoxGroupLayout
+{
+    Tabs,
+    Sections
+}
+
 /// <summary>How a box shows its mappings: tiles with big icons, or a compact one-line list.</summary>
 public enum FileBoxViewMode
 {
@@ -473,6 +480,19 @@ public sealed class FileBoxState
     /// </summary>
     public bool HoverSwitchTabs { get; set; }
 
+    /// <summary>
+    /// How a group shows its members: null or <see cref="FileBoxGroupLayout.Tabs"/> keeps the
+    /// vertical tab strip, <see cref="FileBoxGroupLayout.Sections"/> stacks every member as a
+    /// section in one box. Synced across the group; null on a standalone box, so groups made
+    /// before sections existed stay tabbed.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public FileBoxGroupLayout? GroupLayout { get; set; }
+
+    /// <summary>Whether this member's section is folded to its header in the section layout.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IsSectionCollapsed { get; set; }
+
     /// <summary>Whether mappings show as tiles or as a compact list; tiles by default.</summary>
     public FileBoxViewMode ViewMode { get; set; }
 
@@ -515,6 +535,18 @@ public sealed class FileBoxState
         Height = 306
     };
     public List<FileMappingState> Items { get; set; } = [];
+
+    /// <summary>
+    /// A folder whose contents this box shows read-only instead of its own mappings; null for
+    /// a normal box. Such a box keeps no mappings, takes no part in organising and is never
+    /// merged into a group. Machine-local: boxes are not part of theme packs.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SourceFolder { get; set; }
+
+    /// <summary>Whether a folder box lists the newest entries first instead of by name.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool SourceFolderNewestFirst { get; set; }
 
     /// <summary>
     /// Stable hardware monitor key owning this box; null belongs to the primary screen.

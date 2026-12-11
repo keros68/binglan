@@ -316,6 +316,31 @@ public partial class FileBoxWindow : WidgetWindowBase
             Visibility = Visibility.Collapsed
         };
 
+        var sectionLayout = new System.Windows.Controls.MenuItem
+        {
+            Header = "分区显示（各分类同时可见）",
+            IsCheckable = true,
+            Visibility = Visibility.Collapsed
+        };
+        sectionLayout.Click += (_, _) => SetGroupLayout(sectionLayout.IsChecked
+            ? FileBoxGroupLayout.Sections
+            : FileBoxGroupLayout.Tabs);
+
+        var showFolder = new System.Windows.Controls.MenuItem
+        {
+            Header = "改为显示文件夹内容…",
+            ToolTip = "只有空的收纳盒可以改；显示的是文件夹里的内容，只能打开和复制",
+            Visibility = Visibility.Collapsed
+        };
+        showFolder.Click += (_, _) => ShowFolderInBox();
+
+        var stopFolder = new System.Windows.Controls.MenuItem
+        {
+            Header = "改回普通收纳盒",
+            Visibility = Visibility.Collapsed
+        };
+        stopFolder.Click += (_, _) => StopShowingFolder();
+
         menu.Opened += (_, _) =>
         {
             hoverExpand.IsChecked = State.HoverExpand;
@@ -327,7 +352,7 @@ public partial class FileBoxWindow : WidgetWindowBase
             mergeInto.Items.Clear();
             foreach (var other in OtherBoxes())
             {
-                if (!other.IsVisible || other.IsEdgeDocked || other.IsUnclaimedDesktop)
+                if (!other.IsVisible || other.IsEdgeDocked || other.IsUnclaimedDesktop || other.IsFolderView)
                 {
                     continue;
                 }
@@ -337,13 +362,20 @@ public partial class FileBoxWindow : WidgetWindowBase
                 target.Click += (_, _) => MergeRequested?.Invoke(this, captured);
                 mergeInto.Items.Add(target);
             }
-            mergeInto.Visibility = !IsUnclaimedDesktop && !IsEdgeDocked && mergeInto.Items.Count > 0
+            showFolder.Visibility = FolderViewRules.CanShowFolder(State) ? Visibility.Visible : Visibility.Collapsed;
+            stopFolder.Visibility = IsFolderView ? Visibility.Visible : Visibility.Collapsed;
+            mergeInto.Visibility = !IsUnclaimedDesktop && !IsEdgeDocked && !IsFolderView && mergeInto.Items.Count > 0
                 ? Visibility.Visible
                 : Visibility.Collapsed;
 
             var groupedVisibility = IsGrouped ? Visibility.Visible : Visibility.Collapsed;
             groupSeparator.Visibility = groupedVisibility;
-            hoverSwitch.Visibility = groupedVisibility;
+            sectionLayout.Visibility = groupedVisibility;
+            sectionLayout.IsChecked = IsSectionLayout;
+            // 分区显示没有标签条，悬停切换无从谈起；删除与移出改叫“分区”。
+            hoverSwitch.Visibility = IsGrouped && !IsSectionLayout ? Visibility.Visible : Visibility.Collapsed;
+            detachTab.Header = IsSectionLayout ? "移出当前分区" : "移出当前标签";
+            deleteTab.Header = IsSectionLayout ? "删除当前分区…（不删文件）" : "删除当前标签…";
             hoverSwitch.IsChecked = State.HoverSwitchTabs;
             detachTab.Visibility = groupedVisibility;
             splitGroup.Visibility = groupedVisibility;
@@ -353,8 +385,11 @@ public partial class FileBoxWindow : WidgetWindowBase
         menu.Items.Add(hoverExpand);
         menu.Items.Add(hideWhenIdle);
         menu.Items.Add(edgeDock);
+        menu.Items.Add(showFolder);
+        menu.Items.Add(stopFolder);
         menu.Items.Add(mergeInto);
         menu.Items.Add(groupSeparator);
+        menu.Items.Add(sectionLayout);
         menu.Items.Add(hoverSwitch);
         menu.Items.Add(detachTab);
         menu.Items.Add(splitGroup);
@@ -961,6 +996,13 @@ public partial class FileBoxWindow : WidgetWindowBase
         }
 
         _initialIconLoadStarted = true;
+        ApplyFolderViewChrome();
+        if (IsFolderView)
+        {
+            await RefreshFolderViewAsync();
+            InitialProbeCompleted = true;
+            return;
+        }
         var initialTabId = State.Id;
         try
         {
@@ -1015,6 +1057,11 @@ public partial class FileBoxWindow : WidgetWindowBase
 
     private async void ImportDesktop_Click(object sender, RoutedEventArgs e)
     {
+        if (IsFolderView)
+        {
+            StatusText.Text = FolderViewDropStatus;
+            return;
+        }
         var targetTab = State;
         AddButton.IsEnabled = false;
         StatusText.Text = "正在扫描用户与公共桌面…";
@@ -1089,7 +1136,11 @@ public partial class FileBoxWindow : WidgetWindowBase
             }
         }
         State.CornerRadius = WidgetCornerRadius;
-        State.Items = _items.Select(x => x.Mapping).ToList();
+        // A folder box's tiles come from its folder and are never saved as mappings.
+        if (!IsFolderView)
+        {
+            State.Items = _items.Select(x => x.Mapping).ToList();
+        }
         SyncGroupSharedProperties();
     }
 
@@ -1172,6 +1223,13 @@ public partial class FileBoxWindow : WidgetWindowBase
 
     private bool RejectIncomingUnclaimedDrop(System.Windows.DragEventArgs e, InternalBoxDragPayload? payload)
     {
+        if (IsFolderView && (payload is not null || e.Data.GetDataPresent(System.Windows.DataFormats.FileDrop)))
+        {
+            StatusText.Text = FolderViewDropStatus;
+            e.Effects = System.Windows.DragDropEffects.None;
+            e.Handled = true;
+            return true;
+        }
         if (!IsUnclaimedDesktop || payload?.SourceBoxId == State.Id
             || (payload is null && !e.Data.GetDataPresent(System.Windows.DataFormats.FileDrop)))
         {
@@ -1345,9 +1403,13 @@ public partial class FileBoxWindow : WidgetWindowBase
             .ToArray();
 
         var data = new System.Windows.DataObject();
-        data.SetData(
-            InternalBoxDragFormat,
-            new InternalBoxDragPayload(State.Id, draggedTiles.Select(item => item.Mapping.Id).ToArray()));
+        // Folder box tiles are not mappings; dragging them out carries only the files.
+        if (!IsFolderView)
+        {
+            data.SetData(
+                InternalBoxDragFormat,
+                new InternalBoxDragPayload(State.Id, draggedTiles.Select(item => item.Mapping.Id).ToArray()));
+        }
         if (externalPaths.Length > 0)
         {
             data.SetData(System.Windows.DataFormats.FileDrop, externalPaths);
@@ -1784,6 +1846,13 @@ public partial class FileBoxWindow : WidgetWindowBase
             {
                 item.Visibility = locationVisibility;
             }
+            else if (Equals(item.Header, "打开方式…"))
+            {
+                // Only a file has other apps to open it with.
+                item.Visibility = !tile.IsShellEntry && !tile.IsMissing && File.Exists(tile.Path)
+                    ? Visibility.Visible
+                    : Visibility.Collapsed;
+            }
             else if (Equals(item.Header, "从收纳盒移除（不删文件）"))
             {
                 item.Visibility = IsUnclaimedDesktop ? Visibility.Collapsed : Visibility.Visible;
@@ -1797,6 +1866,56 @@ public partial class FileBoxWindow : WidgetWindowBase
                 PopulateTransferTargets(item, [tile]);
             }
         }
+        if (IsFolderView)
+        {
+            // 文件夹收纳盒只读：只留打开、打开所在位置、复制与刷新图标。
+            foreach (var element in menu.Items.OfType<FrameworkElement>())
+            {
+                if (element is not System.Windows.Controls.MenuItem { Header: "打开" or "打开方式…" or "打开所在位置" or "复制" or "刷新图标" })
+                {
+                    element.Visibility = Visibility.Collapsed;
+                }
+            }
+        }
+    }
+
+    // Windows' own "Open with" dialog: the user picks an app and it opens the file. The file
+    // itself is untouched. The call waits until the dialog closes, so it runs on its own STA
+    // thread: the cards and the Dock share this UI thread and must keep responding meanwhile.
+    private void OpenWith_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not FileTile tile || !File.Exists(tile.Path))
+        {
+            return;
+        }
+        var path = tile.Path;
+        var owner = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+        var thread = new Thread(() =>
+        {
+            var info = new NativeMethods.OpenAsInfo { File = path, Flags = NativeMethods.OpenAsExec };
+            var result = NativeMethods.SHOpenWithDialog(owner, ref info);
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (IsClosingOrClosed)
+                {
+                    return;
+                }
+                if (result >= 0)
+                {
+                    ItemOpened?.Invoke();
+                }
+                else if (result != NativeMethods.OpenAsCancelled)
+                {
+                    StatusText.Text = "无法打开“打开方式”对话框";
+                }
+            });
+        })
+        {
+            IsBackground = true,
+            Name = "BingLan OpenWith"
+        };
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
     }
 
     private void RenameMapping_Click(object sender, RoutedEventArgs e)
@@ -1834,6 +1953,12 @@ public partial class FileBoxWindow : WidgetWindowBase
 
     protected override bool HandleRenameKey()
     {
+        if (!IsTitleEditing && IsFolderView
+            && Keyboard.FocusedElement is FrameworkElement { DataContext: FileTile } inFolder
+            && FileList.IsAncestorOf(inFolder))
+        {
+            return true;
+        }
         if (!IsTitleEditing
             && Keyboard.FocusedElement is FrameworkElement { DataContext: FileTile focusedTile } focused
             && FileList.IsAncestorOf(focused))
@@ -2156,6 +2281,11 @@ public partial class FileBoxWindow : WidgetWindowBase
         }
     }
 
+    // “+”是用户找“新建盒子”时最先看的地方，这里和卡片右键菜单的「新建」走同一入口。
+    private void NewFileBox_Click(object sender, RoutedEventArgs e) => RequestNewWidget(NewWidgetKind.FileBox);
+
+    private void MarqueeNewFileBox_Click(object sender, RoutedEventArgs e) => RequestMarqueeFileBox();
+
     private async void AddSystemEntryMyComputer_Click(object sender, RoutedEventArgs e) =>
         await AddSystemEntryAsync(MyComputerEntry, "此电脑");
 
@@ -2184,6 +2314,11 @@ public partial class FileBoxWindow : WidgetWindowBase
 
     private async Task<bool> AddSystemEntryAsync(string path, string title)
     {
+        if (IsFolderView)
+        {
+            StatusText.Text = FolderViewDropStatus;
+            return false;
+        }
         var targetTab = State;
         var (icon, isMissing) = await Task.Run(() => (
             ShellIconProvider.GetIcon(path),
@@ -2295,6 +2430,13 @@ public partial class FileBoxWindow : WidgetWindowBase
             return;
         }
 
+        if (e.Key == Key.V && Keyboard.Modifiers == ModifierKeys.Control && IsFolderView)
+        {
+            StatusText.Text = FolderViewDropStatus;
+            e.Handled = true;
+            return;
+        }
+
         if (e.Key == Key.V && Keyboard.Modifiers == ModifierKeys.Control)
         {
             string[]? clipboardPaths = null;
@@ -2323,6 +2465,7 @@ public partial class FileBoxWindow : WidgetWindowBase
         }
 
         if (e.Key != Key.Delete
+            || IsFolderView
             || Keyboard.Modifiers != ModifierKeys.None
             || !IsDeleteOriginalsEnabled()
             || Keyboard.FocusedElement is not FrameworkElement { DataContext: FileTile focusedTile } focused
@@ -2383,6 +2526,14 @@ public partial class FileBoxWindow : WidgetWindowBase
                 case "BatchTransfer":
                     PopulateTransferTargets(item, selected);
                     break;
+            }
+        }
+        if (IsFolderView)
+        {
+            foreach (var element in menu.Items.OfType<FrameworkElement>()
+                         .Where(element => element.Tag is "BatchRemove" or "BatchTransfer" or "DeleteOriginal"))
+            {
+                element.Visibility = Visibility.Collapsed;
             }
         }
     }
@@ -2781,6 +2932,11 @@ public partial class FileBoxWindow : WidgetWindowBase
 
     private async void ReloadItems()
     {
+        if (IsFolderView)
+        {
+            await RefreshFolderViewAsync();
+            return;
+        }
         if (_missingReprobeTabId is { } reprobeTabId && reprobeTabId != State.Id)
         {
             CancelMissingTileReprobe();
@@ -2853,7 +3009,7 @@ public partial class FileBoxWindow : WidgetWindowBase
         bool moveExisting,
         Func<string, ImageSource?>? iconLoader = null)
     {
-        if (targetTab.IsUnclaimedDesktop)
+        if (targetTab.IsUnclaimedDesktop || targetTab.SourceFolder is not null)
         {
             return (0, 0, 0, []);
         }
@@ -3013,7 +3169,7 @@ public partial class FileBoxWindow : WidgetWindowBase
     private void ScheduleMissingTileReprobes()
     {
         CancelMissingTileReprobe();
-        if (IsClosingOrClosed || _closeCts.IsCancellationRequested || !_items.Any(NeedsStartupReprobe))
+        if (IsClosingOrClosed || _closeCts.IsCancellationRequested || !ReprobeCandidates().Any(NeedsStartupReprobe))
         {
             return;
         }
@@ -3039,10 +3195,10 @@ public partial class FileBoxWindow : WidgetWindowBase
                 hasMissingItems: () => !token.IsCancellationRequested
                     && !IsClosingOrClosed
                     && State.Id == tabId
-                    && _items.Any(NeedsStartupReprobe),
+                    && ReprobeCandidates().Any(NeedsStartupReprobe),
                 reprobeMissingAsync: async ct =>
                 {
-                    var missing = _items.Where(NeedsStartupReprobe).ToArray();
+                    var missing = ReprobeCandidates().Where(NeedsStartupReprobe).ToArray();
                     if (missing.Length > 0)
                     {
                         await ProbeTilesAsync(missing, loadMissingIcons: true, cancellationToken: ct);
@@ -3334,9 +3490,11 @@ public partial class FileBoxWindow : WidgetWindowBase
     private void RefreshCount()
     {
         CountText.Text = CardFoldSummaryRules.FormatFileBoxSummary(_items.Count);
+        RefreshActiveSectionHeader();
         RefreshCollapsedSummary();
         RefreshTabStripItems();
-        var isEmpty = _items.Count == 0;
+        // 分区显示时空分区只显示标题，不在整盒中间浮出“拖到这里”的提示。
+        var isEmpty = _items.Count == 0 && !IsSectionLayout;
         var becameEmpty = isEmpty && FileBoxEmptyState.Visibility != Visibility.Visible;
         FileBoxEmptyState.Visibility = isEmpty ? Visibility.Visible : Visibility.Collapsed;
         CountText.Visibility = isEmpty ? Visibility.Collapsed : Visibility.Visible;

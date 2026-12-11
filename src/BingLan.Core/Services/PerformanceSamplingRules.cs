@@ -89,8 +89,49 @@ public static class PerformanceSamplingRules
         return (currentBytes - previousBytes) / elapsed.TotalSeconds;
     }
 
+    /// <summary>
+    /// Bytes sent and received since the previous sample, summed over adapters read both
+    /// times. An adapter that just appeared, came back after a failed read or reset its
+    /// counters adds nothing this time, so a change in which adapters count never shows
+    /// their earlier traffic as a spike.
+    /// </summary>
+    public static (long Sent, long Received) SumAdapterDeltas(
+        IReadOnlyDictionary<string, (long Sent, long Received)> previous,
+        IReadOnlyDictionary<string, (long Sent, long Received)> current)
+    {
+        ArgumentNullException.ThrowIfNull(previous);
+        ArgumentNullException.ThrowIfNull(current);
+        long sent = 0;
+        long received = 0;
+        foreach (var (id, now) in current)
+        {
+            if (previous.TryGetValue(id, out var before)
+                && now.Sent >= before.Sent
+                && now.Received >= before.Received)
+            {
+                sent += now.Sent - before.Sent;
+                received += now.Received - before.Received;
+            }
+        }
+        return (sent, received);
+    }
+
     public static string FormatPercent(double percent) =>
         $"{Math.Round(ClampPercent(percent)):0}%";
+
+    /// <summary>
+    /// The adapters whose traffic makes up the shown upload and download rates. With a proxy
+    /// in TUN mode, a VPN or Hyper-V, the same bytes pass a virtual adapter and the physical
+    /// one, so only physical adapters count. When none is known to be physical (the check
+    /// failed, or the machine only has virtual links), every adapter counts.
+    /// </summary>
+    public static IReadOnlyList<T> SelectThroughputAdapters<T>(IReadOnlyList<T> adapters, Func<T, bool?> isPhysical)
+    {
+        ArgumentNullException.ThrowIfNull(adapters);
+        ArgumentNullException.ThrowIfNull(isPhysical);
+        var physical = adapters.Where(adapter => isPhysical(adapter) == true).ToArray();
+        return physical.Length > 0 ? physical : adapters;
+    }
 
     public static string FormatRate(double bytesPerSecond)
     {

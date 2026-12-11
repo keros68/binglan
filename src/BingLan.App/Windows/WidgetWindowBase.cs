@@ -531,6 +531,10 @@ public class WidgetWindowBase : Window
     public event Action<NewWidgetKind>? NewWidgetRequested;
     /// <summary>卡片菜单里的“框选新建文件收纳盒”。</summary>
     public event Action? MarqueeFileBoxRequested;
+
+    protected void RequestNewWidget(NewWidgetKind kind) => NewWidgetRequested?.Invoke(kind);
+
+    protected void RequestMarqueeFileBox() => MarqueeFileBoxRequested?.Invoke();
     internal event Action<WidgetWindowBase>? ShellRecovered;
     internal event Action<WidgetWindowBase>? DragCompleted;
 
@@ -2621,11 +2625,11 @@ public class WidgetWindowBase : Window
                  })
         {
             var item = new MenuItem { Header = header };
-            item.Click += (_, _) => NewWidgetRequested?.Invoke(kind);
+            item.Click += (_, _) => RequestNewWidget(kind);
             create.Items.Add(item);
         }
         var marquee = new MenuItem { Header = "框选新建文件收纳盒…" };
-        marquee.Click += (_, _) => MarqueeFileBoxRequested?.Invoke();
+        marquee.Click += (_, _) => RequestMarqueeFileBox();
         create.Items.Add(marquee);
         menu.Opened += (_, _) =>
         {

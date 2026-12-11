@@ -30,6 +30,13 @@ internal static class UpdateServiceTests
             new Uri("https://github.com/keros68/binglan/releases/tag/v0.4.1"),
             null);
         Check(UpdateService.FormatAvailableBadgeText(badgeRelease) == "有新版本 0.4.1", "有新版本时格式化三段版本号徽标文案");
+
+        var plain = UpdateNotesText.ToPlainText(
+            "冰蓝桌面 1.1.1。\r\n\r\n\r\n### 改进\r\n\r\n- **新建**：右键 `新建`，见 [发布页](https://example.com)\r\n* 第二条\r\n\r\n");
+        Check(plain == string.Join(Environment.NewLine, "冰蓝桌面 1.1.1。", "", "改进", "", "• 新建：右键 新建，见 发布页", "• 第二条"),
+            $"更新说明应去掉标题、粗体、代码与链接标记，列表改为圆点并合并空行，实际：{plain}");
+        Check(UpdateNotesText.ToPlainText("  ") == string.Empty, "空说明返回空字符串");
+        Check(UpdateNotesText.ToPlainText("修复 `__init__.py` 读取") == "修复 __init__.py 读取", "文件名里的双下划线应保留");
     }
 
     internal static void TestReleaseParsing()
