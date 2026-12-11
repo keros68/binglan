@@ -684,7 +684,12 @@ internal static class SettingsWindowTests
             var notesIndex = cardItems.IndexOf(Require<TextBox>(window, "UpdateNotesText"));
             Assert(actionsIndex >= 0 && actionsIndex < notesIndex, "升级按钮应在更新说明之前，窗口矮时也不用往下翻");
             var commonItems = Require<StackPanel>(window, "GeneralCommonTabPanel").Children.Cast<UIElement>().ToList();
-            var startupGroupIndex = commonItems.FindIndex(item => item.IsAncestorOf(Require<CheckBox>(window, "StartupCheckBox")));
+            DependencyObject startupAncestor = Require<CheckBox>(window, "StartupCheckBox");
+            while (startupAncestor is not null && !commonItems.Contains(startupAncestor as UIElement))
+            {
+                startupAncestor = LogicalTreeHelper.GetParent(startupAncestor);
+            }
+            var startupGroupIndex = startupAncestor is UIElement startupGroup ? commonItems.IndexOf(startupGroup) : -1;
             Assert(commonItems.IndexOf(card) is var cardIndex && cardIndex >= 0 && cardIndex < startupGroupIndex,
                 "新版本卡片应放在常规页最上方");
             AssertEqual(isInstalled ? "查看发布页" : "获取免安装版",
