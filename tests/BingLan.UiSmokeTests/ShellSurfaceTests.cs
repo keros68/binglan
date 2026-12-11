@@ -447,7 +447,7 @@ internal static class ShellSurfaceTests
                 RoutedEvent = System.Windows.Input.Keyboard.KeyDownEvent
             });
             pump();
-            AssertSequence(["projection", "screenshot", "show-desktop"], DockControlCenterRules.EffectiveSmall(state),
+            AssertSequence(["projection", "screenshot", "show-desktop", "dnd"], DockControlCenterRules.EffectiveSmall(state),
                 "编辑时方向键应把磁贴往后挪一格并保存");
             Assert(saved == 3, "键盘排序应保存");
             menu.GetType().GetProperty("IsOpen", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(menu, false);
