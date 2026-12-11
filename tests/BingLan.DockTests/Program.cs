@@ -5454,8 +5454,15 @@ static void TestDockWidgets()
     AssertEqual("陈奕迅", DockWidgetRules.MusicLine(null, "陈奕迅"), "没有歌名时显示歌手");
     AssertEqual("正在播放", DockWidgetRules.MusicLine(null, null), "都没有时显示正在播放");
     AssertEqual("12/11 周五", DockWidgetRules.ClockDate(new DateTime(2026, 12, 11)), "日期带星期");
-    AssertEqual("9:05", DockWidgetRules.ClockTime(new DateTime(2026, 12, 11, 9, 5, 0),
-        new System.Globalization.CultureInfo("zh-CN")), "时间按系统短时间格式");
+    // The built-in zh-CN short time pattern differs between Windows versions (H:mm or
+    // HH:mm), so the test sets the pattern and checks that it is followed.
+    var shortTime = (System.Globalization.CultureInfo)new System.Globalization.CultureInfo("zh-CN").Clone();
+    shortTime.DateTimeFormat.ShortTimePattern = "H:mm";
+    AssertEqual("9:05", DockWidgetRules.ClockTime(new DateTime(2026, 12, 11, 9, 5, 0), shortTime),
+        "时间按系统短时间格式");
+    shortTime.DateTimeFormat.ShortTimePattern = "HH:mm";
+    AssertEqual("09:05", DockWidgetRules.ClockTime(new DateTime(2026, 12, 11, 9, 5, 0), shortTime),
+        "系统设为两位小时时跟随");
 }
 
 static void TestDockControlCenterTiles()
