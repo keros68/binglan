@@ -1880,29 +1880,42 @@ public partial class FileBoxWindow : WidgetWindowBase
     }
 
     // Windows' own "Open with" dialog: the user picks an app and it opens the file. The file
-    // itself is untouched.
+    // itself is untouched. The call waits until the dialog closes, so it runs on its own STA
+    // thread: the cards and the Dock share this UI thread and must keep responding meanwhile.
     private void OpenWith_Click(object sender, RoutedEventArgs e)
     {
         if ((sender as FrameworkElement)?.DataContext is not FileTile tile || !File.Exists(tile.Path))
         {
             return;
         }
-        var info = new NativeMethods.OpenAsInfo { File = tile.Path, Flags = NativeMethods.OpenAsExec };
+        var path = tile.Path;
         var owner = new System.Windows.Interop.WindowInteropHelper(this).Handle;
-        var result = 0;
-        RunModalInteraction(() =>
+        var thread = new Thread(() =>
         {
-            result = NativeMethods.SHOpenWithDialog(owner, ref info);
-            return true;
-        });
-        if (result < 0 && result != NativeMethods.OpenAsCancelled)
+            var info = new NativeMethods.OpenAsInfo { File = path, Flags = NativeMethods.OpenAsExec };
+            var result = NativeMethods.SHOpenWithDialog(owner, ref info);
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (IsClosingOrClosed)
+                {
+                    return;
+                }
+                if (result >= 0)
+                {
+                    ItemOpened?.Invoke();
+                }
+                else if (result != NativeMethods.OpenAsCancelled)
+                {
+                    StatusText.Text = "无法打开“打开方式”对话框";
+                }
+            });
+        })
         {
-            StatusText.Text = "无法打开“打开方式”对话框";
-        }
-        else if (result >= 0)
-        {
-            ItemOpened?.Invoke();
-        }
+            IsBackground = true,
+            Name = "BingLan OpenWith"
+        };
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
     }
 
     private void RenameMapping_Click(object sender, RoutedEventArgs e)
