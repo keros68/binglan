@@ -246,6 +246,8 @@ public partial class FileBoxWindow
             return;
         }
         RefreshActiveSectionHeader();
+        // Items added to another member (automatic filing, a move) show in its section.
+        RefreshSectionLayout();
 
         if (!IsGrouped)
         {

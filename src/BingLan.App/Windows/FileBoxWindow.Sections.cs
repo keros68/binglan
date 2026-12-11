@@ -25,6 +25,7 @@ public partial class FileBoxWindow
     private readonly ObservableCollection<SectionView> _sectionsBefore = [];
     private readonly ObservableCollection<SectionView> _sectionsAfter = [];
     private Point? _sectionTileDragStart;
+    private string? _sectionSignature;
 
     /// <summary>Whether this group shows its members as stacked sections.</summary>
     internal bool IsSectionLayout => IsGrouped && State.GroupLayout == FileBoxGroupLayout.Sections;
@@ -79,8 +80,13 @@ public partial class FileBoxWindow
         }
     }
 
-    /// <summary>Rebuilds the sections around the active one; does nothing visible in tab layout.</summary>
-    internal void RefreshSectionLayout()
+    /// <summary>
+    /// Rebuilds the sections around the active one; does nothing visible in tab layout. Many
+    /// layout refreshes (edge-dock reveal, expansion) leave the sections as they were, so the
+    /// rebuild runs only when membership, order, the active section, folding or an inactive
+    /// section's items changed, unless <paramref name="force"/> asks for it.
+    /// </summary>
+    internal void RefreshSectionLayout(bool force = false)
     {
         if (SectionStack is null)
         {
@@ -88,6 +94,15 @@ public partial class FileBoxWindow
         }
         SectionsBefore.ItemsSource ??= _sectionsBefore;
         SectionsAfter.ItemsSource ??= _sectionsAfter;
+        var signature = IsSectionLayout
+            ? string.Join("|", _tabs.OrderBy(tab => tab.TabOrder).Select(tab =>
+                $"{tab.Id}:{tab.Title}:{tab.IsSectionCollapsed}:{(tab.Id == State.Id ? "*" : string.Join(",", tab.Items.Select(item => $"{item.Id}{item.Order}{item.Path}")))}"))
+            : string.Empty;
+        if (!force && signature == _sectionSignature)
+        {
+            return;
+        }
+        _sectionSignature = signature;
         _sectionsBefore.Clear();
         _sectionsAfter.Clear();
         if (!IsSectionLayout)
@@ -145,32 +160,9 @@ public partial class FileBoxWindow
                 pending.Add(tile);
             }
         }
-        if (pending.Count > 0)
-        {
-            _ = LoadSectionIconsAsync(pending);
-        }
-    }
-
-    private async Task LoadSectionIconsAsync(IReadOnlyList<FileTile> tiles)
-    {
-        var token = _closeCts.Token;
-        foreach (var tile in tiles)
-        {
-            if (token.IsCancellationRequested)
-            {
-                return;
-            }
-            var mapping = tile.Mapping;
-            var (icon, missing) = await Task.Run(() =>
-            {
-                var gone = FileMappingService.IsMissing(mapping);
-                return (gone ? null : LoadSharedIcon(mapping.Path), gone);
-            }, token).ConfigureAwait(true);
-            tile.Icon = icon;
-            tile.IsMissing = missing;
-            // Activating the section later reuses these, so its tiles do not flicker.
-            _tabIconCache.Store(mapping, icon, missing);
-        }
+        // The same probe the active list uses: shared icon cache, missing-file check and
+        // the shared limiter.
+        _ = ProbeTilesAsync(pending, loadMissingIcons: true);
     }
 
     private SectionView? SectionOf(object? dataContext) => dataContext switch
@@ -187,7 +179,7 @@ public partial class FileBoxWindow
             return;
         }
         section.Tab.IsSectionCollapsed = !section.Tab.IsSectionCollapsed;
-        RefreshSectionLayout();
+        RefreshSectionLayout(force: true);
         NotifyStateChanged();
         e.Handled = true;
     }
@@ -246,12 +238,17 @@ public partial class FileBoxWindow
             var activeTile = _items.FirstOrDefault(item => item.Mapping.Id == mappingId);
             if (activeTile is null
                 || FileList.ItemContainerGenerator.ContainerFromItem(activeTile) is not DependencyObject container
-                || FindVisualChild<System.Windows.Controls.Button>(container) is not { ContextMenu: { } menu } button)
+                || FindVisualChild<System.Windows.Controls.Button>(container) is not { } button)
             {
                 return;
             }
+            // The single-item menu, as a right click on that tile would open it; the menu
+            // takes its item from PlacementTarget, so nothing is set on the shared menu.
+            ClearSelection();
+            var menu = (System.Windows.Controls.ContextMenu)FindResource("FileTileContextMenu");
+            button.ContextMenu = menu;
+            button.BringIntoView();
             menu.PlacementTarget = button;
-            menu.DataContext = activeTile;
             menu.IsOpen = true;
         });
     }
@@ -271,13 +268,22 @@ public partial class FileBoxWindow
             return;
         }
         _sectionTileDragStart = null;
-        if (tile.IsShellEntry || tile.IsMissing)
+        if (SectionOf(tile) is not { } section)
         {
             return;
         }
-        // An inactive section hands over the file only; moving it between sections goes
-        // through activating that section or its item menu.
-        var data = new DataObject(DataFormats.FileDrop, new[] { tile.Path });
+        // Like a tile of the active list: dropped on another section or box it moves there,
+        // dropped elsewhere it hands over the file.
+        var data = new DataObject();
+        data.SetData(InternalBoxDragFormat, new InternalBoxDragPayload(section.Tab.Id, [tile.Mapping.Id]));
+        if (tile.IsShellEntry)
+        {
+            data.SetData(BingLan.App.Dock.DockShortcuts.SystemPlaceDragFormat, new[] { tile.Path });
+        }
+        else if (!tile.IsMissing)
+        {
+            data.SetData(DataFormats.FileDrop, new[] { tile.Path });
+        }
         DragDrop.DoDragDrop((DependencyObject)sender, data, DragDropEffects.Copy | DragDropEffects.Link);
     }
 
@@ -287,7 +293,10 @@ public partial class FileBoxWindow
         {
             return;
         }
-        var accepts = e.Data.GetDataPresent(DataFormats.FileDrop) || GetBoxDragPayload(e) is not null;
+        var payload = GetBoxDragPayload(e);
+        var accepts = payload is not null
+            ? payload.SourceBoxId != section.Tab.Id
+            : e.Data.GetDataPresent(DataFormats.FileDrop);
         section.SetDropTarget(accepts);
         e.Effects = accepts ? DragDropEffects.Link : DragDropEffects.None;
         e.Handled = true;
@@ -301,6 +310,9 @@ public partial class FileBoxWindow
         }
     }
 
+    // Mirrors TabButton_Drop: items from a box move into the section (Ctrl copies), files
+    // dropped from outside are added to it. Handled is set before awaiting so the drop does
+    // not bubble to Window_Drop.
     private async void Section_Drop(object sender, DragEventArgs e)
     {
         if ((sender as FrameworkElement)?.DataContext is not SectionView section)
@@ -308,31 +320,31 @@ public partial class FileBoxWindow
             return;
         }
         section.SetDropTarget(false);
-        e.Handled = true;
-        var target = section.Tab;
+        var targetTab = section.Tab;
         if (GetBoxDragPayload(e) is { } payload)
         {
-            // Items dragged from a box: move them into this section, like the item menu does.
-            var sourceWindow = payload.SourceBoxId == State.Id
-                ? this
-                : OtherBoxes().FirstOrDefault(other => other.State.Id == payload.SourceBoxId);
-            if (sourceWindow is not null && !sourceWindow.IsFolderView)
+            e.Handled = true;
+            if (payload.SourceBoxId == targetTab.Id)
             {
-                var ids = payload.MappingIds.ToHashSet();
-                var tiles = sourceWindow._items.Where(item => ids.Contains(item.Mapping.Id)).ToList();
-                if (tiles.Count > 0)
-                {
-                    sourceWindow.TransferTilesToTab(this, target, tiles);
-                }
+                return;
             }
-            RefreshSectionLayout();
+            var restoreCollapse = BeginExternalDropCleanup();
+            var copyOnly = (e.KeyStates & DragDropKeyStates.ControlKey) != 0;
+            if (ResolveBoxAndTab(payload.SourceBoxId) is { } resolved)
+            {
+                TransferMappingIdsBetweenTabs(resolved.Window, resolved.Tab, this, targetTab, payload.MappingIds, copyOnly);
+            }
+            EndExternalDropCleanup(restoreCollapse);
+            RefreshSectionLayout(force: true);
             return;
         }
-        if (e.Data.GetData(DataFormats.FileDrop) is string[] { Length: > 0 } paths)
+        if (e.Data.GetData(DataFormats.FileDrop) is string[] { Length: > 0 } dropped)
         {
-            var added = await AddMappingsToBoxAsync(target.Id, paths);
-            StatusText.Text = added > 0 ? $"已放进“{target.Title}”{added} 项" : StatusText.Text;
-            RefreshSectionLayout();
+            e.Handled = true;
+            var restoreCollapse = BeginExternalDropCleanup();
+            await AddMappingsWithStatusToBoxAsync(targetTab.Id, dropped);
+            EndExternalDropCleanup(restoreCollapse);
+            RefreshSectionLayout(force: true);
         }
     }
 
