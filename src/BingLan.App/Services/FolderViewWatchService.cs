@@ -23,8 +23,11 @@ internal sealed class FolderViewWatchService : IDisposable
     private readonly HashSet<string> _unavailable = new(StringComparer.OrdinalIgnoreCase);
     private bool _batchScheduled;
     private bool _retryRunning;
-    // Folders handed to Watch whose first check is still running off the UI thread.
-    private readonly HashSet<string> _pending = new(StringComparer.OrdinalIgnoreCase);
+    // Folders handed to Watch whose first check is still running off the UI thread, with
+    // the request number of that check, so a check left over from an earlier request for
+    // the same folder cannot settle the current one.
+    private readonly Dictionary<string, long> _pending = new(StringComparer.OrdinalIgnoreCase);
+    private long _request;
     private bool _disposed;
 
     internal FolderViewWatchService(Dispatcher dispatcher)
@@ -55,47 +58,55 @@ internal sealed class FolderViewWatchService : IDisposable
             _watchers.Remove(folder);
         }
         _unavailable.IntersectWith(wanted);
-        _pending.IntersectWith(wanted);
-        var added = wanted.Where(folder => !_watchers.ContainsKey(folder) && !_unavailable.Contains(folder) && !_pending.Contains(folder)).ToList();
-        _pending.UnionWith(added);
-        _ = ProbeAndWatchAsync(added, reportWhenWatched: false);
+        foreach (var folder in _pending.Keys.Where(folder => !wanted.Contains(folder)).ToList())
+        {
+            _pending.Remove(folder);
+        }
+        foreach (var folder in wanted.Where(folder => !_watchers.ContainsKey(folder)
+            && !_unavailable.Contains(folder) && !_pending.ContainsKey(folder)))
+        {
+            var request = ++_request;
+            _pending[folder] = request;
+            _ = ProbeAndWatchAsync(folder, request);
+        }
     }
 
     /// <summary>
-    /// Checks the folders off the UI thread, since a lost share or a sleeping drive can hold
-    /// the check for the network timeout, then watches the ones that answered. Folders that
-    /// did not answer wait for the retry timer.
+    /// Checks one folder off the UI thread, since a lost share or a sleeping drive can hold
+    /// the check for the network timeout, then watches it if it answered; each folder is
+    /// checked on its own so a slow one holds back no other. Once a watch is in place the
+    /// folder is reported changed, which covers anything that changed while it was being
+    /// checked or while it was away. A folder that did not answer waits for the retry timer.
     /// </summary>
-    private async Task ProbeAndWatchAsync(IReadOnlyList<string> folders, bool reportWhenWatched)
+    /// <param name="request">The pending request number, or null for a retry.</param>
+    private async Task ProbeAndWatchAsync(string folder, long? request)
     {
-        if (folders.Count == 0)
+        bool reachable;
+        try
         {
-            UpdateRetryTimer();
+            reachable = await Task.Run(() => Directory.Exists(folder)).ConfigureAwait(true);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            reachable = false;
+        }
+        var current = request is { } number
+            ? _pending.TryGetValue(folder, out var pendingNumber) && pendingNumber == number
+            : _unavailable.Contains(folder);
+        if (_disposed || !current || _watchers.ContainsKey(folder))
+        {
             return;
         }
-        var reachable = await Task.Run(() => folders.Where(Directory.Exists).ToHashSet(StringComparer.OrdinalIgnoreCase))
-            .ConfigureAwait(true);
-        foreach (var folder in folders)
+        _pending.Remove(folder);
+        if (reachable && CreateWatcher(folder) is { } watcher)
         {
-            var stillWanted = reportWhenWatched ? _unavailable.Contains(folder) : _pending.Remove(folder);
-            if (_disposed || !stillWanted || _watchers.ContainsKey(folder))
-            {
-                continue;
-            }
-            if (reachable.Contains(folder) && CreateWatcher(folder) is { } watcher)
-            {
-                _watchers[folder] = watcher;
-                _unavailable.Remove(folder);
-                if (reportWhenWatched)
-                {
-                    // The folder came back: show its contents now.
-                    FolderChanged?.Invoke(folder);
-                }
-            }
-            else
-            {
-                _unavailable.Add(folder);
-            }
+            _watchers[folder] = watcher;
+            _unavailable.Remove(folder);
+            FolderChanged?.Invoke(folder);
+        }
+        else
+        {
+            _unavailable.Add(folder);
         }
         UpdateRetryTimer();
     }
@@ -115,7 +126,8 @@ internal sealed class FolderViewWatchService : IDisposable
     {
         try
         {
-            await ProbeAndWatchAsync(_unavailable.ToList(), reportWhenWatched: true).ConfigureAwait(true);
+            await Task.WhenAll(_unavailable.ToList().Select(folder => ProbeAndWatchAsync(folder, request: null)))
+                .ConfigureAwait(true);
         }
         finally
         {
