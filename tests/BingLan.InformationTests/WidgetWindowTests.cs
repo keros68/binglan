@@ -407,6 +407,60 @@ internal static class WidgetWindowTests
         }
     }
 
+    public static void PerformanceAndWeatherTilesKeepTheirOwnLayoutFirst()
+    {
+        foreach (var kind in new[] { DesktopComponentKind.Performance, DesktopComponentKind.Weather })
+        {
+            var experience = DesktopExperienceRules.CreateDefault();
+            var component = experience.GetComponent(kind);
+            component.IsVisible = true;
+            component.Tile = CardTile.Standard;
+            component.TileStyle = 0;
+            component.Placement.Left = 80d;
+            component.Placement.Top = 80d;
+            var sampler = new FakeSamplingService();
+            var window = new InformationWidgetWindow(
+                new InformationWidgetState(),
+                sampler,
+                new WeatherService(new StubHttpMessageHandler()),
+                experience,
+                kind);
+            window.ApplyPlacement(component.Placement, false);
+            ShowAndPump(window);
+            try
+            {
+                var tileHost = Require<ContentControl>(window, "TileHost");
+                var panel = Require<Border>(window, kind == DesktopComponentKind.Performance ? "PerformanceCard" : "WeatherCard");
+                var (width, height) = CardTileRules.Size(CardTile.Standard, 1d);
+                Assert(Math.Abs(window.ActualWidth - width) < 1d && Math.Abs(window.ActualHeight - height) < 1d,
+                    $"{kind} 标准档应为 {width:0}×{height:0}");
+                Assert(panel.IsVisible && !tileHost.IsVisible, $"{kind} 标准档样式一沿用原有排版");
+
+                component.TileStyle = 1;
+                window.ApplyDesktopExperience(experience);
+                sampler.Emit(new PerformanceSnapshot(91d, 40d, 2048d, 4096d, DateTimeOffset.Now));
+                Pump();
+                Assert(tileHost.IsVisible && !panel.IsVisible, $"{kind} 标准档新样式由格子排版显示");
+
+                component.Tile = CardTile.Small;
+                component.TileStyle = 0;
+                window.ApplyDesktopExperience(experience);
+                Pump();
+                Assert(tileHost.IsVisible && Math.Abs(window.ActualWidth - CardTileRules.CellSize) < 1d, $"{kind} 小档用格子排版");
+
+                window.ContextMenu.RaiseEvent(new RoutedEventArgs(ContextMenu.OpenedEvent, window.ContextMenu));
+                var sizes = window.ContextMenu.Items.OfType<MenuItem>().Single(item => Equals(item.Header, "尺寸"));
+                Assert(sizes.Items.Count == 3, $"{kind} 暂时只有自由尺寸、小档和标准档");
+            }
+            finally
+            {
+                window.CanClose = true;
+                window.Close();
+                Pump();
+            }
+        }
+    }
+
     public static void ScaledWeatherMinHeightKeepsDetailsInsideCard()
     {
         var experience = DesktopExperienceRules.CreateDefault();

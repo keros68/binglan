@@ -363,7 +363,7 @@ public partial class InformationWidgetWindow : WidgetWindowBase
             : VerticalAlignment.Top;
         ApplyWeatherFit();
         ApplyWeatherTypography(weather);
-        ApplyTileLayout(timeDate, showTimeDate);
+        ApplyTileLayout(showTimeDate || showPerformance || showWeather);
         UpdateClock();
         RefreshMinimumSizeFloor();
     }
@@ -1132,6 +1132,7 @@ public partial class InformationWidgetWindow : WidgetWindowBase
         RamBarScale.ScaleX = PerformanceSamplingRules.ClampPercent(snapshot.MemoryPercent) / 100d;
         UploadValueText.Text = PerformanceSamplingRules.FormatRate(snapshot.UploadBytesPerSecond);
         DownloadValueText.Text = PerformanceSamplingRules.FormatRate(snapshot.DownloadBytesPerSecond);
+        OnTilePerformance(snapshot);
     }
 
     public void RefreshConfiguredValues(bool refreshWeather)
@@ -1318,6 +1319,7 @@ public partial class InformationWidgetWindow : WidgetWindowBase
             WeatherStatus.Failed => $"刷新失败：{snapshot.ErrorMessage}",
             _ => ""
         });
+        OnTileWeather(snapshot);
     }
 
     private void SetWeatherStatusText(string text)

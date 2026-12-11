@@ -46,8 +46,16 @@ internal static class CardTileTests
             && CardTileRules.StyleCount(DesktopComponentKind.TimeDate, CardTile.Large) == 5
             && !CardTileRules.UsesClockLayout(DesktopComponentKind.TimeDate, CardTile.Small, 0),
             "时间卡小档 6 种、大档 5 种样式");
-        Check(CardTileRules.StyleCount(DesktopComponentKind.Weather, CardTile.Standard) == 2,
-            "天气与性能卡每档 2 种样式");
+        Check(CardTileRules.StyleCount(DesktopComponentKind.Weather, CardTile.Standard) == 2
+            && CardTileRules.StyleCount(DesktopComponentKind.Performance, CardTile.Standard) == 3
+            && CardTileRules.StyleCount(DesktopComponentKind.Performance, CardTile.Small) == 2
+            && CardTileRules.UsesCardLayout(DesktopComponentKind.Performance, CardTile.Standard, 0)
+            && !CardTileRules.UsesCardLayout(DesktopComponentKind.Weather, CardTile.Small, 0),
+            "天气与性能卡的标准档先保留原有排版，再加新样式");
+        Check(!CardTileRules.SupportsTile(DesktopComponentKind.Weather, CardTile.Large)
+            && CardTileRules.Clamp(DesktopComponentKind.Performance, CardTile.Large) == CardTile.Standard
+            && CardTileRules.SupportsTile(DesktopComponentKind.TimeDate, CardTile.Large),
+            "天气与性能卡暂时只有小档和标准档");
         Check(CardTileRules.InitialStyle(DesktopComponentKind.TimeDate, CardTile.Standard, ClockLayoutPreset.DatePoster) == 2,
             "时间卡进入标准档时沿用当前时钟排版");
         Check(CardTileRules.InitialStyle(DesktopComponentKind.Weather, CardTile.Standard, ClockLayoutPreset.DatePoster) == 0,
@@ -55,7 +63,7 @@ internal static class CardTileTests
 
         var weather = new DesktopComponentState { Kind = DesktopComponentKind.Weather, Tile = CardTile.Large, TileStyle = 5 };
         CardTileRules.Normalize(weather);
-        Check(weather.Tile == CardTile.Large && weather.TileStyle == 0, "越界样式应回落到样式一");
+        Check(weather.Tile == CardTile.Standard && weather.TileStyle == 0, "不支持的档位回到标准档，越界样式回落到样式一");
         var todo = new DesktopComponentState { Kind = DesktopComponentKind.Todo, Tile = CardTile.Small, TileStyle = 1 };
         CardTileRules.Normalize(todo);
         Check(todo.Tile is null && todo.TileStyle == 0, "不支持格子的卡片应清除档位");
@@ -105,13 +113,13 @@ internal static class CardTileTests
             var store = new LocalStateStore(tempDir);
             var state = store.Load();
             var weather = state.DesktopExperience.GetComponent(DesktopComponentKind.Weather);
-            weather.Tile = CardTile.Large;
+            weather.Tile = CardTile.Standard;
             weather.TileStyle = 1;
             state.DesktopExperience.CardScale = 1.25d;
             store.Save(state);
             var reloaded = store.Load();
             var again = reloaded.DesktopExperience.GetComponent(DesktopComponentKind.Weather);
-            Check(again.Tile == CardTile.Large && again.TileStyle == 1 && reloaded.DesktopExperience.CardScale == 1.25d,
+            Check(again.Tile == CardTile.Standard && again.TileStyle == 1 && reloaded.DesktopExperience.CardScale == 1.25d,
                 "档位、样式与卡片大小应保存后读回一致");
 
             var package = ThemeRules.Export(reloaded, "格子主题", new ThemeArea(0, 0, 1920, 1040), new Version(1, 3, 0));
@@ -121,7 +129,7 @@ internal static class CardTileTests
             var target = DesktopExperienceRules.CreateDefault();
             ThemeRules.ApplyVisuals(package, target, new ThemeArea(0, 0, 1920, 1040));
             var applied = target.GetComponent(DesktopComponentKind.Weather);
-            Check(applied.Tile == CardTile.Large && applied.TileStyle == 1 && target.CardScale == 1d,
+            Check(applied.Tile == CardTile.Standard && applied.TileStyle == 1 && target.CardScale == 1d,
                 "主题导入应带上档位和样式，不改本机卡片大小");
         }
         finally

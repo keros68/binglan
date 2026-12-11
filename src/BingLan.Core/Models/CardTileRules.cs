@@ -28,6 +28,14 @@ public static class CardTileRules
     public static bool SupportsTiles(DesktopComponentKind kind) =>
         kind is DesktopComponentKind.TimeDate or DesktopComponentKind.Weather or DesktopComponentKind.Performance;
 
+    /// <summary>Weather and performance offer the small and standard tiles; time offers all three.</summary>
+    public static bool SupportsTile(DesktopComponentKind kind, CardTile tile) =>
+        SupportsTiles(kind) && Enum.IsDefined(tile) && (kind == DesktopComponentKind.TimeDate || tile != CardTile.Large);
+
+    /// <summary>The tile a card can take nearest to the one asked for.</summary>
+    public static CardTile Clamp(DesktopComponentKind kind, CardTile tile) =>
+        SupportsTile(kind, tile) ? tile : CardTile.Standard;
+
     public static (int Columns, int Rows) Cells(CardTile tile) => tile switch
     {
         CardTile.Small => (1, 1),
@@ -78,7 +86,16 @@ public static class CardTileRules
                 CardTile.Large => 5,
                 _ => 6
             }
-            : 2;
+            : kind == DesktopComponentKind.Performance && tile == CardTile.Standard ? 3 : 2;
+
+    /// <summary>
+    /// A tile drawn by the card's own free-size layout: the clock card's layouts on the standard
+    /// time tile, and the first style of the standard weather and performance tiles.
+    /// </summary>
+    public static bool UsesCardLayout(DesktopComponentKind kind, CardTile tile, int style) =>
+        kind == DesktopComponentKind.TimeDate
+            ? UsesClockLayout(kind, tile, style)
+            : SupportsTiles(kind) && tile == CardTile.Standard && style == 0;
 
     /// <summary>A standard time tile whose style is one of the clock card's own layouts.</summary>
     public static bool UsesClockLayout(DesktopComponentKind kind, CardTile tile, int style) =>
@@ -111,6 +128,10 @@ public static class CardTileRules
         if (component.Tile is { } tile && (!Enum.IsDefined(tile) || !SupportsTiles(component.Kind)))
         {
             component.Tile = null;
+        }
+        else if (component.Tile is { } kept)
+        {
+            component.Tile = Clamp(component.Kind, kept);
         }
         component.TileStyle = component.Tile is { } current
             ? CoerceStyle(component.Kind, current, component.TileStyle)
