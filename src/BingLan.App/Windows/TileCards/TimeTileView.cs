@@ -89,7 +89,7 @@ internal sealed partial class TimeTileView : Grid
             (CardTile.Small, _) => SmallCentered(hh, mm, date, now, period),
             (CardTile.Standard, 5) => StandardDial(now, hh, mm, date, weekday, lunar, period),
             (CardTile.Standard, 6) => StandardProgress(now, hh, mm, date, weekday, lunar, period),
-            (CardTile.Standard, _) => StandardMonth(now, hh, mm, weekday, lunar, period),
+            (CardTile.Standard, _) => StandardWeek(now, hh, mm, weekday, lunar, period),
             (_, 1) => LargePoster(hh, mm, date, weekday, lunar, period),
             (_, 2) => LargeMonth(now, hh, mm, weekday, lunar, period),
             (_, 3) => LargeDial(now, date, weekday, lunar),

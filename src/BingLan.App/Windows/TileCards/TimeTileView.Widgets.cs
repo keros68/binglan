@@ -1,6 +1,5 @@
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using BingLan.Core.Services;
@@ -43,41 +42,46 @@ internal sealed partial class TimeTileView
         return root;
     }
 
-    // 2×1: the day and time on the left, this month on the right.
-    private UIElement StandardMonth(DateTime now, string hh, string mm, string weekday, string lunar, string? period)
+    // 2×1: the day and time on the left, this week on the right.
+    private UIElement StandardWeek(DateTime now, string hh, string mm, string weekday, string lunar, string? period)
     {
-        var grid = new Grid { Margin = new Thickness(Inset) };
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(112) });
+        var grid = new Grid { Margin = new Thickness(Inset, Inset, Inset + 2, Inset) };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(104) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition());
 
         var left = Frame(margin: default);
         left.Children.Add(Top(Accent(weekday)));
-        var day = Digits(now.Day.ToString(), 64d, "Jost 细", TextAlignment.Left);
+        var day = Digits(now.Day.ToString(), 58d, "Jost 细", TextAlignment.Left);
         day.Margin = new Thickness(-2, 0, 0, 0);
         left.Children.Add(Top(day));
         if (lunar.Length > 0)
         {
             left.Children.Add(Bottom(Text(lunar, 11.5d, secondary: true, TextAlignment.Left, default)));
         }
-        var time = Digits(Join(period, $"{hh}:{mm}"), 22d, "Jost 中粗", TextAlignment.Left);
+        var time = Digits(Join(period, $"{hh}:{mm}"), 20d, "Jost", TextAlignment.Left);
         time.VerticalAlignment = VerticalAlignment.Bottom;
         left.Children.Add(Bottom(time));
         grid.Children.Add(left);
 
-        var right = new DockPanel { Margin = new Thickness(12, 0, 0, 0) };
-        var month = Accent($"{now.Month}月");
-        month.FontSize = 11d;
-        month.Margin = new Thickness(0, 0, 0, 4);
-        right.Children.Add(Top(month));
-        right.Children.Add(MonthGrid(now, withLunar: false));
-        var rule = new Border { BorderBrush = Faded(_primary, 0.14d), BorderThickness = new Thickness(1, 0, 0, 0) };
+        var rule = IceRule(vertical: true);
+        rule.Margin = new Thickness(0, 4, 16, 4);
         Grid.SetColumn(rule, 1);
-        Grid.SetColumn(right, 1);
         grid.Children.Add(rule);
+
+        var right = new DockPanel();
+        var label = Accent("本周");
+        label.FontSize = 11d;
+        label.Margin = new Thickness(0, 0, 0, 4);
+        right.Children.Add(Top(label));
+        var week = CalendarGrid(now, weeks: 1, withLunar: false);
+        week.VerticalAlignment = VerticalAlignment.Top;
+        week.Height = 56d;
+        right.Children.Add(week);
+        Grid.SetColumn(right, 2);
         grid.Children.Add(right);
         return grid;
     }
-
     // 2×1: a dial with the time and date beside it.
     private UIElement StandardDial(DateTime now, string hh, string mm, string date, string weekday, string lunar, string? period)
     {
@@ -115,32 +119,29 @@ internal sealed partial class TimeTileView
         return root;
     }
 
-    // 2×2: weekday, day number and time over this month, each day with its lunar name.
+    // 2×2: day number, weekday and time over this month laid out as six weeks, so every month
+    // fits the same height; each day carries its lunar name.
     private UIElement LargeMonth(DateTime now, string hh, string mm, string weekday, string lunar, string? period)
     {
-        var root = Frame(margin: new Thickness(18));
-        var head = new StackPanel { Orientation = Orientation.Horizontal };
-        var label = Accent(weekday);
-        label.FontSize = 13d;
-        head.Children.Add(label);
+        var root = Frame(margin: new Thickness(20));
+        var head = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
+        var day = Digits(now.Day.ToString(), 42d, "Jost 细", TextAlignment.Left);
+        head.Children.Add(day);
+        var names = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0) };
+        names.Children.Add(Accent(weekday));
         if (lunar.Length > 0)
         {
-            head.Children.Add(Text(lunar, 12d, secondary: true, TextAlignment.Left, new Thickness(10, 0, 0, 0)));
+            names.Children.Add(Text(lunar, 11.5d, secondary: true, TextAlignment.Left, default));
         }
+        var time = Digits(Join(period, $"{hh}:{mm}"), 24d, "Jost 细", TextAlignment.Right);
+        time.VerticalAlignment = VerticalAlignment.Center;
+        DockPanel.SetDock(time, System.Windows.Controls.Dock.Right);
+        head.Children.Add(time);
+        head.Children.Add(names);
         root.Children.Add(Top(head));
-
-        var hero = new DockPanel { Margin = new Thickness(0, 2, 0, 12) };
-        var day = Digits(now.Day.ToString(), 58d, "Jost 细", TextAlignment.Left);
-        hero.Children.Add(day);
-        var time = Digits(Join(period, $"{hh}:{mm}"), 30d, "Jost 中粗", TextAlignment.Right);
-        time.HorizontalAlignment = HorizontalAlignment.Right;
-        time.VerticalAlignment = VerticalAlignment.Bottom;
-        hero.Children.Add(time);
-        root.Children.Add(Top(hero));
-        root.Children.Add(MonthGrid(now, withLunar: _showLunar));
+        root.Children.Add(CalendarGrid(now, weeks: 6, withLunar: _showLunar));
         return root;
     }
-
     // 2×2: a large dial with the weekday and date under it.
     private UIElement LargeDial(DateTime now, string date, string weekday, string lunar)
     {
@@ -241,38 +242,46 @@ internal sealed partial class TimeTileView
         Effect = _shadow
     };
 
-    /// <summary>This month from Monday, today in the accent colour, weekends and other months dimmed.</summary>
-    private UniformGrid MonthGrid(DateTime now, bool withLunar)
+    /// <summary>
+    /// Weeks from Monday: the whole month as six rows, or this week as one. Today is filled with
+    /// the accent; weekends and days outside the month are dimmed.
+    /// </summary>
+    private Grid CalendarGrid(DateTime now, int weeks, bool withLunar)
     {
-        var first = new DateTime(now.Year, now.Month, 1);
-        var offset = ((int)first.DayOfWeek + 6) % 7;
-        var days = offset + DateTime.DaysInMonth(now.Year, now.Month);
-        var rows = (days + 6) / 7;
-        var grid = new UniformGrid { Columns = 7, Rows = rows + 1, VerticalAlignment = VerticalAlignment.Top };
-        foreach (var name in MondayFirst)
+        var start = weeks == 1
+            ? now.Date.AddDays(-(((int)now.DayOfWeek + 6) % 7))
+            : new DateTime(now.Year, now.Month, 1).AddDays(-(((int)new DateTime(now.Year, now.Month, 1).DayOfWeek + 6) % 7));
+        var grid = new Grid();
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        for (var row = 0; row < weeks; row++)
         {
-            var head = Text(name.ToString(), 10d, secondary: true, TextAlignment.Center, default);
+            grid.RowDefinitions.Add(new RowDefinition());
+        }
+        for (var column = 0; column < 7; column++)
+        {
+            grid.ColumnDefinitions.Add(new ColumnDefinition());
+            var head = Text(MondayFirst[column].ToString(), 10d, secondary: true, TextAlignment.Center, new Thickness(0, 0, 0, 3));
             head.FontWeight = FontWeights.SemiBold;
+            Grid.SetColumn(head, column);
             grid.Children.Add(head);
         }
-        for (var i = 0; i < rows * 7; i++)
+        for (var i = 0; i < weeks * 7; i++)
         {
-            var day = first.AddDays(i - offset);
+            var day = start.AddDays(i);
             var today = day == now.Date;
-            var inMonth = day.Month == now.Month;
-            var cell = new StackPanel();
-            var number = Digits(day.Day.ToString(), withLunar ? 13d : 12.5d, "Jost 中粗", TextAlignment.Center);
+            var inMonth = weeks == 1 || day.Month == now.Month;
+            var cell = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            var number = Digits(day.Day.ToString(), weeks == 1 ? 15d : 13d, "Jost", TextAlignment.Center);
             cell.Children.Add(number);
             TextBlock? lunarText = null;
             if (withLunar)
             {
-                lunarText = Text(LunarDayText.For(day), 8.5d, secondary: true, TextAlignment.Center, new Thickness(0, 1, 0, 0));
+                lunarText = Text(LunarDayText.For(day), 10d, secondary: true, TextAlignment.Center, new Thickness(0, 1, 0, 0));
                 cell.Children.Add(lunarText);
             }
             var badge = new Border
             {
-                Margin = new Thickness(1.5d, 1d, 1.5d, 1d),
-                Padding = new Thickness(0, withLunar ? 2 : 1.5d, 0, withLunar ? 2 : 1.5d),
+                Margin = new Thickness(1.5d),
                 CornerRadius = new CornerRadius(8),
                 Child = cell
             };
@@ -295,11 +304,27 @@ internal sealed partial class TimeTileView
             {
                 number.Foreground = _secondary;
             }
+            Grid.SetRow(badge, 1 + i / 7);
+            Grid.SetColumn(badge, i % 7);
             grid.Children.Add(badge);
         }
         return grid;
     }
 
+    /// <summary>A 1-DIP ice-blue line that fades out at both ends.</summary>
+    private Border IceRule(bool vertical)
+    {
+        var faded = _accent is SolidColorBrush { Color: var ink } ? Color.FromArgb(0, ink.R, ink.G, ink.B) : Colors.Transparent;
+        var solid = _accent is SolidColorBrush { Color: var full } ? full : Colors.DeepSkyBlue;
+        var brush = new LinearGradientBrush(
+            new GradientStopCollection { new(faded, 0d), new(solid, 0.5d), new(faded, 1d) },
+            new Point(0, 0),
+            vertical ? new Point(0, 1) : new Point(1, 0));
+        brush.Freeze();
+        return vertical
+            ? new Border { Width = 1d, Background = brush, Opacity = 0.8d }
+            : new Border { Height = 1d, Background = brush, Opacity = 0.8d };
+    }
     private FrameworkElement DayProgress(DateTime now, bool compact)
     {
         var share = (now.Hour * 60 + now.Minute) / 1440d;

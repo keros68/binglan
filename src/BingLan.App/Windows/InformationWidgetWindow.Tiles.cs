@@ -195,7 +195,7 @@ public partial class InformationWidgetWindow
 
     private static string TimeStyleName(CardTile tile, int style) => (tile, style) switch
     {
-        (CardTile.Standard, 4) => "日期与本月",
+        (CardTile.Standard, 4) => "日期与本周",
         (CardTile.Standard, 5) => "表盘与日期",
         (CardTile.Standard, 6) => "大数字与今日进度",
         (CardTile.Standard, _) => ClockLayoutRules.GetDisplayName((ClockLayoutPreset)style),
