@@ -268,7 +268,9 @@ internal sealed partial class DockControlCenterPanel
                 Opacity = 0.72,
                 Foreground = _menu.TextBrush,
                 TextTrimming = TextTrimming.CharacterEllipsis,
-                MaxWidth = 100
+                MaxWidth = 100,
+                // Left, or a short status is centred under a wider title once MaxWidth applies.
+                HorizontalAlignment = HorizontalAlignment.Left
             });
         }
         var row = new DockPanel();

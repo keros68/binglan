@@ -26,6 +26,23 @@ public partial class IceBlueDockWindow
 
     private long _controlCenterClosedAt;
     private TrayPanelWindow? _trayPanel;
+    private bool _nativeTrayShown;
+
+    /// <summary>
+    /// Keeps the Dock shown while Windows' tray panel it opened is up. The window lookup runs
+    /// only after such an open, not on every reveal check.
+    /// </summary>
+    private bool NativeTrayShownFromDock
+    {
+        get
+        {
+            if (_nativeTrayShown && !BingLan.App.Taskbar.TrayOverflowController.IsVisible)
+            {
+                _nativeTrayShown = false;
+            }
+            return _nativeTrayShown;
+        }
+    }
 
     /// <summary>The app services behind the tiles; the button shows only when this is set.</summary>
     internal IDockControlCenterServices? ControlCenterServices { get; set; }
@@ -75,7 +92,7 @@ public partial class IceBlueDockWindow
             services,
             () => DockStateChanged?.Invoke(),
             message => CommandFailed?.Invoke(message),
-            () => OpenTrayPanel(anchor, services));
+            () => _ = OpenTraySurfaceAsync(anchor, services));
         menu.Closed += (_, _) =>
         {
             if (Mouse.LeftButton == MouseButtonState.Pressed && anchor.IsMouseOver)
@@ -87,10 +104,56 @@ public partial class IceBlueDockWindow
     }
 
     /// <summary>
-    /// Opens the same tray panel the top bar uses, next to the control center button, for
-    /// people who keep the top bar off. It takes the Dock's colours and closes when it loses focus.
+    /// Shows the tray icons next to the control center button. A bottom Dock moves Windows' own
+    /// "hidden icons" panel there, which needs no read of the icons first and so does not bring
+    /// the taskbar out; otherwise, or when that fails, BingLan's own tray panel opens instead.
     /// </summary>
-    private void OpenTrayPanel(Button anchor, IDockControlCenterServices services)
+    private async Task OpenTraySurfaceAsync(Button anchor, IDockControlCenterServices services)
+    {
+        if (_closing || !anchor.IsLoaded || _appBar?.Monitor is not { } monitor)
+        {
+            return;
+        }
+        var loadHiddenIcons = true;
+        if (CurrentEdge == DockEdge.Bottom && PresentationSource.FromVisual(anchor) is not null)
+        {
+            var scale = VisualTreeHelper.GetDpi(anchor);
+            var workArea = DockAppBarController.GetLiveWorkingArea(monitor);
+            if (!workArea.HasArea) workArea = monitor.Bounds;
+            var origin = anchor.PointToScreen(new Point());
+            var end = anchor.PointToScreen(new Point(anchor.ActualWidth, anchor.ActualHeight));
+            var spec = new BingLan.App.Taskbar.TrayOverflowAnchor(
+                new PixelRect((int)Math.Round(origin.X), (int)Math.Round(origin.Y), (int)Math.Round(end.X), (int)Math.Round(end.Y)),
+                workArea,
+                (int)Math.Round(TrayPanelGapDip * scale.DpiScaleY),
+                (int)Math.Round(TrayPanelGapDip * scale.DpiScaleX),
+                PreferAbove: true,
+                AlignRight: true);
+            switch (await services.Environment.OpenAnchoredTrayOverflowAsync(spec))
+            {
+                case NativeTrayOverflowOpenResult.Opened:
+                    _nativeTrayShown = true;
+                    return;
+                case NativeTrayOverflowOpenResult.Closed:
+                case NativeTrayOverflowOpenResult.Busy:
+                case NativeTrayOverflowOpenResult.Failed:
+                    return;
+                case NativeTrayOverflowOpenResult.FallbackWithoutHiddenSync:
+                    loadHiddenIcons = false;
+                    break;
+            }
+        }
+        if (!_closing && anchor.IsLoaded)
+        {
+            OpenTrayPanel(anchor, services, loadHiddenIcons);
+        }
+    }
+
+    /// <summary>
+    /// Opens the same tray panel the top bar uses, next to the control center button. It takes
+    /// the Dock's colours and closes when it loses focus.
+    /// </summary>
+    private void OpenTrayPanel(Button anchor, IDockControlCenterServices services, bool loadHiddenIcons)
     {
         if (_closing || !anchor.IsLoaded || _appBar?.Monitor is not { } monitor)
         {
@@ -103,7 +166,7 @@ public partial class IceBlueDockWindow
         var highContrast = AccessibilityThemeManager.IsHighContrastEnabled || SystemParameters.HighContrast;
         var panel = new TrayPanelWindow(anchored: true, activateApp: TrayPanelWindow.ActivateTrayAppAsync)
         {
-            LoadHiddenIconsAsync = environment.LoadHiddenTrayIconsAsync,
+            LoadHiddenIconsAsync = loadHiddenIcons ? environment.LoadHiddenTrayIconsAsync : null,
             ReadAttentionProcessIds = environment.ReadActiveAttentionProcessIds,
             OpenWindowsTray = () =>
             {
