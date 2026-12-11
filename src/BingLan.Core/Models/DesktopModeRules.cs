@@ -229,6 +229,23 @@ public static class DesktopModeRules
             : "始终显示，保留底部空间";
     }
 
+    /// <summary>
+    /// 在全局 Dock 设置页提示哪些屏单独设了与全局不同的显示方式；没有则返回 null。
+    /// </summary>
+    public static string? GetScreenDockVisibilityNote(
+        DockVisibilityMode global,
+        IEnumerable<(string Label, DockVisibilityMode? Mode)> screens)
+    {
+        ArgumentNullException.ThrowIfNull(screens);
+        var differing = screens
+            .Where(screen => screen.Mode is { } mode && mode != global)
+            .Select(screen => $"{screen.Label}单独设为“{(screen.Mode == DockVisibilityMode.SmartHide ? "智能隐藏" : "始终显示")}”")
+            .ToList();
+        return differing.Count == 0
+            ? null
+            : $"{string.Join("，", differing)}，不随这里变化；可在多屏设置中改为“跟随全局”。";
+    }
+
     public static string GetTaskbarName(TaskbarMode mode) => mode switch
     {
         TaskbarMode.Transparent => "透明",

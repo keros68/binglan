@@ -3810,6 +3810,23 @@ public partial class SettingsWindow : Window
         DockMaximizeReleaseRow.Description = DockEdgeWording.MaximizeReleaseDescription(edge);
         AutomationProperties.SetName(DockMaximizeReleaseCheckBox, DockEdgeWording.MaximizeReleaseHeader(edge));
     }
+    // 每屏独立桌面下某块屏单独设了显示方式时，这里的全局选项管不到它，需在此说明。
+    private void RefreshDockScreenVisibilityNote()
+    {
+        if (DockVisibilityRow is null)
+        {
+            return;
+        }
+        var bridge = _maintenance.MultiScreen;
+        DockVisibilityRow.Description = bridge?.IsEnabled() == true
+            ? DesktopModeRules.GetScreenDockVisibilityNote(
+                _dockState.VisibilityMode,
+                bridge.GetScreens()
+                    .Where(screen => screen.IsConnected)
+                    .Select(screen => (screen.DisplayLabel, bridge.GetSurfacePreferences(screen.MonitorKey)?.DockVisibilityMode)))
+            : null;
+    }
+
     private void LoadDockSettings()
     {
         _loadingDock = true;
@@ -3822,6 +3839,7 @@ public partial class SettingsWindow : Window
                 _dockState.VisibilityMode == DockVisibilityMode.ReserveWorkArea;
             DockSmartHideRadio.IsChecked =
                 _dockState.VisibilityMode == DockVisibilityMode.SmartHide;
+            RefreshDockScreenVisibilityNote();
             DockIconSizeSlider.Value = _dockState.IconSize;
             DockAutoIconSizeCheckBox.IsChecked = _dockState.AutoIconSize;
             DockHoverWindowPreviewCheckBox.IsChecked = _dockState.HoverWindowPreview;
@@ -4020,6 +4038,7 @@ public partial class SettingsWindow : Window
         _dockState.HoverWindowPreview = DockHoverWindowPreviewCheckBox.IsChecked == true;
         DockAutoHideAlwaysRow.IsEnabled = DockRevealOnAttentionRow.IsEnabled =
             _dockState.VisibilityMode == DockVisibilityMode.SmartHide;
+        RefreshDockScreenVisibilityNote();
         if (DockRevealModeComboBox?.SelectedItem is ComboBoxItem { Tag: string revealTag }
             && Enum.TryParse<DockRevealMode>(revealTag, out var revealMode))
         {

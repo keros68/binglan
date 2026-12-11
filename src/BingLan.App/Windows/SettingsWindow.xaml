@@ -1691,7 +1691,7 @@
                                             <ComboBoxItem Content="右侧" Tag="Right"/>
                                         </ComboBox>
                                     </local:SettingsRow>
-                                    <local:SettingsRow Header="显示方式" local:SettingsSearch.Keywords="自动隐藏 智能隐藏 保留底部">
+                                    <local:SettingsRow x:Name="DockVisibilityRow" Header="显示方式" local:SettingsSearch.Keywords="自动隐藏 智能隐藏 保留底部">
                                         <Border Style="{StaticResource SegmentHostStyle}">
                                             <StackPanel Orientation="Horizontal">
                                                 <RadioButton x:Name="DockReserveRadio" GroupName="DockVisibility" Style="{StaticResource SegmentRadioStyle}"

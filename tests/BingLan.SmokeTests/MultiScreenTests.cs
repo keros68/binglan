@@ -547,6 +547,13 @@ internal static class MultiScreenTests
         Check(DesktopModeRules.TopBarDuplicatesCard(modules, DesktopComponentKind.Weather)
               && !DesktopModeRules.TopBarDuplicatesCard(modules, DesktopComponentKind.TimeDate),
             "只隐藏顶栏确实启用的重复数据卡片");
+
+        var dockNote = DesktopModeRules.GetScreenDockVisibilityNote(DockVisibilityMode.ReserveWorkArea,
+            [("主屏", null), ("副屏 A", DockVisibilityMode.ReserveWorkArea), ("副屏 B", DockVisibilityMode.SmartHide)]);
+        Check(dockNote is not null && dockNote.Contains("副屏 B单独设为“智能隐藏”") && !dockNote.Contains("副屏 A") && !dockNote.Contains("主屏")
+            && DesktopModeRules.GetScreenDockVisibilityNote(DockVisibilityMode.SmartHide,
+                [("主屏", null), ("副屏 B", DockVisibilityMode.SmartHide)]) is null,
+            "全局 Dock 页只提示与全局不同的逐屏显示方式");
     }
 
     private static void TestFollowGlobalSurfaceSwitches()
