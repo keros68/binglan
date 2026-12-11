@@ -3569,8 +3569,12 @@ internal static class Program
             var addItems = importButton.ContextMenu?.Items.OfType<MenuItem>().ToList() ?? [];
             Assert(
                 addItems.Select(item => item.Header?.ToString()).SequenceEqual(
-                    ["选择文件…", "选择文件夹…", "导入桌面项目（用户与公共桌面）", "添加系统入口"]),
-                "桌面分组盒加号没有打开文件、文件夹、桌面导入和系统入口菜单");
+                    ["选择文件…", "选择文件夹…", "导入桌面项目（用户与公共桌面）", "添加系统入口", "新建文件收纳盒", "框选新建文件收纳盒…"]),
+                "桌面分组盒加号没有打开文件、文件夹、桌面导入、系统入口与新建收纳盒菜单");
+            NewWidgetKind? requestedKind = null;
+            window.NewWidgetRequested += kind => requestedKind = kind;
+            addItems.Single(item => Equals(item.Header, "新建文件收纳盒")).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Assert(requestedKind == NewWidgetKind.FileBox, "加号菜单的“新建文件收纳盒”应请求新建文件收纳盒");
             importButton.ContextMenu!.IsOpen = false;
             var organizeRequested = false;
             window.OrganizeDesktopRequested += () => organizeRequested = true;

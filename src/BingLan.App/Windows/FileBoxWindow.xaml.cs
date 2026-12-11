@@ -2156,6 +2156,11 @@ public partial class FileBoxWindow : WidgetWindowBase
         }
     }
 
+    // “+”是用户找“新建盒子”时最先看的地方，这里和卡片右键菜单的「新建」走同一入口。
+    private void NewFileBox_Click(object sender, RoutedEventArgs e) => RequestNewWidget(NewWidgetKind.FileBox);
+
+    private void MarqueeNewFileBox_Click(object sender, RoutedEventArgs e) => RequestMarqueeFileBox();
+
     private async void AddSystemEntryMyComputer_Click(object sender, RoutedEventArgs e) =>
         await AddSystemEntryAsync(MyComputerEntry, "此电脑");
 

@@ -612,6 +612,9 @@
                                     <MenuItem Header="下载" Click="AddSystemEntryDownloads_Click"/>
                                     <MenuItem Header="桌面" Click="AddSystemEntryDesktop_Click"/>
                                 </MenuItem>
+                                <Separator/>
+                                <MenuItem Header="新建文件收纳盒" Click="NewFileBox_Click"/>
+                                <MenuItem Header="框选新建文件收纳盒…" Click="MarqueeNewFileBox_Click"/>
                             </ContextMenu>
                         </Button.ContextMenu>
                     </Button>
