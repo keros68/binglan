@@ -419,6 +419,16 @@ internal static class ShellSurfaceTests
             pump();
             Assert(!DockControlCenterRules.EffectiveSmall(state).Contains(DockControlCenterRules.Lock) && saved == 2,
                 "编辑时移除的磁贴应写回并保存");
+            var screenshot = Find("截图");
+            screenshot.RaiseEvent(new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice,
+                PresentationSource.FromVisual(screenshot) ?? PresentationSource.FromVisual(dock)!, 0, System.Windows.Input.Key.Right)
+            {
+                RoutedEvent = System.Windows.Input.Keyboard.KeyDownEvent
+            });
+            pump();
+            AssertSequence(["projection", "screenshot", "show-desktop"], DockControlCenterRules.EffectiveSmall(state),
+                "编辑时方向键应把磁贴往后挪一格并保存");
+            Assert(saved == 3, "键盘排序应保存");
             menu.GetType().GetProperty("IsOpen", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(menu, false);
             pump();
         }
@@ -430,6 +440,9 @@ internal static class ShellSurfaceTests
             dock.ControlCenterServices = null;
             apply.Invoke(dock, [apps]);
         }
+
+        static void AssertSequence(IReadOnlyList<string> expected, IEnumerable<string> actual, string message) =>
+            Assert(expected.SequenceEqual(actual), $"{message}：{string.Join(",", actual)}");
 
         static void Click(FrameworkElement element) =>
             element.RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(

@@ -374,28 +374,31 @@ internal sealed partial class DockControlCenterPanel
             Padding = padding,
             Margin = new Thickness(3),
             Height = height,
-            Cursor = Cursors.Hand,
+            Cursor = _editing ? Cursors.SizeAll : Cursors.Hand,
             Child = content,
-            Focusable = true
+            Focusable = true,
+            Tag = id
         };
         AutomationProperties.SetName(tile, name);
-        tile.MouseLeftButtonUp += (_, e) =>
+        if (!_editing)
         {
-            e.Handled = true;
-            Activate(id);
-        };
-        tile.KeyDown += (_, e) =>
-        {
-            if (e.Key is Key.Enter or Key.Space)
+            tile.MouseLeftButtonUp += (_, e) =>
             {
                 e.Handled = true;
                 Activate(id);
-            }
-        };
-        if (!_editing)
-        {
+            };
+            tile.KeyDown += (_, e) =>
+            {
+                if (e.Key is Key.Enter or Key.Space)
+                {
+                    e.Handled = true;
+                    Activate(id);
+                }
+            };
             return tile;
         }
+
+        WireReorder(tile, id);
 
         var grid = new Grid();
         grid.Children.Add(tile);
@@ -431,23 +434,165 @@ internal sealed partial class DockControlCenterPanel
         return grid;
     }
 
-    private void Activate(string id)
+    private string? _dragId;
+    private Point _dragStart;
+    private bool _dragging;
+    private Border? _dropTarget;
+
+    /// <summary>
+    /// In edit mode a tile is dragged onto another tile of its row to take that place; arrow
+    /// keys move a focused tile one place.
+    /// </summary>
+    private void WireReorder(Border tile, string id)
     {
-        if (_editing)
+        tile.MouseLeftButtonDown += (_, e) =>
         {
-            // In edit mode a click moves the tile one place earlier in its row.
-            var row = DockControlCenterRules.EffectiveLarge(_state).Contains(id)
-                ? DockControlCenterRules.EffectiveLarge(_state)
-                : DockControlCenterRules.EffectiveSmall(_state);
-            var index = row.ToList().IndexOf(id);
-            if (index > 0 && DockControlCenterRules.Move(_state, id, index - 1))
+            e.Handled = true;
+            _dragId = id;
+            _dragStart = e.GetPosition(_root);
+            _dragging = false;
+            tile.CaptureMouse();
+        };
+        tile.MouseMove += (_, e) =>
+        {
+            if (_dragId != id || !tile.IsMouseCaptured)
             {
-                _layoutChanged();
-                Render();
+                return;
             }
+            var position = e.GetPosition(_root);
+            if (!_dragging && (position - _dragStart).Length < SystemParameters.MinimumHorizontalDragDistance * 2)
+            {
+                return;
+            }
+            _dragging = true;
+            tile.Opacity = 0.6;
+            ShowDropTarget(TileAt(position) is { } target && target != tile && SameRow(id, (string)target.Tag) ? target : null);
+        };
+        tile.MouseLeftButtonUp += (_, e) =>
+        {
+            e.Handled = true;
+            var target = _dragging ? _dropTarget : null;
+            EndDrag(tile);
+            if (target is { Tag: string targetId })
+            {
+                MoveTile(id, IndexInRow(targetId));
+            }
+        };
+        tile.LostMouseCapture += (_, _) => EndDrag(tile);
+        tile.KeyDown += (_, e) =>
+        {
+            var step = e.Key switch
+            {
+                Key.Left or Key.Up => -1,
+                Key.Right or Key.Down => 1,
+                _ => 0
+            };
+            if (step != 0)
+            {
+                e.Handled = true;
+                if (MoveTile(id, IndexInRow(id) + step))
+                {
+                    FocusTile(id);
+                }
+            }
+        };
+    }
+
+    private void EndDrag(Border tile)
+    {
+        _dragId = null;
+        _dragging = false;
+        tile.Opacity = 1;
+        ShowDropTarget(null);
+        if (tile.IsMouseCaptured)
+        {
+            tile.ReleaseMouseCapture();
+        }
+    }
+
+    private void ShowDropTarget(Border? target)
+    {
+        if (ReferenceEquals(_dropTarget, target))
+        {
             return;
         }
+        if (_dropTarget is { } previous)
+        {
+            previous.BorderThickness = new Thickness(0);
+        }
+        _dropTarget = target;
+        if (target is not null)
+        {
+            target.BorderBrush = _menu.TextBrush;
+            target.BorderThickness = new Thickness(1.5);
+        }
+    }
 
+    private Border? TileAt(Point position)
+    {
+        var hit = _root.InputHitTest(position) as DependencyObject;
+        while (hit is not null && !ReferenceEquals(hit, _root))
+        {
+            if (hit is Border { Tag: string } border)
+            {
+                return border;
+            }
+            hit = VisualTreeHelper.GetParent(hit);
+        }
+        return null;
+    }
+
+    private bool SameRow(string first, string second)
+    {
+        var large = DockControlCenterRules.EffectiveLarge(_state);
+        return large.Contains(first) == large.Contains(second);
+    }
+
+    private int IndexInRow(string id)
+    {
+        var large = DockControlCenterRules.EffectiveLarge(_state);
+        return (large.Contains(id) ? large : DockControlCenterRules.EffectiveSmall(_state)).ToList().IndexOf(id);
+    }
+
+    private bool MoveTile(string id, int index)
+    {
+        if (index < 0 || !DockControlCenterRules.Move(_state, id, index))
+        {
+            return false;
+        }
+        _layoutChanged();
+        Render();
+        return true;
+    }
+
+    private void FocusTile(string id) =>
+        _root.Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+        {
+            foreach (var border in Descendants(_root).OfType<Border>())
+            {
+                if (border.Tag is string tag && tag == id)
+                {
+                    border.Focus();
+                    return;
+                }
+            }
+        });
+
+    private static IEnumerable<DependencyObject> Descendants(DependencyObject parent)
+    {
+        for (var index = 0; index < VisualTreeHelper.GetChildrenCount(parent); index++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, index);
+            yield return child;
+            foreach (var nested in Descendants(child))
+            {
+                yield return nested;
+            }
+        }
+    }
+
+    private void Activate(string id)
+    {
         switch (id)
         {
             case DockControlCenterRules.Wifi:
@@ -615,7 +760,7 @@ internal sealed partial class DockControlCenterPanel
         var footer = new StackPanel { Margin = new Thickness(6, 6, 6, 2) };
         footer.Children.Add(new TextBlock
         {
-            Text = "点 × 移除，点磁贴往前挪一格，点下面的项目加入。",
+            Text = "拖动磁贴排列顺序（键盘用方向键），点 × 移除，点下面的项目加入。",
             FontSize = 11,
             Opacity = 0.72,
             TextWrapping = TextWrapping.Wrap,
