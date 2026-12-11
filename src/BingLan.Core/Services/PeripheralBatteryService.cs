@@ -12,51 +12,25 @@ public sealed class PeripheralBatteryService
 
     private readonly Func<CancellationToken, Task<PeripheralBatterySnapshot?>> _readSnapshot;
     private readonly TimeProvider _time;
-    private readonly bool _isCachedSource;
     private readonly object _gate = new();
     private PeripheralBatterySnapshot _snapshot = PeripheralBatterySnapshot.Empty;
     private DateTimeOffset _nextAttemptAt = DateTimeOffset.MinValue;
     private int _consecutiveFailures;
     private Task<PeripheralBatterySnapshot>? _refresh;
 
-    public PeripheralBatteryService(
-        Func<CancellationToken, Task<string?>> read,
-        TimeProvider? time = null)
-    {
-        ArgumentNullException.ThrowIfNull(read);
-        _time = time ?? TimeProvider.System;
-        _isCachedSource = false;
-        _readSnapshot = async cancellationToken =>
-        {
-            var json = await read(cancellationToken).ConfigureAwait(false);
-            cancellationToken.ThrowIfCancellationRequested();
-            if (string.IsNullOrWhiteSpace(json))
-            {
-                throw new JsonException("No BatteryHub output.");
-            }
-            return Parse(json, _time.GetUtcNow());
-        };
-    }
-
     private PeripheralBatteryService(
         Func<CancellationToken, Task<PeripheralBatterySnapshot?>> readSnapshot,
-        TimeProvider? time,
-        bool isCachedSource)
+        TimeProvider? time)
     {
         _readSnapshot = readSnapshot ?? throw new ArgumentNullException(nameof(readSnapshot));
         _time = time ?? TimeProvider.System;
-        _isCachedSource = isCachedSource;
     }
 
-    /// <summary>
-    /// Creates a service backed by a provider that returns <see cref="PeripheralBatterySnapshot"/> directly
-    /// (for example <c>MyFinderBatteryCacheReader.ReadSnapshotAsync</c> or a custom BatteryHub provider).
-    /// </summary>
+    /// <summary>Creates a service backed by a provider that returns snapshots, such as the Windows reader.</summary>
     public static PeripheralBatteryService Create(
         Func<CancellationToken, Task<PeripheralBatterySnapshot?>> readSnapshot,
-        TimeProvider? time = null,
-        bool isCachedSource = false) =>
-        new(readSnapshot, time, isCachedSource);
+        TimeProvider? time = null) =>
+        new(readSnapshot, time);
 
     public PeripheralBatterySnapshot GetSnapshot()
     {
@@ -120,7 +94,7 @@ public sealed class PeripheralBatteryService
                 cancellationToken.ThrowIfCancellationRequested();
                 if (snapshot.Status == PeripheralBatteryStatus.SourceUnavailable)
                 {
-                    PublishFailureLocked(completedAt, snapshot.ErrorMessage, snapshot.IsCachedSource);
+                    PublishFailureLocked(completedAt, snapshot.ErrorMessage);
                     completion.TrySetResult(_snapshot);
                     return;
                 }
@@ -148,13 +122,13 @@ public sealed class PeripheralBatteryService
                 var errorMessage = ex is JsonException
                     ? "外设电量来源返回的数据无效。"
                     : "暂时无法读取外设电量。";
-                PublishFailureLocked(_time.GetUtcNow(), errorMessage, _isCachedSource || _snapshot.IsCachedSource);
+                PublishFailureLocked(_time.GetUtcNow(), errorMessage);
                 completion.TrySetResult(_snapshot);
             }
         }
     }
 
-    private void PublishFailureLocked(DateTimeOffset nowUtc, string? errorMessage, bool isCachedSource)
+    private void PublishFailureLocked(DateTimeOffset nowUtc, string? errorMessage)
     {
         _consecutiveFailures = Math.Min(_consecutiveFailures + 1, 5);
         var delay = TimeSpan.FromTicks(Math.Min(
@@ -168,69 +142,7 @@ public sealed class PeripheralBatteryService
                 : PeripheralBatteryStatus.Stale,
             ErrorMessage = string.IsNullOrWhiteSpace(errorMessage)
                 ? "暂时无法读取外设电量。"
-                : errorMessage,
-            IsCachedSource = _snapshot.IsCachedSource || isCachedSource
+                : errorMessage
         };
     }
-
-    /// <summary>Maps the documented BatteryHub v1.1.1 --json top-level array.</summary>
-    public static PeripheralBatterySnapshot Parse(string json, DateTimeOffset updatedAt)
-    {
-        using var document = JsonDocument.Parse(json);
-        if (document.RootElement.ValueKind != JsonValueKind.Array)
-        {
-            throw new JsonException("BatteryHub output must be an array.");
-        }
-
-        var devices = new List<PeripheralDevice>();
-        var keys = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var element in document.RootElement.EnumerateArray())
-        {
-            if (element.ValueKind != JsonValueKind.Object)
-            {
-                throw new JsonException("BatteryHub device must be an object.");
-            }
-            var key = GetString(element, "key");
-            if (key.Length == 0 || !keys.Add(key))
-            {
-                continue;
-            }
-            var name = GetString(element, "name");
-            devices.Add(new PeripheralDevice(
-                key,
-                name.Length > 0 ? name : "未命名设备",
-                ParseKind(GetString(element, "kind")),
-                GetString(element, "via"),
-                GetPercent(element),
-                GetBool(element, "charging"),
-                GetBool(element, "asleep"),
-                GetBool(element, "connected")));
-        }
-
-        return new PeripheralBatterySnapshot(
-            PeripheralBatteryStatus.Fresh, devices.AsReadOnly(), updatedAt);
-    }
-
-    internal static PeripheralDeviceKind ParseKind(string kind) => kind.ToLowerInvariant() switch
-    {
-        "mouse" => PeripheralDeviceKind.Mouse,
-        "headset" or "headphone" or "earphone" or "earbuds" => PeripheralDeviceKind.Headset,
-        "keyboard" => PeripheralDeviceKind.Keyboard,
-        "gamepad" or "controller" => PeripheralDeviceKind.Gamepad,
-        "phone" => PeripheralDeviceKind.Phone,
-        _ => PeripheralDeviceKind.Other
-    };
-
-    private static string GetString(JsonElement element, string name) =>
-        element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
-            ? value.GetString()?.Trim() ?? string.Empty
-            : string.Empty;
-
-    private static int GetPercent(JsonElement element) =>
-        element.TryGetProperty("percent", out var value) &&
-        value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var percent) &&
-        percent is >= 0 and <= 100 ? percent : -1;
-
-    private static bool GetBool(JsonElement element, string name) =>
-        element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.True;
 }

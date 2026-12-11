@@ -1995,7 +1995,7 @@ public sealed partial class TopBarWindow : Window
         var signature = shown.Count == 0
             ? $"empty:{snapshot.Status}"
             : $"{snapshot.Status}|" + string.Join(";", shown.Select(d =>
-                $"{d.Key}:{d.Kind}:{d.Percent}:{d.Charging}:{d.Asleep}:{d.IsApproximate}:{d.IsCachedReading}"));
+                $"{d.Key}:{d.Kind}:{d.Percent}:{d.Charging}:{d.Asleep}"));
         if (signature == _peripheralSignature)
         {
             return;
@@ -2039,7 +2039,7 @@ public sealed partial class TopBarWindow : Window
             kindIcon.SetResourceReference(TextBlock.ForegroundProperty, "TopBarInkBrush");
             group.Children.Add(kindIcon);
             var value = CreateValueText();
-            value.Text = TopBarModuleRules.FormatPeripheralPercent(device.Percent, device.IsApproximate);
+            value.Text = TopBarModuleRules.FormatPeripheralPercent(device.Percent);
             value.Margin = new Thickness(0, 0, 0, 1);
             group.Children.Add(value);
             _peripheralRoot.Children.Add(group);
@@ -2097,8 +2097,7 @@ public sealed partial class TopBarWindow : Window
             Text = snapshot.Status switch
             {
                 PeripheralBatteryStatus.SourceUnavailable => "暂不可用",
-                PeripheralBatteryStatus.NotConfigured => "尚未配置",
-                PeripheralBatteryStatus.Stale => snapshot.IsCachedSource ? "缓存已过期" : "显示上次数据",
+                PeripheralBatteryStatus.Stale => "显示上次数据",
                 _ => snapshot.UpdatedAt is { } updated ? $"{updated.LocalDateTime:HH:mm} 更新" : string.Empty
             },
             Foreground = inkBrush,
@@ -2111,15 +2110,11 @@ public sealed partial class TopBarWindow : Window
         header.Children.Add(title);
         panel.Children.Add(header);
 
-        if (snapshot.Status is PeripheralBatteryStatus.SourceUnavailable or PeripheralBatteryStatus.NotConfigured)
+        if (snapshot.Status is PeripheralBatteryStatus.SourceUnavailable)
         {
             var unavailableMessage = !string.IsNullOrWhiteSpace(snapshot.ErrorMessage)
                 ? snapshot.ErrorMessage
-                : snapshot.Status == PeripheralBatteryStatus.NotConfigured
-                    ? "在外设电量设置中选择 BatteryHub.exe 或本机 MyFinder 缓存后可读取电量。"
-                    : snapshot.IsCachedSource
-                        ? "未找到本机 MyFinder 缓存文件，请确认 MyFinder 正在运行。"
-                        : "BatteryHub 暂不可用，可检查程序路径后重试。";
+                : "暂时读不到系统设备电量，稍后会自动重试。";
             panel.Children.Add(new TextBlock
             {
                 Text = unavailableMessage,
@@ -2152,7 +2147,7 @@ public sealed partial class TopBarWindow : Window
                         ? snapshot.ErrorMessage
                         : snapshot.Status == PeripheralBatteryStatus.NoData
                             ? "正在读取外设电量…"
-                            : "暂未检测到带电量上报的外设",
+                            : "暂未检测到 Windows 能读到电量的蓝牙设备",
                     Foreground = inkBrush,
                     Opacity = mutedOpacity,
                     FontSize = 12,
@@ -2258,7 +2253,7 @@ public sealed partial class TopBarWindow : Window
 
         var right = new TextBlock
         {
-            Text = TopBarModuleRules.FormatPeripheralPercent(device.Percent, device.IsApproximate),
+            Text = TopBarModuleRules.FormatPeripheralPercent(device.Percent),
             Foreground = inkBrush,
             FontSize = 12.5,
             VerticalAlignment = VerticalAlignment.Center,

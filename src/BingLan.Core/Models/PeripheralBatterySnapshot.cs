@@ -15,8 +15,7 @@ public enum PeripheralBatteryStatus
     NoData,
     Fresh,
     Stale,
-    SourceUnavailable,
-    NotConfigured
+    SourceUnavailable
 }
 
 /// <summary>A peripheral battery reading; -1 means no known percentage.</summary>
@@ -28,20 +27,14 @@ public sealed record PeripheralDevice(
     int Percent,
     bool Charging,
     bool Asleep,
-    bool Connected,
-    bool IsCachedReading = false,
-    bool IsApproximate = false);
+    bool Connected);
 
 public sealed record PeripheralBatterySnapshot(
     PeripheralBatteryStatus Status,
     IReadOnlyList<PeripheralDevice> Devices,
     DateTimeOffset? UpdatedAt,
-    string? ErrorMessage = null,
-    bool IsCachedSource = false)
+    string? ErrorMessage = null)
 {
     public static readonly PeripheralBatterySnapshot Empty =
         new(PeripheralBatteryStatus.NoData, Array.Empty<PeripheralDevice>(), null);
-
-    public static readonly PeripheralBatterySnapshot NotConfigured =
-        new(PeripheralBatteryStatus.NotConfigured, Array.Empty<PeripheralDevice>(), null);
 }

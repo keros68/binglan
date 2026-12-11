@@ -107,7 +107,6 @@ internal static class Step3IntegrationTests
             migrated.FocusAssistant.AlertSound = true;
             migrated.FocusAssistant.AlertTopMost = true;
             migrated.TopBar.Modules.Lyrics = true;
-            migrated.TopBar.PeripheralBatterySource = PeripheralBatterySource.WindowsNative;
             store.Save(migrated);
 
             var reloaded = store.Load();
@@ -118,9 +117,8 @@ internal static class Step3IntegrationTests
                 "v78 用户主动开启的主/副屏可选卡片应在重启后保留");
             Assert(reloaded.FocusAssistant.AlertSound && reloaded.FocusAssistant.AlertTopMost,
                 "v78 用户主动开启的计时提示音与置顶应在重启后保留");
-            Assert(reloaded.TopBar.Modules.Lyrics
-                && reloaded.TopBar.PeripheralBatterySource == PeripheralBatterySource.WindowsNative,
-                "v78 用户主动开启的正在播放模块与原生外设来源应在重启后保留");
+            Assert(reloaded.TopBar.Modules.Lyrics,
+                "v78 用户主动开启的正在播放模块应在重启后保留");
         }
         finally
         {
@@ -136,8 +134,6 @@ internal static class Step3IntegrationTests
         var state = new AppState();
         DesktopExperienceRules.Normalize(state.DesktopExperience);
         state.DesktopExperience.GetComponent(DesktopComponentKind.PeripheralBattery).ShowPeripheralBatteryHeader = false;
-        state.TopBar.PeripheralBatterySource = PeripheralBatterySource.WindowsNative;
-        state.TopBar.BatteryHubExecutablePath = @"C:\PrivateTools\SecretBatteryHub.exe";
         state.TopBar.LyricAlignment = TopBarLyricAlignment.Center;
         state.FocusAssistant.AlertSound = true;
         state.FocusAssistant.AlertTopMost = true;
@@ -160,8 +156,6 @@ internal static class Step3IntegrationTests
 
         string[] forbiddenTokens =
         [
-            "SecretBatteryHub",
-            "WindowsNative",
             "机密项目评审",
             "个人药物提醒",
             "私密日程提醒",
@@ -177,17 +171,10 @@ internal static class Step3IntegrationTests
         }
 
         // Verify shareable appearance tokens round-trip while target machine-local preferences remain untouched.
-        var targetTopBar = new TopBarState
-        {
-            PeripheralBatterySource = PeripheralBatterySource.BatteryHub,
-            BatteryHubExecutablePath = @"C:\KeepHub\BatteryHub.exe"
-        };
+        var targetTopBar = new TopBarState();
         ThemeRules.ApplyTopBar(theme, targetTopBar);
         Assert(targetTopBar.LyricAlignment == TopBarLyricAlignment.Center,
             "主题导入应应用正在播放的对齐样式");
-        Assert(targetTopBar.PeripheralBatterySource == PeripheralBatterySource.BatteryHub
-            && targetTopBar.BatteryHubExecutablePath == @"C:\KeepHub\BatteryHub.exe",
-            "主题导入不得覆盖目标机器的外设电量来源");
     }
 
     private static void Assert(bool condition, string message)

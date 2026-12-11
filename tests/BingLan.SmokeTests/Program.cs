@@ -187,7 +187,7 @@ Run("Rainmeter 皮肤变量与空皮肤", RainmeterLookTests.TestVariablesAndEmp
 Run("显示桌面受控窗口遮挡判定与回落边界", TestDesktopSurfaceRegression);
 Run("清空待办与隐藏快捷入口在重启和迁移后不复活", TestEmptyTodoAndHiddenQuickLaunchDoNotResurrect);
 Run("多屏独立档案、逐屏栏设置、旧配置迁移与混合缩放", MultiScreenTests.RunAll);
-Run("外设电量服务：CLI 数组解析、并发取消、刷新间隔与陈旧快照", PeripheralBatteryTests.RunAll);
+Run("外设电量：Windows 原生来源、并发取消、刷新间隔与陈旧快照", PeripheralBatteryTests.RunAll);
 Run("诊断摘要格式化、脱敏规则、邮件链接长度上限与完整日志白名单打包", DiagnosticReportTests.RunAll);
 Run("继承 RedirectionGuard 时的重新启动判定与命令行拼接", RedirectionGuardRelaunchTests.Run);
 Run("单实例再次启动唤醒设置与 Dock 自启动识别", SingleInstanceActivationTests.Run);

@@ -633,10 +633,11 @@ internal static class TopBarWindowTests
             Assert(DescendantElements(button).OfType<TextBlock>().Any(text => text.Text == "42%"),
                 "刷新后的电量应同步到顶栏");
 
-            environment.PeripheralSnapshot = PeripheralBatterySnapshot.NotConfigured;
+            environment.PeripheralSnapshot = new(PeripheralBatteryStatus.SourceUnavailable,
+                Array.Empty<PeripheralDevice>(), null);
             bar.RefreshTodoSummary();
-            Assert(DescendantTextBlocks(flyout.Child).Any(text => text.Text.Contains("选择 BatteryHub.exe")),
-                "清除程序配置后，打开的浮层应显示配置入口说明");
+            Assert(DescendantTextBlocks(flyout.Child).Any(text => text.Text.Contains("暂时读不到系统设备电量")),
+                "读不到系统设备时，打开的浮层应说明并会自动重试");
         }
         finally
         {
@@ -646,49 +647,24 @@ internal static class TopBarWindowTests
         }
     }
 
-    internal static void PeripheralBatteryLocalPath()
-    {
-        var directory = Directory.CreateTempSubdirectory("BingLan-BatteryHub-");
-        try
-        {
-            var localFile = Path.Combine(directory.FullName, "BatteryHub.exe");
-            Assert(BatteryHubCli.ResolveLocalExecutable(localFile) is null, "缺失的程序应当不可用");
-            Assert(BatteryHubCli.ResolveLocalExecutable("BatteryHub.exe") is null, "不得执行相对路径");
-            Assert(BatteryHubCli.ResolveLocalExecutable(@"\\server\share\BatteryHub.exe") is null, "不得执行网络共享路径");
-            Assert(BatteryHubCli.ResolveLocalExecutable(@"\\?\C:\Tools\BatteryHub.exe") is null, "不得接受设备路径");
-            File.Copy(Environment.ProcessPath!, localFile);
-            Assert(string.Equals(BatteryHubCli.ResolveLocalExecutable(localFile), localFile, StringComparison.OrdinalIgnoreCase),
-                "允许本机存在的 BatteryHub.exe");
-        }
-        finally
-        {
-            directory.Delete(recursive: true);
-        }
-    }
-
     private static void PeripheralBatterySettingsPath(Action pump)
     {
-        var state = new TopBarState { BatteryHubExecutablePath = @"C:\Tools\BatteryHub.exe" };
+        var state = new TopBarState();
         state.Modules.PeripheralBattery = true;
-        var applies = 0;
         var settings = new SettingsWindow(new CityLookupService(), new InformationWidgetState(),
             DesktopExperienceRules.CreateDefault(), (_, _) => { }, _ => { }, _ => { },
-            topBarState: state, applyTopBar: () => applies++);
+            topBarState: state, applyTopBar: () => { });
         try
         {
             pump();
-            applies = 0;
             settings.SelectTopBarModule(TopBarModuleKind.PeripheralBattery);
             Assert(((FrameworkElement)settings.FindName("TopBarPeripheralBatteryPanel")).Visibility == Visibility.Visible
                 && ((FrameworkElement)settings.FindName("TopBarSelectedStyleRow")).Visibility == Visibility.Collapsed,
-                "外设电量设置应显示程序路径，不显示刷新间隔选项");
-            Assert(((TextBlock)settings.FindName("TopBarBatteryHubPathText")).Text == state.BatteryHubExecutablePath,
-                "设置页应显示本机配置的 BatteryHub 程序路径");
-            ((Button)settings.FindName("TopBarBatteryHubClearButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            pump();
-            Assert(state.BatteryHubExecutablePath is null && applies == 1
-                && !((Button)settings.FindName("TopBarBatteryHubClearButton")).IsEnabled,
-                "清除路径应通过顶栏变更回调保存，并更新按钮状态");
+                "外设电量设置应显示系统设备电量，不显示刷新间隔选项");
+            Assert(settings.FindName("TopBarWindowsDevicesReloadButton") is Button
+                && settings.FindName("TopBarPeripheralSourceComboBox") is null
+                && settings.FindName("TopBarBatteryHubPathText") is null,
+                "外设电量只读 Windows 系统设备，不再提供数据来源与 BatteryHub 程序设置");
         }
         finally
         {
