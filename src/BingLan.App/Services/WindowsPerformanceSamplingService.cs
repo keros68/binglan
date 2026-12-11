@@ -27,8 +27,8 @@ public sealed class WindowsPerformanceSamplingService : IPerformanceSamplingServ
     private ulong _lastIdleTicks;
     private ulong _lastKernelTicks;
     private ulong _lastUserTicks;
-    private long _lastSentBytes;
-    private long _lastReceivedBytes;
+    private IReadOnlyDictionary<string, (long Sent, long Received)> _lastAdapterCounters =
+        new Dictionary<string, (long Sent, long Received)>();
     private DateTimeOffset _lastNetworkSampleAt;
 
     // Listing adapters costs ~15 ms on a machine with VPN and virtual adapters, reading
@@ -36,7 +36,6 @@ public sealed class WindowsPerformanceSamplingService : IPerformanceSamplingServ
     // at most a minute, in case a change goes unreported).
     private static readonly TimeSpan AdapterListLifetime = TimeSpan.FromMinutes(1);
     private NetworkInterface[] _adapters = [];
-    private bool _adapterSetChanged;
     private DateTimeOffset _adaptersListedAt;
     private volatile bool _adaptersStale = true;
 
@@ -432,9 +431,7 @@ public sealed class WindowsPerformanceSamplingService : IPerformanceSamplingServ
 
     private void CaptureNetworkBaseline()
     {
-        var (sent, received) = SumNetworkCounters();
-        _lastSentBytes = sent;
-        _lastReceivedBytes = received;
+        _lastAdapterCounters = ReadAdapterCounters();
         _lastNetworkSampleAt = DateTimeOffset.Now;
         _hasNetworkBaseline = true;
     }
@@ -447,23 +444,12 @@ public sealed class WindowsPerformanceSamplingService : IPerformanceSamplingServ
             return (0d, 0d);
         }
 
-        var (sent, received) = SumNetworkCounters();
-        if (_adapterSetChanged)
-        {
-            // 统计的网卡换了一组时，新旧累计值不可相减；这一次只重建基线，显示 0。
-            _adapterSetChanged = false;
-            _lastSentBytes = sent;
-            _lastReceivedBytes = received;
-            _lastNetworkSampleAt = now;
-            return (0d, 0d);
-        }
+        var counters = ReadAdapterCounters();
+        var (sent, received) = PerformanceSamplingRules.SumAdapterDeltas(_lastAdapterCounters, counters);
         var elapsed = now - _lastNetworkSampleAt;
-        var upload = PerformanceSamplingRules.ComputeThroughputBytesPerSecond(
-            _lastSentBytes, sent, elapsed);
-        var download = PerformanceSamplingRules.ComputeThroughputBytesPerSecond(
-            _lastReceivedBytes, received, elapsed);
-        _lastSentBytes = sent;
-        _lastReceivedBytes = received;
+        var upload = PerformanceSamplingRules.ComputeThroughputBytesPerSecond(0, sent, elapsed);
+        var download = PerformanceSamplingRules.ComputeThroughputBytesPerSecond(0, received, elapsed);
+        _lastAdapterCounters = counters;
         _lastNetworkSampleAt = now;
         return (upload, download);
     }
@@ -490,7 +476,8 @@ public sealed class WindowsPerformanceSamplingService : IPerformanceSamplingServ
         }
     }
 
-    private (long Sent, long Received) SumNetworkCounters()
+    // 每块网卡各记上次的累计值，只对前后两次都读到的网卡求差，网卡增减或单次读取失败都不会制造峰值。
+    private IReadOnlyDictionary<string, (long Sent, long Received)> ReadAdapterCounters()
     {
         var now = DateTimeOffset.UtcNow;
         if (_adaptersStale || now - _adaptersListedAt >= AdapterListLifetime)
@@ -501,29 +488,22 @@ public sealed class WindowsPerformanceSamplingService : IPerformanceSamplingServ
                 .Where(adapter => adapter.OperationalStatus == OperationalStatus.Up
                     && adapter.NetworkInterfaceType != NetworkInterfaceType.Loopback)
                 .ToArray();
-            NetworkInterface[] selected = [.. PerformanceSamplingRules.SelectThroughputAdapters(up, IsPhysicalAdapter)];
-            if (!selected.Select(adapter => adapter.Id).ToHashSet(StringComparer.Ordinal).SetEquals(_adapters.Select(adapter => adapter.Id)))
-            {
-                _adapterSetChanged = _adapters.Length > 0;
-            }
-            _adapters = selected;
+            _adapters = [.. PerformanceSamplingRules.SelectThroughputAdapters(up, IsPhysicalAdapter)];
         }
 
-        long sent = 0;
-        long received = 0;
+        var counters = new Dictionary<string, (long Sent, long Received)>(StringComparer.Ordinal);
         foreach (var adapter in _adapters)
         {
             try
             {
                 var statistics = adapter.GetIPStatistics();
-                sent += statistics.BytesSent;
-                received += statistics.BytesReceived;
+                counters[adapter.Id] = (statistics.BytesSent, statistics.BytesReceived);
             }
             catch (NetworkInformationException)
             {
                 // 单个适配器读取失败时跳过，不影响其余适配器。
             }
         }
-        return (sent, received);
+        return counters;
     }
 }

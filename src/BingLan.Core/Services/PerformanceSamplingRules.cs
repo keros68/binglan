@@ -89,6 +89,33 @@ public static class PerformanceSamplingRules
         return (currentBytes - previousBytes) / elapsed.TotalSeconds;
     }
 
+    /// <summary>
+    /// Bytes sent and received since the previous sample, summed over adapters read both
+    /// times. An adapter that just appeared, came back after a failed read or reset its
+    /// counters adds nothing this time, so a change in which adapters count never shows
+    /// their earlier traffic as a spike.
+    /// </summary>
+    public static (long Sent, long Received) SumAdapterDeltas(
+        IReadOnlyDictionary<string, (long Sent, long Received)> previous,
+        IReadOnlyDictionary<string, (long Sent, long Received)> current)
+    {
+        ArgumentNullException.ThrowIfNull(previous);
+        ArgumentNullException.ThrowIfNull(current);
+        long sent = 0;
+        long received = 0;
+        foreach (var (id, now) in current)
+        {
+            if (previous.TryGetValue(id, out var before)
+                && now.Sent >= before.Sent
+                && now.Received >= before.Received)
+            {
+                sent += now.Sent - before.Sent;
+                received += now.Received - before.Received;
+            }
+        }
+        return (sent, received);
+    }
+
     public static string FormatPercent(double percent) =>
         $"{Math.Round(ClampPercent(percent)):0}%";
 
