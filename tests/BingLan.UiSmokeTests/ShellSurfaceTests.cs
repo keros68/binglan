@@ -295,7 +295,11 @@ internal static class ShellSurfaceTests
             Find("打开托盘图标");
             var tiles = Descendants(root).Count(element => element is Border { CornerRadius.TopLeft: 12 });
             var environment = (TopBarWindowTests.FakeEnvironment)services.Environment;
-            Click(Find("WLAN：Home5G"));
+            Click(Find("蓝牙：已关闭"));
+            pump();
+            Assert(services.Bluetooth == DockRadioState.On && Descendants(root).Any(element => AutomationProperties.GetName(element) == "蓝牙：已开启"),
+                "点蓝牙磁贴应直接切换蓝牙开关");
+            Click(Find("WLAN详细设置"));
             pump();
             Assert(Descendants(root).Any(element => AutomationProperties.GetName(element) == "返回控制中心")
                     && Descendants(root).Any(element => element is TextBlock { Text: "信号 90%" }),
@@ -390,6 +394,19 @@ internal static class ShellSurfaceTests
         public bool AlertsMuted { get; private set; }
 
         public void SetAlertsMuted(bool muted) => AlertsMuted = muted;
+
+        internal DockRadioState Bluetooth { get; private set; } = DockRadioState.Off;
+
+        public Task<(DockRadioState Wifi, DockRadioState Bluetooth, DockRadioState Hotspot, int HotspotClients)> ReadRadiosAsync() =>
+            Task.FromResult((DockRadioState.On, Bluetooth, DockRadioState.None, 0));
+
+        public Task<RadioSwitchResult> SetRadioAsync(int kind, bool on)
+        {
+            if (kind == RadioNativeInterop.BluetoothKind) Bluetooth = on ? DockRadioState.On : DockRadioState.Off;
+            return Task.FromResult(RadioSwitchResult.Done);
+        }
+
+        public Task<RadioSwitchResult> SetHotspotAsync(bool on) => Task.FromResult(RadioSwitchResult.Unavailable);
     }
 
     private static void TestTaskbarLayoutRefresh(IceBlueDockWindow dock, Action pump)

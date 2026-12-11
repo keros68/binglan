@@ -31,6 +31,14 @@ internal interface IDockControlCenterServices
     bool AlertsMuted { get; }
 
     void SetAlertsMuted(bool muted);
+
+    /// <summary>The WLAN and Bluetooth radios and the hotspot, read off the UI thread.</summary>
+    Task<(DockRadioState Wifi, DockRadioState Bluetooth, DockRadioState Hotspot, int HotspotClients)> ReadRadiosAsync();
+
+    /// <summary>Switches a radio (<see cref="Interop.RadioNativeInterop.WifiKind"/> or Bluetooth).</summary>
+    Task<Interop.RadioSwitchResult> SetRadioAsync(int kind, bool on);
+
+    Task<Interop.RadioSwitchResult> SetHotspotAsync(bool on);
 }
 
 /// <summary>
@@ -115,7 +123,8 @@ internal sealed partial class DockControlCenterPanel
             var audio = environment.ReadAudioSnapshotAsync();
             var microphone = environment.ReadMicrophoneMutedAsync();
             var battery = environment.ReadBatterySnapshotAsync();
-            await Task.WhenAll(network, audio, microphone, battery);
+            var radios = _services.ReadRadiosAsync();
+            await Task.WhenAll(network, audio, microphone, battery, radios);
             _network = network.Result;
             _audio = audio.Result;
             _battery = battery.Result;
@@ -127,7 +136,11 @@ internal sealed partial class DockControlCenterPanel
                 microphone.Result,
                 environment.ReadScheduledShutdownUtc(),
                 audio.Result.Available ? audio.Result.MasterPercent : null,
-                audio.Result.Available ? audio.Result.MasterMuted : null);
+                audio.Result.Available ? audio.Result.MasterMuted : null,
+                radios.Result.Wifi,
+                radios.Result.Bluetooth,
+                radios.Result.Hotspot,
+                radios.Result.HotspotClients);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
@@ -369,13 +382,13 @@ internal sealed partial class DockControlCenterPanel
         switch (id)
         {
             case DockControlCenterRules.Wifi:
-                OpenPage(Page.Wifi);
+                _ = SwitchRadioAsync(id);
                 break;
             case DockControlCenterRules.Bluetooth:
-                Close(() => ShellSurfaceService.OpenSystemSettings("ms-settings:bluetooth"));
+                _ = SwitchRadioAsync(id);
                 break;
             case DockControlCenterRules.Hotspot:
-                Close(() => ShellSurfaceService.OpenSystemSettings("ms-settings:network-mobilehotspot"));
+                _ = SwitchRadioAsync(id);
                 break;
             case DockControlCenterRules.DoNotDisturb:
                 _services.SetAlertsMuted(!_snapshot.DoNotDisturb);

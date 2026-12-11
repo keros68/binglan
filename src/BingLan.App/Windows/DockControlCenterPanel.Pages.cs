@@ -570,6 +570,78 @@ internal sealed partial class DockControlCenterPanel
         return button;
     }
 
+    // ---- Radios ----
+
+    private async Task SwitchRadioAsync(string id)
+    {
+        var current = id switch
+        {
+            Core.Dock.DockControlCenterRules.Wifi => _snapshot.WifiRadio,
+            Core.Dock.DockControlCenterRules.Bluetooth => _snapshot.Bluetooth,
+            _ => _snapshot.Hotspot
+        };
+        if (current == Core.Dock.DockRadioState.Disabled)
+        {
+            _report("无线已被飞行模式或硬件开关关闭，请先在 Windows 快速设置里打开。");
+            return;
+        }
+        if (current == Core.Dock.DockRadioState.None)
+        {
+            if (id == Core.Dock.DockControlCenterRules.Wifi)
+            {
+                OpenPage(Page.Wifi);
+            }
+            else if (id == Core.Dock.DockControlCenterRules.Hotspot)
+            {
+                _report("当前网络连接不支持移动热点。");
+            }
+            return;
+        }
+        if (_busy || current == Core.Dock.DockRadioState.Busy)
+        {
+            return;
+        }
+
+        _busy = true;
+        var on = current != Core.Dock.DockRadioState.On;
+        _snapshot = id switch
+        {
+            Core.Dock.DockControlCenterRules.Wifi => _snapshot with { WifiRadio = Core.Dock.DockRadioState.Busy },
+            Core.Dock.DockControlCenterRules.Bluetooth => _snapshot with { Bluetooth = Core.Dock.DockRadioState.Busy },
+            _ => _snapshot with { Hotspot = Core.Dock.DockRadioState.Busy }
+        };
+        Render();
+        Interop.RadioSwitchResult result;
+        try
+        {
+            result = id switch
+            {
+                Core.Dock.DockControlCenterRules.Wifi => await _services.SetRadioAsync(Interop.RadioNativeInterop.WifiKind, on),
+                Core.Dock.DockControlCenterRules.Bluetooth => await _services.SetRadioAsync(Interop.RadioNativeInterop.BluetoothKind, on),
+                _ => await _services.SetHotspotAsync(on)
+            };
+        }
+        finally
+        {
+            _busy = false;
+        }
+        var message = result switch
+        {
+            Interop.RadioSwitchResult.Done => null,
+            Interop.RadioSwitchResult.Denied =>
+                "Windows 不允许切换无线电：请在“设置 → 隐私和安全性 → 无线电”里允许桌面应用控制。",
+            Interop.RadioSwitchResult.Unavailable => id == Core.Dock.DockControlCenterRules.Hotspot
+                ? "当前网络连接不支持移动热点。"
+                : "这台电脑没有这个无线设备。",
+            _ => "没有切换成功，可以在 Windows 快速设置里再试。"
+        };
+        if (message is not null)
+        {
+            _report(message);
+        }
+        await RefreshAsync();
+    }
+
     // ---- Small helpers ----
 
     private void OpenSettings(string uri)

@@ -3,6 +3,17 @@ using BingLan.Core.TopBar;
 
 namespace BingLan.Core.Dock;
 
+/// <summary>A radio or the hotspot as the control center sees it.</summary>
+public enum DockRadioState
+{
+    None = -1,
+    Off = 0,
+    On = 1,
+    /// <summary>Turned off by a hardware switch or airplane mode.</summary>
+    Disabled = 2,
+    Busy = 3
+}
+
 /// <summary>What the control center tiles show, read when the panel opens.</summary>
 public sealed record DockControlCenterSnapshot(
     bool WifiConnected,
@@ -11,7 +22,11 @@ public sealed record DockControlCenterSnapshot(
     bool? MicrophoneMuted,
     DateTimeOffset? ShutdownUtc,
     int? VolumePercent = null,
-    bool? SpeakerMuted = null);
+    bool? SpeakerMuted = null,
+    DockRadioState WifiRadio = DockRadioState.None,
+    DockRadioState Bluetooth = DockRadioState.None,
+    DockRadioState Hotspot = DockRadioState.None,
+    int HotspotClients = 0);
 
 /// <summary>
 /// The tiles the Dock control center can show and how the user's layout is kept valid.
@@ -184,7 +199,9 @@ public static class DockControlCenterRules
     /// <summary>Whether a toggle tile shows as on.</summary>
     public static bool IsOn(string id, DockControlCenterSnapshot snapshot) => id switch
     {
-        Wifi => snapshot.WifiConnected,
+        Wifi => snapshot.WifiConnected || snapshot.WifiRadio == DockRadioState.On,
+        Bluetooth => snapshot.Bluetooth == DockRadioState.On,
+        Hotspot => snapshot.Hotspot == DockRadioState.On,
         DoNotDisturb => snapshot.DoNotDisturb,
         Microphone => snapshot.MicrophoneMuted == true,
         Volume => snapshot.VolumePercent is not null && snapshot.SpeakerMuted != true,
@@ -197,8 +214,20 @@ public static class DockControlCenterRules
     {
         Wifi => snapshot.WifiConnected
             ? (string.IsNullOrWhiteSpace(snapshot.WifiSsid) ? "已连接" : snapshot.WifiSsid)
-            : "未连接",
-        Bluetooth or Hotspot => "在设置中开关",
+            : snapshot.WifiRadio switch
+            {
+                DockRadioState.Off => "已关闭",
+                DockRadioState.Disabled => "飞行模式或硬件开关已关",
+                _ => "未连接"
+            },
+        Bluetooth => RadioText(snapshot.Bluetooth, "没有蓝牙"),
+        Hotspot => snapshot.Hotspot switch
+        {
+            DockRadioState.On => snapshot.HotspotClients > 0 ? $"{snapshot.HotspotClients} 台设备" : "已开启",
+            DockRadioState.Off => "已关闭",
+            DockRadioState.Busy => "正在切换…",
+            _ => "当前网络不支持"
+        },
         DoNotDisturb => snapshot.DoNotDisturb ? "提醒暂不弹出" : "已关闭",
         Volume => snapshot.VolumePercent is not { } percent
             ? "没有输出设备"
@@ -213,6 +242,15 @@ public static class DockControlCenterRules
             null => "没有麦克风"
         },
         _ => null
+    };
+
+    private static string RadioText(DockRadioState state, string none) => state switch
+    {
+        DockRadioState.On => "已开启",
+        DockRadioState.Off => "已关闭",
+        DockRadioState.Disabled => "飞行模式或硬件开关已关",
+        DockRadioState.Busy => "正在切换…",
+        _ => none
     };
 
     private static List<string> Clean(IEnumerable<string> ids, HashSet<string> seen, int limit) =>
