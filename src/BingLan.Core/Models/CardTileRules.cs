@@ -35,6 +35,13 @@ public static class CardTileRules
         _ => (2, 1)
     };
 
+    public static string DisplayName(CardTile tile) => tile switch
+    {
+        CardTile.Small => "小 1×1",
+        CardTile.Large => "大 2×2",
+        _ => "标准 2×1"
+    };
+
     /// <summary>The tile's size in DIPs at the given card scale.</summary>
     public static (double Width, double Height) Size(CardTile tile, double cardScale)
     {

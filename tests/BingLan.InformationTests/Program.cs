@@ -54,6 +54,7 @@ internal static class Program
         Run("字号缩放覆盖日期、性能标签与天气状态", WidgetWindowTests.FontScaleCoversAllText, failures);
         Run("信息组件默认高度完整显示天气内容", WidgetWindowTests.DefaultHeightShowsWeatherDetails, failures);
         Run("字号缩放时天气卡片按最小高度展示且不改写保存高度", WidgetWindowTests.ScaledWeatherMinHeightKeepsDetailsInsideCard, failures);
+        Run("时间卡格子按档位尺寸与卡片大小显示", WidgetWindowTests.TimeTilesTakeGridSizeAndCardScale, failures);
         Run("独立信息表面显示与保存位置", WidgetWindowTests.IsolatedSurfaceVisibilityAndPlacement, failures);
         Run("越界隐藏信息组件重新显示时收拢进工作区", WidgetWindowTests.OffScreenHiddenComponentRecoversOnShow, failures);
         Run("独立时间、天气、性能卡跟随组件圆角", WidgetWindowTests.IsolatedCardsFollowComponentCornerRadius, failures);

@@ -311,6 +311,70 @@ internal static class WidgetWindowTests
         }
     }
 
+    public static void TimeTilesTakeGridSizeAndCardScale()
+    {
+        var experience = DesktopExperienceRules.CreateDefault();
+        experience.CardScale = 1.25d;
+        var clock = experience.GetComponent(DesktopComponentKind.TimeDate);
+        clock.IsVisible = true;
+        clock.Tile = CardTile.Small;
+        clock.Placement.Left = 80d;
+        clock.Placement.Top = 80d;
+        var state = new InformationWidgetState { Use24HourClock = true, ClockLayout = ClockLayoutPreset.DatePoster };
+        var sampler = new FakeSamplingService();
+        var window = new InformationWidgetWindow(
+            state,
+            sampler,
+            new WeatherService(new StubHttpMessageHandler()),
+            experience,
+            DesktopComponentKind.TimeDate);
+        window.ApplyPlacement(clock.Placement, false);
+        ShowAndPump(window);
+        try
+        {
+            var tileHost = Require<ContentControl>(window, "TileHost");
+            var clockPanel = Require<StackPanel>(window, "ClockPanel");
+            void AssertSize(CardTile tile)
+            {
+                var (width, height) = CardTileRules.Size(tile, 1.25d);
+                Assert(Math.Abs(window.ActualWidth - width) < 1d && Math.Abs(window.ActualHeight - height) < 1d,
+                    $"{tile} 档应为 {width:0}×{height:0}，实际 {window.ActualWidth:0}×{window.ActualHeight:0}");
+                Assert(Math.Abs(clock.Placement.Width - width) < 1d, $"{tile} 档的保存宽度应跟随格子");
+            }
+
+            AssertSize(CardTile.Small);
+            Assert(tileHost.IsVisible && !clockPanel.IsVisible, "小档用格子排版，不显示旧时钟面板");
+            var scaled = tileHost.TranslatePoint(new Point(tileHost.ActualWidth, 0d), window).X;
+            Assert(Math.Abs(scaled - window.ActualWidth) < 2d, "格子内容按卡片大小整体缩放，铺满卡片");
+
+            clock.Tile = CardTile.Large;
+            window.ApplyDesktopExperience(experience);
+            Pump();
+            AssertSize(CardTile.Large);
+            Assert(tileHost.IsVisible, "大档用格子排版");
+
+            clock.Tile = CardTile.Standard;
+            clock.TileStyle = 0;
+            window.ApplyDesktopExperience(experience);
+            Pump();
+            AssertSize(CardTile.Standard);
+            Assert(!tileHost.IsVisible && clockPanel.IsVisible, "标准档沿用时钟卡原有排版");
+            Assert(clock.TileStyle == (int)ClockLayoutPreset.DatePoster, "标准档的样式就是时钟卡已选的排版");
+            Assert(Require<TextBlock>(window, "TimeText").Text.Contains(':'), "标准档显示时间");
+
+            clock.Tile = null;
+            window.ApplyDesktopExperience(experience);
+            Pump();
+            Assert(!tileHost.IsVisible && window.MinWidth >= 180d, "回到自由尺寸时恢复原来的最小宽度");
+        }
+        finally
+        {
+            window.CanClose = true;
+            window.Close();
+            Pump();
+        }
+    }
+
     public static void ScaledWeatherMinHeightKeepsDetailsInsideCard()
     {
         var experience = DesktopExperienceRules.CreateDefault();

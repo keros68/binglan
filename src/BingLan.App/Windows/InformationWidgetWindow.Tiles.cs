@@ -1,0 +1,191 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using BingLan.App.Windows.TileCards;
+using BingLan.Core.Models;
+
+namespace BingLan.App.Windows;
+
+/// <summary>
+/// Hosts the grid tiles of the time card. A card without a tile keeps its free size and the
+/// layouts below never run; with a tile, the window takes the tile's size times the screen's
+/// card scale and the content scales as a whole. The tile layouts live in <c>TileCards</c>.
+/// </summary>
+public partial class InformationWidgetWindow
+{
+    private TimeTileView? _timeTile;
+
+    /// <summary>The tile this window shows, or null for a free-size card.</summary>
+    private CardTile? ActiveTile =>
+        _componentKind == DesktopComponentKind.TimeDate && _experience is not null
+            ? _experience.GetComponent(DesktopComponentKind.TimeDate).Tile
+            : null;
+
+    private void ApplyTileLayout(DesktopComponentState timeDate, bool showTimeDate)
+    {
+        if (ActiveTile is not { } tile)
+        {
+            ClearTileHost();
+            ClockPanel.ClearValue(FrameworkElement.LayoutTransformProperty);
+            return;
+        }
+
+        var scale = CardTileRules.CoerceCardScale(_experience.CardScale);
+        var content = new ScaleTransform(scale, scale);
+        if (tile == CardTile.Standard)
+        {
+            // The standard tile's styles are the clock card's own four layouts.
+            timeDate.TileStyle = (int)ClockLayoutRules.CoercePreset(State.ClockLayout);
+            ClearTileHost();
+            ClockPanel.LayoutTransform = content;
+        }
+        else
+        {
+            ClockPanel.Visibility = Visibility.Collapsed;
+            ClockPanel.ClearValue(FrameworkElement.LayoutTransformProperty);
+            var backing = DesktopStyleRules.ResolveRenderedCard(timeDate, CurrentStyle).BackgroundOpacity;
+            var shadow = backing >= 0.05d || AccessibilityThemeManager.IsHighContrastEnabled
+                ? null
+                : (System.Windows.Media.Effects.Effect)FindResource("NakedTextContrastShadow");
+            _timeTile ??= new TimeTileView();
+            _timeTile.Configure(
+                tile,
+                timeDate.TileStyle,
+                GetComponentTextBrush(timeDate),
+                GetComponentSecondaryTextBrush(timeDate, backing),
+                shadow,
+                timeDate.FontFamily,
+                State.Use24HourClock,
+                State.ShowDate,
+                State.ShowDate && State.ShowLunarDate);
+            TileHost.Content = _timeTile;
+            TileHost.LayoutTransform = content;
+            TileHost.Visibility = showTimeDate ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        var (minWidth, minHeight) = CardTileRules.Size(CardTile.Small, scale);
+        MinWidth = minWidth;
+        MinHeight = minHeight;
+        var (width, height) = CardTileRules.Size(tile, scale);
+        // The saved size follows the tile, so the size floor and a later switch back to free
+        // size both start from what is on screen.
+        timeDate.Placement.Width = width;
+        timeDate.Placement.Height = height;
+        Width = width;
+        Height = height;
+    }
+
+    private void ClearTileHost()
+    {
+        TileHost.Visibility = Visibility.Collapsed;
+        TileHost.Content = null;
+        TileHost.ClearValue(FrameworkElement.LayoutTransformProperty);
+        _timeTile = null;
+    }
+
+    private void SetTile(CardTile? tile)
+    {
+        if (_componentKind is not { } kind || !CardTileRules.SupportsTiles(kind))
+        {
+            return;
+        }
+        var component = _experience.GetComponent(kind);
+        if (component.Tile == tile)
+        {
+            return;
+        }
+        component.Tile = tile;
+        component.TileStyle = tile is { } next ? CardTileRules.InitialStyle(kind, next, State.ClockLayout) : 0;
+        ApplyDesktopExperience(_experience);
+        NotifyStateChanged();
+    }
+
+    private void SetTileStyle(int style)
+    {
+        if (_componentKind is not { } kind)
+        {
+            return;
+        }
+        var component = _experience.GetComponent(kind);
+        if (component.Tile is not { } tile)
+        {
+            return;
+        }
+        component.TileStyle = CardTileRules.CoerceStyle(kind, tile, style);
+        if (kind == DesktopComponentKind.TimeDate && tile == CardTile.Standard)
+        {
+            State.ClockLayout = (ClockLayoutPreset)component.TileStyle;
+        }
+        ApplyDesktopExperience(_experience);
+        NotifyStateChanged();
+    }
+
+    /// <summary>Dragging a tile's corner picks the nearest tile when the drag ends.</summary>
+    protected override void OnResizeEnded()
+    {
+        base.OnResizeEnded();
+        if (ActiveTile is not { } current || _componentKind is not { } kind)
+        {
+            return;
+        }
+        var next = CardTileRules.NearestTile(Width, Height, _experience.CardScale);
+        var component = _experience.GetComponent(kind);
+        if (next != current)
+        {
+            component.Tile = next;
+            component.TileStyle = CardTileRules.InitialStyle(kind, next, State.ClockLayout);
+        }
+        ApplyDesktopExperience(_experience);
+        NotifyStateChanged();
+    }
+
+    protected override void PopulateContextMenu(ContextMenu menu)
+    {
+        if (_componentKind != DesktopComponentKind.TimeDate)
+        {
+            return;
+        }
+
+        var size = new MenuItem { Header = "尺寸" };
+        var style = new MenuItem { Header = "样式" };
+        menu.Opened += (_, _) =>
+        {
+            var tile = ActiveTile;
+            size.Items.Clear();
+            AddChoice(size, "自由尺寸", tile is null, () => SetTile(null));
+            foreach (var option in Enum.GetValues<CardTile>())
+            {
+                AddChoice(size, CardTileRules.DisplayName(option), tile == option, () => SetTile(option));
+            }
+
+            style.Items.Clear();
+            style.Visibility = tile is null ? Visibility.Collapsed : Visibility.Visible;
+            if (tile is { } current)
+            {
+                var chosen = _experience.GetComponent(DesktopComponentKind.TimeDate).TileStyle;
+                for (var index = 0; index < CardTileRules.StyleCount(DesktopComponentKind.TimeDate, current); index++)
+                {
+                    var choice = index;
+                    AddChoice(style, TimeStyleName(current, index), chosen == index, () => SetTileStyle(choice));
+                }
+            }
+        };
+        menu.Items.Add(new Separator());
+        menu.Items.Add(size);
+        menu.Items.Add(style);
+    }
+
+    private static void AddChoice(MenuItem parent, string header, bool isChecked, Action apply)
+    {
+        var item = new MenuItem { Header = header, IsCheckable = true, IsChecked = isChecked };
+        item.Click += (_, _) => apply();
+        parent.Items.Add(item);
+    }
+
+    private static string TimeStyleName(CardTile tile, int style) => tile switch
+    {
+        CardTile.Standard => ClockLayoutRules.GetDisplayName((ClockLayoutPreset)style),
+        CardTile.Large => style == 1 ? "海报" : "本周日期",
+        _ => style == 1 ? "上下排列" : "居中"
+    };
+}
