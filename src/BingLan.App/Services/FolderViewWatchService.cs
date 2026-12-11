@@ -5,22 +5,30 @@ namespace BingLan.App.Services;
 
 /// <summary>
 /// Watches the folders shown by folder boxes, one non-recursive watcher per folder, and
-/// reports changed folders through one shared debounce timer on the UI thread. It runs on
-/// its own so a folder box stays current whether or not automatic filing is on.
+/// reports changed folders through one shared timer on the UI thread: the first change
+/// starts it and later ones join the same batch, so a folder that never stops changing
+/// cannot hold back the others. A folder that cannot be watched (offline share, missing
+/// drive) is retried by one slow timer that runs only while such a folder exists. It runs
+/// on its own so a folder box stays current whether or not automatic filing is on.
 /// </summary>
 internal sealed class FolderViewWatchService : IDisposable
 {
     private static readonly TimeSpan Debounce = TimeSpan.FromMilliseconds(600);
+    private static readonly TimeSpan UnavailableRetry = TimeSpan.FromSeconds(30);
     private readonly Dictionary<string, FileSystemWatcher> _watchers = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _changed = new(StringComparer.OrdinalIgnoreCase);
     private readonly object _gate = new();
     private readonly DispatcherTimer _timer;
+    private readonly DispatcherTimer _retryTimer;
+    private readonly HashSet<string> _unavailable = new(StringComparer.OrdinalIgnoreCase);
     private bool _disposed;
 
     internal FolderViewWatchService(Dispatcher dispatcher)
     {
         _timer = new DispatcherTimer(Debounce, DispatcherPriority.Background, (_, _) => Flush(), dispatcher);
         _timer.Stop();
+        _retryTimer = new DispatcherTimer(UnavailableRetry, DispatcherPriority.Background, (_, _) => RetryUnavailable(), dispatcher);
+        _retryTimer.Stop();
     }
 
     /// <summary>A watched folder changed; raised on the UI thread with the folder path.</summary>
@@ -42,12 +50,49 @@ internal sealed class FolderViewWatchService : IDisposable
             _watchers[folder].Dispose();
             _watchers.Remove(folder);
         }
+        _unavailable.IntersectWith(wanted);
         foreach (var folder in wanted.Where(folder => !_watchers.ContainsKey(folder)))
         {
             if (CreateWatcher(folder) is { } watcher)
             {
                 _watchers[folder] = watcher;
+                _unavailable.Remove(folder);
             }
+            else
+            {
+                _unavailable.Add(folder);
+            }
+        }
+        UpdateRetryTimer();
+    }
+
+    private void RetryUnavailable()
+    {
+        foreach (var folder in _unavailable.ToList())
+        {
+            if (CreateWatcher(folder) is { } watcher)
+            {
+                _watchers[folder] = watcher;
+                _unavailable.Remove(folder);
+                // The folder came back: show its contents now.
+                FolderChanged?.Invoke(folder);
+            }
+        }
+        UpdateRetryTimer();
+    }
+
+    private void UpdateRetryTimer()
+    {
+        if (_unavailable.Count > 0 && !_disposed)
+        {
+            if (!_retryTimer.IsEnabled)
+            {
+                _retryTimer.Start();
+            }
+        }
+        else
+        {
+            _retryTimer.Stop();
         }
     }
 
@@ -63,7 +108,9 @@ internal sealed class FolderViewWatchService : IDisposable
             watcher = new FileSystemWatcher(folder)
             {
                 IncludeSubdirectories = false,
+                // Attributes too: hiding or unhiding an entry changes what the box shows.
                 NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite
+                    | NotifyFilters.Attributes
             };
             watcher.Created += (_, _) => MarkChanged(folder);
             watcher.Deleted += (_, _) => MarkChanged(folder);
@@ -90,9 +137,8 @@ internal sealed class FolderViewWatchService : IDisposable
         }
         _timer.Dispatcher.BeginInvoke(() =>
         {
-            if (!_disposed)
+            if (!_disposed && !_timer.IsEnabled)
             {
-                _timer.Stop();
                 _timer.Start();
             }
         });
@@ -121,6 +167,7 @@ internal sealed class FolderViewWatchService : IDisposable
         }
         _disposed = true;
         _timer.Stop();
+        _retryTimer.Stop();
         foreach (var watcher in _watchers.Values)
         {
             watcher.Dispose();

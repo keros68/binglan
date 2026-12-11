@@ -604,6 +604,12 @@ public static class FileMappingService
 
     private static int AddPaths(FileBoxState box, IEnumerable<string> paths, bool checkExistence, bool explicitImport = true)
     {
+        // A folder box shows its folder; it never takes mappings, even from an add that
+        // started before the box switched.
+        if (box.SourceFolder is not null)
+        {
+            return 0;
+        }
         var known = box.Items.Select(x => NormalizePath(x.Path)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var added = 0;
         foreach (var rawPath in paths)
@@ -650,6 +656,10 @@ public static class FileMappingService
     /// </summary>
     public static int AddSystemEntry(FileBoxState box, string path, string title)
     {
+        if (box.SourceFolder is not null)
+        {
+            return 0;
+        }
         var comparer = StringComparer.OrdinalIgnoreCase;
         if (box.Items.Any(item => comparer.Equals(item.Path, path)))
         {
@@ -737,7 +747,7 @@ public static class FileMappingService
     /// </summary>
     public static bool Transfer(FileBoxState source, FileBoxState target, Guid itemId)
     {
-        if (target.IsUnclaimedDesktop)
+        if (target.IsUnclaimedDesktop || target.SourceFolder is not null || source.SourceFolder is not null)
         {
             return false;
         }

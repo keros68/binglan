@@ -14,8 +14,8 @@ public static class FolderViewRules
     /// <summary>Most entries shown in one folder box; the rest open in File Explorer.</summary>
     public const int MaxShown = 60;
 
-    /// <summary>Entries counted at most; a larger folder reads as "1000+".</summary>
-    public const int CountCeiling = 1000;
+    /// <summary>Entries read at most; a larger folder reads as "20000+".</summary>
+    public const int CountCeiling = 20000;
 
     private static readonly HashSet<string> SkippedNames = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -47,11 +47,33 @@ public static class FolderViewRules
     public static IReadOnlyList<FolderViewEntry> Arrange(IEnumerable<FolderViewEntry> entries, bool newestFirst)
     {
         ArgumentNullException.ThrowIfNull(entries);
-        var folders = entries.OrderBy(entry => entry.IsDirectory ? 0 : 1);
-        var ordered = newestFirst
-            ? folders.ThenByDescending(entry => entry.ModifiedUtc).ThenBy(entry => entry.Name, StringComparer.CurrentCultureIgnoreCase)
-            : folders.ThenBy(entry => entry.Name, StringComparer.CurrentCultureIgnoreCase);
-        return ordered.Take(MaxShown).ToList();
+        var collector = new FolderViewCollector(newestFirst);
+        foreach (var entry in entries)
+        {
+            collector.Add(entry);
+        }
+        return collector.Shown;
+    }
+
+    /// <summary>The display order: folders first, then by name, or newest first then by name.</summary>
+    public static int Compare(FolderViewEntry left, FolderViewEntry right, bool newestFirst)
+    {
+        ArgumentNullException.ThrowIfNull(left);
+        ArgumentNullException.ThrowIfNull(right);
+        var kind = (left.IsDirectory ? 0 : 1).CompareTo(right.IsDirectory ? 0 : 1);
+        if (kind != 0)
+        {
+            return kind;
+        }
+        if (newestFirst)
+        {
+            var time = right.ModifiedUtc.CompareTo(left.ModifiedUtc);
+            if (time != 0)
+            {
+                return time;
+            }
+        }
+        return StringComparer.CurrentCultureIgnoreCase.Compare(left.Name, right.Name);
     }
 
     /// <summary>The line under the tiles when not everything fits; null when it all shows.</summary>
@@ -97,5 +119,52 @@ public static class FolderViewRules
         var trimmed = Path.TrimEndingDirectorySeparator(folder);
         var name = Path.GetFileName(trimmed);
         return string.IsNullOrWhiteSpace(name) ? folder : name;
+    }
+}
+
+/// <summary>
+/// Keeps the first <see cref="FolderViewRules.MaxShown"/> entries of a folder in display
+/// order while reading it once, so the order covers the whole folder however large it is,
+/// with memory bounded by the shown count.
+/// </summary>
+public sealed class FolderViewCollector
+{
+    private readonly bool _newestFirst;
+    // A max-heap on display order: the root is the entry that would be dropped first.
+    private readonly PriorityQueue<FolderViewEntry, FolderViewEntry> _kept;
+
+    public FolderViewCollector(bool newestFirst)
+    {
+        _newestFirst = newestFirst;
+        _kept = new PriorityQueue<FolderViewEntry, FolderViewEntry>(
+            Comparer<FolderViewEntry>.Create((left, right) => FolderViewRules.Compare(right, left, newestFirst)));
+    }
+
+    /// <summary>Entries offered so far.</summary>
+    public int Total { get; private set; }
+
+    public void Add(FolderViewEntry entry)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        Total++;
+        if (_kept.Count < FolderViewRules.MaxShown)
+        {
+            _kept.Enqueue(entry, entry);
+        }
+        else if (FolderViewRules.Compare(entry, _kept.Peek(), _newestFirst) < 0)
+        {
+            _kept.DequeueEnqueue(entry, entry);
+        }
+    }
+
+    /// <summary>The kept entries in display order.</summary>
+    public IReadOnlyList<FolderViewEntry> Shown
+    {
+        get
+        {
+            var list = _kept.UnorderedItems.Select(item => item.Element).ToList();
+            list.Sort((left, right) => FolderViewRules.Compare(left, right, _newestFirst));
+            return list;
+        }
     }
 }

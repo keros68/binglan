@@ -88,7 +88,9 @@ public partial class FileBoxWindow
                 IgnoreInaccessible = true,
                 AttributesToSkip = 0
             };
-            var entries = new List<FolderViewEntry>();
+            // Reads the whole folder once, keeping only the entries that will show, so the
+            // order covers every entry and memory stays bounded.
+            var collector = new FolderViewCollector(newestFirst);
             var capped = false;
             foreach (var info in directory.EnumerateFileSystemInfos("*", options))
             {
@@ -98,14 +100,14 @@ public partial class FileBoxWindow
                 {
                     continue;
                 }
-                if (entries.Count >= FolderViewRules.CountCeiling)
+                if (collector.Total >= FolderViewRules.CountCeiling)
                 {
                     capped = true;
                     break;
                 }
-                entries.Add(new FolderViewEntry(info.Name, info.FullName, isDirectory, info.LastWriteTimeUtc));
+                collector.Add(new FolderViewEntry(info.Name, info.FullName, isDirectory, info.LastWriteTimeUtc));
             }
-            return new FolderListing(FolderViewRules.Arrange(entries, newestFirst), entries.Count, capped, Unavailable: false);
+            return new FolderListing(collector.Shown, collector.Total, capped, Unavailable: false);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
             or System.Security.SecurityException or ArgumentException)
