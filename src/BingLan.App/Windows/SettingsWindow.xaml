@@ -1196,39 +1196,11 @@
                             <StackPanel x:Name="PeripheralBatteryCardSettingsSection" Visibility="Collapsed"
                                         local:SettingsSearch.Scope="Kind:PeripheralBattery" local:SettingsSearch.Title="外设电量">
                                 <local:SettingsGroup>
-                                    <local:SettingsRow Header="数据来源" Description="与顶栏共用，仅保存于本机"
-                                                       local:SettingsSearch.Keywords="外设电量 数据源 蓝牙 系统设备 BatteryHub MyFinder">
-                                        <ComboBox x:Name="CardPeripheralSourceComboBox" Width="260" AutomationProperties.Name="桌面外设电量数据来源"
-                                                  SelectionChanged="CardPeripheralSource_Changed">
-                                            <ComboBoxItem Content="系统蓝牙 / HID 设备" Tag="WindowsNative"/>
-                                            <ComboBoxItem Content="BatteryHub.exe" Tag="BatteryHub"/>
-                                            <ComboBoxItem Content="本机 MyFinder 缓存" Tag="MyFinderCache"/>
-                                        </ComboBox>
+                                    <local:SettingsRow Header="系统设备电量" Description="只显示 Windows 能读到电量的蓝牙设备，与顶栏共用"
+                                                       local:SettingsSearch.Keywords="外设电量 蓝牙 系统设备">
+                                        <Button x:Name="CardWindowsDevicesReloadButton" Content="重新读取" Click="TopBarWindowsDevicesReload_Click"/>
                                     </local:SettingsRow>
-                                    <StackPanel x:Name="CardWindowsDevicesSection" Visibility="Collapsed">
-                                        <local:SettingsRow Header="系统设备电量">
-                                            <Button x:Name="CardWindowsDevicesReloadButton" Content="重新读取" Click="TopBarWindowsDevicesReload_Click"/>
-                                        </local:SettingsRow>
-                                        <TextBlock x:Name="CardWindowsDevicesStatusText" Margin="18,0,18,10" Style="{StaticResource CaptionStyle}"/>
-                                    </StackPanel>
-                                    <StackPanel x:Name="CardBatteryHubSection">
-                                        <local:SettingsRow Header="BatteryHub 程序">
-                                            <WrapPanel>
-                                                <Button Content="选择程序…" Click="TopBarBatteryHubChoose_Click"/>
-                                                <Button x:Name="CardBatteryHubClearButton" Margin="8,0,0,0" Content="清除" Click="TopBarBatteryHubClear_Click"/>
-                                            </WrapPanel>
-                                        </local:SettingsRow>
-                                        <TextBlock x:Name="CardBatteryHubPathText" Margin="18,0,18,10" Style="{StaticResource CaptionStyle}"/>
-                                        <TextBlock x:Name="CardMyFinderDetectedHintText" Margin="18,0,18,10" Style="{StaticResource CaptionStyle}"
-                                                   Text="检测到本机 MyFinder 缓存，可在上方切换。" Visibility="Collapsed"/>
-                                    </StackPanel>
-                                    <StackPanel x:Name="CardMyFinderSection" Visibility="Collapsed">
-                                        <local:SettingsRow Header="MyFinder 缓存">
-                                            <Button x:Name="CardMyFinderReloadButton" Content="重新读取" Click="TopBarMyFinderReload_Click"/>
-                                        </local:SettingsRow>
-                                        <TextBlock x:Name="CardMyFinderStatusText" Margin="18,0,18,2" Style="{StaticResource CaptionStyle}"/>
-                                        <TextBlock x:Name="CardMyFinderPathText" Margin="18,0,18,10" Style="{StaticResource CaptionStyle}"/>
-                                    </StackPanel>
+                                    <TextBlock x:Name="CardWindowsDevicesStatusText" Margin="18,0,18,10" Style="{StaticResource CaptionStyle}"/>
                                     <local:SettingsRow x:Name="PeripheralBatteryHeaderRow" Header="显示标题栏" Visibility="Collapsed"
                                                        local:SettingsSearch.Scope="Kind:PeripheralBattery" local:SettingsSearch.Keywords="外设 电量 标题栏">
                                         <CheckBox x:Name="PeripheralBatteryHeaderCheckBox" AutomationProperties.Name="显示外设电量卡片的标题栏"
@@ -2103,36 +2075,11 @@
                                                 </StackPanel>
 
                                                 <StackPanel x:Name="TopBarPeripheralBatteryPanel" Visibility="Collapsed" Margin="0,4,0,0" local:SettingsSearch.AccordionPart="TopBarModule:PeripheralBattery">
-                                                    <local:SettingsRow Header="外设电量来源" local:SettingsSearch.Keywords="外设电量 数据源 蓝牙 BatteryHub MyFinder">
-                                                        <ComboBox x:Name="TopBarPeripheralSourceComboBox" Width="260" AutomationProperties.Name="外设电量数据来源" SelectionChanged="TopBarPeripheralSource_Changed">
-                                                            <ComboBoxItem Content="系统蓝牙 / HID 设备" Tag="WindowsNative"/>
-                                                            <ComboBoxItem Content="BatteryHub.exe" Tag="BatteryHub"/>
-                                                            <ComboBoxItem Content="本机 MyFinder 缓存" Tag="MyFinderCache"/>
-                                                        </ComboBox>
+                                                    <local:SettingsRow Header="系统设备电量" Description="只显示 Windows 能读到电量的蓝牙设备"
+                                                                       local:SettingsSearch.Keywords="外设电量 蓝牙 系统设备">
+                                                        <Button x:Name="TopBarWindowsDevicesReloadButton" Content="重新读取" Click="TopBarWindowsDevicesReload_Click"/>
                                                     </local:SettingsRow>
-                                                    <StackPanel x:Name="TopBarWindowsDevicesSection" Visibility="Collapsed">
-                                                        <local:SettingsRow Header="系统设备电量">
-                                                            <Button x:Name="TopBarWindowsDevicesReloadButton" Content="重新读取" Click="TopBarWindowsDevicesReload_Click"/>
-                                                        </local:SettingsRow>
-                                                        <TextBlock x:Name="TopBarWindowsDevicesStatusText" Margin="0,4,0,0" Style="{StaticResource CaptionStyle}"/>
-                                                    </StackPanel>
-                                                    <StackPanel x:Name="TopBarBatteryHubSection">
-                                                        <local:SettingsRow Header="BatteryHub 程序">
-                                                            <WrapPanel>
-                                                                <Button Content="选择程序…" Click="TopBarBatteryHubChoose_Click"/>
-                                                                <Button x:Name="TopBarBatteryHubClearButton" Margin="8,0,0,0" Content="清除" Click="TopBarBatteryHubClear_Click"/>
-                                                            </WrapPanel>
-                                                        </local:SettingsRow>
-                                                        <TextBlock x:Name="TopBarBatteryHubPathText" Margin="0,4,0,0" Style="{StaticResource CaptionStyle}"/>
-                                                        <TextBlock x:Name="TopBarMyFinderDetectedHintText" Margin="0,4,0,0" Style="{StaticResource CaptionStyle}" Text="检测到本机 MyFinder 缓存，可在上方切换。" Visibility="Collapsed"/>
-                                                    </StackPanel>
-                                                    <StackPanel x:Name="TopBarMyFinderSection" Visibility="Collapsed">
-                                                        <local:SettingsRow Header="MyFinder 缓存">
-                                                            <Button x:Name="TopBarMyFinderReloadButton" Content="重新读取" Click="TopBarMyFinderReload_Click"/>
-                                                        </local:SettingsRow>
-                                                        <TextBlock x:Name="TopBarMyFinderStatusText" Margin="0,4,0,0" Style="{StaticResource CaptionStyle}"/>
-                                                        <TextBlock x:Name="TopBarMyFinderPathText" Margin="0,2,0,0" Style="{StaticResource CaptionStyle}"/>
-                                                    </StackPanel>
+                                                    <TextBlock x:Name="TopBarWindowsDevicesStatusText" Margin="0,4,0,0" Style="{StaticResource CaptionStyle}"/>
                                                 </StackPanel>
 
                                                 <StackPanel x:Name="TopBarLyricsPanel" Visibility="Collapsed" Margin="0,6,0,0" local:SettingsSearch.AccordionPart="TopBarModule:Lyrics">

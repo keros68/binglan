@@ -204,14 +204,10 @@ public sealed partial class PeripheralBatteryWidgetWindow : WidgetWindowBase
 
         return snapshot.Status switch
         {
-            PeripheralBatteryStatus.NotConfigured =>
-                string.IsNullOrWhiteSpace(snapshot.ErrorMessage)
-                    ? "未配置数据源（可在外设电量设置中启用本机系统设备）"
-                    : snapshot.ErrorMessage,
             PeripheralBatteryStatus.SourceUnavailable =>
                 string.IsNullOrWhiteSpace(snapshot.ErrorMessage) ? "暂不可用" : snapshot.ErrorMessage,
             PeripheralBatteryStatus.Stale => "显示上次数据",
-            _ => "未检测到已连接的外设"
+            _ => "未检测到 Windows 能读到电量的蓝牙设备"
         };
     }
 

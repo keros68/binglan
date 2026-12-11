@@ -94,15 +94,6 @@ public enum TopBarLyricAlignment
     Right
 }
 
-public enum PeripheralBatterySource
-{
-    BatteryHub = 0,
-    MyFinderCache = 1,
-
-    /// <summary>Reads Windows native Bluetooth/HID peripheral battery properties via CfgMgr32.</summary>
-    WindowsNative = 2
-}
-
 /// <summary>The top bar's read-only modules, in display order. The search box sits in
 /// the bar's centre regardless of this order; its kind is here so it shares the module
 /// switch machinery with the rest.</summary>
@@ -236,12 +227,6 @@ public sealed class TopBarState
     /// <summary>Search engine key for the inline search popup ("bing", "google", "baidu", "custom").
     /// Machine-local and null/unknown defaults to Bing; never exported with a theme.</summary>
     public string? SearchEngine { get; set; }
-
-    /// <summary>Path to the local BatteryHub executable. Theme packages omit this setting.</summary>
-    public string? BatteryHubExecutablePath { get; set; }
-
-    /// <summary>Data source for the peripheral battery module. Machine-local; never exported with a theme.</summary>
-    public PeripheralBatterySource PeripheralBatterySource { get; set; } = PeripheralBatterySource.BatteryHub;
 
     /// <summary>Whether to hide the top bar while Windows desktop icons are visible (paused when
     /// taskbar full-hide is configured/active per TASKBAR-13). Machine-local; never exported with a theme.</summary>
@@ -912,10 +897,6 @@ public static class TopBarRules
         if (!Enum.IsDefined(state.DisplayMode))
         {
             state.DisplayMode = TopBarDisplayMode.FullWidth;
-        }
-        if (!Enum.IsDefined(state.PeripheralBatterySource))
-        {
-            state.PeripheralBatterySource = PeripheralBatterySource.BatteryHub;
         }
         if (state.VolumeStyle is { } volumeStyle && !Enum.IsDefined(volumeStyle))
         {

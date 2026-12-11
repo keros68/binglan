@@ -8,7 +8,6 @@ namespace BingLan.App.Windows;
 public partial class SettingsWindow
 {
     private int _windowsDevicesProbeVersion;
-    private bool _updatingCardPeripheralSource;
 
     private void LoadPeripheralBatteryComponentEditor(
         DesktopComponentKind kind,
@@ -25,27 +24,8 @@ public partial class SettingsWindow
 
         if (isPeripheral && _topBarState is { } topBarState)
         {
-            UpdatePeripheralBatterySourceUi(topBarState);
+            UpdatePeripheralBatteryUi(topBarState);
         }
-    }
-
-    private void CardPeripheralSource_Changed(object sender, SelectionChangedEventArgs e)
-    {
-        if (_loadingComponentEditor || _loadingTopBar || _updatingCardPeripheralSource || _topBarState is not { } state
-            || CardPeripheralSourceComboBox.SelectedItem is not ComboBoxItem { Tag: string tag })
-        {
-            return;
-        }
-
-        var nextSource = ResolvePeripheralBatterySourceTag(tag);
-        if (state.PeripheralBatterySource == nextSource)
-        {
-            return;
-        }
-
-        state.PeripheralBatterySource = nextSource;
-        UpdatePeripheralBatterySourceUi(state);
-        ApplyTopBarChange(DescribePeripheralBatterySourceSwitch(nextSource));
     }
 
     private void ApplyPeripheralBatteryComponentSettings(
@@ -58,33 +38,8 @@ public partial class SettingsWindow
         }
     }
 
-    private static PeripheralBatterySource ResolvePeripheralBatterySourceTag(string tag) => tag switch
-    {
-        "WindowsNative" => PeripheralBatterySource.WindowsNative,
-        "MyFinderCache" => PeripheralBatterySource.MyFinderCache,
-        _ => PeripheralBatterySource.BatteryHub
-    };
-
-    private static string DescribePeripheralBatterySourceSwitch(PeripheralBatterySource source) => source switch
-    {
-        PeripheralBatterySource.WindowsNative => "已切换外设电量来源为本机系统设备",
-        PeripheralBatterySource.MyFinderCache => "已切换外设电量来源为本机 MyFinder 缓存",
-        _ => "已切换外设电量来源为 BatteryHub"
-    };
-
-    private void UpdateWindowsNativePeripheralBatterySection(TopBarState state, bool isWindowsNative)
-    {
-        var visibility = isWindowsNative ? Visibility.Visible : Visibility.Collapsed;
-        TopBarWindowsDevicesSection.Visibility = visibility;
-        if (CardWindowsDevicesSection is not null)
-        {
-            CardWindowsDevicesSection.Visibility = visibility;
-        }
-        if (isWindowsNative)
-        {
-            _ = RefreshWindowsDevicesProbeAsync(state);
-        }
-    }
+    /// <summary>Peripheral battery reads only what Windows reports; the panels show the current reading.</summary>
+    private void UpdatePeripheralBatteryUi(TopBarState state) => _ = RefreshWindowsDevicesProbeAsync(state);
 
     private void SetWindowsDevicesStatusText(string text)
     {
@@ -137,8 +92,7 @@ public partial class SettingsWindow
                 ? snapshot.ErrorMessage ?? "系统里暂时没有携带电量上报的外设"
                 : $"已重新读取 {snapshot.Devices.Count} 个系统外设电量";
 
-        if (ReferenceEquals(state, _topBarState)
-            && state.PeripheralBatterySource == PeripheralBatterySource.WindowsNative)
+        if (ReferenceEquals(state, _topBarState))
         {
             SetWindowsDevicesStatusText(FormatWindowsDevicesStatus(snapshot));
         }

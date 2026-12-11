@@ -5663,8 +5663,7 @@ public sealed partial class WidgetCoordinator : IDisposable
     private sealed class TopBarEnvironment(WidgetCoordinator owner) : ITopBarEnvironment
     {
         private volatile bool _weatherInFlight;
-        private PeripheralBatterySource? _peripheralSource;
-        private string? _batteryHubPath;
+        private bool _peripheralSourceStarted;
         private PeripheralBatteryService? _peripheralBattery;
         private Task? _peripheralRefresh;
         private CancellationTokenSource? _peripheralCancellation;
@@ -5731,7 +5730,7 @@ public sealed partial class WidgetCoordinator : IDisposable
             UpdatePeripheralBatterySource();
             return _peripheralBattery?.GetSnapshot()
                 ?? _peripheralLastSnapshot
-                ?? PeripheralBatterySnapshot.NotConfigured;
+                ?? PeripheralBatterySnapshot.Empty;
         }
 
         public void RefreshPeripheralBatteryIfDue() => RefreshPeripheralBattery(force: false);
@@ -5755,38 +5754,18 @@ public sealed partial class WidgetCoordinator : IDisposable
 
             owner.StartPeripheralBatteryMonitoring();
 
-            var source = Enum.IsDefined(settings.PeripheralBatterySource)
-                ? settings.PeripheralBatterySource
-                : PeripheralBatterySource.BatteryHub;
-            var path = source == PeripheralBatterySource.BatteryHub
-                ? BatteryHubCli.GetConfiguredPath(settings.BatteryHubExecutablePath)
-                : null;
-
-            if (_peripheralSource == source
-                && string.Equals(path, _batteryHubPath, StringComparison.OrdinalIgnoreCase)
-                && (source != PeripheralBatterySource.BatteryHub || path is null || _peripheralBattery is not null))
+            // Peripheral battery reads only what Windows itself reports (Bluetooth and HID
+            // battery properties); vendor 2.4 GHz receivers are out of scope.
+            if (_peripheralSourceStarted && _peripheralBattery is not null)
             {
                 return;
             }
 
             StopPeripheralBatteryCore(stopMonitoring: false);
             _peripheralLastSnapshot = null;
-            _peripheralSource = source;
-            _batteryHubPath = path;
-            if (source == PeripheralBatterySource.WindowsNative)
-            {
-                var reader = new WindowsPeripheralBatteryReader();
-                _peripheralBattery = PeripheralBatteryService.Create(reader.ReadSnapshotAsync);
-            }
-            else if (source == PeripheralBatterySource.MyFinderCache)
-            {
-                var reader = new MyFinderBatteryCacheReader();
-                _peripheralBattery = PeripheralBatteryService.Create(reader.ReadSnapshotAsync, isCachedSource: true);
-            }
-            else if (path is not null)
-            {
-                _peripheralBattery = new PeripheralBatteryService(token => BatteryHubCli.ReadAsync(path, token));
-            }
+            _peripheralSourceStarted = true;
+            var reader = new WindowsPeripheralBatteryReader();
+            _peripheralBattery = PeripheralBatteryService.Create(reader.ReadSnapshotAsync);
         }
 
         public void StopPeripheralBattery()
@@ -5807,7 +5786,7 @@ public sealed partial class WidgetCoordinator : IDisposable
                 owner.StopPeripheralBatteryMonitoring();
             }
 
-            if (_peripheralSource is null
+            if (!_peripheralSourceStarted
                 && _peripheralBattery is null
                 && _peripheralCancellation is null
                 && _peripheralRefresh is null)
@@ -5816,8 +5795,7 @@ public sealed partial class WidgetCoordinator : IDisposable
             }
 
             _peripheralSourceGeneration++;
-            _peripheralSource = null;
-            _batteryHubPath = null;
+            _peripheralSourceStarted = false;
             _peripheralBattery = null;
             _peripheralRefresh = null;
             try

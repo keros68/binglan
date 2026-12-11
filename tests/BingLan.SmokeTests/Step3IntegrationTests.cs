@@ -112,7 +112,6 @@ internal static class Step3IntegrationTests
             migrated.TopBar.Modules.Lyrics = true;
             migrated.TopBar.OnlineLyricsEnabled = true;
             migrated.TopBar.LocalLyricsDirectory = @"D:\MyLyrics";
-            migrated.TopBar.PeripheralBatterySource = PeripheralBatterySource.WindowsNative;
             store.Save(migrated);
 
             var reloaded = store.Load();
@@ -125,9 +124,8 @@ internal static class Step3IntegrationTests
                 "v78 用户主动开启的计时提示音与置顶应在重启后保留");
             Assert(reloaded.TopBar.Modules.Lyrics
                 && reloaded.TopBar.OnlineLyricsEnabled
-                && reloaded.TopBar.LocalLyricsDirectory == @"D:\MyLyrics"
-                && reloaded.TopBar.PeripheralBatterySource == PeripheralBatterySource.WindowsNative,
-                "v78 用户主动配置的媒体歌词、本地歌词目录与原生外设来源应在重启后保留");
+                && reloaded.TopBar.LocalLyricsDirectory == @"D:\MyLyrics",
+                "v78 用户主动配置的媒体歌词与本地歌词目录应在重启后保留");
         }
         finally
         {
@@ -143,8 +141,6 @@ internal static class Step3IntegrationTests
         var state = new AppState();
         DesktopExperienceRules.Normalize(state.DesktopExperience);
         state.DesktopExperience.GetComponent(DesktopComponentKind.PeripheralBattery).ShowPeripheralBatteryHeader = false;
-        state.TopBar.PeripheralBatterySource = PeripheralBatterySource.WindowsNative;
-        state.TopBar.BatteryHubExecutablePath = @"C:\PrivateTools\SecretBatteryHub.exe";
         state.TopBar.LocalLyricsDirectory = @"E:\PrivateUser\SecretLyricsFolder";
         state.TopBar.OnlineLyricsEnabled = true;
         state.TopBar.LyricAlignment = TopBarLyricAlignment.Center;
@@ -169,8 +165,6 @@ internal static class Step3IntegrationTests
 
         string[] forbiddenTokens =
         [
-            "SecretBatteryHub",
-            "WindowsNative",
             "SecretLyricsFolder",
             "OnlineLyricsEnabled",
             "LocalLyricsDirectory",
@@ -192,18 +186,14 @@ internal static class Step3IntegrationTests
         var targetTopBar = new TopBarState
         {
             LocalLyricsDirectory = @"C:\KeepLocalLyrics",
-            OnlineLyricsEnabled = false,
-            PeripheralBatterySource = PeripheralBatterySource.BatteryHub,
-            BatteryHubExecutablePath = @"C:\KeepHub\BatteryHub.exe"
+            OnlineLyricsEnabled = false
         };
         ThemeRules.ApplyTopBar(theme, targetTopBar);
         Assert(targetTopBar.LyricAlignment == TopBarLyricAlignment.Center,
             "主题导入应应用歌词对齐样式");
         Assert(targetTopBar.LocalLyricsDirectory == @"C:\KeepLocalLyrics"
-            && !targetTopBar.OnlineLyricsEnabled
-            && targetTopBar.PeripheralBatterySource == PeripheralBatterySource.BatteryHub
-            && targetTopBar.BatteryHubExecutablePath == @"C:\KeepHub\BatteryHub.exe",
-            "主题导入不得覆盖目标机器的本地歌词路径、在线歌词开关或外设电量来源");
+            && !targetTopBar.OnlineLyricsEnabled,
+            "主题导入不得覆盖目标机器的本地歌词路径或在线歌词开关");
     }
 
     private static void Assert(bool condition, string message)
