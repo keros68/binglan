@@ -15,6 +15,13 @@ public enum DesktopGroupCategory
     Files
 }
 
+/// <summary>How a group of file boxes shows its members.</summary>
+public enum FileBoxGroupLayout
+{
+    Tabs,
+    Sections
+}
+
 /// <summary>How a box shows its mappings: tiles with big icons, or a compact one-line list.</summary>
 public enum FileBoxViewMode
 {
@@ -472,6 +479,19 @@ public sealed class FileBoxState
     /// Off by default; synced across members of the same group.
     /// </summary>
     public bool HoverSwitchTabs { get; set; }
+
+    /// <summary>
+    /// How a group shows its members: null or <see cref="FileBoxGroupLayout.Tabs"/> keeps the
+    /// vertical tab strip, <see cref="FileBoxGroupLayout.Sections"/> stacks every member as a
+    /// section in one box. Synced across the group; null on a standalone box, so groups made
+    /// before sections existed stay tabbed.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public FileBoxGroupLayout? GroupLayout { get; set; }
+
+    /// <summary>Whether this member's section is folded to its header in the section layout.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IsSectionCollapsed { get; set; }
 
     /// <summary>Whether mappings show as tiles or as a compact list; tiles by default.</summary>
     public FileBoxViewMode ViewMode { get; set; }

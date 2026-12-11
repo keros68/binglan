@@ -562,6 +562,8 @@ public sealed partial class WidgetCoordinator
             remaining[0].TabOrder = 0;
             remaining[0].IsActiveTab = false;
             remaining[0].HoverSwitchTabs = false;
+            remaining[0].GroupLayout = null;
+            remaining[0].IsSectionCollapsed = false;
         }
         else
         {
