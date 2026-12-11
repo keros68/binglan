@@ -305,7 +305,7 @@
                             <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                 <TextBlock FontSize="14.5" FontWeight="SemiBold" Text="随时打开设置"/>
                                 <TextBlock Margin="0,3,0,0" Style="{StaticResource CaptionStyle}"
-                                           Text="点击系统托盘（或顶部信息条）中的冰蓝图标即可打开设置，在「桌面模块」开关任意组件。"/>
+                                           Text="点击顶部信息条最左侧的冰蓝图标即可打开设置；隐藏顶栏时，在系统托盘里找冰蓝图标。在「桌面模块」可开关任意组件。"/>
                             </StackPanel>
                         </Grid>
                     </Border>

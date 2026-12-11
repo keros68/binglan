@@ -69,7 +69,13 @@ public partial class IceBlueDockWindow : Window
     private bool _bounceRequested;
     private string _lastSignature = string.Empty;
     private string _lastStructureKey = string.Empty;
-    private (bool Start, bool Launcher, bool Desktop, bool TaskView, bool QuickSettings) _renderedCommandButtons;
+    private (bool Start, bool Launcher, bool Desktop, bool TaskView, bool QuickSettings, bool ControlCenter, bool Music, bool TrayClock) _renderedCommandButtons;
+    private string _renderedInfoWidgets = string.Empty;
+
+    /// <summary>Which one-cell information widgets the row shows; a change rebuilds the row.</summary>
+    private string InfoWidgetKey => ControlCenterServices is null
+        ? string.Empty
+        : $"{_state.ShowWeatherWidget}{_state.ShowDateWidget}{_state.ShowCpuWidget}{_state.ShowNetSpeedWidget}";
     private nint _handle;
     private bool _closing;
     private CancellationTokenSource? _quickLinkWatchCts;
@@ -898,6 +904,9 @@ public partial class IceBlueDockWindow : Window
     {
         _closing = true;
         CancelQuickLinkWatch();
+        ResetWidgets();
+        _musicLingerTimer?.Stop();
+        PerformanceSampler = null;
         InvalidatePendingInvocations();
         if (_openMenu is { } menu)
         {
@@ -1024,7 +1033,8 @@ public partial class IceBlueDockWindow : Window
         }
         var commands = VisibleCommands;
         var edge = CurrentEdge;
-        var rowSettings = $"{_effectiveIconSize}|{commands}|{_dockOverflowing}|{edge}";
+        var infoWidgets = InfoWidgetKey;
+        var rowSettings = $"{_effectiveIconSize}|{commands}|{infoWidgets}|{_dockOverflowing}|{edge}";
         var signature = $"{rowSettings}|{BuildSignature(items)}|{string.Join(",", items.Select(item => $"{(_attention.Wants(item) ? '!' : '-')}{_attention.UnreadCount(item)}"))}";
         if (string.Equals(signature, _lastSignature, StringComparison.Ordinal) && _itemButtons.Count == items.Count)
         {
@@ -1040,8 +1050,10 @@ public partial class IceBlueDockWindow : Window
 
         var countChanged = items.Count != _items.Count
             || HasRunningDivider(items) != HasRunningDivider(_items)
-            || _renderedCommandButtons != commands;
+            || _renderedCommandButtons != commands
+            || !string.Equals(_renderedInfoWidgets, infoWidgets, StringComparison.Ordinal);
         _renderedCommandButtons = commands;
+        _renderedInfoWidgets = infoWidgets;
         _renderedEdge = edge;
         _lastSignature = signature;
         _items = items;
@@ -1069,6 +1081,7 @@ public partial class IceBlueDockWindow : Window
         _lastStructureKey = structureKey;
         _itemButtons.Clear();
         _magSlots.Clear();
+        ResetWidgets();
         ItemPanel.Children.Clear();
         if (commands.Start)
         {
@@ -1103,6 +1116,23 @@ public partial class IceBlueDockWindow : Window
             var parts = BuildItem(items[index]);
             _itemButtons.Add(parts);
             ItemPanel.Children.Add(parts.Button);
+        }
+        if (TrailingButtonCount > 0 && items.Count > 0)
+        {
+            ItemPanel.Children.Add(BuildDivider());
+        }
+        if (commands.Music)
+        {
+            ItemPanel.Children.Add(BuildMusicWidget());
+        }
+        AddInfoWidgets();
+        if (commands.TrayClock)
+        {
+            ItemPanel.Children.Add(BuildTrayClockWidget());
+        }
+        if (commands.ControlCenter)
+        {
+            ItemPanel.Children.Add(BuildControlCenterButton());
         }
 
         if (_dockOverflowing)
@@ -4081,27 +4111,44 @@ public partial class IceBlueDockWindow : Window
     private double ContentLengthDip()
     {
         return DockLayoutMetrics.ContentLengthForItems(
-                   _items.Count + LeadingButtonCount + (_dockOverflowing ? 1 : 0),
+                   _items.Count + LeadingButtonCount + TrailingButtonCount + (_dockOverflowing ? 1 : 0),
                    _effectiveIconSize)
                + (DividerCount(_items) * DockLayoutMetrics.DividerDip);
     }
 
-    private (bool Start, bool Launcher, bool Desktop, bool TaskView, bool QuickSettings) VisibleCommands =>
+    private (bool Start, bool Launcher, bool Desktop, bool TaskView, bool QuickSettings, bool ControlCenter, bool Music, bool TrayClock) VisibleCommands =>
         (_state.ShowStartMenuButton, LauncherEnabled && _state.ShowLauncherButton && LauncherRequested is not null,
-            _state.ShowDesktopButton, _state.ShowTaskViewButton, _state.ShowQuickSettingsButton);
+            _state.ShowDesktopButton, _state.ShowTaskViewButton, _state.ShowQuickSettingsButton,
+            _state.ShowControlCenterButton && ControlCenterServices is not null,
+            _musicShown && _state.ShowMusicWidget && ControlCenterServices is not null,
+            _state.ShowTrayClockWidget && ControlCenterServices is not null);
 
     private int LeadingButtonCount
     {
         get
         {
-            var (start, launcher, desktop, taskView, quickSettings) = VisibleCommands;
+            var (start, launcher, desktop, taskView, quickSettings, _, _, _) = VisibleCommands;
             return (start ? 1 : 0) + (launcher ? 1 : 0) + (desktop ? 1 : 0) + (taskView ? 1 : 0)
                 + (quickSettings ? 1 : 0);
         }
     }
 
+    /// <summary>
+    /// Cells taken at the trailing end of the row: the music and the tray and time widgets,
+    /// then the control center button.
+    /// </summary>
+    private int TrailingButtonCount
+    {
+        get
+        {
+            var commands = VisibleCommands;
+            return DockWidgetRules.TrailingCells(IsVertical, commands.Music, commands.TrayClock, commands.ControlCenter, InfoWidgetCount);
+        }
+    }
+
     private int DividerCount(IReadOnlyList<DockItem> items) =>
         (LeadingButtonCount > 0 && items.Count > 0 ? 1 : 0)
+        + (TrailingButtonCount > 0 && items.Count > 0 ? 1 : 0)
         + (HasRunningDivider(items) ? 1 : 0);
 
     private static bool HasRunningDivider(IReadOnlyList<DockItem> items) =>
@@ -4120,7 +4167,7 @@ public partial class IceBlueDockWindow : Window
             : nativeSafe;
         var availableDip = DockEdgeRules.AvailableExtentPixels(safeArea, edge)
             * 96d / monitor.Dpi * DockLayoutMetrics.MaxExtentFraction;
-        var cellCount = items.Count + LeadingButtonCount;
+        var cellCount = items.Count + LeadingButtonCount + TrailingButtonCount;
         var dividersDip = DividerCount(items) * DockLayoutMetrics.DividerDip;
         var preferred = _state.AutoIconSize
             ? DockLayoutMetrics.FitIconSize(cellCount, dividersDip, availableDip, _state.IconSize)
@@ -4175,8 +4222,11 @@ public partial class IceBlueDockWindow : Window
         var isSystemSurface = ShellSurfaceNativeMethods.TryGetSystemMenu(activeWindow, out var surfaceKind, out var surfaceBounds);
         var temporaryTaskbarReveal = IsTemporaryTaskbarRevealActive?.Invoke() == true
             && (edge == DockEdge.Bottom || TaskbarCoversDock());
+        // Windows' hidden-icons panel this Dock opened shows first at its usual place, over the
+        // Dock, and only then moves above it; yielding to it would make the Dock flicker.
         var shouldYield = temporaryTaskbarReveal
             || (!ShellSurfaceService.IsShellMenuInteractionActive
+                && !(_nativeTrayOpening || NativeTrayShownFromDock)
                 && isSystemSurface
                 && DockVacateRules.ShouldYieldToSystemSurface(
                     surfaceKind,
@@ -4386,7 +4436,7 @@ public partial class IceBlueDockWindow : Window
                     revealDepth,
                     edge),
             PointerOverDock: pointerOverDock,
-            InteractionActive: _menuOpen || _folderStackLoading > 0 || _hintOpen || _dragging || _externalDragActive
+            InteractionActive: _menuOpen || _trayPanel is not null || NativeTrayShownFromDock || _folderStackLoading > 0 || _hintOpen || _dragging || _externalDragActive
                 || _windowPreview.IsActive || ShellSurfaceService.IsShellMenuInteractionActive
                 || now < _attentionRevealUntil || now < _handleRevealUntil,
             OverlapIsMaximizedWindow: effectiveOverlapMaximized);

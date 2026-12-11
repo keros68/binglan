@@ -316,7 +316,7 @@ internal static class Program
         Run("原文件删除后映射自动从分组盒清除", TestFileMappingWatchClearsDeletedMapping, failures);
         Run("桌面新文件触发自动收纳，非桌面目录不触发", TestFileMappingWatchImportTrigger, failures);
         Run("分组盒自动刷新开关默认关闭并按需写回", TestFileBoxAutomationToggle, failures);
-        Run("网格对齐开关默认关闭并写回整体风格", TestGridSnapToggle, failures);
+        Run("网格对齐与亮边开关默认关闭并写回整体风格", TestGridSnapToggle, failures);
         Run("待办关联文件拖放、移除与临期高亮", TestTodoLinkedFilesAndDueSoon, failures);
         Run("桌面分组盒显示名称与盒间转移", TestFileBoxRenameAndTransfer, failures);
         Run("分组盒删除原文件：默认关闭、确认后移到回收站", TestFileBoxDeleteOriginal, failures);
@@ -365,6 +365,7 @@ internal static class Program
         Run("托盘隐藏与显示桌面组件", TestTrayToggleDesktop, failures);
         Run("只开顶栏时共享采样保持运行并保留隐藏组件", TestTopBarOnlyKeepsSamplerAlive, failures);
         Run("音频频谱独立透明表面与宿主生命周期", () => AudioSpectrumHostTests.Run(ShowAndPump, Pump), failures);
+        Run("格子卡回到记住的位置时保持格子尺寸", () => TileRestoreTests.Run(ShowAndPump, Pump), failures);
         Run("Shell 隐藏或最小化组件后自动恢复显示", TestShellHideAndMinimizeRecovery, failures);
         Run("显示桌面时组件提升到任务栏下方、恢复后回落", TestDesktopSurfaceRaiseAndLower, failures);
         Run("显示桌面判定每次事件突发只执行一次，不遗留计时器", TestDesktopSurfaceWatcherChecksOncePerBurst, failures);
@@ -3910,6 +3911,15 @@ internal static class Program
             toggle.IsChecked = false;
             Pump();
             Assert(!style.GridSnap && applied == 2, "取消勾选后应关闭网格对齐");
+
+            var rim = Require<CheckBox>(window, "LitRimCheckBox");
+            Assert(rim.IsChecked == false && !style.LitRim, "亮边应默认关闭");
+            rim.IsChecked = true;
+            Pump();
+            Assert(style.LitRim && applied == 3, "勾选后应开启亮边并立即应用");
+            rim.IsChecked = false;
+            Pump();
+            Assert(!style.LitRim && applied == 4, "取消勾选后应关闭亮边");
         }
         finally
         {

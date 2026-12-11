@@ -15,6 +15,7 @@ using BingLan.Core.Dock;
 using BingLan.Core.Models;
 using BingLan.Core.Services;
 using BingLan.Core.Themes;
+using BingLan.Core.TopBar;
 using Button = System.Windows.Controls.Button;
 
 internal static class ShellSurfaceTests
@@ -228,6 +229,9 @@ internal static class ShellSurfaceTests
             apply.Invoke(dock, [apps]);
             Assert(panel.Children.Count == 1 && panel.Children[0] is IceBlueDockWindow.DockItemButton,
                 "关闭快速设置后同一应用快照应移除按钮和分隔线");
+
+            TestControlCenter(dock, state, apps, panel, apply, length, pump);
+            TestDockWidgets(dock, state, apps, panel, apply, length, pump);
         }
         finally
         {
@@ -244,6 +248,276 @@ internal static class ShellSurfaceTests
             "本机启动面板入口开关不能进入主题包");
         Assert(!JsonSerializer.Serialize(theme).Contains("ShowDesktopButton", StringComparison.Ordinal),
             "本机“显示桌面”按钮开关不能进入主题包");
+    }
+
+    private static void TestDockWidgets(
+        IceBlueDockWindow dock,
+        DockState state,
+        IReadOnlyList<DockItem> apps,
+        Panel panel,
+        MethodInfo apply,
+        MethodInfo length,
+        Action pump)
+    {
+        var services = new FakeControlCenterServices();
+        var environment = (TopBarWindowTests.FakeEnvironment)services.Environment;
+        environment.Media = new SmtcMediaSnapshot(true, "music", "富士山下", "陈奕迅", "", TimeSpan.Zero, TimeSpan.Zero,
+            default, SmtcPlaybackStatus.Playing);
+        dock.ControlCenterServices = services;
+        state.ShowMusicWidget = true;
+        state.ShowTrayClockWidget = true;
+        try
+        {
+            dock.RefreshMusicWidget();
+            apply.Invoke(dock, [apps]);
+            pump();
+            FrameworkElement? Named(string name) =>
+                Descendants(panel).FirstOrDefault(element => AutomationProperties.GetName(element) == name);
+            Assert(Named("正在播放：富士山下 · 陈奕迅") is not null, "有歌在播放时 Dock 应显示音乐小组件和歌名");
+            Assert(Named("托盘图标和时间") is not null, "开启后 Dock 应显示托盘和时间小组件");
+            Assert((double)length.Invoke(dock, null)!
+                    == DockLayoutMetrics.ContentLengthForItems(apps.Count + 5, state.IconSize) + DockLayoutMetrics.DividerDip,
+                "音乐占 3 格、托盘和时间占 2 格，都计入 Dock 宽度");
+            ((Button)Named("播放或暂停")!).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert(environment.MediaCommands.SequenceEqual([SmtcCommand.TogglePlayPause]), "播放键应发出播放或暂停");
+            environment.Media = environment.Media with { Title = "红豆", Artist = "王菲" };
+            var before = panel.Children.Count;
+            dock.RefreshMusicWidget();
+            Assert(Named("正在播放：红豆 · 王菲") is not null && panel.Children.Count == before,
+                "切歌只更新文字，不重建 Dock");
+            var clock = Descendants(panel).OfType<TextBlock>()
+                .Any(text => text.Text == BingLan.Core.Dock.DockWidgetRules.ClockDate(DateTime.Now));
+            Assert(clock, "托盘和时间小组件应显示今天的日期");
+
+            environment.Weather = new WeatherSnapshot(WeatherStatus.Fresh, "杭州", 12.4, 16, 5, 62, "晴", false, DateTimeOffset.Now, null);
+            state.ShowWeatherWidget = true;
+            state.ShowDateWidget = true;
+            state.ShowCpuWidget = true;
+            state.ShowNetSpeedWidget = true;
+            apply.Invoke(dock, [apps]);
+            pump();
+            Assert((double)length.Invoke(dock, null)!
+                    == DockLayoutMetrics.ContentLengthForItems(apps.Count + 9, state.IconSize) + DockLayoutMetrics.DividerDip,
+                "天气、日期、CPU、网速各占 1 格");
+            Assert(Named("天气：杭州 晴 12°") is not null, "天气小组件应显示城市缓存的天气");
+            Assert(Named($"日期：{BingLan.Core.Dock.DockWidgetRules.ClockDate(DateTime.Now)}") is not null, "日期小组件应显示今天");
+            typeof(IceBlueDockWindow).GetMethod("UpdatePerformanceWidgets", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(dock, [new PerformanceSnapshot(91, 40, 190 * 1024, 2.1 * 1024 * 1024, DateTimeOffset.Now)]);
+            Assert(Named("CPU：91%") is not null, "CPU 小组件应跟随共享采样");
+            Assert(Descendants(panel).OfType<TextBlock>().Any(text => text.Text == "↓2.1M"), "网速小组件应显示下载速度");
+        }
+        finally
+        {
+            state.ShowMusicWidget = false;
+            state.ShowTrayClockWidget = false;
+            state.ShowWeatherWidget = false;
+            state.ShowDateWidget = false;
+            state.ShowCpuWidget = false;
+            state.ShowNetSpeedWidget = false;
+            dock.RefreshMusicWidget();
+            dock.ControlCenterServices = null;
+            apply.Invoke(dock, [apps]);
+        }
+        Assert((double)length.Invoke(dock, null)! == DockLayoutMetrics.ContentLengthForItems(apps.Count, state.IconSize),
+            "关闭小组件后 Dock 恢复原宽度");
+
+        static IEnumerable<FrameworkElement> Descendants(DependencyObject parent)
+        {
+            for (var index = 0; index < System.Windows.Media.VisualTreeHelper.GetChildrenCount(parent); index++)
+            {
+                if (System.Windows.Media.VisualTreeHelper.GetChild(parent, index) is not FrameworkElement child)
+                {
+                    continue;
+                }
+                yield return child;
+                foreach (var nested in Descendants(child))
+                {
+                    yield return nested;
+                }
+            }
+        }
+    }
+
+    private static void TestControlCenter(
+        IceBlueDockWindow dock,
+        DockState state,
+        IReadOnlyList<DockItem> apps,
+        Panel panel,
+        MethodInfo apply,
+        MethodInfo length,
+        Action pump)
+    {
+        var services = new FakeControlCenterServices();
+        state.ShowControlCenterButton = true;
+        apply.Invoke(dock, [apps]);
+        Assert(panel.Children.Count == 1, "没有服务时不显示控制中心按钮");
+        dock.ControlCenterServices = services;
+        apply.Invoke(dock, [apps]);
+        Assert(panel.Children[^1] is Button center && AutomationProperties.GetName(center) == "打开冰蓝控制中心"
+                && panel.Children.Count == 3,
+            "控制中心按钮应在应用之后，中间一条分隔线");
+        Assert((double)length.Invoke(dock, null)!
+                == DockLayoutMetrics.ContentLengthForItems(2, state.IconSize) + DockLayoutMetrics.DividerDip,
+            "控制中心按钮应计入 Dock 宽度与分隔线");
+
+        var saved = 0;
+        void OnSaved() => saved++;
+        dock.DockStateChanged += OnSaved;
+        try
+        {
+            ((Button)panel.Children[^1]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            pump();
+            var menu = typeof(IceBlueDockWindow).GetField("_openMenu", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetValue(dock)!;
+            var items = (StackPanel)menu.GetType().GetField("_itemsPanel", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetValue(menu)!;
+            var root = (FrameworkElement)items.Children[0];
+            Assert(AutomationProperties.GetName(root) == "控制中心", "面板应放在 Dock 的弹出菜单里");
+            pump();
+            FrameworkElement Find(string name) =>
+                Descendants(root).FirstOrDefault(element => AutomationProperties.GetName(element) == name)
+                ?? throw new InvalidOperationException($"找不到“{name}”");
+            Find("WLAN：Home5G");
+            Find("音量：60%");
+            Find("屏幕亮度");
+            Find("外接屏 1亮度");
+            Find("打开托盘图标");
+            var tiles = Descendants(root).Count(element => element is Border { CornerRadius.TopLeft: 12 });
+            var environment = (TopBarWindowTests.FakeEnvironment)services.Environment;
+            Click(Find("蓝牙：已关闭"));
+            pump();
+            Assert(services.Bluetooth == DockRadioState.On && Descendants(root).Any(element => AutomationProperties.GetName(element) == "蓝牙：已开启"),
+                "点蓝牙磁贴应直接切换蓝牙开关");
+            Click(Find("WLAN详细设置"));
+            pump();
+            Assert(Descendants(root).Any(element => AutomationProperties.GetName(element) == "返回控制中心")
+                    && Descendants(root).Any(element => element is TextBlock { Text: "信号 90%" }),
+                "点 WLAN 应在面板里翻到 WLAN 页，而不是打开设置");
+            Click(Find("连接到已保存 WLAN Office5G"));
+            pump();
+            Assert(environment.ConnectedWifiProfiles.SequenceEqual(["Office5G"]), "在 WLAN 页可直接连接已保存的网络");
+            Click(Find("返回控制中心"));
+            pump();
+            Click(Find("音量详细设置"));
+            pump();
+            Click(Find("切换到 蓝牙耳机"));
+            pump();
+            Assert(environment.SwitchedAudioDevices.SequenceEqual(["dev-bt"]), "在声音页可直接切换输出设备");
+            Assert(Descendants(root).Any(element => AutomationProperties.GetName(element) == "Edge 音量"), "声音页列出应用音量");
+            Click(Find("返回控制中心"));
+            pump();
+            Assert(environment.OpenedSettingsUris.Count == 0, "以上操作都不应打开 Windows 设置");
+            Click(Find("重启"));
+            pump();
+            Assert(Descendants(root).Any(element => AutomationProperties.GetName(element) == "确认重启"),
+                "重启要先点一次进入确认");
+            Thread.Sleep(PowerConfirmStateMachine.DefaultDoubleClickGuard + TimeSpan.FromMilliseconds(80));
+            Click(Find("确认重启"));
+            pump();
+            Assert(Descendants(root).Any(element => element is TextBlock { Text: "电源操作暂不可用。" }),
+                "电源操作的结果写在面板里");
+            Assert(tiles == 7, $"默认 7 个磁贴，实际 {tiles} 个");
+
+            Click(Find("增删或排列磁贴"));
+            pump();
+            Click(Find("+ 冰蓝提醒静音"));
+            pump();
+            Click(Find("结束编辑"));
+            pump();
+            Click(Find("冰蓝提醒静音：已关闭"));
+            pump();
+            Assert(services.AlertsMuted && Descendants(root).Any(element => AutomationProperties.GetName(element) == "冰蓝提醒静音：提醒暂不弹出"),
+                "提醒静音磁贴应切换冰蓝自己的提醒并更新状态");
+            saved = 0;
+
+            Click(Find("增删或排列磁贴"));
+            pump();
+            Click(Find("+ 锁屏"));
+            pump();
+            Assert(DockControlCenterRules.EffectiveSmall(state).Contains(DockControlCenterRules.Lock) && saved == 1,
+                "编辑时加入的磁贴应写回 Dock 设置并保存");
+            Click(Find("移除锁屏"));
+            pump();
+            Assert(!DockControlCenterRules.EffectiveSmall(state).Contains(DockControlCenterRules.Lock) && saved == 2,
+                "编辑时移除的磁贴应写回并保存");
+            var screenshot = Find("截图");
+            screenshot.RaiseEvent(new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice,
+                PresentationSource.FromVisual(screenshot) ?? PresentationSource.FromVisual(dock)!, 0, System.Windows.Input.Key.Right)
+            {
+                RoutedEvent = System.Windows.Input.Keyboard.KeyDownEvent
+            });
+            pump();
+            AssertSequence(["projection", "screenshot", "show-desktop", "dnd"], DockControlCenterRules.EffectiveSmall(state),
+                "编辑时方向键应把磁贴往后挪一格并保存");
+            Assert(saved == 3, "键盘排序应保存");
+            menu.GetType().GetProperty("IsOpen", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(menu, false);
+            pump();
+        }
+        finally
+        {
+            dock.DockStateChanged -= OnSaved;
+            DockControlCenterRules.Reset(state);
+            state.ShowControlCenterButton = false;
+            dock.ControlCenterServices = null;
+            apply.Invoke(dock, [apps]);
+        }
+
+        static void AssertSequence(IReadOnlyList<string> expected, IEnumerable<string> actual, string message) =>
+            Assert(expected.SequenceEqual(actual), $"{message}：{string.Join(",", actual)}");
+
+        static void Click(FrameworkElement element) =>
+            element.RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(
+                System.Windows.Input.Mouse.PrimaryDevice, 0, System.Windows.Input.MouseButton.Left)
+            {
+                RoutedEvent = UIElement.MouseLeftButtonUpEvent
+            });
+
+        static IEnumerable<FrameworkElement> Descendants(DependencyObject parent)
+        {
+            for (var index = 0; index < System.Windows.Media.VisualTreeHelper.GetChildrenCount(parent); index++)
+            {
+                var child = System.Windows.Media.VisualTreeHelper.GetChild(parent, index);
+                if (child is FrameworkElement element)
+                {
+                    yield return element;
+                }
+                foreach (var nested in Descendants(child))
+                {
+                    yield return nested;
+                }
+            }
+        }
+    }
+
+    private sealed class FakeControlCenterServices : IDockControlCenterServices
+    {
+        public ITopBarEnvironment Environment { get; } = new TopBarWindowTests.FakeEnvironment();
+
+        public bool AlertsMuted { get; private set; }
+
+        public void SetAlertsMuted(bool muted) => AlertsMuted = muted;
+
+        internal DockRadioState Bluetooth { get; private set; } = DockRadioState.Off;
+
+        public Task<(DockRadioState Wifi, DockRadioState Bluetooth)> ReadRadiosAsync() =>
+            Task.FromResult((DockRadioState.On, Bluetooth));
+
+        public Task<IReadOnlyList<ExternalMonitorBrightness>> ReadExternalMonitorsAsync() =>
+            Task.FromResult<IReadOnlyList<ExternalMonitorBrightness>>([new ExternalMonitorBrightness(@"\\.\DISPLAY2", "外接屏 1", 40)]);
+
+        internal List<(string Device, int Percent)> BrightnessWrites { get; } = [];
+
+        public Task<bool> SetExternalBrightnessAsync(string deviceName, int percent)
+        {
+            BrightnessWrites.Add((deviceName, percent));
+            return Task.FromResult(true);
+        }
+
+        public Task<RadioSwitchResult> SetRadioAsync(int kind, bool on)
+        {
+            if (kind == RadioNativeInterop.BluetoothKind) Bluetooth = on ? DockRadioState.On : DockRadioState.Off;
+            return Task.FromResult(RadioSwitchResult.Done);
+        }
     }
 
     private static void TestTaskbarLayoutRefresh(IceBlueDockWindow dock, Action pump)

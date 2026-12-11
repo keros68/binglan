@@ -85,6 +85,27 @@ public sealed class DockState
     public bool ShowTaskViewButton { get; set; }
     /// <summary>Whether to show the Windows Quick Settings button. Machine-local.</summary>
     public bool ShowQuickSettingsButton { get; set; }
+    /// <summary>Whether to show the BingLan control center button. Machine-local, off by default.</summary>
+    public bool ShowControlCenterButton { get; set; }
+    /// <summary>Whether the music widget shows at the Dock's trailing end while something plays. Machine-local, off by default.</summary>
+    public bool ShowMusicWidget { get; set; }
+    /// <summary>Whether the tray and time widget shows at the Dock's trailing end. Machine-local, off by default.</summary>
+    public bool ShowTrayClockWidget { get; set; }
+    /// <summary>Whether the weather widget (condition and temperature) shows. Machine-local, off by default.</summary>
+    public bool ShowWeatherWidget { get; set; }
+    /// <summary>Whether the date widget (a calendar page) shows. Machine-local, off by default.</summary>
+    public bool ShowDateWidget { get; set; }
+    /// <summary>Whether the CPU widget (a usage ring) shows. Machine-local, off by default.</summary>
+    public bool ShowCpuWidget { get; set; }
+    /// <summary>Whether the network speed widget (upload and download) shows. Machine-local, off by default.</summary>
+    public bool ShowNetSpeedWidget { get; set; }
+    /// <summary>
+    /// Large tiles of the control center in order, or null for the defaults. Ids are the
+    /// constants in <see cref="DockControlCenterRules"/>. Machine-local.
+    /// </summary>
+    public List<string>? ControlCenterLargeTiles { get; set; }
+    /// <summary>Small buttons of the control center in order, or null for the defaults. Machine-local.</summary>
+    public List<string>? ControlCenterSmallTiles { get; set; }
     /// <summary>Persistent physical display identity; null follows Windows primary.</summary>
     public string? MonitorKey { get; set; }
     /// <summary>Display name retained for compatibility with older configurations.</summary>

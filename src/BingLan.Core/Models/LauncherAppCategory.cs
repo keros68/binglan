@@ -308,7 +308,7 @@ public static class LauncherAppCategoryRules
 
         // Exact or brand-prefixed AI clients (including PWAs / Electron wrappers whose target is chrome_proxy.exe).
         if (MatchesBrand(trimmed,
-            "ChatGPT", "Claude", "Gemini", "DeepSeek", "Kimi", "豆包", "腾讯元宝", "元宝", "通义",
+            "ChatGPT", "Claude", "Gemini", "DeepSeek", "Kimi", "豆包", "腾讯元宝", "元宝", "通义", "通义千问", "千问", "千问办公", "Qwen", "T3 Code",
             "文心一言", "智谱清言", "Grok", "Cursor", "Windsurf", "Trae", "Qoder", "ZCode",
             "Coffee CLI", "Cherry Studio", "LM Studio", "Ollama", "Antigravity", "CC Switch",
             "aicross", "Copilot", "yourmem", "skills-manager"))

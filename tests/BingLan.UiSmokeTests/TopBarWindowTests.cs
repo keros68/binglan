@@ -2036,8 +2036,16 @@ internal static class TopBarWindowTests
         return condition();
     }
 
-    private sealed class FakeEnvironment : ITopBarEnvironment
+    internal sealed class FakeEnvironment : ITopBarEnvironment
     {
+        internal SmtcMediaSnapshot Media { get; set; } = SmtcMediaSnapshot.Empty;
+        internal List<SmtcCommand> MediaCommands { get; } = [];
+        public SmtcMediaSnapshot ReadMediaSnapshot() => Media;
+        public bool SendMediaCommand(SmtcCommand command)
+        {
+            MediaCommands.Add(command);
+            return true;
+        }
         internal int Todos { get; set; }
         internal WeatherSnapshot? Weather { get; set; }
         internal TopBarTodoList? TodoList { get; set; }

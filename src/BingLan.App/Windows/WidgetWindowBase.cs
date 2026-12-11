@@ -51,6 +51,9 @@ public class WidgetWindowBase : Window
     /// </summary>
     internal static bool GridSnapEnabled { get; set; }
 
+    /// <summary>Whether card borders draw the lit ice-blue rim (desktop style, off by default).</summary>
+    internal static bool LitRimEnabled { get; set; }
+
     private MoveSession? _moveSession;
     private DragState? _drag;
     // 拖动或缩放进行中只记下位置变过，松手时再通知一次：每步都通知会在界面线程上
@@ -799,6 +802,13 @@ public class WidgetWindowBase : Window
         WindowScreenRecovery.RememberLayout(this, placement);
     }
 
+    /// <summary>
+    /// A size in DIPs the card's own layout fixes (a tile card), or null when the card is
+    /// freely sized. Restoring a remembered spot then moves the card but keeps this size, since
+    /// the spot may have been remembered before the card changed tile.
+    /// </summary>
+    internal virtual (double Width, double Height)? FixedLayoutSize => null;
+
     /// <summary>Puts the card back where it last sat on the arrangement of monitors now in use.</summary>
     internal bool RestoreDisplayLayout() =>
         _placement is not null && WindowScreenRecovery.RestoreLayout(this, _placement);
@@ -895,6 +905,23 @@ public class WidgetWindowBase : Window
         }
 
         var isDark = ColorContrastRules.RelativeLuminance(backgroundColor) < 0.25d;
+        if (LitRimEnabled && backgroundOpacity >= DesktopStyleRules.MinimumGlassDensity)
+        {
+            // A bright top edge that fades into a faint ice tint around the rest of the card;
+            // drawn inside the border, so neighbouring cards do not glow into each other.
+            var tint = isDark ? Color.FromArgb(0x29, 0x8C, 0xD2, 0xFF) : Color.FromArgb(0x38, 0x1E, 0xA9, 0xFF);
+            var rim = new LinearGradientBrush(
+                new GradientStopCollection
+                {
+                    new(isDark ? Color.FromArgb(0x73, 0xFF, 0xFF, 0xFF) : Colors.White, 0d),
+                    new(tint, 0.18d),
+                    new(tint, 1d)
+                },
+                new Point(0, 0),
+                new Point(0, 1));
+            rim.Freeze();
+            return (rim, new Thickness(1));
+        }
         var top = (Color)System.Windows.Media.ColorConverter.ConvertFromString(isDark ? "#38FFFFFF" : "#99FFFFFF")!;
         var bottom = (Color)System.Windows.Media.ColorConverter.ConvertFromString(isDark ? "#18FFFFFF" : "#4DFFFFFF")!;
         var brush = new LinearGradientBrush(top, bottom, new Point(0, 0), new Point(0, 1));

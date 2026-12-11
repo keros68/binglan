@@ -4,6 +4,11 @@
 #ifndef AppVersion
   #define AppVersion "1.1.2"
 #endif
+#ifndef PublishDir
+  #define PublishDir "obj\publish"
+#endif
+; build.ps1 -Online passes Online, RuntimeVersion, RuntimeUrl and RuntimeSha256: this setup
+; carries the framework-dependent app and installs the pinned Windows Desktop Runtime if missing.
 
 [Setup]
 AppId={{6DCB614F-9EE3-4A65-AA58-B132F45F12F8}
@@ -22,7 +27,12 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0.19041
 OutputDir=bin
+; The online setup must not start with "BingLan-Setup-": released updaters pick that prefix.
+#ifdef Online
+OutputBaseFilename=BingLan-OnlineSetup-{#AppVersion}
+#else
 OutputBaseFilename=BingLan-Setup-{#AppVersion}
+#endif
 Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
@@ -62,7 +72,7 @@ Type: files; Name: "{app}\WindowsFormsIntegration.dll"; Check: IsObsoleteRuntime
 Type: files; Name: "{app}\mscordaccore_amd64_amd64_10.0.1126.37416.dll"; Check: IsObsoleteRuntimeFile('mscordaccore_amd64_amd64_10.0.1126.37416.dll', 'c1b92da5356bb36f4ab55aa54b2d25a8a27518cf7a456eb4957ddfe94e2d428c', '')
 
 [Files]
-Source: "obj\publish\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
+Source: "{#PublishDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
 ; Licences of the open fonts built into the app (SIL Open Font License 1.1).
 Source: "..\src\BingLan.App\Assets\Fonts\LICENSE-*.txt"; DestDir: "{app}\字体许可"; Flags: ignoreversion
 ; The last payload entry verifies the files before Setup creates shortcuts or registers the new version.
@@ -400,6 +410,133 @@ begin
   if not RemoveNewInstalledFile(BackupDir, AppDir, ChangeFileExt(FailedUninstallerName, '.msg')) then Result := False;
 end;
 
+// Files of the installed copy that this package does not carry, such as the bundled .NET runtime
+// when the framework-dependent build replaces the self-contained one. Left in place, a local
+// hostfxr.dll would make the new BingLan.exe start on that stale runtime. Compares with "=" only:
+// Pos and CompareText go through the system code page and garble Chinese names elsewhere.
+function IsPackagedOrKept(const RelativeName: String): Boolean;
+var
+  I: Integer;
+  Name, Entry: String;
+begin
+  Name := Lowercase(RelativeName);
+  Result := (Copy(Name, 1, 5) = 'unins') or (Copy(Name, 1, 5) = '字体许可\') or (Name = '使用说明.md');
+  if Result then exit;
+  for I := 0 to GetArrayLength(PackageFiles) - 1 do
+  begin
+    Entry := PackageFiles[I];
+    if Lowercase(Copy(Entry, 67, Length(Entry))) = Name then
+    begin
+      Result := True;
+      exit;
+    end;
+  end;
+end;
+
+procedure RemoveUnpackagedFiles(const AppDir, Relative: String);
+var
+  FindRec: TFindRec;
+  RelativeName: String;
+begin
+  if not FindFirst(AppDir + '\' + Relative + '*', FindRec) then exit;
+  try
+    repeat
+      if (FindRec.Name <> '.') and (FindRec.Name <> '..') and
+        ((FindRec.Attributes and FileAttributeReparsePoint) = 0) then
+      begin
+        RelativeName := Relative + FindRec.Name;
+        if (FindRec.Attributes and FILE_ATTRIBUTE_DIRECTORY) <> 0 then
+        begin
+          RemoveUnpackagedFiles(AppDir, RelativeName + '\');
+          RemoveDir(AppDir + '\' + RelativeName);
+        end
+        else if not IsPackagedOrKept(RelativeName) then
+          if not DeleteFile(AppDir + '\' + RelativeName) then
+            Log('Could not remove a file this package does not carry: ' + RelativeName);
+      end;
+    until not FindNext(FindRec);
+  finally
+    FindClose(FindRec);
+  end;
+end;
+
+#ifdef Online
+var
+  RuntimeDownloadPage: TDownloadWizardPage;
+
+// The Windows Desktop Runtime 10.x where the apphost looks for it: the registered x64
+// install location, or Program Files\dotnet.
+function HasDesktopRuntime(): Boolean;
+var
+  Location: String;
+  FindRec: TFindRec;
+begin
+  if not RegQueryStringValue(HKLM64, 'SOFTWARE\dotnet\Setup\InstalledVersions\x64', 'InstallLocation', Location) then
+    Location := ExpandConstant('{commonpf64}\dotnet');
+  Result := FindFirst(AddBackslash(Location) + 'shared\Microsoft.WindowsDesktop.App\10.*', FindRec);
+  if Result then
+  begin
+    Result := (FindRec.Attributes and FILE_ATTRIBUTE_DIRECTORY) <> 0;
+    FindClose(FindRec);
+  end;
+end;
+
+procedure InitializeWizard();
+begin
+  RuntimeDownloadPage := CreateDownloadPage('下载 .NET 桌面运行库',
+    '正在从微软下载 .NET {#RuntimeVersion} 桌面运行库。', nil);
+end;
+
+// Downloads the pinned runtime, checks its SHA-256 and runs Microsoft's installer elevated.
+// Never in silent mode: PrepareToInstall stops a silent online setup that lacks the runtime.
+function NextButtonClick(CurPageID: Integer): Boolean;
+var
+  RuntimePath: String;
+  ResultCode: Integer;
+begin
+  Result := True;
+  // Silent setups call this too; there PrepareToInstall stops instead of asking.
+  if WizardSilent() or (CurPageID <> wpReady) or HasDesktopRuntime() then exit;
+  if MsgBox('冰蓝桌面需要微软 .NET 10 桌面运行库（约 55 MB）。安装程序将从微软下载并安装它，安装时 Windows 会请求管理员权限。' + #13#10#13#10 +
+    '不想授予管理员权限，可以改用完整安装包 BingLan-Setup-{#AppVersion}.exe。' + #13#10#13#10 + '继续吗？',
+    mbConfirmation, MB_YESNO) <> IDYES then
+  begin
+    Result := False;
+    exit;
+  end;
+  RuntimeDownloadPage.Clear;
+  RuntimeDownloadPage.Add('{#RuntimeUrl}', 'windowsdesktop-runtime-{#RuntimeVersion}-win-x64.exe', '{#RuntimeSha256}');
+  RuntimeDownloadPage.Show;
+  try
+    try
+      RuntimeDownloadPage.Download;
+    except
+      if not RuntimeDownloadPage.AbortedByUser then
+        MsgBox('下载 .NET 桌面运行库失败：' + GetExceptionMessage + #13#10#13#10 +
+          '请检查网络后重试，或改用完整安装包。', mbError, MB_OK);
+      Result := False;
+      exit;
+    end;
+  finally
+    RuntimeDownloadPage.Hide;
+  end;
+  RuntimePath := ExpandConstant('{tmp}\windowsdesktop-runtime-{#RuntimeVersion}-win-x64.exe');
+  if not ShellExec('runas', RuntimePath, '/install /passive /norestart', '', SW_SHOWNORMAL,
+    ewWaitUntilTerminated, ResultCode) then
+  begin
+    MsgBox('没有获得管理员权限，.NET 桌面运行库未安装。可以改用完整安装包，它不需要管理员权限。', mbError, MB_OK);
+    Result := False;
+    exit;
+  end;
+  Log('Windows Desktop Runtime installer exit code: ' + IntToStr(ResultCode));
+  if not HasDesktopRuntime() then
+  begin
+    MsgBox('.NET 桌面运行库没有装好（代码 ' + IntToStr(ResultCode) + '）。可以重试，或改用完整安装包。', mbError, MB_OK);
+    Result := False;
+  end;
+end;
+#endif
+
 procedure RemoveBackupDir(const BackupDir: String);
 begin
   if (BackupDir <> '') and DirExists(BackupDir) then
@@ -420,6 +557,13 @@ begin
   InstallSucceeded := False;
   UpdateBackupDir := '';
   FailedUninstallerName := '';
+#ifdef Online
+  if not HasDesktopRuntime() then
+  begin
+    Result := '冰蓝桌面需要微软 .NET 10 桌面运行库。请改用完整安装包 BingLan-Setup-{#AppVersion}.exe。';
+    exit;
+  end;
+#endif
   try
     LoadPackageManifest();
   except
@@ -462,7 +606,13 @@ var
   ResultCode: Integer;
   UninstallerPath: String;
 begin
-  if CurStep = ssInstall then InstallStarted := True;
+  if CurStep = ssInstall then
+  begin
+    InstallStarted := True;
+    // The old copy is backed up; RestoreBackupApp brings these files back if the update fails.
+    if IsUpdate and (UpdateBackupDir <> '') then
+      RemoveUnpackagedFiles(ExpandConstant('{app}'), '');
+  end;
   if CurStep <> ssPostInstall then exit;
   if not PackageFilesVerified then
   begin

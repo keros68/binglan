@@ -77,19 +77,13 @@ internal interface ITopBarEnvironment
     /// <summary>Latest local Windows SMTC session snapshot from the shared media service.</summary>
     SmtcMediaSnapshot ReadMediaSnapshot() => SmtcMediaSnapshot.Empty;
 
-    /// <summary>Current single track's parsed lyrics held in memory (never cached on disk).</summary>
-    LyricDocument ReadCurrentLyrics() => LyricDocument.Empty;
-
-    /// <summary>Human-readable source label for the active track's lyrics, or empty when none.</summary>
-    string ReadCurrentLyricSourceLabel() => string.Empty;
-
     /// <summary>Queues a basic SMTC transport command (play/pause, next, previous) on the native bridge.</summary>
     bool SendMediaCommand(SmtcCommand command) => false;
 
     /// <summary>Starts or stops the shared SMTC media bridge based on active TopBar state.</summary>
     void UpdateMediaService() { }
 
-    /// <summary>Shuts down the shared SMTC media bridge and clears in-memory lyrics.</summary>
+    /// <summary>Shuts down the shared SMTC media bridge.</summary>
     void StopMediaService() { }
 
     int CountIncompleteTodos();
@@ -101,6 +95,9 @@ internal interface ITopBarEnvironment
     void TodoItemToggled();
 
     void OpenTopBarSettings();
+
+    /// <summary>Opens the settings window on its home page.</summary>
+    void OpenAppSettings() => OpenTopBarSettings();
 
     void OpenTopBarSettings(TopBarModuleKind? focusModule) => OpenTopBarSettings();
 
@@ -140,6 +137,11 @@ internal interface ITopBarEnvironment
     Task<bool> SetMasterMuteAsync(bool muted) => Task.FromResult(false);
 
     Task<bool> SetDefaultOutputDeviceAsync(string deviceId) => Task.FromResult(false);
+
+    /// <summary>Whether the default microphone is muted, or null when there is none.</summary>
+    Task<bool?> ReadMicrophoneMutedAsync() => Task.FromResult<bool?>(null);
+
+    Task<bool> SetMicrophoneMutedAsync(bool muted) => Task.FromResult(false);
 
     Task<bool> SetDefaultInputDeviceAsync(string deviceId) => Task.FromResult(false);
 
@@ -1208,6 +1210,11 @@ public sealed partial class TopBarWindow : Window
         if (TrayOverflowController.IsSupported && !_state.Modules.TrayOverflow)
         {
             _environment.CloseTrayOverflow();
+        }
+
+        if (TopBarRules.ShowsAppMenuButton(_state))
+        {
+            AddAppMenuButton(LeftModules);
         }
 
         var (leftOrder, rightOrder) = TopBarRules.ResolveOrder(_state);

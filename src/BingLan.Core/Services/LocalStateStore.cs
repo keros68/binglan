@@ -1539,9 +1539,9 @@ public sealed class LocalStateStore
         }
         if (state.SchemaVersion < 78)
         {
-            // Opt-in desktop cards (peripheral battery, focus timer) and TopBar media/lyrics stay
+            // Opt-in desktop cards (peripheral battery, focus timer) and the TopBar now-playing module stay
             // strictly off when upgrading from pre-v78 configs; never auto-create new visible cards
-            // or opt existing users into audible/topmost alerts or online lyrics.
+            // or opt existing users into audible/topmost alerts.
             state.DesktopExperience.GetComponent(DesktopComponentKind.PeripheralBattery).IsVisible = false;
             state.DesktopExperience.GetComponent(DesktopComponentKind.FocusAssistant).IsVisible = false;
             if (state.MultiScreen is not null)
@@ -1555,7 +1555,6 @@ public sealed class LocalStateStore
             state.FocusAssistant.AlertSound = false;
             state.FocusAssistant.AlertTopMost = false;
             state.TopBar.Modules.Lyrics = false;
-            state.TopBar.OnlineLyricsEnabled = false;
         }
         if (state.SchemaVersion < 79)
         {
@@ -1567,6 +1566,20 @@ public sealed class LocalStateStore
                 foreach (var screen in state.MultiScreen.Screens.Values)
                 {
                     ResetToDefault(screen.Experience, DesktopComponentKind.ResidentLauncher, state.Style);
+                }
+            }
+        }
+        if (state.SchemaVersion < 80)
+        {
+            // Lyrics left the now-playing module in v80: drop the saved lyric folder (an absolute
+            // path) and the online-lyrics switch instead of carrying them along unread.
+            if (state.TopBar.ExtensionData is { } topBarExtra)
+            {
+                foreach (var key in topBarExtra.Keys.Where(key =>
+                    key.Equals("LocalLyricsDirectory", StringComparison.OrdinalIgnoreCase)
+                    || key.Equals("OnlineLyricsEnabled", StringComparison.OrdinalIgnoreCase)).ToArray())
+                {
+                    topBarExtra.Remove(key);
                 }
             }
         }

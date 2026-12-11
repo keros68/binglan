@@ -52,6 +52,9 @@ public sealed class ThemeStyleTokens
     /// <summary>Whether imported layouts align cards to the desktop grid; off in older packages.</summary>
     public bool GridSnap { get; set; }
 
+    /// <summary>Whether cards draw the lit rim; null in older packages leaves the importer's choice intact.</summary>
+    public bool? LitRim { get; set; }
+
     public MotionLevel Motion { get; set; } = MotionLevel.Standard;
     public TaskbarMaterial TaskbarMaterial { get; set; } = TaskbarMaterial.SystemDefault;
 
@@ -81,12 +84,15 @@ public sealed class ThemeComponentTokens
     public double SpectrumBarWidth { get; set; } = DesktopExperienceRules.DefaultSpectrumBarWidth;
     public AudioSpectrumStyle SpectrumStyle { get; set; } = AudioSpectrumStyle.Bars;
     public bool ShowSpectrumBaseline { get; set; } = true;
+    public bool SpectrumRainbow { get; set; }
     public double SpectrumBaselineThickness { get; set; } = DesktopExperienceRules.DefaultSpectrumBaselineThickness;
     public double SpectrumOpacity { get; set; } = DesktopExperienceRules.DefaultSpectrumOpacity;
     public bool ShowWeatherTopLine { get; set; } = true;
     public bool ShowPeripheralBatteryHeader { get; set; } = true;
     public double CornerRadius { get; set; } = WidgetAppearanceRules.DefaultCornerRadius;
     public DesktopInformationDensity Density { get; set; } = DesktopInformationDensity.Standard;
+    public CardTile? Tile { get; set; }
+    public int TileStyle { get; set; }
     public WidgetAppearanceState Appearance { get; set; } = new();
 }
 

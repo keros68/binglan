@@ -2113,11 +2113,20 @@ public partial class TopBarWindow
         bool highContrast,
         TopBarFlyoutPalette flyoutPalette,
         string accentHex,
+        string automationName) =>
+        CreateFlyoutSlider(initialValue, highContrast, flyoutPalette.UseDarkInk, accentHex, automationName);
+
+    /// <summary>The flyout slider style, shared with the Dock control center.</summary>
+    internal static Slider CreateFlyoutSlider(
+        int initialValue,
+        bool highContrast,
+        bool useDarkInk,
+        string accentHex,
         string automationName)
     {
         var trackBrushExpr = highContrast
             ? "{DynamicResource {x:Static SystemColors.ControlBrushKey}}"
-            : flyoutPalette.UseDarkInk ? "#2E122C44" : "#34FFFFFF";
+            : useDarkInk ? "#2E122C44" : "#34FFFFFF";
         var accentBrushExpr = highContrast
             ? "{DynamicResource {x:Static SystemColors.HighlightBrushKey}}"
             : accentHex;

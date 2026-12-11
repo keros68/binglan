@@ -421,6 +421,7 @@ internal static class ThemeStyleTests
         state.Style.CardShadow = CardShadow.Soft;
         state.Style.CardSpacing = 8;
         state.Style.GridSnap = true;
+        state.Style.LitRim = true;
         state.Style.Motion = MotionLevel.Reduced;
         state.Style.Glass = GlassMode.Dark;
         state.Style.Palette = "matcha";
@@ -454,6 +455,7 @@ internal static class ThemeStyleTests
                 CardShadow: CardShadow.Soft,
                 CardSpacing: 8,
                 GridSnap: true,
+                LitRim: true,
                 Motion: MotionLevel.Reduced,
                 TaskbarMaterial: TaskbarMaterial.Blur
             }, "整体风格应往返保存");
@@ -467,6 +469,7 @@ internal static class ThemeStyleTests
                 CardShadow: CardShadow.Soft,
                 CardSpacing: 8,
                 GridSnap: true,
+                LitRim: true,
                 Motion: MotionLevel.Reduced,
                 Glass: GlassMode.Dark,
                 Palette: "matcha",

@@ -212,6 +212,12 @@ internal static class SettingsWindowTests
             AssertEqual("播放时显示连续曲线，静音时淡出",
                 Require<SettingsRow>(window, "SpectrumStyleRow").Description, "连续曲线说明");
             AssertEqual(0.52d, spectrum.SpectrumBarWidth, "切换曲线应保留音柱柱宽");
+            var rainbow = Require<CheckBox>(window, "SpectrumRainbowCheckBox");
+            AssertEqual(false, rainbow.IsChecked == true, "频谱默认跟随卡片文字颜色");
+            rainbow.IsChecked = true;
+            AssertEqual(true, spectrum.SpectrumRainbow, "打开彩虹颜色应立即写入频谱组件");
+            AssertEqual(true, componentApplied!.GetComponent(DesktopComponentKind.AudioVisualizer).SpectrumRainbow,
+                "彩虹颜色应立即通知组件宿主");
             window.ShowComponentSettings(DesktopComponentKind.TimeDate);
             AssertEqual(Visibility.Collapsed, Require<SettingsGroup>(window, "SpectrumSettingsCard").Visibility,
                 "其他卡片应隐藏频谱专属设置");
@@ -256,7 +262,28 @@ internal static class SettingsWindowTests
             Assert(topLine.IsChecked == true, "天气细线默认显示");
             topLine.IsChecked = false;
             Assert(!experience.GetComponent(DesktopComponentKind.Weather).ShowWeatherTopLine, "关闭天气细线应写入组件");
+            AssertEqual(Visibility.Visible, Require<StackPanel>(window, "CardTileSettingsCard").Visibility,
+                "天气卡应显示格子设置");
+            var tileSize = Require<ComboBox>(window, "CardTileSizeSelector");
+            AssertEqual(4, tileSize.Items.Count, "天气卡提供自由尺寸、小、标准、大四项");
+            AssertEqual(Visibility.Collapsed, Require<SettingsRow>(window, "CardTileStyleRow").Visibility,
+                "自由尺寸下不显示格子样式");
+            tileSize.SelectedItem = tileSize.Items.OfType<ComboBoxItem>().Single(item => Equals(item.Tag, CardTile.Small));
+            var weatherCard = experience.GetComponent(DesktopComponentKind.Weather);
+            AssertEqual(CardTile.Small, weatherCard.Tile, "在设置里选小格子应写入天气卡");
+            var tileStyle = Require<ComboBox>(window, "CardTileStyleSelector");
+            AssertEqual(2, tileStyle.Items.Count, "天气小格子提供两种样式");
+            tileStyle.SelectedIndex = 1;
+            AssertEqual(1, weatherCard.TileStyle, "在设置里选样式应写入天气卡");
+            AssertEqual("温差标尺", (tileStyle.SelectedItem as ComboBoxItem)?.Content, "第二种样式应叫温差标尺");
+            Require<Slider>(window, "CardScaleSlider").Value = 1.25d;
+            AssertEqual(1.25d, experience.CardScale, "卡片大小滑杆应写入这块屏幕");
+            AssertEqual("125%", Require<TextBlock>(window, "CardScaleText").Text, "卡片大小显示百分比");
+            tileSize.SelectedIndex = 0;
+            AssertEqual(null, weatherCard.Tile, "选自由尺寸应去掉格子");
             window.ShowComponentSettings(DesktopComponentKind.AudioVisualizer);
+            AssertEqual(Visibility.Collapsed, Require<StackPanel>(window, "CardTileSettingsCard").Visibility,
+                "频谱没有格子设置");
             Require<TextBox>(window, "SelectedComponentTextColorEditor").Text = "#5689AB";
             window.CommitPendingChanges();
             AssertEqual("#5689AB", spectrum.Appearance.TextColor, "频谱柱颜色应写入组件");

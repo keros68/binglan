@@ -99,6 +99,16 @@ public partial class SettingsWindow
         ApplySelectedComponent(refreshList: false);
     }
 
+    private void SpectrumRainbow_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loadingComponentEditor || _selectedComponentEntry?.Kind != DesktopComponentKind.AudioVisualizer)
+        {
+            return;
+        }
+        _componentApplyTimer.Stop();
+        ApplySelectedComponent(refreshList: false);
+    }
+
     private void SpectrumBaselineThickness_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (_loadingComponentEditor || SpectrumBaselineThicknessText is null

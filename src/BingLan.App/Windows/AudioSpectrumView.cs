@@ -36,7 +36,21 @@ public sealed class AudioSpectrumView : FrameworkElement
             FrameworkPropertyMetadataOptions.AffectsRender, null,
             (_, value) => DesktopExperienceRules.CoerceSpectrumBaselineThickness((double)value)));
 
+    public static readonly DependencyProperty RainbowProperty = DependencyProperty.Register(
+        nameof(Rainbow), typeof(bool), typeof(AudioSpectrumView),
+        new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    // Hues from red to violet; bright enough on dark wallpapers, not neon on light ones.
+    private static readonly Color[] RainbowStops =
+    [
+        Color.FromRgb(0xFF, 0x5F, 0x6D), Color.FromRgb(0xFF, 0xA9, 0x4D), Color.FromRgb(0xFF, 0xE0, 0x66),
+        Color.FromRgb(0x6E, 0xE7, 0xA8), Color.FromRgb(0x5A, 0xC8, 0xFA), Color.FromRgb(0x7C, 0x8C, 0xFF),
+        Color.FromRgb(0xC7, 0x7D, 0xFF)
+    ];
+
     private readonly float[] _levels = new float[SharedAudioSpectrumService.BarCount];
+    private Brush? _rainbowBrush;
+    private double _rainbowWidth;
     private readonly Action _renderFrame;
     private IDisposable? _subscription;
     private int _framePending;
@@ -82,6 +96,33 @@ public sealed class AudioSpectrumView : FrameworkElement
     {
         get => (double)GetValue(BaselineThicknessProperty);
         set => SetValue(BaselineThicknessProperty, value);
+    }
+
+    public bool Rainbow
+    {
+        get => (bool)GetValue(RainbowProperty);
+        set => SetValue(RainbowProperty, value);
+    }
+
+    /// <summary>One gradient across the whole view, so each bar takes the hue of its position.</summary>
+    private Brush RainbowBrush()
+    {
+        if (_rainbowBrush is null || Math.Abs(_rainbowWidth - ActualWidth) > 0.5)
+        {
+            var stops = new GradientStopCollection(RainbowStops.Length);
+            for (var i = 0; i < RainbowStops.Length; i++)
+            {
+                stops.Add(new GradientStop(RainbowStops[i], i / (double)(RainbowStops.Length - 1)));
+            }
+            var brush = new LinearGradientBrush(stops, new Point(0, 0), new Point(ActualWidth, 0))
+            {
+                MappingMode = BrushMappingMode.Absolute
+            };
+            brush.Freeze();
+            _rainbowBrush = brush;
+            _rainbowWidth = ActualWidth;
+        }
+        return _rainbowBrush;
     }
 
     public void SetSuspended(bool suspended)
@@ -145,7 +186,9 @@ public sealed class AudioSpectrumView : FrameworkElement
         {
             return;
         }
-        var brush = SpectrumBrush ?? (Brush)GetValue(TextElement.ForegroundProperty);
+        var brush = Rainbow && !SystemParameters.HighContrast
+            ? RainbowBrush()
+            : SpectrumBrush ?? (Brush)GetValue(TextElement.ForegroundProperty);
         if (SpectrumStyle == AudioSpectrumStyle.Curve)
         {
             DrawCurve(drawingContext, brush);

@@ -29,6 +29,12 @@ public sealed record WeatherSnapshot(
 {
     private static readonly char[] HierarchySeparators = ['·', '•', ',', '，', '/'];
 
+    /// <summary>The next few hours from the current one, from the same forecast request; empty when not sent.</summary>
+    public IReadOnlyList<WeatherHour> Hours { get; init; } = [];
+
+    /// <summary>Today and the next days from the same forecast request; empty when not sent.</summary>
+    public IReadOnlyList<WeatherDay> Days { get; init; } = [];
+
     /// <summary>
     /// Extracts the most specific location name (e.g. "南岗区" from "南岗区 · 黑龙江省·哈尔滨市 · 中国")
     /// for compact surfaces such as the top bar and weather header, while tooltips keep the full string.
@@ -64,3 +70,9 @@ public sealed record WeatherSnapshot(
         return trimmed;
     }
 }
+
+/// <summary>One hour of the forecast: local time, temperature and condition.</summary>
+public sealed record WeatherHour(DateTime Time, double TemperatureCelsius, string Condition);
+
+/// <summary>One day of the forecast: date, high and low, and the day's condition.</summary>
+public sealed record WeatherDay(DateTime Date, double HighCelsius, double LowCelsius, string Condition);

@@ -197,7 +197,10 @@ Run("文件收纳盒单盒整理范围、未设规则仅清理与启动延迟重
 Run("文件收纳盒重命名原文件：名称规则、磁盘改名、同名保护与映射跟随", OriginalFileRenameTests.Run);
 Run("本机文件搜索规则（Everything/Windows 索引与提示）与托盘双开/Defender 菜单放置规则", SearchAndTrayFixesTests.Run);
 Run("频谱逐屏暂停与不透明度、天气宽高自适应缩放与收纳盒紧凑标题组共享", PrCardsBatchTests.Run);
-Run("媒体与歌词：LRC/YRC 解析、自适应时间轴钳制、LRCLIB 响应解析、本地路径安全、默认关闭与主题隔离", LyricsSmtcTests.Run);
+Run("顶栏正在播放：标题格式、默认关闭、主题对齐与升级时清除歌词设置", NowPlayingTests.Run);
+Run("卡片格子：三档尺寸、拖动选档、样式、卡片大小、旧卡保持自由尺寸与主题", CardTileTests.Run);
+Run("时间卡月历的待办圆点：到期、过期、已完成与跨卡汇总", TodoCalendarMarksTests.Run);
+Run("天气逐小时：同一次请求、从当前小时起取 6 小时、缺值与旧回复", WeatherHourlyTests.Run);
 Run("计时卡片：默认关闭与安全迁移、置顶抑制矩阵、倒计时/番茄/提醒规则、使用日志与主题隐私隔离", FocusAssistantTests.Run);
 Run("第三步联合集成：v77→v78 多屏安全迁移与跨模块主题隐私导出隔离", Step3IntegrationTests.Run);
 Run("任务栏 StuckRects3 持久化清理、XAML 六项熔断保护与故障注入防崩溃循环", TaskbarFixTests.Run);
@@ -234,6 +237,15 @@ static void TestLauncherAppCategories()
         == LauncherAppCategory.Ai
         && LauncherAppCategoryRules.Classify("ChatGPT", "shell:AppsFolder\\OpenAI.Codex_2p2nqsd0c76g0!App", null)
         == LauncherAppCategory.Ai, "AI 客户端、AI 编程工具与 PWA/商店 AI 入口应归入 AI");
+    Assert(LauncherAppCategoryRules.Classify("千问办公", @"C:\Apps\QianwenOffice.exe", null) == LauncherAppCategory.Ai
+        && LauncherAppCategoryRules.Classify("通义千问", @"C:\Apps\tongyi.exe", null) == LauncherAppCategory.Ai
+        && LauncherAppCategoryRules.Classify("T3 Code (Nightly)", @"C:\Apps\t3code.exe", null) == LauncherAppCategory.Ai,
+        "千问、T3 Code 等 AI 客户端应归入 AI");
+    var sparse = LauncherAppCategoryRules.ResolveEffectiveCategories(
+        [("manual", LauncherAppCategory.Games, true), ("auto", LauncherAppCategory.MediaAndEntertainment, false)],
+        StringComparer.Ordinal);
+    Assert(sparse["manual"] == LauncherAppCategory.Games && sparse["auto"] == LauncherAppCategory.Unclassified,
+        "手动改过的类别即使不满 3 个也保留，自动的才并入其他应用");
     Assert(LauncherAppCategoryRules.Classify("设计", @"C:\Apps\Photoshop.exe", null)
         == LauncherAppCategory.Design
         && LauncherAppCategoryRules.Classify("AutoCAD 2026", @"C:\Autodesk\acad.exe", null)

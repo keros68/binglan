@@ -45,7 +45,7 @@
     <Exec Command="pwsh -NoProfile -File &quot;$(MSBuildProjectDirectory)\..\BingLan.Taskbar.Xaml\build.ps1&quot;" />
   </Target>
   <Target Name="BuildComposition" BeforeTargets="PrepareForBuild"
-          Inputs="..\BingLan.Composition\BackdropComposition.cpp;..\BingLan.Composition\SmtcBridge.cpp;..\BingLan.Composition\build.ps1"
+          Inputs="..\BingLan.Composition\BackdropComposition.cpp;..\BingLan.Composition\SmtcBridge.cpp;..\BingLan.Composition\RadioBridge.cpp;..\BingLan.Composition\build.ps1"
           Outputs="..\BingLan.Composition\bin\Release\BingLan.Composition.dll">
     <Exec Command="pwsh -NoProfile -File &quot;$(MSBuildProjectDirectory)\..\BingLan.Composition\build.ps1&quot;" />
   </Target>

@@ -1,4 +1,4 @@
-# 镜像同步：GitHub 正式发布（或修改发布说明）后，将安装包、免安装版、SHA256SUMS.txt
+# 镜像同步：GitHub 正式发布（或修改发布说明）后，将安装包、小安装包、免安装版、SHA256SUMS.txt
 # 与 latest.json 同步到 Cloudflare R2（https://dl.binglan.win），供客户端优先直连检查与下载更新。
 # 仅同步已正式发布（非草稿、非预发布）的版本；也可手动触发补同步当前最新或指定标签。
 name: 同步发布到 R2
@@ -99,14 +99,17 @@ jobs:
 
           INSTALLER="BingLan-Setup-${VERSION}.exe"
           PORTABLE="BingLan-${VERSION}-portable.zip"
+          ONLINE="BingLan-OnlineSetup-${VERSION}.exe"
           CHECKSUMS="SHA256SUMS.txt"
 
           gh release download "${TAG}" --repo "${GITHUB_REPOSITORY}" --dir dist \
             --pattern "${INSTALLER}" --pattern "${CHECKSUMS}"
 
-          if jq -e --arg name "${PORTABLE}" '.assets[] | select(.name == $name)' release.json >/dev/null; then
-            gh release download "${TAG}" --repo "${GITHUB_REPOSITORY}" --dir dist --pattern "${PORTABLE}"
-          fi
+          for OPTIONAL in "${PORTABLE}" "${ONLINE}"; do
+            if jq -e --arg name "${OPTIONAL}" '.assets[] | select(.name == $name)' release.json >/dev/null; then
+              gh release download "${TAG}" --repo "${GITHUB_REPOSITORY}" --dir dist --pattern "${OPTIONAL}"
+            fi
+          done
 
           # 去除可能存在的 UTF-8 BOM 与 CRLF，再按文件名严格核验 SHA-256
           sed -e '1s/^\xEF\xBB\xBF//' -e 's/\r$//' "dist/${CHECKSUMS}" > dist/checksums.clean
@@ -138,9 +141,11 @@ jobs:
           }
 
           INSTALLER_SHA="$(verify_sha "${INSTALLER}")"
-          if [[ -f "dist/${PORTABLE}" ]]; then
-            verify_sha "${PORTABLE}" >/dev/null
-          fi
+          for OPTIONAL in "${PORTABLE}" "${ONLINE}"; do
+            if [[ -f "dist/${OPTIONAL}" ]]; then
+              verify_sha "${OPTIONAL}" >/dev/null
+            fi
+          done
 
           INSTALLER_SIZE="$(stat -c%s "dist/${INSTALLER}")"
           HTML_URL="$(jq -r '.html_url' release.json)"
@@ -185,6 +190,7 @@ jobs:
 
           INSTALLER="BingLan-Setup-${VERSION}.exe"
           PORTABLE="BingLan-${VERSION}-portable.zip"
+          ONLINE="BingLan-OnlineSetup-${VERSION}.exe"
           CHECKSUMS="SHA256SUMS.txt"
           PREFIX="s3://${R2_BUCKET}/releases/${TAG}"
 
@@ -192,9 +198,11 @@ jobs:
           # published + edited，或仅修改了发布说明文案），跳过重复上传百兆安装包与免安装版，仅刷新 latest.json；
           # 若远端缺失任一二进制文件，手动重跑仍会自动补齐。
           PORTABLE_READY="true"
-          if [[ -f "dist/${PORTABLE}" ]] && ! aws s3 ls "${PREFIX}/${PORTABLE}" --endpoint-url "${R2_ENDPOINT}" >/dev/null 2>&1; then
-            PORTABLE_READY="false"
-          fi
+          for OPTIONAL in "${PORTABLE}" "${ONLINE}"; do
+            if [[ -f "dist/${OPTIONAL}" ]] && ! aws s3 ls "${PREFIX}/${OPTIONAL}" --endpoint-url "${R2_ENDPOINT}" >/dev/null 2>&1; then
+              PORTABLE_READY="false"
+            fi
+          done
           if [[ "${PORTABLE_READY}" == "true" ]] \
              && aws s3 ls "${PREFIX}/${INSTALLER}" --endpoint-url "${R2_ENDPOINT}" >/dev/null 2>&1 \
              && aws s3 cp "${PREFIX}/${CHECKSUMS}" dist/remote-checksums.txt --endpoint-url "${R2_ENDPOINT}" >/dev/null 2>&1 \
@@ -211,6 +219,13 @@ jobs:
               aws s3 cp "dist/${PORTABLE}" "${PREFIX}/${PORTABLE}" \
                 --endpoint-url "${R2_ENDPOINT}" \
                 --content-type "application/zip" \
+                --cache-control "public, max-age=31536000, immutable"
+            fi
+
+            if [[ -f "dist/${ONLINE}" ]]; then
+              aws s3 cp "dist/${ONLINE}" "${PREFIX}/${ONLINE}" \
+                --endpoint-url "${R2_ENDPOINT}" \
+                --content-type "application/vnd.microsoft.portable-executable" \
                 --cache-control "public, max-age=31536000, immutable"
             fi
 

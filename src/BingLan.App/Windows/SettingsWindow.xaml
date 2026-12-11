@@ -922,6 +922,12 @@
                                         <ComboBoxItem Content="连续曲线"/>
                                     </ComboBox>
                                 </local:SettingsRow>
+                                <local:SettingsRow Header="彩虹颜色" Description="从左到右按彩虹色渐变；关闭时跟随卡片文字颜色"
+                                                   local:SettingsSearch.Keywords="频谱 音频 彩虹 颜色 渐变 七彩">
+                                    <CheckBox x:Name="SpectrumRainbowCheckBox" AutomationProperties.Name="频谱使用彩虹颜色"
+                                              Style="{StaticResource ToggleSwitchStyle}"
+                                              Checked="SpectrumRainbow_Changed" Unchecked="SpectrumRainbow_Changed"/>
+                                </local:SettingsRow>
                                 <local:SettingsRow x:Name="SpectrumBarWidthRow" Header="柱宽"
                                                    local:SettingsSearch.Keywords="频谱 音频 柱宽 宽度 粗细">
                                     <StackPanel Orientation="Horizontal">
@@ -960,6 +966,30 @@
                                     </StackPanel>
                                 </local:SettingsRow>
                             </local:SettingsGroup>
+
+                            <StackPanel x:Name="CardTileSettingsCard" Visibility="Collapsed"
+                                        local:SettingsSearch.Title="卡片格子">
+                                <local:SettingsGroup>
+                                    <local:SettingsRow Header="格子大小" local:SettingsSearch.Keywords="格子 尺寸 小 标准 大 1×1 2×1 2×2 自由尺寸">
+                                        <ComboBox x:Name="CardTileSizeSelector" Width="168" AutomationProperties.Name="格子大小"
+                                                  SelectionChanged="CardTileSize_SelectionChanged"/>
+                                    </local:SettingsRow>
+                                    <local:SettingsRow x:Name="CardTileStyleRow" Header="格子样式" local:SettingsSearch.Keywords="样式 排版 层叠字 微光线 温差标尺 逐小时">
+                                        <ComboBox x:Name="CardTileStyleSelector" Width="168" AutomationProperties.Name="格子样式"
+                                                  SelectionChanged="CardTileStyle_SelectionChanged"/>
+                                    </local:SettingsRow>
+                                    <local:SettingsRow Header="这块屏幕的卡片大小" local:SettingsSearch.Keywords="卡片大小 缩放 放大 缩小 格子">
+                                        <StackPanel Orientation="Horizontal">
+                                            <Slider x:Name="CardScaleSlider" Width="160" Minimum="0.75" Maximum="1.5" Value="1"
+                                                    SmallChange="0.05" LargeChange="0.25" IsSnapToTickEnabled="True" TickFrequency="0.05"
+                                                    AutomationProperties.Name="这块屏幕的卡片大小" ValueChanged="CardScale_Changed"/>
+                                            <TextBlock x:Name="CardScaleText" Margin="8,0,0,0" Style="{StaticResource ValueTextStyle}"/>
+                                        </StackPanel>
+                                    </local:SettingsRow>
+                                </local:SettingsGroup>
+                                <TextBlock Margin="4,6,4,0" Style="{StaticResource CaptionStyle}" TextWrapping="Wrap"
+                                           Text="卡片大小只影响用格子的卡片（时间、天气、性能），在 Windows 显示缩放之外再放大或缩小。"/>
+                            </StackPanel>
 
                             <StackPanel x:Name="DisplayContentSettingsCard" Visibility="Collapsed"
                                         local:SettingsSearch.Scope="Kind:TimeDate" local:SettingsSearch.Title="时间与问候">
@@ -1886,6 +1916,27 @@
                                     <local:SettingsRow Header="快速设置按钮" local:SettingsSearch.Keywords="快速设置 音量 网络 蓝牙">
                                         <CheckBox x:Name="DockQuickSettingsButtonCheckBox" AutomationProperties.Name="显示快速设置按钮" Style="{StaticResource ToggleSwitchStyle}" Checked="DockSetting_Changed" Unchecked="DockSetting_Changed"/>
                                     </local:SettingsRow>
+                                    <local:SettingsRow x:Name="DockControlCenterButtonRow" Header="控制中心按钮" Description="在 Dock 右端打开 WLAN、蓝牙、音量、定时关机等常用开关" local:SettingsSearch.Keywords="控制中心 磁贴 WLAN 蓝牙 音量 定时关机 截图 投影 麦克风 托盘">
+                                        <CheckBox x:Name="DockControlCenterButtonCheckBox" AutomationProperties.Name="显示控制中心按钮" Style="{StaticResource ToggleSwitchStyle}" Checked="DockSetting_Changed" Unchecked="DockSetting_Changed"/>
+                                    </local:SettingsRow>
+                                    <local:SettingsRow x:Name="DockMusicWidgetRow" Header="音乐小组件" Description="有歌在播放时在 Dock 右端显示歌名和播放控制" local:SettingsSearch.Keywords="音乐 正在播放 歌名 上一首 下一首 暂停 小组件">
+                                        <CheckBox x:Name="DockMusicWidgetCheckBox" AutomationProperties.Name="显示音乐小组件" Style="{StaticResource ToggleSwitchStyle}" Checked="DockSetting_Changed" Unchecked="DockSetting_Changed"/>
+                                    </local:SettingsRow>
+                                    <local:SettingsRow x:Name="DockWeatherWidgetRow" Header="天气小组件" Description="在 Dock 右端显示天气和温度，点开看逐小时预报" local:SettingsSearch.Keywords="天气 温度 预报 小组件">
+                                        <CheckBox x:Name="DockWeatherWidgetCheckBox" AutomationProperties.Name="显示天气小组件" Style="{StaticResource ToggleSwitchStyle}" Checked="DockSetting_Changed" Unchecked="DockSetting_Changed"/>
+                                    </local:SettingsRow>
+                                    <local:SettingsRow x:Name="DockDateWidgetRow" Header="日期小组件" Description="在 Dock 右端显示今天的日期，点开看月历" local:SettingsSearch.Keywords="日期 日历 月历 小组件">
+                                        <CheckBox x:Name="DockDateWidgetCheckBox" AutomationProperties.Name="显示日期小组件" Style="{StaticResource ToggleSwitchStyle}" Checked="DockSetting_Changed" Unchecked="DockSetting_Changed"/>
+                                    </local:SettingsRow>
+                                    <local:SettingsRow x:Name="DockCpuWidgetRow" Header="CPU 小组件" Description="在 Dock 右端显示 CPU 占用，点开看 CPU、内存和网速" local:SettingsSearch.Keywords="CPU 处理器 占用 性能 小组件">
+                                        <CheckBox x:Name="DockCpuWidgetCheckBox" AutomationProperties.Name="显示 CPU 小组件" Style="{StaticResource ToggleSwitchStyle}" Checked="DockSetting_Changed" Unchecked="DockSetting_Changed"/>
+                                    </local:SettingsRow>
+                                    <local:SettingsRow x:Name="DockNetSpeedWidgetRow" Header="网速小组件" Description="在 Dock 右端常驻显示上传和下载速度" local:SettingsSearch.Keywords="网速 上传 下载 网络 小组件">
+                                        <CheckBox x:Name="DockNetSpeedWidgetCheckBox" AutomationProperties.Name="显示网速小组件" Style="{StaticResource ToggleSwitchStyle}" Checked="DockSetting_Changed" Unchecked="DockSetting_Changed"/>
+                                    </local:SettingsRow>
+                                    <local:SettingsRow x:Name="DockTrayClockWidgetRow" Header="托盘和时间小组件" Description="在 Dock 右端显示时间，点箭头打开托盘图标，点时间打开日历" local:SettingsSearch.Keywords="托盘 时间 日期 日历 时钟 小组件">
+                                        <CheckBox x:Name="DockTrayClockWidgetCheckBox" AutomationProperties.Name="显示托盘和时间小组件" Style="{StaticResource ToggleSwitchStyle}" Checked="DockSetting_Changed" Unchecked="DockSetting_Changed"/>
+                                    </local:SettingsRow>
                                     <local:SettingsRow Header="图标过多时自动缩小">
                                         <CheckBox x:Name="DockAutoIconSizeCheckBox" IsChecked="True" AutomationProperties.Name="Dock 自动缩小图标" Style="{StaticResource ToggleSwitchStyle}" Checked="DockAutoIconSize_Changed" Unchecked="DockAutoIconSize_Changed"/>
                                     </local:SettingsRow>
@@ -2003,6 +2054,11 @@
                                                       Style="{StaticResource ToggleSwitchStyle}" Checked="TopBarSetting_Changed" Unchecked="TopBarSetting_Changed"/>
                                         </StackPanel>
                                     </local:SettingsRow>
+                                    <local:SettingsRow Header="显示冰蓝菜单按钮" Description="顶栏最左侧的冰蓝图标，点开可进入设置或退出"
+                                                       local:SettingsSearch.Keywords="冰蓝菜单 菜单按钮 设置入口 打开设置 图标">
+                                        <CheckBox x:Name="TopBarAppMenuButtonCheckBox" AutomationProperties.Name="显示冰蓝菜单按钮"
+                                                  Style="{StaticResource ToggleSwitchStyle}" Checked="TopBarSetting_Changed" Unchecked="TopBarSetting_Changed"/>
+                                    </local:SettingsRow>
                                 </StackPanel>
                             </local:SettingsGroup>
                         </StackPanel>
@@ -2011,7 +2067,7 @@
                         <StackPanel x:Name="TopBarModulesTabPanel" Visibility="Collapsed" local:SettingsSearch.TabKey="TopBar:Modules">
                             <Border x:Name="TopBarVisualEditorPanel" Style="{StaticResource SettingsPanelStyle}" Padding="16,14"
                                     local:SettingsSearch.EntryName="顶栏模块编排"
-                                    local:SettingsSearch.Keywords="模块 排序 拖拽 音量 网络 WLAN Wi-Fi 电量 输入法 天气 性能 托盘 搜索 媒体 歌词">
+                                    local:SettingsSearch.Keywords="模块 排序 拖拽 音量 网络 WLAN Wi-Fi 电量 输入法 天气 性能 托盘 搜索 媒体 正在播放">
                                 <StackPanel>
                                     <Grid Margin="0,0,0,10">
                                         <Grid.ColumnDefinitions>
@@ -2133,23 +2189,6 @@
                                                         <TextBlock x:Name="TopBarMyFinderStatusText" Margin="0,4,0,0" Style="{StaticResource CaptionStyle}"/>
                                                         <TextBlock x:Name="TopBarMyFinderPathText" Margin="0,2,0,0" Style="{StaticResource CaptionStyle}"/>
                                                     </StackPanel>
-                                                </StackPanel>
-
-                                                <StackPanel x:Name="TopBarLyricsPanel" Visibility="Collapsed" Margin="0,6,0,0" local:SettingsSearch.AccordionPart="TopBarModule:Lyrics">
-                                                    <local:SettingsRow Header="本地歌词文件夹（.lrc）" local:SettingsSearch.Keywords="媒体 歌词 本地歌词 lrc SMTC">
-                                                        <WrapPanel>
-                                                            <Button Content="选择文件夹…" Click="TopBarLocalLyricsChoose_Click"/>
-                                                            <Button x:Name="TopBarLocalLyricsClearButton" Margin="8,0,0,0" Content="清除" Click="TopBarLocalLyricsClear_Click"/>
-                                                        </WrapPanel>
-                                                    </local:SettingsRow>
-                                                    <TextBlock x:Name="TopBarLocalLyricsPathText" Margin="0,2,0,6" Style="{StaticResource CaptionStyle}"/>
-                                                    <local:SettingsRow Header="在线歌词（LRCLIB）"
-                                                                       Description="未命中本地 .lrc 时经 HTTPS 发送歌名、歌手、专辑与时长至 lrclib.net 查词（不写盘缓存）"
-                                                                       local:SettingsSearch.Keywords="在线歌词 LRCLIB lrclib.net 联网 歌词">
-                                                        <CheckBox x:Name="TopBarOnlineLyricsCheckBox" Style="{StaticResource ToggleSwitchStyle}"
-                                                                  AutomationProperties.Name="启用在线歌词（LRCLIB）"
-                                                                  Checked="TopBarOnlineLyrics_Changed" Unchecked="TopBarOnlineLyrics_Changed"/>
-                                                    </local:SettingsRow>
                                                 </StackPanel>
 
                                                 <TextBlock x:Name="TopBarSelectedModuleNote" Style="{StaticResource CaptionStyle}" Margin="0,2,0,0" Visibility="Collapsed"/>
@@ -2688,6 +2727,9 @@
                                     <ComboBoxItem Content="明显" Tag="Strong"/>
                                 </ComboBox>
                             </local:SettingsRow>
+                            <local:SettingsRow Header="亮边" Description="卡片边缘一道冰蓝亮光；透明卡片不显示" local:SettingsSearch.Keywords="边框 高光 描边 玻璃">
+                                <CheckBox x:Name="LitRimCheckBox" AutomationProperties.Name="亮边" Style="{StaticResource ToggleSwitchStyle}" Checked="LitRimCheckBox_Changed" Unchecked="LitRimCheckBox_Changed"/>
+                            </local:SettingsRow>
                             <local:SettingsRow Header="卡片间自动留白" local:SettingsSearch.Keywords="吸附间距 间距 磁吸">
                                 <ComboBox x:Name="CardSpacingSelector" Width="150" AutomationProperties.Name="卡片间自动留白" SelectionChanged="StyleSelector_SelectionChanged">
                                     <ComboBoxItem Content="紧凑（8）" Tag="8"/>
@@ -3003,7 +3045,7 @@
                         <Border Style="{StaticResource SettingsPanelStyle}" Padding="16,12">
                             <StackPanel>
                                 <TextBlock Style="{StaticResource CaptionStyle}" Text="· 个人设置、待办、便签与文件路径仅保存在本机，不采集遥测。"/>
-                                <TextBlock Margin="0,4,0,0" Style="{StaticResource CaptionStyle}" Text="· 仅在主动搜索城市、刷新天气、检查更新或开启在线歌词时联网，不通过 IP 或设备定位。"/>
+                                <TextBlock Margin="0,4,0,0" Style="{StaticResource CaptionStyle}" Text="· 仅在主动搜索城市、刷新天气或检查更新时联网，不通过 IP 或设备定位。"/>
                                 <TextBlock Margin="0,4,0,0" Style="{StaticResource CaptionStyle}" Text="· 诊断导出自动脱敏用户目录名，不含个人内容或 widgets.json；反馈邮箱 keros68@qq.com。"/>
                             </StackPanel>
                         </Border>

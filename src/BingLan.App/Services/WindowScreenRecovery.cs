@@ -121,6 +121,7 @@ internal static class WindowScreenRecovery
         }
 
         var scale = ResolveTargetScale(target, MonitorCatalog.GetAll(), window);
+        target = KeepFixedSize(window, target, scale);
         var minWidth = window.MinWidth > 0d ? (int)Math.Ceiling(window.MinWidth * scale) : 1;
         var minHeight = window.MinHeight > 0d ? (int)Math.Ceiling(window.MinHeight * scale) : 1;
         var clampedTarget = new PixelRect(
@@ -151,6 +152,19 @@ internal static class WindowScreenRecovery
         }
         return moved;
     }
+
+    /// <summary>
+    /// Keeps a remembered spot's corner but gives it the size the card's layout fixes, at the
+    /// target's scaling; other cards keep the remembered size.
+    /// </summary>
+    internal static PixelRect KeepFixedSize(Window window, PixelRect target, double scale) =>
+        window is BingLan.App.Windows.WidgetWindowBase { FixedLayoutSize: { } size }
+            ? new PixelRect(
+                target.Left,
+                target.Top,
+                target.Left + Math.Max(1, (int)Math.Round(size.Width * scale)),
+                target.Top + Math.Max(1, (int)Math.Round(size.Height * scale)))
+            : target;
 
     /// <summary>Whether the placement remembers a spot for the arrangement of monitors now in use.</summary>
     internal static bool HasCurrentLayout(WindowPlacement placement) =>

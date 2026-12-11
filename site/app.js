@@ -38,6 +38,10 @@
     document.querySelectorAll("[data-download-portable]").forEach((el) => {
       el.setAttribute("href", data.portableUrl);
     });
+    document.querySelectorAll("[data-download-online]").forEach((el) => {
+      if (data.onlineUrl) el.setAttribute("href", data.onlineUrl);
+      el.hidden = !data.onlineUrl;
+    });
     document.querySelectorAll("[data-release-page]").forEach((el) => {
       el.setAttribute("href", data.pageUrl);
     });
@@ -101,11 +105,20 @@
       const portableUrl = fromMirror
         ? `${MIRROR_RELEASES_BASE}${tag}/BingLan-${version}-portable.zip`
         : `${GITHUB_RELEASES_BASE}download/${tag}/BingLan-${version}-portable.zip`;
+      // The small online setup ships from 1.2.0 on.
+      const [major, minor] = version.split(".").map(Number);
+      const hasOnline = major > 1 || (major === 1 && minor >= 2);
+      const onlineUrl = !hasOnline
+        ? ""
+        : fromMirror
+          ? `${MIRROR_RELEASES_BASE}${tag}/BingLan-OnlineSetup-${version}.exe`
+          : `${GITHUB_RELEASES_BASE}download/${tag}/BingLan-OnlineSetup-${version}.exe`;
 
       applyReleaseData({
         tag,
         installerUrl: installer.browser_download_url,
         portableUrl,
+        onlineUrl,
         pageUrl,
         installerSize: Number(installer.size) || 0,
         notes: typeof json.body === "string" ? json.body.trim() : ""

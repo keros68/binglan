@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows.Automation;
 using BingLan.App.Interop;
@@ -357,6 +358,21 @@ internal static class ShellSurfaceService
 
     internal static bool OpenSystemSettings(string uri) =>
         OpenSettings(uri);
+
+    /// <summary>Starts the Windows snipping overlay (the same as Win+Shift+S).</summary>
+    internal static bool OpenScreenClip() => OpenSettings("ms-screenclip:");
+
+    /// <summary>
+    /// Shows the touch keyboard, or the on-screen keyboard where the touch keyboard
+    /// program is missing.
+    /// </summary>
+    internal static bool OpenTouchKeyboard()
+    {
+        var tabTip = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.CommonProgramFiles),
+            "microsoft shared", "ink", "TabTip.exe");
+        return File.Exists(tabTip) ? OpenSettings(tabTip) : OpenSettings("osk.exe");
+    }
 
     internal static bool IsStartButton(string id, string className) =>
         id == "StartButton" || className == "Start";

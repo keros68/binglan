@@ -110,6 +110,8 @@ Run("Dock 托盘闭环唤醒防连点自取消：覆盖双开微信、启动器�
 Run("Steam 跨模块归属一致性：SameApp、先隐藏后固定、隐藏过滤与后台运行小点", TestSteamCrossModuleConsistency);
 Run("Dock 悬停预览高 DPI 最小化标题栏存根阈值过滤", TestDockPreviewHighDpiMinimizedStubThreshold);
 Run("Dock 后台进程扫描退避规则：无变化递增至 10 秒，有活动立即回落 2 秒", TestDockBackgroundScanBackoffRules);
+Run("Dock 控制中心磁贴：默认 8 项、增删排序与上限、未知项丢弃", TestDockControlCenterTiles);
+Run("Dock 小组件：占格、音乐收起延迟、歌名与时间文字", TestDockWidgets);
 
 if (failures.Count > 0)
 {
@@ -2909,6 +2911,9 @@ static void TestStartMenuMigration()
         Assert(state.Dock.ShowDesktopButton, "旧版本数据中没有的“显示桌面”按钮默认开启");
         Assert(!state.Dock.ShowTaskViewButton, "旧配置的任务视图按钮应默认关闭");
         Assert(!state.Dock.ShowQuickSettingsButton, "旧配置的快速设置按钮应默认关闭");
+        Assert(!state.Dock.ShowControlCenterButton && state.Dock.ControlCenterLargeTiles is null, "旧配置升级后不出现控制中心按钮，磁贴用默认布局");
+        Assert(!state.Dock.ShowMusicWidget && !state.Dock.ShowTrayClockWidget && DockWidgetRules.InfoWidgetCount(state.Dock) == 0,
+            "旧配置升级后不出现 Dock 小组件");
         Assert(state.Dock.ReleaseForBackgroundMaximizedWindow, "没有后台最大化设置的配置应使用默认开启");
         Assert(!state.Dock.ShowRunningPinsSeparately, "旧配置应保留固定应用在原位亮点的布局");
         AssertEqual(DockRevealMode.EdgeAndHandle, state.Dock.RevealMode, "旧版本迁移后唤出方式应为底边和把手");
@@ -2935,6 +2940,12 @@ static void TestDockStateRoundTrip()
         state.Dock.ShowDesktopButton = false;
         state.Dock.ShowTaskViewButton = true;
         state.Dock.ShowQuickSettingsButton = true;
+        state.Dock.ShowControlCenterButton = true;
+        state.Dock.ShowMusicWidget = true;
+        state.Dock.ShowTrayClockWidget = true;
+        state.Dock.ShowWeatherWidget = true;
+        state.Dock.ShowNetSpeedWidget = true;
+        DockControlCenterRules.Remove(state.Dock, DockControlCenterRules.Bluetooth);
         state.Dock.ShowRunningPinsSeparately = true;
         state.Dock.MonitorDeviceName = @"\\.\DISPLAY1";
         state.Dock.VisibilityMode = DockVisibilityMode.SmartHide;
@@ -2968,13 +2979,23 @@ static void TestDockStateRoundTrip()
         Assert(!loaded.Dock.ShowDesktopButton, "关闭“显示桌面”按钮的个人设置应保留");
         Assert(loaded.Dock.ShowTaskViewButton, "开启任务视图按钮的个人设置应保留");
         Assert(loaded.Dock.ShowQuickSettingsButton, "开启快速设置按钮的个人设置应保留");
+        Assert(loaded.Dock.ShowControlCenterButton, "开启控制中心按钮的个人设置应保留");
+        Assert(loaded.Dock.ShowMusicWidget && loaded.Dock.ShowTrayClockWidget && loaded.Dock.ShowWeatherWidget
+            && loaded.Dock.ShowNetSpeedWidget && !loaded.Dock.ShowDateWidget && !loaded.Dock.ShowCpuWidget, "开启的 Dock 小组件应保留");
+        AssertEqual("wifi,volume,shutdown-timer", string.Join(",", loaded.Dock.ControlCenterLargeTiles!), "控制中心磁贴布局应保留");
         Assert(loaded.Dock.ShowRunningPinsSeparately, "运行中的固定应用分组应保留");
         var theme = ThemeRules.Export(loaded, "测试", new ThemeArea(0, 0, 1920, 1040), new Version(0, 1, 0));
         var themeJson = System.Text.Json.JsonSerializer.Serialize(theme);
         Assert(!themeJson.Contains(nameof(DockState.ShowRunningPinsSeparately), StringComparison.Ordinal),
             "运行中的固定应用分组是本机设置，不进入主题包");
         Assert(!themeJson.Contains(nameof(DockState.ShowQuickSettingsButton), StringComparison.Ordinal)
-            && !themeJson.Contains(nameof(DockState.ReleaseForBackgroundMaximizedWindow), StringComparison.Ordinal),
+            && !themeJson.Contains(nameof(DockState.ReleaseForBackgroundMaximizedWindow), StringComparison.Ordinal)
+            && !themeJson.Contains(nameof(DockState.ShowControlCenterButton), StringComparison.Ordinal)
+            && !themeJson.Contains(nameof(DockState.ControlCenterLargeTiles), StringComparison.Ordinal)
+            && !themeJson.Contains(nameof(DockState.ShowMusicWidget), StringComparison.Ordinal)
+            && !themeJson.Contains(nameof(DockState.ShowTrayClockWidget), StringComparison.Ordinal)
+            && !themeJson.Contains(nameof(DockState.ShowWeatherWidget), StringComparison.Ordinal)
+            && !themeJson.Contains(nameof(DockState.ShowNetSpeedWidget), StringComparison.Ordinal),
             "快速设置按钮和后台最大化让出是本机设置，不进入主题包");
 
         Assert(loaded.Dock.IsEnabled, "Dock 启用状态未保留");
@@ -5398,4 +5419,94 @@ static void AssertThrows<TException>(Action action, string message)
     }
 
     throw new InvalidOperationException(message);
+}
+
+static void TestDockWidgets()
+{
+    AssertEqual(6, DockWidgetRules.TrailingCells(vertical: false, music: true, trayClock: true, controlCenter: true),
+        "横向 Dock：音乐 3 格、托盘和时间 2 格、控制中心 1 格");
+    AssertEqual(3, DockWidgetRules.TrailingCells(vertical: true, music: true, trayClock: true, controlCenter: true),
+        "竖向 Dock 每个小组件只占 1 格");
+    AssertEqual(0, DockWidgetRules.TrailingCells(false, false, false, false), "都关闭时不占位");
+    AssertEqual(4, DockWidgetRules.TrailingCells(false, false, false, false, infoWidgets: 4), "天气、日期、CPU、网速各占 1 格");
+    var widgets = new DockState { ShowWeatherWidget = true, ShowCpuWidget = true };
+    AssertEqual(2, DockWidgetRules.InfoWidgetCount(widgets), "只数开启的信息小组件");
+    Assert(DockWidgetRules.NeedsPerformance(widgets), "CPU 小组件需要共享性能采样");
+    Assert(!DockWidgetRules.NeedsPerformance(new DockState { ShowWeatherWidget = true, ShowDateWidget = true }),
+        "只有天气和日期时不启动性能采样");
+    AssertEqual("12°", DockWidgetRules.Temperature(12.4), "温度取整");
+    AssertEqual("-3°", DockWidgetRules.Temperature(-2.5), "负温四舍五入远离零");
+    AssertEqual("--", DockWidgetRules.Temperature(null), "没有温度时显示 --");
+    AssertEqual("0K", DockWidgetRules.CompactRate(100), "很小的网速显示 0K");
+    AssertEqual("190K", DockWidgetRules.CompactRate(190 * 1024), "KB 级网速");
+    AssertEqual("2.1M", DockWidgetRules.CompactRate(2.1 * 1024 * 1024), "10 MB 以下保留一位小数");
+    AssertEqual("102M", DockWidgetRules.CompactRate(102.4 * 1024 * 1024), "10 MB 以上取整");
+    AssertEqual("0K", DockWidgetRules.CompactRate(double.NaN), "异常读数按 0 显示");
+    AssertEqual("12月", DockWidgetRules.DateMonth(new DateTime(2026, 12, 11)), "日期小组件的月份");
+    var now = new DateTimeOffset(2026, 12, 11, 20, 0, 0, TimeSpan.Zero);
+    Assert(DockWidgetRules.ShowMusic(true, true, null, now), "有播放会话时显示音乐小组件");
+    Assert(!DockWidgetRules.ShowMusic(false, true, null, now), "关闭开关时不显示");
+    Assert(DockWidgetRules.ShowMusic(true, false, now.AddSeconds(-3), now), "刚停止播放的几秒内仍显示，切歌不会让 Dock 跳动");
+    Assert(!DockWidgetRules.ShowMusic(true, false, now.AddSeconds(-30), now), "停止播放较久后收起");
+    Assert(!DockWidgetRules.ShowMusic(true, false, null, now), "从未播放时不显示");
+    AssertEqual("富士山下 · 陈奕迅", DockWidgetRules.MusicLine(" 富士山下 ", "陈奕迅"), "歌名与歌手");
+    AssertEqual("富士山下", DockWidgetRules.MusicLine("富士山下", ""), "没有歌手时只显示歌名");
+    AssertEqual("陈奕迅", DockWidgetRules.MusicLine(null, "陈奕迅"), "没有歌名时显示歌手");
+    AssertEqual("正在播放", DockWidgetRules.MusicLine(null, null), "都没有时显示正在播放");
+    AssertEqual("12/11 周五", DockWidgetRules.ClockDate(new DateTime(2026, 12, 11)), "日期带星期");
+    AssertEqual("9:05", DockWidgetRules.ClockTime(new DateTime(2026, 12, 11, 9, 5, 0),
+        new System.Globalization.CultureInfo("zh-CN")), "时间按系统短时间格式");
+}
+
+static void TestDockControlCenterTiles()
+{
+    var dock = new DockState();
+    AssertEqual("wifi,bluetooth,volume,shutdown-timer", string.Join(",", DockControlCenterRules.EffectiveLarge(dock)), "默认大磁贴");
+    AssertEqual("screenshot,projection,show-desktop", string.Join(",", DockControlCenterRules.EffectiveSmall(dock)), "默认小按钮");
+    AssertEqual("microphone,dnd,lock,touch-keyboard", string.Join(",", DockControlCenterRules.Available(dock)), "候选只剩未加入的 4 项");
+    DockControlCenterRules.Normalize(dock);
+    Assert(dock.ControlCenterLargeTiles is null && dock.ControlCenterSmallTiles is null, "没改过的布局保持默认，不写入配置");
+
+    Assert(DockControlCenterRules.Add(dock, DockControlCenterRules.Lock), "可加入候选项");
+    AssertEqual("screenshot,projection,show-desktop,lock", string.Join(",", dock.ControlCenterSmallTiles!), "大磁贴满 4 个时加入小按钮");
+    Assert(!DockControlCenterRules.Add(dock, DockControlCenterRules.Lock), "已加入的不能重复加入");
+    Assert(DockControlCenterRules.Remove(dock, DockControlCenterRules.Bluetooth), "可移除");
+    Assert(DockControlCenterRules.Add(dock, DockControlCenterRules.TouchKeyboard), "可再加入");
+    AssertEqual("wifi,volume,shutdown-timer,touch-keyboard", string.Join(",", dock.ControlCenterLargeTiles!), "大磁贴有空位时先放大磁贴");
+    Assert(DockControlCenterRules.Move(dock, DockControlCenterRules.TouchKeyboard, 0), "可在本行内移动");
+    AssertEqual("touch-keyboard,wifi,volume,shutdown-timer", string.Join(",", dock.ControlCenterLargeTiles!), "移动后的顺序");
+    Assert(!DockControlCenterRules.Move(dock, "unknown", 0), "不在布局里的不能移动");
+
+    var saved = new DockState
+    {
+        ControlCenterLargeTiles = ["wifi", "future-tile", "wifi", "dnd", "lock", "hotspot", "screenshot", "projection"],
+        ControlCenterSmallTiles = ["dnd", "projection"]
+    };
+    DockControlCenterRules.Normalize(saved);
+    AssertEqual("wifi,dnd,lock,screenshot", string.Join(",", saved.ControlCenterLargeTiles!), "未知项、已删除的热点和重复项丢弃，大磁贴最多 4 个");
+    AssertEqual("projection", string.Join(",", saved.ControlCenterSmallTiles!), "已在大磁贴里的不再出现在小按钮");
+
+    var half = new DockState { ControlCenterLargeTiles = ["screenshot"] };
+    DockControlCenterRules.Normalize(half);
+    AssertEqual("projection,show-desktop", string.Join(",", half.ControlCenterSmallTiles!), "只存了一行时另一行用默认并去重");
+
+    DockControlCenterRules.Reset(saved);
+    Assert(saved.ControlCenterLargeTiles is null && saved.ControlCenterSmallTiles is null, "恢复默认布局");
+
+    var now = new DateTimeOffset(2026, 12, 11, 20, 0, 0, TimeSpan.FromHours(8));
+    var off = new DockControlCenterSnapshot(false, null, false, null, null);
+    AssertEqual("未连接", DockControlCenterRules.StatusText(DockControlCenterRules.Wifi, off, now), "未连 WLAN");
+    AssertEqual("没有麦克风", DockControlCenterRules.StatusText(DockControlCenterRules.Microphone, off, now), "没有麦克风");
+    AssertEqual("未设置", DockControlCenterRules.StatusText(DockControlCenterRules.ShutdownTimer, off, now), "未定时");
+    Assert(DockControlCenterRules.StatusText(DockControlCenterRules.Screenshot, off, now) is null, "一次性操作没有状态行");
+    var on = new DockControlCenterSnapshot(true, "Home-5G", true, true, now.AddHours(1).ToUniversalTime());
+    AssertEqual("Home-5G", DockControlCenterRules.StatusText(DockControlCenterRules.Wifi, on, now), "显示网络名");
+    AssertEqual("提醒暂不弹出", DockControlCenterRules.StatusText(DockControlCenterRules.DoNotDisturb, on, now), "免打扰开");
+    AssertEqual("已静音", DockControlCenterRules.StatusText(DockControlCenterRules.Microphone, on, now), "麦克风静音");
+    AssertEqual("没有输出设备", DockControlCenterRules.StatusText(DockControlCenterRules.Volume, off, now), "没有扬声器");
+    AssertEqual("45%", DockControlCenterRules.StatusText(DockControlCenterRules.Volume, on with { VolumePercent = 45, SpeakerMuted = false }, now), "音量百分比");
+    AssertEqual("已静音", DockControlCenterRules.StatusText(DockControlCenterRules.Volume, on with { VolumePercent = 45, SpeakerMuted = true }, now), "扬声器静音");
+    AssertEqual("预计 21:00 关机", DockControlCenterRules.StatusText(DockControlCenterRules.ShutdownTimer, on, now), "按本地时间显示关机时刻");
+    Assert(DockControlCenterRules.IsOn(DockControlCenterRules.Wifi, on) && DockControlCenterRules.IsOn(DockControlCenterRules.ShutdownTimer, on)
+        && !DockControlCenterRules.IsOn(DockControlCenterRules.Wifi, off), "磁贴亮起状态");
 }

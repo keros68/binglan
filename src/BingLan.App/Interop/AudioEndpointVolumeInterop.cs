@@ -76,6 +76,23 @@ internal static class AudioEndpointVolumeInterop
         return WithDefaultEndpoint(endpoint => TrySetMuteOnEndpoint(endpoint, muted));
     }
 
+    /// <summary>Whether the default microphone is muted, or null when there is none.</summary>
+    internal static bool? ReadMicrophoneMuted() =>
+        WithDefaultEndpoint(endpoint => endpoint.GetMute(out var muted) == 0 ? muted : (bool?)null, Capture);
+
+    /// <summary>
+    /// Mutes or unmutes the default microphone and, when it is a different device, the default
+    /// communications microphone that call apps use. This is the same mute as in the Windows
+    /// sound settings: apps keep the device but receive silence. No media-key fallback: that key
+    /// mutes the speakers.
+    /// </summary>
+    internal static bool SetMicrophoneMuted(bool muted)
+    {
+        var main = WithDefaultEndpoint(endpoint => endpoint.SetMute(muted, 0) == 0, Capture);
+        var calls = WithDefaultEndpoint(endpoint => endpoint.SetMute(muted, 0) == 0, Capture, CommunicationsRole);
+        return main || calls;
+    }
+
     private static bool TrySetMuteOnEndpoint(IAudioEndpointVolume endpoint, bool muted)
     {
         // Some USB/headset drivers (e.g. HECATE/Realtek combos) reject a non-null event context
@@ -596,7 +613,7 @@ internal static class AudioEndpointVolumeInterop
         }
     }
 
-    private static T WithDefaultEndpoint<T>(Func<IAudioEndpointVolume, T> action)
+    private static T WithDefaultEndpoint<T>(Func<IAudioEndpointVolume, T> action, int dataFlow = Render, int role = MultimediaRole)
     {
         try
         {
@@ -607,7 +624,7 @@ internal static class AudioEndpointVolumeInterop
             }
             try
             {
-                if (enumerator.GetDefaultAudioEndpoint(Render, MultimediaRole, out var device) != 0
+                if (enumerator.GetDefaultAudioEndpoint(dataFlow, role, out var device) != 0
                     || device is null)
                 {
                     return default!;

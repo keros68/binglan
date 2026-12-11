@@ -65,6 +65,7 @@ public sealed partial class WidgetCoordinator
         window.RefreshRequested += () => _ = RefreshResidentLaunchersAsync(rescanApps: true);
         window.OpenFullCardRequested += ToggleLauncherPanel;
         window.SelectedChipChanged += _ => ScheduleSave();
+        window.CategoryChangeRequested += ChangeResidentAppCategory;
         _windows.Add(window);
         // A secondary screen's card is created by the multi-screen host; give it data as well.
         System.Windows.Application.Current?.Dispatcher.BeginInvoke(() => _ = RefreshResidentLaunchersAsync());
@@ -120,6 +121,25 @@ public sealed partial class WidgetCoordinator
         {
             StartupLog.WriteCrash("WidgetCoordinator.RefreshResidentLaunchers", exception);
         }
+    }
+
+    /// <summary>
+    /// Moves an app to a category from a resident card, or back to automatic sorting. The same
+    /// overrides drive the pop-up overview card, so both show the change.
+    /// </summary>
+    private void ChangeResidentAppCategory(ResidentApp app, LauncherAppCategory? category)
+    {
+        var overrides = _state.LauncherAppCategoryOverrides;
+        foreach (var key in app.Keys)
+        {
+            overrides.Remove(key);
+        }
+        if (category is { } chosen)
+        {
+            overrides[app.Entry.Key] = chosen;
+        }
+        ScheduleSave();
+        _ = RefreshResidentLaunchersAsync();
     }
 
     /// <summary>Pushes changed grid settings or the overview card switch to every resident card; the app list is kept.</summary>

@@ -323,7 +323,8 @@ public sealed partial class WidgetCoordinator
             experience,
             kind)
         {
-            ShowInTaskbar = false
+            ShowInTaskbar = false,
+            TodoMarksSource = SummarizeTodoMarks
         };
         ApplyInitialAudioSpectrumSuspension(window);
         Wire(window);

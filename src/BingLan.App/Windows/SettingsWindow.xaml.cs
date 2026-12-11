@@ -619,6 +619,7 @@ public partial class SettingsWindow : Window
             ClockLayoutRow.Visibility = isTimeDate ? Visibility.Visible : Visibility.Collapsed;
             ClockAlignmentRow.Visibility = isTimeDate ? Visibility.Visible : Visibility.Collapsed;
             ClockDividerRow.Visibility = isTimeDate ? Visibility.Visible : Visibility.Collapsed;
+            LoadCardTileSettings(kind);
             _loadingDisplaySettings = true;
             ShowClockDateCheckBox.IsChecked = _informationState.ShowDate;
             ShowClockLunarDateCheckBox.IsChecked = _informationState.ShowLunarDate;
@@ -752,6 +753,7 @@ public partial class SettingsWindow : Window
             SpectrumBarWidthValueText.Text = $"{component.SpectrumBarWidth * 100:0}%";
             SpectrumStyleSelector.SelectedIndex = (int)component.SpectrumStyle;
             SpectrumBaselineCheckBox.IsChecked = component.ShowSpectrumBaseline;
+            SpectrumRainbowCheckBox.IsChecked = component.SpectrumRainbow;
             SpectrumBaselineThicknessSlider.Value = component.SpectrumBaselineThickness;
             SpectrumBaselineThicknessText.Text = $"{component.SpectrumBaselineThickness:0.##} px";
             SpectrumOpacitySlider.Value = component.SpectrumOpacity;
@@ -1232,6 +1234,104 @@ public partial class SettingsWindow : Window
     }
 
     private bool _loadingDivider;
+    private bool _loadingCardTile;
+    private DesktopComponentKind? _cardTileKind;
+
+    private void LoadCardTileSettings(DesktopComponentKind kind)
+    {
+        var tiles = CardTileRules.SupportsTiles(kind);
+        CardTileSettingsCard.Visibility = tiles ? Visibility.Visible : Visibility.Collapsed;
+        _cardTileKind = tiles ? kind : null;
+        if (!tiles)
+        {
+            return;
+        }
+        _loadingCardTile = true;
+        try
+        {
+            var experience = ActiveDesktopExperience;
+            var component = experience.GetComponent(kind);
+            CardTileSizeSelector.Items.Clear();
+            CardTileSizeSelector.Items.Add(new ComboBoxItem { Content = "自由尺寸", Tag = null });
+            foreach (var option in Enum.GetValues<CardTile>().Where(option => CardTileRules.SupportsTile(kind, option)))
+            {
+                CardTileSizeSelector.Items.Add(new ComboBoxItem { Content = CardTileRules.DisplayName(option), Tag = option });
+            }
+            CardTileSizeSelector.SelectedItem = CardTileSizeSelector.Items.OfType<ComboBoxItem>()
+                .FirstOrDefault(item => Equals(item.Tag, component.Tile));
+            CardTileStyleSelector.Items.Clear();
+            CardTileStyleRow.Visibility = component.Tile is null ? Visibility.Collapsed : Visibility.Visible;
+            if (component.Tile is { } tile)
+            {
+                for (var index = 0; index < CardTileRules.StyleCount(kind, tile); index++)
+                {
+                    CardTileStyleSelector.Items.Add(new ComboBoxItem { Content = CardTileRules.StyleName(kind, tile, index), Tag = index });
+                }
+                CardTileStyleSelector.SelectedIndex = CardTileRules.CoerceStyle(kind, tile, component.TileStyle);
+            }
+            CardScaleSlider.Value = experience.CardScale;
+            CardScaleText.Text = $"{experience.CardScale * 100:0}%";
+        }
+        finally
+        {
+            _loadingCardTile = false;
+        }
+    }
+
+    private void CardTileSize_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loadingCardTile || _cardTileKind is not { } kind || CardTileSizeSelector.SelectedItem is not ComboBoxItem item)
+        {
+            return;
+        }
+        var experience = ActiveDesktopExperience;
+        CardTileRules.SetTile(experience.GetComponent(kind), item.Tag as CardTile?, _informationState.ClockLayout);
+        ApplyCardTileChange(experience, kind);
+    }
+
+    private void CardTileStyle_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loadingCardTile || _cardTileKind is not { } kind || CardTileStyleSelector.SelectedItem is not ComboBoxItem { Tag: int style })
+        {
+            return;
+        }
+        var experience = ActiveDesktopExperience;
+        if (CardTileRules.SetStyle(experience.GetComponent(kind), style) is { } clockLayout)
+        {
+            _informationState.ClockLayout = clockLayout;
+            _loadingDisplaySettings = true;
+            SelectByTag(ClockLayoutSelector, clockLayout.ToString());
+            _loadingDisplaySettings = false;
+        }
+        ApplyCardTileChange(experience, kind);
+        if (kind == DesktopComponentKind.TimeDate)
+        {
+            ApplyDisplaySettings();
+        }
+    }
+
+    private void CardScale_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_loadingCardTile || CardScaleText is null || _cardTileKind is not { } kind)
+        {
+            return;
+        }
+        var experience = ActiveDesktopExperience;
+        experience.CardScale = CardScaleSlider.Value;
+        CardScaleText.Text = $"{experience.CardScale * 100:0}%";
+        ApplyCardTileChange(experience, kind);
+    }
+
+    private void ApplyCardTileChange(DesktopExperienceState experience, DesktopComponentKind kind)
+    {
+        ApplyActiveDesktopExperience(experience);
+        foreach (var information in _widgetProvider().OfType<InformationWidgetWindow>())
+        {
+            information.ApplyDesktopExperience(GetExperienceForInformationWindow(information));
+        }
+        LoadCardTileSettings(kind);
+        DisplaySettingsStatusText.Text = "已保存";
+    }
 
     private void ClockDivider_Changed(object sender, RoutedEventArgs e)
     {
@@ -1414,6 +1514,7 @@ public partial class SettingsWindow : Window
                 component.SpectrumBarWidth = SpectrumBarWidthSlider.Value;
                 component.SpectrumStyle = (AudioSpectrumStyle)SpectrumStyleSelector.SelectedIndex;
                 component.ShowSpectrumBaseline = SpectrumBaselineCheckBox.IsChecked == true;
+                component.SpectrumRainbow = SpectrumRainbowCheckBox.IsChecked == true;
                 component.SpectrumBaselineThickness = SpectrumBaselineThicknessSlider.Value;
                 component.SpectrumOpacity = SpectrumOpacitySlider.Value;
             }
@@ -2748,6 +2849,7 @@ public partial class SettingsWindow : Window
             CardSpacingSelector.SelectedItem = spacing;
             var style = _maintenance.Style;
             GridSnapCheckBox.IsChecked = style.GridSnap;
+            LitRimCheckBox.IsChecked = style.LitRim;
             GlassLightRadio.IsChecked = style.Glass == GlassMode.Light;
             GlassDarkRadio.IsChecked = style.Glass == GlassMode.Dark;
             GlassClearRadio.IsChecked = style.Glass == GlassMode.Clear;
@@ -2960,6 +3062,17 @@ public partial class SettingsWindow : Window
         }
 
         _maintenance.Style.GridSnap = GridSnapCheckBox.IsChecked == true;
+        _maintenance.ApplyStyle();
+    }
+
+    private void LitRimCheckBox_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loadingStyle || LitRimCheckBox is null)
+        {
+            return;
+        }
+
+        _maintenance.Style.LitRim = LitRimCheckBox.IsChecked == true;
         _maintenance.ApplyStyle();
     }
 
@@ -3901,6 +4014,13 @@ public partial class SettingsWindow : Window
             DockShowDesktopButtonCheckBox.IsChecked = _dockState.ShowDesktopButton;
             DockTaskViewButtonCheckBox.IsChecked = _dockState.ShowTaskViewButton;
             DockQuickSettingsButtonCheckBox.IsChecked = _dockState.ShowQuickSettingsButton;
+            DockControlCenterButtonCheckBox.IsChecked = _dockState.ShowControlCenterButton;
+            DockMusicWidgetCheckBox.IsChecked = _dockState.ShowMusicWidget;
+            DockTrayClockWidgetCheckBox.IsChecked = _dockState.ShowTrayClockWidget;
+            DockWeatherWidgetCheckBox.IsChecked = _dockState.ShowWeatherWidget;
+            DockDateWidgetCheckBox.IsChecked = _dockState.ShowDateWidget;
+            DockCpuWidgetCheckBox.IsChecked = _dockState.ShowCpuWidget;
+            DockNetSpeedWidgetCheckBox.IsChecked = _dockState.ShowNetSpeedWidget;
             DockShowRunningPinsSeparatelyCheckBox.IsChecked = _dockState.ShowRunningPinsSeparately;
             DockAllowElevatedWindowControlCheckBox.IsChecked = _dockState.AllowElevatedWindowControl;
             DockBottomGapSlider.Value = _dockState.BottomGapDip;
@@ -4026,7 +4146,8 @@ public partial class SettingsWindow : Window
             || DockBounceOnAttentionCheckBox is null || DockShowRunningPinsSeparatelyCheckBox is null
             || DockHoverWindowPreviewCheckBox is null
             || DockBackgroundMaximizeRow is null || DockBackgroundMaximizeCheckBox is null
-            || DockQuickSettingsButtonCheckBox is null || DockAllowElevatedWindowControlCheckBox is null)
+            || DockQuickSettingsButtonCheckBox is null || DockAllowElevatedWindowControlCheckBox is null
+            || DockControlCenterButtonCheckBox is null)
         {
             return;
         }
@@ -4080,6 +4201,13 @@ public partial class SettingsWindow : Window
         _dockState.ShowDesktopButton = DockShowDesktopButtonCheckBox.IsChecked == true;
         _dockState.ShowTaskViewButton = DockTaskViewButtonCheckBox.IsChecked == true;
         _dockState.ShowQuickSettingsButton = DockQuickSettingsButtonCheckBox.IsChecked == true;
+        _dockState.ShowControlCenterButton = DockControlCenterButtonCheckBox.IsChecked == true;
+        _dockState.ShowMusicWidget = DockMusicWidgetCheckBox.IsChecked == true;
+        _dockState.ShowTrayClockWidget = DockTrayClockWidgetCheckBox.IsChecked == true;
+        _dockState.ShowWeatherWidget = DockWeatherWidgetCheckBox.IsChecked == true;
+        _dockState.ShowDateWidget = DockDateWidgetCheckBox.IsChecked == true;
+        _dockState.ShowCpuWidget = DockCpuWidgetCheckBox.IsChecked == true;
+        _dockState.ShowNetSpeedWidget = DockNetSpeedWidgetCheckBox.IsChecked == true;
         _dockState.ShowRunningPinsSeparately = DockShowRunningPinsSeparatelyCheckBox.IsChecked == true;
         _dockState.AllowElevatedWindowControl = DockAllowElevatedWindowControlCheckBox.IsChecked == true;
         if (ReferenceEquals(sender, DockMonitorComboBox)
@@ -4216,6 +4344,7 @@ public partial class SettingsWindow : Window
             TopBarReserveRadio.IsChecked = state.VisibilityMode == TopBarVisibilityMode.ReserveTopEdge;
             TopBarSmartHideRadio.IsChecked = state.VisibilityMode == TopBarVisibilityMode.SmartHide;
             TopBarHideWhenDesktopIconsVisibleCheckBox.IsChecked = state.HideWhenDesktopIconsVisible;
+            TopBarAppMenuButtonCheckBox.IsChecked = TopBarRules.ShowsAppMenuButton(state);
             UpdateTopBarDesktopIconsHint();
             TopBarPositionComboBox.SelectedIndex = state.ShowAtBottom ? 1 : 0;
             ApplyTopBarPositionWording(state.ShowAtBottom);
@@ -4255,6 +4384,7 @@ public partial class SettingsWindow : Window
             ? TopBarVisibilityMode.SmartHide
             : TopBarVisibilityMode.ReserveTopEdge;
         state.HideWhenDesktopIconsVisible = TopBarHideWhenDesktopIconsVisibleCheckBox?.IsChecked == true;
+        state.ShowAppMenuButton = TopBarAppMenuButtonCheckBox?.IsChecked != false;
         UpdateTopBarDesktopIconsHint();
         if (ReferenceEquals(sender, TopBarPositionComboBox) && TopBarPositionComboBox.SelectedIndex >= 0)
         {

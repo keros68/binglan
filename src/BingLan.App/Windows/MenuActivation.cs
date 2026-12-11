@@ -35,12 +35,14 @@ internal sealed class NonActivatingPopupMenu
     private readonly Popup _popup;
     private readonly Border _card;
     private readonly StackPanel _itemsPanel;
+    private readonly ScrollViewer _scroller;
     private readonly List<Border> _itemRows = [];
     private readonly MenuDismissState _dismissState = new();
     private readonly DispatcherTimer _watchTimer;
     private readonly Brush _textBrush;
     private readonly Brush _hoverBrush;
     private readonly Brush _separatorBrush;
+    private readonly bool _useDarkInk;
     private PopupGlassBackdrop? _glassBackdrop;
     private Border? _pressedRow;
     private bool _watchingInput;
@@ -111,12 +113,13 @@ internal sealed class NonActivatingPopupMenu
             _separatorBrush = FrozenBrush(Color.FromArgb(0x22, 0x1E, 0x2B, 0x3C));
         }
 
+        _useDarkInk = useDarkInk;
         _itemsPanel = new StackPanel { Orientation = Orientation.Vertical };
         if (useTextShadow)
         {
             _itemsPanel.Effect = PopupGlassBackdrop.InkShadow(useDarkInk);
         }
-        var scroller = new ScrollViewer
+        var scroller = _scroller = new ScrollViewer
         {
             MaxHeight = 360,
             Focusable = false,
@@ -304,6 +307,34 @@ internal sealed class NonActivatingPopupMenu
         _lastWasSeparator = false;
         return image;
     }
+
+    /// <summary>
+    /// Adds a custom element in place of a row, for panels that want this popup's look and
+    /// dismissal. Clicks inside it do not close the popup; the element handles them itself.
+    /// </summary>
+    internal void AddContent(FrameworkElement content, double maxHeight)
+    {
+        _scroller.MaxHeight = Math.Max(_scroller.MaxHeight, maxHeight);
+        _itemsPanel.Children.Add(content);
+        _itemCount++;
+        _lastWasSeparator = false;
+    }
+
+    /// <summary>Places the popup with a callback against a new target, for panels anchored to a whole bar.</summary>
+    internal void PlaceCustom(UIElement target, CustomPopupPlacementCallback callback)
+    {
+        _popup.PlacementTarget = target;
+        _popup.Placement = PlacementMode.Custom;
+        _popup.CustomPopupPlacementCallback = callback;
+    }
+
+    internal Brush TextBrush => _textBrush;
+
+    internal Brush HoverBrush => _hoverBrush;
+
+    internal Brush SeparatorBrush => _separatorBrush;
+
+    internal bool UseDarkInk => _useDarkInk;
 
     internal void AddSeparator()
     {

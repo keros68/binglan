@@ -183,6 +183,13 @@ public sealed partial class WidgetCoordinator : IDisposable
         _dock.AppSettingsRequested += OpenSettings;
         _dock.LauncherRequested += ToggleLauncherPanel;
         _dock.IsLauncherEnabled = () => _state.LauncherEnabled;
+        _dock.ControlCenterServices = new DockControlCenterServices(this);
+        _dock.PerformanceSampler = _performanceSampler;
+        _dock.Applied += () =>
+        {
+            _topBarEnvironment.UpdateMediaService();
+            UpdateSamplingMode();
+        };
         _dock.ReadFileBoxes = ReadLauncherFileBoxes;
         _dock.SendToFileBox = SendLauncherPathToFileBoxAsync;
         _dock.ReadScreenPreferences = ReadScreenSurfacePreferences;
@@ -517,6 +524,7 @@ public sealed partial class WidgetCoordinator : IDisposable
         }
         _updater.Start();
         ScheduleIdleMemoryTrim(StartupMemoryTrimDelay);
+        ScheduleLauncherWarmUp();
     }
 
     private void OnReleaseFound(UpdateRelease release)
@@ -974,7 +982,11 @@ public sealed partial class WidgetCoordinator : IDisposable
             && !_sessionLocked
             && !_gameModeActive
             && TopBarRules.IsModuleOn(_state.TopBar.Modules, TopBarModuleKind.Performance);
-        if (hasVisiblePerformanceCard || hasTopBarPerformance)
+        var hasDockPerformance = _dock.HasWindows
+            && !_sessionLocked
+            && !_gameModeActive
+            && BingLan.Core.Dock.DockWidgetRules.NeedsPerformance(_state.Dock);
+        if (hasVisiblePerformanceCard || hasTopBarPerformance || hasDockPerformance)
         {
             if (!_performanceSampler.IsRunning)
             {
@@ -1735,13 +1747,18 @@ public sealed partial class WidgetCoordinator : IDisposable
             _state.DesktopExperience,
             componentKind)
         {
-            ShowInTaskbar = false
+            ShowInTaskbar = false,
+            TodoMarksSource = SummarizeTodoMarks
         };
         ApplyInitialAudioSpectrumSuspension(window);
         Wire(window);
         _windows.Add(window);
         return window;
     }
+
+    /// <summary>To-do days for the time card's calendar tiles, summed across every to-do card.</summary>
+    private TodoCalendarMarks SummarizeTodoMarks(DateTime from, DateTime to) =>
+        TodoCalendarRules.Summarize(_state.TodoWidgets, DateTime.Today, from, to);
 
     private InformationWidgetWindow ShowInformation(
         InformationWidgetState state,
@@ -1968,6 +1985,10 @@ public sealed partial class WidgetCoordinator : IDisposable
         if (window is TodoWidgetWindow)
         {
             _topBar.RefreshTodoSummary();
+            foreach (var information in _windows.OfType<InformationWidgetWindow>())
+            {
+                information.RefreshTodoMarks();
+            }
         }
         if (window is FileBoxWindow { IsUnclaimedDesktop: true } view)
         {
@@ -3554,6 +3575,7 @@ public sealed partial class WidgetCoordinator : IDisposable
     {
         WidgetWindowBase.CardSpacingDip = _state.Style.CardSpacing;
         WidgetWindowBase.GridSnapEnabled = _state.Style.GridSnap;
+        WidgetWindowBase.LitRimEnabled = _state.Style.LitRim;
         ApplyItemSurface();
         IceBlueDockWindow.Motion = _state.Style.Motion;
         CardMotionAnimator.Motion = _state.Style.Motion;
@@ -5836,12 +5858,6 @@ public sealed partial class WidgetCoordinator : IDisposable
             return _mediaService?.CurrentSnapshot ?? SmtcMediaSnapshot.Empty;
         }
 
-        public LyricDocument ReadCurrentLyrics() =>
-            _mediaService?.CurrentLyrics ?? LyricDocument.Empty;
-
-        public string ReadCurrentLyricSourceLabel() =>
-            _mediaService?.CurrentLyricSourceLabel ?? string.Empty;
-
         public bool SendMediaCommand(SmtcCommand command) =>
             _mediaService?.SendCommand(command) == true;
 
@@ -5851,8 +5867,8 @@ public sealed partial class WidgetCoordinator : IDisposable
             var active = !owner._isExiting
                 && !owner._sessionEndedHandled
                 && !owner._gameModeActive
-                && owner._topBar.HasWindow
-                && TopBarRules.IsModuleOn(settings.Modules, TopBarModuleKind.Lyrics);
+                && ((owner._topBar.HasWindow && TopBarRules.IsModuleOn(settings.Modules, TopBarModuleKind.Lyrics))
+                    || (owner._state.Dock.ShowMusicWidget && owner._dock.HasWindows));
             if (!active)
             {
                 if (_mediaService is not null)
@@ -5869,7 +5885,7 @@ public sealed partial class WidgetCoordinator : IDisposable
                 _mediaService = service;
             }
 
-            _mediaService.EnsureStarted(settings.LocalLyricsDirectory, settings.OnlineLyricsEnabled);
+            _mediaService.EnsureStarted();
         }
 
         public void StopMediaService()
@@ -5899,6 +5915,7 @@ public sealed partial class WidgetCoordinator : IDisposable
                     if (!owner._isExiting)
                     {
                         owner._topBar.RefreshLyrics();
+                        owner._dock.RefreshMusicWidgets();
                     }
                 });
         }
@@ -5993,6 +6010,8 @@ public sealed partial class WidgetCoordinator : IDisposable
         public void ToggleLauncherPanel() => owner.ToggleLauncherPanel();
 
         public void OpenTopBarSettings() => owner.OpenSettings("TopBar");
+
+        public void OpenAppSettings() => owner.OpenSettings();
 
         public void OpenTopBarSettings(TopBarModuleKind? focusModule) => owner.OpenTopBarSettings(focusModule);
 
@@ -6249,6 +6268,12 @@ public sealed partial class WidgetCoordinator : IDisposable
             Interlocked.Increment(ref _audioWriteTicket);
             return await RunSerializedAsync(_audioWriteGate, () => TopBarSystemInfo.SetDefaultOutputDevice(deviceId)).ConfigureAwait(false);
         }
+
+        public Task<bool?> ReadMicrophoneMutedAsync() =>
+            Task.Run(AudioEndpointVolumeInterop.ReadMicrophoneMuted);
+
+        public Task<bool> SetMicrophoneMutedAsync(bool muted) =>
+            RunSerializedAsync(_audioWriteGate, () => AudioEndpointVolumeInterop.SetMicrophoneMuted(muted));
 
         public Task<bool> SetDefaultInputDeviceAsync(string deviceId) =>
             RunSerializedAsync(_audioWriteGate, () => TopBarSystemInfo.SetDefaultInputDevice(deviceId));

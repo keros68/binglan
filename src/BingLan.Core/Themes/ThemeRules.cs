@@ -71,6 +71,7 @@ public static class ThemeRules
             CardShadow = state.Style.CardShadow,
             CardSpacing = state.Style.CardSpacing,
             GridSnap = state.Style.GridSnap,
+            LitRim = state.Style.LitRim,
             Motion = state.Style.Motion,
             TaskbarMaterial = state.Taskbar.Mode switch
             {
@@ -98,12 +99,15 @@ public static class ThemeRules
                 SpectrumBarWidth = component.SpectrumBarWidth,
                 SpectrumStyle = component.SpectrumStyle,
                 ShowSpectrumBaseline = component.ShowSpectrumBaseline,
+                SpectrumRainbow = component.SpectrumRainbow,
                 SpectrumBaselineThickness = component.SpectrumBaselineThickness,
                 SpectrumOpacity = component.SpectrumOpacity,
                 ShowWeatherTopLine = component.ShowWeatherTopLine,
                 ShowPeripheralBatteryHeader = component.ShowPeripheralBatteryHeader,
                 CornerRadius = component.CornerRadius,
                 Density = component.Density,
+                Tile = component.Tile,
+                TileStyle = component.TileStyle,
                 Appearance = CopyAppearance(component.Appearance)
             });
             package.Layout.Components.Add(new ThemeComponentPlacement
@@ -190,6 +194,10 @@ public static class ThemeRules
         style.CardShadow = tokens.CardShadow;
         style.CardSpacing = tokens.CardSpacing;
         style.GridSnap = tokens.GridSnap;
+        if (tokens.LitRim is { } litRim)
+        {
+            style.LitRim = litRim;
+        }
         style.Motion = tokens.Motion;
         if (tokens.Glass is { } glass)
         {
@@ -267,6 +275,13 @@ public static class ThemeRules
             {
                 component.Density = DesktopInformationDensity.Standard;
             }
+            if (component.Tile is { } tile && (!Enum.IsDefined(tile) || !CardTileRules.SupportsTiles(component.Kind)))
+            {
+                component.Tile = null;
+            }
+            component.TileStyle = component.Tile is { } current
+                ? CardTileRules.CoerceStyle(component.Kind, current, component.TileStyle)
+                : 0;
             component.Appearance = CopyAppearance(component.Appearance ?? new WidgetAppearanceState());
         }
 
@@ -542,12 +557,15 @@ public static class ThemeRules
             component.SpectrumBarWidth = tokens.SpectrumBarWidth;
             component.SpectrumStyle = tokens.SpectrumStyle;
             component.ShowSpectrumBaseline = tokens.ShowSpectrumBaseline;
+            component.SpectrumRainbow = tokens.SpectrumRainbow;
             component.SpectrumBaselineThickness = tokens.SpectrumBaselineThickness;
             component.SpectrumOpacity = tokens.SpectrumOpacity;
             component.ShowWeatherTopLine = tokens.ShowWeatherTopLine;
             component.ShowPeripheralBatteryHeader = tokens.ShowPeripheralBatteryHeader;
             component.CornerRadius = tokens.CornerRadius;
             component.Density = tokens.Density;
+            component.Tile = tokens.Tile;
+            component.TileStyle = tokens.TileStyle;
             component.Appearance = CopyAppearance(tokens.Appearance);
         }
 

@@ -570,7 +570,6 @@ public partial class SettingsWindow
         TopBarSelectedStyleRow.Visibility = Visibility.Collapsed;
         TopBarSelectedSearchPanel.Visibility = Visibility.Collapsed;
         TopBarPeripheralBatteryPanel.Visibility = Visibility.Collapsed;
-        TopBarLyricsPanel.Visibility = Visibility.Collapsed;
         TopBarSelectedModuleNote.Visibility = Visibility.Collapsed;
         TopBarSelectedModuleStylePanel.IsEnabled = enabled;
 
@@ -1082,7 +1081,7 @@ public partial class SettingsWindow
         TopBarModuleKind.TrayOverflow => "托盘",
         TopBarModuleKind.PeripheralBattery => "外设",
         TopBarModuleKind.Power => "电源",
-        TopBarModuleKind.Lyrics => "歌词",
+        TopBarModuleKind.Lyrics => "正在播放",
         _ => kind.ToString()
     };
 

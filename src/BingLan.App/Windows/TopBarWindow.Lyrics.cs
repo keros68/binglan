@@ -1,11 +1,9 @@
-using System.Globalization;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
-using System.Windows.Threading;
 using BingLan.App.Interop;
 using BingLan.Core.Models;
 using BingLan.Core.TopBar;
@@ -14,9 +12,9 @@ using Button = System.Windows.Controls.Button;
 namespace BingLan.App.Windows;
 
 /// <summary>
-/// TopBar SMTC now-playing + optional local/LRCLIB synchronized lyrics display and playback control flyout.
-/// Zero idle timer cost: the refresh timer only runs while this bar is visible, playback is active,
-/// and synchronized lyrics have an upcoming line.
+/// TopBar SMTC now-playing module and playback control flyout. Driven by SMTC events only; the
+/// marquee for a long title runs while this bar is visible and playback is active.
+/// The members keep the persisted <see cref="TopBarModuleKind.Lyrics"/> name.
 /// </summary>
 public partial class TopBarWindow
 {
@@ -32,16 +30,11 @@ public partial class TopBarWindow
     private TextBlock? _lyricText;
     private TranslateTransform? _lyricShift;
     private double _lyricScrollOverflow = -1d;
-    private DispatcherTimer? _lyricRefreshTimer;
-    private readonly LyricTimelineTracker _lyricTimeline = new();
-    private string _lyricTrackKey = string.Empty;
 
     private Popup? _lyricsFlyout;
     private TextBlock? _lyricsFlyoutStatusText;
     private TextBlock? _lyricsFlyoutTitleText;
     private TextBlock? _lyricsFlyoutArtistText;
-    private TextBlock? _lyricsFlyoutLineText;
-    private TextBlock? _lyricsFlyoutSourceText;
     private TextBlock? _lyricsFlyoutPlayPauseGlyph;
     private Button? _lyricsFlyoutPrevButton;
     private Button? _lyricsFlyoutPlayPauseButton;
@@ -109,7 +102,7 @@ public partial class TopBarWindow
             Content = content,
             Focusable = true
         };
-        AutomationProperties.SetName(button, "媒体与歌词模块，点击打开播放控制");
+        AutomationProperties.SetName(button, "正在播放模块，点击打开播放控制");
         var toolTip = CreateGlassToolTip();
         AttachHoverToolTip(button, toolTip);
         button.ToolTip = toolTip;
@@ -153,7 +146,6 @@ public partial class TopBarWindow
         if (_lyricText is null || _lyricClipHost is null || _lyricIcon is null
             || !TopBarRules.IsModuleOn(_state.Modules, TopBarModuleKind.Lyrics))
         {
-            StopLyricTimer();
             StopLyricMarquee();
             return;
         }
@@ -168,43 +160,20 @@ public partial class TopBarWindow
 
         if (!hasTrack)
         {
-            _lyricTrackKey = string.Empty;
-            _lyricTimeline.Reset();
             _lyricText.Text = string.Empty;
             _lyricClipHost.Visibility = Visibility.Collapsed;
             _lyricIcon.Opacity = 0.68;
             StopLyricMarquee();
-            StopLyricTimer();
 
             if (_modules.TryGetValue(TopBarModuleKind.Lyrics, out var idleElement))
             {
                 SetModuleGlassToolTip(idleElement, "当前无正在播放的媒体（点击查看播放控制）");
             }
-            UpdateLyricsFlyoutContent(snapshot, currentLine: null, sourceLabel: string.Empty);
+            UpdateLyricsFlyoutContent(snapshot);
             return;
         }
 
-        var trackKey = BuildUiTrackKey(snapshot);
-        if (!string.Equals(trackKey, _lyricTrackKey, StringComparison.Ordinal))
-        {
-            _lyricTrackKey = trackKey;
-            _lyricTimeline.Reset();
-        }
-
-        var now = DateTimeOffset.UtcNow;
-        var position = _lyricTimeline.Resolve(
-            snapshot.Position,
-            snapshot.Duration,
-            snapshot.TimelineUpdatedUtc,
-            isPlaying,
-            now);
-
-        var lyrics = _environment.ReadCurrentLyrics();
-        var activeLine = lyrics.HasLines
-            ? LyricTimelineRules.ResolveText(lyrics.Lines, position, _lyricTimeline.RecommendedOffsetMilliseconds)
-            : null;
-        var fallback = LyricTitleRules.FormatNowPlayingFallback(snapshot.Artist, snapshot.Title);
-        var displayText = !string.IsNullOrWhiteSpace(activeLine) ? activeLine : fallback;
+        var displayText = NowPlayingTitleRules.Format(snapshot.Artist, snapshot.Title);
 
         _lyricClipHost.Visibility = Visibility.Visible;
         _lyricIcon.Opacity = isPlaying ? 0.92 : 0.68;
@@ -218,7 +187,7 @@ public partial class TopBarWindow
         if (_modules.TryGetValue(TopBarModuleKind.Lyrics, out var activeElement))
         {
             var statusLabel = isPlaying ? "播放中" : "已暂停";
-            SetModuleGlassToolTip(activeElement, $"{fallback}（{statusLabel}）");
+            SetModuleGlassToolTip(activeElement, $"{displayText}（{statusLabel}）");
         }
 
         var allowMarquee = IsVisible
@@ -226,51 +195,7 @@ public partial class TopBarWindow
             && _style.Motion != MotionLevel.Reduced
             && SystemParameters.ClientAreaAnimation;
         UpdateLyricMarquee(allowMarquee);
-        ScheduleLyricTimer(isPlaying, lyrics, position);
-        UpdateLyricsFlyoutContent(snapshot, activeLine, _environment.ReadCurrentLyricSourceLabel());
-    }
-
-    private void ScheduleLyricTimer(bool isPlaying, LyricDocument lyrics, TimeSpan position)
-    {
-        if (_closing || !IsVisible || !isPlaying || !lyrics.HasLines || _lyricText is null)
-        {
-            StopLyricTimer();
-            return;
-        }
-
-        var timeToNext = LyricTimelineRules.TimeToNextLine(
-            lyrics.Lines,
-            position,
-            _lyricTimeline.RecommendedOffsetMilliseconds);
-        if (timeToNext is null)
-        {
-            // Already on the final lyric line; wait for the next event-driven SMTC update.
-            StopLyricTimer();
-            return;
-        }
-
-        var delayMs = Math.Clamp(timeToNext.Value.TotalMilliseconds + 25d, 80d, 1000d);
-        if (_lyricRefreshTimer is null)
-        {
-            _lyricRefreshTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher);
-            _lyricRefreshTimer.Tick += (_, _) =>
-            {
-                _lyricRefreshTimer?.Stop();
-                if (!_closing && IsVisible)
-                {
-                    RenderLyricsModule();
-                }
-            };
-        }
-
-        _lyricRefreshTimer.Stop();
-        _lyricRefreshTimer.Interval = TimeSpan.FromMilliseconds(delayMs);
-        _lyricRefreshTimer.Start();
-    }
-
-    private void StopLyricTimer()
-    {
-        _lyricRefreshTimer?.Stop();
+        UpdateLyricsFlyoutContent(snapshot);
     }
 
     private void UpdateLyricMarquee(bool allowScroll)
@@ -335,7 +260,6 @@ public partial class TopBarWindow
     {
         if (!visible)
         {
-            StopLyricTimer();
             StopLyricMarquee();
             CloseLyricsFlyout();
             return;
@@ -349,15 +273,12 @@ public partial class TopBarWindow
 
     private void CleanupLyricsModule()
     {
-        StopLyricTimer();
         StopLyricMarquee();
         CloseLyricsFlyout();
         _lyricIcon = null;
         _lyricClipHost = null;
         _lyricText = null;
         _lyricShift = null;
-        _lyricTrackKey = string.Empty;
-        _lyricTimeline.Reset();
     }
 
     // ---------------------------------------------------------------- 媒体播放控制浮层
@@ -389,9 +310,7 @@ public partial class TopBarWindow
 
         // Open first: the content update skips a flyout that is not open.
         flyout.IsOpen = true;
-        var snapshot = _environment.ReadMediaSnapshot();
-        var currentLine = ResolveCurrentFlyoutLyricLine(snapshot);
-        UpdateLyricsFlyoutContent(snapshot, currentLine, _environment.ReadCurrentLyricSourceLabel());
+        UpdateLyricsFlyoutContent(_environment.ReadMediaSnapshot());
         OnFlyoutOpened();
     }
 
@@ -441,29 +360,6 @@ public partial class TopBarWindow
         };
         root.Children.Add(_lyricsFlyoutArtistText);
 
-        _lyricsFlyoutLineText = new TextBlock
-        {
-            Foreground = inkBrush,
-            Opacity = highContrast ? 1.0 : 0.86,
-            FontSize = 12,
-            TextWrapping = TextWrapping.Wrap,
-            MaxHeight = 40,
-            TextTrimming = TextTrimming.CharacterEllipsis,
-            Margin = new Thickness(4, 2, 4, 4),
-            Visibility = Visibility.Collapsed
-        };
-        root.Children.Add(_lyricsFlyoutLineText);
-
-        _lyricsFlyoutSourceText = new TextBlock
-        {
-            Foreground = inkBrush,
-            Opacity = highContrast ? 1.0 : 0.56,
-            FontSize = 11,
-            Margin = new Thickness(4, 0, 4, 6),
-            Visibility = Visibility.Collapsed
-        };
-        root.Children.Add(_lyricsFlyoutSourceText);
-
         var controlsRow = new StackPanel
         {
             Orientation = Orientation.Horizontal,
@@ -509,8 +405,8 @@ public partial class TopBarWindow
         root.Children.Add(controlsRow);
         root.Children.Add(CreateFlyoutDivider(highContrast, flyoutPalette));
         root.Children.Add(CreateFlyoutFooterButton(
-            "媒体与歌词设置…",
-            "打开顶栏媒体与歌词设置",
+            "正在播放设置…",
+            "打开顶栏正在播放设置",
             highContrast,
             flyoutPalette,
             inkBrush,
@@ -522,14 +418,12 @@ public partial class TopBarWindow
         return root;
     }
 
-    private void UpdateLyricsFlyoutContent(SmtcMediaSnapshot snapshot, string? currentLine, string sourceLabel)
+    private void UpdateLyricsFlyoutContent(SmtcMediaSnapshot snapshot)
     {
         if (_lyricsFlyout is not { IsOpen: true }
             || _lyricsFlyoutStatusText is null
             || _lyricsFlyoutTitleText is null
             || _lyricsFlyoutArtistText is null
-            || _lyricsFlyoutLineText is null
-            || _lyricsFlyoutSourceText is null
             || _lyricsFlyoutPlayPauseGlyph is null
             || _lyricsFlyoutPrevButton is null
             || _lyricsFlyoutPlayPauseButton is null
@@ -555,31 +449,6 @@ public partial class TopBarWindow
             : "打开音乐或视频播放器后自动同步";
         _lyricsFlyoutArtistText.ToolTip = subtitle.Length > 0 ? subtitle : null;
 
-        if (!string.IsNullOrWhiteSpace(currentLine))
-        {
-            _lyricsFlyoutLineText.Text = currentLine;
-            _lyricsFlyoutLineText.Visibility = Visibility.Visible;
-        }
-        else
-        {
-            _lyricsFlyoutLineText.Text = string.Empty;
-            _lyricsFlyoutLineText.Visibility = Visibility.Collapsed;
-        }
-
-        if (hasTrack)
-        {
-            _lyricsFlyoutSourceText.Text = !string.IsNullOrEmpty(sourceLabel)
-                ? $"歌词来源：{sourceLabel}"
-                : _state.OnlineLyricsEnabled
-                    ? "未匹配到同步歌词"
-                    : "仅显示本机播放信息";
-            _lyricsFlyoutSourceText.Visibility = Visibility.Visible;
-        }
-        else
-        {
-            _lyricsFlyoutSourceText.Visibility = Visibility.Collapsed;
-        }
-
         _lyricsFlyoutPlayPauseGlyph.Text = isPlaying ? GlyphMediaPause : GlyphMediaPlay;
         AutomationProperties.SetName(_lyricsFlyoutPlayPauseButton, isPlaying ? "暂停" : "播放");
         _lyricsFlyoutPrevButton.IsEnabled = hasSession;
@@ -589,28 +458,6 @@ public partial class TopBarWindow
         _lyricsFlyoutPrevButton.Opacity = controlOpacity;
         _lyricsFlyoutPlayPauseButton.Opacity = controlOpacity;
         _lyricsFlyoutNextButton.Opacity = controlOpacity;
-    }
-
-    private string? ResolveCurrentFlyoutLyricLine(SmtcMediaSnapshot snapshot)
-    {
-        if (!snapshot.HasSession || string.IsNullOrWhiteSpace(snapshot.Title))
-        {
-            return null;
-        }
-
-        var lyrics = _environment.ReadCurrentLyrics();
-        if (!lyrics.HasLines)
-        {
-            return null;
-        }
-
-        var position = _lyricTimeline.Resolve(
-            snapshot.Position,
-            snapshot.Duration,
-            snapshot.TimelineUpdatedUtc,
-            snapshot.Status == SmtcPlaybackStatus.Playing,
-            DateTimeOffset.UtcNow);
-        return LyricTimelineRules.ResolveText(lyrics.Lines, position, _lyricTimeline.RecommendedOffsetMilliseconds);
     }
 
     private void CloseLyricsFlyout()
@@ -626,8 +473,6 @@ public partial class TopBarWindow
         _lyricsFlyoutStatusText = null;
         _lyricsFlyoutTitleText = null;
         _lyricsFlyoutArtistText = null;
-        _lyricsFlyoutLineText = null;
-        _lyricsFlyoutSourceText = null;
         _lyricsFlyoutPlayPauseGlyph = null;
         _lyricsFlyoutPrevButton = null;
         _lyricsFlyoutPlayPauseButton = null;
@@ -653,16 +498,5 @@ public partial class TopBarWindow
             return $"{artist} · {album}";
         }
         return artist.Length > 0 ? artist : album;
-    }
-
-    private static string BuildUiTrackKey(SmtcMediaSnapshot snapshot)
-    {
-        var durationBucket = (int)Math.Round(snapshot.Duration.TotalSeconds / 5d);
-        return string.Concat(
-            snapshot.Title.Trim(),
-            "|",
-            snapshot.Artist.Trim(),
-            "|",
-            durationBucket.ToString(CultureInfo.InvariantCulture));
     }
 }
