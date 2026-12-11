@@ -59,6 +59,7 @@
                      DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}"
                      Opened="FileTileContextMenu_Opened">
             <MenuItem Header="打开" Click="OpenFile_Click"/>
+            <MenuItem Header="打开方式…" Click="OpenWith_Click"/>
             <MenuItem Header="打开所在位置" Click="OpenFileLocation_Click"/>
             <MenuItem Header="复制" InputGestureText="Ctrl+C" Click="CopyFile_Click"/>
             <MenuItem Header="刷新图标" Click="RefreshIcon_Click"/>

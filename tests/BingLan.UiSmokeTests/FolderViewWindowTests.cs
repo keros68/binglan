@@ -50,8 +50,8 @@ internal static class FolderViewWindowTests
                 .Where(item => item.Visibility == Visibility.Visible)
                 .Select(item => item.Header?.ToString())
                 .ToList();
-            Check(visible.SequenceEqual(["打开", "打开所在位置", "复制", "刷新图标"]),
-                $"文件夹收纳盒右键只应保留打开、打开所在位置、复制与刷新图标，实际：{string.Join("、", visible)}");
+            Check(visible.SequenceEqual(["打开", "打开方式…", "打开所在位置", "复制", "刷新图标"]),
+                $"文件夹收纳盒右键只应保留打开、打开方式、打开所在位置、复制与刷新图标，实际：{string.Join("、", visible)}");
             Check(File.Exists(Path.Combine(folder, "a.txt")), "文件夹收纳盒不得改动原文件");
 
             File.WriteAllText(Path.Combine(folder, "c.txt"), "c");

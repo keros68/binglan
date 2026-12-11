@@ -3709,7 +3709,7 @@ internal static class Program
                 .Select(item => item.Header?.ToString()).ToList();
             Assert(
                 missingMenuHeaders.SequenceEqual(
-                    ["打开", "打开所在位置", "复制", "刷新图标", "上移", "下移", "重命名…", "修改显示名称…", "移到其他收纳盒", "重新定位…", "从收纳盒移除（不删文件）", "删除到回收站…"]),
+                    ["打开", "打开方式…", "打开所在位置", "复制", "刷新图标", "上移", "下移", "重命名…", "修改显示名称…", "移到其他收纳盒", "重新定位…", "从收纳盒移除（不删文件）", "删除到回收站…"]),
                 "文件项右键菜单缺少打开所在位置、刷新图标、显示名称、转移或重新定位入口");
             Assert(
                 missingMenu.Items.OfType<FrameworkElement>()
@@ -3728,6 +3728,10 @@ internal static class Program
                 missingMenu.Items.OfType<MenuItem>().Single(item => Equals(item.Header, "重新定位…"))
                     .Visibility == Visibility.Visible,
                 "失效映射应提供重新定位入口");
+            Assert(
+                missingMenu.Items.OfType<MenuItem>().Single(item => Equals(item.Header, "打开方式…"))
+                    .Visibility == Visibility.Collapsed,
+                "失效映射不应提供打开方式");
             Assert(
                 missingMenu.Items.OfType<MenuItem>().Single(item => Equals(item.Header, "重命名…"))
                     .Visibility == Visibility.Collapsed,

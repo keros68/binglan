@@ -1846,6 +1846,13 @@ public partial class FileBoxWindow : WidgetWindowBase
             {
                 item.Visibility = locationVisibility;
             }
+            else if (Equals(item.Header, "打开方式…"))
+            {
+                // Only a file has other apps to open it with.
+                item.Visibility = !tile.IsShellEntry && !tile.IsMissing && File.Exists(tile.Path)
+                    ? Visibility.Visible
+                    : Visibility.Collapsed;
+            }
             else if (Equals(item.Header, "从收纳盒移除（不删文件）"))
             {
                 item.Visibility = IsUnclaimedDesktop ? Visibility.Collapsed : Visibility.Visible;
@@ -1864,11 +1871,37 @@ public partial class FileBoxWindow : WidgetWindowBase
             // 文件夹收纳盒只读：只留打开、打开所在位置、复制与刷新图标。
             foreach (var element in menu.Items.OfType<FrameworkElement>())
             {
-                if (element is not System.Windows.Controls.MenuItem { Header: "打开" or "打开所在位置" or "复制" or "刷新图标" })
+                if (element is not System.Windows.Controls.MenuItem { Header: "打开" or "打开方式…" or "打开所在位置" or "复制" or "刷新图标" })
                 {
                     element.Visibility = Visibility.Collapsed;
                 }
             }
+        }
+    }
+
+    // Windows' own "Open with" dialog: the user picks an app and it opens the file. The file
+    // itself is untouched.
+    private void OpenWith_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not FileTile tile || !File.Exists(tile.Path))
+        {
+            return;
+        }
+        var info = new NativeMethods.OpenAsInfo { File = tile.Path, Flags = NativeMethods.OpenAsExec };
+        var owner = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+        var result = 0;
+        RunModalInteraction(() =>
+        {
+            result = NativeMethods.SHOpenWithDialog(owner, ref info);
+            return true;
+        });
+        if (result < 0 && result != NativeMethods.OpenAsCancelled)
+        {
+            StatusText.Text = "无法打开“打开方式”对话框";
+        }
+        else if (result >= 0)
+        {
+            ItemOpened?.Invoke();
         }
     }
 

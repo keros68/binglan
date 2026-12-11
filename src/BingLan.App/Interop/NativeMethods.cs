@@ -162,6 +162,22 @@ internal static class NativeMethods
     [DllImport("shell32.dll", EntryPoint = "SHFileOperationW", CharSet = CharSet.Unicode)]
     internal static extern int SHFileOperation(ref ShFileOperation operation);
 
+    // OPENASINFO for SHOpenWithDialog: OAIF_EXEC runs the chosen app on the file.
+    internal const int OpenAsExec = 0x4;
+    // HRESULT_FROM_WIN32(ERROR_CANCELLED): the user closed the dialog.
+    internal const int OpenAsCancelled = unchecked((int)0x800704C7);
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    internal struct OpenAsInfo
+    {
+        internal string File;
+        internal string? Class;
+        internal int Flags;
+    }
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    internal static extern int SHOpenWithDialog(nint parent, ref OpenAsInfo info);
+
     [StructLayout(LayoutKind.Sequential)]
     internal struct WindowPos
     {
