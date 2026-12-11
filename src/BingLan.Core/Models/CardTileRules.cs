@@ -66,14 +66,25 @@ public static class CardTileRules
     }
 
     /// <summary>
-    /// Styles a card offers at a tile. The standard time card keeps the four clock layouts it
-    /// already had (<see cref="ClockLayoutPreset"/>); every other tile has two.
+    /// Styles a card offers at a tile. The time card keeps its earlier layouts first (the four
+    /// clock layouts on the standard tile, two on the others) and adds the widget-style ones
+    /// after them; weather and performance have two each.
     /// </summary>
     public static int StyleCount(DesktopComponentKind kind, CardTile tile) =>
-        kind == DesktopComponentKind.TimeDate && tile == CardTile.Standard
-            ? Enum.GetValues<ClockLayoutPreset>().Length
+        kind == DesktopComponentKind.TimeDate
+            ? tile switch
+            {
+                CardTile.Standard => ClockLayoutCount + 3,
+                CardTile.Large => 4,
+                _ => 5
+            }
             : 2;
 
+    /// <summary>A standard time tile whose style is one of the clock card's own layouts.</summary>
+    public static bool UsesClockLayout(DesktopComponentKind kind, CardTile tile, int style) =>
+        kind == DesktopComponentKind.TimeDate && tile == CardTile.Standard && style >= 0 && style < ClockLayoutCount;
+
+    private static int ClockLayoutCount => Enum.GetValues<ClockLayoutPreset>().Length;
     public static int CoerceStyle(DesktopComponentKind kind, CardTile tile, int style) =>
         style >= 0 && style < StyleCount(kind, tile) ? style : 0;
 

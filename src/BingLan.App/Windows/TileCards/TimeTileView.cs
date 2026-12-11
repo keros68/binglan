@@ -8,11 +8,11 @@ using BingLan.Core.Services;
 namespace BingLan.App.Windows.TileCards;
 
 /// <summary>
-/// The time card's small (1×1) and large (2×2) tiles, laid out at base tile size; the window
-/// scales the whole view by the screen's card scale. The standard tile reuses the clock card's
-/// four layouts instead.
+/// The time card's tile layouts, drawn at base tile size; the window scales the whole view by the
+/// screen's card scale. The standard tile's first four styles are the clock card's own layouts and
+/// are drawn by the window; the widget-style layouts are in <c>TimeTileView.Widgets.cs</c>.
 /// </summary>
-internal sealed class TimeTileView : Grid
+internal sealed partial class TimeTileView : Grid
 {
     private static readonly string[] WeekdayNames = ["星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"];
     private const string ShortWeekdays = "日一二三四五六";
@@ -21,6 +21,7 @@ internal sealed class TimeTileView : Grid
     private int _style;
     private Brush _primary = Brushes.White;
     private Brush _secondary = Brushes.White;
+    private Brush _accent = Brushes.DeepSkyBlue;
     private Effect? _shadow;
     private string? _userFont;
     private bool _use24HourClock = true;
@@ -33,6 +34,7 @@ internal sealed class TimeTileView : Grid
         int style,
         Brush primary,
         Brush secondary,
+        Brush accent,
         Effect? textShadow,
         string? userFont,
         bool use24HourClock,
@@ -43,6 +45,7 @@ internal sealed class TimeTileView : Grid
         _style = style;
         _primary = primary;
         _secondary = secondary;
+        _accent = accent;
         _shadow = textShadow;
         _userFont = string.IsNullOrWhiteSpace(userFont) ? null : userFont;
         _use24HourClock = use24HourClock;
@@ -77,9 +80,21 @@ internal sealed class TimeTileView : Grid
         var weekday = WeekdayNames[(int)now.DayOfWeek];
         var lunar = _showLunar ? LunarDayText.ShortMonthDay(now) : "";
 
-        Children.Add(_tile == CardTile.Large
-            ? _style == 1 ? LargePoster(hh, mm, date, weekday, lunar, period) : LargeWeek(now, hh, mm, date, weekday, lunar, period)
-            : _style == 1 ? SmallStacked(hh, mm, period) : SmallCentered(hh, mm, date, now, period));
+        Children.Add((_tile, _style) switch
+        {
+            (CardTile.Small, 1) => SmallStacked(hh, mm, period),
+            (CardTile.Small, 2) => DialTile(now, 136d, numbers: true),
+            (CardTile.Small, 3) => SmallCalendarPage(now, weekday, lunar),
+            (CardTile.Small, 4) => SmallDigital(now, hh, mm, period),
+            (CardTile.Small, _) => SmallCentered(hh, mm, date, now, period),
+            (CardTile.Standard, 5) => StandardDial(now, hh, mm, date, weekday, lunar, period),
+            (CardTile.Standard, 6) => StandardProgress(now, hh, mm, date, weekday, lunar, period),
+            (CardTile.Standard, _) => StandardMonth(now, hh, mm, weekday, lunar, period),
+            (_, 1) => LargePoster(hh, mm, date, weekday, lunar, period),
+            (_, 2) => LargeMonth(now, hh, mm, weekday, lunar, period),
+            (_, 3) => LargeDial(now, date, weekday, lunar),
+            _ => LargeWeek(now, hh, mm, date, weekday, lunar, period)
+        });
     }
 
     // 1×1: time with the date under it.

@@ -38,11 +38,16 @@ internal static class CardTileTests
 
     private static void StylesAndNormalize()
     {
-        Check(CardTileRules.StyleCount(DesktopComponentKind.TimeDate, CardTile.Standard) == 4,
-            "时间卡标准档保留现有 4 种排版");
-        Check(CardTileRules.StyleCount(DesktopComponentKind.TimeDate, CardTile.Small) == 2
-            && CardTileRules.StyleCount(DesktopComponentKind.Weather, CardTile.Standard) == 2,
-            "其余档位各 2 种样式");
+        Check(CardTileRules.StyleCount(DesktopComponentKind.TimeDate, CardTile.Standard) == 7
+            && CardTileRules.UsesClockLayout(DesktopComponentKind.TimeDate, CardTile.Standard, 3)
+            && !CardTileRules.UsesClockLayout(DesktopComponentKind.TimeDate, CardTile.Standard, 4),
+            "时间卡标准档先保留现有 4 种排版，再加 3 种新样式");
+        Check(CardTileRules.StyleCount(DesktopComponentKind.TimeDate, CardTile.Small) == 5
+            && CardTileRules.StyleCount(DesktopComponentKind.TimeDate, CardTile.Large) == 4
+            && !CardTileRules.UsesClockLayout(DesktopComponentKind.TimeDate, CardTile.Small, 0),
+            "时间卡小档 5 种、大档 4 种样式");
+        Check(CardTileRules.StyleCount(DesktopComponentKind.Weather, CardTile.Standard) == 2,
+            "天气与性能卡每档 2 种样式");
         Check(CardTileRules.InitialStyle(DesktopComponentKind.TimeDate, CardTile.Standard, ClockLayoutPreset.DatePoster) == 2,
             "时间卡进入标准档时沿用当前时钟排版");
         Check(CardTileRules.InitialStyle(DesktopComponentKind.Weather, CardTile.Standard, ClockLayoutPreset.DatePoster) == 0,

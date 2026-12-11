@@ -32,9 +32,10 @@ public partial class InformationWidgetWindow
 
         var scale = CardTileRules.CoerceCardScale(_experience.CardScale);
         var content = new ScaleTransform(scale, scale);
-        if (tile == CardTile.Standard)
+        if (CardTileRules.UsesClockLayout(DesktopComponentKind.TimeDate, tile, timeDate.TileStyle))
         {
-            // The standard tile's styles are the clock card's own four layouts.
+            // The standard tile's first styles are the clock card's own layouts, kept in step
+            // with the layout chosen in settings.
             timeDate.TileStyle = (int)ClockLayoutRules.CoercePreset(State.ClockLayout);
             ClearTileHost();
             ClockPanel.LayoutTransform = content;
@@ -53,6 +54,9 @@ public partial class InformationWidgetWindow
                 timeDate.TileStyle,
                 GetComponentTextBrush(timeDate),
                 GetComponentSecondaryTextBrush(timeDate, backing),
+                AccessibilityThemeManager.IsHighContrastEnabled
+                    ? SystemColors.HighlightBrush
+                    : TryFindResource("PerformanceAccentBrush") as Brush ?? Brushes.DeepSkyBlue,
                 shadow,
                 timeDate.FontFamily,
                 State.Use24HourClock,
@@ -112,7 +116,7 @@ public partial class InformationWidgetWindow
             return;
         }
         component.TileStyle = CardTileRules.CoerceStyle(kind, tile, style);
-        if (kind == DesktopComponentKind.TimeDate && tile == CardTile.Standard)
+        if (CardTileRules.UsesClockLayout(kind, tile, component.TileStyle))
         {
             State.ClockLayout = (ClockLayoutPreset)component.TileStyle;
         }
@@ -189,10 +193,20 @@ public partial class InformationWidgetWindow
         parent.Items.Add(item);
     }
 
-    private static string TimeStyleName(CardTile tile, int style) => tile switch
+    private static string TimeStyleName(CardTile tile, int style) => (tile, style) switch
     {
-        CardTile.Standard => ClockLayoutRules.GetDisplayName((ClockLayoutPreset)style),
-        CardTile.Large => style == 1 ? "海报" : "本周日期",
-        _ => style == 1 ? "上下排列" : "居中"
+        (CardTile.Standard, 4) => "日期与本月",
+        (CardTile.Standard, 5) => "表盘与日期",
+        (CardTile.Standard, 6) => "大数字与今日进度",
+        (CardTile.Standard, _) => ClockLayoutRules.GetDisplayName((ClockLayoutPreset)style),
+        (CardTile.Large, 1) => "海报",
+        (CardTile.Large, 2) => "月历",
+        (CardTile.Large, 3) => "大表盘",
+        (CardTile.Large, _) => "本周日期",
+        (_, 1) => "上下排列",
+        (_, 2) => "表盘",
+        (_, 3) => "日历页",
+        (_, 4) => "数字",
+        _ => "居中"
     };
 }

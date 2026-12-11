@@ -370,10 +370,29 @@ internal static class WidgetWindowTests
             var sizeMenu = OpenMenuItem("尺寸");
             Assert(sizeMenu.Visibility == Visibility.Visible && sizeMenu.IsEnabled && sizeMenu.Items.Count == 4,
                 "时间卡右键菜单有“尺寸”，含自由尺寸与三档");
-            Assert(OpenMenuItem("样式").Items.Count == 4, "标准档的样式是时钟卡的 4 种排版");
+            Assert(OpenMenuItem("样式").Items.Count == 7, "标准档先列时钟卡的 4 种排版，再列 3 种新样式");
             window.ApplyPlacement(clock.Placement, true);
             Assert(!OpenMenuItem("尺寸").IsEnabled, "锁定位置和大小后不能从菜单换档");
             window.ApplyPlacement(clock.Placement, false);
+
+            foreach (var tile in Enum.GetValues<CardTile>())
+            {
+                for (var style = 0; style < CardTileRules.StyleCount(DesktopComponentKind.TimeDate, tile); style++)
+                {
+                    clock.Tile = tile;
+                    clock.TileStyle = style;
+                    window.ApplyDesktopExperience(experience);
+                    Pump();
+                    var widget = !CardTileRules.UsesClockLayout(DesktopComponentKind.TimeDate, tile, style);
+                    Assert(tileHost.IsVisible == widget && clockPanel.IsVisible == !widget,
+                        $"{tile} 档样式 {style} 应由{(widget ? "格子排版" : "时钟卡原有排版")}显示");
+                    Assert(clock.TileStyle == style || !widget, $"{tile} 档样式 {style} 不应被时钟排版改写");
+                }
+            }
+            clock.Tile = CardTile.Standard;
+            clock.TileStyle = 0;
+            window.ApplyDesktopExperience(experience);
+            Pump();
 
             clock.Tile = null;
             window.ApplyDesktopExperience(experience);
