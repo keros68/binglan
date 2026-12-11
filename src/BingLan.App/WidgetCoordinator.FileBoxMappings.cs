@@ -61,20 +61,24 @@ public sealed partial class WidgetCoordinator
         }
     }
 
-    // Renames whose chain had not reached an existing name yet, carried into the next batch,
-    // and the mapped paths waiting on them (kept from being cleared as gone meanwhile).
+    // Renames carried into the next batch for mapped paths whose chain had not reached an
+    // existing name yet, those paths (kept from being cleared as gone meanwhile) and how many
+    // rounds each has been carried.
     private IReadOnlyList<(string OldPath, string NewPath)> _carriedRenames = [];
     private HashSet<string> _renamesInFlight = new(StringComparer.OrdinalIgnoreCase);
-    private int _renameCarryRounds;
+    private IReadOnlyDictionary<string, int> _renameCarryRounds = new Dictionary<string, int>();
+    private const int MaxCarriedRenames = 1000;
 
     private bool IsRenameInFlight(string path) =>
         _renamesInFlight.Count > 0 && _renamesInFlight.Contains(Path.TrimEndingDirectorySeparator(path));
 
     private async Task FollowPendingRenamesAsync()
     {
-        var renames = _carriedRenames.Concat(_mappingWatcher.TakeRenames()).ToArray();
+        var carried = _carriedRenames;
+        var fresh = _mappingWatcher.TakeRenames().ToArray();
+        var inFlight = _renamesInFlight;
         _carriedRenames = [];
-        if (renames.Length == 0 || _isExiting)
+        if ((carried.Count == 0 && fresh.Length == 0) || _isExiting)
         {
             return;
         }
@@ -84,7 +88,7 @@ public sealed partial class WidgetCoordinator
         var (rewrites, unfinished) = await Task.Run(() =>
         {
             var resolved = OriginalFileRenameRules.ResolveExternalRenames(
-                renames, mapped, path => File.Exists(path) || Directory.Exists(path), out var pending);
+                carried, fresh, mapped, inFlight, path => File.Exists(path) || Directory.Exists(path), out var pending);
             return (resolved, pending);
         });
         if (_isExiting)
@@ -93,18 +97,15 @@ public sealed partial class WidgetCoordinator
         }
 
         // A second rename can land between taking a batch and checking the disk: a→b is
-        // seen while b is already c. Carry the batch so the next one, with b→c, ends at c.
-        if (unfinished.Count > 0 && _renameCarryRounds < OriginalFileRenameRules.MaxRenameCarryRounds)
+        // seen while b is already c. Carry the renames so the next batch, with b→c, ends at c;
+        // they replay only for the paths still unfinished.
+        _renameCarryRounds = OriginalFileRenameRules.NextCarryRounds(_renameCarryRounds, unfinished);
+        _renamesInFlight = new HashSet<string>(_renameCarryRounds.Keys, StringComparer.OrdinalIgnoreCase);
+        if (_renamesInFlight.Count > 0)
         {
-            _renameCarryRounds++;
-            _carriedRenames = renames;
-            _renamesInFlight = new HashSet<string>(unfinished, StringComparer.OrdinalIgnoreCase);
+            // 未完成的路径各自最多带 MaxRenameCarryRounds 轮；这里再限总条数，持续有新改名时也不会无限增长。
+            _carriedRenames = [.. carried.Concat(fresh).TakeLast(MaxCarriedRenames)];
             _mappingWatcher.RequestSweep();
-        }
-        else
-        {
-            _renameCarryRounds = 0;
-            _renamesInFlight = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         }
         if (rewrites.Count == 0)
         {

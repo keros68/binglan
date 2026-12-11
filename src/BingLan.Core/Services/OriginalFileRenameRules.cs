@@ -297,20 +297,34 @@ public static class OriginalFileRenameRules
         IReadOnlyList<(string OldPath, string NewPath)> renames,
         IEnumerable<string> mappedPaths,
         Func<string, bool> exists,
+        out IReadOnlyList<string> unfinished) =>
+        ResolveExternalRenames([], renames, mappedPaths, new HashSet<string>(), exists, out unfinished);
+
+    /// <summary>
+    /// Resolves a new batch of renames together with the renames carried from earlier
+    /// batches. The carried renames apply only to the mapped paths still in flight: a mapping
+    /// that was already rewritten must not replay old renames, or a name reused along an old
+    /// chain would send it to another file.
+    /// </summary>
+    public static IReadOnlyList<(string OldPath, string NewPath)> ResolveExternalRenames(
+        IReadOnlyList<(string OldPath, string NewPath)> carried,
+        IReadOnlyList<(string OldPath, string NewPath)> renames,
+        IEnumerable<string> mappedPaths,
+        IReadOnlySet<string> inFlight,
+        Func<string, bool> exists,
         out IReadOnlyList<string> unfinished)
     {
+        ArgumentNullException.ThrowIfNull(carried);
         ArgumentNullException.ThrowIfNull(renames);
         ArgumentNullException.ThrowIfNull(mappedPaths);
+        ArgumentNullException.ThrowIfNull(inFlight);
         ArgumentNullException.ThrowIfNull(exists);
         var pending = new List<string>();
         unfinished = pending;
-        var steps = renames
-            .Where(rename => !string.IsNullOrEmpty(rename.OldPath) && !string.IsNullOrEmpty(rename.NewPath))
-            .Select(rename => (Source: Path.TrimEndingDirectorySeparator(rename.OldPath),
-                Target: Path.TrimEndingDirectorySeparator(rename.NewPath)))
-            .ToArray();
+        var freshSteps = Steps(renames);
+        var carriedSteps = Steps(carried);
         var rewrites = new List<(string, string)>();
-        if (steps.Length == 0)
+        if (freshSteps.Length == 0 && carriedSteps.Length == 0)
         {
             return rewrites;
         }
@@ -324,6 +338,7 @@ public static class OriginalFileRenameRules
                 continue;
             }
             var current = start;
+            var steps = inFlight.Contains(start) ? carriedSteps.Concat(freshSteps) : freshSteps;
             foreach (var (source, target) in steps)
             {
                 current = Rebase(current, source, target) ?? current;
@@ -345,6 +360,38 @@ public static class OriginalFileRenameRules
         }
         return rewrites;
     }
+
+    /// <summary>
+    /// Counts carry rounds per unfinished mapped path. A path still unfinished after
+    /// <see cref="MaxRenameCarryRounds"/> rounds is dropped and left to the gone-mapping
+    /// sweep; other paths keep their own count, so a stuck chain never takes the protection
+    /// away from a new one.
+    /// </summary>
+    public static IReadOnlyDictionary<string, int> NextCarryRounds(
+        IReadOnlyDictionary<string, int> previous,
+        IEnumerable<string> unfinished)
+    {
+        ArgumentNullException.ThrowIfNull(previous);
+        ArgumentNullException.ThrowIfNull(unfinished);
+        var next = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var path in unfinished)
+        {
+            var key = SamePathKey(path);
+            var rounds = (previous.TryGetValue(key, out var earlier) ? earlier : 0) + 1;
+            if (key.Length > 0 && rounds <= MaxRenameCarryRounds)
+            {
+                next[key] = rounds;
+            }
+        }
+        return next;
+    }
+
+    private static (string Source, string Target)[] Steps(IReadOnlyList<(string OldPath, string NewPath)> renames) =>
+        renames
+            .Where(rename => !string.IsNullOrEmpty(rename.OldPath) && !string.IsNullOrEmpty(rename.NewPath))
+            .Select(rename => (Source: Path.TrimEndingDirectorySeparator(rename.OldPath),
+                Target: Path.TrimEndingDirectorySeparator(rename.NewPath)))
+            .ToArray();
 
     // A folder saved with or without its trailing separator is the same entry.
     private static string SamePathKey(string path) =>

@@ -69,6 +69,34 @@ public static class OriginalFileRenameTests
             [.. firstBatch, (@"C:\D\b.txt", @"C:\D\c.txt")], [@"C:\D\a.txt"], onDiskNow.Contains, out unfinished);
         Assert(carried.SequenceEqual([(@"C:\D\a.txt", @"C:\D\c.txt")]) && unfinished.Count == 0,
             "带入下一批后应跟到最后的名字");
+        // 已改好的映射不得重放带入的旧改名：d→b 已完成、x→y 未完成时整批带入；
+        // 之后 b 改成 e，旧记录里的 b→c 不能把映射带到别的文件 c。
+        (string, string)[] batch1 = [(@"C:\D\a.txt", @"C:\D\b.txt"), (@"C:\D\b.txt", @"C:\D\c.txt"),
+            (@"C:\D\d.txt", @"C:\D\b.txt"), (@"C:\D\x.txt", @"C:\D\y.txt")];
+        var diskAfter1 = new HashSet<string>([@"C:\D\b.txt", @"C:\D\c.txt"], StringComparer.OrdinalIgnoreCase);
+        var round1 = OriginalFileRenameRules.ResolveExternalRenames([], batch1, [@"C:\D\d.txt", @"C:\D\x.txt"],
+            new HashSet<string>(), diskAfter1.Contains, out var pending1);
+        Assert(round1.SequenceEqual([(@"C:\D\d.txt", @"C:\D\b.txt")]) && pending1.SequenceEqual([@"C:\D\x.txt"]),
+            "第一批应改好 d→b，x 标为未完成");
+        var diskAfter2 = new HashSet<string>([@"C:\D\c.txt", @"C:\D\e.txt"], StringComparer.OrdinalIgnoreCase);
+        var round2 = OriginalFileRenameRules.ResolveExternalRenames(batch1, [(@"C:\D\b.txt", @"C:\D\e.txt")],
+            [@"C:\D\b.txt", @"C:\D\x.txt"], new HashSet<string>(pending1, StringComparer.OrdinalIgnoreCase),
+            diskAfter2.Contains, out _);
+        Assert(round2.SequenceEqual([(@"C:\D\b.txt", @"C:\D\e.txt")]),
+            $"已改好的映射只应跟随新改名到 e，不得被旧记录带到 c，实际 {string.Join("、", round2)}");
+
+        // 续查次数按路径各算各的：旧链用完次数后，新出现的未完成链仍受保护。
+        var rounds = (IReadOnlyDictionary<string, int>)new Dictionary<string, int>();
+        for (var i = 0; i < OriginalFileRenameRules.MaxRenameCarryRounds; i++)
+        {
+            rounds = OriginalFileRenameRules.NextCarryRounds(rounds, [@"C:\D\旧.txt"]);
+        }
+        Assert(rounds.ContainsKey(@"C:\D\旧.txt"), "未超过上限时旧链应继续受保护");
+        rounds = OriginalFileRenameRules.NextCarryRounds(rounds, [@"C:\D\旧.txt", @"C:\D\新.txt"]);
+        Assert(!rounds.ContainsKey(@"C:\D\旧.txt") && rounds[@"C:\D\新.txt"] == 1,
+            "旧链超过上限后交给失效清理，新链应从第 1 轮开始受保护");
+        Assert(OriginalFileRenameRules.NextCarryRounds(rounds, []).Count == 0, "没有未完成路径时不再带入");
+
         OriginalFileRenameRules.ResolveExternalRenames([(@"C:\D\Readme.txt", @"C:\D\README.txt")], [@"C:\D\Readme.txt"],
             _ => false, out unfinished);
         Assert(unfinished.Count == 0, "只改大小写不应标为未完成");
