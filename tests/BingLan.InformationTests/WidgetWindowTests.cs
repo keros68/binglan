@@ -362,6 +362,19 @@ internal static class WidgetWindowTests
             Assert(clock.TileStyle == (int)ClockLayoutPreset.DatePoster, "标准档的样式就是时钟卡已选的排版");
             Assert(Require<TextBlock>(window, "TimeText").Text.Contains(':'), "标准档显示时间");
 
+            MenuItem OpenMenuItem(string header)
+            {
+                window.ContextMenu.RaiseEvent(new RoutedEventArgs(ContextMenu.OpenedEvent, window.ContextMenu));
+                return window.ContextMenu.Items.OfType<MenuItem>().Single(item => Equals(item.Header, header));
+            }
+            var sizeMenu = OpenMenuItem("尺寸");
+            Assert(sizeMenu.Visibility == Visibility.Visible && sizeMenu.IsEnabled && sizeMenu.Items.Count == 4,
+                "时间卡右键菜单有“尺寸”，含自由尺寸与三档");
+            Assert(OpenMenuItem("样式").Items.Count == 4, "标准档的样式是时钟卡的 4 种排版");
+            window.ApplyPlacement(clock.Placement, true);
+            Assert(!OpenMenuItem("尺寸").IsEnabled, "锁定位置和大小后不能从菜单换档");
+            window.ApplyPlacement(clock.Placement, false);
+
             clock.Tile = null;
             window.ApplyDesktopExperience(experience);
             Pump();

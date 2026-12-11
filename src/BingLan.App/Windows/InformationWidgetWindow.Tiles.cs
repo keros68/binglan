@@ -141,16 +141,23 @@ public partial class InformationWidgetWindow
 
     protected override void PopulateContextMenu(ContextMenu menu)
     {
-        if (_componentKind != DesktopComponentKind.TimeDate)
-        {
-            return;
-        }
-
+        // The base builds the menu before this window knows its card, so the entries decide
+        // whether to show each time the menu opens.
+        var separator = new Separator();
         var size = new MenuItem { Header = "尺寸" };
         var style = new MenuItem { Header = "样式" };
         menu.Opened += (_, _) =>
         {
+            var tiles = _componentKind == DesktopComponentKind.TimeDate;
+            separator.Visibility = size.Visibility = tiles ? Visibility.Visible : Visibility.Collapsed;
+            if (!tiles)
+            {
+                style.Visibility = Visibility.Collapsed;
+                return;
+            }
             var tile = ActiveTile;
+            // A locked card keeps its size; its style can still change.
+            size.IsEnabled = !IsWidgetLocked;
             size.Items.Clear();
             AddChoice(size, "自由尺寸", tile is null, () => SetTile(null));
             foreach (var option in Enum.GetValues<CardTile>())
@@ -170,7 +177,7 @@ public partial class InformationWidgetWindow
                 }
             }
         };
-        menu.Items.Add(new Separator());
+        menu.Items.Add(separator);
         menu.Items.Add(size);
         menu.Items.Add(style);
     }
