@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using BingLan.App.Interop;
 using BingLan.App.Services;
 using BingLan.Core.Dock;
@@ -69,6 +70,7 @@ internal sealed partial class DockControlCenterPanel
     private bool _editing;
     private bool _timerOpen;
     private bool _busy;
+    private DispatcherTimer? _networkRefresh;
 
     internal DockControlCenterPanel(
         NonActivatingPopupMenu menu,
@@ -90,9 +92,28 @@ internal sealed partial class DockControlCenterPanel
         AutomationProperties.SetName(_root, "控制中心");
         _menu.AddContent(_root, PanelMaxHeight);
         _menu.Closed += (_, _) => OnMenuClosed();
+        // A radio switched on joins its network seconds later; re-read when the addresses change.
+        _networkRefresh = new DispatcherTimer(TimeSpan.FromMilliseconds(600), DispatcherPriority.Background,
+            (_, _) =>
+            {
+                _networkRefresh?.Stop();
+                if (_menu.IsOpen)
+                {
+                    _ = RefreshNetworkAsync();
+                }
+            }, _root.Dispatcher);
+        _networkRefresh.Stop();
+        System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged += OnNetworkAddressChanged;
         Render();
         _ = RefreshAsync();
     }
+
+    private void OnNetworkAddressChanged(object? sender, EventArgs e) =>
+        _root.Dispatcher.BeginInvoke(() =>
+        {
+            _networkRefresh?.Stop();
+            _networkRefresh?.Start();
+        });
 
     private static Page? PageOf(string id) => id switch
     {
@@ -150,6 +171,38 @@ internal sealed partial class DockControlCenterPanel
             System.Diagnostics.Debug.WriteLine($"控制中心状态读取失败：{exception}");
         }
         Render();
+    }
+
+    /// <summary>
+    /// Re-reads only the network and radios after an address change (VPN adapters and DHCP
+    /// renewals raise these too), and leaves the panel alone while a slider is being dragged.
+    /// </summary>
+    private async Task RefreshNetworkAsync()
+    {
+        try
+        {
+            var network = _services.Environment.ReadNetworkSnapshotAsync();
+            var radios = _services.ReadRadiosAsync();
+            await Task.WhenAll(network, radios);
+            _network = network.Result;
+            var wifiConnected = network.Result.IsConnected && network.Result.IsWireless;
+            _snapshot = _snapshot with
+            {
+                WifiConnected = wifiConnected,
+                WifiSsid = wifiConnected ? network.Result.CurrentSsid : null,
+                WifiRadio = radios.Result.Wifi,
+                Bluetooth = radios.Result.Bluetooth
+            };
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            System.Diagnostics.Debug.WriteLine($"控制中心网络状态读取失败：{exception}");
+            return;
+        }
+        if (_menu.IsOpen && !(Mouse.Captured is DependencyObject captured && _root.IsAncestorOf(captured)))
+        {
+            Render();
+        }
     }
 
     private void Render()

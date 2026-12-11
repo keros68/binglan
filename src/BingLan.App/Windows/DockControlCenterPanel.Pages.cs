@@ -55,6 +55,9 @@ internal sealed partial class DockControlCenterPanel
         _powerConfirmTimer?.Stop();
         _powerConfirmTimer = null;
         _powerConfirm.Reset();
+        System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged -= OnNetworkAddressChanged;
+        _networkRefresh?.Stop();
+        _networkRefresh = null;
     }
 
     private void OpenPage(Page page)
