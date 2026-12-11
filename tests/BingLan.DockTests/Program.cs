@@ -5412,33 +5412,33 @@ static void TestDockControlCenterTiles()
 {
     var dock = new DockState();
     AssertEqual("wifi,bluetooth,volume,shutdown-timer", string.Join(",", DockControlCenterRules.EffectiveLarge(dock)), "默认大磁贴");
-    AssertEqual("hotspot,screenshot,projection,microphone", string.Join(",", DockControlCenterRules.EffectiveSmall(dock)), "默认小按钮");
-    AssertEqual("dnd,lock,touch-keyboard,show-desktop", string.Join(",", DockControlCenterRules.Available(dock)), "候选只剩未加入的 4 项");
+    AssertEqual("screenshot,projection,microphone,show-desktop", string.Join(",", DockControlCenterRules.EffectiveSmall(dock)), "默认小按钮");
+    AssertEqual("dnd,lock,touch-keyboard", string.Join(",", DockControlCenterRules.Available(dock)), "候选只剩未加入的 3 项");
     DockControlCenterRules.Normalize(dock);
     Assert(dock.ControlCenterLargeTiles is null && dock.ControlCenterSmallTiles is null, "没改过的布局保持默认，不写入配置");
 
     Assert(DockControlCenterRules.Add(dock, DockControlCenterRules.Lock), "可加入候选项");
-    AssertEqual("hotspot,screenshot,projection,microphone,lock", string.Join(",", dock.ControlCenterSmallTiles!), "大磁贴满 4 个时加入小按钮");
+    AssertEqual("screenshot,projection,microphone,show-desktop,lock", string.Join(",", dock.ControlCenterSmallTiles!), "大磁贴满 4 个时加入小按钮");
     Assert(!DockControlCenterRules.Add(dock, DockControlCenterRules.Lock), "已加入的不能重复加入");
     Assert(DockControlCenterRules.Remove(dock, DockControlCenterRules.Bluetooth), "可移除");
-    Assert(DockControlCenterRules.Add(dock, DockControlCenterRules.ShowDesktop), "可再加入");
-    AssertEqual("wifi,volume,shutdown-timer,show-desktop", string.Join(",", dock.ControlCenterLargeTiles!), "大磁贴有空位时先放大磁贴");
-    Assert(DockControlCenterRules.Move(dock, DockControlCenterRules.ShowDesktop, 0), "可在本行内移动");
-    AssertEqual("show-desktop,wifi,volume,shutdown-timer", string.Join(",", dock.ControlCenterLargeTiles!), "移动后的顺序");
+    Assert(DockControlCenterRules.Add(dock, DockControlCenterRules.TouchKeyboard), "可再加入");
+    AssertEqual("wifi,volume,shutdown-timer,touch-keyboard", string.Join(",", dock.ControlCenterLargeTiles!), "大磁贴有空位时先放大磁贴");
+    Assert(DockControlCenterRules.Move(dock, DockControlCenterRules.TouchKeyboard, 0), "可在本行内移动");
+    AssertEqual("touch-keyboard,wifi,volume,shutdown-timer", string.Join(",", dock.ControlCenterLargeTiles!), "移动后的顺序");
     Assert(!DockControlCenterRules.Move(dock, "unknown", 0), "不在布局里的不能移动");
 
     var saved = new DockState
     {
-        ControlCenterLargeTiles = ["wifi", "future-tile", "wifi", "dnd", "lock", "hotspot", "mic-extra"],
-        ControlCenterSmallTiles = ["dnd", "screenshot"]
+        ControlCenterLargeTiles = ["wifi", "future-tile", "wifi", "dnd", "lock", "hotspot", "screenshot", "projection"],
+        ControlCenterSmallTiles = ["dnd", "projection"]
     };
     DockControlCenterRules.Normalize(saved);
-    AssertEqual("wifi,dnd,lock,hotspot", string.Join(",", saved.ControlCenterLargeTiles!), "未知项和重复项丢弃，大磁贴最多 4 个");
-    AssertEqual("screenshot", string.Join(",", saved.ControlCenterSmallTiles!), "已在大磁贴里的不再出现在小按钮");
+    AssertEqual("wifi,dnd,lock,screenshot", string.Join(",", saved.ControlCenterLargeTiles!), "未知项、已删除的热点和重复项丢弃，大磁贴最多 4 个");
+    AssertEqual("projection", string.Join(",", saved.ControlCenterSmallTiles!), "已在大磁贴里的不再出现在小按钮");
 
-    var half = new DockState { ControlCenterLargeTiles = ["hotspot"] };
+    var half = new DockState { ControlCenterLargeTiles = ["screenshot"] };
     DockControlCenterRules.Normalize(half);
-    AssertEqual("screenshot,projection,microphone", string.Join(",", half.ControlCenterSmallTiles!), "只存了一行时另一行用默认并去重");
+    AssertEqual("projection,microphone,show-desktop", string.Join(",", half.ControlCenterSmallTiles!), "只存了一行时另一行用默认并去重");
 
     DockControlCenterRules.Reset(saved);
     Assert(saved.ControlCenterLargeTiles is null && saved.ControlCenterSmallTiles is null, "恢复默认布局");

@@ -1,13 +1,10 @@
-// Switches the WLAN and Bluetooth radios and the mobile hotspot through the documented
-// Windows.Devices.Radios and NetworkOperatorTetheringManager APIs. Each call runs on its own
+// Switches the WLAN and Bluetooth radios through the documented Windows.Devices.Radios API. Each call runs on its own
 // short-lived MTA thread, so the caller's apartment does not matter, and waits a bounded time:
 // a stuck system call is left behind instead of freezing the caller.
 #include <windows.h>
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Devices.Radios.h>
-#include <winrt/Windows.Networking.Connectivity.h>
-#include <winrt/Windows.Networking.NetworkOperators.h>
 
 #include <chrono>
 #include <cstdint>
@@ -20,8 +17,6 @@ namespace
 {
     using namespace winrt;
     using namespace winrt::Windows::Devices::Radios;
-    using namespace winrt::Windows::Networking::Connectivity;
-    using namespace winrt::Windows::Networking::NetworkOperators;
 
     constexpr auto CallTimeout = std::chrono::seconds(8);
 
@@ -30,7 +25,6 @@ namespace
     constexpr int32_t StateOff = 0;
     constexpr int32_t StateOn = 1;
     constexpr int32_t StateDisabled = 2;
-    constexpr int32_t StateBusy = 3;
 
     constexpr int32_t ResultOk = 0;
     constexpr int32_t ResultDenied = 1;
@@ -89,17 +83,6 @@ namespace
         }
     }
 
-    NetworkOperatorTetheringManager HotspotManager()
-    {
-        auto profile = NetworkInformation::GetInternetConnectionProfile();
-        if (!profile
-            || NetworkOperatorTetheringManager::GetTetheringCapabilityFromConnectionProfile(profile)
-                != TetheringCapability::Enabled)
-        {
-            return nullptr;
-        }
-        return NetworkOperatorTetheringManager::CreateFromConnectionProfile(profile);
-    }
 }
 
 // kind: 0 WLAN, 1 Bluetooth. state: -1 none, 0 off, 1 on, 2 turned off by hardware or airplane mode.
@@ -150,77 +133,6 @@ extern "C" __declspec(dllexport) HRESULT __stdcall BingLanRadio_SetState(int32_t
                 return status == RadioAccessStatus::Allowed ? ResultOk
                     : status == RadioAccessStatus::DeniedByUser || status == RadioAccessStatus::DeniedBySystem ? ResultDenied
                     : ResultFailed;
-            }
-            catch (...)
-            {
-                return ResultFailed;
-            }
-        }, value))
-    {
-        return HRESULT_FROM_WIN32(ERROR_TIMEOUT);
-    }
-    *result = value;
-    return S_OK;
-}
-
-// state: -1 not possible on this connection, 0 off, 1 on, 3 switching.
-extern "C" __declspec(dllexport) HRESULT __stdcall BingLanHotspot_GetState(int32_t* state, int32_t* clients) noexcept
-{
-    if (!state || !clients) return E_POINTER;
-    *state = StateNone;
-    *clients = 0;
-    std::pair<int32_t, int32_t> value{ StateNone, 0 };
-    if (!RunOnMta<std::pair<int32_t, int32_t>>([]
-        {
-            try
-            {
-                auto manager = HotspotManager();
-                if (!manager)
-                {
-                    return std::pair<int32_t, int32_t>{ StateNone, 0 };
-                }
-                switch (manager.TetheringOperationalState())
-                {
-                case TetheringOperationalState::On:
-                    return std::pair<int32_t, int32_t>{ StateOn, static_cast<int32_t>(manager.ClientCount()) };
-                case TetheringOperationalState::InTransition:
-                    return std::pair<int32_t, int32_t>{ StateBusy, 0 };
-                case TetheringOperationalState::Off:
-                    return std::pair<int32_t, int32_t>{ StateOff, 0 };
-                default:
-                    return std::pair<int32_t, int32_t>{ StateNone, 0 };
-                }
-            }
-            catch (...)
-            {
-                return std::pair<int32_t, int32_t>{ StateNone, 0 };
-            }
-        }, value))
-    {
-        return HRESULT_FROM_WIN32(ERROR_TIMEOUT);
-    }
-    *state = value.first;
-    *clients = value.second;
-    return S_OK;
-}
-
-// result: 0 done, 2 not possible on this connection, 3 failed.
-extern "C" __declspec(dllexport) HRESULT __stdcall BingLanHotspot_SetState(int32_t on, int32_t* result) noexcept
-{
-    if (!result) return E_POINTER;
-    *result = ResultFailed;
-    int32_t value = ResultFailed;
-    if (!RunOnMta<int32_t>([on]
-        {
-            try
-            {
-                auto manager = HotspotManager();
-                if (!manager)
-                {
-                    return ResultUnavailable;
-                }
-                auto operation = on ? manager.StartTetheringAsync().get() : manager.StopTetheringAsync().get();
-                return operation.Status() == TetheringOperationStatus::Success ? ResultOk : ResultFailed;
             }
             catch (...)
             {

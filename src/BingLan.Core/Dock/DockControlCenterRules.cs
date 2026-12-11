@@ -3,7 +3,7 @@ using BingLan.Core.TopBar;
 
 namespace BingLan.Core.Dock;
 
-/// <summary>A radio or the hotspot as the control center sees it.</summary>
+/// <summary>A radio as the control center sees it.</summary>
 public enum DockRadioState
 {
     None = -1,
@@ -24,9 +24,7 @@ public sealed record DockControlCenterSnapshot(
     int? VolumePercent = null,
     bool? SpeakerMuted = null,
     DockRadioState WifiRadio = DockRadioState.None,
-    DockRadioState Bluetooth = DockRadioState.None,
-    DockRadioState Hotspot = DockRadioState.None,
-    int HotspotClients = 0);
+    DockRadioState Bluetooth = DockRadioState.None);
 
 /// <summary>
 /// The tiles the Dock control center can show and how the user's layout is kept valid.
@@ -45,7 +43,6 @@ public static class DockControlCenterRules
     public const string Bluetooth = "bluetooth";
     public const string DoNotDisturb = "dnd";
     public const string ShutdownTimer = "shutdown-timer";
-    public const string Hotspot = "hotspot";
     public const string Screenshot = "screenshot";
     public const string Projection = "projection";
     public const string Microphone = "microphone";
@@ -56,13 +53,13 @@ public static class DockControlCenterRules
     /// <summary>Every tile, in the order the "add" list offers them.</summary>
     public static IReadOnlyList<string> AllTiles { get; } =
     [
-        Wifi, Bluetooth, Volume, ShutdownTimer, Hotspot, Screenshot,
+        Wifi, Bluetooth, Volume, ShutdownTimer, Screenshot,
         Projection, Microphone, DoNotDisturb, Lock, TouchKeyboard, ShowDesktop
     ];
 
     public static IReadOnlyList<string> DefaultLargeTiles { get; } = [Wifi, Bluetooth, Volume, ShutdownTimer];
 
-    public static IReadOnlyList<string> DefaultSmallTiles { get; } = [Hotspot, Screenshot, Projection, Microphone];
+    public static IReadOnlyList<string> DefaultSmallTiles { get; } = [Screenshot, Projection, Microphone, ShowDesktop];
 
     public static bool IsKnown(string? id) => id is not null && AllTiles.Contains(id, StringComparer.Ordinal);
 
@@ -74,7 +71,6 @@ public static class DockControlCenterRules
         // Not Windows "Do not disturb", which has no public switch: only BingLan's own alerts.
         DoNotDisturb => "冰蓝提醒静音",
         ShutdownTimer => "定时关机",
-        Hotspot => "移动热点",
         Screenshot => "截图",
         Projection => "投影",
         Microphone => "麦克风",
@@ -85,7 +81,7 @@ public static class DockControlCenterRules
     };
 
     /// <summary>Tiles that switch something on and off, as opposed to one-shot actions.</summary>
-    public static bool IsToggle(string id) => id is Wifi or Bluetooth or Volume or DoNotDisturb or Hotspot or Microphone;
+    public static bool IsToggle(string id) => id is Wifi or Bluetooth or Volume or DoNotDisturb or Microphone;
 
     /// <summary>The large tiles of a layout, or the defaults when none was saved.</summary>
     public static IReadOnlyList<string> EffectiveLarge(DockState state) =>
@@ -201,7 +197,6 @@ public static class DockControlCenterRules
     {
         Wifi => snapshot.WifiConnected || snapshot.WifiRadio == DockRadioState.On,
         Bluetooth => snapshot.Bluetooth == DockRadioState.On,
-        Hotspot => snapshot.Hotspot == DockRadioState.On,
         DoNotDisturb => snapshot.DoNotDisturb,
         Microphone => snapshot.MicrophoneMuted == true,
         Volume => snapshot.VolumePercent is not null && snapshot.SpeakerMuted != true,
@@ -221,13 +216,6 @@ public static class DockControlCenterRules
                 _ => "未连接"
             },
         Bluetooth => RadioText(snapshot.Bluetooth, "没有蓝牙"),
-        Hotspot => snapshot.Hotspot switch
-        {
-            DockRadioState.On => snapshot.HotspotClients > 0 ? $"{snapshot.HotspotClients} 台设备" : "已开启",
-            DockRadioState.Off => "已关闭",
-            DockRadioState.Busy => "正在切换…",
-            _ => "当前网络不支持"
-        },
         DoNotDisturb => snapshot.DoNotDisturb ? "提醒暂不弹出" : "已关闭",
         Volume => snapshot.VolumePercent is not { } percent
             ? "没有输出设备"

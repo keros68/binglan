@@ -397,16 +397,14 @@ internal static class ShellSurfaceTests
 
         internal DockRadioState Bluetooth { get; private set; } = DockRadioState.Off;
 
-        public Task<(DockRadioState Wifi, DockRadioState Bluetooth, DockRadioState Hotspot, int HotspotClients)> ReadRadiosAsync() =>
-            Task.FromResult((DockRadioState.On, Bluetooth, DockRadioState.None, 0));
+        public Task<(DockRadioState Wifi, DockRadioState Bluetooth)> ReadRadiosAsync() =>
+            Task.FromResult((DockRadioState.On, Bluetooth));
 
         public Task<RadioSwitchResult> SetRadioAsync(int kind, bool on)
         {
             if (kind == RadioNativeInterop.BluetoothKind) Bluetooth = on ? DockRadioState.On : DockRadioState.Off;
             return Task.FromResult(RadioSwitchResult.Done);
         }
-
-        public Task<RadioSwitchResult> SetHotspotAsync(bool on) => Task.FromResult(RadioSwitchResult.Unavailable);
     }
 
     private static void TestTaskbarLayoutRefresh(IceBlueDockWindow dock, Action pump)

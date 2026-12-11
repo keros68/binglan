@@ -18,18 +18,11 @@ public sealed partial class WidgetCoordinator
 
         public void SetAlertsMuted(bool muted) => owner.SetAlertsMuted(muted);
 
-        public Task<(DockRadioState Wifi, DockRadioState Bluetooth, DockRadioState Hotspot, int HotspotClients)> ReadRadiosAsync() =>
-            Task.Run(() =>
-            {
-                var (hotspot, clients) = RadioNativeInterop.ReadHotspot();
-                return (RadioNativeInterop.ReadRadio(RadioNativeInterop.WifiKind),
-                    RadioNativeInterop.ReadRadio(RadioNativeInterop.BluetoothKind), hotspot, clients);
-            });
+        public Task<(DockRadioState Wifi, DockRadioState Bluetooth)> ReadRadiosAsync() =>
+            Task.Run(() => (RadioNativeInterop.ReadRadio(RadioNativeInterop.WifiKind),
+                RadioNativeInterop.ReadRadio(RadioNativeInterop.BluetoothKind)));
 
         public Task<RadioSwitchResult> SetRadioAsync(int kind, bool on) =>
             Task.Run(() => RadioNativeInterop.SetRadio(kind, on));
-
-        public Task<RadioSwitchResult> SetHotspotAsync(bool on) =>
-            Task.Run(() => RadioNativeInterop.SetHotspot(on));
     }
 }

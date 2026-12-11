@@ -32,13 +32,11 @@ internal interface IDockControlCenterServices
 
     void SetAlertsMuted(bool muted);
 
-    /// <summary>The WLAN and Bluetooth radios and the hotspot, read off the UI thread.</summary>
-    Task<(DockRadioState Wifi, DockRadioState Bluetooth, DockRadioState Hotspot, int HotspotClients)> ReadRadiosAsync();
+    /// <summary>The WLAN and Bluetooth radios, read off the UI thread.</summary>
+    Task<(DockRadioState Wifi, DockRadioState Bluetooth)> ReadRadiosAsync();
 
     /// <summary>Switches a radio (<see cref="Interop.RadioNativeInterop.WifiKind"/> or Bluetooth).</summary>
     Task<Interop.RadioSwitchResult> SetRadioAsync(int kind, bool on);
-
-    Task<Interop.RadioSwitchResult> SetHotspotAsync(bool on);
 }
 
 /// <summary>
@@ -104,7 +102,6 @@ internal sealed partial class DockControlCenterPanel
         DockControlCenterRules.Volume => "\uE767",
         DockControlCenterRules.DoNotDisturb => "\uE708",
         DockControlCenterRules.ShutdownTimer => "\uE823",
-        DockControlCenterRules.Hotspot => "\uE88A",
         DockControlCenterRules.Screenshot => "\uE924",
         DockControlCenterRules.Projection => "\uE7F4",
         DockControlCenterRules.Microphone => "\uE720",
@@ -138,9 +135,7 @@ internal sealed partial class DockControlCenterPanel
                 audio.Result.Available ? audio.Result.MasterPercent : null,
                 audio.Result.Available ? audio.Result.MasterMuted : null,
                 radios.Result.Wifi,
-                radios.Result.Bluetooth,
-                radios.Result.Hotspot,
-                radios.Result.HotspotClients);
+                radios.Result.Bluetooth);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
@@ -385,9 +380,6 @@ internal sealed partial class DockControlCenterPanel
                 _ = SwitchRadioAsync(id);
                 break;
             case DockControlCenterRules.Bluetooth:
-                _ = SwitchRadioAsync(id);
-                break;
-            case DockControlCenterRules.Hotspot:
                 _ = SwitchRadioAsync(id);
                 break;
             case DockControlCenterRules.DoNotDisturb:

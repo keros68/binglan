@@ -3,7 +3,7 @@ using BingLan.Core.Dock;
 
 namespace BingLan.App.Interop;
 
-/// <summary>Result of switching a radio or the hotspot; values match RadioBridge.cpp.</summary>
+/// <summary>Result of switching a radio; values match RadioBridge.cpp.</summary>
 internal enum RadioSwitchResult
 {
     Done = 0,
@@ -13,7 +13,7 @@ internal enum RadioSwitchResult
 }
 
 /// <summary>
-/// The WLAN and Bluetooth radios and the mobile hotspot, through the native bridge in
+/// The WLAN and Bluetooth radios, through the native bridge in
 /// BingLan.Composition. Calls block for up to a few seconds: run them off the UI thread.
 /// </summary>
 internal static class RadioNativeInterop
@@ -47,34 +47,6 @@ internal static class RadioNativeInterop
         }
     }
 
-    internal static (DockRadioState State, int Clients) ReadHotspot()
-    {
-        try
-        {
-            return BingLanHotspot_GetState(out var state, out var clients) >= 0
-                ? (ToState(state), clients)
-                : (DockRadioState.None, 0);
-        }
-        catch (Exception exception) when (exception is DllNotFoundException or EntryPointNotFoundException)
-        {
-            return (DockRadioState.None, 0);
-        }
-    }
-
-    internal static RadioSwitchResult SetHotspot(bool on)
-    {
-        try
-        {
-            return BingLanHotspot_SetState(on ? 1 : 0, out var result) >= 0
-                ? (RadioSwitchResult)result
-                : RadioSwitchResult.Failed;
-        }
-        catch (Exception exception) when (exception is DllNotFoundException or EntryPointNotFoundException)
-        {
-            return RadioSwitchResult.Unavailable;
-        }
-    }
-
     private static DockRadioState ToState(int value) =>
         Enum.IsDefined(typeof(DockRadioState), value) ? (DockRadioState)value : DockRadioState.None;
 
@@ -83,10 +55,4 @@ internal static class RadioNativeInterop
 
     [DllImport("BingLan.Composition.dll", CallingConvention = CallingConvention.StdCall, ExactSpelling = true)]
     private static extern int BingLanRadio_SetState(int kind, int on, out int result);
-
-    [DllImport("BingLan.Composition.dll", CallingConvention = CallingConvention.StdCall, ExactSpelling = true)]
-    private static extern int BingLanHotspot_GetState(out int state, out int clients);
-
-    [DllImport("BingLan.Composition.dll", CallingConvention = CallingConvention.StdCall, ExactSpelling = true)]
-    private static extern int BingLanHotspot_SetState(int on, out int result);
 }
