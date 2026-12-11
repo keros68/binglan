@@ -225,7 +225,9 @@ internal static class ShellIconProvider
             (uint)Marshal.SizeOf<ShellFileInfo>(),
             ShgfiIcon | ShgfiLargeIcon);
         return fallbackResult != 0 && fallbackInfo.IconHandle != 0
-            ? ToImageSource(fallbackInfo.IconHandle)
+            && ToImageSource(fallbackInfo.IconHandle) is { } fallbackIcon
+            && !IsFullyTransparent(fallbackIcon)
+            ? fallbackIcon
             : null;
     }
 
@@ -562,7 +564,32 @@ internal static class ShellIconProvider
             }
         }
 
-        return resolved is not null ? GetOrStoreSystemIcon(iconIndex, resolved) : null;
+        // 全透明的图不缓存：开机早期系统图像列表可能先给出空帧，缓存后该类型图标会一直空白。
+        return resolved is not null && !IsFullyTransparent(resolved) ? GetOrStoreSystemIcon(iconIndex, resolved) : null;
+    }
+
+    private static bool IsFullyTransparent(BitmapSource source)
+    {
+        var rgba = new FormatConvertedBitmap(source, PixelFormats.Bgra32, null, 0);
+        var stride = rgba.PixelWidth * 4;
+        var byteCount = stride * rgba.PixelHeight;
+        var pixels = ArrayPool<byte>.Shared.Rent(byteCount);
+        try
+        {
+            rgba.CopyPixels(pixels, stride, 0);
+            for (var offset = 3; offset < byteCount; offset += 4)
+            {
+                if (pixels[offset] != 0)
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(pixels);
+        }
     }
 
     private static BitmapSource GetOrStoreSystemIcon(int iconIndex, BitmapSource icon)

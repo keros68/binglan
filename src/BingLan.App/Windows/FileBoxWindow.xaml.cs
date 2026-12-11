@@ -2970,7 +2970,7 @@ public partial class FileBoxWindow : WidgetWindowBase
     private void ScheduleMissingTileReprobes()
     {
         CancelMissingTileReprobe();
-        if (IsClosingOrClosed || _closeCts.IsCancellationRequested || !_items.Any(tile => tile.IsMissing))
+        if (IsClosingOrClosed || _closeCts.IsCancellationRequested || !_items.Any(NeedsStartupReprobe))
         {
             return;
         }
@@ -2982,6 +2982,10 @@ public partial class FileBoxWindow : WidgetWindowBase
         _ = RunMissingTileReprobesAsync(tabId, cts);
     }
 
+    // 开机早期系统可能还给不出某些文件类型的图标（如关联程序装在尚未就绪的盘上），
+    // 这类磁贴和暂时缺失的文件一起在启动后的几次有限重试里补取，不必重启冰蓝。
+    private static bool NeedsStartupReprobe(FileTile tile) => tile.IsMissing || tile.Icon is null;
+
     private async Task RunMissingTileReprobesAsync(Guid tabId, CancellationTokenSource cts)
     {
         var token = cts.Token;
@@ -2992,10 +2996,10 @@ public partial class FileBoxWindow : WidgetWindowBase
                 hasMissingItems: () => !token.IsCancellationRequested
                     && !IsClosingOrClosed
                     && State.Id == tabId
-                    && _items.Any(tile => tile.IsMissing),
+                    && _items.Any(NeedsStartupReprobe),
                 reprobeMissingAsync: async ct =>
                 {
-                    var missing = _items.Where(tile => tile.IsMissing).ToArray();
+                    var missing = _items.Where(NeedsStartupReprobe).ToArray();
                     if (missing.Length > 0)
                     {
                         await ProbeTilesAsync(missing, loadMissingIcons: true, cancellationToken: ct);
