@@ -619,6 +619,7 @@ public partial class SettingsWindow : Window
             ClockLayoutRow.Visibility = isTimeDate ? Visibility.Visible : Visibility.Collapsed;
             ClockAlignmentRow.Visibility = isTimeDate ? Visibility.Visible : Visibility.Collapsed;
             ClockDividerRow.Visibility = isTimeDate ? Visibility.Visible : Visibility.Collapsed;
+            LoadCardTileSettings(kind);
             _loadingDisplaySettings = true;
             ShowClockDateCheckBox.IsChecked = _informationState.ShowDate;
             ShowClockLunarDateCheckBox.IsChecked = _informationState.ShowLunarDate;
@@ -1233,6 +1234,104 @@ public partial class SettingsWindow : Window
     }
 
     private bool _loadingDivider;
+    private bool _loadingCardTile;
+    private DesktopComponentKind? _cardTileKind;
+
+    private void LoadCardTileSettings(DesktopComponentKind kind)
+    {
+        var tiles = CardTileRules.SupportsTiles(kind);
+        CardTileSettingsCard.Visibility = tiles ? Visibility.Visible : Visibility.Collapsed;
+        _cardTileKind = tiles ? kind : null;
+        if (!tiles)
+        {
+            return;
+        }
+        _loadingCardTile = true;
+        try
+        {
+            var experience = ActiveDesktopExperience;
+            var component = experience.GetComponent(kind);
+            CardTileSizeSelector.Items.Clear();
+            CardTileSizeSelector.Items.Add(new ComboBoxItem { Content = "自由尺寸", Tag = null });
+            foreach (var option in Enum.GetValues<CardTile>().Where(option => CardTileRules.SupportsTile(kind, option)))
+            {
+                CardTileSizeSelector.Items.Add(new ComboBoxItem { Content = CardTileRules.DisplayName(option), Tag = option });
+            }
+            CardTileSizeSelector.SelectedItem = CardTileSizeSelector.Items.OfType<ComboBoxItem>()
+                .FirstOrDefault(item => Equals(item.Tag, component.Tile));
+            CardTileStyleSelector.Items.Clear();
+            CardTileStyleRow.Visibility = component.Tile is null ? Visibility.Collapsed : Visibility.Visible;
+            if (component.Tile is { } tile)
+            {
+                for (var index = 0; index < CardTileRules.StyleCount(kind, tile); index++)
+                {
+                    CardTileStyleSelector.Items.Add(new ComboBoxItem { Content = CardTileRules.StyleName(kind, tile, index), Tag = index });
+                }
+                CardTileStyleSelector.SelectedIndex = CardTileRules.CoerceStyle(kind, tile, component.TileStyle);
+            }
+            CardScaleSlider.Value = experience.CardScale;
+            CardScaleText.Text = $"{experience.CardScale * 100:0}%";
+        }
+        finally
+        {
+            _loadingCardTile = false;
+        }
+    }
+
+    private void CardTileSize_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loadingCardTile || _cardTileKind is not { } kind || CardTileSizeSelector.SelectedItem is not ComboBoxItem item)
+        {
+            return;
+        }
+        var experience = ActiveDesktopExperience;
+        CardTileRules.SetTile(experience.GetComponent(kind), item.Tag as CardTile?, _informationState.ClockLayout);
+        ApplyCardTileChange(experience, kind);
+    }
+
+    private void CardTileStyle_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loadingCardTile || _cardTileKind is not { } kind || CardTileStyleSelector.SelectedItem is not ComboBoxItem { Tag: int style })
+        {
+            return;
+        }
+        var experience = ActiveDesktopExperience;
+        if (CardTileRules.SetStyle(experience.GetComponent(kind), style) is { } clockLayout)
+        {
+            _informationState.ClockLayout = clockLayout;
+            _loadingDisplaySettings = true;
+            SelectByTag(ClockLayoutSelector, clockLayout.ToString());
+            _loadingDisplaySettings = false;
+        }
+        ApplyCardTileChange(experience, kind);
+        if (kind == DesktopComponentKind.TimeDate)
+        {
+            ApplyDisplaySettings();
+        }
+    }
+
+    private void CardScale_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_loadingCardTile || CardScaleText is null || _cardTileKind is not { } kind)
+        {
+            return;
+        }
+        var experience = ActiveDesktopExperience;
+        experience.CardScale = CardScaleSlider.Value;
+        CardScaleText.Text = $"{experience.CardScale * 100:0}%";
+        ApplyCardTileChange(experience, kind);
+    }
+
+    private void ApplyCardTileChange(DesktopExperienceState experience, DesktopComponentKind kind)
+    {
+        ApplyActiveDesktopExperience(experience);
+        foreach (var information in _widgetProvider().OfType<InformationWidgetWindow>())
+        {
+            information.ApplyDesktopExperience(GetExperienceForInformationWindow(information));
+        }
+        LoadCardTileSettings(kind);
+        DisplaySettingsStatusText.Text = "已保存";
+    }
 
     private void ClockDivider_Changed(object sender, RoutedEventArgs e)
     {

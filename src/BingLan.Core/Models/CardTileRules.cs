@@ -111,6 +111,73 @@ public static class CardTileRules
             ? (int)clockLayout
             : 0;
 
+    /// <summary>Gives a card a tile (or the free size) and the style it starts with there.</summary>
+    public static void SetTile(DesktopComponentState component, CardTile? tile, ClockLayoutPreset clockLayout)
+    {
+        ArgumentNullException.ThrowIfNull(component);
+        if (tile is { } wanted && !SupportsTile(component.Kind, wanted))
+        {
+            return;
+        }
+        component.Tile = tile;
+        component.TileStyle = tile is { } next ? InitialStyle(component.Kind, next, clockLayout) : 0;
+    }
+
+    /// <summary>
+    /// Picks a style at the card's tile. Returns the clock layout the time card should use when
+    /// the style is one of its own layouts, so the free-size card keeps the same look.
+    /// </summary>
+    public static ClockLayoutPreset? SetStyle(DesktopComponentState component, int style)
+    {
+        ArgumentNullException.ThrowIfNull(component);
+        if (component.Tile is not { } tile)
+        {
+            return null;
+        }
+        component.TileStyle = CoerceStyle(component.Kind, tile, style);
+        return UsesClockLayout(component.Kind, tile, component.TileStyle) ? (ClockLayoutPreset)component.TileStyle : null;
+    }
+
+    /// <summary>The name of a style as the card menu and the settings page show it.</summary>
+    public static string StyleName(DesktopComponentKind kind, CardTile tile, int style) => kind switch
+    {
+        DesktopComponentKind.Performance => (tile, style) switch
+        {
+            (CardTile.Standard, 0) => "原有排版",
+            (CardTile.Standard, 2) or (CardTile.Small, 1) or (CardTile.Large, 1) => "微光线",
+            _ => "细条"
+        },
+        DesktopComponentKind.Weather => (tile, style) switch
+        {
+            (CardTile.Standard, 0) => "原有排版",
+            (CardTile.Small, 0) => "图标",
+            (CardTile.Standard, 2) or (CardTile.Large, 0) => "逐小时",
+            _ => "温差标尺"
+        },
+        _ => TimeStyleName(tile, style)
+    };
+
+    private static string TimeStyleName(CardTile tile, int style) => (tile, style) switch
+    {
+        (CardTile.Standard, 4) => "日期与本周",
+        (CardTile.Standard, 5) => "表盘与日期",
+        (CardTile.Standard, 6) => "大数字与今日进度",
+        (CardTile.Standard, 7) => "层叠字",
+        (CardTile.Standard, 8) => "冰线竖栏",
+        (CardTile.Standard, _) => ClockLayoutRules.GetDisplayName((ClockLayoutPreset)style),
+        (CardTile.Large, 1) => "海报",
+        (CardTile.Large, 2) => "月历",
+        (CardTile.Large, 3) => "大表盘",
+        (CardTile.Large, 4) => "层叠字",
+        (CardTile.Large, _) => "本周日期",
+        (_, 1) => "上下排列",
+        (_, 2) => "表盘",
+        (_, 3) => "日历页",
+        (_, 4) => "数字",
+        (_, 5) => "层叠字",
+        _ => "居中"
+    };
+
     public static double CoerceCardScale(double value) =>
         double.IsFinite(value) ? Math.Clamp(value, MinimumCardScale, MaximumCardScale) : DefaultCardScale;
 

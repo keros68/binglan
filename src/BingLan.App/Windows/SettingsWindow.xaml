@@ -967,6 +967,30 @@
                                 </local:SettingsRow>
                             </local:SettingsGroup>
 
+                            <StackPanel x:Name="CardTileSettingsCard" Visibility="Collapsed"
+                                        local:SettingsSearch.Title="卡片格子">
+                                <local:SettingsGroup>
+                                    <local:SettingsRow Header="格子大小" local:SettingsSearch.Keywords="格子 尺寸 小 标准 大 1×1 2×1 2×2 自由尺寸">
+                                        <ComboBox x:Name="CardTileSizeSelector" Width="168" AutomationProperties.Name="格子大小"
+                                                  SelectionChanged="CardTileSize_SelectionChanged"/>
+                                    </local:SettingsRow>
+                                    <local:SettingsRow x:Name="CardTileStyleRow" Header="格子样式" local:SettingsSearch.Keywords="样式 排版 层叠字 微光线 温差标尺 逐小时">
+                                        <ComboBox x:Name="CardTileStyleSelector" Width="168" AutomationProperties.Name="格子样式"
+                                                  SelectionChanged="CardTileStyle_SelectionChanged"/>
+                                    </local:SettingsRow>
+                                    <local:SettingsRow Header="这块屏幕的卡片大小" local:SettingsSearch.Keywords="卡片大小 缩放 放大 缩小 格子">
+                                        <StackPanel Orientation="Horizontal">
+                                            <Slider x:Name="CardScaleSlider" Width="160" Minimum="0.75" Maximum="1.5" Value="1"
+                                                    SmallChange="0.05" LargeChange="0.25" IsSnapToTickEnabled="True" TickFrequency="0.05"
+                                                    AutomationProperties.Name="这块屏幕的卡片大小" ValueChanged="CardScale_Changed"/>
+                                            <TextBlock x:Name="CardScaleText" Margin="8,0,0,0" Style="{StaticResource ValueTextStyle}"/>
+                                        </StackPanel>
+                                    </local:SettingsRow>
+                                </local:SettingsGroup>
+                                <TextBlock Margin="4,6,4,0" Style="{StaticResource CaptionStyle}" TextWrapping="Wrap"
+                                           Text="卡片大小只影响用格子的卡片（时间、天气、性能），在 Windows 显示缩放之外再放大或缩小。"/>
+                            </StackPanel>
+
                             <StackPanel x:Name="DisplayContentSettingsCard" Visibility="Collapsed"
                                         local:SettingsSearch.Scope="Kind:TimeDate" local:SettingsSearch.Title="时间与问候">
                                 <local:SettingsGroup>

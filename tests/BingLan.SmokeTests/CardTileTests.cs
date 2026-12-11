@@ -12,8 +12,32 @@ internal static class CardTileTests
     {
         SizesAndSnapping();
         StylesAndNormalize();
+        SwitchingTilesAndStyles();
         OldCardsKeepTheirFreeSize();
         PersistenceAndThemes();
+    }
+
+    private static void SwitchingTilesAndStyles()
+    {
+        var clock = new DesktopComponentState { Kind = DesktopComponentKind.TimeDate };
+        CardTileRules.SetTile(clock, CardTile.Standard, ClockLayoutPreset.DatePoster);
+        Check(clock.Tile == CardTile.Standard && clock.TileStyle == (int)ClockLayoutPreset.DatePoster,
+            "时间卡换成标准格子应沿用当前时钟版式");
+        Check(CardTileRules.SetStyle(clock, (int)ClockLayoutPreset.MinimalDigits) == ClockLayoutPreset.MinimalDigits,
+            "选中时钟自己的版式时应返回该版式，好让自由尺寸也跟着换");
+        Check(CardTileRules.SetStyle(clock, 7) is null && clock.TileStyle == 7, "选层叠字不应改时钟版式");
+        CardTileRules.SetTile(clock, null, ClockLayoutPreset.Classic);
+        Check(clock.Tile is null && clock.TileStyle == 0, "改回自由尺寸应清掉格子样式");
+        Check(CardTileRules.SetStyle(clock, 3) is null && clock.TileStyle == 0, "自由尺寸下选样式应无效");
+
+        var weather = new DesktopComponentState { Kind = DesktopComponentKind.Weather };
+        CardTileRules.SetTile(weather, CardTile.Large, ClockLayoutPreset.Classic);
+        Check(weather.Tile is null, "天气卡暂不提供大档时应保持原尺寸");
+        CardTileRules.SetTile(weather, CardTile.Small, ClockLayoutPreset.Classic);
+        Check(CardTileRules.StyleName(DesktopComponentKind.Weather, CardTile.Small, 1) == "温差标尺", "天气小档第二种应叫温差标尺");
+        Check(CardTileRules.StyleName(DesktopComponentKind.Performance, CardTile.Standard, 0) == "原有排版", "性能标准档第一种应是原有排版");
+        Check(CardTileRules.StyleName(DesktopComponentKind.TimeDate, CardTile.Standard, (int)ClockLayoutPreset.Classic)
+            == ClockLayoutRules.GetDisplayName(ClockLayoutPreset.Classic), "时间标准档前几种应沿用时钟版式名");
     }
 
     private static void SizesAndSnapping()

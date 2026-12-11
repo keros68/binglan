@@ -218,8 +218,7 @@ public partial class InformationWidgetWindow
         {
             return;
         }
-        component.Tile = tile;
-        component.TileStyle = tile is { } next ? CardTileRules.InitialStyle(kind, next, State.ClockLayout) : 0;
+        CardTileRules.SetTile(component, tile, State.ClockLayout);
         ApplyDesktopExperience(_experience);
         NotifyStateChanged();
     }
@@ -231,14 +230,13 @@ public partial class InformationWidgetWindow
             return;
         }
         var component = _experience.GetComponent(kind);
-        if (component.Tile is not { } tile)
+        if (component.Tile is null)
         {
             return;
         }
-        component.TileStyle = CardTileRules.CoerceStyle(kind, tile, style);
-        if (CardTileRules.UsesClockLayout(kind, tile, component.TileStyle))
+        if (CardTileRules.SetStyle(component, style) is { } clockLayout)
         {
-            State.ClockLayout = (ClockLayoutPreset)component.TileStyle;
+            State.ClockLayout = clockLayout;
         }
         ApplyDesktopExperience(_experience);
         NotifyStateChanged();
@@ -297,7 +295,7 @@ public partial class InformationWidgetWindow
                 for (var index = 0; index < CardTileRules.StyleCount(kind, current); index++)
                 {
                     var choice = index;
-                    AddChoice(style, StyleName(kind, current, index), chosen == index, () => SetTileStyle(choice));
+                    AddChoice(style, CardTileRules.StyleName(kind, current, index), chosen == index, () => SetTileStyle(choice));
                 }
             }
         };
@@ -312,43 +310,4 @@ public partial class InformationWidgetWindow
         item.Click += (_, _) => apply();
         parent.Items.Add(item);
     }
-
-    private static string StyleName(DesktopComponentKind kind, CardTile tile, int style) => kind switch
-    {
-        DesktopComponentKind.Performance => (tile, style) switch
-        {
-            (CardTile.Standard, 0) => "原有排版",
-            (CardTile.Standard, 2) or (CardTile.Small, 1) => "微光线",
-            _ => "细条"
-        },
-        DesktopComponentKind.Weather => (tile, style) switch
-        {
-            (CardTile.Standard, 0) => "原有排版",
-            (CardTile.Small, 0) => "图标",
-            (CardTile.Standard, 2) => "逐小时",
-            _ => "温差标尺"
-        },
-        _ => TimeStyleName(tile, style)
-    };
-
-    private static string TimeStyleName(CardTile tile, int style) => (tile, style) switch
-    {
-        (CardTile.Standard, 4) => "日期与本周",
-        (CardTile.Standard, 5) => "表盘与日期",
-        (CardTile.Standard, 6) => "大数字与今日进度",
-        (CardTile.Standard, 7) => "层叠字",
-        (CardTile.Standard, 8) => "冰线竖栏",
-        (CardTile.Standard, _) => ClockLayoutRules.GetDisplayName((ClockLayoutPreset)style),
-        (CardTile.Large, 1) => "海报",
-        (CardTile.Large, 2) => "月历",
-        (CardTile.Large, 3) => "大表盘",
-        (CardTile.Large, 4) => "层叠字",
-        (CardTile.Large, _) => "本周日期",
-        (_, 1) => "上下排列",
-        (_, 2) => "表盘",
-        (_, 3) => "日历页",
-        (_, 4) => "数字",
-        (_, 5) => "层叠字",
-        _ => "居中"
-    };
 }
