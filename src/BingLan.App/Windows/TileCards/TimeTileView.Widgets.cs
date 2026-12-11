@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Shapes;
+using BingLan.Core.Models;
 using BingLan.Core.Services;
 
 namespace BingLan.App.Windows.TileCards;
@@ -15,6 +16,7 @@ internal sealed partial class TimeTileView
 {
     private const double Inset = 16d;
     private const string MondayFirst = "一二三四五六日";
+    private static readonly Brush OverdueBrush = Frozen(Color.FromRgb(0xFF, 0x8A, 0x65));
 
     // 1×1: weekday, a large day number and the month with its lunar day.
     private UIElement SmallCalendarPage(DateTime now, string weekday, string lunar)
@@ -74,6 +76,17 @@ internal sealed partial class TimeTileView
         label.FontSize = 11d;
         label.Margin = new Thickness(0, 0, 0, 4);
         right.Children.Add(Top(label));
+        var marks = TodoMarks?.Invoke(now.Date, now.Date) ?? TodoCalendarMarks.Empty;
+        if (marks.OpenToday > 0 || marks.Overdue > 0)
+        {
+            var summary = Text($"今天 {marks.OpenToday} 项待办", 12d, secondary: true, TextAlignment.Left, default);
+            if (marks.Overdue > 0)
+            {
+                summary.Inlines.Add(new System.Windows.Documents.Run($" · {marks.Overdue} 项过期") { Foreground = OverdueBrush });
+            }
+            summary.VerticalAlignment = VerticalAlignment.Bottom;
+            right.Children.Add(Bottom(summary));
+        }
         var week = CalendarGrid(now, weeks: 1, withLunar: false);
         week.VerticalAlignment = VerticalAlignment.Top;
         week.Height = 56d;
@@ -265,6 +278,7 @@ internal sealed partial class TimeTileView
             Grid.SetColumn(head, column);
             grid.Children.Add(head);
         }
+        var marks = TodoMarks?.Invoke(start, start.AddDays(weeks * 7 - 1)) ?? TodoCalendarMarks.Empty;
         for (var i = 0; i < weeks * 7; i++)
         {
             var day = start.AddDays(i);
@@ -279,11 +293,27 @@ internal sealed partial class TimeTileView
                 lunarText = Text(LunarDayText.For(day), 10d, secondary: true, TextAlignment.Center, new Thickness(0, 1, 0, 0));
                 cell.Children.Add(lunarText);
             }
+            var content = new Grid();
+            content.Children.Add(cell);
+            if (marks.HasMark(day, out var overdue))
+            {
+                // Overdue days use the warm dot; on today's filled cell any dot is white.
+                content.Children.Add(new Ellipse
+                {
+                    Width = 4d,
+                    Height = 4d,
+                    Fill = today ? Brushes.White : overdue ? OverdueBrush : _accent,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Bottom,
+                    Margin = new Thickness(0, 0, 0, 1.5d),
+                    Effect = today ? null : _shadow
+                });
+            }
             var badge = new Border
             {
                 Margin = new Thickness(1.5d),
                 CornerRadius = new CornerRadius(8),
-                Child = cell
+                Child = content
             };
             if (today)
             {
@@ -380,6 +410,13 @@ internal sealed partial class TimeTileView
         Canvas.SetLeft(element, left);
         Canvas.SetTop(element, top);
         return element;
+    }
+
+    private static SolidColorBrush Frozen(Color color)
+    {
+        var brush = new SolidColorBrush(color);
+        brush.Freeze();
+        return brush;
     }
 
     private static Brush Faded(Brush brush, double opacity)

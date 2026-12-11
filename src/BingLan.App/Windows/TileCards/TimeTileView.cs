@@ -60,6 +60,12 @@ internal sealed partial class TimeTileView : Grid
         Render(DateTime.Now);
     }
 
+    /// <summary>To-do days for the calendar layouts; null shows no dots.</summary>
+    public Func<DateTime, DateTime, TodoCalendarMarks>? TodoMarks { get; set; }
+
+    /// <summary>Redraws now, for example after a to-do changed.</summary>
+    public void Redraw() => Render(DateTime.Now);
+
     /// <summary>Redraws when the minute changed; the window calls it from its clock tick.</summary>
     public void Update(DateTime now)
     {

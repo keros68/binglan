@@ -1731,13 +1731,18 @@ public sealed partial class WidgetCoordinator : IDisposable
             _state.DesktopExperience,
             componentKind)
         {
-            ShowInTaskbar = false
+            ShowInTaskbar = false,
+            TodoMarksSource = SummarizeTodoMarks
         };
         ApplyInitialAudioSpectrumSuspension(window);
         Wire(window);
         _windows.Add(window);
         return window;
     }
+
+    /// <summary>To-do days for the time card's calendar tiles, summed across every to-do card.</summary>
+    private TodoCalendarMarks SummarizeTodoMarks(DateTime from, DateTime to) =>
+        TodoCalendarRules.Summarize(_state.TodoWidgets, DateTime.Today, from, to);
 
     private InformationWidgetWindow ShowInformation(
         InformationWidgetState state,
@@ -1942,6 +1947,10 @@ public sealed partial class WidgetCoordinator : IDisposable
         if (window is TodoWidgetWindow)
         {
             _topBar.RefreshTodoSummary();
+            foreach (var information in _windows.OfType<InformationWidgetWindow>())
+            {
+                information.RefreshTodoMarks();
+            }
         }
         if (window is FileBoxWindow { IsUnclaimedDesktop: true } view)
         {

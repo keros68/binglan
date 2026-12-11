@@ -15,6 +15,12 @@ public partial class InformationWidgetWindow
 {
     private TimeTileView? _timeTile;
 
+    /// <summary>Counts of to-dos per day for the calendar tiles; the coordinator supplies it.</summary>
+    public Func<DateTime, DateTime, TodoCalendarMarks>? TodoMarksSource { get; set; }
+
+    /// <summary>Redraws a calendar tile after a to-do card changed.</summary>
+    public void RefreshTodoMarks() => _timeTile?.Redraw();
+
     /// <summary>The tile this window shows, or null for a free-size card.</summary>
     private CardTile? ActiveTile =>
         _componentKind == DesktopComponentKind.TimeDate && _experience is not null
@@ -49,6 +55,7 @@ public partial class InformationWidgetWindow
                 ? null
                 : (System.Windows.Media.Effects.Effect)FindResource("NakedTextContrastShadow");
             _timeTile ??= new TimeTileView();
+            _timeTile.TodoMarks = TodoMarksSource;
             _timeTile.Configure(
                 tile,
                 timeDate.TileStyle,
