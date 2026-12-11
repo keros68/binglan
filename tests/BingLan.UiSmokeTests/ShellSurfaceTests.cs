@@ -288,11 +288,32 @@ internal static class ShellSurfaceTests
             var clock = Descendants(panel).OfType<TextBlock>()
                 .Any(text => text.Text == BingLan.Core.Dock.DockWidgetRules.ClockDate(DateTime.Now));
             Assert(clock, "托盘和时间小组件应显示今天的日期");
+
+            environment.Weather = new WeatherSnapshot(WeatherStatus.Fresh, "杭州", 12.4, 16, 5, 62, "晴", false, DateTimeOffset.Now, null);
+            state.ShowWeatherWidget = true;
+            state.ShowDateWidget = true;
+            state.ShowCpuWidget = true;
+            state.ShowNetSpeedWidget = true;
+            apply.Invoke(dock, [apps]);
+            pump();
+            Assert((double)length.Invoke(dock, null)!
+                    == DockLayoutMetrics.ContentLengthForItems(apps.Count + 9, state.IconSize) + DockLayoutMetrics.DividerDip,
+                "天气、日期、CPU、网速各占 1 格");
+            Assert(Named("天气：杭州 晴 12°") is not null, "天气小组件应显示城市缓存的天气");
+            Assert(Named($"日期：{BingLan.Core.Dock.DockWidgetRules.ClockDate(DateTime.Now)}") is not null, "日期小组件应显示今天");
+            typeof(IceBlueDockWindow).GetMethod("UpdatePerformanceWidgets", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(dock, [new PerformanceSnapshot(91, 40, 190 * 1024, 2.1 * 1024 * 1024, DateTimeOffset.Now)]);
+            Assert(Named("CPU：91%") is not null, "CPU 小组件应跟随共享采样");
+            Assert(Descendants(panel).OfType<TextBlock>().Any(text => text.Text == "↓2.1M"), "网速小组件应显示下载速度");
         }
         finally
         {
             state.ShowMusicWidget = false;
             state.ShowTrayClockWidget = false;
+            state.ShowWeatherWidget = false;
+            state.ShowDateWidget = false;
+            state.ShowCpuWidget = false;
+            state.ShowNetSpeedWidget = false;
             dock.RefreshMusicWidget();
             dock.ControlCenterServices = null;
             apply.Invoke(dock, [apps]);

@@ -70,6 +70,12 @@ public partial class IceBlueDockWindow : Window
     private string _lastSignature = string.Empty;
     private string _lastStructureKey = string.Empty;
     private (bool Start, bool Launcher, bool Desktop, bool TaskView, bool QuickSettings, bool ControlCenter, bool Music, bool TrayClock) _renderedCommandButtons;
+    private string _renderedInfoWidgets = string.Empty;
+
+    /// <summary>Which one-cell information widgets the row shows; a change rebuilds the row.</summary>
+    private string InfoWidgetKey => ControlCenterServices is null
+        ? string.Empty
+        : $"{_state.ShowWeatherWidget}{_state.ShowDateWidget}{_state.ShowCpuWidget}{_state.ShowNetSpeedWidget}";
     private nint _handle;
     private bool _closing;
     private CancellationTokenSource? _quickLinkWatchCts;
@@ -900,6 +906,7 @@ public partial class IceBlueDockWindow : Window
         CancelQuickLinkWatch();
         ResetWidgets();
         _musicLingerTimer?.Stop();
+        PerformanceSampler = null;
         InvalidatePendingInvocations();
         if (_openMenu is { } menu)
         {
@@ -1026,7 +1033,8 @@ public partial class IceBlueDockWindow : Window
         }
         var commands = VisibleCommands;
         var edge = CurrentEdge;
-        var rowSettings = $"{_effectiveIconSize}|{commands}|{_dockOverflowing}|{edge}";
+        var infoWidgets = InfoWidgetKey;
+        var rowSettings = $"{_effectiveIconSize}|{commands}|{infoWidgets}|{_dockOverflowing}|{edge}";
         var signature = $"{rowSettings}|{BuildSignature(items)}|{string.Join(",", items.Select(item => $"{(_attention.Wants(item) ? '!' : '-')}{_attention.UnreadCount(item)}"))}";
         if (string.Equals(signature, _lastSignature, StringComparison.Ordinal) && _itemButtons.Count == items.Count)
         {
@@ -1042,8 +1050,10 @@ public partial class IceBlueDockWindow : Window
 
         var countChanged = items.Count != _items.Count
             || HasRunningDivider(items) != HasRunningDivider(_items)
-            || _renderedCommandButtons != commands;
+            || _renderedCommandButtons != commands
+            || !string.Equals(_renderedInfoWidgets, infoWidgets, StringComparison.Ordinal);
         _renderedCommandButtons = commands;
+        _renderedInfoWidgets = infoWidgets;
         _renderedEdge = edge;
         _lastSignature = signature;
         _items = items;
@@ -1115,6 +1125,7 @@ public partial class IceBlueDockWindow : Window
         {
             ItemPanel.Children.Add(BuildMusicWidget());
         }
+        AddInfoWidgets();
         if (commands.TrayClock)
         {
             ItemPanel.Children.Add(BuildTrayClockWidget());
@@ -4131,7 +4142,7 @@ public partial class IceBlueDockWindow : Window
         get
         {
             var commands = VisibleCommands;
-            return DockWidgetRules.TrailingCells(IsVertical, commands.Music, commands.TrayClock, commands.ControlCenter);
+            return DockWidgetRules.TrailingCells(IsVertical, commands.Music, commands.TrayClock, commands.ControlCenter, InfoWidgetCount);
         }
     }
 

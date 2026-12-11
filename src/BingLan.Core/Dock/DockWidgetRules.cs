@@ -1,10 +1,11 @@
 using System.Globalization;
+using BingLan.Core.Models;
 
 namespace BingLan.Core.Dock;
 
 /// <summary>
-/// The widgets at the Dock's trailing end (music, tray and time, the control center button)
-/// and how many icon cells each takes, so the Dock's length and icon fitting count them like
+/// The widgets at the Dock's trailing end (music; weather, date, CPU and network speed; tray
+/// and time; the control center button) and how many icon cells each takes, so the Dock's length and icon fitting count them like
 /// app icons. A horizontal Dock gives the wide widgets several cells; a vertical Dock keeps
 /// every widget to one cell.
 /// </summary>
@@ -20,9 +21,56 @@ public static class DockWidgetRules
 
     public static int TrayClockCells(bool vertical) => vertical ? 1 : TrayClockCellsHorizontal;
 
-    /// <summary>Cells the trailing group takes: the music widget when shown, tray and time, and the control center button.</summary>
-    public static int TrailingCells(bool vertical, bool music, bool trayClock, bool controlCenter) =>
-        (music ? MusicCells(vertical) : 0) + (trayClock ? TrayClockCells(vertical) : 0) + (controlCenter ? 1 : 0);
+    /// <summary>
+    /// Cells the trailing group takes: the music widget when shown, the one-cell information
+    /// widgets, tray and time, and the control center button.
+    /// </summary>
+    public static int TrailingCells(bool vertical, bool music, bool trayClock, bool controlCenter, int infoWidgets = 0) =>
+        (music ? MusicCells(vertical) : 0) + Math.Max(0, infoWidgets) + (trayClock ? TrayClockCells(vertical) : 0)
+        + (controlCenter ? 1 : 0);
+
+    /// <summary>The one-cell information widgets the user turned on.</summary>
+    public static int InfoWidgetCount(DockState state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        return (state.ShowWeatherWidget ? 1 : 0) + (state.ShowDateWidget ? 1 : 0)
+            + (state.ShowCpuWidget ? 1 : 0) + (state.ShowNetSpeedWidget ? 1 : 0);
+    }
+
+    /// <summary>Whether a Dock widget needs the shared performance sampler.</summary>
+    public static bool NeedsPerformance(DockState state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        return state.ShowCpuWidget || state.ShowNetSpeedWidget;
+    }
+
+    /// <summary>A temperature for the one-cell weather widget, such as "12°" or "-3°".</summary>
+    public static string Temperature(double? celsius) =>
+        celsius is { } value && double.IsFinite(value)
+            ? $"{Math.Round(value, MidpointRounding.AwayFromZero):0}°"
+            : "--";
+
+    /// <summary>A network rate short enough for one cell: "0K", "190K", "2.1M", "1.2G".</summary>
+    public static string CompactRate(double bytesPerSecond)
+    {
+        if (!double.IsFinite(bytesPerSecond) || bytesPerSecond < 0)
+        {
+            bytesPerSecond = 0;
+        }
+        const double kilo = 1024d;
+        const double mega = kilo * 1024d;
+        const double giga = mega * 1024d;
+        return bytesPerSecond switch
+        {
+            < mega => $"{bytesPerSecond / kilo:0}K",
+            < 10 * mega => $"{bytesPerSecond / mega:0.0}M",
+            < giga => $"{bytesPerSecond / mega:0}M",
+            _ => $"{bytesPerSecond / giga:0.0}G"
+        };
+    }
+
+    /// <summary>The month on top of the date widget's calendar page, such as "12月".</summary>
+    public static string DateMonth(DateTime now) => $"{now.Month}月";
 
     /// <summary>
     /// Whether the music widget shows: something is playing or paused, or playback ended less

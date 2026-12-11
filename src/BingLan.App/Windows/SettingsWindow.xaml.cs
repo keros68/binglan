@@ -3997,6 +3997,10 @@ public partial class SettingsWindow : Window
             DockControlCenterButtonCheckBox.IsChecked = _dockState.ShowControlCenterButton;
             DockMusicWidgetCheckBox.IsChecked = _dockState.ShowMusicWidget;
             DockTrayClockWidgetCheckBox.IsChecked = _dockState.ShowTrayClockWidget;
+            DockWeatherWidgetCheckBox.IsChecked = _dockState.ShowWeatherWidget;
+            DockDateWidgetCheckBox.IsChecked = _dockState.ShowDateWidget;
+            DockCpuWidgetCheckBox.IsChecked = _dockState.ShowCpuWidget;
+            DockNetSpeedWidgetCheckBox.IsChecked = _dockState.ShowNetSpeedWidget;
             DockShowRunningPinsSeparatelyCheckBox.IsChecked = _dockState.ShowRunningPinsSeparately;
             DockAllowElevatedWindowControlCheckBox.IsChecked = _dockState.AllowElevatedWindowControl;
             DockBottomGapSlider.Value = _dockState.BottomGapDip;
@@ -4180,6 +4184,10 @@ public partial class SettingsWindow : Window
         _dockState.ShowControlCenterButton = DockControlCenterButtonCheckBox.IsChecked == true;
         _dockState.ShowMusicWidget = DockMusicWidgetCheckBox.IsChecked == true;
         _dockState.ShowTrayClockWidget = DockTrayClockWidgetCheckBox.IsChecked == true;
+        _dockState.ShowWeatherWidget = DockWeatherWidgetCheckBox.IsChecked == true;
+        _dockState.ShowDateWidget = DockDateWidgetCheckBox.IsChecked == true;
+        _dockState.ShowCpuWidget = DockCpuWidgetCheckBox.IsChecked == true;
+        _dockState.ShowNetSpeedWidget = DockNetSpeedWidgetCheckBox.IsChecked == true;
         _dockState.ShowRunningPinsSeparately = DockShowRunningPinsSeparatelyCheckBox.IsChecked == true;
         _dockState.AllowElevatedWindowControl = DockAllowElevatedWindowControlCheckBox.IsChecked == true;
         if (ReferenceEquals(sender, DockMonitorComboBox)

@@ -79,6 +79,9 @@ internal sealed class DockHost : IDisposable
     /// <summary>Raised after every <see cref="Apply"/>, so shared services can follow the widgets' switches.</summary>
     internal event Action? Applied;
 
+    /// <summary>The shared performance sampler the CPU and network speed widgets listen to.</summary>
+    internal BingLan.Core.Services.IPerformanceSamplingService? PerformanceSampler { get; set; }
+
     internal bool HasWindows => _windows.Count > 0;
 
     /// <summary>Updates every Dock's music widget after what plays changed.</summary>
@@ -277,7 +280,8 @@ internal sealed class DockHost : IDisposable
             ElevatedHelper = _elevatedHelper,
             IsInteractiveQa = IsInteractiveQa,
             LauncherEnabled = IsLauncherEnabled(),
-            ControlCenterServices = ControlCenterServices
+            ControlCenterServices = ControlCenterServices,
+            PerformanceSampler = PerformanceSampler
         };
         if (LauncherRequested is not null)
         {

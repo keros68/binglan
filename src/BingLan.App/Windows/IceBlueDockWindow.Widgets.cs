@@ -34,6 +34,7 @@ public partial class IceBlueDockWindow
     private FrameworkElement? _musicWidget;
 
     private DispatcherTimer? _clockTimer;
+    private bool _minuteWidgets;
     private TextBlock? _clockTime;
     private TextBlock? _clockDate;
 
@@ -192,6 +193,7 @@ public partial class IceBlueDockWindow
         clock.Children.Add(_clockTime);
         clock.Children.Add(_clockDate);
         UpdateClockTexts();
+        _minuteWidgets = true;
         ArmClockTimer();
 
         if (vertical)
@@ -258,11 +260,13 @@ public partial class IceBlueDockWindow
     private void OnClockTick(object? sender, EventArgs e)
     {
         _clockTimer?.Stop();
-        if (_closing || _clockTime is null || !_state.ShowTrayClockWidget)
+        if (_closing || !_minuteWidgets)
         {
             return;
         }
         UpdateClockTexts();
+        UpdateDateWidget();
+        UpdateWeatherWidget(refreshIfDue: true);
         ArmClockTimer();
     }
 
@@ -270,6 +274,8 @@ public partial class IceBlueDockWindow
     private void ResetWidgets()
     {
         _clockTimer?.Stop();
+        _minuteWidgets = false;
+        ResetInfoWidgets();
         _clockTime = null;
         _clockDate = null;
         _musicLine = null;
@@ -277,50 +283,81 @@ public partial class IceBlueDockWindow
         _musicWidget = null;
     }
 
-    private NonActivatingPopupMenu? _calendarMenu;
-    private long _calendarClosedAt;
+    private NonActivatingPopupMenu? _widgetMenu;
+    private string? _widgetMenuKind;
+    private long _widgetMenuClosedAt;
+    private string? _widgetMenuClosedKind;
 
-    private void OpenCalendar(Button anchor)
+    /// <summary>
+    /// Opens a widget's panel hanging from the Dock's trailing end. A second click on the same
+    /// widget closes it (like the control center); a click on another widget switches panels.
+    /// </summary>
+    private void ToggleWidgetPanel(Button anchor, string kind, Func<NonActivatingPopupMenu, FrameworkElement> build)
     {
-        // Same as the control center: a second click closes, it does not reopen.
-        if (_calendarMenu is { } current)
+        if (_widgetMenu is { } current)
         {
+            var same = _widgetMenuKind == kind;
             current.IsOpen = false;
-            _calendarMenu = null;
-            _calendarClosedAt = 0;
-            return;
+            _widgetMenu = null;
+            _widgetMenuClosedAt = 0;
+            if (same)
+            {
+                return;
+            }
         }
-        if (Environment.TickCount64 - _calendarClosedAt < ControlCenterToggleMilliseconds)
+        else if (_widgetMenuClosedKind == kind
+            && Environment.TickCount64 - _widgetMenuClosedAt < ControlCenterToggleMilliseconds)
         {
-            _calendarClosedAt = 0;
+            _widgetMenuClosedAt = 0;
             return;
         }
         var menu = CreateMenu(anchor, InwardMenuPlacement(CurrentEdge));
-        _calendarMenu = menu;
+        _widgetMenu = menu;
+        _widgetMenuKind = kind;
         menu.Closed += (_, _) =>
         {
-            _calendarClosedAt = Environment.TickCount64;
-            if (ReferenceEquals(_calendarMenu, menu))
+            _widgetMenuClosedAt = Environment.TickCount64;
+            _widgetMenuClosedKind = kind;
+            if (ReferenceEquals(_widgetMenu, menu))
             {
-                _calendarMenu = null;
+                _widgetMenu = null;
+                _widgetMenuKind = null;
             }
         };
+        var content = build(menu);
+        menu.AddContent(content, content.Height + 24);
+        HangFromTrailingEnd(menu);
+        menu.IsOpen = true;
+    }
+
+    private void OpenCalendar(Button anchor) => ToggleWidgetPanel(anchor, "calendar", menu =>
+    {
         var month = new TimeTileView
         {
             Width = CardTileRules.Size(CardTile.Large, 1).Width,
             Height = CardTileRules.Size(CardTile.Large, 1).Height
         };
-        var ink = menu.TextBrush;
+        // The time card's month tile: today highlighted, lunar dates, the same look as the card.
+        month.Configure(CardTile.Large, 2, menu.TextBrush, Muted(menu.TextBrush), IceBlue, null, 0, null, true, true, true);
+        AutomationProperties.SetName(month, "日历");
+        return month;
+    });
+
+    private static readonly SolidColorBrush IceBlue = FrozenBrush(Color.FromRgb(0x1E, 0xA9, 0xFF));
+
+    private static SolidColorBrush FrozenBrush(Color color)
+    {
+        var brush = new SolidColorBrush(color);
+        brush.Freeze();
+        return brush;
+    }
+
+    private static Brush Muted(Brush ink)
+    {
         var muted = ink.Clone();
         muted.Opacity = 0.62;
         muted.Freeze();
-        // The time card's month tile: today highlighted, lunar dates, the same look as the card.
-        month.Configure(CardTile.Large, 2, ink, muted, new SolidColorBrush(Color.FromRgb(0x1E, 0xA9, 0xFF)),
-            null, 0, null, true, true, true);
-        AutomationProperties.SetName(month, "日历");
-        menu.AddContent(month, month.Height + 24);
-        HangFromTrailingEnd(menu);
-        menu.IsOpen = true;
+        return muted;
     }
 
     private FrameworkElement WidgetFrame(UIElement child, int cells)

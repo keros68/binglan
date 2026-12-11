@@ -184,7 +184,12 @@ public sealed partial class WidgetCoordinator : IDisposable
         _dock.LauncherRequested += ToggleLauncherPanel;
         _dock.IsLauncherEnabled = () => _state.LauncherEnabled;
         _dock.ControlCenterServices = new DockControlCenterServices(this);
-        _dock.Applied += () => _topBarEnvironment.UpdateMediaService();
+        _dock.PerformanceSampler = _performanceSampler;
+        _dock.Applied += () =>
+        {
+            _topBarEnvironment.UpdateMediaService();
+            UpdateSamplingMode();
+        };
         _dock.ReadFileBoxes = ReadLauncherFileBoxes;
         _dock.SendToFileBox = SendLauncherPathToFileBoxAsync;
         _dock.ReadScreenPreferences = ReadScreenSurfacePreferences;
@@ -977,7 +982,11 @@ public sealed partial class WidgetCoordinator : IDisposable
             && !_sessionLocked
             && !_gameModeActive
             && TopBarRules.IsModuleOn(_state.TopBar.Modules, TopBarModuleKind.Performance);
-        if (hasVisiblePerformanceCard || hasTopBarPerformance)
+        var hasDockPerformance = _dock.HasWindows
+            && !_sessionLocked
+            && !_gameModeActive
+            && BingLan.Core.Dock.DockWidgetRules.NeedsPerformance(_state.Dock);
+        if (hasVisiblePerformanceCard || hasTopBarPerformance || hasDockPerformance)
         {
             if (!_performanceSampler.IsRunning)
             {

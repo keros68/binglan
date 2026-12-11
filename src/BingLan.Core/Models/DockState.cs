@@ -91,6 +91,14 @@ public sealed class DockState
     public bool ShowMusicWidget { get; set; }
     /// <summary>Whether the tray and time widget shows at the Dock's trailing end. Machine-local, off by default.</summary>
     public bool ShowTrayClockWidget { get; set; }
+    /// <summary>Whether the weather widget (condition and temperature) shows. Machine-local, off by default.</summary>
+    public bool ShowWeatherWidget { get; set; }
+    /// <summary>Whether the date widget (a calendar page) shows. Machine-local, off by default.</summary>
+    public bool ShowDateWidget { get; set; }
+    /// <summary>Whether the CPU widget (a usage ring) shows. Machine-local, off by default.</summary>
+    public bool ShowCpuWidget { get; set; }
+    /// <summary>Whether the network speed widget (upload and download) shows. Machine-local, off by default.</summary>
+    public bool ShowNetSpeedWidget { get; set; }
     /// <summary>
     /// Large tiles of the control center in order, or null for the defaults. Ids are the
     /// constants in <see cref="DockControlCenterRules"/>. Machine-local.

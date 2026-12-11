@@ -1915,6 +1915,18 @@
                                     <local:SettingsRow x:Name="DockMusicWidgetRow" Header="音乐小组件" Description="有歌在播放时在 Dock 右端显示歌名和播放控制" local:SettingsSearch.Keywords="音乐 正在播放 歌名 上一首 下一首 暂停 小组件">
                                         <CheckBox x:Name="DockMusicWidgetCheckBox" AutomationProperties.Name="显示音乐小组件" Style="{StaticResource ToggleSwitchStyle}" Checked="DockSetting_Changed" Unchecked="DockSetting_Changed"/>
                                     </local:SettingsRow>
+                                    <local:SettingsRow x:Name="DockWeatherWidgetRow" Header="天气小组件" Description="在 Dock 右端显示天气和温度，点开看逐小时预报" local:SettingsSearch.Keywords="天气 温度 预报 小组件">
+                                        <CheckBox x:Name="DockWeatherWidgetCheckBox" AutomationProperties.Name="显示天气小组件" Style="{StaticResource ToggleSwitchStyle}" Checked="DockSetting_Changed" Unchecked="DockSetting_Changed"/>
+                                    </local:SettingsRow>
+                                    <local:SettingsRow x:Name="DockDateWidgetRow" Header="日期小组件" Description="在 Dock 右端显示今天的日期，点开看月历" local:SettingsSearch.Keywords="日期 日历 月历 小组件">
+                                        <CheckBox x:Name="DockDateWidgetCheckBox" AutomationProperties.Name="显示日期小组件" Style="{StaticResource ToggleSwitchStyle}" Checked="DockSetting_Changed" Unchecked="DockSetting_Changed"/>
+                                    </local:SettingsRow>
+                                    <local:SettingsRow x:Name="DockCpuWidgetRow" Header="CPU 小组件" Description="在 Dock 右端显示 CPU 占用，点开看 CPU、内存和网速" local:SettingsSearch.Keywords="CPU 处理器 占用 性能 小组件">
+                                        <CheckBox x:Name="DockCpuWidgetCheckBox" AutomationProperties.Name="显示 CPU 小组件" Style="{StaticResource ToggleSwitchStyle}" Checked="DockSetting_Changed" Unchecked="DockSetting_Changed"/>
+                                    </local:SettingsRow>
+                                    <local:SettingsRow x:Name="DockNetSpeedWidgetRow" Header="网速小组件" Description="在 Dock 右端常驻显示上传和下载速度" local:SettingsSearch.Keywords="网速 上传 下载 网络 小组件">
+                                        <CheckBox x:Name="DockNetSpeedWidgetCheckBox" AutomationProperties.Name="显示网速小组件" Style="{StaticResource ToggleSwitchStyle}" Checked="DockSetting_Changed" Unchecked="DockSetting_Changed"/>
+                                    </local:SettingsRow>
                                     <local:SettingsRow x:Name="DockTrayClockWidgetRow" Header="托盘和时间小组件" Description="在 Dock 右端显示时间，点箭头打开托盘图标，点时间打开日历" local:SettingsSearch.Keywords="托盘 时间 日期 日历 时钟 小组件">
                                         <CheckBox x:Name="DockTrayClockWidgetCheckBox" AutomationProperties.Name="显示托盘和时间小组件" Style="{StaticResource ToggleSwitchStyle}" Checked="DockSetting_Changed" Unchecked="DockSetting_Changed"/>
                                     </local:SettingsRow>
