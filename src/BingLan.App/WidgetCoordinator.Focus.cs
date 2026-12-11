@@ -494,6 +494,15 @@ public sealed partial class WidgetCoordinator
 
     private void OnFocusStateMutated(FocusWidgetWindow source)
     {
+        // The card's menu can turn the alert switches off while an alert is still showing.
+        if (!_state.FocusAssistant.AlertTopMost)
+        {
+            ReleaseActiveFocusAlertLifts();
+        }
+        if (!_state.FocusAssistant.AlertSound)
+        {
+            _focusAlertTone?.StopAndRelease();
+        }
         ScheduleSave();
         var now = DateTimeOffset.Now;
         RenderAllFocusWindows(now);
