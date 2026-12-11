@@ -20,6 +20,9 @@ internal sealed class DockAppBarController : IDisposable
     private const int MaxTransientReserveFailures = 3;
     private static readonly TimeSpan ExplorerRecoveryDelay = TimeSpan.FromMilliseconds(400);
     private static readonly TimeSpan TransientReserveRetryDelay = TimeSpan.FromMilliseconds(400);
+    // 换屏后 Windows 会分几步更新显示器、缩放和工作区；稍后再按当前显示器重排一次，
+    // 免得 Dock 停在按切换中途状态算出的位置（如笔记本屏的高度）。
+    private static readonly TimeSpan DisplaySettleDelay = TimeSpan.FromMilliseconds(1500);
     private readonly Window _window;
     private readonly nint _handle;
     private readonly HwndSource _source;
@@ -30,6 +33,7 @@ internal sealed class DockAppBarController : IDisposable
     private readonly AppBarWorkAreaCheck _workAreaCheck = new();
     private readonly DispatcherTimer _deferredPosition;
     private readonly DispatcherTimer _reserveRetryTimer;
+    private readonly DispatcherTimer _displaySettleTimer;
     private DockEdge _edge = DockEdge.Bottom;
     private int? _topBarReservedBottomPx;
     private PixelRect _reservedStrip;
@@ -74,11 +78,30 @@ internal sealed class DockAppBarController : IDisposable
                         _refreshNativeTaskbarLayout = false;
                         InvalidateNativeTaskbarLayout();
                     }
-                    Position();
+                    if (IsMonitorSnapshotStale())
+                    {
+                        NotifyEnvironmentChanged();
+                    }
+                    else
+                    {
+                        Position();
+                    }
                 }
             },
             window.Dispatcher);
         _deferredPosition.Stop();
+        _displaySettleTimer = new DispatcherTimer(
+            DisplaySettleDelay,
+            DispatcherPriority.Background,
+            (_, _) =>
+            {
+                _displaySettleTimer!.Stop();
+                // 切换中途纠正过的工作区偏差，等系统稳定后允许再纠正一次。
+                _workAreaCheck.Reset();
+                NotifyEnvironmentChanged();
+            },
+            window.Dispatcher);
+        _displaySettleTimer.Stop();
         _reserveRetryTimer = new DispatcherTimer(
             TransientReserveRetryDelay,
             DispatcherPriority.Background,
@@ -183,6 +206,10 @@ internal sealed class DockAppBarController : IDisposable
                 monitor.Bounds,
                 monitor.Dpi);
         var targetChanged = monitorChanged || edgeChanged;
+        if (monitorChanged)
+        {
+            StartupLog.Write($"Dock 目标显示器变化：{monitor.DeviceName} 范围 {Describe(monitor.Bounds)} DPI {monitor.Dpi} 工作区 {Describe(monitor.WorkingArea)}（原 {Describe(_monitor!.Bounds)} DPI {_monitor.Dpi}）");
+        }
         if (_monitor?.Bounds != monitor.Bounds || _monitor?.WorkingArea != monitor.WorkingArea)
         {
             TaskbarEdgeGuard.InvalidateNativeTaskbarLayout(monitor.Bounds);
@@ -218,6 +245,10 @@ internal sealed class DockAppBarController : IDisposable
             // [Unregister, Register] so the old edge reservation is released before claiming the new one.
             Dispatch(_reservation.Apply(reserveWorkArea, targetChanged));
             Position();
+            if (monitorChanged)
+            {
+                StartupLog.Write($"Dock 已按新显示器摆放：Dock {Describe(Bounds)}，预留 {(_reservation.IsRegistered ? Describe(_reservedStrip) : "无")}，工作区 {Describe(GetLiveWorkingArea(monitor))}");
+            }
         }
         finally
         {
@@ -237,6 +268,7 @@ internal sealed class DockAppBarController : IDisposable
         _consecutiveReserveFailures = 0;
         _deferredPosition.Stop();
         _reserveRetryTimer.Stop();
+        _displaySettleTimer.Stop();
         Dispatch(_reservation.Release());
         _source.RemoveHook(WindowProc);
         _disposed = true;
@@ -436,9 +468,13 @@ internal sealed class DockAppBarController : IDisposable
             GetLiveWorkingArea(monitor),
             adjusted,
             _edge);
-        if (_positionGuard.NeedsSubmit(adjusted)
-            || _workAreaCheck.NeedsResubmit(workAreaEdge, stripInnerEdge))
+        var stripChanged = _positionGuard.NeedsSubmit(adjusted);
+        if (stripChanged || _workAreaCheck.NeedsResubmit(workAreaEdge, stripInnerEdge))
         {
+            if (!stripChanged)
+            {
+                StartupLog.Write($"Dock 预留与工作区不一致，重新提交：{monitor.DeviceName} 工作区边 {workAreaEdge}，预留内边 {stripInnerEdge}");
+            }
             data.Rectangle = ToNative(adjusted);
             nuint submitted;
             using (UiDiagnostics.Measure("AppBar 提交位置"))
@@ -556,6 +592,7 @@ internal sealed class DockAppBarController : IDisposable
                 when wParam == NativeMethods.SpiSetWorkArea
                     && _reservation.IsRegistered:
                 _refreshNativeTaskbarLayout = true;
+                // 延迟定位时会先核对显示器快照是否过时，过时则按当前显示器整体重排。
                 if (!_deferredPosition.IsEnabled)
                 {
                     _deferredPosition.Start();
@@ -566,29 +603,23 @@ internal sealed class DockAppBarController : IDisposable
                 _window.Dispatcher.BeginInvoke(
                     DispatcherPriority.Background,
                     NotifyEnvironmentChanged);
+                _displaySettleTimer.Stop();
+                _displaySettleTimer.Start();
                 break;
         }
 
         return 0;
     }
 
-    private bool IsMonitorSnapshotStale()
-    {
-        if (_monitor is null)
-        {
-            return false;
-        }
+    private bool IsMonitorSnapshotStale() =>
+        _monitor is not null
+        && AppBarReservationState.IsSnapshotStale(
+            _monitor.DeviceName,
+            _monitor.Bounds,
+            _monitor.Dpi,
+            MonitorCatalog.GetAll().Select(candidate => (candidate.DeviceName, candidate.Bounds, candidate.Dpi)));
 
-        foreach (var candidate in MonitorCatalog.GetAll())
-        {
-            if (string.Equals(candidate.DeviceName, _monitor.DeviceName, StringComparison.OrdinalIgnoreCase))
-            {
-                return candidate.Bounds != _monitor.Bounds || candidate.Dpi != _monitor.Dpi;
-            }
-        }
-
-        return true;
-    }
+    private static string Describe(PixelRect rect) => $"({rect.Left},{rect.Top})-({rect.Right},{rect.Bottom})";
 
     private async Task RecoverAfterExplorerRestartAsync(int recoveryGeneration)
     {

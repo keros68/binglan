@@ -1762,6 +1762,20 @@ static void TestAppBarReservation()
     Assert(
         AppBarReservationState.HasMonitorTargetChanged(@"\\.\DISPLAY1", externalBounds, 144, @"\\.\DISPLAY1", externalBounds, 168),
         "单屏切换复用同一设备名但有效 DPI 变化时应触发重注册");
+    var laptopOnly = new[] { (@"\\.\DISPLAY1", builtInBounds, 144u) };
+    var externalNow = new[] { (@"\\.\DISPLAY1", externalBounds, 168u) };
+    Assert(
+        !AppBarReservationState.IsSnapshotStale(@"\\.\display1", builtInBounds, 144, laptopOnly),
+        "显示器设备名、范围和 DPI 均与当前一致时快照不算过时");
+    Assert(
+        AppBarReservationState.IsSnapshotStale(@"\\.\DISPLAY1", builtInBounds, 144, externalNow),
+        "笔记本屏换成外接大屏后沿用同一设备名时，按笔记本屏记下的快照应判定过时，Dock 需按当前显示器重排");
+    Assert(
+        AppBarReservationState.IsSnapshotStale(@"\\.\DISPLAY1", externalBounds, 144, externalNow),
+        "范围相同但缩放已变时快照应判定过时");
+    Assert(
+        AppBarReservationState.IsSnapshotStale(@"\\.\DISPLAY2", builtInBounds, 144, laptopOnly),
+        "记下的显示器已不存在时快照应判定过时");
 
     Assert(
         AppBarPositionGuard.ShouldNotifyWindowPosChanged(isRegistered: true, isPositioning: false, isUpdatingLayer: false),
