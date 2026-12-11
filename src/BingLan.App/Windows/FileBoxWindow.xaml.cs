@@ -823,6 +823,9 @@ public partial class FileBoxWindow : WidgetWindowBase
         Resources["FileTileHeight"] = IconSizeRules.FileBoxTileHeight(level);
         Resources["FileTileMinWidth"] = IconSizeRules.FileBoxTileMinWidth(level);
         Resources["FileTileIconRow"] = new GridLength(IconSizeRules.FileBoxIconRow(level));
+        Resources["FileTileNameFontSize"] = IconSizeRules.FileBoxNameFontSize(level);
+        Resources["FileTileNameLineHeight"] = IconSizeRules.FileBoxNameLineHeight(level);
+        Resources["FileTileNameMaxHeight"] = IconSizeRules.FileBoxNameLineHeight(level) * IconSizeRules.FileBoxNameMaxLines;
     }
 
     /// <summary>Applies the item template and panel that match the box's view mode.</summary>

@@ -21,6 +21,9 @@
     <local:WidgetWindowBase.Resources>
         <!-- 图标大小档位的默认值（标准）；实际数值由 ApplyViewMode 按所选档位写入。 -->
         <sys:Double x:Key="FileTileIconSize">43</sys:Double>
+        <sys:Double x:Key="FileTileNameFontSize">13</sys:Double>
+        <sys:Double x:Key="FileTileNameLineHeight">16</sys:Double>
+        <sys:Double x:Key="FileTileNameMaxHeight">32</sys:Double>
         <sys:Double x:Key="FileTileHeight">82</sys:Double>
         <sys:Double x:Key="FileTileMinWidth">66</sys:Double>
         <GridLength x:Key="FileTileIconRow">45</GridLength>
@@ -278,10 +281,10 @@
                         <TextBlock x:Name="TileName"
                                    HorizontalAlignment="Center"
                                    Style="{StaticResource FramelessIconNameTextStyle}"
-                                   FontSize="{StaticResource CardFont.Body}"
+                                   FontSize="{DynamicResource FileTileNameFontSize}"
                                    LineStackingStrategy="BlockLineHeight"
-                                   LineHeight="16"
-                                   MaxHeight="32"
+                                   LineHeight="{DynamicResource FileTileNameLineHeight}"
+                                   MaxHeight="{DynamicResource FileTileNameMaxHeight}"
                                    TextAlignment="Center"
                                    TextWrapping="Wrap"
                                    TextTrimming="CharacterEllipsis"
