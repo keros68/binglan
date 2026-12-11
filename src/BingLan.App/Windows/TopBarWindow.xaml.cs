@@ -138,6 +138,11 @@ internal interface ITopBarEnvironment
 
     Task<bool> SetDefaultOutputDeviceAsync(string deviceId) => Task.FromResult(false);
 
+    /// <summary>Whether the default microphone is muted, or null when there is none.</summary>
+    Task<bool?> ReadMicrophoneMutedAsync() => Task.FromResult<bool?>(null);
+
+    Task<bool> SetMicrophoneMutedAsync(bool muted) => Task.FromResult(false);
+
     Task<bool> SetDefaultInputDeviceAsync(string deviceId) => Task.FromResult(false);
 
     Task<bool> SetAudioSessionVolumeAsync(string? deviceId, uint processId, int percent) => Task.FromResult(false);

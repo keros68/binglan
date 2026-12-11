@@ -19,20 +19,18 @@ using Orientation = System.Windows.Controls.Orientation;
 
 namespace BingLan.App.Windows;
 
-/// <summary>What the control center needs from the app: shared services, never its own polling.</summary>
+/// <summary>
+/// What the control center needs from the app: the same system services the top bar uses,
+/// so it works with the top bar turned off and never polls on its own.
+/// </summary>
 internal interface IDockControlCenterServices
 {
-    /// <summary>Reads the tile states off the UI thread.</summary>
-    Task<DockControlCenterSnapshot> ReadSnapshotAsync();
+    ITopBarEnvironment Environment { get; }
 
-    /// <summary>Holds back BingLan's own alert lifts and chimes until switched off.</summary>
+    /// <summary>Whether BingLan's own alert lifts and chimes are held back.</summary>
+    bool AlertsMuted { get; }
+
     void SetAlertsMuted(bool muted);
-
-    Task<ScheduledShutdownResult> ScheduleShutdownAsync(int minutes);
-
-    Task<ScheduledShutdownResult> CancelScheduledShutdownAsync();
-
-    Task<bool> SetMicrophoneMutedAsync(bool muted);
 }
 
 /// <summary>
@@ -82,17 +80,18 @@ internal sealed class DockControlCenterPanel
 
     internal static string? GlyphOf(string id) => id switch
     {
-        DockControlCenterRules.Wifi => "",
-        DockControlCenterRules.Bluetooth => "",
-        DockControlCenterRules.DoNotDisturb => "",
-        DockControlCenterRules.ShutdownTimer => "",
-        DockControlCenterRules.Hotspot => "",
-        DockControlCenterRules.Screenshot => "",
-        DockControlCenterRules.Projection => "",
-        DockControlCenterRules.Microphone => "",
-        DockControlCenterRules.Lock => "",
-        DockControlCenterRules.TouchKeyboard => "",
-        DockControlCenterRules.ShowDesktop => "",
+        DockControlCenterRules.Wifi => "\uE701",
+        DockControlCenterRules.Bluetooth => "\uE702",
+        DockControlCenterRules.Volume => "\uE767",
+        DockControlCenterRules.DoNotDisturb => "\uE708",
+        DockControlCenterRules.ShutdownTimer => "\uE823",
+        DockControlCenterRules.Hotspot => "\uE88A",
+        DockControlCenterRules.Screenshot => "\uE924",
+        DockControlCenterRules.Projection => "\uE7F4",
+        DockControlCenterRules.Microphone => "\uE720",
+        DockControlCenterRules.Lock => "\uE72E",
+        DockControlCenterRules.TouchKeyboard => "\uE765",
+        DockControlCenterRules.ShowDesktop => "\uE7F8",
         _ => null
     };
 
@@ -100,7 +99,20 @@ internal sealed class DockControlCenterPanel
     {
         try
         {
-            _snapshot = await _services.ReadSnapshotAsync();
+            var environment = _services.Environment;
+            var network = environment.ReadNetworkSnapshotAsync();
+            var audio = environment.ReadAudioSnapshotAsync();
+            var microphone = environment.ReadMicrophoneMutedAsync();
+            await Task.WhenAll(network, audio, microphone);
+            var wifiConnected = network.Result.IsConnected && network.Result.IsWireless;
+            _snapshot = new DockControlCenterSnapshot(
+                wifiConnected,
+                wifiConnected ? network.Result.CurrentSsid : null,
+                _services.AlertsMuted,
+                microphone.Result,
+                environment.ReadScheduledShutdownUtc(),
+                audio.Result.Available ? audio.Result.MasterPercent : null,
+                audio.Result.Available ? audio.Result.MasterMuted : null);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
@@ -335,6 +347,9 @@ internal sealed class DockControlCenterPanel
             case DockControlCenterRules.Microphone:
                 _ = ToggleMicrophoneAsync();
                 break;
+            case DockControlCenterRules.Volume:
+                _ = ToggleSpeakerAsync();
+                break;
             case DockControlCenterRules.Screenshot:
                 Close(ShellSurfaceService.OpenScreenClip, "无法打开截图工具，请按 Win+Shift+S。");
                 break;
@@ -381,7 +396,7 @@ internal sealed class DockControlCenterPanel
         _busy = true;
         try
         {
-            if (await _services.SetMicrophoneMutedAsync(!muted))
+            if (await _services.Environment.SetMicrophoneMutedAsync(!muted))
             {
                 _snapshot = _snapshot with { MicrophoneMuted = !muted };
             }
@@ -400,6 +415,31 @@ internal sealed class DockControlCenterPanel
         }
     }
 
+    private async Task ToggleSpeakerAsync()
+    {
+        if (_busy || _snapshot.SpeakerMuted is not { } muted)
+        {
+            return;
+        }
+        _busy = true;
+        try
+        {
+            if (await _services.Environment.SetMasterMuteAsync(!muted))
+            {
+                _snapshot = _snapshot with { SpeakerMuted = !muted };
+            }
+            else
+            {
+                _report("静音没有切换成功。");
+            }
+        }
+        finally
+        {
+            _busy = false;
+        }
+        Render();
+    }
+
     private FrameworkElement BuildTimerChoices()
     {
         var panel = new WrapPanel { Margin = new Thickness(6, 2, 6, 4) };
@@ -407,11 +447,11 @@ internal sealed class DockControlCenterPanel
         {
             var captured = minutes;
             panel.Children.Add(BuildChip(ScheduledShutdownRules.FormatPresetLabel(captured),
-                () => _ = RunShutdownAsync(() => _services.ScheduleShutdownAsync(captured))));
+                () => _ = RunShutdownAsync(() => _services.Environment.ScheduleShutdownAsync(captured))));
         }
         if (_snapshot.ShutdownUtc is not null)
         {
-            panel.Children.Add(BuildChip("取消定时", () => _ = RunShutdownAsync(_services.CancelScheduledShutdownAsync)));
+            panel.Children.Add(BuildChip("取消定时", () => _ = RunShutdownAsync(_services.Environment.CancelScheduledShutdownAsync)));
         }
         return panel;
     }

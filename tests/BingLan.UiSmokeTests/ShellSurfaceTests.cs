@@ -287,15 +287,23 @@ internal static class ShellSurfaceTests
             FrameworkElement Find(string name) =>
                 Descendants(root).FirstOrDefault(element => AutomationProperties.GetName(element) == name)
                 ?? throw new InvalidOperationException($"找不到“{name}”");
-            Find("WLAN：已连接网络");
-            Find("麦克风：已开");
+            Find("WLAN：未连接");
+            Find("麦克风：没有麦克风");
+            Find("音量：没有输出设备");
             var tiles = Descendants(root).Count(element => element is Border { CornerRadius.TopLeft: 12 });
             Assert(tiles == 8, $"默认 8 个磁贴，实际 {tiles} 个");
 
-            Click(Find("免打扰：已关闭"));
+            Click(Find("增删或排列磁贴"));
             pump();
-            Assert(services.AlertsMuted && Descendants(root).Any(element => AutomationProperties.GetName(element) == "免打扰：提醒暂不弹出"),
-                "免打扰磁贴应切换冰蓝自己的提醒并更新状态");
+            Click(Find("+ 冰蓝提醒静音"));
+            pump();
+            Click(Find("结束编辑"));
+            pump();
+            Click(Find("冰蓝提醒静音：已关闭"));
+            pump();
+            Assert(services.AlertsMuted && Descendants(root).Any(element => AutomationProperties.GetName(element) == "冰蓝提醒静音：提醒暂不弹出"),
+                "提醒静音磁贴应切换冰蓝自己的提醒并更新状态");
+            saved = 0;
 
             Click(Find("增删或排列磁贴"));
             pump();
@@ -345,20 +353,11 @@ internal static class ShellSurfaceTests
 
     private sealed class FakeControlCenterServices : IDockControlCenterServices
     {
-        internal bool AlertsMuted { get; private set; }
+        public ITopBarEnvironment Environment { get; } = new TopBarWindowTests.FakeEnvironment();
 
-        public Task<DockControlCenterSnapshot> ReadSnapshotAsync() =>
-            Task.FromResult(new DockControlCenterSnapshot(true, "已连接网络", AlertsMuted, false, null));
+        public bool AlertsMuted { get; private set; }
 
         public void SetAlertsMuted(bool muted) => AlertsMuted = muted;
-
-        public Task<ScheduledShutdownResult> ScheduleShutdownAsync(int minutes) =>
-            Task.FromResult(new ScheduledShutdownResult(true));
-
-        public Task<ScheduledShutdownResult> CancelScheduledShutdownAsync() =>
-            Task.FromResult(new ScheduledShutdownResult(true));
-
-        public Task<bool> SetMicrophoneMutedAsync(bool muted) => Task.FromResult(true);
     }
 
     private static void TestTaskbarLayoutRefresh(IceBlueDockWindow dock, Action pump)

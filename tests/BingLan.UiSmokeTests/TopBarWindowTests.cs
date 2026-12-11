@@ -2036,7 +2036,7 @@ internal static class TopBarWindowTests
         return condition();
     }
 
-    private sealed class FakeEnvironment : ITopBarEnvironment
+    internal sealed class FakeEnvironment : ITopBarEnvironment
     {
         internal int Todos { get; set; }
         internal WeatherSnapshot? Weather { get; set; }

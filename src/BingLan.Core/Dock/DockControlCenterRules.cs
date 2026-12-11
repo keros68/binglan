@@ -9,7 +9,9 @@ public sealed record DockControlCenterSnapshot(
     string? WifiSsid,
     bool DoNotDisturb,
     bool? MicrophoneMuted,
-    DateTimeOffset? ShutdownUtc);
+    DateTimeOffset? ShutdownUtc,
+    int? VolumePercent = null,
+    bool? SpeakerMuted = null);
 
 /// <summary>
 /// The tiles the Dock control center can show and how the user's layout is kept valid.
@@ -24,6 +26,7 @@ public static class DockControlCenterRules
     public const int MaxSmallTiles = 8;
 
     public const string Wifi = "wifi";
+    public const string Volume = "volume";
     public const string Bluetooth = "bluetooth";
     public const string DoNotDisturb = "dnd";
     public const string ShutdownTimer = "shutdown-timer";
@@ -38,11 +41,11 @@ public static class DockControlCenterRules
     /// <summary>Every tile, in the order the "add" list offers them.</summary>
     public static IReadOnlyList<string> AllTiles { get; } =
     [
-        Wifi, Bluetooth, DoNotDisturb, ShutdownTimer, Hotspot, Screenshot,
-        Projection, Microphone, Lock, TouchKeyboard, ShowDesktop
+        Wifi, Bluetooth, Volume, ShutdownTimer, Hotspot, Screenshot,
+        Projection, Microphone, DoNotDisturb, Lock, TouchKeyboard, ShowDesktop
     ];
 
-    public static IReadOnlyList<string> DefaultLargeTiles { get; } = [Wifi, Bluetooth, DoNotDisturb, ShutdownTimer];
+    public static IReadOnlyList<string> DefaultLargeTiles { get; } = [Wifi, Bluetooth, Volume, ShutdownTimer];
 
     public static IReadOnlyList<string> DefaultSmallTiles { get; } = [Hotspot, Screenshot, Projection, Microphone];
 
@@ -52,7 +55,9 @@ public static class DockControlCenterRules
     {
         Wifi => "WLAN",
         Bluetooth => "蓝牙",
-        DoNotDisturb => "免打扰",
+        Volume => "音量",
+        // Not Windows "Do not disturb", which has no public switch: only BingLan's own alerts.
+        DoNotDisturb => "冰蓝提醒静音",
         ShutdownTimer => "定时关机",
         Hotspot => "移动热点",
         Screenshot => "截图",
@@ -65,7 +70,7 @@ public static class DockControlCenterRules
     };
 
     /// <summary>Tiles that switch something on and off, as opposed to one-shot actions.</summary>
-    public static bool IsToggle(string id) => id is Wifi or Bluetooth or DoNotDisturb or Hotspot or Microphone;
+    public static bool IsToggle(string id) => id is Wifi or Bluetooth or Volume or DoNotDisturb or Hotspot or Microphone;
 
     /// <summary>The large tiles of a layout, or the defaults when none was saved.</summary>
     public static IReadOnlyList<string> EffectiveLarge(DockState state) =>
@@ -182,6 +187,7 @@ public static class DockControlCenterRules
         Wifi => snapshot.WifiConnected,
         DoNotDisturb => snapshot.DoNotDisturb,
         Microphone => snapshot.MicrophoneMuted == true,
+        Volume => snapshot.VolumePercent is not null && snapshot.SpeakerMuted != true,
         ShutdownTimer => snapshot.ShutdownUtc is not null,
         _ => false
     };
@@ -194,6 +200,9 @@ public static class DockControlCenterRules
             : "未连接",
         Bluetooth or Hotspot => "在设置中开关",
         DoNotDisturb => snapshot.DoNotDisturb ? "提醒暂不弹出" : "已关闭",
+        Volume => snapshot.VolumePercent is not { } percent
+            ? "没有输出设备"
+            : snapshot.SpeakerMuted == true ? "已静音" : $"{percent}%",
         ShutdownTimer => snapshot.ShutdownUtc is { } target
             ? ScheduledShutdownRules.FormatTargetClock(target.ToOffset(now.Offset), now) + " 关机"
             : "未设置",

@@ -6251,6 +6251,12 @@ public sealed partial class WidgetCoordinator : IDisposable
             return await RunSerializedAsync(_audioWriteGate, () => TopBarSystemInfo.SetDefaultOutputDevice(deviceId)).ConfigureAwait(false);
         }
 
+        public Task<bool?> ReadMicrophoneMutedAsync() =>
+            Task.Run(AudioEndpointVolumeInterop.ReadMicrophoneMuted);
+
+        public Task<bool> SetMicrophoneMutedAsync(bool muted) =>
+            RunSerializedAsync(_audioWriteGate, () => AudioEndpointVolumeInterop.SetMicrophoneMuted(muted));
+
         public Task<bool> SetDefaultInputDeviceAsync(string deviceId) =>
             RunSerializedAsync(_audioWriteGate, () => TopBarSystemInfo.SetDefaultInputDevice(deviceId));
 

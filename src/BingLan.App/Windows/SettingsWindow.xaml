@@ -1884,7 +1884,7 @@
                                     <local:SettingsRow Header="快速设置按钮" local:SettingsSearch.Keywords="快速设置 音量 网络 蓝牙">
                                         <CheckBox x:Name="DockQuickSettingsButtonCheckBox" AutomationProperties.Name="显示快速设置按钮" Style="{StaticResource ToggleSwitchStyle}" Checked="DockSetting_Changed" Unchecked="DockSetting_Changed"/>
                                     </local:SettingsRow>
-                                    <local:SettingsRow x:Name="DockControlCenterButtonRow" Header="控制中心按钮" Description="在 Dock 右端打开 WLAN、蓝牙、免打扰、定时关机等常用开关" local:SettingsSearch.Keywords="控制中心 磁贴 WLAN 蓝牙 免打扰 定时关机 截图 投影 麦克风">
+                                    <local:SettingsRow x:Name="DockControlCenterButtonRow" Header="控制中心按钮" Description="在 Dock 右端打开 WLAN、蓝牙、音量、定时关机等常用开关" local:SettingsSearch.Keywords="控制中心 磁贴 WLAN 蓝牙 音量 定时关机 截图 投影 麦克风 托盘">
                                         <CheckBox x:Name="DockControlCenterButtonCheckBox" AutomationProperties.Name="显示控制中心按钮" Style="{StaticResource ToggleSwitchStyle}" Checked="DockSetting_Changed" Unchecked="DockSetting_Changed"/>
                                     </local:SettingsRow>
                                     <local:SettingsRow Header="图标过多时自动缩小">

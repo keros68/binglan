@@ -2973,7 +2973,7 @@ static void TestDockStateRoundTrip()
         Assert(loaded.Dock.ShowTaskViewButton, "开启任务视图按钮的个人设置应保留");
         Assert(loaded.Dock.ShowQuickSettingsButton, "开启快速设置按钮的个人设置应保留");
         Assert(loaded.Dock.ShowControlCenterButton, "开启控制中心按钮的个人设置应保留");
-        AssertEqual("wifi,dnd,shutdown-timer", string.Join(",", loaded.Dock.ControlCenterLargeTiles!), "控制中心磁贴布局应保留");
+        AssertEqual("wifi,volume,shutdown-timer", string.Join(",", loaded.Dock.ControlCenterLargeTiles!), "控制中心磁贴布局应保留");
         Assert(loaded.Dock.ShowRunningPinsSeparately, "运行中的固定应用分组应保留");
         var theme = ThemeRules.Export(loaded, "测试", new ThemeArea(0, 0, 1920, 1040), new Version(0, 1, 0));
         var themeJson = System.Text.Json.JsonSerializer.Serialize(theme);
@@ -5411,9 +5411,9 @@ static void AssertThrows<TException>(Action action, string message)
 static void TestDockControlCenterTiles()
 {
     var dock = new DockState();
-    AssertEqual("wifi,bluetooth,dnd,shutdown-timer", string.Join(",", DockControlCenterRules.EffectiveLarge(dock)), "默认大磁贴");
+    AssertEqual("wifi,bluetooth,volume,shutdown-timer", string.Join(",", DockControlCenterRules.EffectiveLarge(dock)), "默认大磁贴");
     AssertEqual("hotspot,screenshot,projection,microphone", string.Join(",", DockControlCenterRules.EffectiveSmall(dock)), "默认小按钮");
-    AssertEqual("lock,touch-keyboard,show-desktop", string.Join(",", DockControlCenterRules.Available(dock)), "候选只剩未加入的 3 项");
+    AssertEqual("dnd,lock,touch-keyboard,show-desktop", string.Join(",", DockControlCenterRules.Available(dock)), "候选只剩未加入的 4 项");
     DockControlCenterRules.Normalize(dock);
     Assert(dock.ControlCenterLargeTiles is null && dock.ControlCenterSmallTiles is null, "没改过的布局保持默认，不写入配置");
 
@@ -5422,9 +5422,9 @@ static void TestDockControlCenterTiles()
     Assert(!DockControlCenterRules.Add(dock, DockControlCenterRules.Lock), "已加入的不能重复加入");
     Assert(DockControlCenterRules.Remove(dock, DockControlCenterRules.Bluetooth), "可移除");
     Assert(DockControlCenterRules.Add(dock, DockControlCenterRules.ShowDesktop), "可再加入");
-    AssertEqual("wifi,dnd,shutdown-timer,show-desktop", string.Join(",", dock.ControlCenterLargeTiles!), "大磁贴有空位时先放大磁贴");
+    AssertEqual("wifi,volume,shutdown-timer,show-desktop", string.Join(",", dock.ControlCenterLargeTiles!), "大磁贴有空位时先放大磁贴");
     Assert(DockControlCenterRules.Move(dock, DockControlCenterRules.ShowDesktop, 0), "可在本行内移动");
-    AssertEqual("show-desktop,wifi,dnd,shutdown-timer", string.Join(",", dock.ControlCenterLargeTiles!), "移动后的顺序");
+    AssertEqual("show-desktop,wifi,volume,shutdown-timer", string.Join(",", dock.ControlCenterLargeTiles!), "移动后的顺序");
     Assert(!DockControlCenterRules.Move(dock, "unknown", 0), "不在布局里的不能移动");
 
     var saved = new DockState
@@ -5453,6 +5453,9 @@ static void TestDockControlCenterTiles()
     AssertEqual("Home-5G", DockControlCenterRules.StatusText(DockControlCenterRules.Wifi, on, now), "显示网络名");
     AssertEqual("提醒暂不弹出", DockControlCenterRules.StatusText(DockControlCenterRules.DoNotDisturb, on, now), "免打扰开");
     AssertEqual("已静音", DockControlCenterRules.StatusText(DockControlCenterRules.Microphone, on, now), "麦克风静音");
+    AssertEqual("没有输出设备", DockControlCenterRules.StatusText(DockControlCenterRules.Volume, off, now), "没有扬声器");
+    AssertEqual("45%", DockControlCenterRules.StatusText(DockControlCenterRules.Volume, on with { VolumePercent = 45, SpeakerMuted = false }, now), "音量百分比");
+    AssertEqual("已静音", DockControlCenterRules.StatusText(DockControlCenterRules.Volume, on with { VolumePercent = 45, SpeakerMuted = true }, now), "扬声器静音");
     AssertEqual("预计 21:00 关机", DockControlCenterRules.StatusText(DockControlCenterRules.ShutdownTimer, on, now), "按本地时间显示关机时刻");
     Assert(DockControlCenterRules.IsOn(DockControlCenterRules.Wifi, on) && DockControlCenterRules.IsOn(DockControlCenterRules.ShutdownTimer, on)
         && !DockControlCenterRules.IsOn(DockControlCenterRules.Wifi, off), "磁贴亮起状态");
