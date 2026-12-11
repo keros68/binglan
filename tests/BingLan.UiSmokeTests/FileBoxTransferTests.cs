@@ -82,7 +82,7 @@ internal static class FileBoxTransferTests
             Assert(!ReferenceEquals(clone, copied) && clone.Id != copied.Id
                 && clone.Title == copied.Title && clone.Path == copied.Path,
                 "Ctrl 拖入应创建新 Id 并保留路径与显示名称");
-            Assert(Status(target) == "已从“来源”复制 1 项映射",
+            Assert(Status(target) == "已从“来源”复制 1 项",
                 "Ctrl 拖入应显示复制结果");
             clone.Title = "目标独立名称";
             Assert(copied.Title == "复制显示名称", "复制后修改目标名称不应改变来源");

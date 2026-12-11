@@ -527,8 +527,8 @@ public partial class FileBoxWindow
         targetWindow.StatusText.Text = moved > 0
             ? copyOnly
                 ? (skipped > 0
-                    ? $"已从“{sourceTab.Title}”复制 {moved} 项映射（跳过 {skipped} 项重复）"
-                    : $"已从“{sourceTab.Title}”复制 {moved} 项映射")
+                    ? $"已从“{sourceTab.Title}”复制 {moved} 项（跳过 {skipped} 项重复）"
+                    : $"已从“{sourceTab.Title}”复制 {moved} 项")
                 : (skipped > 0
                     ? $"已从“{sourceTab.Title}”转入 {moved} 项（跳过 {skipped} 项重复）"
                     : $"已从“{sourceTab.Title}”转入 {moved} 项")

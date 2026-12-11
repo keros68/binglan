@@ -4234,7 +4234,7 @@ public sealed partial class WidgetCoordinator : IDisposable
             InformationWidgetWindow => "将删除此桌面信息组件及其本机设置。继续吗？",
             TodoWidgetWindow => "将删除此待办及其中的项目。继续吗？",
             FileBoxWindow box when box.IsGrouped =>
-                $"将删除此组合收纳盒中的全部 {box.Tabs.Count} 个标签页及其映射（不删除原文件）。继续吗？",
+                $"将删除此分组收纳盒中的全部 {box.Tabs.Count} 个标签页及其映射（不删除原文件）。继续吗？",
             FileBoxWindow => "将删除此文件收纳盒及其中的映射。继续吗？",
             _ => "将删除此组件。继续吗？"
         };

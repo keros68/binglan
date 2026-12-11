@@ -86,6 +86,7 @@ public partial class FileBoxWindow : WidgetWindowBase
         State = state;
         ConfirmDeleteOriginal = AskDeleteOriginal;
         ConfirmDeleteOriginals = AskDeleteOriginals;
+        ConfirmEnableDeleteOriginals = AskEnableDeleteOriginals;
         AllBoxStates = () => _tabs.Concat(OtherBoxes().SelectMany(other => other.Tabs));
         _items = new ObservableCollection<FileTile>(
             state.Items.OrderBy(x => x.Order).Select(x => new FileTile(x, null)));
@@ -277,7 +278,7 @@ public partial class FileBoxWindow : WidgetWindowBase
 
         var mergeInto = new System.Windows.Controls.MenuItem
         {
-            Header = "合并到其他文件收纳盒",
+            Header = "和其他收纳盒合成一个",
             Visibility = Visibility.Collapsed
         };
 
@@ -701,6 +702,19 @@ public partial class FileBoxWindow : WidgetWindowBase
 
     /// <summary>Whether the user turned on deleting originals to the Recycle Bin.</summary>
     internal Func<bool> IsDeleteOriginalsEnabled { get; set; } = () => false;
+
+    /// <summary>
+    /// Turns on deleting originals after the user agreed in this box. Without it the
+    /// "删除到回收站" entry only appears once the setting is on.
+    /// </summary>
+    internal Action? EnableDeleteOriginals { get; set; }
+
+    /// <summary>Asks whether to turn on deleting originals for this many items; true to continue.</summary>
+    internal Func<int, bool> ConfirmEnableDeleteOriginals { get; set; }
+
+    // 菜单里始终给出“删除到回收站…”，未开启时点它先说明并请用户开启，
+    // 免得用户以为收纳盒里的文件删不掉。Delete 键仍只在开启后生效。
+    private bool CanOfferDeleteOriginals => IsDeleteOriginalsEnabled() || EnableDeleteOriginals is not null;
 
     /// <summary>Asks before an original goes to the Recycle Bin; true to continue.</summary>
     internal Func<FileTile, bool> ConfirmDeleteOriginal { get; set; }
@@ -1729,7 +1743,7 @@ public partial class FileBoxWindow : WidgetWindowBase
         // Shell namespace entries never resolve to a real path, so relocating or revealing
         // their location in Explorer does not apply to them.
         var locationVisibility = tile.IsShellEntry ? Visibility.Collapsed : Visibility.Visible;
-        var deleteVisibility = IsDeleteOriginalsEnabled() && !tile.IsShellEntry && !tile.IsMissing
+        var deleteVisibility = CanOfferDeleteOriginals && !tile.IsShellEntry && !tile.IsMissing
             ? Visibility.Visible
             : Visibility.Collapsed;
         foreach (var element in menu.Items.OfType<FrameworkElement>()
@@ -1770,7 +1784,7 @@ public partial class FileBoxWindow : WidgetWindowBase
             {
                 item.Visibility = locationVisibility;
             }
-            else if (Equals(item.Header, "移除映射"))
+            else if (Equals(item.Header, "从收纳盒移除（不删文件）"))
             {
                 item.Visibility = IsUnclaimedDesktop ? Visibility.Collapsed : Visibility.Visible;
             }
@@ -1778,7 +1792,7 @@ public partial class FileBoxWindow : WidgetWindowBase
             {
                 item.Visibility = IsUnclaimedDesktop ? Visibility.Collapsed : locationVisibility;
             }
-            else if (Equals(item.Header, "转移到其他文件收纳盒"))
+            else if (Equals(item.Header, "移到其他收纳盒"))
             {
                 PopulateTransferTargets(item, [tile]);
             }
@@ -2347,7 +2361,7 @@ public partial class FileBoxWindow : WidgetWindowBase
         var deletable = selected
             .Where(tile => !tile.IsShellEntry && !tile.IsMissing)
             .ToList();
-        var deleteVisibility = IsDeleteOriginalsEnabled() && deletable.Count > 0
+        var deleteVisibility = CanOfferDeleteOriginals && deletable.Count > 0
             ? Visibility.Visible
             : Visibility.Collapsed;
         foreach (var element in menu.Items.OfType<FrameworkElement>()
@@ -2361,7 +2375,7 @@ public partial class FileBoxWindow : WidgetWindowBase
             {
                 case "BatchRemove":
                     item.Visibility = IsUnclaimedDesktop ? Visibility.Collapsed : Visibility.Visible;
-                    item.Header = $"移除 {selected.Count} 项映射";
+                    item.Header = $"从收纳盒移除 {selected.Count} 项（不删文件）";
                     break;
                 case "DeleteOriginal":
                     item.Header = $"删除 {deletable.Count} 项到回收站…";
@@ -2391,7 +2405,7 @@ public partial class FileBoxWindow : WidgetWindowBase
         CaptureState();
         RefreshCount();
         NotifyStateChanged();
-        StatusText.Text = $"已移除 {selected.Count} 项映射";
+        StatusText.Text = $"已从收纳盒移除 {selected.Count} 项，原文件未动";
     }
 
     internal void TransferMappingsByIdsTo(IReadOnlyList<Guid> mappingIds, FileBoxWindow target)
@@ -2445,8 +2459,8 @@ public partial class FileBoxWindow : WidgetWindowBase
 
         StatusText.Text = added > 0
             ? (skipped > 0
-                ? $"已从“{sourceBox.State.Title}”复制 {added} 项映射（跳过 {skipped} 项重复）"
-                : $"已从“{sourceBox.State.Title}”复制 {added} 项映射")
+                ? $"已从“{sourceBox.State.Title}”复制 {added} 项（跳过 {skipped} 项重复）"
+                : $"已从“{sourceBox.State.Title}”复制 {added} 项")
             : "所选项目已在此收纳盒中";
     }
 
@@ -2505,7 +2519,7 @@ public partial class FileBoxWindow : WidgetWindowBase
     /// </summary>
     internal async Task<bool> DeleteOriginalAsync(FileTile tile)
     {
-        if (_deletingOriginal || _renamingOriginal || !IsDeleteOriginalsEnabled())
+        if (_deletingOriginal || _renamingOriginal || !CanOfferDeleteOriginals)
         {
             return false;
         }
@@ -2522,7 +2536,7 @@ public partial class FileBoxWindow : WidgetWindowBase
             return false;
         }
 
-        if (!RunModalInteraction(() => ConfirmDeleteOriginal(tile)))
+        if (!TryEnableDeleteOriginals(1) || !RunModalInteraction(() => ConfirmDeleteOriginal(tile)))
         {
             return false;
         }
@@ -2578,7 +2592,7 @@ public partial class FileBoxWindow : WidgetWindowBase
     /// </summary>
     internal async Task<int> DeleteOriginalsAsync(IReadOnlyList<FileTile> tiles)
     {
-        if (_deletingOriginal || _renamingOriginal || !IsDeleteOriginalsEnabled() || tiles.Count == 0)
+        if (_deletingOriginal || _renamingOriginal || !CanOfferDeleteOriginals || tiles.Count == 0)
         {
             return 0;
         }
@@ -2612,7 +2626,7 @@ public partial class FileBoxWindow : WidgetWindowBase
             return 0;
         }
 
-        if (!RunModalInteraction(() => ConfirmDeleteOriginals(eligible)))
+        if (!TryEnableDeleteOriginals(eligible.Count) || !RunModalInteraction(() => ConfirmDeleteOriginals(eligible)))
         {
             return 0;
         }
@@ -2701,6 +2715,32 @@ public partial class FileBoxWindow : WidgetWindowBase
                 MessageBoxImage.Warning,
                 MessageBoxResult.No) == MessageBoxResult.Yes;
     }
+
+    private bool TryEnableDeleteOriginals(int count)
+    {
+        if (IsDeleteOriginalsEnabled())
+        {
+            return true;
+        }
+        if (EnableDeleteOriginals is null || !RunModalInteraction(() => ConfirmEnableDeleteOriginals(count)))
+        {
+            return false;
+        }
+        EnableDeleteOriginals();
+        return IsDeleteOriginalsEnabled();
+    }
+
+    private bool AskEnableDeleteOriginals(int count) =>
+        System.Windows.MessageBox.Show(
+            this,
+            "文件收纳盒默认只记录文件位置，“从收纳盒移除”不会动原文件。\n\n"
+                + $"“删除到回收站”会把{(count > 1 ? $"这 {count} 个" : "这个")}原文件放进 Windows 回收站，可以从回收站还原。"
+                + "开启后，右键“删除到回收站”和选中后按 Delete 键都可以直接删除原文件；"
+                + "以后可在“设置 → 桌面卡片 → 更多选项”关闭“允许从文件收纳盒删除原文件”。\n\n现在开启并继续吗？",
+            "开启删除原文件",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Question,
+            MessageBoxResult.No) == MessageBoxResult.Yes;
 
     private bool AskDeleteOriginal(FileTile tile)
     {

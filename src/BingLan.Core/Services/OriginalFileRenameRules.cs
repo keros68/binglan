@@ -54,7 +54,7 @@ public static class OriginalFileRenameRules
     public static string Describe(OriginalFileRenameBlock block) => block switch
     {
         OriginalFileRenameBlock.ShellEntry => "系统入口不能重命名，可以修改显示名称",
-        OriginalFileRenameBlock.Missing => "原文件已不存在，可以重新定位或移除映射",
+        OriginalFileRenameBlock.Missing => "原文件已不存在，可以重新定位或从收纳盒移除",
         OriginalFileRenameBlock.ProtectedLocation => "这是磁盘根目录或系统文件夹，不能从文件收纳盒重命名",
         _ => string.Empty
     };

@@ -51,6 +51,7 @@ public sealed partial class WidgetCoordinator
             .Where(other => other.Id != window.State.Id)
             .Select(other => other.Title);
         window.IsDeleteOriginalsEnabled = () => _state.FileBoxDeleteOriginalsEnabled;
+        window.EnableDeleteOriginals = EnableFileBoxDeleteOriginals;
         WireFileBoxWindowEvents(window);
         if (window.IsUnclaimedDesktop)
         {
@@ -94,6 +95,14 @@ public sealed partial class WidgetCoordinator
 
     private bool AnyFoldInFlight() =>
         _windows.OfType<FileBoxWindow>().Any(box => box.IsFoldAnimating && box.IsLoaded);
+
+    // 用户在收纳盒里点“删除到回收站”并同意开启后调用；与设置页的开关是同一项。
+    private void EnableFileBoxDeleteOriginals()
+    {
+        _state.FileBoxDeleteOriginalsEnabled = true;
+        ScheduleSave();
+        _settingsWindow?.RefreshFileBoxAutomationSettings();
+    }
 
     private void RefreshFileBoxOverlapOcclusion()
     {
@@ -395,7 +404,7 @@ public sealed partial class WidgetCoordinator
             .OrderBy(box => box.TabOrder)
             .ToList();
         target.SyncTabsFromStates(combined, activateBoxId: activateId);
-        target.SetOperationStatus($"已合并为 {combined.Count} 页组合收纳盒");
+        target.SetOperationStatus($"已合并为 {combined.Count} 页分组收纳盒");
         NotifyMultiScreenUiChanged(refreshComponentList: false);
         _settingsWindow?.RefreshWidgetsAfterGroupChange(target);
         SaveNow();
@@ -416,7 +425,7 @@ public sealed partial class WidgetCoordinator
         var detachedWindow = secondaryKey is not null
             ? _multiScreen!.ShowDetachedFileBoxOnScreen(secondaryKey, tab) ?? ShowFileBox(tab)
             : ShowFileBox(tab);
-        detachedWindow.SetOperationStatus($"已从组合收纳盒移出“{tab.Title}”");
+        detachedWindow.SetOperationStatus($"已从分组收纳盒移出“{tab.Title}”");
         NotifyMultiScreenUiChanged(refreshComponentList: false);
         _settingsWindow?.RefreshWidgetsAfterGroupChange(host);
         SaveNow();

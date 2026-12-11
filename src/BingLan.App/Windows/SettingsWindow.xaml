@@ -1557,8 +1557,8 @@
                                                   Style="{StaticResource ToggleSwitchStyle}"
                                                   Checked="FileBoxHoverSwitchTabs_Changed" Unchecked="FileBoxHoverSwitchTabs_Changed"/>
                                     </local:SettingsRow>
-                                    <local:SettingsRow x:Name="FileBoxMergeIntoRow" Header="合并到其他收纳盒" Visibility="Collapsed"
-                                                       local:SettingsSearch.Keywords="组合盒子 合并收纳盒">
+                                    <local:SettingsRow x:Name="FileBoxMergeIntoRow" Header="和其他收纳盒合成一个" Visibility="Collapsed"
+                                                       local:SettingsSearch.Keywords="组合盒子 合并收纳盒 组合收纳盒 分组收纳盒">
                                         <StackPanel Orientation="Horizontal">
                                             <ComboBox x:Name="FileBoxMergeTargetComboBox" Width="168" Margin="0,0,8,0" AutomationProperties.Name="选择要并入的目标收纳盒"/>
                                             <Button x:Name="FileBoxMergeButton" Content="合并" Click="FileBoxMerge_Click"/>

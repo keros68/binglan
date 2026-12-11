@@ -72,8 +72,8 @@ public static class OriginalFileDeleteRules
 
     public static string Describe(OriginalFileDeleteBlock block) => block switch
     {
-        OriginalFileDeleteBlock.ShellEntry => "系统入口不能删除，可以选择“移除映射”",
-        OriginalFileDeleteBlock.Missing => "原文件已不存在，可以选择“移除映射”",
+        OriginalFileDeleteBlock.ShellEntry => "系统入口不能删除，可以选择“从收纳盒移除”",
+        OriginalFileDeleteBlock.Missing => "原文件已不存在，可以选择“从收纳盒移除”",
         OriginalFileDeleteBlock.ProtectedLocation => "这是磁盘根目录或系统文件夹，不能从文件收纳盒删除",
         OriginalFileDeleteBlock.NotRecyclable => "此位置无法放入回收站，请在文件管理器中删除",
         _ => string.Empty

@@ -1993,7 +1993,7 @@ public partial class SettingsWindow : Window
         var merged = merge(source, target);
         if (merged is not null)
         {
-            ComponentSettingsStatusText.Text = $"已合并到“{merged.State.Title}”组合收纳盒";
+            ComponentSettingsStatusText.Text = $"已合并到“{merged.State.Title}”分组收纳盒";
         }
     }
 
@@ -2941,6 +2941,9 @@ public partial class SettingsWindow : Window
         _maintenance.Style.GridSnap = GridSnapCheckBox.IsChecked == true;
         _maintenance.ApplyStyle();
     }
+
+    /// <summary>Re-reads the file box switches after a box changed one of them.</summary>
+    internal void RefreshFileBoxAutomationSettings() => LoadFileBoxAutomation();
 
     private void LoadFileBoxAutomation()
     {
@@ -5290,7 +5293,7 @@ public partial class SettingsWindow : Window
         var typeName = window switch
         {
             NoteWidgetWindow => "普通便签",
-            FileBoxWindow { IsGrouped: true } => "组合收纳盒",
+            FileBoxWindow { IsGrouped: true } => "分组收纳盒",
             FileBoxWindow => "文件收纳盒",
             _ => "桌面卡片"
         };
