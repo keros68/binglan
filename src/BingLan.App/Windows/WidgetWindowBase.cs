@@ -53,6 +53,9 @@ public class WidgetWindowBase : Window
 
     private MoveSession? _moveSession;
     private DragState? _drag;
+    // 拖动或缩放进行中只记下位置变过，松手时再通知一次：每步都通知会在界面线程上
+    // 反复记录状态、枚举显示器并重排保存，高回报率鼠标下拖动明显不跟手。
+    private bool _placementChangedDuringDrag;
     internal BingLan.Core.Dock.PixelRect? LastDragStartBounds { get; private set; }
 
     private bool _isOccludedByExpandedBox;
@@ -1361,6 +1364,11 @@ public class WidgetWindowBase : Window
         }
         // Any other move or resize, by the user or by the app, becomes the card's spot.
         _displacedFrom = null;
+        if (_drag is { Moving: true })
+        {
+            _placementChangedDuringDrag = true;
+            return;
+        }
         if (IsLoaded)
         {
             WidgetChanged?.Invoke(this);
@@ -2359,6 +2367,14 @@ public class WidgetWindowBase : Window
             EnsureTaskbarSafeBounds(
                 preferClampHeight: drag.Edges != ResizeEdges.None,
                 keepTopFixedOnBottom: drag.Edges.HasFlag(ResizeEdges.Bottom) && !drag.Edges.HasFlag(ResizeEdges.Top));
+        }
+        if (_placementChangedDuringDrag)
+        {
+            _placementChangedDuringDrag = false;
+            if (IsLoaded)
+            {
+                WidgetChanged?.Invoke(this);
+            }
         }
         if (drag.Moving && drag.Edges != ResizeEdges.None)
         {
