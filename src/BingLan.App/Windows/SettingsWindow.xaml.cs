@@ -3824,7 +3824,8 @@ public partial class SettingsWindow : Window
                 bridge.GetScreens()
                     .Where(screen => screen.IsConnected)
                     .Select(screen => (screen.DisplayLabel, bridge.GetSurfacePreferences(screen.MonitorKey)?.DockVisibilityMode)))
-            : null;
+                ?? string.Empty
+            : string.Empty;
     }
 
     private void LoadDockSettings()
