@@ -196,7 +196,8 @@ public static class FileMappingService
         IReadOnlySet<string>? automaticCandidates = null)
     {
         ArgumentNullException.ThrowIfNull(boxes);
-        var targets = boxes.Where(box => !box.IsUnclaimedDesktop).ToList();
+        // A folder box shows its folder and never receives filed items.
+        var targets = boxes.Where(box => !box.IsUnclaimedDesktop && box.SourceFolder is null).ToList();
         var custom = targets.Where(box => box.CollectFolders || box.CollectExtensions.Count > 0).ToList();
         var byBox = new Dictionary<Guid, List<string>>();
         var unclaimed = new Dictionary<DesktopGroupCategory, List<string>>();
@@ -238,6 +239,7 @@ public static class FileMappingService
     {
         ArgumentNullException.ThrowIfNull(box);
         return !box.IsUnclaimedDesktop
+            && box.SourceFolder is null
             && (box.CollectFolders
                 || box.CollectExtensions.Count > 0
                 || box.DesktopCategory != DesktopGroupCategory.None);

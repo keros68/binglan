@@ -517,6 +517,18 @@ public sealed class FileBoxState
     public List<FileMappingState> Items { get; set; } = [];
 
     /// <summary>
+    /// A folder whose contents this box shows read-only instead of its own mappings; null for
+    /// a normal box. Such a box keeps no mappings, takes no part in organising and is never
+    /// merged into a group. Machine-local: boxes are not part of theme packs.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SourceFolder { get; set; }
+
+    /// <summary>Whether a folder box lists the newest entries first instead of by name.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool SourceFolderNewestFirst { get; set; }
+
+    /// <summary>
     /// Stable hardware monitor key owning this box; null belongs to the primary screen.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
