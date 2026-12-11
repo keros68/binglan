@@ -450,7 +450,17 @@ internal static class WidgetWindowTests
 
                 window.ContextMenu.RaiseEvent(new RoutedEventArgs(ContextMenu.OpenedEvent, window.ContextMenu));
                 var sizes = window.ContextMenu.Items.OfType<MenuItem>().Single(item => Equals(item.Header, "尺寸"));
-                Assert(sizes.Items.Count == 3, $"{kind} 暂时只有自由尺寸、小档和标准档");
+                Assert(sizes.Items.Count == 4, $"{kind} 提供自由尺寸、小档、标准档和大档");
+
+                component.Tile = CardTile.Large;
+                component.TileStyle = 1;
+                window.ApplyDesktopExperience(experience);
+                sampler.Emit(new PerformanceSnapshot(42d, 40d, 2048d, 4096d, DateTimeOffset.Now));
+                sampler.Emit(new PerformanceSnapshot(91d, 40d, 2048d, 4096d, DateTimeOffset.Now));
+                Pump();
+                var (largeWidth, largeHeight) = CardTileRules.Size(CardTile.Large, 1d);
+                Assert(tileHost.IsVisible && Math.Abs(window.ActualWidth - largeWidth) < 1d
+                        && Math.Abs(window.ActualHeight - largeHeight) < 1d, $"{kind} 大档为 2×2 格子排版");
             }
             finally
             {

@@ -203,7 +203,7 @@ public sealed class WeatherService
     public static string BuildRequestUrl(double latitude, double longitude) =>
         string.Create(
             CultureInfo.InvariantCulture,
-            $"{ForecastEndpoint}?latitude={latitude:0.#####}&longitude={longitude:0.#####}&current=temperature_2m,relative_humidity_2m,weather_code&hourly=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min&forecast_days=1&forecast_hours={HourlyCount + 1}&timezone=auto");
+            $"{ForecastEndpoint}?latitude={latitude:0.#####}&longitude={longitude:0.#####}&current=temperature_2m,relative_humidity_2m,weather_code&hourly=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min,weather_code&forecast_days={DailyCount}&forecast_hours={HourlyCount + 1}&timezone=auto");
 
     public static WeatherSnapshot ParseForecast(string json, string city, DateTimeOffset now)
     {
@@ -230,8 +230,42 @@ public sealed class WeatherService
             WeatherStatus.Fresh, city, temperature, high, low, humidity,
             condition, false, now, null)
         {
-            Hours = ReadHours(root, current)
+            Hours = ReadHours(root, current),
+            Days = ReadDays(root)
         };
+    }
+
+    /// <summary>How many days, starting with today, the large weather tile shows.</summary>
+    public const int DailyCount = 3;
+
+    /// <summary>Today and the next days, at most <see cref="DailyCount"/>; days with a missing value are skipped.</summary>
+    private static IReadOnlyList<WeatherDay> ReadDays(JsonElement root)
+    {
+        if (!root.TryGetProperty("daily", out var daily)
+            || !daily.TryGetProperty("time", out var times) || times.ValueKind != JsonValueKind.Array
+            || !daily.TryGetProperty("temperature_2m_max", out var highs) || highs.ValueKind != JsonValueKind.Array
+            || !daily.TryGetProperty("temperature_2m_min", out var lows) || lows.ValueKind != JsonValueKind.Array)
+        {
+            return [];
+        }
+        var codes = daily.TryGetProperty("weather_code", out var codeArray) && codeArray.ValueKind == JsonValueKind.Array
+            ? codeArray
+            : default;
+        var days = new List<WeatherDay>(DailyCount);
+        for (var index = 0; index < times.GetArrayLength() && days.Count < DailyCount; index++)
+        {
+            if (!DateTime.TryParse(times[index].GetString(), CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)
+                || index >= highs.GetArrayLength() || index >= lows.GetArrayLength()
+                || highs[index].ValueKind != JsonValueKind.Number || lows[index].ValueKind != JsonValueKind.Number)
+            {
+                continue;
+            }
+            var condition = codes.ValueKind == JsonValueKind.Array && index < codes.GetArrayLength() && codes[index].ValueKind == JsonValueKind.Number
+                ? DescribeWeatherCode(codes[index].GetInt32())
+                : "未知天气";
+            days.Add(new WeatherDay(date.Date, highs[index].GetDouble(), lows[index].GetDouble(), condition));
+        }
+        return days;
     }
 
     /// <summary>How many hours, starting with the current one, the weather tile shows.</summary>

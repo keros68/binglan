@@ -26,6 +26,9 @@ internal sealed class PerformanceTileView : Grid
     private Effect? _shadow;
     private PerformanceSnapshot _last = new(0d, 0d, 0d, 0d, DateTimeOffset.MinValue);
 
+    /// <summary>The last minute of CPU readings at the shared 1 Hz sampling, for the large tile's line.</summary>
+    private readonly RecentValues _cpuHistory = new(60);
+
     public void Configure(CardTile tile, int style, Brush primary, Brush secondary, Brush cpu, Brush memory, Effect? shadow)
     {
         _tile = tile;
@@ -44,12 +47,18 @@ internal sealed class PerformanceTileView : Grid
     public void Update(PerformanceSnapshot snapshot)
     {
         _last = snapshot;
+        _cpuHistory.Add(snapshot.CpuPercent);
         Render();
     }
 
     private void Render()
     {
         Children.Clear();
+        if (_tile == CardTile.Large)
+        {
+            Children.Add(_style == 1 ? GlowLarge() : BarsLarge());
+            return;
+        }
         var standard = _tile != CardTile.Small;
         // Standard style 0 is the card's own panel, so the tile's own styles start at 1 there.
         var glow = standard ? _style == 2 : _style == 1;
@@ -102,6 +111,82 @@ internal sealed class PerformanceTileView : Grid
         net.Margin = new Thickness(0, 12, 0, 0);
         root.Children.Add(net);
         return root;
+    }
+
+    // 2×2: CPU and memory as large numbers over bars, the last minute of CPU, then the network.
+    private UIElement BarsLarge()
+    {
+        var root = new DockPanel { Margin = new Thickness(20) };
+        var net = TwoColumns(NetPair("↑ 上传", _last.UploadBytesPerSecond), NetPair("↓ 下载", _last.DownloadBytesPerSecond));
+        DockPanel.SetDock(net, System.Windows.Controls.Dock.Bottom);
+        root.Children.Add(net);
+        var top = new StackPanel();
+        top.Children.Add(BarMetric("CPU", _last.CpuPercent, _cpu, 40d));
+        top.Children.Add(Spaced(BarMetric("内存", _last.MemoryPercent, _memory, 40d), 14d));
+        DockPanel.SetDock(top, System.Windows.Controls.Dock.Top);
+        root.Children.Add(top);
+        var trend = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 12) };
+        trend.Children.Add(Text("CPU · 最近 1 分钟", 11d, secondary: true));
+        trend.Children.Add(Spaced(Sparkline(64d), 4d));
+        root.Children.Add(trend);
+        return root;
+    }
+
+    // 2×2: the two large numbers with their glowing lines, the last minute of CPU, the network.
+    private UIElement GlowLarge()
+    {
+        var root = new DockPanel { Margin = new Thickness(20) };
+        var net = Text(
+            $"↑ {PerformanceSamplingRules.FormatRate(_last.UploadBytesPerSecond)}    ↓ {PerformanceSamplingRules.FormatRate(_last.DownloadBytesPerSecond)}",
+            12d,
+            secondary: true);
+        net.Margin = new Thickness(0, 10, 0, 0);
+        DockPanel.SetDock(net, System.Windows.Controls.Dock.Bottom);
+        root.Children.Add(net);
+        var top = TwoColumns(GlowMetric("CPU", _last.CpuPercent, _cpu, 68d), GlowMetric("内存", _last.MemoryPercent, _memory, 68d));
+        DockPanel.SetDock(top, System.Windows.Controls.Dock.Top);
+        root.Children.Add(top);
+        var line = Sparkline(64d);
+        line.VerticalAlignment = VerticalAlignment.Bottom;
+        root.Children.Add(line);
+        return root;
+    }
+
+    /// <summary>
+    /// The CPU readings this tile has received, as a line with a soft fill under it; it warms
+    /// when the latest reading is above 80%. Empty until two readings have arrived.
+    /// </summary>
+    private FrameworkElement Sparkline(double height)
+    {
+        var values = _cpuHistory.ToList();
+        var width = 2 * CardTileRules.CellSize + CardTileRules.CellGap - 40d;
+        var host = new Grid { Height = height };
+        if (values.Count < 2)
+        {
+            return host;
+        }
+        var hot = PerformanceSamplingRules.ClampPercent(values[^1]) >= HotPercent;
+        var color = (hot ? HotBrush : _cpu) is SolidColorBrush { Color: var c } ? c : Colors.DeepSkyBlue;
+        var step = width / (values.Count - 1);
+        var points = new PointCollection(values.Count);
+        for (var index = 0; index < values.Count; index++)
+        {
+            var share = PerformanceSamplingRules.ClampPercent(values[index]) / 100d;
+            points.Add(new Point(index * step, height - share * (height - 2d) - 1d));
+        }
+        var area = new PointCollection(points) { new Point(points[^1].X, height), new Point(0d, height) };
+        var fill = new LinearGradientBrush(Color.FromArgb(0x59, color.R, color.G, color.B), Color.FromArgb(0, color.R, color.G, color.B), 90d);
+        fill.Freeze();
+        host.Children.Add(new System.Windows.Shapes.Polygon { Points = area, Fill = fill });
+        host.Children.Add(new System.Windows.Shapes.Polyline
+        {
+            Points = points,
+            Stroke = new SolidColorBrush(color),
+            StrokeThickness = 1.5d,
+            StrokeLineJoin = PenLineJoin.Round,
+            Effect = _shadow
+        });
+        return host;
     }
 
     private FrameworkElement BarMetric(string label, double percent, Brush fill, double size)

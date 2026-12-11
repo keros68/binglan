@@ -32,7 +32,10 @@ internal static class CardTileTests
 
         var weather = new DesktopComponentState { Kind = DesktopComponentKind.Weather };
         CardTileRules.SetTile(weather, CardTile.Large, ClockLayoutPreset.Classic);
-        Check(weather.Tile is null, "天气卡暂不提供大档时应保持原尺寸");
+        Check(weather.Tile == CardTile.Large && weather.TileStyle == 0, "天气卡换成大档从逐小时开始");
+        var todo = new DesktopComponentState { Kind = DesktopComponentKind.Todo };
+        CardTileRules.SetTile(todo, CardTile.Small, ClockLayoutPreset.Classic);
+        Check(todo.Tile is null, "不支持格子的卡片保持原尺寸");
         CardTileRules.SetTile(weather, CardTile.Small, ClockLayoutPreset.Classic);
         Check(CardTileRules.StyleName(DesktopComponentKind.Weather, CardTile.Small, 1) == "温差标尺", "天气小档第二种应叫温差标尺");
         Check(CardTileRules.StyleName(DesktopComponentKind.Performance, CardTile.Standard, 0) == "原有排版", "性能标准档第一种应是原有排版");
@@ -76,10 +79,18 @@ internal static class CardTileTests
             && CardTileRules.UsesCardLayout(DesktopComponentKind.Performance, CardTile.Standard, 0)
             && !CardTileRules.UsesCardLayout(DesktopComponentKind.Weather, CardTile.Small, 0),
             "天气与性能卡的标准档先保留原有排版，再加新样式");
-        Check(!CardTileRules.SupportsTile(DesktopComponentKind.Weather, CardTile.Large)
-            && CardTileRules.Clamp(DesktopComponentKind.Performance, CardTile.Large) == CardTile.Standard
-            && CardTileRules.SupportsTile(DesktopComponentKind.TimeDate, CardTile.Large),
-            "天气与性能卡暂时只有小档和标准档");
+        Check(CardTileRules.SupportsTile(DesktopComponentKind.Weather, CardTile.Large)
+            && CardTileRules.Clamp(DesktopComponentKind.Performance, CardTile.Large) == CardTile.Large
+            && CardTileRules.StyleCount(DesktopComponentKind.Weather, CardTile.Large) == 2
+            && CardTileRules.StyleCount(DesktopComponentKind.Performance, CardTile.Large) == 2
+            && !CardTileRules.UsesCardLayout(DesktopComponentKind.Performance, CardTile.Large, 0)
+            && !CardTileRules.SupportsTile(DesktopComponentKind.Todo, CardTile.Large),
+            "天气与性能卡也有大档，各两种样式");
+        Check(CardTileRules.StyleName(DesktopComponentKind.Weather, CardTile.Large, 0) == "逐小时"
+            && CardTileRules.StyleName(DesktopComponentKind.Weather, CardTile.Large, 1) == "温差标尺"
+            && CardTileRules.StyleName(DesktopComponentKind.Performance, CardTile.Large, 0) == "细条"
+            && CardTileRules.StyleName(DesktopComponentKind.Performance, CardTile.Large, 1) == "微光线",
+            "大档样式沿用小档和标准档的两种风格");
         Check(CardTileRules.InitialStyle(DesktopComponentKind.TimeDate, CardTile.Standard, ClockLayoutPreset.DatePoster) == 2,
             "时间卡进入标准档时沿用当前时钟排版");
         Check(CardTileRules.InitialStyle(DesktopComponentKind.Weather, CardTile.Standard, ClockLayoutPreset.DatePoster) == 0,
@@ -87,7 +98,7 @@ internal static class CardTileTests
 
         var weather = new DesktopComponentState { Kind = DesktopComponentKind.Weather, Tile = CardTile.Large, TileStyle = 5 };
         CardTileRules.Normalize(weather);
-        Check(weather.Tile == CardTile.Standard && weather.TileStyle == 0, "不支持的档位回到标准档，越界样式回落到样式一");
+        Check(weather.Tile == CardTile.Large && weather.TileStyle == 0, "越界样式回落到样式一");
         var todo = new DesktopComponentState { Kind = DesktopComponentKind.Todo, Tile = CardTile.Small, TileStyle = 1 };
         CardTileRules.Normalize(todo);
         Check(todo.Tile is null && todo.TileStyle == 0, "不支持格子的卡片应清除档位");

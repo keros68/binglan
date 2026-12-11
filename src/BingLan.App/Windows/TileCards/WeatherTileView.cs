@@ -50,6 +50,11 @@ internal sealed class WeatherTileView : Grid
     private void Render()
     {
         Children.Clear();
+        if (_tile == CardTile.Large)
+        {
+            Children.Add(_style == 1 ? RangeLarge() : HourlyLarge());
+            return;
+        }
         var standard = _tile != CardTile.Small;
         Children.Add(standard
             ? _style == 2 ? HourlyStandard() : RangeStandard()
@@ -134,12 +139,72 @@ internal sealed class WeatherTileView : Grid
     private UIElement HourlyStandard()
     {
         var root = new DockPanel { Margin = new Thickness(Padding, 16, Padding, 16) };
+        var top = TopRow(46d);
+        DockPanel.SetDock(top, System.Windows.Controls.Dock.Top);
+        root.Children.Add(top);
+        var hours = HourRow();
+        hours.VerticalAlignment = VerticalAlignment.Bottom;
+        root.Children.Add(hours);
+        return root;
+    }
+
+    // 2×2: the standard hourly tile on top, then today and the next two days.
+    private UIElement HourlyLarge()
+    {
+        var root = new DockPanel { Margin = new Thickness(20) };
+        var top = TopRow(54d);
+        DockPanel.SetDock(top, System.Windows.Controls.Dock.Top);
+        root.Children.Add(top);
+        var hours = HourRow();
+        hours.Margin = new Thickness(0, 18, 0, 0);
+        DockPanel.SetDock(hours, System.Windows.Controls.Dock.Top);
+        root.Children.Add(hours);
+        var days = DayRows(_last?.Days ?? []);
+        days.VerticalAlignment = VerticalAlignment.Bottom;
+        root.Children.Add(days);
+        return root;
+    }
+
+    // 2×2: place and icon, a very large temperature, today's ruler, then the next two days.
+    private UIElement RangeLarge()
+    {
+        var root = new DockPanel { Margin = new Thickness(20) };
+        var header = new DockPanel();
+        var icon = Icon(34d);
+        DockPanel.SetDock(icon, System.Windows.Controls.Dock.Right);
+        header.Children.Add(icon);
+        var place = new StackPanel();
+        place.Children.Add(Title(City, 15d, TextAlignment.Left));
+        var detail = _last?.HumidityPercent is { } humidity ? $"{Condition} · 湿度 {humidity}%" : Condition;
+        place.Children.Add(Text(detail, 12.5d, secondary: true, TextAlignment.Left));
+        header.Children.Add(place);
+        DockPanel.SetDock(header, System.Windows.Controls.Dock.Top);
+        root.Children.Add(header);
+        var temperature = Digits(Temperature, 84d);
+        temperature.Margin = new Thickness(0, 14, 0, 12);
+        DockPanel.SetDock(temperature, System.Windows.Controls.Dock.Top);
+        root.Children.Add(temperature);
+        var today = new StackPanel();
+        today.Children.Add(Text("今天的温度范围", 11.5d, secondary: true, TextAlignment.Left));
+        var ruler = Ruler(2 * CardTileRules.CellSize + CardTileRules.CellGap - 40d);
+        ruler.Margin = new Thickness(0, 10, 0, 0);
+        today.Children.Add(ruler);
+        DockPanel.SetDock(today, System.Windows.Controls.Dock.Top);
+        root.Children.Add(today);
+        var days = DayRows((_last?.Days ?? []).Skip(1).ToArray());
+        days.VerticalAlignment = VerticalAlignment.Bottom;
+        root.Children.Add(days);
+        return root;
+    }
+
+    private DockPanel TopRow(double temperatureSize)
+    {
         var top = new DockPanel();
         var icon = Icon(34d);
         icon.VerticalAlignment = VerticalAlignment.Center;
         DockPanel.SetDock(icon, System.Windows.Controls.Dock.Left);
         top.Children.Add(icon);
-        var temperature = Digits(Temperature, 46d);
+        var temperature = Digits(Temperature, temperatureSize);
         temperature.Margin = new Thickness(12, 0, 10, 0);
         DockPanel.SetDock(temperature, System.Windows.Controls.Dock.Left);
         top.Children.Add(temperature);
@@ -152,17 +217,16 @@ internal sealed class WeatherTileView : Grid
         var detail = _last?.HumidityPercent is { } humidity ? $"{Condition} · 湿度 {humidity}%" : Condition;
         place.Children.Add(Text(detail, 12d, secondary: true, TextAlignment.Right));
         top.Children.Add(place);
-        DockPanel.SetDock(top, System.Windows.Controls.Dock.Top);
-        root.Children.Add(top);
+        return top;
+    }
 
+    private FrameworkElement HourRow()
+    {
         if (_last?.Hours is not { Count: > 0 } hours)
         {
-            var none = Text("暂无逐小时预报", 12d, secondary: true, TextAlignment.Left);
-            none.VerticalAlignment = VerticalAlignment.Bottom;
-            root.Children.Add(none);
-            return root;
+            return Text("暂无逐小时预报", 12d, secondary: true, TextAlignment.Left);
         }
-        var row = new Grid { VerticalAlignment = VerticalAlignment.Bottom };
+        var row = new Grid();
         for (var index = 0; index < hours.Count; index++)
         {
             row.ColumnDefinitions.Add(new ColumnDefinition());
@@ -173,13 +237,86 @@ internal sealed class WeatherTileView : Grid
             glyph.HorizontalAlignment = HorizontalAlignment.Center;
             glyph.Margin = new Thickness(0, 4, 0, 4);
             cell.Children.Add(glyph);
-            var temperatureText = Text($"{hour.TemperatureCelsius:0}°", 12d, secondary: false, TextAlignment.Center);
-            cell.Children.Add(temperatureText);
+            cell.Children.Add(Text($"{hour.TemperatureCelsius:0}°", 12d, secondary: false, TextAlignment.Center));
             Grid.SetColumn(cell, index);
             row.Children.Add(cell);
         }
-        root.Children.Add(row);
-        return root;
+        return row;
+    }
+
+    /// <summary>
+    /// One row per day: name, icon, low, a bar placed on the shared low-to-high scale of the
+    /// rows shown, and high.
+    /// </summary>
+    private FrameworkElement DayRows(IReadOnlyList<WeatherDay> days)
+    {
+        var stack = new StackPanel();
+        if (days.Count == 0)
+        {
+            stack.Children.Add(Text("暂无未来几天的预报", 12d, secondary: true, TextAlignment.Left));
+            return stack;
+        }
+        var lowest = days.Min(day => day.LowCelsius);
+        var highest = days.Max(day => day.HighCelsius);
+        var span = Math.Max(1d, highest - lowest);
+        var gradient = new LinearGradientBrush(ColorOf(_accentLight), ColorOf(_accent), 0d);
+        gradient.Freeze();
+        foreach (var day in days)
+        {
+            var row = new Grid { Margin = new Thickness(0, stack.Children.Count == 0 ? 0 : 9, 0, 0) };
+            foreach (var width in new[] { 40d, 26d, 36d, double.NaN, 36d })
+            {
+                row.ColumnDefinitions.Add(new ColumnDefinition
+                {
+                    Width = double.IsNaN(width) ? new GridLength(1, GridUnitType.Star) : new GridLength(width)
+                });
+            }
+            var name = Text(DayName(day.Date), 12.5d, secondary: false, TextAlignment.Left);
+            row.Children.Add(name);
+            var glyph = Icon(18d, day.Condition);
+            glyph.VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetColumn(glyph, 1);
+            row.Children.Add(glyph);
+            var low = Text($"{day.LowCelsius:0}°", 12.5d, secondary: true, TextAlignment.Right);
+            low.Margin = new Thickness(0, 0, 8, 0);
+            Grid.SetColumn(low, 2);
+            row.Children.Add(low);
+            var bar = new Grid { Height = 3d, VerticalAlignment = VerticalAlignment.Center };
+            var start = (day.LowCelsius - lowest) / span;
+            var end = (day.HighCelsius - lowest) / span;
+            bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Max(start, 0.001d), GridUnitType.Star) });
+            bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Max(end - start, 0.02d), GridUnitType.Star) });
+            bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Max(1d - end, 0.001d), GridUnitType.Star) });
+            var rail = new Border { CornerRadius = new CornerRadius(1.5d), Background = Faded(_primary, 0.16d) };
+            Grid.SetColumnSpan(rail, 3);
+            bar.Children.Add(rail);
+            var fill = new Border { CornerRadius = new CornerRadius(1.5d), Background = gradient, Effect = _shadow };
+            Grid.SetColumn(fill, 1);
+            bar.Children.Add(fill);
+            Grid.SetColumn(bar, 3);
+            row.Children.Add(bar);
+            var high = Text($"{day.HighCelsius:0}°", 12.5d, secondary: false, TextAlignment.Right);
+            Grid.SetColumn(high, 4);
+            row.Children.Add(high);
+            stack.Children.Add(row);
+        }
+        return stack;
+    }
+
+    private static string DayName(DateTime date) => (date.Date - DateTime.Today).Days switch
+    {
+        0 => "今天",
+        1 => "明天",
+        2 => "后天",
+        _ => $"周{"日一二三四五六"[(int)date.DayOfWeek]}"
+    };
+
+    private static Brush Faded(Brush brush, double opacity)
+    {
+        var copy = brush.CloneCurrentValue();
+        copy.Opacity = opacity;
+        copy.Freeze();
+        return copy;
     }
 
     /// <summary>

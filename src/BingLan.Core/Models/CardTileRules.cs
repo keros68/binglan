@@ -28,9 +28,9 @@ public static class CardTileRules
     public static bool SupportsTiles(DesktopComponentKind kind) =>
         kind is DesktopComponentKind.TimeDate or DesktopComponentKind.Weather or DesktopComponentKind.Performance;
 
-    /// <summary>Weather and performance offer the small and standard tiles; time offers all three.</summary>
+    /// <summary>Time, weather and performance cards offer all three tiles.</summary>
     public static bool SupportsTile(DesktopComponentKind kind, CardTile tile) =>
-        SupportsTiles(kind) && Enum.IsDefined(tile) && (kind == DesktopComponentKind.TimeDate || tile != CardTile.Large);
+        SupportsTiles(kind) && Enum.IsDefined(tile);
 
     /// <summary>The tile a card can take nearest to the one asked for.</summary>
     public static CardTile Clamp(DesktopComponentKind kind, CardTile tile) =>
@@ -76,7 +76,8 @@ public static class CardTileRules
     /// <summary>
     /// Styles a card offers at a tile. The time card keeps its earlier layouts first (the four
     /// clock layouts on the standard tile, two on the others) and adds the widget-style ones
-    /// after them; weather and performance have two each.
+    /// after them; weather and performance have two each, plus their own panel first on the
+    /// standard tile.
     /// </summary>
     public static int StyleCount(DesktopComponentKind kind, CardTile tile) =>
         kind == DesktopComponentKind.TimeDate
