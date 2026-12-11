@@ -107,8 +107,25 @@ public partial class IceBlueDockWindow
             () => DockStateChanged?.Invoke(),
             message => CommandFailed?.Invoke(message),
             () => _ = OpenTraySurfaceAsync(anchor, services));
-        // Line the panel up with the Dock bar itself: flush with its trailing end and a small
-        // gap away from it, the way a menu-bar panel hangs from its bar.
+        HangFromTrailingEnd(menu);
+        // A Closed that lands before the click (a slow click) still swallows that click.
+        menu.Closed += (_, _) =>
+        {
+            _controlCenterClosedAt = Environment.TickCount64;
+            if (ReferenceEquals(_controlCenterMenu, menu))
+            {
+                _controlCenterMenu = null;
+            }
+        };
+        menu.IsOpen = true;
+    }
+
+    /// <summary>
+    /// Lines a panel up with the Dock bar itself: flush with its trailing end and a small gap
+    /// away from it, the way a menu-bar panel hangs from its bar.
+    /// </summary>
+    private void HangFromTrailingEnd(NonActivatingPopupMenu menu)
+    {
         var edge = CurrentEdge;
         menu.PlaceCustom(DockSurface, (popupSize, targetSize, _) =>
         {
@@ -121,16 +138,6 @@ public partial class IceBlueDockWindow
             };
             return [new CustomPopupPlacement(point, PopupPrimaryAxis.Horizontal)];
         });
-        // A Closed that lands before the click (a slow click) still swallows that click.
-        menu.Closed += (_, _) =>
-        {
-            _controlCenterClosedAt = Environment.TickCount64;
-            if (ReferenceEquals(_controlCenterMenu, menu))
-            {
-                _controlCenterMenu = null;
-            }
-        };
-        menu.IsOpen = true;
     }
 
     /// <summary>

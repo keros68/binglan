@@ -277,9 +277,34 @@ public partial class IceBlueDockWindow
         _musicWidget = null;
     }
 
+    private NonActivatingPopupMenu? _calendarMenu;
+    private long _calendarClosedAt;
+
     private void OpenCalendar(Button anchor)
     {
+        // Same as the control center: a second click closes, it does not reopen.
+        if (_calendarMenu is { } current)
+        {
+            current.IsOpen = false;
+            _calendarMenu = null;
+            _calendarClosedAt = 0;
+            return;
+        }
+        if (Environment.TickCount64 - _calendarClosedAt < ControlCenterToggleMilliseconds)
+        {
+            _calendarClosedAt = 0;
+            return;
+        }
         var menu = CreateMenu(anchor, InwardMenuPlacement(CurrentEdge));
+        _calendarMenu = menu;
+        menu.Closed += (_, _) =>
+        {
+            _calendarClosedAt = Environment.TickCount64;
+            if (ReferenceEquals(_calendarMenu, menu))
+            {
+                _calendarMenu = null;
+            }
+        };
         var month = new TimeTileView
         {
             Width = CardTileRules.Size(CardTile.Large, 1).Width,
@@ -294,6 +319,7 @@ public partial class IceBlueDockWindow
             null, 0, null, true, true, true);
         AutomationProperties.SetName(month, "日历");
         menu.AddContent(month, month.Height + 24);
+        HangFromTrailingEnd(menu);
         menu.IsOpen = true;
     }
 
