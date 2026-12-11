@@ -22,7 +22,9 @@ internal sealed class FolderViewWatchService : IDisposable
     private readonly DispatcherTimer _retryTimer;
     private readonly HashSet<string> _unavailable = new(StringComparer.OrdinalIgnoreCase);
     private bool _batchScheduled;
-    private bool _retryRunning;
+    // Unavailable folders whose retry check is still running; each folder waits only for
+    // its own check, never for a slow neighbour.
+    private readonly HashSet<string> _retrying = new(StringComparer.OrdinalIgnoreCase);
     // Folders handed to Watch whose first check is still running off the UI thread, with
     // the request number of that check, so a check left over from an earlier request for
     // the same folder cannot settle the current one.
@@ -113,32 +115,28 @@ internal sealed class FolderViewWatchService : IDisposable
 
     private void RetryUnavailable()
     {
-        if (_retryRunning || _unavailable.Count == 0)
+        foreach (var folder in _unavailable.Where(folder => !_retrying.Contains(folder)).ToList())
         {
-            return;
+            _retrying.Add(folder);
+            _ = RetryOneAsync(folder);
         }
-        _retryRunning = true;
-        _retryTimer.Stop();
-        _ = RetryUnavailableAsync();
     }
 
-    private async Task RetryUnavailableAsync()
+    private async Task RetryOneAsync(string folder)
     {
         try
         {
-            await Task.WhenAll(_unavailable.ToList().Select(folder => ProbeAndWatchAsync(folder, request: null)))
-                .ConfigureAwait(true);
+            await ProbeAndWatchAsync(folder, request: null).ConfigureAwait(true);
         }
         finally
         {
-            _retryRunning = false;
-            UpdateRetryTimer();
+            _retrying.Remove(folder);
         }
     }
 
     private void UpdateRetryTimer()
     {
-        if (_unavailable.Count > 0 && !_disposed && !_retryRunning)
+        if (_unavailable.Count > 0 && !_disposed)
         {
             if (!_retryTimer.IsEnabled)
             {
