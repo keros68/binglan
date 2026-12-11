@@ -110,6 +110,8 @@ public partial class FileBoxWindow
         {
             ActiveSectionHeader.Content = null;
             ActiveSectionHeader.Visibility = Visibility.Collapsed;
+            ActiveSectionHeader.Margin = default;
+            FileList.Margin = default;
             FileList.Visibility = Visibility.Visible;
             return;
         }
@@ -129,10 +131,20 @@ public partial class FileBoxWindow
         }
         ActiveSectionHeader.Content = new SectionView(State, isActive: true, _items.Count);
         ActiveSectionHeader.Visibility = Visibility.Visible;
+        // The same outer spacing as SectionTemplate (margin 0,2,0,4 and bottom padding 2), so
+        // the stack does not shift when another section becomes current.
+        ActiveSectionHeader.Margin = new Thickness(0, 2, 0, 0);
+        FileList.Margin = new Thickness(0, 0, 0, 6);
         FileList.Visibility = State.IsSectionCollapsed ? Visibility.Collapsed : Visibility.Visible;
         // Keep the reader's place when the active section moves within the stack.
         Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded,
             () => FileListScrollViewer.ScrollToVerticalOffset(offset));
+        // Icons the system could not give right after sign-in get the same retries as the
+        // active list's.
+        if (_missingReprobeCts is null)
+        {
+            ScheduleMissingTileReprobes();
+        }
     }
 
     /// <summary>Keeps the active section's header count in step with its tiles.</summary>
@@ -143,6 +155,10 @@ public partial class FileBoxWindow
             ActiveSectionHeader.Content = new SectionView(State, isActive: true, _items.Count);
         }
     }
+
+    /// <summary>The tiles the startup retry looks at: the active list and, in section layout, the other sections' tiles.</summary>
+    private IEnumerable<FileTile> ReprobeCandidates() =>
+        IsSectionLayout ? _items.Concat(_sectionsBefore.Concat(_sectionsAfter).SelectMany(section => section.Tiles)) : _items;
 
     private void LoadSectionTiles(SectionView section)
     {
@@ -391,8 +407,10 @@ public partial class FileBoxWindow
         {
             tab.GroupLayout = layout;
         }
+        StatusText.Text = string.Empty;
         RefreshTabStripLayout();
         RefreshSectionLayout();
+        NotifyTitleChanged();
         NotifyStateChanged();
     }
 }

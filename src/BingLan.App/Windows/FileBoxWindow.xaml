@@ -810,6 +810,7 @@
             <Grid>
                 <ScrollViewer x:Name="FileListScrollViewer"
                               Margin="14,6,6,2"
+                              FocusVisualStyle="{x:Null}"
                               HorizontalScrollBarVisibility="Disabled">
                     <ScrollViewer.Style>
                         <Style TargetType="ScrollViewer" BasedOn="{StaticResource CardScrollViewerStyle}">

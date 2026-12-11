@@ -9,6 +9,8 @@ internal static class FileBoxSectionRulesTests
         FileBoxGroupRules.Merge([b], [a]);
         Check(a.GroupLayout == FileBoxGroupLayout.Sections && b.GroupLayout == FileBoxGroupLayout.Sections,
             "两个独立收纳盒新合成的分组应默认分区显示");
+        Check(FileBoxGroupRules.FormatGroupDisplayTitle([a, b]).EndsWith("（分组 · 2 个分区）", StringComparison.Ordinal),
+            "分区显示的分组在合并目标里写“个分区”，不写“页”");
 
         var t1 = new FileBoxState { Title = "旧1" };
         var t2 = new FileBoxState { Title = "旧2" };

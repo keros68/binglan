@@ -63,7 +63,9 @@ public static class FileBoxGroupRules
             ?? members.FirstOrDefault(m => m.IsActiveTab)
             ?? members[0];
         var title = WidgetTitleRules.CommitTitle(active.Title, EditableWidgetTitleKind.FileBox);
-        return $"{title}（组合 · {members.Count} 页）";
+        return active.GroupLayout == FileBoxGroupLayout.Sections
+            ? $"{title}（分组 · {members.Count} 个分区）"
+            : $"{title}（组合 · {members.Count} 页）";
     }
 
     public static string FormatCollapsedSummary(int itemCount, int tabCount) =>

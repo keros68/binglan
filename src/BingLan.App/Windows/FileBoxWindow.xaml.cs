@@ -3123,7 +3123,7 @@ public partial class FileBoxWindow : WidgetWindowBase
     private void ScheduleMissingTileReprobes()
     {
         CancelMissingTileReprobe();
-        if (IsClosingOrClosed || _closeCts.IsCancellationRequested || !_items.Any(NeedsStartupReprobe))
+        if (IsClosingOrClosed || _closeCts.IsCancellationRequested || !ReprobeCandidates().Any(NeedsStartupReprobe))
         {
             return;
         }
@@ -3149,10 +3149,10 @@ public partial class FileBoxWindow : WidgetWindowBase
                 hasMissingItems: () => !token.IsCancellationRequested
                     && !IsClosingOrClosed
                     && State.Id == tabId
-                    && _items.Any(NeedsStartupReprobe),
+                    && ReprobeCandidates().Any(NeedsStartupReprobe),
                 reprobeMissingAsync: async ct =>
                 {
-                    var missing = _items.Where(NeedsStartupReprobe).ToArray();
+                    var missing = ReprobeCandidates().Where(NeedsStartupReprobe).ToArray();
                     if (missing.Length > 0)
                     {
                         await ProbeTilesAsync(missing, loadMissingIcons: true, cancellationToken: ct);
