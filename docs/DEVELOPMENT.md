@@ -27,6 +27,7 @@
 - **设置中心与首次引导**：设置中心采用四项一级导航（`桌面方案`、`桌面模块`、`外观主题`、`通用设置`）+「桌面模块」卡片网格 + 单层模块子页（带顶部返回面包屑）+ 水平分段标签结构，路由与兼容映射集中在 `BingLan.Core/Models/SettingsNavigationRules.cs`、`SettingsTabRules.cs`，界面与标签联动在 `SettingsWindow.ModulesHub.cs`、`SettingsWindow.Tabs.cs`；新安装（`OnboardingCompleted == false`）经 `OnboardingFlowRules` 与 `WidgetCoordinator.StartDesktopRuntime()` 先走完四步强制新人引导（默认「苹果式」，未完成前不提前铺开桌面表面，提前关闭需确认退出且不标记已完成），老用户升级不打断，可在「通用设置 → 常规 → 重新运行引导」重开（重开时只应用改动过的选项，保持默认走完不改现有桌面）；首次引导不提供主题导入，导入在引导完成后从「外观主题」或重开引导进行。
 - **隐私与安全约束**：
   - 核心功能不需要管理员权限；
+  - 文件夹收纳盒（`FileBoxState.SourceFolder`）只读显示一个文件夹的内容：磁贴来自文件夹列举，不写回 `Items`；跳过、排序与上限规则在 `FolderViewRules`；不参与整理、合并与“发送到文件收纳盒”；文件夹变化由共享的 `FolderViewWatchService`（非递归、统一 0.6 秒去抖）通知，独立于自动刷新开关。
   - 文件收纳盒默认只记录路径，添加、排序和移除映射不修改磁盘原文件；重命名原文件是单独的菜单操作（规则在 `OriginalFileRenameRules`），改名后所有收纳盒的对应映射随之更新；Dock 固定的文件夹点击后以只读文件夹栈列出内容（`IceBlueDockWindow.FolderStack.cs`，规则在 `DockFolderStackRules`），后台读取、两级浏览、不修改原文件；
   - 天气城市由用户手动搜索选择（离线城市库优先，见 [城市数据来源与许可](CITY-DATA.md)），不使用 IP 或设备定位；
   - 默认无遥测；待办、文件路径、应用列表、窗口标题，以及剪贴板内容、正在播放的媒体元数据等本机敏感用户内容默认不上传（涉及联网的可选功能须由用户主动启用并在启用前说明发送范围），其中窗口标题、剪贴板内容、正在播放的媒体元数据等运行期敏感内容默认不明文保存到本地；若未来涉及剪贴板功能，须遵守密码管理器的排除标记（如 `ExcludeClipboardContentFromMonitorProcessing`、`CanIncludeInClipboardHistory`）；

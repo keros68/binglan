@@ -642,7 +642,7 @@ public partial class FileBoxWindow
         }
 
         // Then tabs/boxes from other open FileBoxWindow instances.
-        foreach (var other in OtherBoxes())
+        foreach (var other in OtherBoxes().Where(other => !other.IsFolderView))
         {
             foreach (var tab in other.Tabs.Where(tab => !tab.IsUnclaimedDesktop).OrderBy(t => t.TabOrder))
             {

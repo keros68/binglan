@@ -601,12 +601,13 @@
                             Click="AddButton_Click">
                         <Button.ContextMenu>
                             <ContextMenu>
-                                <MenuItem Header="选择文件…" Click="AddFiles_Click"/>
-                                <MenuItem Header="选择文件夹…" Click="AddFolder_Click"/>
-                                <Separator/>
-                                <MenuItem Header="导入桌面项目（用户与公共桌面）"
+                                <MenuItem Header="在资源管理器中打开" Tag="FolderViewOnly" Visibility="Collapsed" Click="OpenSourceFolder_Click"/>
+                                <MenuItem Header="选择文件…" Tag="AddContent" Click="AddFiles_Click"/>
+                                <MenuItem Header="选择文件夹…" Tag="AddContent" Click="AddFolder_Click"/>
+                                <Separator Tag="AddContent"/>
+                                <MenuItem Header="导入桌面项目（用户与公共桌面）" Tag="AddContent"
                                           Click="ImportDesktop_Click"/>
-                                <MenuItem Header="添加系统入口">
+                                <MenuItem Header="添加系统入口" Tag="AddContent">
                                     <MenuItem Header="此电脑" Click="AddSystemEntryMyComputer_Click"/>
                                     <MenuItem Header="回收站" Click="AddSystemEntryRecycleBin_Click"/>
                                     <MenuItem Header="下载" Click="AddSystemEntryDownloads_Click"/>
@@ -615,6 +616,7 @@
                                 <Separator/>
                                 <MenuItem Header="新建文件收纳盒" Click="NewFileBox_Click"/>
                                 <MenuItem Header="框选新建文件收纳盒…" Click="MarqueeNewFileBox_Click"/>
+                                <MenuItem Header="新建文件夹收纳盒…" Click="NewFolderBox_Click"/>
                             </ContextMenu>
                         </Button.ContextMenu>
                     </Button>
@@ -649,10 +651,12 @@
                             Click="SortButton_Click">
                         <Button.ContextMenu>
                             <ContextMenu>
-                                <MenuItem Header="手动调整（保留当前顺序）" Click="SortManual_Click"/>
-                                <MenuItem Header="按名称" Click="SortName_Click"/>
-                                <MenuItem Header="按类型" Click="SortType_Click"/>
-                                <MenuItem Header="按修改时间（新的在前）" Click="SortModified_Click"/>
+                                <MenuItem Header="手动调整（保留当前顺序）" Tag="MappingSort" Click="SortManual_Click"/>
+                                <MenuItem Header="按名称" Tag="MappingSort" Click="SortName_Click"/>
+                                <MenuItem Header="按类型" Tag="MappingSort" Click="SortType_Click"/>
+                                <MenuItem Header="按修改时间（新的在前）" Tag="MappingSort" Click="SortModified_Click"/>
+                                <MenuItem Header="按名称" Tag="FolderSort" Visibility="Collapsed" Click="FolderSortName_Click"/>
+                                <MenuItem Header="按修改时间（新的在前）" Tag="FolderSort" Visibility="Collapsed" Click="FolderSortNewest_Click"/>
                             </ContextMenu>
                         </Button.ContextMenu>
                     </Button>

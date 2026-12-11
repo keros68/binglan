@@ -185,7 +185,8 @@ public sealed partial class WidgetCoordinator
 
     private IReadOnlyList<(Guid Id, string Title)> ReadLauncherFileBoxes()
     {
-        var boxes = _state.FileBoxes.Where(box => !box.IsUnclaimedDesktop).ToList();
+        // A folder box shows its folder and cannot receive sent items.
+        var boxes = _state.FileBoxes.Where(box => !box.IsUnclaimedDesktop && box.SourceFolder is null).ToList();
         var sameNames = boxes.GroupBy(box => box.Title, StringComparer.CurrentCultureIgnoreCase)
             .Where(group => group.Count() > 1)
             .Select(group => group.Key)

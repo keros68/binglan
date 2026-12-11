@@ -3,6 +3,7 @@ using BingLan.App.Interop;
 using BingLan.App.Windows;
 using BingLan.Core.Dock;
 using BingLan.Core.Models;
+using BingLan.Core.Services;
 
 namespace BingLan.App;
 
@@ -84,6 +85,13 @@ public sealed partial class WidgetCoordinator
         };
         window.EdgeDockFileDragNear += box => _edgeDock.RevealImmediatelyForDrag(box);
         window.MergeRequested += (source, target) => MergeFileBoxes(source, target);
+        window.NewFolderBoxRequested += (source, folder) => RunWhenDesktopReady(() => CreateFolderBox(source, folder));
+        window.FolderViewChanged += _ => RefreshFolderViewWatch();
+        window.Closed += (_, _) => RefreshFolderViewWatch();
+        if (window.IsFolderView)
+        {
+            window.Dispatcher.BeginInvoke(RefreshFolderViewWatch);
+        }
         window.DetachTabRequested += (host, tab) => DetachFileBoxTab(host, tab);
         window.SplitGroupRequested += SplitFileBoxGroup;
         window.DeleteTabRequested += DeleteFileBoxTab;
@@ -102,6 +110,41 @@ public sealed partial class WidgetCoordinator
         _state.FileBoxDeleteOriginalsEnabled = true;
         ScheduleSave();
         _settingsWindow?.RefreshFileBoxAutomationSettings();
+    }
+
+    // 文件夹收纳盒：监视它们显示的文件夹，文件夹有变化时只刷新显示该文件夹的盒子。
+    private void RefreshFolderViewWatch() =>
+        _folderViewWatcher.Watch(_windows.OfType<FileBoxWindow>()
+            .Where(window => !window.IsClosingOrClosed && window.State.SourceFolder is not null)
+            .Select(window => window.State.SourceFolder!));
+
+    private void RefreshFolderBoxes(string folder)
+    {
+        foreach (var window in _windows.OfType<FileBoxWindow>().Where(window => !window.IsClosingOrClosed
+                     && string.Equals(window.State.SourceFolder, folder, StringComparison.OrdinalIgnoreCase)))
+        {
+            _ = window.RefreshFolderViewAsync();
+        }
+    }
+
+    // 新建一个显示所选文件夹的收纳盒；从副屏卡片发起时建在那块屏上。
+    private void CreateFolderBox(FileBoxWindow source, string folder)
+    {
+        FileBoxWindow? window = null;
+        if (_multiScreen is { } host)
+        {
+            var primary = host.ConnectedMonitors.FirstOrDefault(monitor => monitor.IsPrimary && monitor.IsPersistentIdentity);
+            var screenKey = host.TryGetScreenKey(source)
+                ?? (primary is not null ? host.GetScreenKeyForMonitor(primary) : null);
+            if (screenKey is not null)
+            {
+                window = host.AddWidgetOnScreen(screenKey, NewWidgetKind.FileBox) as FileBoxWindow;
+            }
+        }
+        window ??= AddRootFileBox();
+        FolderViewRules.ShowFolder(window.State, folder);
+        window.ApplyWidgetTitle(FolderViewRules.TitleFor(folder));
+        window.EnterFolderView();
     }
 
     private void RefreshFileBoxOverlapOcclusion()
@@ -297,7 +340,7 @@ public sealed partial class WidgetCoordinator
 
     private void OnFileBoxDragMoveEvaluated(FileBoxWindow dragged, PixelRect bounds, bool altHeld)
     {
-        if (altHeld || dragged.IsEdgeDocked || dragged.IsUnclaimedDesktop)
+        if (altHeld || dragged.IsEdgeDocked || dragged.IsUnclaimedDesktop || dragged.IsFolderView)
         {
             ClearDragMergeHighlight();
             return;
@@ -311,6 +354,7 @@ public sealed partial class WidgetCoordinator
                 || candidate.IsOccludedByExpandedBox
                 || candidate.IsEdgeDocked
                 || candidate.IsUnclaimedDesktop
+                || candidate.IsFolderView
                 || candidate.WindowHandle == 0
                 || !DockNativeMethods.GetWindowRect(candidate.WindowHandle, out var rect))
             {

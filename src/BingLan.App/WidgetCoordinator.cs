@@ -87,6 +87,7 @@ public sealed partial class WidgetCoordinator : IDisposable
     private readonly DesktopPeekController _peek;
     private readonly FileBoxEdgeDockController _edgeDock;
     private readonly FileMappingWatchService _mappingWatcher;
+    private readonly FolderViewWatchService _folderViewWatcher;
     private readonly List<WidgetWindowBase> _windowsHiddenFromTray = [];
     private TrayMenuItem? _toggleDesktopMenuItem;
     private TrayMenuItem? _gameModeMenuItem;
@@ -144,6 +145,8 @@ public sealed partial class WidgetCoordinator : IDisposable
         _weatherService = new WeatherService();
         _citySearchService = new CityLookupService();
         _mappingWatcher = new FileMappingWatchService(SweepGoneFileMappings, ImportNewDesktopEntries);
+        _folderViewWatcher = new FolderViewWatchService(System.Windows.Threading.Dispatcher.CurrentDispatcher);
+        _folderViewWatcher.FolderChanged += RefreshFolderBoxes;
         _saveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
         _saveTimer.Tick += (_, _) => SaveDeferred();
         _trayIcon = BuildTrayIcon(interactiveQa);
@@ -1590,6 +1593,7 @@ public sealed partial class WidgetCoordinator : IDisposable
         RunTeardownStep("WidgetCoordinator.Dispose", "DesktopDoubleClick", StopDesktopDoubleClickWatcher);
         RunTeardownStep("WidgetCoordinator.Dispose", "Hotkeys", _hotkeys.Dispose);
         RunTeardownStep("WidgetCoordinator.Dispose", "MappingWatcher", _mappingWatcher.Dispose);
+        RunTeardownStep("WidgetCoordinator.Dispose", "FolderViewWatcher", _folderViewWatcher.Dispose);
         RunTeardownStep("WidgetCoordinator.Dispose", "EdgeDock", _edgeDock.Dispose);
         RunTeardownStep("WidgetCoordinator.Dispose", "Dock", _dock.Dispose);
         RunTeardownStep("WidgetCoordinator.Dispose", "TaskbarMinimizeFocusGuard", _taskbarMinimizeFocusGuard.Dispose);
@@ -5098,6 +5102,7 @@ public sealed partial class WidgetCoordinator : IDisposable
                     box => ScreenProfileAccessor.IsPrimary(box.ScreenKey) &&
                            !box.IsUnclaimedDesktop &&
                            box.DesktopCategory == DesktopGroupCategory.None &&
+                           box.SourceFolder is null &&
                            box.Items.Count == 0 &&
                            box.CollectExtensions.Count == 0 &&
                            !box.CollectFolders &&
@@ -5523,6 +5528,7 @@ public sealed partial class WidgetCoordinator : IDisposable
             RunTeardownStep("WidgetCoordinator.ExitAsync", "DesktopDoubleClick", StopDesktopDoubleClickWatcher);
             RunTeardownStep("WidgetCoordinator.ExitAsync", "Hotkeys", _hotkeys.Dispose);
             RunTeardownStep("WidgetCoordinator.ExitAsync", "MappingWatcher", _mappingWatcher.Dispose);
+            RunTeardownStep("WidgetCoordinator.ExitAsync", "FolderViewWatcher", _folderViewWatcher.Dispose);
             RunTeardownStep("WidgetCoordinator.ExitAsync", "Dock", _dock.Dispose);
             RunTeardownStep("WidgetCoordinator.ExitAsync", "TaskbarMinimizeFocusGuard", _taskbarMinimizeFocusGuard.Dispose);
             RunTeardownStep("WidgetCoordinator.ExitAsync", "CornerReveal", _cornerReveal.Dispose);

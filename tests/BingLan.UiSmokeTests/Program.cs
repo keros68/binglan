@@ -285,6 +285,7 @@ internal static class Program
         Run("分组盒图标按宽度均分成整列", TestFileBoxTilesFillRow, failures);
         Run("分组盒盒间转移与 Ctrl 复制映射", () => FileBoxTransferTests.Run(ShowAndPump, Pump), failures);
         Run("文件盒长文件名两行不被裁切", () => FileTileNameFitTests.Run(ShowAndPump, Pump), failures);
+        Run("文件夹收纳盒只读显示文件夹内容", () => FolderViewWindowTests.Run(ShowAndPump, Pump, PumpUntil), failures);
         Run("文件收纳盒向上展开、标题位置与折叠保存", () => FileBoxExpansionWindowTests.Run(ShowAndPump, Pump, PumpUntil), failures);
         Run("快捷入口显示系统位置图标", TestQuickPlaces, failures);
         Run("快捷入口拖放排序、编辑和选中屏保存", QuickPlaceReorderTests.Run, failures);
@@ -3566,10 +3567,11 @@ internal static class Program
             Assert(Equals(importButton.Content, "+"), "桌面分组盒缺少可见导入入口");
             importButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
             Pump();
-            var addItems = importButton.ContextMenu?.Items.OfType<MenuItem>().ToList() ?? [];
+            var addItems = importButton.ContextMenu?.Items.OfType<MenuItem>()
+                .Where(item => item.Visibility == Visibility.Visible).ToList() ?? [];
             Assert(
                 addItems.Select(item => item.Header?.ToString()).SequenceEqual(
-                    ["选择文件…", "选择文件夹…", "导入桌面项目（用户与公共桌面）", "添加系统入口", "新建文件收纳盒", "框选新建文件收纳盒…"]),
+                    ["选择文件…", "选择文件夹…", "导入桌面项目（用户与公共桌面）", "添加系统入口", "新建文件收纳盒", "框选新建文件收纳盒…", "新建文件夹收纳盒…"]),
                 "桌面分组盒加号没有打开文件、文件夹、桌面导入、系统入口与新建收纳盒菜单");
             NewWidgetKind? requestedKind = null;
             window.NewWidgetRequested += kind => requestedKind = kind;
@@ -3584,7 +3586,8 @@ internal static class Program
             Pump();
             Assert(organizeRequested, "可见自动整理按钮没有发出桌面归类请求");
             var sortButton = buttons.Single(button => Equals(button.ToolTip, "排序映射"));
-            var sortItems = sortButton.ContextMenu?.Items.OfType<MenuItem>().ToList() ?? [];
+            var sortItems = sortButton.ContextMenu?.Items.OfType<MenuItem>()
+                .Where(item => item.Visibility == Visibility.Visible).ToList() ?? [];
             Assert(
                 sortItems.Select(item => item.Header?.ToString())
                     .SequenceEqual(["手动调整（保留当前顺序）", "按名称", "按类型", "按修改时间（新的在前）"]),

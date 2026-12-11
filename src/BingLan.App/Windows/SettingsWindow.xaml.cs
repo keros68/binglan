@@ -1829,11 +1829,12 @@ public partial class SettingsWindow : Window
             var previousMergeTarget = (FileBoxMergeTargetComboBox.SelectedItem as ComboBoxItem)?.Tag as FileBoxWindow;
             FileBoxMergeTargetComboBox.Items.Clear();
             ComboBoxItem? restoredMergeTargetItem = null;
-            if (!box.IsEdgeDocked && !box.IsUnclaimedDesktop)
+            if (!box.IsEdgeDocked && !box.IsUnclaimedDesktop && !box.IsFolderView)
             {
                 foreach (var other in GetActiveScreenWindows().OfType<FileBoxWindow>())
                 {
-                    if (ReferenceEquals(other, box) || !other.IsVisible || other.IsEdgeDocked || other.IsUnclaimedDesktop)
+                    if (ReferenceEquals(other, box) || !other.IsVisible || other.IsEdgeDocked || other.IsUnclaimedDesktop
+                        || other.IsFolderView)
                     {
                         continue;
                     }
