@@ -92,6 +92,20 @@ public static class PerformanceSamplingRules
     public static string FormatPercent(double percent) =>
         $"{Math.Round(ClampPercent(percent)):0}%";
 
+    /// <summary>
+    /// The adapters whose traffic makes up the shown upload and download rates. With a proxy
+    /// in TUN mode, a VPN or Hyper-V, the same bytes pass a virtual adapter and the physical
+    /// one, so only physical adapters count. When none is known to be physical (the check
+    /// failed, or the machine only has virtual links), every adapter counts.
+    /// </summary>
+    public static IReadOnlyList<T> SelectThroughputAdapters<T>(IReadOnlyList<T> adapters, Func<T, bool?> isPhysical)
+    {
+        ArgumentNullException.ThrowIfNull(adapters);
+        ArgumentNullException.ThrowIfNull(isPhysical);
+        var physical = adapters.Where(adapter => isPhysical(adapter) == true).ToArray();
+        return physical.Length > 0 ? physical : adapters;
+    }
+
     public static string FormatRate(double bytesPerSecond)
     {
         if (double.IsNaN(bytesPerSecond) || bytesPerSecond < 0d)

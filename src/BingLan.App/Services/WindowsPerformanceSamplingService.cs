@@ -460,6 +460,21 @@ public sealed class WindowsPerformanceSamplingService : IPerformanceSamplingServ
 
     private void OnNetworkChanged(object? sender, EventArgs e) => _adaptersStale = true;
 
+    private static bool? IsPhysicalAdapter(NetworkInterface adapter)
+    {
+        try
+        {
+            var properties = adapter.GetIPProperties();
+            var index = properties.GetIPv4Properties()?.Index ?? properties.GetIPv6Properties()?.Index ?? 0;
+            return PerformanceNativeMethods.IsHardwareInterface(index);
+        }
+        catch (Exception exception) when (exception is NetworkInformationException or InvalidOperationException
+            or PlatformNotSupportedException)
+        {
+            return null;
+        }
+    }
+
     private (long Sent, long Received) SumNetworkCounters()
     {
         var now = DateTimeOffset.UtcNow;
@@ -467,10 +482,11 @@ public sealed class WindowsPerformanceSamplingService : IPerformanceSamplingServ
         {
             _adaptersStale = false;
             _adaptersListedAt = now;
-            _adapters = NetworkInterface.GetAllNetworkInterfaces()
+            var up = NetworkInterface.GetAllNetworkInterfaces()
                 .Where(adapter => adapter.OperationalStatus == OperationalStatus.Up
                     && adapter.NetworkInterfaceType != NetworkInterfaceType.Loopback)
                 .ToArray();
+            _adapters = [.. PerformanceSamplingRules.SelectThroughputAdapters(up, IsPhysicalAdapter)];
         }
 
         long sent = 0;
@@ -479,7 +495,7 @@ public sealed class WindowsPerformanceSamplingService : IPerformanceSamplingServ
         {
             try
             {
-                var statistics = adapter.GetIPv4Statistics();
+                var statistics = adapter.GetIPStatistics();
                 sent += statistics.BytesSent;
                 received += statistics.BytesReceived;
             }

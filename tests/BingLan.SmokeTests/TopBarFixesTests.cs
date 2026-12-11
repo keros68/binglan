@@ -48,6 +48,15 @@ public static class TopBarFixesTests
 
     private static void TestCpuSamplingDeltaUnderflowAndPdhFallback()
     {
+        // 网速只算物理网卡：代理 TUN、VPN、Hyper-V 的虚拟网卡与物理网卡走的是同一份流量。
+        (string Name, bool? Physical)[] mixed = [("WLAN", true), ("Clash TUN", false), ("vEthernet", false)];
+        Assert(PerformanceSamplingRules.SelectThroughputAdapters(mixed, adapter => adapter.Physical)
+                .Select(adapter => adapter.Name).SequenceEqual(["WLAN"]),
+            "有物理网卡时只统计物理网卡，避免虚拟网卡重复计入");
+        (string Name, bool? Physical)[] virtualOnly = [("VM 网卡", false), ("未知", null)];
+        Assert(PerformanceSamplingRules.SelectThroughputAdapters(virtualOnly, adapter => adapter.Physical).Count == 2,
+            "没有可确认的物理网卡时统计全部网卡，不让网速一直显示 0");
+
         // Normal GetSystemTimes delta: kernel includes idle; idle=750, kernel=900, user=100 => total=1000 => 25%.
         var normal = PerformanceSamplingRules.ComputeCpuPercentFromSystemTimes(
             1_000, 1_200, 300,
