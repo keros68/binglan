@@ -124,8 +124,10 @@ public static class FolderViewRules
 
 /// <summary>
 /// Keeps the first <see cref="FolderViewRules.MaxShown"/> entries of a folder in display
-/// order while reading it once, so the order covers the whole folder however large it is,
-/// with memory bounded by the shown count.
+/// order while reading it once, with memory bounded by the shown count. The caller stops
+/// reading after <see cref="FolderViewRules.CountCeiling"/> entries, so for a folder that
+/// large the order covers the entries read and the footer says "20000+"; raise the ceiling
+/// only together with measured listing times on slow shares.
 /// </summary>
 public sealed class FolderViewCollector
 {

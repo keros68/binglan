@@ -21,6 +21,7 @@ internal sealed class FolderViewWatchService : IDisposable
     private readonly DispatcherTimer _timer;
     private readonly DispatcherTimer _retryTimer;
     private readonly HashSet<string> _unavailable = new(StringComparer.OrdinalIgnoreCase);
+    private bool _batchScheduled;
     private bool _disposed;
 
     internal FolderViewWatchService(Dispatcher dispatcher)
@@ -116,8 +117,13 @@ internal sealed class FolderViewWatchService : IDisposable
             watcher.Deleted += (_, _) => MarkChanged(folder);
             watcher.Renamed += (_, _) => MarkChanged(folder);
             watcher.Changed += (_, _) => MarkChanged(folder);
-            // A buffer overflow or a lost network share still ends in a fresh listing.
-            watcher.Error += (_, _) => MarkChanged(folder);
+            // A buffer overflow or a lost network share: list again, and rebuild the watcher
+            // through the retry path, since a broken watcher may raise nothing more.
+            watcher.Error += (_, _) =>
+            {
+                MarkChanged(folder);
+                _timer.Dispatcher.BeginInvoke(() => RebuildBroken(folder, watcher));
+            };
             watcher.EnableRaisingEvents = true;
             return watcher;
         }
@@ -129,19 +135,39 @@ internal sealed class FolderViewWatchService : IDisposable
         }
     }
 
+    private void RebuildBroken(string folder, FileSystemWatcher broken)
+    {
+        if (_disposed || !_watchers.TryGetValue(folder, out var current) || !ReferenceEquals(current, broken))
+        {
+            return;
+        }
+        _watchers.Remove(folder);
+        broken.Dispose();
+        _unavailable.Add(folder);
+        UpdateRetryTimer();
+    }
+
     private void MarkChanged(string folder)
     {
+        bool schedule;
         lock (_gate)
         {
             _changed.Add(folder);
+            // One dispatch per batch: a folder raising events nonstop queues nothing more
+            // until the batch has been reported.
+            schedule = !_batchScheduled;
+            _batchScheduled = true;
         }
-        _timer.Dispatcher.BeginInvoke(() =>
+        if (schedule)
         {
-            if (!_disposed && !_timer.IsEnabled)
+            _timer.Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
             {
-                _timer.Start();
-            }
-        });
+                if (!_disposed && !_timer.IsEnabled)
+                {
+                    _timer.Start();
+                }
+            });
+        }
     }
 
     private void Flush()
@@ -152,6 +178,7 @@ internal sealed class FolderViewWatchService : IDisposable
         {
             folders = [.. _changed];
             _changed.Clear();
+            _batchScheduled = false;
         }
         foreach (var folder in folders)
         {
