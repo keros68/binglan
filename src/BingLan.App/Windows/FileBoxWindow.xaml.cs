@@ -1335,6 +1335,16 @@ public partial class FileBoxWindow : WidgetWindowBase
         {
             data.SetData(System.Windows.DataFormats.FileDrop, externalPaths);
         }
+        var systemPlaces = draggedTiles
+            .Where(item => item.IsShellEntry)
+            .Select(item => item.Path)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        if (systemPlaces.Length > 0)
+        {
+            // 此电脑、回收站没有文件路径；单独带上位置，拖到 Dock 上即可固定。
+            data.SetData(BingLan.App.Dock.DockShortcuts.SystemPlaceDragFormat, systemPlaces);
+        }
 
         _tileDragStart = null;
         _singleClickFileTiles.Remove(button);
