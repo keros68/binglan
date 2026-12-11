@@ -1,0 +1,172 @@
+using BingLan.Core.Models;
+
+namespace BingLan.Core.Dock;
+
+/// <summary>
+/// The tiles the Dock control center can show and how the user's layout is kept valid.
+/// A layout is two ordered lists of tile ids: up to <see cref="MaxLargeTiles"/> large tiles
+/// (a status line, some with a detail panel) and up to <see cref="MaxSmallTiles"/> small
+/// buttons. Ids are stored as strings so a layout saved by a newer version still loads;
+/// unknown ids and repeats are dropped.
+/// </summary>
+public static class DockControlCenterRules
+{
+    public const int MaxLargeTiles = 4;
+    public const int MaxSmallTiles = 8;
+
+    public const string Wifi = "wifi";
+    public const string Bluetooth = "bluetooth";
+    public const string DoNotDisturb = "dnd";
+    public const string ShutdownTimer = "shutdown-timer";
+    public const string Hotspot = "hotspot";
+    public const string Screenshot = "screenshot";
+    public const string Projection = "projection";
+    public const string Microphone = "microphone";
+    public const string Lock = "lock";
+    public const string TouchKeyboard = "touch-keyboard";
+    public const string ShowDesktop = "show-desktop";
+
+    /// <summary>Every tile, in the order the "add" list offers them.</summary>
+    public static IReadOnlyList<string> AllTiles { get; } =
+    [
+        Wifi, Bluetooth, DoNotDisturb, ShutdownTimer, Hotspot, Screenshot,
+        Projection, Microphone, Lock, TouchKeyboard, ShowDesktop
+    ];
+
+    public static IReadOnlyList<string> DefaultLargeTiles { get; } = [Wifi, Bluetooth, DoNotDisturb, ShutdownTimer];
+
+    public static IReadOnlyList<string> DefaultSmallTiles { get; } = [Hotspot, Screenshot, Projection, Microphone];
+
+    public static bool IsKnown(string? id) => id is not null && AllTiles.Contains(id, StringComparer.Ordinal);
+
+    public static string DisplayName(string id) => id switch
+    {
+        Wifi => "WLAN",
+        Bluetooth => "蓝牙",
+        DoNotDisturb => "免打扰",
+        ShutdownTimer => "定时关机",
+        Hotspot => "移动热点",
+        Screenshot => "截图",
+        Projection => "投影",
+        Microphone => "麦克风",
+        Lock => "锁屏",
+        TouchKeyboard => "触摸键盘",
+        ShowDesktop => "显示桌面",
+        _ => id
+    };
+
+    /// <summary>Tiles that switch something on and off, as opposed to one-shot actions.</summary>
+    public static bool IsToggle(string id) => id is Wifi or Bluetooth or DoNotDisturb or Hotspot or Microphone;
+
+    /// <summary>The large tiles of a layout, or the defaults when none was saved.</summary>
+    public static IReadOnlyList<string> EffectiveLarge(DockState state) =>
+        state.ControlCenterLargeTiles is null ? DefaultLargeTiles : state.ControlCenterLargeTiles;
+
+    /// <summary>The small buttons of a layout, or the defaults when none was saved.</summary>
+    public static IReadOnlyList<string> EffectiveSmall(DockState state) =>
+        state.ControlCenterSmallTiles is null ? DefaultSmallTiles : state.ControlCenterSmallTiles;
+
+    /// <summary>Tiles not in the layout, in <see cref="AllTiles"/> order.</summary>
+    public static IReadOnlyList<string> Available(DockState state)
+    {
+        var used = EffectiveLarge(state).Concat(EffectiveSmall(state)).ToHashSet(StringComparer.Ordinal);
+        return AllTiles.Where(id => !used.Contains(id)).ToList();
+    }
+
+    /// <summary>
+    /// Drops unknown ids and repeats (a tile keeps its first place, large before small) and
+    /// trims each list to its limit. A layout that was never saved stays null; when only one
+    /// row was saved, the other row starts from its default.
+    /// </summary>
+    public static void Normalize(DockState state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        if (state.ControlCenterLargeTiles is null && state.ControlCenterSmallTiles is null)
+        {
+            return;
+        }
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var large = Clean(EffectiveLarge(state), seen, MaxLargeTiles);
+        var small = Clean(EffectiveSmall(state), seen, MaxSmallTiles);
+        state.ControlCenterLargeTiles = large;
+        state.ControlCenterSmallTiles = small;
+    }
+
+    /// <summary>Adds a tile: to the large row while it has room, otherwise to the small row.</summary>
+    public static bool Add(DockState state, string id)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        if (!IsKnown(id) || !Available(state).Contains(id, StringComparer.Ordinal))
+        {
+            return false;
+        }
+        var large = EffectiveLarge(state).ToList();
+        var small = EffectiveSmall(state).ToList();
+        if (large.Count < MaxLargeTiles)
+        {
+            large.Add(id);
+        }
+        else if (small.Count < MaxSmallTiles)
+        {
+            small.Add(id);
+        }
+        else
+        {
+            return false;
+        }
+        state.ControlCenterLargeTiles = large;
+        state.ControlCenterSmallTiles = small;
+        return true;
+    }
+
+    public static bool Remove(DockState state, string id)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        var large = EffectiveLarge(state).ToList();
+        var small = EffectiveSmall(state).ToList();
+        if (!large.Remove(id) && !small.Remove(id))
+        {
+            return false;
+        }
+        state.ControlCenterLargeTiles = large;
+        state.ControlCenterSmallTiles = small;
+        return true;
+    }
+
+    /// <summary>Moves a tile within its own row to <paramref name="index"/> (clamped).</summary>
+    public static bool Move(DockState state, string id, int index)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        var large = EffectiveLarge(state).ToList();
+        var small = EffectiveSmall(state).ToList();
+        var row = large.Contains(id, StringComparer.Ordinal) ? large
+            : small.Contains(id, StringComparer.Ordinal) ? small
+            : null;
+        if (row is null)
+        {
+            return false;
+        }
+        var from = row.IndexOf(id);
+        var to = Math.Clamp(index, 0, row.Count - 1);
+        if (from == to)
+        {
+            return false;
+        }
+        row.RemoveAt(from);
+        row.Insert(to, id);
+        state.ControlCenterLargeTiles = large;
+        state.ControlCenterSmallTiles = small;
+        return true;
+    }
+
+    /// <summary>Puts the default layout back.</summary>
+    public static void Reset(DockState state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        state.ControlCenterLargeTiles = null;
+        state.ControlCenterSmallTiles = null;
+    }
+
+    private static List<string> Clean(IEnumerable<string> ids, HashSet<string> seen, int limit) =>
+        ids.Where(id => IsKnown(id) && seen.Add(id)).Take(limit).ToList();
+}

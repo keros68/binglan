@@ -711,6 +711,7 @@ public static class DockPinRules
             : DockState.DefaultBottomGapDip;
 
         state.HoverMagnificationScale = DockMagnificationRules.ClampScale(state.HoverMagnificationScale);
+        DockControlCenterRules.Normalize(state);
 
         if ((state.HiddenHandleLeftDip is { } handleLeft && !double.IsFinite(handleLeft))
             || (state.HiddenHandleTopDip is { } handleTop && !double.IsFinite(handleTop))

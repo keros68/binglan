@@ -110,6 +110,7 @@ Run("Dock 托盘闭环唤醒防连点自取消：覆盖双开微信、启动器�
 Run("Steam 跨模块归属一致性：SameApp、先隐藏后固定、隐藏过滤与后台运行小点", TestSteamCrossModuleConsistency);
 Run("Dock 悬停预览高 DPI 最小化标题栏存根阈值过滤", TestDockPreviewHighDpiMinimizedStubThreshold);
 Run("Dock 后台进程扫描退避规则：无变化递增至 10 秒，有活动立即回落 2 秒", TestDockBackgroundScanBackoffRules);
+Run("Dock 控制中心磁贴：默认 8 项、增删排序与上限、未知项丢弃", TestDockControlCenterTiles);
 
 if (failures.Count > 0)
 {
@@ -2909,6 +2910,7 @@ static void TestStartMenuMigration()
         Assert(state.Dock.ShowDesktopButton, "旧版本数据中没有的“显示桌面”按钮默认开启");
         Assert(!state.Dock.ShowTaskViewButton, "旧配置的任务视图按钮应默认关闭");
         Assert(!state.Dock.ShowQuickSettingsButton, "旧配置的快速设置按钮应默认关闭");
+        Assert(!state.Dock.ShowControlCenterButton && state.Dock.ControlCenterLargeTiles is null, "旧配置升级后不出现控制中心按钮，磁贴用默认布局");
         Assert(state.Dock.ReleaseForBackgroundMaximizedWindow, "没有后台最大化设置的配置应使用默认开启");
         Assert(!state.Dock.ShowRunningPinsSeparately, "旧配置应保留固定应用在原位亮点的布局");
         AssertEqual(DockRevealMode.EdgeAndHandle, state.Dock.RevealMode, "旧版本迁移后唤出方式应为底边和把手");
@@ -2935,6 +2937,8 @@ static void TestDockStateRoundTrip()
         state.Dock.ShowDesktopButton = false;
         state.Dock.ShowTaskViewButton = true;
         state.Dock.ShowQuickSettingsButton = true;
+        state.Dock.ShowControlCenterButton = true;
+        DockControlCenterRules.Remove(state.Dock, DockControlCenterRules.Bluetooth);
         state.Dock.ShowRunningPinsSeparately = true;
         state.Dock.MonitorDeviceName = @"\\.\DISPLAY1";
         state.Dock.VisibilityMode = DockVisibilityMode.SmartHide;
@@ -2968,13 +2972,17 @@ static void TestDockStateRoundTrip()
         Assert(!loaded.Dock.ShowDesktopButton, "关闭“显示桌面”按钮的个人设置应保留");
         Assert(loaded.Dock.ShowTaskViewButton, "开启任务视图按钮的个人设置应保留");
         Assert(loaded.Dock.ShowQuickSettingsButton, "开启快速设置按钮的个人设置应保留");
+        Assert(loaded.Dock.ShowControlCenterButton, "开启控制中心按钮的个人设置应保留");
+        AssertEqual("wifi,dnd,shutdown-timer", string.Join(",", loaded.Dock.ControlCenterLargeTiles!), "控制中心磁贴布局应保留");
         Assert(loaded.Dock.ShowRunningPinsSeparately, "运行中的固定应用分组应保留");
         var theme = ThemeRules.Export(loaded, "测试", new ThemeArea(0, 0, 1920, 1040), new Version(0, 1, 0));
         var themeJson = System.Text.Json.JsonSerializer.Serialize(theme);
         Assert(!themeJson.Contains(nameof(DockState.ShowRunningPinsSeparately), StringComparison.Ordinal),
             "运行中的固定应用分组是本机设置，不进入主题包");
         Assert(!themeJson.Contains(nameof(DockState.ShowQuickSettingsButton), StringComparison.Ordinal)
-            && !themeJson.Contains(nameof(DockState.ReleaseForBackgroundMaximizedWindow), StringComparison.Ordinal),
+            && !themeJson.Contains(nameof(DockState.ReleaseForBackgroundMaximizedWindow), StringComparison.Ordinal)
+            && !themeJson.Contains(nameof(DockState.ShowControlCenterButton), StringComparison.Ordinal)
+            && !themeJson.Contains(nameof(DockState.ControlCenterLargeTiles), StringComparison.Ordinal),
             "快速设置按钮和后台最大化让出是本机设置，不进入主题包");
 
         Assert(loaded.Dock.IsEnabled, "Dock 启用状态未保留");
@@ -5398,4 +5406,40 @@ static void AssertThrows<TException>(Action action, string message)
     }
 
     throw new InvalidOperationException(message);
+}
+
+static void TestDockControlCenterTiles()
+{
+    var dock = new DockState();
+    AssertEqual("wifi,bluetooth,dnd,shutdown-timer", string.Join(",", DockControlCenterRules.EffectiveLarge(dock)), "默认大磁贴");
+    AssertEqual("hotspot,screenshot,projection,microphone", string.Join(",", DockControlCenterRules.EffectiveSmall(dock)), "默认小按钮");
+    AssertEqual("lock,touch-keyboard,show-desktop", string.Join(",", DockControlCenterRules.Available(dock)), "候选只剩未加入的 3 项");
+    DockControlCenterRules.Normalize(dock);
+    Assert(dock.ControlCenterLargeTiles is null && dock.ControlCenterSmallTiles is null, "没改过的布局保持默认，不写入配置");
+
+    Assert(DockControlCenterRules.Add(dock, DockControlCenterRules.Lock), "可加入候选项");
+    AssertEqual("hotspot,screenshot,projection,microphone,lock", string.Join(",", dock.ControlCenterSmallTiles!), "大磁贴满 4 个时加入小按钮");
+    Assert(!DockControlCenterRules.Add(dock, DockControlCenterRules.Lock), "已加入的不能重复加入");
+    Assert(DockControlCenterRules.Remove(dock, DockControlCenterRules.Bluetooth), "可移除");
+    Assert(DockControlCenterRules.Add(dock, DockControlCenterRules.ShowDesktop), "可再加入");
+    AssertEqual("wifi,dnd,shutdown-timer,show-desktop", string.Join(",", dock.ControlCenterLargeTiles!), "大磁贴有空位时先放大磁贴");
+    Assert(DockControlCenterRules.Move(dock, DockControlCenterRules.ShowDesktop, 0), "可在本行内移动");
+    AssertEqual("show-desktop,wifi,dnd,shutdown-timer", string.Join(",", dock.ControlCenterLargeTiles!), "移动后的顺序");
+    Assert(!DockControlCenterRules.Move(dock, "unknown", 0), "不在布局里的不能移动");
+
+    var saved = new DockState
+    {
+        ControlCenterLargeTiles = ["wifi", "future-tile", "wifi", "dnd", "lock", "hotspot", "mic-extra"],
+        ControlCenterSmallTiles = ["dnd", "screenshot"]
+    };
+    DockControlCenterRules.Normalize(saved);
+    AssertEqual("wifi,dnd,lock,hotspot", string.Join(",", saved.ControlCenterLargeTiles!), "未知项和重复项丢弃，大磁贴最多 4 个");
+    AssertEqual("screenshot", string.Join(",", saved.ControlCenterSmallTiles!), "已在大磁贴里的不再出现在小按钮");
+
+    var half = new DockState { ControlCenterLargeTiles = ["hotspot"] };
+    DockControlCenterRules.Normalize(half);
+    AssertEqual("screenshot,projection,microphone", string.Join(",", half.ControlCenterSmallTiles!), "只存了一行时另一行用默认并去重");
+
+    DockControlCenterRules.Reset(saved);
+    Assert(saved.ControlCenterLargeTiles is null && saved.ControlCenterSmallTiles is null, "恢复默认布局");
 }

@@ -85,6 +85,15 @@ public sealed class DockState
     public bool ShowTaskViewButton { get; set; }
     /// <summary>Whether to show the Windows Quick Settings button. Machine-local.</summary>
     public bool ShowQuickSettingsButton { get; set; }
+    /// <summary>Whether to show the BingLan control center button. Machine-local, off by default.</summary>
+    public bool ShowControlCenterButton { get; set; }
+    /// <summary>
+    /// Large tiles of the control center in order, or null for the defaults. Ids are the
+    /// constants in <see cref="DockControlCenterRules"/>. Machine-local.
+    /// </summary>
+    public List<string>? ControlCenterLargeTiles { get; set; }
+    /// <summary>Small buttons of the control center in order, or null for the defaults. Machine-local.</summary>
+    public List<string>? ControlCenterSmallTiles { get; set; }
     /// <summary>Persistent physical display identity; null follows Windows primary.</summary>
     public string? MonitorKey { get; set; }
     /// <summary>Display name retained for compatibility with older configurations.</summary>
