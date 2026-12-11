@@ -2816,6 +2816,27 @@
                             </StackPanel>
                         </Border>
 
+                        <!-- 有新版本时放在页首、按钮在说明之前，窗口矮时也不用往下翻才能点升级。 -->
+                        <Border x:Name="UpdateAvailableCard" Margin="0,0,0,12" Style="{StaticResource SettingsPanelStyle}"
+                                BorderBrush="{DynamicResource IceActionBrush}" Visibility="Collapsed">
+                            <StackPanel>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock x:Name="UpdateAvailableTitle" VerticalAlignment="Center" FontSize="16" FontWeight="SemiBold"/>
+                                    <WrapPanel Grid.Column="1" VerticalAlignment="Center">
+                                        <Button x:Name="InstallUpdateButton" Margin="0,0,8,0" Style="{StaticResource AccentButtonStyle}" Content="下载并安装" Click="InstallUpdate_Click"/>
+                                        <Button x:Name="OpenReleasePageButton" Content="查看发布页" Click="OpenReleasePage_Click"/>
+                                    </WrapPanel>
+                                </Grid>
+                                <TextBlock x:Name="InstallUpdateNoteText" Margin="0,6,0,0" Style="{StaticResource CaptionStyle}"/>
+                                <TextBox x:Name="UpdateNotesText" Margin="0,10,0,0" MaxHeight="160" IsReadOnly="True" TextWrapping="Wrap"
+                                         VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="更新内容"/>
+                            </StackPanel>
+                        </Border>
+
                         <local:SettingsGroup>
                             <local:SettingsRow Header="登录 Windows 时自动启动" local:SettingsSearch.Keywords="开机启动 自启 开机">
                                 <CheckBox x:Name="StartupCheckBox" AutomationProperties.Name="登录 Windows 时启动冰蓝桌面"
@@ -2853,20 +2874,6 @@
                             </local:SettingsRow>
                         </local:SettingsGroup>
                         <TextBlock x:Name="StartupNoteText" Margin="4,4,0,0" Style="{StaticResource CaptionStyle}" Visibility="Collapsed"/>
-
-                        <Border x:Name="UpdateAvailableCard" Margin="0,12,0,0" Style="{StaticResource SettingsPanelStyle}"
-                                BorderBrush="{DynamicResource IceActionBrush}" Visibility="Collapsed">
-                            <StackPanel>
-                                <TextBlock x:Name="UpdateAvailableTitle" FontSize="16" FontWeight="SemiBold"/>
-                                <TextBox x:Name="UpdateNotesText" Margin="0,10,0,0" MaxHeight="220" IsReadOnly="True" TextWrapping="Wrap"
-                                         VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="更新内容"/>
-                                <WrapPanel Margin="0,12,0,0">
-                                    <Button x:Name="InstallUpdateButton" Margin="0,0,8,0" Style="{StaticResource AccentButtonStyle}" Content="下载并安装" Click="InstallUpdate_Click"/>
-                                    <Button x:Name="OpenReleasePageButton" Content="查看发布页" Click="OpenReleasePage_Click"/>
-                                </WrapPanel>
-                                <TextBlock x:Name="InstallUpdateNoteText" Margin="0,8,0,0" Style="{StaticResource CaptionStyle}"/>
-                            </StackPanel>
-                        </Border>
 
                         <TextBlock Style="{StaticResource SectionHeaderStyle}" Text="应用管理与关于"/>
                         <local:SettingsGroup>

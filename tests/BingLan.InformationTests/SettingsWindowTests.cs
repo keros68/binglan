@@ -678,6 +678,12 @@ internal static class SettingsWindowTests
             Assert(updater.Available?.Installer is not null, "发布信息含可校验的安装包");
             AssertEqual(isInstalled ? Visibility.Visible : Visibility.Collapsed,
                 Require<Button>(window, "InstallUpdateButton").Visibility, "仅安装版显示安装按钮");
+            window.UpdateLayout();
+            var notesTop = Require<TextBox>(window, "UpdateNotesText").TranslatePoint(new Point(0, 0), window).Y;
+            var actionsTop = Require<Button>(window, "OpenReleasePageButton").TranslatePoint(new Point(0, 0), window).Y;
+            var startupTop = Require<CheckBox>(window, "StartupCheckBox").TranslatePoint(new Point(0, 0), window).Y;
+            Assert(actionsTop < notesTop, "升级按钮应在更新说明之前，窗口矮时也不用往下翻");
+            Assert(card.TranslatePoint(new Point(0, 0), window).Y < startupTop, "新版本卡片应放在常规页最上方");
             AssertEqual(isInstalled ? "查看发布页" : "获取免安装版",
                 Require<Button>(window, "OpenReleasePageButton").Content as string, "发布页入口与运行方式对应");
             if (!isInstalled)

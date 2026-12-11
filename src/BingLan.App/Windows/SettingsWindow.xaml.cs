@@ -4989,6 +4989,12 @@ public partial class SettingsWindow : Window
         try
         {
             await updater.CheckNowAsync();
+            if (!_isClosed && updater.Available is not null)
+            {
+                // 卡片在页首，页面已往下翻时滚回去，让“下载并安装”直接可见。
+                Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded,
+                    () => UpdateAvailableCard.BringIntoView());
+            }
         }
         catch (Exception exception)
         {
