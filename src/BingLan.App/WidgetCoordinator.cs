@@ -1819,6 +1819,22 @@ public sealed partial class WidgetCoordinator : IDisposable
         window.OpenAppSettingsRequested += OpenSettings;
         window.DeleteRequested += DeleteWidget;
         window.ExitRequested += Exit;
+        window.NewWidgetRequested += kind => RunWhenDesktopReady(() =>
+        {
+            switch (kind)
+            {
+                case NewWidgetKind.Note:
+                    AddNote();
+                    break;
+                case NewWidgetKind.FileBox:
+                    AddFileBox();
+                    break;
+                default:
+                    AddTodo();
+                    break;
+            }
+        });
+        window.MarqueeFileBoxRequested += () => RunWhenDesktopReady(StartMarqueeFileBox);
     }
 
     private IReadOnlyList<nint> GetDesktopProtectedHandles()
