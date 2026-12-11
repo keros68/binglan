@@ -1553,6 +1553,13 @@
                                             <Button x:Name="FileBoxSplitGroupButton" Content="拆分全部" Click="FileBoxSplitGroup_Click"/>
                                         </StackPanel>
                                     </local:SettingsRow>
+                                    <local:SettingsRow x:Name="FileBoxSectionLayoutRow" Header="分区显示" Visibility="Collapsed"
+                                                       Description="各分类在同一个框里上下排列、同时可见；关闭后改为左侧竖排标签"
+                                                       local:SettingsSearch.Keywords="分区 标签页 显示方式 分组收纳盒">
+                                        <CheckBox x:Name="FileBoxSectionLayoutCheckBox" AutomationProperties.Name="分区显示"
+                                                  Style="{StaticResource ToggleSwitchStyle}"
+                                                  Checked="FileBoxSectionLayout_Changed" Unchecked="FileBoxSectionLayout_Changed"/>
+                                    </local:SettingsRow>
                                     <local:SettingsRow x:Name="FileBoxHoverSwitchTabsRow" Header="悬停标签自动切换" Visibility="Collapsed">
                                         <CheckBox x:Name="FileBoxHoverSwitchTabsCheckBox" AutomationProperties.Name="悬停标签自动切换"
                                                   Style="{StaticResource ToggleSwitchStyle}"

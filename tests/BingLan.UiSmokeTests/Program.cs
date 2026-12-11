@@ -353,6 +353,7 @@ internal static class Program
         Run("设置首页「我想…」任务入口跳转与回退", TestSettingsHomeQuickActions, failures);
         Run("桌面组件页选中态、顶部固定操作栏、双向改名与列表溢出提示", TestDesktopComponentsPageUsabilityD1, failures);
         Run("收纳盒悬停切标签保留原标签的设置名称", TestFileBoxTabSwitchCommitsSettingsTitle, failures);
+        Run("设置中心切换分组收纳盒的分区显示与标签页", TestFileBoxSectionLayoutSettingsToggle, failures);
         Run("Dock 悬停放大运行中切换与归位后不再被动画时钟锁死", TestDockHoverMagnificationRuntimeToggle, failures);
         Run("独立外观折叠与未跟随全局的部分", TestComponentOwnLookAndOverrides, failures);
         Run("设置中心深色配色只作用于设置窗口", TestSettingsDarkPalette, failures);
@@ -8600,6 +8601,44 @@ internal static class Program
             {
                 Close(box);
             }
+        }
+    }
+
+    private static void TestFileBoxSectionLayoutSettingsToggle()
+    {
+        var groupId = Guid.NewGuid();
+        var first = new FileBoxState { Title = "甲", GroupId = groupId, IsActiveTab = true, GroupLayout = FileBoxGroupLayout.Sections };
+        var second = new FileBoxState { Title = "乙", GroupId = groupId, TabOrder = 1, GroupLayout = FileBoxGroupLayout.Sections };
+        var box = new FileBoxWindow([first, second]);
+        ShowAndPump(box);
+        var settings = CreateLinkedSettings(new DockState(), new TaskbarState(), new TopBarState(), () => [box]);
+        ShowAndPump(settings);
+        try
+        {
+            settings.ShowWidgetSettings(box);
+            Pump();
+            var toggle = Require<CheckBox>(settings, "FileBoxSectionLayoutCheckBox");
+            var hoverRow = Require<FrameworkElement>(settings, "FileBoxHoverSwitchTabsRow");
+            Assert(Require<FrameworkElement>(settings, "FileBoxSectionLayoutRow").Visibility == Visibility.Visible
+                && toggle.IsChecked == true && hoverRow.Visibility == Visibility.Collapsed,
+                "分区显示的分组应在设置里显示已打开的分区开关，并隐藏悬停标签自动切换");
+
+            toggle.IsChecked = false;
+            Pump();
+            Assert(first.GroupLayout == FileBoxGroupLayout.Tabs && second.GroupLayout == FileBoxGroupLayout.Tabs
+                && hoverRow.Visibility == Visibility.Visible
+                && Require<FrameworkElement>(box, "TabStripHost").Visibility == Visibility.Visible,
+                "关闭分区显示后整组改为标签页，并重新显示悬停标签自动切换");
+
+            toggle.IsChecked = true;
+            Pump();
+            Assert(first.GroupLayout == FileBoxGroupLayout.Sections && hoverRow.Visibility == Visibility.Collapsed,
+                "重新打开后整组恢复分区显示");
+        }
+        finally
+        {
+            settings.Close();
+            Close(box);
         }
     }
 

@@ -367,6 +367,9 @@ public partial class SettingsWindow
                     item.Click += (_, _) => AddWidget(kind);
                     menu.Items.Add(item);
                 }
+                var folderBox = new MenuItem { Header = "新建文件夹收纳盒…" };
+                folderBox.Click += (_, _) => AddFolderBox();
+                menu.Items.Add(folderBox);
                 menu.IsOpen = true;
             },
             margin: new Thickness(0, 0, 10, 10),
@@ -374,6 +377,25 @@ public partial class SettingsWindow
         tile.Name = "NewCardTile";
         AutomationProperties.SetName(tile, "新建卡片：待办、便签或文件收纳盒");
         return tile;
+    }
+
+    // A file box that shows a folder's contents: the folder is chosen first, so cancelling
+    // creates nothing.
+    private void AddFolderBox()
+    {
+        var dialog = new Microsoft.Win32.OpenFolderDialog { Title = "选择要在收纳盒里显示的文件夹" };
+        if (dialog.ShowDialog(this) != true
+            || string.IsNullOrWhiteSpace(dialog.FolderName)
+            || AddWidgetOnActiveScreen(NewWidgetKind.FileBox) is not FileBoxWindow box)
+        {
+            return;
+        }
+
+        BingLan.Core.Services.FolderViewRules.ShowFolder(box.State, dialog.FolderName);
+        box.ApplyWidgetTitle(BingLan.Core.Services.FolderViewRules.TitleFor(dialog.FolderName));
+        box.EnterFolderView();
+        RefreshComponentList(box);
+        ComponentSettingsStatusText.Text = $"已新建“{GetWidgetName(box)}”，显示文件夹内容";
     }
 
     private void ToggleBuiltInComponentFromTile(DesktopComponentSettingsEntry entry, bool visible)

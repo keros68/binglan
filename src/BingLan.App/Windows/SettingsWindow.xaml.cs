@@ -1804,7 +1804,12 @@ public partial class SettingsWindow : Window
             FileBoxEdgeDockCheckBox.IsEnabled = _maintenance.ToggleFileBoxEdgeDock is not null;
 
             FileBoxGroupTabsRow.Visibility = box.IsGrouped ? Visibility.Visible : Visibility.Collapsed;
-            FileBoxHoverSwitchTabsRow.Visibility = box.IsGrouped ? Visibility.Visible : Visibility.Collapsed;
+            FileBoxGroupTabsRow.Header = box.IsSectionLayout ? "分组分区" : "组合标签页";
+            FileBoxDetachTabButton.Content = box.IsSectionLayout ? "移出此分区" : "移出此页";
+            FileBoxSectionLayoutRow.Visibility = box.IsGrouped ? Visibility.Visible : Visibility.Collapsed;
+            FileBoxSectionLayoutCheckBox.IsChecked = box.IsSectionLayout;
+            // Sections have no tab strip, so hover switching does not apply to them.
+            FileBoxHoverSwitchTabsRow.Visibility = box.IsGrouped && !box.IsSectionLayout ? Visibility.Visible : Visibility.Collapsed;
             FileBoxHoverSwitchTabsCheckBox.IsChecked = box.State.HoverSwitchTabs;
             FileBoxGroupTabComboBox.Items.Clear();
             if (box.IsGrouped)
@@ -1939,6 +1944,21 @@ public partial class SettingsWindow : Window
             UpdateSelectedWidgetHeaderBarState(_selectedComponentEntry);
             UpdateComponentEntryNameInList(box, GetWidgetListDisplayName(box));
         }
+    }
+
+    private void FileBoxSectionLayout_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loadingViewMode || _selectedComponentEntry?.Window is not FileBoxWindow box || !box.IsGrouped)
+        {
+            return;
+        }
+
+        var sections = FileBoxSectionLayoutCheckBox.IsChecked == true;
+        box.SetGroupLayout(sections ? FileBoxGroupLayout.Sections : FileBoxGroupLayout.Tabs);
+        FileBoxGroupTabsRow.Header = sections ? "分组分区" : "组合标签页";
+        FileBoxDetachTabButton.Content = sections ? "移出此分区" : "移出此页";
+        FileBoxHoverSwitchTabsRow.Visibility = sections ? Visibility.Collapsed : Visibility.Visible;
+        ComponentSettingsStatusText.Text = sections ? "已改为分区显示" : "已改为标签页显示";
     }
 
     private void FileBoxHoverSwitchTabs_Changed(object sender, RoutedEventArgs e)

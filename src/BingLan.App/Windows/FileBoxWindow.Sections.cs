@@ -337,10 +337,18 @@ public partial class FileBoxWindow
 
     private void Section_DragLeave(object sender, DragEventArgs e)
     {
-        if ((sender as FrameworkElement)?.DataContext is SectionView section)
+        if (sender is not FrameworkElement { DataContext: SectionView section } element)
         {
-            section.SetDropTarget(false);
+            return;
         }
+        // Moving between the section's own children raises DragLeave too; keep the highlight
+        // while the pointer is still inside the section.
+        var position = e.GetPosition(element);
+        if (position.X >= 0 && position.Y >= 0 && position.X < element.ActualWidth && position.Y < element.ActualHeight)
+        {
+            return;
+        }
+        section.SetDropTarget(false);
     }
 
     // Mirrors TabButton_Drop: items from a box move into the section (Ctrl copies), files

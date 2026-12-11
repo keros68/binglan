@@ -9,7 +9,7 @@ public static class CardMotionRules
     public const int MinimumDurationMs = 120;
     public const int MaximumDurationMs = 200;
 
-    public static readonly TimeSpan FoldDuration = TimeSpan.FromMilliseconds(180);
+    public static readonly TimeSpan FoldDuration = TimeSpan.FromMilliseconds(120);
     public static readonly TimeSpan ItemDuration = TimeSpan.FromMilliseconds(150);
 
     /// <summary>条目滑入与滑出时的垂直位移，单位 DIP。</summary>

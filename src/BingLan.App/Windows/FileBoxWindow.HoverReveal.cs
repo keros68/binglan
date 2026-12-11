@@ -330,6 +330,8 @@ public partial class FileBoxWindow
         {
             BodySurface.BeginAnimation(OpacityProperty, null);
             BodySurface.Opacity = targetOpacity;
+            _revealFade++;
+            ReleaseRevealCache();
             return;
         }
 
@@ -340,6 +342,36 @@ public partial class FileBoxWindow
         {
             EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
         };
+        // Without a cache, fading the body redraws every tile into a layer on every frame of
+        // software rendering. The fold animation may already hold a cache of its own; it is
+        // left alone then.
+        if (BodySurface.CacheMode is null)
+        {
+            _revealCache = CardMotionAnimator.CreateMotionCache();
+            BodySurface.CacheMode = _revealCache;
+        }
+        // A newer fade replaces this one without raising Completed, so only the latest
+        // fade releases the cache.
+        var fade = ++_revealFade;
+        animation.Completed += (_, _) =>
+        {
+            if (fade == _revealFade)
+            {
+                ReleaseRevealCache();
+            }
+        };
         BodySurface.BeginAnimation(OpacityProperty, animation);
+    }
+
+    private System.Windows.Media.BitmapCache? _revealCache;
+    private int _revealFade;
+
+    private void ReleaseRevealCache()
+    {
+        if (_revealCache is not null && ReferenceEquals(BodySurface.CacheMode, _revealCache))
+        {
+            BodySurface.CacheMode = null;
+        }
+        _revealCache = null;
     }
 }
