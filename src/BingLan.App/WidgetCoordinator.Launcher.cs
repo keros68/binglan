@@ -126,6 +126,32 @@ public sealed partial class WidgetCoordinator
         ScheduleSave();
     }
 
+    private static readonly TimeSpan LauncherWarmUpDelay = TimeSpan.FromSeconds(6);
+
+    /// <summary>
+    /// Scans the Start menu once the desktop has settled after startup, off the UI thread, so
+    /// the first open of the overview card shows its apps at once instead of waiting about half
+    /// a second for the scan. Later opens reuse the cached list as before.
+    /// </summary>
+    private void ScheduleLauncherWarmUp()
+    {
+        var dispatcher = System.Windows.Application.Current?.Dispatcher;
+        if (dispatcher is null)
+        {
+            return;
+        }
+        var timer = new DispatcherTimer(DispatcherPriority.ApplicationIdle, dispatcher) { Interval = LauncherWarmUpDelay };
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            if (!_isExiting && !_exitRequested && _state.LauncherEnabled)
+            {
+                _ = ReadLauncherAppsAsync();
+            }
+        };
+        timer.Start();
+    }
+
     private Task<(DockPinnedApp Pin, string? Folder, string? Shortcut)[]> ReadLauncherAppsAsync()
     {
         var now = DateTimeOffset.Now;

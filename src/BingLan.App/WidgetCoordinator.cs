@@ -515,6 +515,7 @@ public sealed partial class WidgetCoordinator : IDisposable
         }
         _updater.Start();
         ScheduleIdleMemoryTrim(StartupMemoryTrimDelay);
+        ScheduleLauncherWarmUp();
     }
 
     private void OnReleaseFound(UpdateRelease release)
