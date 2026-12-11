@@ -25,6 +25,7 @@ public partial class FileBoxWindow
     private readonly ObservableCollection<SectionView> _sectionsBefore = [];
     private readonly ObservableCollection<SectionView> _sectionsAfter = [];
     private Point? _sectionTileDragStart;
+    private FileTile? _sectionTileDragSource;
     private string? _sectionSignature;
 
     /// <summary>Whether this group shows its members as stacked sections.</summary>
@@ -220,6 +221,7 @@ public partial class FileBoxWindow
             return;
         }
         _sectionTileDragStart = e.GetPosition(this);
+        _sectionTileDragSource = tile;
     }
 
     private void SectionTile_MouseRightButtonUp(object sender, MouseButtonEventArgs e)
@@ -255,10 +257,17 @@ public partial class FileBoxWindow
 
     private void SectionTile_PreviewMouseMove(object sender, MouseEventArgs e)
     {
+        // The tile pressed, not the one under the pointer now: a quick move can already be
+        // over a neighbour when the drag threshold is crossed.
         if (_sectionTileDragStart is not { } start
             || e.LeftButton != MouseButtonState.Pressed
-            || (sender as FrameworkElement)?.DataContext is not FileTile tile)
+            || _sectionTileDragSource is not { } tile)
         {
+            if (e.LeftButton != MouseButtonState.Pressed)
+            {
+                _sectionTileDragStart = null;
+                _sectionTileDragSource = null;
+            }
             return;
         }
         var position = e.GetPosition(this);
@@ -268,6 +277,7 @@ public partial class FileBoxWindow
             return;
         }
         _sectionTileDragStart = null;
+        _sectionTileDragSource = null;
         if (SectionOf(tile) is not { } section)
         {
             return;
@@ -298,7 +308,12 @@ public partial class FileBoxWindow
             ? payload.SourceBoxId != section.Tab.Id
             : e.Data.GetDataPresent(DataFormats.FileDrop);
         section.SetDropTarget(accepts);
-        e.Effects = accepts ? DragDropEffects.Link : DragDropEffects.None;
+        // Only an effect the source allows; the drop itself records a path either way. Move
+        // is never answered, so the source cannot take the original away after the drop.
+        e.Effects = !accepts ? DragDropEffects.None
+            : (e.AllowedEffects & DragDropEffects.Link) != 0 ? DragDropEffects.Link
+            : (e.AllowedEffects & DragDropEffects.Copy) != 0 ? DragDropEffects.Copy
+            : DragDropEffects.None;
         e.Handled = true;
     }
 
