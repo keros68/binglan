@@ -179,6 +179,107 @@
         </DataTemplate>
 
         <!-- 图标视图：大图标在上、名称在下，按宽度折行。 -->
+        <!-- 分区显示：非当前分区的只读磁贴。双击打开、右键切到该分区再弹标准菜单、可拖出文件；
+             尺寸与图标资源与普通磁贴相同。 -->
+        <DataTemplate x:Key="SectionTileTemplate">
+            <Border x:Name="SectionTile"
+                    Height="{DynamicResource FileTileHeight}"
+                    Margin="1.5"
+                    Padding="4,3,4,2"
+                    Background="Transparent"
+                    CornerRadius="{Binding ItemCornerRadius, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                    AutomationProperties.Name="{Binding Name}"
+                    AutomationProperties.HelpText="{Binding Path}"
+                    ToolTip="{Binding Path}"
+                    Tag="Interactive"
+                    MouseLeftButtonDown="SectionTile_MouseLeftButtonDown"
+                    MouseRightButtonUp="SectionTile_MouseRightButtonUp"
+                    PreviewMouseMove="SectionTile_PreviewMouseMove">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="{DynamicResource FileTileIconRow}"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <Image Width="{DynamicResource FileTileIconSize}"
+                           Height="{DynamicResource FileTileIconSize}"
+                           RenderOptions.BitmapScalingMode="HighQuality"
+                           Source="{Binding Icon}"
+                           Stretch="Uniform"/>
+                    <TextBlock Grid.Row="1" Margin="1,2,1,0"
+                               HorizontalAlignment="Center"
+                               Style="{StaticResource FramelessIconNameTextStyle}"
+                               FontSize="{DynamicResource FileTileNameFontSize}"
+                               LineStackingStrategy="BlockLineHeight"
+                               LineHeight="{DynamicResource FileTileNameLineHeight}"
+                               MaxHeight="{DynamicResource FileTileNameMaxHeight}"
+                               TextAlignment="Center"
+                               TextWrapping="Wrap"
+                               TextTrimming="CharacterEllipsis"
+                               Text="{Binding Name}"/>
+                </Grid>
+            </Border>
+            <DataTemplate.Triggers>
+                <Trigger SourceName="SectionTile" Property="IsMouseOver" Value="True">
+                    <Setter TargetName="SectionTile" Property="Background" Value="{DynamicResource WidgetSubtleControlBrush}"/>
+                </Trigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+
+        <DataTemplate x:Key="SectionHeaderTemplate">
+            <Grid Height="32" Background="Transparent">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <Button Width="24" Height="24" Padding="0"
+                        Style="{StaticResource WidgetHeaderToolButtonStyle}"
+                        Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                        Background="Transparent" BorderThickness="0"
+                        FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="10"
+                        Content="{Binding Chevron}"
+                        ToolTip="{Binding ChevronToolTip}"
+                        AutomationProperties.Name="{Binding ChevronToolTip}"
+                        Click="SectionChevron_Click"/>
+                <Border Grid.Column="1" Margin="6,0,0,0" Background="Transparent" Cursor="Hand"
+                        Tag="Interactive"
+                        ToolTip="{Binding TitleToolTip}"
+                        MouseLeftButtonUp="SectionTitle_MouseLeftButtonUp">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Border Width="3" Height="14" Margin="0,0,7,0" CornerRadius="1.5"
+                                Background="{Binding WidgetHeaderBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                                Visibility="{Binding ActiveMarkVisibility}"/>
+                        <TextBlock FontSize="{StaticResource CardFont.Body}" FontWeight="SemiBold"
+                                   Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                                   TextTrimming="CharacterEllipsis"
+                                   Text="{Binding Title}"/>
+                    </StackPanel>
+                </Border>
+                <TextBlock Grid.Column="2" Margin="0,0,6,0" VerticalAlignment="Center"
+                           FontSize="{StaticResource CardFont.Meta}"
+                           Foreground="{Binding WidgetSecondaryTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                           Text="{Binding CountText}"/>
+            </Grid>
+        </DataTemplate>
+
+        <DataTemplate x:Key="SectionTemplate">
+            <Border Margin="0,2,0,4" CornerRadius="8" Padding="0,0,0,2"
+                    Background="{Binding DropBackground}"
+                    AllowDrop="True"
+                    DragOver="Section_DragOver"
+                    DragLeave="Section_DragLeave"
+                    Drop="Section_Drop">
+                <StackPanel>
+                    <ContentPresenter Content="{Binding}" ContentTemplate="{StaticResource SectionHeaderTemplate}"/>
+                    <ItemsControl ItemsSource="{Binding Tiles}"
+                                  Focusable="False" IsTabStop="False"
+                                  ItemTemplate="{StaticResource SectionTileTemplate}"
+                                  ItemsPanel="{StaticResource FileTilePanelTemplate}"
+                                  Visibility="{Binding TilesVisibility}"/>
+                </StackPanel>
+            </Border>
+        </DataTemplate>
+
         <DataTemplate x:Key="FileTileTemplate">
             <Button Height="{DynamicResource FileTileHeight}"
                     Margin="1.5"
@@ -720,9 +821,20 @@
                             </Style.Triggers>
                         </Style>
                     </ScrollViewer.Style>
-                    <ItemsControl x:Name="FileList"
-                                  Focusable="False"
-                                  IsTabStop="False"/>
+                    <!-- 分区显示时，当前分区仍由 FileList 承载（全部操作照旧），其余分区按顺序排在上下；
+                         标签页显示时上下两组为空、当前分区标题隐藏，与原来一致。 -->
+                    <StackPanel x:Name="SectionStack">
+                        <ItemsControl x:Name="SectionsBefore" Focusable="False" IsTabStop="False"
+                                      ItemTemplate="{StaticResource SectionTemplate}"/>
+                        <ContentControl x:Name="ActiveSectionHeader" Focusable="False" IsTabStop="False"
+                                        ContentTemplate="{StaticResource SectionHeaderTemplate}"
+                                        Visibility="Collapsed"/>
+                        <ItemsControl x:Name="FileList"
+                                      Focusable="False"
+                                      IsTabStop="False"/>
+                        <ItemsControl x:Name="SectionsAfter" Focusable="False" IsTabStop="False"
+                                      ItemTemplate="{StaticResource SectionTemplate}"/>
+                    </StackPanel>
                 </ScrollViewer>
                 <StackPanel x:Name="FileBoxEmptyState"
                             Margin="{StaticResource CardSpace.EmptyMargin}"

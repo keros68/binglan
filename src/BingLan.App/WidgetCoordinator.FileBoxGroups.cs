@@ -448,7 +448,9 @@ public sealed partial class WidgetCoordinator
             .OrderBy(box => box.TabOrder)
             .ToList();
         target.SyncTabsFromStates(combined, activateBoxId: activateId);
-        target.SetOperationStatus($"已合并为 {combined.Count} 页分组收纳盒");
+        target.SetOperationStatus(target.IsSectionLayout
+            ? $"已合成分组收纳盒，{combined.Count} 个分区同时显示；可在标题栏右键取消“分区显示”改回标签页"
+            : $"已合并为 {combined.Count} 页分组收纳盒");
         NotifyMultiScreenUiChanged(refreshComponentList: false);
         _settingsWindow?.RefreshWidgetsAfterGroupChange(target);
         SaveNow();

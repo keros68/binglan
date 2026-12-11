@@ -316,6 +316,16 @@ public partial class FileBoxWindow : WidgetWindowBase
             Visibility = Visibility.Collapsed
         };
 
+        var sectionLayout = new System.Windows.Controls.MenuItem
+        {
+            Header = "分区显示（各分类同时可见）",
+            IsCheckable = true,
+            Visibility = Visibility.Collapsed
+        };
+        sectionLayout.Click += (_, _) => SetGroupLayout(sectionLayout.IsChecked
+            ? FileBoxGroupLayout.Sections
+            : FileBoxGroupLayout.Tabs);
+
         var showFolder = new System.Windows.Controls.MenuItem
         {
             Header = "改为显示文件夹内容…",
@@ -360,7 +370,12 @@ public partial class FileBoxWindow : WidgetWindowBase
 
             var groupedVisibility = IsGrouped ? Visibility.Visible : Visibility.Collapsed;
             groupSeparator.Visibility = groupedVisibility;
-            hoverSwitch.Visibility = groupedVisibility;
+            sectionLayout.Visibility = groupedVisibility;
+            sectionLayout.IsChecked = IsSectionLayout;
+            // 分区显示没有标签条，悬停切换无从谈起；删除与移出改叫“分区”。
+            hoverSwitch.Visibility = IsGrouped && !IsSectionLayout ? Visibility.Visible : Visibility.Collapsed;
+            detachTab.Header = IsSectionLayout ? "移出当前分区" : "移出当前标签";
+            deleteTab.Header = IsSectionLayout ? "删除当前分区…（不删文件）" : "删除当前标签…";
             hoverSwitch.IsChecked = State.HoverSwitchTabs;
             detachTab.Visibility = groupedVisibility;
             splitGroup.Visibility = groupedVisibility;
@@ -374,6 +389,7 @@ public partial class FileBoxWindow : WidgetWindowBase
         menu.Items.Add(stopFolder);
         menu.Items.Add(mergeInto);
         menu.Items.Add(groupSeparator);
+        menu.Items.Add(sectionLayout);
         menu.Items.Add(hoverSwitch);
         menu.Items.Add(detachTab);
         menu.Items.Add(splitGroup);
@@ -3428,9 +3444,11 @@ public partial class FileBoxWindow : WidgetWindowBase
     private void RefreshCount()
     {
         CountText.Text = CardFoldSummaryRules.FormatFileBoxSummary(_items.Count);
+        RefreshActiveSectionHeader();
         RefreshCollapsedSummary();
         RefreshTabStripItems();
-        var isEmpty = _items.Count == 0;
+        // 分区显示时空分区只显示标题，不在整盒中间浮出“拖到这里”的提示。
+        var isEmpty = _items.Count == 0 && !IsSectionLayout;
         var becameEmpty = isEmpty && FileBoxEmptyState.Visibility != Visibility.Visible;
         FileBoxEmptyState.Visibility = isEmpty ? Visibility.Visible : Visibility.Collapsed;
         CountText.Visibility = isEmpty ? Visibility.Collapsed : Visibility.Visible;
