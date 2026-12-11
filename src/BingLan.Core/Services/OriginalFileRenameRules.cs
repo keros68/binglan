@@ -369,6 +369,57 @@ public static class OriginalFileRenameRules
     }
 
     /// <summary>
+    /// Writes resolved external renames into the boxes, deeper paths first: rewriting a folder
+    /// also moves the paths inside it, so a file renamed together with its folder
+    /// (A\x → B\y while A → B) must be rewritten before the folder turns its old path into B\x.
+    /// </summary>
+    public static void ApplyExternalRenames(
+        IEnumerable<FileBoxState> boxes,
+        IReadOnlyList<(string OldPath, string NewPath)> rewrites)
+    {
+        ArgumentNullException.ThrowIfNull(boxes);
+        ArgumentNullException.ThrowIfNull(rewrites);
+        var boxList = boxes as IReadOnlyCollection<FileBoxState> ?? boxes.ToList();
+        foreach (var (oldPath, newPath) in DeepestFirst(rewrites))
+        {
+            RewritePaths(boxList, oldPath, newPath);
+        }
+    }
+
+    /// <summary>
+    /// Moves keys that lie inside a renamed folder along with it, in the order
+    /// <see cref="ApplyExternalRenames"/> uses, so an unfinished chain kept under its mapped
+    /// path is still found after the folder holding that path was rewritten.
+    /// </summary>
+    public static IReadOnlyDictionary<string, T> MoveKeys<T>(
+        IReadOnlyDictionary<string, T> entries,
+        IReadOnlyList<(string OldPath, string NewPath)> rewrites)
+    {
+        ArgumentNullException.ThrowIfNull(entries);
+        ArgumentNullException.ThrowIfNull(rewrites);
+        var moved = entries.ToDictionary(pair => SamePathKey(pair.Key), pair => pair.Value, StringComparer.OrdinalIgnoreCase);
+        foreach (var (oldPath, newPath) in DeepestFirst(rewrites))
+        {
+            var source = SamePathKey(oldPath);
+            var target = SamePathKey(newPath);
+            foreach (var key in moved.Keys.ToList())
+            {
+                if (Rebase(key, source, target) is { } next && !string.Equals(next, key, StringComparison.Ordinal))
+                {
+                    var value = moved[key];
+                    moved.Remove(key);
+                    moved[next] = value;
+                }
+            }
+        }
+        return moved;
+    }
+
+    private static IEnumerable<(string OldPath, string NewPath)> DeepestFirst(
+        IReadOnlyList<(string OldPath, string NewPath)> rewrites) =>
+        rewrites.OrderByDescending(rewrite => SamePathKey(rewrite.OldPath).Length);
+
+    /// <summary>
     /// Counts carry rounds per unfinished mapped path. A path still unfinished after
     /// <see cref="MaxRenameCarryRounds"/> rounds is dropped and left to the gone-mapping
     /// sweep; other paths keep their own count, so a stuck chain never takes the protection

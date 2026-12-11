@@ -93,12 +93,21 @@ public sealed partial class WidgetCoordinator
             return;
         }
 
+        if (rewrites.Count > 0)
+        {
+            CaptureAll();
+            OriginalFileRenameRules.ApplyExternalRenames(_state.FileBoxes, rewrites);
+        }
+
         // A second rename can land between taking a batch and checking the disk: a→b is
         // seen while b is already c. Remember that the mapping reached b, so the next batch,
-        // with b→c, continues from b and ends at c.
-        _renameCarryRounds = OriginalFileRenameRules.NextCarryRounds(_renameCarryRounds, unfinished.Keys);
+        // with b→c, continues from b and ends at c. Keys inside a folder renamed in this
+        // batch move with it.
+        var ends = OriginalFileRenameRules.MoveKeys(unfinished, rewrites);
+        _renameCarryRounds = OriginalFileRenameRules.NextCarryRounds(
+            OriginalFileRenameRules.MoveKeys(_renameCarryRounds, rewrites), ends.Keys);
         _renamesInFlight = new HashSet<string>(_renameCarryRounds.Keys, StringComparer.OrdinalIgnoreCase);
-        _renameEnds = unfinished
+        _renameEnds = ends
             .Where(pair => _renamesInFlight.Contains(pair.Key))
             .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.OrdinalIgnoreCase);
         if (_renamesInFlight.Count > 0)
@@ -110,11 +119,6 @@ public sealed partial class WidgetCoordinator
             return;
         }
 
-        CaptureAll();
-        foreach (var (oldPath, newPath) in rewrites)
-        {
-            OriginalFileRenameRules.RewritePaths(_state.FileBoxes, oldPath, newPath);
-        }
         foreach (var window in _windows.OfType<FileBoxWindow>())
         {
             window.ReloadAfterOriginalRename();

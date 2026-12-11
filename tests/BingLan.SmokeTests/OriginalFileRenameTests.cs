@@ -114,6 +114,37 @@ public static class OriginalFileRenameTests
         Batch((@"C:\E\b.txt", @"C:\E\c.txt"));
         Assert(mappedNow[0] == @"C:\E\c.txt", $"大批改名后仍应跟到最后的名字，实际 {mappedNow[0]}");
 
+        // 文件夹与里面的文件同批改名：走真实回写流程，里面的文件要跟到新名字，不能被文件夹改写成旧文件名。
+        var folderBox = new FileBoxState();
+        folderBox.Items.Add(new FileMappingState { Path = @"C:\F\A" });
+        folderBox.AutoCollectExcludedPaths.Add(@"C:\F\A\x.txt");
+        var folderDisk = new HashSet<string>([@"C:\F\B", @"C:\F\B\y.txt"], StringComparer.OrdinalIgnoreCase);
+        (string, string)[] folderBatch = [(@"C:\F\A", @"C:\F\B"), (@"C:\F\B\x.txt", @"C:\F\B\y.txt")];
+        var folderRewrites = OriginalFileRenameRules.ResolveExternalRenames(folderBatch,
+            [@"C:\F\A", @"C:\F\A\x.txt"], new Dictionary<string, string>(), folderDisk.Contains, out var folderLeft);
+        OriginalFileRenameRules.ApplyExternalRenames([folderBox], folderRewrites);
+        Assert(folderBox.Items.Single().Path == @"C:\F\B"
+            && folderBox.AutoCollectExcludedPaths.SequenceEqual([@"C:\F\B\y.txt"]) && folderLeft.Count == 0,
+            $"文件夹与里面文件同批改名后应分别跟到 B 与 B\\y.txt，实际 {string.Join("、", folderBox.AutoCollectExcludedPaths)}");
+
+        // 跨批：里面的文件这批还没到终点，未完成记录的键要随文件夹一起移动，下一批才能接上。
+        folderBox.Items[0].Path = @"C:\G\A";
+        folderBox.AutoCollectExcludedPaths.Clear();
+        folderBox.AutoCollectExcludedPaths.Add(@"C:\G\A\x.txt");
+        folderDisk = new HashSet<string>([@"C:\G\B", @"C:\G\B\z.txt"], StringComparer.OrdinalIgnoreCase);
+        var crossRewrites = OriginalFileRenameRules.ResolveExternalRenames(
+            [(@"C:\G\A", @"C:\G\B"), (@"C:\G\B\x.txt", @"C:\G\B\y.txt")],
+            [@"C:\G\A", @"C:\G\A\x.txt"], new Dictionary<string, string>(), folderDisk.Contains, out var crossLeft);
+        OriginalFileRenameRules.ApplyExternalRenames([folderBox], crossRewrites);
+        var crossEnds = OriginalFileRenameRules.MoveKeys(crossLeft, crossRewrites);
+        Assert(crossEnds.TryGetValue(@"C:\G\B\x.txt", out var crossEnd) && crossEnd == @"C:\G\B\y.txt",
+            "未完成记录的键应随文件夹移到 B\\x.txt");
+        var crossNext = OriginalFileRenameRules.ResolveExternalRenames([(@"C:\G\B\y.txt", @"C:\G\B\z.txt")],
+            [@"C:\G\B", .. folderBox.AutoCollectExcludedPaths], crossEnds, folderDisk.Contains, out _);
+        OriginalFileRenameRules.ApplyExternalRenames([folderBox], crossNext);
+        Assert(folderBox.AutoCollectExcludedPaths.SequenceEqual([@"C:\G\B\z.txt"]),
+            $"下一批应接着跟到 B\\z.txt，实际 {string.Join("、", folderBox.AutoCollectExcludedPaths)}");
+
         // 续查次数按路径各算各的：旧链用完次数后，新出现的未完成链仍受保护。
         var rounds = (IReadOnlyDictionary<string, int>)new Dictionary<string, int>();
         for (var i = 0; i < OriginalFileRenameRules.MaxRenameCarryRounds; i++)
