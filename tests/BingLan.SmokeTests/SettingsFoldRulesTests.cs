@@ -87,6 +87,7 @@ internal static class SettingsFoldRulesTests
             ("RecommendedClearLookRow", SettingsFoldRules.AppearanceMoreFold),
             ("ItemSurfacePanel", SettingsFoldRules.AppearanceMoreFold),
             ("CardShadowSelector", SettingsFoldRules.AppearanceMoreFold),
+            ("LitRimCheckBox", SettingsFoldRules.AppearanceMoreFold),
             ("CardSpacingSelector", SettingsFoldRules.AppearanceMoreFold),
             ("GridSnapCheckBox", SettingsFoldRules.AppearanceMoreFold),
             ("HeaderToolsOnHoverCheckBox", SettingsFoldRules.AppearanceMoreFold),

@@ -71,6 +71,7 @@ public static class ThemeRules
             CardShadow = state.Style.CardShadow,
             CardSpacing = state.Style.CardSpacing,
             GridSnap = state.Style.GridSnap,
+            LitRim = state.Style.LitRim,
             Motion = state.Style.Motion,
             TaskbarMaterial = state.Taskbar.Mode switch
             {
@@ -193,6 +194,10 @@ public static class ThemeRules
         style.CardShadow = tokens.CardShadow;
         style.CardSpacing = tokens.CardSpacing;
         style.GridSnap = tokens.GridSnap;
+        if (tokens.LitRim is { } litRim)
+        {
+            style.LitRim = litRim;
+        }
         style.Motion = tokens.Motion;
         if (tokens.Glass is { } glass)
         {

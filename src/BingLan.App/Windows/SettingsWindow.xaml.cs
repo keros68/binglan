@@ -2729,6 +2729,7 @@ public partial class SettingsWindow : Window
             CardSpacingSelector.SelectedItem = spacing;
             var style = _maintenance.Style;
             GridSnapCheckBox.IsChecked = style.GridSnap;
+            LitRimCheckBox.IsChecked = style.LitRim;
             GlassLightRadio.IsChecked = style.Glass == GlassMode.Light;
             GlassDarkRadio.IsChecked = style.Glass == GlassMode.Dark;
             GlassClearRadio.IsChecked = style.Glass == GlassMode.Clear;
@@ -2941,6 +2942,17 @@ public partial class SettingsWindow : Window
         }
 
         _maintenance.Style.GridSnap = GridSnapCheckBox.IsChecked == true;
+        _maintenance.ApplyStyle();
+    }
+
+    private void LitRimCheckBox_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loadingStyle || LitRimCheckBox is null)
+        {
+            return;
+        }
+
+        _maintenance.Style.LitRim = LitRimCheckBox.IsChecked == true;
         _maintenance.ApplyStyle();
     }
 

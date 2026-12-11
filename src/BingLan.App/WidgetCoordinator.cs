@@ -3537,6 +3537,7 @@ public sealed partial class WidgetCoordinator : IDisposable
     {
         WidgetWindowBase.CardSpacingDip = _state.Style.CardSpacing;
         WidgetWindowBase.GridSnapEnabled = _state.Style.GridSnap;
+        WidgetWindowBase.LitRimEnabled = _state.Style.LitRim;
         ApplyItemSurface();
         IceBlueDockWindow.Motion = _state.Style.Motion;
         CardMotionAnimator.Motion = _state.Style.Motion;

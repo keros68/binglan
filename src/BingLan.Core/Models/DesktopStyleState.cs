@@ -105,6 +105,12 @@ public sealed class DesktopStyleState
     /// </summary>
     public bool GridSnap { get; set; }
 
+    /// <summary>
+    /// Whether cards draw a lit ice-blue rim: a bright top edge fading into a faint tint, inside
+    /// the card's own border. Off by default; clear cards and high contrast never show it.
+    /// </summary>
+    public bool LitRim { get; set; }
+
     public MotionLevel Motion { get; set; } = MotionLevel.Standard;
 
     public GlassMode Glass { get; set; } = GlassMode.Light;
@@ -161,6 +167,7 @@ public sealed class DesktopStyleState
         CardShadow = CardShadow,
         CardSpacing = CardSpacing,
         GridSnap = GridSnap,
+        LitRim = LitRim,
         Motion = Motion,
         Glass = Glass,
         Palette = Palette,

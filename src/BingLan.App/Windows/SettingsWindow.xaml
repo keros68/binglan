@@ -2674,6 +2674,9 @@
                                     <ComboBoxItem Content="明显" Tag="Strong"/>
                                 </ComboBox>
                             </local:SettingsRow>
+                            <local:SettingsRow Header="亮边" Description="卡片边缘一道冰蓝亮光；透明卡片不显示" local:SettingsSearch.Keywords="边框 高光 描边 玻璃">
+                                <CheckBox x:Name="LitRimCheckBox" AutomationProperties.Name="亮边" Style="{StaticResource ToggleSwitchStyle}" Checked="LitRimCheckBox_Changed" Unchecked="LitRimCheckBox_Changed"/>
+                            </local:SettingsRow>
                             <local:SettingsRow Header="卡片间自动留白" local:SettingsSearch.Keywords="吸附间距 间距 磁吸">
                                 <ComboBox x:Name="CardSpacingSelector" Width="150" AutomationProperties.Name="卡片间自动留白" SelectionChanged="StyleSelector_SelectionChanged">
                                     <ComboBoxItem Content="紧凑（8）" Tag="8"/>

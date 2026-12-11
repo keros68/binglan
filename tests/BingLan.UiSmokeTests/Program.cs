@@ -314,7 +314,7 @@ internal static class Program
         Run("原文件删除后映射自动从分组盒清除", TestFileMappingWatchClearsDeletedMapping, failures);
         Run("桌面新文件触发自动收纳，非桌面目录不触发", TestFileMappingWatchImportTrigger, failures);
         Run("分组盒自动刷新开关默认关闭并按需写回", TestFileBoxAutomationToggle, failures);
-        Run("网格对齐开关默认关闭并写回整体风格", TestGridSnapToggle, failures);
+        Run("网格对齐与亮边开关默认关闭并写回整体风格", TestGridSnapToggle, failures);
         Run("待办关联文件拖放、移除与临期高亮", TestTodoLinkedFilesAndDueSoon, failures);
         Run("桌面分组盒显示名称与盒间转移", TestFileBoxRenameAndTransfer, failures);
         Run("分组盒删除原文件：默认关闭、确认后移到回收站", TestFileBoxDeleteOriginal, failures);
@@ -3897,6 +3897,15 @@ internal static class Program
             toggle.IsChecked = false;
             Pump();
             Assert(!style.GridSnap && applied == 2, "取消勾选后应关闭网格对齐");
+
+            var rim = Require<CheckBox>(window, "LitRimCheckBox");
+            Assert(rim.IsChecked == false && !style.LitRim, "亮边应默认关闭");
+            rim.IsChecked = true;
+            Pump();
+            Assert(style.LitRim && applied == 3, "勾选后应开启亮边并立即应用");
+            rim.IsChecked = false;
+            Pump();
+            Assert(!style.LitRim && applied == 4, "取消勾选后应关闭亮边");
         }
         finally
         {

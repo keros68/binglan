@@ -52,6 +52,9 @@ public sealed class ThemeStyleTokens
     /// <summary>Whether imported layouts align cards to the desktop grid; off in older packages.</summary>
     public bool GridSnap { get; set; }
 
+    /// <summary>Whether cards draw the lit rim; null in older packages leaves the importer's choice intact.</summary>
+    public bool? LitRim { get; set; }
+
     public MotionLevel Motion { get; set; } = MotionLevel.Standard;
     public TaskbarMaterial TaskbarMaterial { get; set; } = TaskbarMaterial.SystemDefault;
 

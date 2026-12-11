@@ -78,6 +78,7 @@ public static class SettingsFoldRules
         ["ItemSurfaceDarkRadio"] = AppearanceMoreFold,
         ["ItemSurfaceStrengthSlider"] = AppearanceMoreFold,
         ["CardShadowSelector"] = AppearanceMoreFold,
+        ["LitRimCheckBox"] = AppearanceMoreFold,
         ["CardSpacingSelector"] = AppearanceMoreFold,
         ["GridSnapCheckBox"] = AppearanceMoreFold,
         ["HeaderToolsOnHoverCheckBox"] = AppearanceMoreFold,
