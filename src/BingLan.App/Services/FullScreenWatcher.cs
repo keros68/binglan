@@ -412,8 +412,63 @@ internal sealed class FullScreenWatcher : IDisposable
     }
 
     internal static bool IsGameLikeFullScreen(nint window, nint targetMonitor = 0) =>
-        IsFullScreen(window, targetMonitor, excludeMaximized: true)
-        && IsGameLikeFullScreenChrome(window);
+        (IsFullScreen(window, targetMonitor, excludeMaximized: true) && IsGameLikeFullScreenChrome(window))
+        || IsBorderlessWorkAreaGame(window, targetMonitor);
+
+    /// <summary>A borderless game window filling the work area; see <see cref="DockVacateRules.IsBorderlessWorkAreaGame"/>.</summary>
+    private static bool IsBorderlessWorkAreaGame(nint window, nint targetMonitor)
+    {
+        if (window == 0 || DockNativeMethods.IsIconic(window) || !DockNativeMethods.IsWindowVisible(window))
+        {
+            return false;
+        }
+        var style = (long)NativeMethods.GetWindowLongPtr(window, NativeMethods.GwlStyle);
+        var exStyle = NativeMethods.GetExStyleOf(window);
+        var hasCaption = (style & NativeMethods.WsCaption) != 0;
+        var isToolOrOverlay = (exStyle & (NativeMethods.WsExToolWindow | NativeMethods.WsExTransparent)) != 0;
+        var isZoomed = DockNativeMethods.IsZoomed(window);
+        if (hasCaption || isToolOrOverlay || isZoomed)
+        {
+            return false;
+        }
+        DockNativeMethods.GetWindowThreadProcessId(window, out var processId);
+        if (processId == 0 || processId == (uint)Environment.ProcessId)
+        {
+            return false;
+        }
+        var className = new StringBuilder(64);
+        DockNativeMethods.GetClassNameW(window, className, className.Capacity);
+        var surfaceClass = className.ToString();
+        if (ShellSurfaceWindows.IsShellSurface(surfaceClass) || DesktopSurfaceWatcher.IsDesktopViewWindow(window, surfaceClass))
+        {
+            return false;
+        }
+        if (DockNativeMethods.DwmGetWindowAttribute(
+                window,
+                DockNativeMethods.DwmwaExtendedFrameBounds,
+                out DockNativeMethods.NativeRect bounds,
+                Marshal.SizeOf<DockNativeMethods.NativeRect>()) != 0
+            && !DockNativeMethods.GetWindowRect(window, out bounds))
+        {
+            return false;
+        }
+        var monitor = DockNativeMethods.MonitorFromWindow(window, DockNativeMethods.MonitorDefaultToNearest);
+        var info = new DockNativeMethods.MonitorInfo
+        {
+            Size = (uint)Marshal.SizeOf<DockNativeMethods.MonitorInfo>(),
+            DeviceName = string.Empty
+        };
+        return monitor != 0
+            && (targetMonitor == 0 || targetMonitor == monitor)
+            && DockNativeMethods.GetMonitorInfoW(monitor, ref info)
+            && DockVacateRules.IsBorderlessWorkAreaGame(
+                DockVacateRules.CoversMonitor(
+                    new PixelRect(bounds.Left, bounds.Top, bounds.Right, bounds.Bottom),
+                    new PixelRect(info.WorkArea.Left, info.WorkArea.Top, info.WorkArea.Right, info.WorkArea.Bottom)),
+                isZoomed,
+                hasCaption,
+                isToolOrOverlay);
+    }
 
     /// <summary>
     /// Returns true when <paramref name="foregroundWindow"/> itself is a true full-screen

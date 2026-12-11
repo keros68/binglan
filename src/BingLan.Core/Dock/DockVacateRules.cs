@@ -143,6 +143,31 @@ public static class DockVacateRules
     /// without standard resizable chrome (unless explicitly topmost) counts as truly
     /// full-screen and keeps the dock fully out of sight.
     /// </summary>
+    /// <summary>
+    /// A borderless game window that fills the work area instead of the whole monitor (the
+    /// "windowed full screen" of many games while the taskbar stays). It counts as a
+    /// full-screen game: no caption at all, not maximized (maximized apps report that), not a
+    /// tool or overlay window. Normal apps that fill the work area are maximized or have a
+    /// caption, so they keep the normal Dock and top bar behaviour.
+    /// </summary>
+    public static bool IsBorderlessWorkAreaGame(
+        bool coversWorkArea,
+        bool isZoomed,
+        bool hasCaption,
+        bool isToolOrOverlayWindow) =>
+        coversWorkArea && !isZoomed && !hasCaption && !isToolOrOverlayWindow;
+
+    /// <summary>
+    /// How long after the Dock appears from hiding its buttons ignore presses. A click aimed at
+    /// the window under the pointer (a game pushing the pointer to the screen edge) would
+    /// otherwise land on the Dock that just slid in under it and open an app.
+    /// </summary>
+    public static readonly TimeSpan RevealClickGuard = TimeSpan.FromMilliseconds(400);
+
+    public static bool IgnoresPressAfterReveal(long revealedAtTicks, long nowTicks) =>
+        revealedAtTicks > 0 && nowTicks - revealedAtTicks >= 0
+        && nowTicks - revealedAtTicks < (long)RevealClickGuard.TotalMilliseconds;
+
     public static bool IsTrueFullScreen(
         bool coversMonitor,
         bool foregroundIsZoomed,

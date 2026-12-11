@@ -112,6 +112,7 @@ Run("Dock 悬停预览高 DPI 最小化标题栏存根阈值过滤", TestDockPre
 Run("Dock 后台进程扫描退避规则：无变化递增至 10 秒，有活动立即回落 2 秒", TestDockBackgroundScanBackoffRules);
 Run("Dock 控制中心磁贴：默认 8 项、增删排序与上限、未知项丢弃", TestDockControlCenterTiles);
 Run("Dock 小组件：占格、音乐收起延迟、歌名与时间文字", TestDockWidgets);
+Run("游戏防误触：盖满工作区的无边框窗口算全屏游戏，Dock 刚弹出时不接点击", TestGameGuards);
 
 if (failures.Count > 0)
 {
@@ -5419,6 +5420,23 @@ static void AssertThrows<TException>(Action action, string message)
     }
 
     throw new InvalidOperationException(message);
+}
+
+static void TestGameGuards()
+{
+    Assert(DockVacateRules.IsBorderlessWorkAreaGame(coversWorkArea: true, isZoomed: false, hasCaption: false, isToolOrOverlayWindow: false),
+        "盖满工作区、没有标题栏、没最大化的窗口按全屏游戏处理");
+    Assert(!DockVacateRules.IsBorderlessWorkAreaGame(true, isZoomed: true, hasCaption: false, isToolOrOverlayWindow: false),
+        "最大化的无边框软件仍按普通窗口处理");
+    Assert(!DockVacateRules.IsBorderlessWorkAreaGame(true, false, hasCaption: true, isToolOrOverlayWindow: false),
+        "有标题栏的窗口不算游戏");
+    Assert(!DockVacateRules.IsBorderlessWorkAreaGame(true, false, false, isToolOrOverlayWindow: true),
+        "工具窗口或穿透的覆盖层不算游戏");
+    Assert(!DockVacateRules.IsBorderlessWorkAreaGame(false, false, false, false), "没盖满工作区的窗口不算游戏");
+    Assert(DockVacateRules.IgnoresPressAfterReveal(revealedAtTicks: 10_000, nowTicks: 10_150), "Dock 刚弹出时的按键不生效");
+    Assert(!DockVacateRules.IgnoresPressAfterReveal(10_000, 10_000 + (long)DockVacateRules.RevealClickGuard.TotalMilliseconds),
+        "过了防误触时间后按键照常");
+    Assert(!DockVacateRules.IgnoresPressAfterReveal(0, 150), "从未弹出过时不拦截");
 }
 
 static void TestDockWidgets()

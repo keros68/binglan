@@ -1064,6 +1064,7 @@ public sealed partial class WidgetCoordinator : IDisposable
             _fullScreenWatcher.IsGameLikeFullScreenInFront,
             _fullScreenWatcher.VisibleFullScreenMonitors);
         SyncGlobalHotkeys();
+        _ = SyncDesktopDoubleClickWatcher();
 
         if (_deferredGameModeTaskbarRestore
             && _gameModeActive
@@ -3340,9 +3341,12 @@ public sealed partial class WidgetCoordinator : IDisposable
 
     private string SyncDesktopDoubleClickWatcher()
     {
+        // Raw mouse input wakes this process on every mouse move; a full-screen game (where the
+        // desktop cannot be double-clicked anyway) stops it like the manual game mode does.
         var shouldRun = !_isExiting
             && !_exitRequested
             && !_gameModeActive
+            && !_fullScreenWatcher.IsGameLikeFullScreenInFront
             && _state.DoubleClickDesktopToToggleIcons == true
             && IsCleanDesktopAvailable();
         if (!shouldRun)

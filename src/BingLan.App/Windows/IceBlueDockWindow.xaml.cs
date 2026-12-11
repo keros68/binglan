@@ -218,6 +218,8 @@ public partial class IceBlueDockWindow : Window
         _launchCooldown = _runtime.LaunchCooldown;
         _style = style ?? new DesktopStyleState();
         InitializeComponent();
+        PreviewMouseDown += OnRevealGuardPreviewMouseDown;
+        PreviewMouseUp += OnRevealGuardPreviewMouseUp;
         _windowPreview = new DockWindowPreviewController(
             this,
             () => _state.HoverWindowPreview && !_closing && !_trueFullScreenForeground
@@ -4560,6 +4562,33 @@ public partial class IceBlueDockWindow : Window
         _appBar is { Monitor: { } monitor } appBar
         && TaskbarEdgeGuard.IsVisibleTaskbarOverlapping(monitor, appBar.Bounds);
 
+    private long _revealedAt;
+    private bool _swallowingRevealPress;
+
+    /// <summary>
+    /// Presses that arrive right after the Dock slid in from hiding were aimed at whatever was
+    /// under the pointer before; they do nothing, and neither does their release.
+    /// </summary>
+    private void OnRevealGuardPreviewMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (DockVacateRules.IgnoresPressAfterReveal(_revealedAt, Environment.TickCount64))
+        {
+            _swallowingRevealPress = true;
+            e.Handled = true;
+        }
+    }
+
+    private void OnRevealGuardPreviewMouseUp(object sender, MouseButtonEventArgs e)
+    {
+        if (_swallowingRevealPress)
+        {
+            _swallowingRevealPress = Mouse.LeftButton == MouseButtonState.Pressed
+                || Mouse.RightButton == MouseButtonState.Pressed
+                || Mouse.MiddleButton == MouseButtonState.Pressed;
+            e.Handled = true;
+        }
+    }
+
     private void ShowDock()
     {
         if (_closing || _suppressedBySystemMenu)
@@ -4568,6 +4597,10 @@ public partial class IceBlueDockWindow : Window
         }
 
         var expanding = _hiddenBySmartHide || !IsVisible || _morph.IsCollapsing;
+        if (_hiddenBySmartHide || !IsVisible)
+        {
+            _revealedAt = Environment.TickCount64;
+        }
         _hiddenBySmartHide = false;
         if (_morph.IsCollapsing)
         {
