@@ -57,6 +57,31 @@ public sealed class AppBarReservationState
             && strip.Bottom <= monitorBounds.Bottom;
     }
 
+    /// <summary>
+    /// Whether the monitor a bar was placed on no longer matches what Windows reports now:
+    /// the device is gone, or it reports other bounds or another DPI. After switching from a
+    /// laptop screen to an external one, the work-area notice can arrive after the bar was
+    /// placed with the in-between monitor state; placing it again from that snapshot would
+    /// leave it at the old screen's height.
+    /// </summary>
+    public static bool IsSnapshotStale(
+        string deviceName,
+        PixelRect bounds,
+        uint dpi,
+        IEnumerable<(string DeviceName, PixelRect Bounds, uint Dpi)> current)
+    {
+        ArgumentNullException.ThrowIfNull(current);
+        foreach (var candidate in current)
+        {
+            if (string.Equals(candidate.DeviceName, deviceName, StringComparison.OrdinalIgnoreCase))
+            {
+                return candidate.Bounds != bounds || candidate.Dpi != dpi;
+            }
+        }
+
+        return true;
+    }
+
     public static bool HasMonitorTargetChanged(
         string? previousDeviceName,
         PixelRect previousBounds,

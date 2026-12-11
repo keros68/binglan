@@ -124,10 +124,11 @@ public sealed partial class WidgetCoordinator
         {
             DockEnableMode = dockShown ? ScreenSurfaceEnableMode.Enabled : ScreenSurfaceEnableMode.Disabled,
             TopBarEnableMode = topBarShown ? ScreenSurfaceEnableMode.Enabled : ScreenSurfaceEnableMode.Disabled,
-            DockEdge = sourcePreferences?.DockEdge ?? _state.Dock.Edge,
-            DockVisibilityMode = sourcePreferences?.DockVisibilityMode ?? _state.Dock.VisibilityMode,
-            TopBarVisibilityMode = sourcePreferences?.TopBarVisibilityMode ?? _state.TopBar.VisibilityMode,
-            TopBarHeight = sourcePreferences?.TopBarHeight ?? _state.TopBar.Height
+            // 主屏没有单独设置时副屏同样跟随全局，之后在 Dock、顶栏页面改的全局设置对两块屏都生效。
+            DockEdge = sourcePreferences?.DockEdge,
+            DockVisibilityMode = sourcePreferences?.DockVisibilityMode,
+            TopBarVisibilityMode = sourcePreferences?.TopBarVisibilityMode,
+            TopBarHeight = sourcePreferences?.TopBarHeight
         });
 
         multiScreen.IsEnabled = true;

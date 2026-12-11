@@ -1001,6 +1001,35 @@ public partial class FocusWidgetWindow : WidgetWindowBase
         _onStateMutated?.Invoke(this);
     }
 
+    /// <summary>
+    /// Puts the two opt-in alert switches on the card itself, so a timer that ends behind other
+    /// windows can be made noticeable without hunting through settings. Both stay off by default.
+    /// </summary>
+    protected override void PopulateContextMenu(ContextMenu menu)
+    {
+        // The base builds the menu before this class's fields are set: read state only on open.
+        var topMost = new MenuItem { Header = "到期临时浮起 8 秒", IsCheckable = true };
+        topMost.Click += (_, _) =>
+        {
+            _focus.AlertTopMost = topMost.IsChecked;
+            _onStateMutated?.Invoke(this);
+        };
+        var sound = new MenuItem { Header = "到期提示音", IsCheckable = true };
+        sound.Click += (_, _) =>
+        {
+            _focus.AlertSound = sound.IsChecked;
+            _onStateMutated?.Invoke(this);
+        };
+        menu.Opened += (_, _) =>
+        {
+            topMost.IsChecked = _focus.AlertTopMost;
+            sound.IsChecked = _focus.AlertSound;
+        };
+        menu.Items.Add(new Separator());
+        menu.Items.Add(topMost);
+        menu.Items.Add(sound);
+    }
+
     // ---- Inline editing ----
 
     private void OnCardPointerDown(object sender, MouseButtonEventArgs e)

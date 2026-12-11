@@ -203,6 +203,8 @@ public partial class SettingsWindow
             return;
         }
 
+        RefreshDockScreenVisibilityNote();
+
         var bridge = _maintenance.MultiScreen;
         if (bridge is null)
         {

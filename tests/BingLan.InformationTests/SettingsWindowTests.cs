@@ -684,6 +684,20 @@ internal static class SettingsWindowTests
             Assert(updater.Available?.Installer is not null, "发布信息含可校验的安装包");
             AssertEqual(isInstalled ? Visibility.Visible : Visibility.Collapsed,
                 Require<Button>(window, "InstallUpdateButton").Visibility, "仅安装版显示安装按钮");
+            // 通用页未必是当前页（未布局时取不到坐标），按排版顺序核对：卡片在常规设置组之前，按钮在说明之前。
+            var cardItems = ((StackPanel)card.Child).Children.Cast<UIElement>().ToList();
+            var actionsIndex = cardItems.FindIndex(item => item.IsAncestorOf(Require<Button>(window, "OpenReleasePageButton")));
+            var notesIndex = cardItems.IndexOf(Require<TextBox>(window, "UpdateNotesText"));
+            Assert(actionsIndex >= 0 && actionsIndex < notesIndex, "升级按钮应在更新说明之前，窗口矮时也不用往下翻");
+            var commonItems = Require<StackPanel>(window, "GeneralCommonTabPanel").Children.Cast<UIElement>().ToList();
+            DependencyObject startupAncestor = Require<CheckBox>(window, "StartupCheckBox");
+            while (startupAncestor is not null && !commonItems.Contains(startupAncestor as UIElement))
+            {
+                startupAncestor = LogicalTreeHelper.GetParent(startupAncestor);
+            }
+            var startupGroupIndex = startupAncestor is UIElement startupGroup ? commonItems.IndexOf(startupGroup) : -1;
+            Assert(commonItems.IndexOf(card) is var cardIndex && cardIndex >= 0 && cardIndex < startupGroupIndex,
+                "新版本卡片应放在常规页最上方");
             AssertEqual(isInstalled ? "查看发布页" : "获取免安装版",
                 Require<Button>(window, "OpenReleasePageButton").Content as string, "发布页入口与运行方式对应");
             if (!isInstalled)

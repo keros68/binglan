@@ -143,7 +143,6 @@ public sealed partial class WidgetCoordinator
 
         _lastMemoryTrimTick = now;
         Tray.TrayLocalAliases.TrimIdleCaches();
-        TrimIdleLauncherCache();
         GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
         // Protected by ApplicationIdle scheduling, >=60s cooldown, and active-drag deferral:
         // Aggressive collection actively decommits free Gen2/LOH segments back to the OS.

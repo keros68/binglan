@@ -54,7 +54,7 @@ public static class OriginalFileRenameRules
     public static string Describe(OriginalFileRenameBlock block) => block switch
     {
         OriginalFileRenameBlock.ShellEntry => "系统入口不能重命名，可以修改显示名称",
-        OriginalFileRenameBlock.Missing => "原文件已不存在，可以重新定位或移除映射",
+        OriginalFileRenameBlock.Missing => "原文件已不存在，可以重新定位或从收纳盒移除",
         OriginalFileRenameBlock.ProtectedLocation => "这是磁盘根目录或系统文件夹，不能从文件收纳盒重命名",
         _ => string.Empty
     };
@@ -290,8 +290,8 @@ public static class OriginalFileRenameRules
     /// As <see cref="ResolveExternalRenames(IReadOnlyList{ValueTuple{string, string}}, IEnumerable{string}, Func{string, bool})"/>.
     /// <paramref name="unfinished"/> lists the mapped paths (without a trailing separator)
     /// that no longer exist and whose renames end at a path that does not exist either: a
-    /// further rename may not have been seen yet, so the caller carries the batch into the
-    /// next one and keeps these mappings from being cleared as gone meanwhile.
+    /// further rename may not have been seen yet, so the caller keeps these mappings from
+    /// being cleared as gone meanwhile.
     /// </summary>
     public static IReadOnlyList<(string OldPath, string NewPath)> ResolveExternalRenames(
         IReadOnlyList<(string OldPath, string NewPath)> renames,
@@ -299,10 +299,32 @@ public static class OriginalFileRenameRules
         Func<string, bool> exists,
         out IReadOnlyList<string> unfinished)
     {
+        var rewrites = ResolveExternalRenames(
+            renames, mappedPaths, new Dictionary<string, string>(), exists, out var ends);
+        unfinished = [.. ends.Keys];
+        return rewrites;
+    }
+
+    /// <summary>
+    /// Follows a batch of renames for the mapped paths, continuing the unfinished ones from
+    /// where the previous batch left them. <paramref name="inFlight"/> maps such a path to the
+    /// name its chain had reached; only the new renames are applied after it, so an earlier
+    /// rename is never replayed and a mapping cannot be sent along an old chain to another
+    /// file. <paramref name="unfinished"/> returns the paths whose chain still ends at a name
+    /// that does not exist, with that name, for the caller to pass back next time.
+    /// </summary>
+    public static IReadOnlyList<(string OldPath, string NewPath)> ResolveExternalRenames(
+        IReadOnlyList<(string OldPath, string NewPath)> renames,
+        IEnumerable<string> mappedPaths,
+        IReadOnlyDictionary<string, string> inFlight,
+        Func<string, bool> exists,
+        out IReadOnlyDictionary<string, string> unfinished)
+    {
         ArgumentNullException.ThrowIfNull(renames);
         ArgumentNullException.ThrowIfNull(mappedPaths);
+        ArgumentNullException.ThrowIfNull(inFlight);
         ArgumentNullException.ThrowIfNull(exists);
-        var pending = new List<string>();
+        var pending = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         unfinished = pending;
         var steps = renames
             .Where(rename => !string.IsNullOrEmpty(rename.OldPath) && !string.IsNullOrEmpty(rename.NewPath))
@@ -310,7 +332,7 @@ public static class OriginalFileRenameRules
                 Target: Path.TrimEndingDirectorySeparator(rename.NewPath)))
             .ToArray();
         var rewrites = new List<(string, string)>();
-        if (steps.Length == 0)
+        if (steps.Length == 0 && inFlight.Count == 0)
         {
             return rewrites;
         }
@@ -323,7 +345,7 @@ public static class OriginalFileRenameRules
             {
                 continue;
             }
-            var current = start;
+            var current = inFlight.TryGetValue(start, out var reached) ? SamePathKey(reached) : start;
             foreach (var (source, target) in steps)
             {
                 current = Rebase(current, source, target) ?? current;
@@ -340,10 +362,86 @@ public static class OriginalFileRenameRules
             }
             else if (!caseOnly)
             {
-                pending.Add(start);
+                pending[start] = current;
             }
         }
         return rewrites;
+    }
+
+    /// <summary>
+    /// Writes resolved external renames into the boxes, deeper paths first: rewriting a folder
+    /// also moves the paths inside it, so a file renamed together with its folder
+    /// (A\x → B\y while A → B) must be rewritten before the folder turns its old path into B\x.
+    /// </summary>
+    public static void ApplyExternalRenames(
+        IEnumerable<FileBoxState> boxes,
+        IReadOnlyList<(string OldPath, string NewPath)> rewrites)
+    {
+        ArgumentNullException.ThrowIfNull(boxes);
+        ArgumentNullException.ThrowIfNull(rewrites);
+        var boxList = boxes as IReadOnlyCollection<FileBoxState> ?? boxes.ToList();
+        foreach (var (oldPath, newPath) in DeepestFirst(rewrites))
+        {
+            RewritePaths(boxList, oldPath, newPath);
+        }
+    }
+
+    /// <summary>
+    /// Moves keys that lie inside a renamed folder along with it, in the order
+    /// <see cref="ApplyExternalRenames"/> uses, so an unfinished chain kept under its mapped
+    /// path is still found after the folder holding that path was rewritten.
+    /// </summary>
+    public static IReadOnlyDictionary<string, T> MoveKeys<T>(
+        IReadOnlyDictionary<string, T> entries,
+        IReadOnlyList<(string OldPath, string NewPath)> rewrites)
+    {
+        ArgumentNullException.ThrowIfNull(entries);
+        ArgumentNullException.ThrowIfNull(rewrites);
+        var moved = entries.ToDictionary(pair => SamePathKey(pair.Key), pair => pair.Value, StringComparer.OrdinalIgnoreCase);
+        foreach (var (oldPath, newPath) in DeepestFirst(rewrites))
+        {
+            var source = SamePathKey(oldPath);
+            var target = SamePathKey(newPath);
+            foreach (var key in moved.Keys.ToList())
+            {
+                if (Rebase(key, source, target) is { } next && !string.Equals(next, key, StringComparison.Ordinal))
+                {
+                    var value = moved[key];
+                    moved.Remove(key);
+                    moved[next] = value;
+                }
+            }
+        }
+        return moved;
+    }
+
+    private static IEnumerable<(string OldPath, string NewPath)> DeepestFirst(
+        IReadOnlyList<(string OldPath, string NewPath)> rewrites) =>
+        rewrites.OrderByDescending(rewrite => SamePathKey(rewrite.OldPath).Length);
+
+    /// <summary>
+    /// Counts carry rounds per unfinished mapped path. A path still unfinished after
+    /// <see cref="MaxRenameCarryRounds"/> rounds is dropped and left to the gone-mapping
+    /// sweep; other paths keep their own count, so a stuck chain never takes the protection
+    /// away from a new one.
+    /// </summary>
+    public static IReadOnlyDictionary<string, int> NextCarryRounds(
+        IReadOnlyDictionary<string, int> previous,
+        IEnumerable<string> unfinished)
+    {
+        ArgumentNullException.ThrowIfNull(previous);
+        ArgumentNullException.ThrowIfNull(unfinished);
+        var next = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var path in unfinished)
+        {
+            var key = SamePathKey(path);
+            var rounds = (previous.TryGetValue(key, out var earlier) ? earlier : 0) + 1;
+            if (key.Length > 0 && rounds <= MaxRenameCarryRounds)
+            {
+                next[key] = rounds;
+            }
+        }
+        return next;
     }
 
     // A folder saved with or without its trailing separator is the same entry.

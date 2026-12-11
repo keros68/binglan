@@ -98,17 +98,17 @@ public partial class FileBoxWindow
         // 半透明底色压在卡片背后的暗色层。把 DropShadowEffect 挂在正文上每帧都要按整卡面积
         // 重新模糊，会拖慢展开/收起收尾重绘；改用位于 BodySurface 内部的圆角底片还原暗色层，
         // 既随 BodySurface 同步裁剪与淡入淡出，又省去逐帧模糊开销。
+        // 底片浓度按其他卡片 DropShadowEffect 透过底色的实际暗度取值：投影透明度 × 底色不透明度，
+        // 同样外观设置下文件盒与待办等卡片深浅一致。
         BodySurface.Effect = null;
         if (CardShadowPlateFill is not null)
         {
+            var backgroundAlpha = WidgetBackgroundBrush is System.Windows.Media.SolidColorBrush background
+                ? background.Color.A / 255d * background.Opacity
+                : 0d;
             CardShadowPlateFill.Opacity = AccessibilityThemeManager.IsHighContrastEnabled || IsFramelessVisual
                 ? 0d
-                : shadow switch
-                {
-                    CardShadow.Soft => 0.08d,
-                    CardShadow.Strong => 0.14d,
-                    _ => 0d
-                };
+                : (CreateCardShadowEffect(shadow)?.Opacity ?? 0d) * backgroundAlpha;
         }
     }
 

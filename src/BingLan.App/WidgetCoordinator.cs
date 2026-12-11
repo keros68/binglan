@@ -1824,6 +1824,28 @@ public sealed partial class WidgetCoordinator : IDisposable
         window.OpenAppSettingsRequested += OpenSettings;
         window.DeleteRequested += DeleteWidget;
         window.ExitRequested += Exit;
+        window.NewWidgetRequested += kind => RunWhenDesktopReady(() =>
+        {
+            // 每屏独立桌面下，从副屏卡片新建的卡片留在那块屏上。
+            if (_multiScreen?.TryGetScreenKey(window) is { } screenKey
+                && _multiScreen.AddWidgetOnScreen(screenKey, kind) is not null)
+            {
+                return;
+            }
+            switch (kind)
+            {
+                case NewWidgetKind.Note:
+                    AddNote();
+                    break;
+                case NewWidgetKind.FileBox:
+                    AddFileBox();
+                    break;
+                default:
+                    AddTodo();
+                    break;
+            }
+        });
+        window.MarqueeFileBoxRequested += () => RunWhenDesktopReady(StartMarqueeFileBox);
     }
 
     private IReadOnlyList<nint> GetDesktopProtectedHandles()
@@ -4222,7 +4244,7 @@ public sealed partial class WidgetCoordinator : IDisposable
             InformationWidgetWindow => "将删除此桌面信息组件及其本机设置。继续吗？",
             TodoWidgetWindow => "将删除此待办及其中的项目。继续吗？",
             FileBoxWindow box when box.IsGrouped =>
-                $"将删除此组合收纳盒中的全部 {box.Tabs.Count} 个标签页及其映射（不删除原文件）。继续吗？",
+                $"将删除此分组收纳盒中的全部 {box.Tabs.Count} 个标签页及其映射（不删除原文件）。继续吗？",
             FileBoxWindow => "将删除此文件收纳盒及其中的映射。继续吗？",
             _ => "将删除此组件。继续吗？"
         };

@@ -61,20 +61,21 @@ public sealed partial class WidgetCoordinator
         }
     }
 
-    // Renames whose chain had not reached an existing name yet, carried into the next batch,
-    // and the mapped paths waiting on them (kept from being cleared as gone meanwhile).
-    private IReadOnlyList<(string OldPath, string NewPath)> _carriedRenames = [];
+    // Mapped paths whose rename chain had not reached an existing name yet, with the name it
+    // had reached (the next batch continues from there; the paths are kept from being cleared
+    // as gone meanwhile), and how many batches each has waited.
+    private IReadOnlyDictionary<string, string> _renameEnds = new Dictionary<string, string>();
     private HashSet<string> _renamesInFlight = new(StringComparer.OrdinalIgnoreCase);
-    private int _renameCarryRounds;
+    private IReadOnlyDictionary<string, int> _renameCarryRounds = new Dictionary<string, int>();
 
     private bool IsRenameInFlight(string path) =>
         _renamesInFlight.Count > 0 && _renamesInFlight.Contains(Path.TrimEndingDirectorySeparator(path));
 
     private async Task FollowPendingRenamesAsync()
     {
-        var renames = _carriedRenames.Concat(_mappingWatcher.TakeRenames()).ToArray();
-        _carriedRenames = [];
-        if (renames.Length == 0 || _isExiting)
+        var renames = _mappingWatcher.TakeRenames();
+        var inFlight = _renameEnds;
+        if ((renames.Count == 0 && inFlight.Count == 0) || _isExiting)
         {
             return;
         }
@@ -84,7 +85,7 @@ public sealed partial class WidgetCoordinator
         var (rewrites, unfinished) = await Task.Run(() =>
         {
             var resolved = OriginalFileRenameRules.ResolveExternalRenames(
-                renames, mapped, path => File.Exists(path) || Directory.Exists(path), out var pending);
+                renames, mapped, inFlight, path => File.Exists(path) || Directory.Exists(path), out var pending);
             return (resolved, pending);
         });
         if (_isExiting)
@@ -92,30 +93,32 @@ public sealed partial class WidgetCoordinator
             return;
         }
 
-        // A second rename can land between taking a batch and checking the disk: a→b is
-        // seen while b is already c. Carry the batch so the next one, with b→c, ends at c.
-        if (unfinished.Count > 0 && _renameCarryRounds < OriginalFileRenameRules.MaxRenameCarryRounds)
+        if (rewrites.Count > 0)
         {
-            _renameCarryRounds++;
-            _carriedRenames = renames;
-            _renamesInFlight = new HashSet<string>(unfinished, StringComparer.OrdinalIgnoreCase);
-            _mappingWatcher.RequestSweep();
+            CaptureAll();
+            OriginalFileRenameRules.ApplyExternalRenames(_state.FileBoxes, rewrites);
         }
-        else
+
+        // A second rename can land between taking a batch and checking the disk: a→b is
+        // seen while b is already c. Remember that the mapping reached b, so the next batch,
+        // with b→c, continues from b and ends at c. Keys inside a folder renamed in this
+        // batch move with it.
+        var ends = OriginalFileRenameRules.MoveKeys(unfinished, rewrites);
+        _renameCarryRounds = OriginalFileRenameRules.NextCarryRounds(
+            OriginalFileRenameRules.MoveKeys(_renameCarryRounds, rewrites), ends.Keys);
+        _renamesInFlight = new HashSet<string>(_renameCarryRounds.Keys, StringComparer.OrdinalIgnoreCase);
+        _renameEnds = ends
+            .Where(pair => _renamesInFlight.Contains(pair.Key))
+            .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.OrdinalIgnoreCase);
+        if (_renamesInFlight.Count > 0)
         {
-            _renameCarryRounds = 0;
-            _renamesInFlight = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            _mappingWatcher.RequestSweep();
         }
         if (rewrites.Count == 0)
         {
             return;
         }
 
-        CaptureAll();
-        foreach (var (oldPath, newPath) in rewrites)
-        {
-            OriginalFileRenameRules.RewritePaths(_state.FileBoxes, oldPath, newPath);
-        }
         foreach (var window in _windows.OfType<FileBoxWindow>())
         {
             window.ReloadAfterOriginalRename();

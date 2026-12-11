@@ -61,6 +61,7 @@ internal static class Program
         Run("独立时间、天气、性能卡跟随组件圆角", WidgetWindowTests.IsolatedCardsFollowComponentCornerRadius, failures);
         Run("时间细线选项与右键锁定", WidgetWindowTests.ClockDividerAndLockMenu, failures);
         Run("天气细线开关与卡片水平居中", WidgetWindowTests.CardDisplayOptionsApply, failures);
+        Run("计时卡右键菜单切换到期浮起与提示音", WidgetWindowTests.FocusCardMenuTogglesAlertSwitches, failures);
         Run("时钟四种排版预设保留自定义设置并响应日期与小时制开关", WidgetWindowTests.ClockLayoutPresetsRespectCustomizationsAndToggles, failures);
         Run("裸文字表面白色默认与对比度阴影", WidgetWindowTests.NakedTextContrastDefaults, failures);
         Run("信息组件天气成功管线", WidgetWindowTests.WeatherPipelineUpdatesWindow, failures);

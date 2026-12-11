@@ -2625,7 +2625,7 @@ internal static class Program
                     .Single(button => button.DataContext is FileBoxWindow.FileTile);
                 var tileMenu = tileButton.ContextMenu ?? throw new InvalidOperationException("找不到文件项右键菜单");
                 tileMenu.DataContext = tileButton.DataContext;
-                var removeMenuItem = tileMenu.Items.OfType<MenuItem>().Single(item => Equals(item.Header, "移除映射"));
+                var removeMenuItem = tileMenu.Items.OfType<MenuItem>().Single(item => Equals(item.Header, "从收纳盒移除（不删文件）"));
                 removeMenuItem.DataContext = tileButton.DataContext;
                 removeMenuItem.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
                 Assert(boxOverlay.Children.Count == 0, $"{scenario}时移除分组盒映射不应生成退场残影");
@@ -3552,7 +3552,7 @@ internal static class Program
                 window.ContextMenu.Items.OfType<MenuItem>()
                     .Where(item => item.Visibility == Visibility.Visible)
                     .Select(item => item.Header?.ToString())
-                    .SequenceEqual(["在冰蓝桌面中设置…", "重命名", "锁定位置和大小", "悬停标题栏自动展开", "平时隐藏（移入显示）", "贴边隐藏", "删除此组件", "退出冰蓝桌面"]),
+                    .SequenceEqual(["在冰蓝桌面中设置…", "重命名", "锁定位置和大小", "新建", "悬停标题栏自动展开", "平时隐藏（移入显示）", "贴边隐藏", "删除此组件", "退出冰蓝桌面"]),
                 "组件右键菜单应包含重命名并保持精简入口");
             var renameItem = window.ContextMenu.Items.OfType<MenuItem>().Single(item => Equals(item.Header, "重命名"));
             renameItem.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
@@ -3701,7 +3701,7 @@ internal static class Program
                 .Select(item => item.Header?.ToString()).ToList();
             Assert(
                 missingMenuHeaders.SequenceEqual(
-                    ["打开", "打开所在位置", "复制", "刷新图标", "上移", "下移", "重命名…", "修改显示名称…", "转移到其他文件收纳盒", "重新定位…", "移除映射", "删除到回收站…"]),
+                    ["打开", "打开所在位置", "复制", "刷新图标", "上移", "下移", "重命名…", "修改显示名称…", "移到其他收纳盒", "重新定位…", "从收纳盒移除（不删文件）", "删除到回收站…"]),
                 "文件项右键菜单缺少打开所在位置、刷新图标、显示名称、转移或重新定位入口");
             Assert(
                 missingMenu.Items.OfType<FrameworkElement>()
@@ -3709,7 +3709,7 @@ internal static class Program
                     .All(element => element.Visibility == Visibility.Collapsed),
                 "未开启删除原文件时不应显示删除入口");
             Assert(
-                missingMenu.Items.OfType<MenuItem>().Single(item => Equals(item.Header, "转移到其他文件收纳盒"))
+                missingMenu.Items.OfType<MenuItem>().Single(item => Equals(item.Header, "移到其他收纳盒"))
                     .Visibility == Visibility.Collapsed,
                 "只有一个分组盒时不应显示转移入口");
             Assert(
@@ -4178,7 +4178,7 @@ internal static class Program
             menu.DataContext = tile;
             InvokeContextMenuOpened(source, menu);
             var transfer = menu.Items.OfType<MenuItem>()
-                .Single(item => Equals(item.Header, "转移到其他文件收纳盒"));
+                .Single(item => Equals(item.Header, "移到其他收纳盒"));
             var destination = transfer.Items.OfType<MenuItem>().Single();
             Assert(
                 transfer.Visibility == Visibility.Visible && Equals(destination.Header, "工作"),
@@ -4255,11 +4255,30 @@ internal static class Program
             Pump();
             Assert(state.Items.Count == 2 && File.Exists(kept), "未开启时 Delete 键不得移除映射或删除原文件");
 
-            enabled = true;
+            // 接上开启入口后，未开启时菜单也给出删除项；点它先征求开启，拒绝则什么都不动。
+            var enableAsks = 0;
+            var allowEnable = false;
+            window.EnableDeleteOriginals = () => enabled = true;
+            window.ConfirmEnableDeleteOriginals = _ =>
+            {
+                enableAsks++;
+                return allowEnable;
+            };
+            InvokeContextMenuOpened(window, menu);
+            Assert(deleteItem.Visibility == Visibility.Visible, "未开启时也应给出“删除到回收站”入口，点它再征求开启");
+            Assert(!Wait(window.DeleteOriginalAsync(keptTile)) && enableAsks == 1 && confirmations == 0
+                && !enabled && File.Exists(kept),
+                "拒绝开启时不得开启设置、不得弹删除确认，也不得删除原文件");
+            allowEnable = true;
+            Assert(!Wait(window.DeleteOriginalAsync(keptTile)) && enableAsks == 2 && enabled && confirmations == 1
+                && File.Exists(kept),
+                "同意开启后应打开设置，再按原流程确认删除；确认时选“否”仍保留原文件");
+
             InvokeContextMenuOpened(window, menu);
             Assert(deleteItem.Visibility == Visibility.Visible, "开启后右键菜单应出现“删除到回收站”");
 
-            Assert(!Wait(window.DeleteOriginalAsync(keptTile)) && confirmations == 1, "开启后删除前应先确认");
+            Assert(!Wait(window.DeleteOriginalAsync(keptTile)) && confirmations == 2 && enableAsks == 2,
+                "开启后删除前应先确认，不再征求开启");
             Assert(File.Exists(kept) && state.Items.Count == 2, "确认时选“否”应保留原文件和映射");
 
             confirm = true;
@@ -4450,7 +4469,7 @@ internal static class Program
             var removeItem = batchMenu.Items.OfType<MenuItem>().Single(item => Equals(item.Tag, "BatchRemove"));
             var transferItem = batchMenu.Items.OfType<MenuItem>().Single(item => Equals(item.Tag, "BatchTransfer"));
             var deleteItem = batchMenu.Items.OfType<MenuItem>().Single(item => Equals(item.Tag, "DeleteOriginal"));
-            Assert(Equals(removeItem.Header, "移除 3 项映射"), "批量移除应按全部选中计数");
+            Assert(Equals(removeItem.Header, "从收纳盒移除 3 项（不删文件）"), "批量移除应按全部选中计数");
             Assert(deleteItem.Visibility == Visibility.Collapsed, "未开启删除原文件时不应出现批量删除项");
             enabled = true;
             InvokeBatchContextMenuOpened(window, batchMenu);

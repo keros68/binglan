@@ -20,6 +20,8 @@ internal static class DockShortcuts
     private const int PathBufferChars = 1024;
     private const int ArgumentsBufferChars = 2048;
     private const string ShellIdListFormat = "Shell IDList Array";
+    /// <summary>此电脑、回收站等系统位置从文件收纳盒拖出时携带的位置列表（shell: 形式）。</summary>
+    internal const string SystemPlaceDragFormat = "BingLan.SystemPlaces";
     private const uint DesktopAbsoluteParsingName = 0x80028000;
 
     private static string TaskbarPinFolder => Path.Combine(
@@ -261,11 +263,18 @@ internal static class DockShortcuts
             .ToArray());
 
     internal static bool HasShellItemDrop(System.Windows.IDataObject data) =>
-        data is IDataObject && data.GetDataPresent(ShellIdListFormat, autoConvert: false);
+        data is IDataObject
+        && (data.GetDataPresent(SystemPlaceDragFormat) || data.GetDataPresent(ShellIdListFormat, autoConvert: false));
 
     internal static IReadOnlyList<DockPinnedApp> ReadSystemPlacePins(IDataObject data)
     {
         var pins = new List<DockPinnedApp>();
+        if (data is System.Windows.IDataObject wpfData
+            && wpfData.GetData(SystemPlaceDragFormat) is string[] places)
+        {
+            pins.AddRange(places.Select(DockPinRules.CreateFromSystemPlace).OfType<DockPinnedApp>());
+            return pins;
+        }
         if (DockNativeMethods.SHCreateShellItemArrayFromDataObject(data, typeof(DockNativeMethods.IShellItemArray).GUID, out var items) != 0)
         {
             return pins;

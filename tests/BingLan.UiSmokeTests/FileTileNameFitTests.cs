@@ -29,7 +29,9 @@ internal static class FileTileNameFitTests
                 pump();
                 var name = FindVisualChildren<TextBlock>(box).Single(text => text.Name == "TileName");
                 var host = (FrameworkElement)VisualTreeHelper.GetParent(name);
-                var lines = IconSizeRules.FileBoxNameLineHeight * IconSizeRules.FileBoxNameMaxLines;
+                var lines = IconSizeRules.FileBoxNameLineHeight(level) * IconSizeRules.FileBoxNameMaxLines;
+                Assert(Math.Abs(name.FontSize - IconSizeRules.FileBoxNameFontSize(level)) < 0.01,
+                    $"{level} 档文件名字号应为 {IconSizeRules.FileBoxNameFontSize(level)}，实际 {name.FontSize}");
                 Assert(Math.Abs(name.ActualHeight - lines) < 0.5,
                     $"{level} 档长文件名应折成两行，实际高度 {name.ActualHeight}");
                 Assert(host.ActualHeight + 0.5 >= name.ActualHeight,

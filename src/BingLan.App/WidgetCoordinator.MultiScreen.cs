@@ -388,6 +388,7 @@ public sealed partial class WidgetCoordinator
             .Where(other => other.Id != window.State.Id)
             .Select(other => other.Title);
         window.IsDeleteOriginalsEnabled = () => _state.FileBoxDeleteOriginalsEnabled;
+        window.EnableDeleteOriginals = EnableFileBoxDeleteOriginals;
         WireFileBoxWindowEvents(window);
         Wire(window);
         _windows.Add(window);

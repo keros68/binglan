@@ -813,6 +813,41 @@ internal static class WidgetWindowTests
         }
     }
 
+    public static void FocusCardMenuTogglesAlertSwitches()
+    {
+        var focus = new FocusAssistantState();
+        var mutations = 0;
+        var window = new FocusWidgetWindow(focus, _ => mutations++);
+        ShowAndPump(window);
+        try
+        {
+            var menu = window.ContextMenu!;
+            menu.RaiseEvent(new RoutedEventArgs(ContextMenu.OpenedEvent));
+            var items = menu.Items.OfType<MenuItem>().ToList();
+            var topMost = items.Single(item => Equals(item.Header, "到期临时浮起 8 秒"));
+            var sound = items.Single(item => Equals(item.Header, "到期提示音"));
+            Assert(!topMost.IsChecked && !sound.IsChecked, "两个提醒开关默认都关闭");
+
+            topMost.IsChecked = true;
+            topMost.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            sound.IsChecked = true;
+            sound.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Pump();
+            Assert(focus.AlertTopMost && focus.AlertSound, "右键菜单应能打开到期浮起和提示音");
+            AssertEqual(2, mutations, "每次切换都应通知保存");
+
+            focus.AlertSound = false;
+            menu.RaiseEvent(new RoutedEventArgs(ContextMenu.OpenedEvent));
+            Assert(topMost.IsChecked && !sound.IsChecked, "菜单打开时应反映设置页里的改动");
+        }
+        finally
+        {
+            window.CanClose = true;
+            window.Close();
+            Pump();
+        }
+    }
+
     public static void CardDisplayOptionsApply()
     {
         var experience = DesktopExperienceRules.CreateDefault();

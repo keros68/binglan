@@ -1995,7 +1995,7 @@ public partial class SettingsWindow : Window
         var merged = merge(source, target);
         if (merged is not null)
         {
-            ComponentSettingsStatusText.Text = $"已合并到“{merged.State.Title}”组合收纳盒";
+            ComponentSettingsStatusText.Text = $"已合并到“{merged.State.Title}”分组收纳盒";
         }
     }
 
@@ -2956,6 +2956,9 @@ public partial class SettingsWindow : Window
         _maintenance.ApplyStyle();
     }
 
+    /// <summary>Re-reads the file box switches after a box changed one of them.</summary>
+    internal void RefreshFileBoxAutomationSettings() => LoadFileBoxAutomation();
+
     private void LoadFileBoxAutomation()
     {
         _loadingFileBoxAutomation = true;
@@ -3824,6 +3827,24 @@ public partial class SettingsWindow : Window
         DockMaximizeReleaseRow.Description = DockEdgeWording.MaximizeReleaseDescription(edge);
         AutomationProperties.SetName(DockMaximizeReleaseCheckBox, DockEdgeWording.MaximizeReleaseHeader(edge));
     }
+    // 每屏独立桌面下某块屏单独设了显示方式时，这里的全局选项管不到它，需在此说明。
+    private void RefreshDockScreenVisibilityNote()
+    {
+        if (DockVisibilityRow is null)
+        {
+            return;
+        }
+        var bridge = _maintenance.MultiScreen;
+        DockVisibilityRow.Description = bridge?.IsEnabled() == true
+            ? DesktopModeRules.GetScreenDockVisibilityNote(
+                _dockState.VisibilityMode,
+                bridge.GetScreens()
+                    .Where(screen => screen.IsConnected)
+                    .Select(screen => (screen.DisplayLabel, bridge.GetSurfacePreferences(screen.MonitorKey)?.DockVisibilityMode)))
+                ?? string.Empty
+            : string.Empty;
+    }
+
     private void LoadDockSettings()
     {
         _loadingDock = true;
@@ -3836,6 +3857,7 @@ public partial class SettingsWindow : Window
                 _dockState.VisibilityMode == DockVisibilityMode.ReserveWorkArea;
             DockSmartHideRadio.IsChecked =
                 _dockState.VisibilityMode == DockVisibilityMode.SmartHide;
+            RefreshDockScreenVisibilityNote();
             DockIconSizeSlider.Value = _dockState.IconSize;
             DockAutoIconSizeCheckBox.IsChecked = _dockState.AutoIconSize;
             DockHoverWindowPreviewCheckBox.IsChecked = _dockState.HoverWindowPreview;
@@ -4034,6 +4056,7 @@ public partial class SettingsWindow : Window
         _dockState.HoverWindowPreview = DockHoverWindowPreviewCheckBox.IsChecked == true;
         DockAutoHideAlwaysRow.IsEnabled = DockRevealOnAttentionRow.IsEnabled =
             _dockState.VisibilityMode == DockVisibilityMode.SmartHide;
+        RefreshDockScreenVisibilityNote();
         if (DockRevealModeComboBox?.SelectedItem is ComboBoxItem { Tag: string revealTag }
             && Enum.TryParse<DockRevealMode>(revealTag, out var revealMode))
         {
@@ -4982,6 +5005,12 @@ public partial class SettingsWindow : Window
         try
         {
             await updater.CheckNowAsync();
+            if (!_isClosed && updater.Available is not null)
+            {
+                // 卡片在页首，页面已往下翻时滚回去，让“下载并安装”直接可见。
+                Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded,
+                    () => UpdateAvailableCard.BringIntoView());
+            }
         }
         catch (Exception exception)
         {
@@ -5286,7 +5315,7 @@ public partial class SettingsWindow : Window
         var typeName = window switch
         {
             NoteWidgetWindow => "普通便签",
-            FileBoxWindow { IsGrouped: true } => "组合收纳盒",
+            FileBoxWindow { IsGrouped: true } => "分组收纳盒",
             FileBoxWindow => "文件收纳盒",
             _ => "桌面卡片"
         };

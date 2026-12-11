@@ -501,6 +501,7 @@ public partial class LauncherPanelWindow : Window
         }
         if (_closed) return;
         SetStatusText("正在载入项目…");
+        var loadStarted = System.Diagnostics.Stopwatch.GetTimestamp();
         try
         {
             var snapshot = await _loadSnapshot();
@@ -508,6 +509,8 @@ public partial class LauncherPanelWindow : Window
             _snapshot = snapshot;
             if (_composing) SetStatusText("");
             else await SearchAsync();
+            BingLan.App.Services.UiDiagnostics.RecordSpan("总览卡 打开到显示内容",
+                System.Diagnostics.Stopwatch.GetElapsedTime(loadStarted).TotalMilliseconds);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException
             or System.Runtime.InteropServices.COMException or ArgumentException)

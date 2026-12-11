@@ -1440,19 +1440,22 @@ static void TestIconSizeLevels()
         && IconSizeRules.LauncherTileWidth(IconSizeLevel.Standard) == 110d
         && IconSizeRules.LauncherTileHeight(IconSizeLevel.Standard) == 95d
         && IconSizeRules.FileBoxIcon(IconSizeLevel.Standard) == 43d
-        && IconSizeRules.FileBoxTileMinWidth(IconSizeLevel.Standard) == 66d,
+        && IconSizeRules.FileBoxTileMinWidth(IconSizeLevel.Standard) == 66d
+        && IconSizeRules.FileBoxNameFontSize(IconSizeLevel.Standard) == 13d
+        && IconSizeRules.FileBoxNameLineHeight(IconSizeLevel.Standard) == 16d,
         "标准档必须等于升级前的固定尺寸");
     foreach (var level in new[] { IconSizeLevel.Small, IconSizeLevel.Standard, IconSizeLevel.Large })
     {
         var nameSpace = IconSizeRules.FileBoxTileHeight(level) - IconSizeRules.FileBoxIconRow(level) - IconSizeRules.FileBoxTileChrome;
-        Assert(nameSpace >= IconSizeRules.FileBoxNameLineHeight * IconSizeRules.FileBoxNameMaxLines,
+        Assert(nameSpace >= IconSizeRules.FileBoxNameLineHeight(level) * IconSizeRules.FileBoxNameMaxLines,
             $"文件盒 {level} 档格高应放得下两整行文件名，实际只有 {nameSpace}");
     }
     foreach (var pair in new (Func<IconSizeLevel, double> Size, string Name)[]
     {
         (IconSizeRules.LauncherIcon, "总览卡图标"), (IconSizeRules.LauncherTileWidth, "总览卡格宽"),
         (IconSizeRules.LauncherTileHeight, "总览卡格高"), (IconSizeRules.FileBoxIcon, "文件盒图标"),
-        (IconSizeRules.FileBoxTileHeight, "文件盒格高"), (IconSizeRules.FileBoxTileMinWidth, "文件盒最小格宽")
+        (IconSizeRules.FileBoxTileHeight, "文件盒格高"), (IconSizeRules.FileBoxTileMinWidth, "文件盒最小格宽"),
+        (IconSizeRules.FileBoxNameFontSize, "文件盒文件名字号")
     })
     {
         Assert(pair.Size(IconSizeLevel.Small) < pair.Size(IconSizeLevel.Standard)
