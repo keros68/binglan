@@ -251,6 +251,7 @@ internal static class WeatherOfflineTests
         Assert(url.Contains("current=temperature_2m"), "当前天气字段");
         Assert(url.Contains("daily=temperature_2m_max"), "每日字段");
         Assert(url.Contains("forecast_days=1"), "只取一天");
+        Assert(url.Contains("hourly=temperature_2m,weather_code"), "逐小时字段在同一次请求里");
     }
 
     public static void WeatherCodeMapping()

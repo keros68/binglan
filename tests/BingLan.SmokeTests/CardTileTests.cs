@@ -46,7 +46,7 @@ internal static class CardTileTests
             && CardTileRules.StyleCount(DesktopComponentKind.TimeDate, CardTile.Large) == 5
             && !CardTileRules.UsesClockLayout(DesktopComponentKind.TimeDate, CardTile.Small, 0),
             "时间卡小档 6 种、大档 5 种样式");
-        Check(CardTileRules.StyleCount(DesktopComponentKind.Weather, CardTile.Standard) == 2
+        Check(CardTileRules.StyleCount(DesktopComponentKind.Weather, CardTile.Standard) == 3
             && CardTileRules.StyleCount(DesktopComponentKind.Performance, CardTile.Standard) == 3
             && CardTileRules.StyleCount(DesktopComponentKind.Performance, CardTile.Small) == 2
             && CardTileRules.UsesCardLayout(DesktopComponentKind.Performance, CardTile.Standard, 0)

@@ -325,6 +325,7 @@ public partial class InformationWidgetWindow
         {
             (CardTile.Standard, 0) => "原有排版",
             (CardTile.Small, 0) => "图标",
+            (CardTile.Standard, 2) => "逐小时",
             _ => "温差标尺"
         },
         _ => TimeStyleName(tile, style)

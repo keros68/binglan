@@ -51,7 +51,9 @@ internal sealed class WeatherTileView : Grid
     {
         Children.Clear();
         var standard = _tile != CardTile.Small;
-        Children.Add(standard ? RangeStandard() : _style == 1 ? RangeSmall() : IconSmall());
+        Children.Add(standard
+            ? _style == 2 ? HourlyStandard() : RangeStandard()
+            : _style == 1 ? RangeSmall() : IconSmall());
     }
 
     private string City => _last is null || _last.Status == WeatherStatus.NoCity
@@ -128,6 +130,58 @@ internal sealed class WeatherTileView : Grid
         return root;
     }
 
+    // 2×1: icon, temperature, range and place on top; the next hours along the bottom.
+    private UIElement HourlyStandard()
+    {
+        var root = new DockPanel { Margin = new Thickness(Padding, 16, Padding, 16) };
+        var top = new DockPanel();
+        var icon = Icon(34d);
+        icon.VerticalAlignment = VerticalAlignment.Center;
+        DockPanel.SetDock(icon, System.Windows.Controls.Dock.Left);
+        top.Children.Add(icon);
+        var temperature = Digits(Temperature, 46d);
+        temperature.Margin = new Thickness(12, 0, 10, 0);
+        DockPanel.SetDock(temperature, System.Windows.Controls.Dock.Left);
+        top.Children.Add(temperature);
+        var range = Text(Range, 12d, secondary: true, TextAlignment.Left);
+        range.VerticalAlignment = VerticalAlignment.Center;
+        DockPanel.SetDock(range, System.Windows.Controls.Dock.Left);
+        top.Children.Add(range);
+        var place = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0) };
+        place.Children.Add(Title(City, 14d, TextAlignment.Right));
+        var detail = _last?.HumidityPercent is { } humidity ? $"{Condition} · 湿度 {humidity}%" : Condition;
+        place.Children.Add(Text(detail, 12d, secondary: true, TextAlignment.Right));
+        top.Children.Add(place);
+        DockPanel.SetDock(top, System.Windows.Controls.Dock.Top);
+        root.Children.Add(top);
+
+        if (_last?.Hours is not { Count: > 0 } hours)
+        {
+            var none = Text("暂无逐小时预报", 12d, secondary: true, TextAlignment.Left);
+            none.VerticalAlignment = VerticalAlignment.Bottom;
+            root.Children.Add(none);
+            return root;
+        }
+        var row = new Grid { VerticalAlignment = VerticalAlignment.Bottom };
+        for (var index = 0; index < hours.Count; index++)
+        {
+            row.ColumnDefinitions.Add(new ColumnDefinition());
+            var hour = hours[index];
+            var cell = new StackPanel();
+            cell.Children.Add(Text(index == 0 ? "现在" : $"{hour.Time.Hour}时", 12d, secondary: true, TextAlignment.Center));
+            var glyph = Icon(18d, hour.Condition);
+            glyph.HorizontalAlignment = HorizontalAlignment.Center;
+            glyph.Margin = new Thickness(0, 4, 0, 4);
+            cell.Children.Add(glyph);
+            var temperatureText = Text($"{hour.TemperatureCelsius:0}°", 12d, secondary: false, TextAlignment.Center);
+            cell.Children.Add(temperatureText);
+            Grid.SetColumn(cell, index);
+            row.Children.Add(cell);
+        }
+        root.Children.Add(row);
+        return root;
+    }
+
     /// <summary>
     /// A thin bar from today's low to high with a marker at the current temperature; the
     /// marker is left out when the range is unknown.
@@ -170,7 +224,7 @@ internal sealed class WeatherTileView : Grid
         return stack;
     }
 
-    private Path Icon(double size) => new()
+    private Path Icon(double size, string? condition = null) => new()
     {
         Width = size,
         Height = size,
@@ -181,7 +235,7 @@ internal sealed class WeatherTileView : Grid
         StrokeEndLineCap = PenLineCap.Round,
         StrokeLineJoin = PenLineJoin.Round,
         VerticalAlignment = VerticalAlignment.Top,
-        Data = Geometry.Parse(WeatherIconRules.GetPathData(_last?.Condition ?? "")),
+        Data = Geometry.Parse(WeatherIconRules.GetPathData(condition ?? _last?.Condition ?? "")),
         Effect = _shadow
     };
 

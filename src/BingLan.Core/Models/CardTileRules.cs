@@ -86,7 +86,7 @@ public static class CardTileRules
                 CardTile.Large => 5,
                 _ => 6
             }
-            : kind == DesktopComponentKind.Performance && tile == CardTile.Standard ? 3 : 2;
+            : tile == CardTile.Standard ? 3 : 2;
 
     /// <summary>
     /// A tile drawn by the card's own free-size layout: the clock card's layouts on the standard

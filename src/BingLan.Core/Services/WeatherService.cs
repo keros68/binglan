@@ -203,7 +203,7 @@ public sealed class WeatherService
     public static string BuildRequestUrl(double latitude, double longitude) =>
         string.Create(
             CultureInfo.InvariantCulture,
-            $"{ForecastEndpoint}?latitude={latitude:0.#####}&longitude={longitude:0.#####}&current=temperature_2m,relative_humidity_2m,weather_code&daily=temperature_2m_max,temperature_2m_min&forecast_days=1&timezone=auto");
+            $"{ForecastEndpoint}?latitude={latitude:0.#####}&longitude={longitude:0.#####}&current=temperature_2m,relative_humidity_2m,weather_code&hourly=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min&forecast_days=1&forecast_hours={HourlyCount + 1}&timezone=auto");
 
     public static WeatherSnapshot ParseForecast(string json, string city, DateTimeOffset now)
     {
@@ -228,7 +228,49 @@ public sealed class WeatherService
 
         return new WeatherSnapshot(
             WeatherStatus.Fresh, city, temperature, high, low, humidity,
-            condition, false, now, null);
+            condition, false, now, null)
+        {
+            Hours = ReadHours(root, current)
+        };
+    }
+
+    /// <summary>How many hours, starting with the current one, the weather tile shows.</summary>
+    public const int HourlyCount = 6;
+
+    /// <summary>
+    /// The forecast hours from the current local hour on, at most <see cref="HourlyCount"/>;
+    /// entries with a missing value are skipped and a reply without hourly data gives none.
+    /// </summary>
+    private static IReadOnlyList<WeatherHour> ReadHours(JsonElement root, JsonElement current)
+    {
+        if (!root.TryGetProperty("hourly", out var hourly)
+            || !hourly.TryGetProperty("time", out var times) || times.ValueKind != JsonValueKind.Array
+            || !hourly.TryGetProperty("temperature_2m", out var temperatures) || temperatures.ValueKind != JsonValueKind.Array)
+        {
+            return [];
+        }
+        var codes = hourly.TryGetProperty("weather_code", out var codeArray) && codeArray.ValueKind == JsonValueKind.Array
+            ? codeArray
+            : default;
+        DateTime? from = current.TryGetProperty("time", out var nowElement)
+            && DateTime.TryParse(nowElement.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.None, out var nowTime)
+                ? nowTime.Date.AddHours(nowTime.Hour)
+                : null;
+        var hours = new List<WeatherHour>(HourlyCount);
+        for (var index = 0; index < times.GetArrayLength() && index < temperatures.GetArrayLength() && hours.Count < HourlyCount; index++)
+        {
+            if (!DateTime.TryParse(times[index].GetString(), CultureInfo.InvariantCulture, DateTimeStyles.None, out var time)
+                || (from is { } start && time < start)
+                || temperatures[index].ValueKind != JsonValueKind.Number)
+            {
+                continue;
+            }
+            var condition = codes.ValueKind == JsonValueKind.Array && index < codes.GetArrayLength() && codes[index].ValueKind == JsonValueKind.Number
+                ? DescribeWeatherCode(codes[index].GetInt32())
+                : "未知天气";
+            hours.Add(new WeatherHour(time, temperatures[index].GetDouble(), condition));
+        }
+        return hours;
     }
 
     // WMO 天气代码，含义见 Open-Meteo 官方文档。
