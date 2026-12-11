@@ -63,6 +63,26 @@ internal static class FileBoxSectionTests
                 && ((FileBoxWindow.SectionView)after.Items[0]!).Title == "第二",
                 "切换当前分区后仍保持分区顺序");
 
+            // 右键其他分区的项目：切到该分区，并对同一项弹出标准单项菜单。
+            var target = second.Items[0];
+            var secondTile = FindAll<Border>(after).First(border => border.Name == "SectionTile"
+                && border.DataContext is FileBoxWindow.FileTile tile && tile.Mapping.Id == target.Id);
+            secondTile.RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(
+                System.Windows.Input.Mouse.PrimaryDevice, 0, System.Windows.Input.MouseButton.Right)
+            {
+                RoutedEvent = UIElement.MouseRightButtonUpEvent
+            });
+            var menu = (ContextMenu)window.FindResource("FileTileContextMenu");
+            until(() => menu.IsOpen, "右键其他分区的项目应弹出标准菜单");
+            Check(window.State.Id == second.Id
+                && menu.PlacementTarget is FrameworkElement { DataContext: FileBoxWindow.FileTile opened } && opened.Mapping.Id == target.Id
+                && menu.DataContext is FileBoxWindow.FileTile { } bound && bound.Mapping.Id == target.Id,
+                "右键后当前分区换成该项所在分区，菜单作用在同一项上");
+            menu.IsOpen = false;
+            pump();
+            window.SwitchActiveTab(first.Id);
+            pump();
+
             window.SetGroupLayout(FileBoxGroupLayout.Tabs);
             pump();
             Check(before.Items.Count == 0 && after.Items.Count == 0 && header.Visibility == Visibility.Collapsed
@@ -76,6 +96,22 @@ internal static class FileBoxSectionTests
             window.Close();
             pump();
             Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    private static IEnumerable<T> FindAll<T>(DependencyObject root) where T : DependencyObject
+    {
+        for (var index = 0; index < System.Windows.Media.VisualTreeHelper.GetChildrenCount(root); index++)
+        {
+            var child = System.Windows.Media.VisualTreeHelper.GetChild(root, index);
+            if (child is T match)
+            {
+                yield return match;
+            }
+            foreach (var nested in FindAll<T>(child))
+            {
+                yield return nested;
+            }
         }
     }
 
