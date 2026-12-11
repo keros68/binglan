@@ -17,8 +17,8 @@ public sealed partial class WidgetCoordinator
 {
     private static readonly TimeSpan LauncherToggleDismissDelay = TimeSpan.FromMilliseconds(300);
     // 开始菜单应用列表只有几百条路径文字，进程内一直保留；超过这个时长的下次打开先用旧列表，
-    // 同时在后台重扫替换。图标另由 LauncherIconCache 按闲置清理。
-    private static readonly TimeSpan LauncherAppCacheLifetime = TimeSpan.FromMinutes(10);
+    // 同时在后台重扫替换，新装的应用最晚在其后再打开一次时出现。图标另由 LauncherIconCache 按闲置清理。
+    private static readonly TimeSpan LauncherAppCacheLifetime = TimeSpan.FromMinutes(2);
     private LauncherPanelWindow? _launcherPanel;
     private long? _launcherLostFocusAt;
     private Task<(DockPinnedApp Pin, string? Folder, string? Shortcut)[]>? _launcherApps;

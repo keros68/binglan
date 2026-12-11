@@ -28,6 +28,7 @@ internal static class MemoryOptimizationTests
     internal static void Run(Action<Window> show, Action pump, Action<Func<bool>, string> until)
     {
         TestDynamicDragBitmapCacheAndFrozenShadows(show, pump, until);
+        TestDragReportsPlacementOnceOnRelease(show, pump);
         TestShellIconDeduplicationWeakCacheArrayPoolAndCacheEviction();
         TestRemovedFileBoxIconLifetime();
         TestTodoSharedContextMenuDisconnectedViewsAndSelectionRoundTrip(show, pump, until);
@@ -59,6 +60,35 @@ internal static class MemoryOptimizationTests
         icon.Freeze();
         cache.Store(new FileMappingState(), icon, false);
         return new WeakReference(icon);
+    }
+
+    private static void TestDragReportsPlacementOnceOnRelease(Action<Window> show, Action pump)
+    {
+        var window = new TodoWidgetWindow(new TodoWidgetState
+        {
+            Placement = new WindowPlacement { Left = 220, Top = 220, Width = 300, Height = 320 }
+        });
+        show(window);
+        try
+        {
+            var notifications = 0;
+            window.WidgetChanged += _ => notifications++;
+            Check(window.BeginDrag(900, 500), "卡片应能开始移动拖拽");
+            window.DragTo(920, 510);
+            window.DragTo(940, 520);
+            window.DragTo(960, 530);
+            pump();
+            Check(notifications == 0, $"拖动过程中不应逐步发出变更通知，实际 {notifications} 次");
+            window.EndDrag(committed: true);
+            pump();
+            Check(notifications >= 1, "松手后应发出变更通知，以便保存新位置");
+        }
+        finally
+        {
+            window.CanClose = true;
+            window.Close();
+            pump();
+        }
     }
 
     private static void TestDynamicDragBitmapCacheAndFrozenShadows(

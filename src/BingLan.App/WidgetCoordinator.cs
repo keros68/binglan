@@ -1821,6 +1821,12 @@ public sealed partial class WidgetCoordinator : IDisposable
         window.ExitRequested += Exit;
         window.NewWidgetRequested += kind => RunWhenDesktopReady(() =>
         {
+            // 每屏独立桌面下，从副屏卡片新建的卡片留在那块屏上。
+            if (_multiScreen?.TryGetScreenKey(window) is { } screenKey
+                && _multiScreen.AddWidgetOnScreen(screenKey, kind) is not null)
+            {
+                return;
+            }
             switch (kind)
             {
                 case NewWidgetKind.Note:

@@ -177,6 +177,13 @@ public partial class FileBoxWindow
             {
                 _foldAnimator.Snap();
             }
+
+            // 开机早期没取到图标的磁贴，展开时再补取一次，不必等重启。
+            var withoutIcon = _items.Where(tile => tile.Icon is null && !tile.IsMissing).ToArray();
+            if (withoutIcon.Length > 0)
+            {
+                _ = ProbeTilesAsync(withoutIcon, loadMissingIcons: true);
+            }
         }
         RefreshTabStripLayout();
         RefreshAutoCollapseTimer();
