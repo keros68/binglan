@@ -162,6 +162,11 @@ internal static class ScreenSurfaceSettingsTests
                 { (null, NewWidgetKind.Todo), (null, NewWidgetKind.Note), (null, NewWidgetKind.FileBox) })
                 && fallbackCreations.Count == 0,
                 "切换 Windows 主屏后，根屏新增仍须传入空别名，不能调用跟随 Windows 主屏的新增入口");
+            settings.ShowSettingsPage("Modules");
+            var cardTiles = (System.Windows.Controls.Primitives.UniformGrid)settings.FindName("ModulesCardTilesGrid");
+            Check(cardTiles.Children.OfType<Border>().LastOrDefault() is { Name: "NewCardTile" },
+                "桌面模块页的卡片网格末尾应有“新建卡片”入口");
+            settings.ShowSettingsPage("Components");
             settings.SelectActiveScreen(otherMonitor);
             ((Button)settings.FindName("AddNoteButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Check(createdOn.Last() == (otherMonitor, NewWidgetKind.Note), "独立屏新增应传入选中的屏幕身份");

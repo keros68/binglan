@@ -567,19 +567,20 @@
                             <Button x:Name="AddTodoButton" AutomationProperties.Name="新建待办便签" Click="AddTodo_Click">
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock Style="{StaticResource ButtonGlyphStyle}" Text="&#xE710;"/>
-                                    <TextBlock Text="待办"/>
+                                    <TextBlock Text="新建待办"/>
                                 </StackPanel>
                             </Button>
                             <Button x:Name="AddNoteButton" Margin="8,0,0,0" AutomationProperties.Name="新建普通便签" Click="AddNote_Click">
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock Style="{StaticResource ButtonGlyphStyle}" Text="&#xE710;"/>
-                                    <TextBlock Text="便签"/>
+                                    <TextBlock Text="新建便签"/>
                                 </StackPanel>
                             </Button>
-                            <Button x:Name="AddFileBoxButton" Margin="8,0,0,0" AutomationProperties.Name="新建文件收纳盒" Click="AddFileBox_Click">
+                            <Button x:Name="AddFileBoxButton" Margin="8,0,0,0" Style="{StaticResource AccentButtonStyle}"
+                                    AutomationProperties.Name="新建文件收纳盒" Click="AddFileBox_Click">
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock Style="{StaticResource ButtonGlyphStyle}" Text="&#xE710;"/>
-                                    <TextBlock Text="收纳盒"/>
+                                    <TextBlock Text="新建收纳盒"/>
                                 </StackPanel>
                             </Button>
                         </StackPanel>

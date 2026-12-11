@@ -335,6 +335,45 @@ public partial class SettingsWindow
                 heroKey: HeroKeyFor(captured),
                 compact: true));
         }
+
+        // 卡片网格末尾放一格“新建卡片”：用户在这里找新增入口；此屏尚未设置时与页首按钮一同隐藏。
+        if (ComponentCreationButtons.Visibility == Visibility.Visible)
+        {
+            ModulesCardTilesGrid.Children.Add(CreateNewCardTile());
+        }
+    }
+
+    private Border CreateNewCardTile()
+    {
+        Border? tile = null;
+        tile = CreateModuleTile(
+            title: "新建卡片",
+            summary: "待办、便签或文件收纳盒",
+            iconResourceKey: null,
+            glyph: "\uE710",
+            isEnabled: null,
+            onToggle: null,
+            onOpen: () =>
+            {
+                var menu = new ContextMenu { PlacementTarget = tile, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+                foreach (var (header, kind) in new[]
+                         {
+                             ("新建待办便签", NewWidgetKind.Todo),
+                             ("新建普通便签", NewWidgetKind.Note),
+                             ("新建文件收纳盒", NewWidgetKind.FileBox)
+                         })
+                {
+                    var item = new MenuItem { Header = header };
+                    item.Click += (_, _) => AddWidget(kind);
+                    menu.Items.Add(item);
+                }
+                menu.IsOpen = true;
+            },
+            margin: new Thickness(0, 0, 10, 10),
+            compact: true);
+        tile.Name = "NewCardTile";
+        AutomationProperties.SetName(tile, "新建卡片：待办、便签或文件收纳盒");
+        return tile;
     }
 
     private void ToggleBuiltInComponentFromTile(DesktopComponentSettingsEntry entry, bool visible)
