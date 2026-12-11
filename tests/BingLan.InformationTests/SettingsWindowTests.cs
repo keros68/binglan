@@ -265,7 +265,7 @@ internal static class SettingsWindowTests
             AssertEqual(Visibility.Visible, Require<StackPanel>(window, "CardTileSettingsCard").Visibility,
                 "天气卡应显示格子设置");
             var tileSize = Require<ComboBox>(window, "CardTileSizeSelector");
-            AssertEqual(3, tileSize.Items.Count, "天气卡提供自由尺寸、小、标准三项");
+            AssertEqual(4, tileSize.Items.Count, "天气卡提供自由尺寸、小、标准、大四项");
             AssertEqual(Visibility.Collapsed, Require<SettingsRow>(window, "CardTileStyleRow").Visibility,
                 "自由尺寸下不显示格子样式");
             tileSize.SelectedItem = tileSize.Items.OfType<ComboBoxItem>().Single(item => Equals(item.Tag, CardTile.Small));
