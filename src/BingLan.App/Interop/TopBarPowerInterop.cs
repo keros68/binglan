@@ -49,6 +49,8 @@ internal static class TopBarPowerInterop
         var (powerModeSupported, powerMode) = ReadPowerMode();
         var onAc = hasPowerStatus && status.AcLineStatus == 1;
         var (brightnessSupported, brightnessPercent) = ReadBuiltInBrightness(onAc);
+        // A closed lid still answers the query, but changing it would show nothing.
+        brightnessSupported = brightnessSupported && MonitorBrightnessInterop.IsBuiltInDisplayActive();
 
         return new TopBarBatterySnapshot(
             Percent: percent,

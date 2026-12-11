@@ -37,6 +37,12 @@ internal interface IDockControlCenterServices
 
     /// <summary>Switches a radio (<see cref="Interop.RadioNativeInterop.WifiKind"/> or Bluetooth).</summary>
     Task<Interop.RadioSwitchResult> SetRadioAsync(int kind, bool on);
+
+    /// <summary>External screens whose brightness can be set over DDC/CI.</summary>
+    Task<IReadOnlyList<Interop.ExternalMonitorBrightness>> ReadExternalMonitorsAsync();
+
+    /// <summary>Sets an external screen's brightness; a newer call for the same screen wins.</summary>
+    Task<bool> SetExternalBrightnessAsync(string deviceName, int percent);
 }
 
 /// <summary>
@@ -121,7 +127,9 @@ internal sealed partial class DockControlCenterPanel
             var microphone = environment.ReadMicrophoneMutedAsync();
             var battery = environment.ReadBatterySnapshotAsync();
             var radios = _services.ReadRadiosAsync();
-            await Task.WhenAll(network, audio, microphone, battery, radios);
+            var monitors = _services.ReadExternalMonitorsAsync();
+            await Task.WhenAll(network, audio, microphone, battery, radios, monitors);
+            _monitors = monitors.Result;
             _network = network.Result;
             _audio = audio.Result;
             _battery = battery.Result;
@@ -165,8 +173,9 @@ internal sealed partial class DockControlCenterPanel
             _root.Children.Add(BuildTimerChoices());
         }
 
-        var small = new UniformGrid { Columns = 4, Margin = new Thickness(0, 4, 0, 0) };
-        foreach (var id in DockControlCenterRules.EffectiveSmall(_state))
+        var smallTiles = DockControlCenterRules.EffectiveSmall(_state);
+        var small = new UniformGrid { Columns = Math.Clamp(smallTiles.Count, 1, 4), Margin = new Thickness(0, 4, 0, 0) };
+        foreach (var id in smallTiles)
         {
             small.Children.Add(BuildSmallTile(id));
         }
@@ -184,13 +193,23 @@ internal sealed partial class DockControlCenterPanel
             }
             if (_openTray is { } openTray)
             {
-                var tray = BuildRow("\uE8A9", "托盘图标", "\u203A", () =>
+                // Centered like the other full-width links, not a left-aligned row.
+                var tray = BuildChip(string.Empty, () =>
                 {
                     _menu.IsOpen = false;
                     openTray();
                 });
+                var content = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
+                var trayIcon = Glyph(DockControlCenterRules.ShowDesktop, 13);
+                trayIcon.Text = "\uE8A9";
+                trayIcon.Margin = new Thickness(0, 0, 6, 0);
+                content.Children.Add(trayIcon);
+                content.Children.Add(new TextBlock { Text = "托盘图标", FontSize = 12.5, Foreground = _menu.TextBrush, VerticalAlignment = VerticalAlignment.Center });
+                tray.Child = content;
+                tray.HorizontalAlignment = HorizontalAlignment.Stretch;
+                tray.Padding = new Thickness(10, 7, 10, 7);
+                tray.Margin = new Thickness(3, 6, 3, 0);
                 AutomationProperties.SetName(tray, "打开托盘图标");
-                tray.Margin = new Thickness(2, 4, 2, 0);
                 _root.Children.Add(tray);
             }
             _root.Children.Add(BuildPowerRow());
@@ -565,7 +584,7 @@ internal sealed partial class DockControlCenterPanel
             available.Children.Add(new TextBlock { Text = "都已加入", FontSize = 11, Opacity = 0.72, Foreground = _menu.TextBrush });
         }
         footer.Children.Add(available);
-        var reset = BuildLink("恢复默认", "恢复默认的 8 项", () =>
+        var reset = BuildLink("恢复默认", "恢复默认的磁贴", () =>
         {
             DockControlCenterRules.Reset(_state);
             _layoutChanged();

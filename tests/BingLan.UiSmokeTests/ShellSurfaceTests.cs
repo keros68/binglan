@@ -289,9 +289,9 @@ internal static class ShellSurfaceTests
                 Descendants(root).FirstOrDefault(element => AutomationProperties.GetName(element) == name)
                 ?? throw new InvalidOperationException($"找不到“{name}”");
             Find("WLAN：Home5G");
-            Find("麦克风：没有麦克风");
             Find("音量：60%");
             Find("屏幕亮度");
+            Find("外接屏 1亮度");
             Find("打开托盘图标");
             var tiles = Descendants(root).Count(element => element is Border { CornerRadius.TopLeft: 12 });
             var environment = (TopBarWindowTests.FakeEnvironment)services.Environment;
@@ -327,7 +327,7 @@ internal static class ShellSurfaceTests
             pump();
             Assert(Descendants(root).Any(element => element is TextBlock { Text: "电源操作暂不可用。" }),
                 "电源操作的结果写在面板里");
-            Assert(tiles == 8, $"默认 8 个磁贴，实际 {tiles} 个");
+            Assert(tiles == 7, $"默认 7 个磁贴，实际 {tiles} 个");
 
             Click(Find("增删或排列磁贴"));
             pump();
@@ -399,6 +399,17 @@ internal static class ShellSurfaceTests
 
         public Task<(DockRadioState Wifi, DockRadioState Bluetooth)> ReadRadiosAsync() =>
             Task.FromResult((DockRadioState.On, Bluetooth));
+
+        public Task<IReadOnlyList<ExternalMonitorBrightness>> ReadExternalMonitorsAsync() =>
+            Task.FromResult<IReadOnlyList<ExternalMonitorBrightness>>([new ExternalMonitorBrightness(@"\\.\DISPLAY2", "外接屏 1", 40)]);
+
+        internal List<(string Device, int Percent)> BrightnessWrites { get; } = [];
+
+        public Task<bool> SetExternalBrightnessAsync(string deviceName, int percent)
+        {
+            BrightnessWrites.Add((deviceName, percent));
+            return Task.FromResult(true);
+        }
 
         public Task<RadioSwitchResult> SetRadioAsync(int kind, bool on)
         {

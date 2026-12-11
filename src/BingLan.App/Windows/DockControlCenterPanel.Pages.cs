@@ -39,6 +39,7 @@ internal sealed partial class DockControlCenterPanel
     private TopBarNetworkSnapshot? _network;
     private TopBarAudioSnapshot? _audio;
     private TopBarBatterySnapshot? _battery;
+    private IReadOnlyList<Interop.ExternalMonitorBrightness> _monitors = [];
     private string? _pageNotice;
     private int _actionGeneration;
     private long _volumeWriteVersion;
@@ -362,19 +363,44 @@ internal sealed partial class DockControlCenterPanel
         {
             panel.Children.Add(BuildVolumeSlider(audio));
         }
-        if (_battery is { BrightnessSupported: true } battery)
+        // One slider per lit screen: the laptop panel, then each external screen with DDC/CI.
+        var builtIn = _battery is { BrightnessSupported: true } ? _battery : null;
+        var named = (builtIn is null ? 0 : 1) + _monitors.Count > 1;
+        if (builtIn is not null)
         {
-            var row = new DockPanel { Margin = new Thickness(6, 2, 6, 2) };
-            // Same 28-wide slot as the mute button above, so both icons line up.
-            var icon = new Border { Width = 28, Padding = new Thickness(4), Child = Icon(GlyphBrightness, 14) };
-            DockPanel.SetDock(icon, System.Windows.Controls.Dock.Left);
-            row.Children.Add(icon);
-            var slider = TopBarWindow.CreateFlyoutSlider(battery.BrightnessPercent, IsHighContrast, _menu.UseDarkInk, AccentHex, "屏幕亮度");
-            slider.ValueChanged += (_, e) => _ = SetBrightnessAsync((int)Math.Round(e.NewValue));
-            row.Children.Add(slider);
-            panel.Children.Add(row);
+            panel.Children.Add(BuildBrightnessRow(named ? "笔记本屏幕" : null, "屏幕亮度", builtIn.BrightnessPercent,
+                percent => _ = SetBrightnessAsync(percent)));
+        }
+        foreach (var monitor in _monitors)
+        {
+            var captured = monitor;
+            panel.Children.Add(BuildBrightnessRow(named ? monitor.Label : null, $"{monitor.Label}亮度", monitor.Percent,
+                percent => _ = _services.SetExternalBrightnessAsync(captured.DeviceName, percent)));
         }
         return panel.Children.Count == 0 ? null : panel;
+    }
+
+    private FrameworkElement BuildBrightnessRow(string? caption, string name, int percent, Action<int> changed)
+    {
+        var row = new DockPanel { Margin = new Thickness(6, 2, 6, 2) };
+        // Same 28-wide slot as the mute button, so the icons line up.
+        var icon = new Border { Width = 28, Padding = new Thickness(4), Child = Icon(GlyphBrightness, 14), ToolTip = caption };
+        DockPanel.SetDock(icon, System.Windows.Controls.Dock.Left);
+        row.Children.Add(icon);
+        if (caption is not null)
+        {
+            var label = Muted(caption, new Thickness(0, 0, 6, 0));
+            label.Width = 64;
+            label.TextWrapping = TextWrapping.NoWrap;
+            label.TextTrimming = TextTrimming.CharacterEllipsis;
+            label.VerticalAlignment = VerticalAlignment.Center;
+            DockPanel.SetDock(label, System.Windows.Controls.Dock.Left);
+            row.Children.Add(label);
+        }
+        var slider = TopBarWindow.CreateFlyoutSlider(percent, IsHighContrast, _menu.UseDarkInk, AccentHex, name);
+        slider.ValueChanged += (_, e) => changed((int)Math.Round(e.NewValue));
+        row.Children.Add(slider);
+        return row;
     }
 
     private FrameworkElement BuildVolumeSlider(TopBarAudioSnapshot audio)

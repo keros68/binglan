@@ -24,5 +24,27 @@ public sealed partial class WidgetCoordinator
 
         public Task<RadioSwitchResult> SetRadioAsync(int kind, bool on) =>
             Task.Run(() => RadioNativeInterop.SetRadio(kind, on));
+
+        public Task<IReadOnlyList<ExternalMonitorBrightness>> ReadExternalMonitorsAsync() =>
+            Task.Run(MonitorBrightnessInterop.ReadExternalMonitors);
+
+        private readonly SemaphoreSlim _brightnessGate = new(1, 1);
+        private long _brightnessTicket;
+
+        public async Task<bool> SetExternalBrightnessAsync(string deviceName, int percent)
+        {
+            // DDC/CI writes are slow; a drag queues many, and only the newest is sent.
+            var ticket = Interlocked.Increment(ref _brightnessTicket);
+            await _brightnessGate.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                return ticket == Interlocked.Read(ref _brightnessTicket)
+                    && await Task.Run(() => MonitorBrightnessInterop.SetExternalBrightness(deviceName, percent)).ConfigureAwait(false);
+            }
+            finally
+            {
+                _brightnessGate.Release();
+            }
+        }
     }
 }

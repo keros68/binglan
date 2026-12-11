@@ -59,7 +59,7 @@ public static class DockControlCenterRules
 
     public static IReadOnlyList<string> DefaultLargeTiles { get; } = [Wifi, Bluetooth, Volume, ShutdownTimer];
 
-    public static IReadOnlyList<string> DefaultSmallTiles { get; } = [Screenshot, Projection, Microphone, ShowDesktop];
+    public static IReadOnlyList<string> DefaultSmallTiles { get; } = [Screenshot, Projection, ShowDesktop];
 
     public static bool IsKnown(string? id) => id is not null && AllTiles.Contains(id, StringComparer.Ordinal);
 

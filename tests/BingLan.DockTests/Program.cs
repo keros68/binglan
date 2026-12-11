@@ -5412,13 +5412,13 @@ static void TestDockControlCenterTiles()
 {
     var dock = new DockState();
     AssertEqual("wifi,bluetooth,volume,shutdown-timer", string.Join(",", DockControlCenterRules.EffectiveLarge(dock)), "默认大磁贴");
-    AssertEqual("screenshot,projection,microphone,show-desktop", string.Join(",", DockControlCenterRules.EffectiveSmall(dock)), "默认小按钮");
-    AssertEqual("dnd,lock,touch-keyboard", string.Join(",", DockControlCenterRules.Available(dock)), "候选只剩未加入的 3 项");
+    AssertEqual("screenshot,projection,show-desktop", string.Join(",", DockControlCenterRules.EffectiveSmall(dock)), "默认小按钮");
+    AssertEqual("microphone,dnd,lock,touch-keyboard", string.Join(",", DockControlCenterRules.Available(dock)), "候选只剩未加入的 4 项");
     DockControlCenterRules.Normalize(dock);
     Assert(dock.ControlCenterLargeTiles is null && dock.ControlCenterSmallTiles is null, "没改过的布局保持默认，不写入配置");
 
     Assert(DockControlCenterRules.Add(dock, DockControlCenterRules.Lock), "可加入候选项");
-    AssertEqual("screenshot,projection,microphone,show-desktop,lock", string.Join(",", dock.ControlCenterSmallTiles!), "大磁贴满 4 个时加入小按钮");
+    AssertEqual("screenshot,projection,show-desktop,lock", string.Join(",", dock.ControlCenterSmallTiles!), "大磁贴满 4 个时加入小按钮");
     Assert(!DockControlCenterRules.Add(dock, DockControlCenterRules.Lock), "已加入的不能重复加入");
     Assert(DockControlCenterRules.Remove(dock, DockControlCenterRules.Bluetooth), "可移除");
     Assert(DockControlCenterRules.Add(dock, DockControlCenterRules.TouchKeyboard), "可再加入");
@@ -5438,7 +5438,7 @@ static void TestDockControlCenterTiles()
 
     var half = new DockState { ControlCenterLargeTiles = ["screenshot"] };
     DockControlCenterRules.Normalize(half);
-    AssertEqual("projection,microphone,show-desktop", string.Join(",", half.ControlCenterSmallTiles!), "只存了一行时另一行用默认并去重");
+    AssertEqual("projection,show-desktop", string.Join(",", half.ControlCenterSmallTiles!), "只存了一行时另一行用默认并去重");
 
     DockControlCenterRules.Reset(saved);
     Assert(saved.ControlCenterLargeTiles is null && saved.ControlCenterSmallTiles is null, "恢复默认布局");
