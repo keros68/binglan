@@ -370,7 +370,7 @@ internal static class WidgetWindowTests
             var sizeMenu = OpenMenuItem("尺寸");
             Assert(sizeMenu.Visibility == Visibility.Visible && sizeMenu.IsEnabled && sizeMenu.Items.Count == 4,
                 "时间卡右键菜单有“尺寸”，含自由尺寸与三档");
-            Assert(OpenMenuItem("样式").Items.Count == 7, "标准档先列时钟卡的 4 种排版，再列 3 种新样式");
+            Assert(OpenMenuItem("样式").Items.Count == 9, "标准档先列时钟卡的 4 种排版，再列 5 种新样式");
             window.ApplyPlacement(clock.Placement, true);
             Assert(!OpenMenuItem("尺寸").IsEnabled, "锁定位置和大小后不能从菜单换档");
             window.ApplyPlacement(clock.Placement, false);

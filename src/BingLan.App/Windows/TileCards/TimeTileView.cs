@@ -23,6 +23,7 @@ internal sealed partial class TimeTileView : Grid
     private Brush _secondary = Brushes.White;
     private Brush _accent = Brushes.DeepSkyBlue;
     private Effect? _shadow;
+    private double _ghostOpacity;
     private string? _userFont;
     private bool _use24HourClock = true;
     private bool _showDate = true;
@@ -36,6 +37,7 @@ internal sealed partial class TimeTileView : Grid
         Brush secondary,
         Brush accent,
         Effect? textShadow,
+        double ghostOpacity,
         string? userFont,
         bool use24HourClock,
         bool showDate,
@@ -47,6 +49,7 @@ internal sealed partial class TimeTileView : Grid
         _secondary = secondary;
         _accent = accent;
         _shadow = textShadow;
+        _ghostOpacity = ghostOpacity;
         _userFont = string.IsNullOrWhiteSpace(userFont) ? null : userFont;
         _use24HourClock = use24HourClock;
         _showDate = showDate;
@@ -86,13 +89,17 @@ internal sealed partial class TimeTileView : Grid
             (CardTile.Small, 2) => DialTile(now, 136d, numbers: true),
             (CardTile.Small, 3) => SmallCalendarPage(now, weekday, lunar),
             (CardTile.Small, 4) => SmallDigital(now, hh, mm, period),
+            (CardTile.Small, 5) => LayeredSmall(now, hh, mm, period),
             (CardTile.Small, _) => SmallCentered(hh, mm, date, now, period),
             (CardTile.Standard, 5) => StandardDial(now, hh, mm, date, weekday, lunar, period),
             (CardTile.Standard, 6) => StandardProgress(now, hh, mm, date, weekday, lunar, period),
+            (CardTile.Standard, 7) => LayeredStandard(now, hh, mm, lunar, period),
+            (CardTile.Standard, 8) => IceLineStandard(now, hh, mm, date, weekday, lunar, period),
             (CardTile.Standard, _) => StandardWeek(now, hh, mm, weekday, lunar, period),
             (_, 1) => LargePoster(hh, mm, date, weekday, lunar, period),
             (_, 2) => LargeMonth(now, hh, mm, weekday, lunar, period),
             (_, 3) => LargeDial(now, date, weekday, lunar),
+            (_, 4) => LayeredLarge(now, hh, mm, lunar, period),
             _ => LargeWeek(now, hh, mm, date, weekday, lunar, period)
         });
     }

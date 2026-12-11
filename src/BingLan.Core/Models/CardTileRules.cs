@@ -74,9 +74,9 @@ public static class CardTileRules
         kind == DesktopComponentKind.TimeDate
             ? tile switch
             {
-                CardTile.Standard => ClockLayoutCount + 3,
-                CardTile.Large => 4,
-                _ => 5
+                CardTile.Standard => ClockLayoutCount + 5,
+                CardTile.Large => 5,
+                _ => 6
             }
             : 2;
 

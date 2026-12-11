@@ -38,14 +38,14 @@ internal static class CardTileTests
 
     private static void StylesAndNormalize()
     {
-        Check(CardTileRules.StyleCount(DesktopComponentKind.TimeDate, CardTile.Standard) == 7
+        Check(CardTileRules.StyleCount(DesktopComponentKind.TimeDate, CardTile.Standard) == 9
             && CardTileRules.UsesClockLayout(DesktopComponentKind.TimeDate, CardTile.Standard, 3)
             && !CardTileRules.UsesClockLayout(DesktopComponentKind.TimeDate, CardTile.Standard, 4),
-            "时间卡标准档先保留现有 4 种排版，再加 3 种新样式");
-        Check(CardTileRules.StyleCount(DesktopComponentKind.TimeDate, CardTile.Small) == 5
-            && CardTileRules.StyleCount(DesktopComponentKind.TimeDate, CardTile.Large) == 4
+            "时间卡标准档先保留现有 4 种排版，再加 5 种新样式");
+        Check(CardTileRules.StyleCount(DesktopComponentKind.TimeDate, CardTile.Small) == 6
+            && CardTileRules.StyleCount(DesktopComponentKind.TimeDate, CardTile.Large) == 5
             && !CardTileRules.UsesClockLayout(DesktopComponentKind.TimeDate, CardTile.Small, 0),
-            "时间卡小档 5 种、大档 4 种样式");
+            "时间卡小档 6 种、大档 5 种样式");
         Check(CardTileRules.StyleCount(DesktopComponentKind.Weather, CardTile.Standard) == 2,
             "天气与性能卡每档 2 种样式");
         Check(CardTileRules.InitialStyle(DesktopComponentKind.TimeDate, CardTile.Standard, ClockLayoutPreset.DatePoster) == 2,

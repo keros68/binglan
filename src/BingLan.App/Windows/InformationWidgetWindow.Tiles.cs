@@ -58,6 +58,7 @@ public partial class InformationWidgetWindow
                     ? SystemColors.HighlightBrush
                     : TryFindResource("PerformanceAccentBrush") as Brush ?? Brushes.DeepSkyBlue,
                 shadow,
+                GhostOpacity(timeDate, backing),
                 timeDate.FontFamily,
                 State.Use24HourClock,
                 State.ShowDate,
@@ -77,6 +78,28 @@ public partial class InformationWidgetWindow
         timeDate.Placement.Height = height;
         Width = width;
         Height = height;
+    }
+
+    /// <summary>
+    /// The weekday watermark's opacity: none on a clear card or in high contrast, a little
+    /// fainter behind dark text on a light card than behind light text on a dark one.
+    /// </summary>
+    private static double GhostOpacity(DesktopComponentState component, double backing)
+    {
+        if (AccessibilityThemeManager.IsHighContrastEnabled || backing < DesktopStyleRules.MinimumGlassDensity)
+        {
+            return 0d;
+        }
+        try
+        {
+            var ink = (Color)ColorConverter.ConvertFromString(WidgetAppearanceRules.CoerceTextColor(component.Appearance.TextColor));
+            var luminance = (0.2126d * ink.R + 0.7152d * ink.G + 0.0722d * ink.B) / 255d;
+            return luminance > 0.5d ? 0.11d : 0.08d;
+        }
+        catch (FormatException)
+        {
+            return 0.11d;
+        }
     }
 
     private void ClearTileHost()
@@ -198,15 +221,19 @@ public partial class InformationWidgetWindow
         (CardTile.Standard, 4) => "日期与本周",
         (CardTile.Standard, 5) => "表盘与日期",
         (CardTile.Standard, 6) => "大数字与今日进度",
+        (CardTile.Standard, 7) => "层叠字",
+        (CardTile.Standard, 8) => "冰线竖栏",
         (CardTile.Standard, _) => ClockLayoutRules.GetDisplayName((ClockLayoutPreset)style),
         (CardTile.Large, 1) => "海报",
         (CardTile.Large, 2) => "月历",
         (CardTile.Large, 3) => "大表盘",
+        (CardTile.Large, 4) => "层叠字",
         (CardTile.Large, _) => "本周日期",
         (_, 1) => "上下排列",
         (_, 2) => "表盘",
         (_, 3) => "日历页",
         (_, 4) => "数字",
+        (_, 5) => "层叠字",
         _ => "居中"
     };
 }

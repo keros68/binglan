@@ -322,8 +322,8 @@ internal sealed partial class TimeTileView
             vertical ? new Point(0, 1) : new Point(1, 0));
         brush.Freeze();
         return vertical
-            ? new Border { Width = 1d, Background = brush, Opacity = 0.8d }
-            : new Border { Height = 1d, Background = brush, Opacity = 0.8d };
+            ? new Border { Width = 1d, Background = brush, Opacity = 0.8d, Effect = _shadow }
+            : new Border { Height = 1d, Background = brush, Opacity = 0.8d, Effect = _shadow };
     }
     private FrameworkElement DayProgress(DateTime now, bool compact)
     {
