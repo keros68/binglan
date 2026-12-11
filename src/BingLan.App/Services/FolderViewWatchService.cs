@@ -22,6 +22,9 @@ internal sealed class FolderViewWatchService : IDisposable
     private readonly DispatcherTimer _retryTimer;
     private readonly HashSet<string> _unavailable = new(StringComparer.OrdinalIgnoreCase);
     private bool _batchScheduled;
+    private bool _retryRunning;
+    // Folders handed to Watch whose first check is still running off the UI thread.
+    private readonly HashSet<string> _pending = new(StringComparer.OrdinalIgnoreCase);
     private bool _disposed;
 
     internal FolderViewWatchService(Dispatcher dispatcher)
@@ -52,12 +55,42 @@ internal sealed class FolderViewWatchService : IDisposable
             _watchers.Remove(folder);
         }
         _unavailable.IntersectWith(wanted);
-        foreach (var folder in wanted.Where(folder => !_watchers.ContainsKey(folder)))
+        _pending.IntersectWith(wanted);
+        var added = wanted.Where(folder => !_watchers.ContainsKey(folder) && !_unavailable.Contains(folder) && !_pending.Contains(folder)).ToList();
+        _pending.UnionWith(added);
+        _ = ProbeAndWatchAsync(added, reportWhenWatched: false);
+    }
+
+    /// <summary>
+    /// Checks the folders off the UI thread, since a lost share or a sleeping drive can hold
+    /// the check for the network timeout, then watches the ones that answered. Folders that
+    /// did not answer wait for the retry timer.
+    /// </summary>
+    private async Task ProbeAndWatchAsync(IReadOnlyList<string> folders, bool reportWhenWatched)
+    {
+        if (folders.Count == 0)
         {
-            if (CreateWatcher(folder) is { } watcher)
+            UpdateRetryTimer();
+            return;
+        }
+        var reachable = await Task.Run(() => folders.Where(Directory.Exists).ToHashSet(StringComparer.OrdinalIgnoreCase))
+            .ConfigureAwait(true);
+        foreach (var folder in folders)
+        {
+            var stillWanted = reportWhenWatched ? _unavailable.Contains(folder) : _pending.Remove(folder);
+            if (_disposed || !stillWanted || _watchers.ContainsKey(folder))
+            {
+                continue;
+            }
+            if (reachable.Contains(folder) && CreateWatcher(folder) is { } watcher)
             {
                 _watchers[folder] = watcher;
                 _unavailable.Remove(folder);
+                if (reportWhenWatched)
+                {
+                    // The folder came back: show its contents now.
+                    FolderChanged?.Invoke(folder);
+                }
             }
             else
             {
@@ -69,22 +102,31 @@ internal sealed class FolderViewWatchService : IDisposable
 
     private void RetryUnavailable()
     {
-        foreach (var folder in _unavailable.ToList())
+        if (_retryRunning || _unavailable.Count == 0)
         {
-            if (CreateWatcher(folder) is { } watcher)
-            {
-                _watchers[folder] = watcher;
-                _unavailable.Remove(folder);
-                // The folder came back: show its contents now.
-                FolderChanged?.Invoke(folder);
-            }
+            return;
         }
-        UpdateRetryTimer();
+        _retryRunning = true;
+        _retryTimer.Stop();
+        _ = RetryUnavailableAsync();
+    }
+
+    private async Task RetryUnavailableAsync()
+    {
+        try
+        {
+            await ProbeAndWatchAsync(_unavailable.ToList(), reportWhenWatched: true).ConfigureAwait(true);
+        }
+        finally
+        {
+            _retryRunning = false;
+            UpdateRetryTimer();
+        }
     }
 
     private void UpdateRetryTimer()
     {
-        if (_unavailable.Count > 0 && !_disposed)
+        if (_unavailable.Count > 0 && !_disposed && !_retryRunning)
         {
             if (!_retryTimer.IsEnabled)
             {
@@ -102,10 +144,6 @@ internal sealed class FolderViewWatchService : IDisposable
         FileSystemWatcher? watcher = null;
         try
         {
-            if (!Directory.Exists(folder))
-            {
-                return null;
-            }
             watcher = new FileSystemWatcher(folder)
             {
                 IncludeSubdirectories = false,
