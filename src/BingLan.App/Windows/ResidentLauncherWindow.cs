@@ -69,6 +69,12 @@ public sealed class ResidentLauncherWindow : WidgetWindowBase
     internal event Action? RefreshRequested;
     internal event Action? OpenFullCardRequested;
     internal event Action<string?>? SelectedChipChanged;
+    /// <summary>The user moved an app to a category, or back to automatic sorting (null).</summary>
+    internal event Action<ResidentApp, LauncherAppCategory?>? CategoryChangeRequested;
+
+    private const string DragFormat = "BingLan.ResidentApp";
+    private const string CategoryChipPrefix = "cat:";
+    private Point? _tilePress;
 
     public ResidentLauncherWindow()
     {
@@ -310,6 +316,12 @@ public sealed class ResidentLauncherWindow : WidgetWindowBase
         return button;
     }
 
+    private static LauncherAppCategory? CategoryOfChip(string key) =>
+        key.StartsWith(CategoryChipPrefix, StringComparison.Ordinal)
+        && Enum.TryParse<LauncherAppCategory>(key[CategoryChipPrefix.Length..], out var category)
+            ? category
+            : null;
+
     private void RenderChips()
     {
         _chips.Children.Clear();
@@ -343,6 +355,26 @@ public sealed class ResidentLauncherWindow : WidgetWindowBase
             button.SetBinding(ForegroundProperty, new Binding(nameof(WidgetTextBrush)) { Source = this });
             AutomationProperties.SetName(button, chip.Name);
             AutomationProperties.SetItemStatus(button, isSelected ? "已选择" : string.Empty);
+            if (CategoryOfChip(chip.Key) is { } chipCategory)
+            {
+                // Dropping an app on a category chip moves it there.
+                button.AllowDrop = true;
+                button.DragOver += (_, e) =>
+                {
+                    e.Effects = e.Data.GetData(DragFormat) is ResidentApp dragged && dragged.Category != chipCategory
+                        ? DragDropEffects.Move
+                        : DragDropEffects.None;
+                    e.Handled = true;
+                };
+                button.Drop += (_, e) =>
+                {
+                    if (e.Data.GetData(DragFormat) is ResidentApp dragged && dragged.Category != chipCategory)
+                    {
+                        CategoryChangeRequested?.Invoke(dragged, chipCategory);
+                    }
+                    e.Handled = true;
+                };
+            }
             button.Click += (_, _) =>
             {
                 _preferences.SelectedGroup = chip.Key == ResidentCatalog.AllKey ? null : chip.Key;
@@ -465,6 +497,24 @@ public sealed class ResidentLauncherWindow : WidgetWindowBase
         AutomationProperties.SetName(tile, app.Name);
         tile.Click += (_, _) => LaunchRequested?.Invoke(app.Entry);
         tile.ContextMenu = CreateTileMenu(app);
+        tile.PreviewMouseLeftButtonDown += (_, e) => _tilePress = e.GetPosition(this);
+        tile.PreviewMouseMove += (_, e) =>
+        {
+            if (e.LeftButton != MouseButtonState.Pressed || _tilePress is not { } press)
+            {
+                return;
+            }
+            var delta = e.GetPosition(this) - press;
+            if (Math.Abs(delta.X) < SystemParameters.MinimumHorizontalDragDistance * 2
+                && Math.Abs(delta.Y) < SystemParameters.MinimumVerticalDragDistance * 2)
+            {
+                return;
+            }
+            _tilePress = null;
+            // Drag onto a category chip to move the app there; a drop anywhere else does nothing.
+            DragDrop.DoDragDrop(tile, new DataObject(DragFormat, app), DragDropEffects.Move);
+        };
+        tile.PreviewMouseLeftButtonUp += (_, _) => _tilePress = null;
 
         if (LauncherIconCache.TryGet(ResidentLauncherIcons.Key(app.Entry, _preferences.HighResolutionIcons, _preferences.NormalizeIcons), out var cached))
         {
@@ -503,6 +553,19 @@ public sealed class ResidentLauncherWindow : WidgetWindowBase
         menu.Items.Add(open);
         menu.Items.Add(admin);
         menu.Items.Add(locate);
+        menu.Items.Add(new Separator());
+        var category = new MenuItem { Header = "更改类别" };
+        foreach (var purpose in LauncherAppCategoryRules.OrderedCategories)
+        {
+            var choice = new MenuItem { Header = LauncherAppCategoryRules.DisplayName(purpose), IsChecked = purpose == app.Category };
+            choice.Click += (_, _) => CategoryChangeRequested?.Invoke(app, purpose);
+            category.Items.Add(choice);
+        }
+        category.Items.Add(new Separator());
+        var reset = new MenuItem { Header = "恢复自动分类" };
+        reset.Click += (_, _) => CategoryChangeRequested?.Invoke(app, null);
+        category.Items.Add(reset);
+        menu.Items.Add(category);
         return menu;
     }
 

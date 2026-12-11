@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -20,11 +21,13 @@ namespace BingLan.App.Windows;
 /// </summary>
 public partial class IceBlueDockWindow
 {
-    private const long ControlCenterToggleMilliseconds = 400;
+    private const long ControlCenterToggleMilliseconds = 600;
 
-    private const double TrayPanelGapDip = 8d;
+    private const double TrayPanelGapDip = 10d;
+    private const double ControlCenterGapDip = 10d;
 
     private long _controlCenterClosedAt;
+    private NonActivatingPopupMenu? _controlCenterMenu;
     private TrayPanelWindow? _trayPanel;
     private bool _nativeTrayShown;
 
@@ -74,6 +77,16 @@ public partial class IceBlueDockWindow
 
     private void ToggleControlCenter(Button anchor)
     {
+        // The press on the button counts as a click outside the panel and starts closing it,
+        // but the popup reports Closed only a moment later, after this click. Until then the
+        // panel is still tracked here, so this click finishes the close instead of reopening.
+        if (_controlCenterMenu is { } current)
+        {
+            current.IsOpen = false;
+            _controlCenterMenu = null;
+            _controlCenterClosedAt = 0;
+            return;
+        }
         // The press on the button already closed an open panel; this click must not reopen it.
         if (Environment.TickCount64 - _controlCenterClosedAt < ControlCenterToggleMilliseconds)
         {
@@ -86,6 +99,7 @@ public partial class IceBlueDockWindow
         }
 
         var menu = CreateMenu(anchor, InwardMenuPlacement(CurrentEdge));
+        _controlCenterMenu = menu;
         _ = new DockControlCenterPanel(
             menu,
             _state,
@@ -93,11 +107,27 @@ public partial class IceBlueDockWindow
             () => DockStateChanged?.Invoke(),
             message => CommandFailed?.Invoke(message),
             () => _ = OpenTraySurfaceAsync(anchor, services));
+        // Line the panel up with the Dock bar itself: flush with its trailing end and a small
+        // gap away from it, the way a menu-bar panel hangs from its bar.
+        var edge = CurrentEdge;
+        menu.PlaceCustom(DockSurface, (popupSize, targetSize, _) =>
+        {
+            var gap = ControlCenterGapDip * VisualTreeHelper.GetDpi(DockSurface).DpiScaleY;
+            var point = edge switch
+            {
+                DockEdge.Left => new Point(targetSize.Width + gap, targetSize.Height - popupSize.Height),
+                DockEdge.Right => new Point(-popupSize.Width - gap, targetSize.Height - popupSize.Height),
+                _ => new Point(targetSize.Width - popupSize.Width, -popupSize.Height - gap)
+            };
+            return [new CustomPopupPlacement(point, PopupPrimaryAxis.Horizontal)];
+        });
+        // A Closed that lands before the click (a slow click) still swallows that click.
         menu.Closed += (_, _) =>
         {
-            if (Mouse.LeftButton == MouseButtonState.Pressed && anchor.IsMouseOver)
+            _controlCenterClosedAt = Environment.TickCount64;
+            if (ReferenceEquals(_controlCenterMenu, menu))
             {
-                _controlCenterClosedAt = Environment.TickCount64;
+                _controlCenterMenu = null;
             }
         };
         menu.IsOpen = true;
@@ -120,8 +150,9 @@ public partial class IceBlueDockWindow
             var scale = VisualTreeHelper.GetDpi(anchor);
             var workArea = DockAppBarController.GetLiveWorkingArea(monitor);
             if (!workArea.HasArea) workArea = monitor.Bounds;
-            var origin = anchor.PointToScreen(new Point());
-            var end = anchor.PointToScreen(new Point(anchor.ActualWidth, anchor.ActualHeight));
+            // Hang from the Dock bar's trailing end, like the control center panel.
+            var origin = DockSurface.PointToScreen(new Point());
+            var end = DockSurface.PointToScreen(new Point(DockSurface.ActualWidth, DockSurface.ActualHeight));
             var spec = new BingLan.App.Taskbar.TrayOverflowAnchor(
                 new PixelRect((int)Math.Round(origin.X), (int)Math.Round(origin.Y), (int)Math.Round(end.X), (int)Math.Round(end.Y)),
                 workArea,
@@ -199,8 +230,8 @@ public partial class IceBlueDockWindow
         var workArea = DockAppBarController.GetLiveWorkingArea(monitor);
         if (!workArea.HasArea) workArea = monitor.Bounds;
         var gap = TrayPanelGapDip * scale.DpiScaleY;
-        var origin = anchor.PointToScreen(new Point());
-        var end = anchor.PointToScreen(new Point(anchor.ActualWidth, anchor.ActualHeight));
+        var origin = DockSurface.PointToScreen(new Point());
+        var end = DockSurface.PointToScreen(new Point(DockSurface.ActualWidth, DockSurface.ActualHeight));
         panel.PreferMenuAbove = edge == DockEdge.Bottom;
         panel.MaxHeight = Math.Max(1, (edge == DockEdge.Bottom ? origin.Y - gap - workArea.Top : workArea.Height) / scale.DpiScaleY);
 

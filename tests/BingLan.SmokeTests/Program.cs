@@ -235,6 +235,15 @@ static void TestLauncherAppCategories()
         == LauncherAppCategory.Ai
         && LauncherAppCategoryRules.Classify("ChatGPT", "shell:AppsFolder\\OpenAI.Codex_2p2nqsd0c76g0!App", null)
         == LauncherAppCategory.Ai, "AI 客户端、AI 编程工具与 PWA/商店 AI 入口应归入 AI");
+    Assert(LauncherAppCategoryRules.Classify("千问办公", @"C:\Apps\QianwenOffice.exe", null) == LauncherAppCategory.Ai
+        && LauncherAppCategoryRules.Classify("通义千问", @"C:\Apps\tongyi.exe", null) == LauncherAppCategory.Ai
+        && LauncherAppCategoryRules.Classify("T3 Code (Nightly)", @"C:\Apps\t3code.exe", null) == LauncherAppCategory.Ai,
+        "千问、T3 Code 等 AI 客户端应归入 AI");
+    var sparse = LauncherAppCategoryRules.ResolveEffectiveCategories(
+        [("manual", LauncherAppCategory.Games, true), ("auto", LauncherAppCategory.MediaAndEntertainment, false)],
+        StringComparer.Ordinal);
+    Assert(sparse["manual"] == LauncherAppCategory.Games && sparse["auto"] == LauncherAppCategory.Unclassified,
+        "手动改过的类别即使不满 3 个也保留，自动的才并入其他应用");
     Assert(LauncherAppCategoryRules.Classify("设计", @"C:\Apps\Photoshop.exe", null)
         == LauncherAppCategory.Design
         && LauncherAppCategoryRules.Classify("AutoCAD 2026", @"C:\Autodesk\acad.exe", null)

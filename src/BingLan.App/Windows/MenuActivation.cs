@@ -320,6 +320,14 @@ internal sealed class NonActivatingPopupMenu
         _lastWasSeparator = false;
     }
 
+    /// <summary>Places the popup with a callback against a new target, for panels anchored to a whole bar.</summary>
+    internal void PlaceCustom(UIElement target, CustomPopupPlacementCallback callback)
+    {
+        _popup.PlacementTarget = target;
+        _popup.Placement = PlacementMode.Custom;
+        _popup.CustomPopupPlacementCallback = callback;
+    }
+
     internal Brush TextBrush => _textBrush;
 
     internal Brush HoverBrush => _hoverBrush;
