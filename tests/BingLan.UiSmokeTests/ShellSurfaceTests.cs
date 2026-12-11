@@ -228,6 +228,8 @@ internal static class ShellSurfaceTests
             apply.Invoke(dock, [apps]);
             Assert(panel.Children.Count == 1 && panel.Children[0] is IceBlueDockWindow.DockItemButton,
                 "关闭快速设置后同一应用快照应移除按钮和分隔线");
+
+            TestControlCenter(dock, state, apps, panel, apply, length, pump);
         }
         finally
         {
@@ -244,6 +246,119 @@ internal static class ShellSurfaceTests
             "本机启动面板入口开关不能进入主题包");
         Assert(!JsonSerializer.Serialize(theme).Contains("ShowDesktopButton", StringComparison.Ordinal),
             "本机“显示桌面”按钮开关不能进入主题包");
+    }
+
+    private static void TestControlCenter(
+        IceBlueDockWindow dock,
+        DockState state,
+        IReadOnlyList<DockItem> apps,
+        Panel panel,
+        MethodInfo apply,
+        MethodInfo length,
+        Action pump)
+    {
+        var services = new FakeControlCenterServices();
+        state.ShowControlCenterButton = true;
+        apply.Invoke(dock, [apps]);
+        Assert(panel.Children.Count == 1, "没有服务时不显示控制中心按钮");
+        dock.ControlCenterServices = services;
+        apply.Invoke(dock, [apps]);
+        Assert(panel.Children[^1] is Button center && AutomationProperties.GetName(center) == "打开冰蓝控制中心"
+                && panel.Children.Count == 3,
+            "控制中心按钮应在应用之后，中间一条分隔线");
+        Assert((double)length.Invoke(dock, null)!
+                == DockLayoutMetrics.ContentLengthForItems(2, state.IconSize) + DockLayoutMetrics.DividerDip,
+            "控制中心按钮应计入 Dock 宽度与分隔线");
+
+        var saved = 0;
+        void OnSaved() => saved++;
+        dock.DockStateChanged += OnSaved;
+        try
+        {
+            ((Button)panel.Children[^1]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            pump();
+            var menu = typeof(IceBlueDockWindow).GetField("_openMenu", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetValue(dock)!;
+            var items = (StackPanel)menu.GetType().GetField("_itemsPanel", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetValue(menu)!;
+            var root = (FrameworkElement)items.Children[0];
+            Assert(AutomationProperties.GetName(root) == "控制中心", "面板应放在 Dock 的弹出菜单里");
+            pump();
+            FrameworkElement Find(string name) =>
+                Descendants(root).FirstOrDefault(element => AutomationProperties.GetName(element) == name)
+                ?? throw new InvalidOperationException($"找不到“{name}”");
+            Find("WLAN：已连接网络");
+            Find("麦克风：已开");
+            var tiles = Descendants(root).Count(element => element is Border { CornerRadius.TopLeft: 12 });
+            Assert(tiles == 8, $"默认 8 个磁贴，实际 {tiles} 个");
+
+            Click(Find("免打扰：已关闭"));
+            pump();
+            Assert(services.AlertsMuted && Descendants(root).Any(element => AutomationProperties.GetName(element) == "免打扰：提醒暂不弹出"),
+                "免打扰磁贴应切换冰蓝自己的提醒并更新状态");
+
+            Click(Find("增删或排列磁贴"));
+            pump();
+            Click(Find("+ 锁屏"));
+            pump();
+            Assert(DockControlCenterRules.EffectiveSmall(state).Contains(DockControlCenterRules.Lock) && saved == 1,
+                "编辑时加入的磁贴应写回 Dock 设置并保存");
+            Click(Find("移除锁屏"));
+            pump();
+            Assert(!DockControlCenterRules.EffectiveSmall(state).Contains(DockControlCenterRules.Lock) && saved == 2,
+                "编辑时移除的磁贴应写回并保存");
+            menu.GetType().GetProperty("IsOpen", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(menu, false);
+            pump();
+        }
+        finally
+        {
+            dock.DockStateChanged -= OnSaved;
+            DockControlCenterRules.Reset(state);
+            state.ShowControlCenterButton = false;
+            dock.ControlCenterServices = null;
+            apply.Invoke(dock, [apps]);
+        }
+
+        static void Click(FrameworkElement element) =>
+            element.RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(
+                System.Windows.Input.Mouse.PrimaryDevice, 0, System.Windows.Input.MouseButton.Left)
+            {
+                RoutedEvent = UIElement.MouseLeftButtonUpEvent
+            });
+
+        static IEnumerable<FrameworkElement> Descendants(DependencyObject parent)
+        {
+            for (var index = 0; index < System.Windows.Media.VisualTreeHelper.GetChildrenCount(parent); index++)
+            {
+                var child = System.Windows.Media.VisualTreeHelper.GetChild(parent, index);
+                if (child is FrameworkElement element)
+                {
+                    yield return element;
+                }
+                foreach (var nested in Descendants(child))
+                {
+                    yield return nested;
+                }
+            }
+        }
+    }
+
+    private sealed class FakeControlCenterServices : IDockControlCenterServices
+    {
+        internal bool AlertsMuted { get; private set; }
+
+        public Task<DockControlCenterSnapshot> ReadSnapshotAsync() =>
+            Task.FromResult(new DockControlCenterSnapshot(true, "已连接网络", AlertsMuted, false, null));
+
+        public void SetAlertsMuted(bool muted) => AlertsMuted = muted;
+
+        public Task<ScheduledShutdownResult> ScheduleShutdownAsync(int minutes) =>
+            Task.FromResult(new ScheduledShutdownResult(true));
+
+        public Task<ScheduledShutdownResult> CancelScheduledShutdownAsync() =>
+            Task.FromResult(new ScheduledShutdownResult(true));
+
+        public Task<bool> SetMicrophoneMutedAsync(bool muted) => Task.FromResult(true);
     }
 
     private static void TestTaskbarLayoutRefresh(IceBlueDockWindow dock, Action pump)

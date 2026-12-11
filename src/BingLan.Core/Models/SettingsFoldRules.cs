@@ -148,6 +148,8 @@ public static class SettingsFoldRules
         ["DockShowDesktopButtonCheckBox"] = DockAdvancedFold,
         ["DockTaskViewButtonCheckBox"] = DockAdvancedFold,
         ["DockQuickSettingsButtonCheckBox"] = DockAdvancedFold,
+        ["DockControlCenterButtonRow"] = DockAdvancedFold,
+        ["DockControlCenterButtonCheckBox"] = DockAdvancedFold,
         ["DockAutoIconSizeCheckBox"] = DockAdvancedFold,
         ["DockHoverMagnificationScaleRow"] = DockAdvancedFold,
         ["DockHoverMagnificationScaleSlider"] = DockAdvancedFold,

@@ -15,6 +15,8 @@ public sealed partial class WidgetCoordinator
     private DateTimeOffset _focusAlertStartedAt = DateTimeOffset.MinValue;
     private FocusWidgetWindow? _focusAlertLiftedWindow;
     private DateTimeOffset _focusAlertLiftUntil = DateTimeOffset.MinValue;
+    // The control center's 免打扰 tile: holds back alert lifts and chimes for this session.
+    private bool _alertsMuted;
 
     /// <summary>
     /// Creates, updates, or destroys the standalone primary focus card so disabling it leaves
@@ -295,20 +297,21 @@ public sealed partial class WidgetCoordinator
             return;
         }
 
+        var quiet = _gameModeActive || _alertsMuted;
         var fullScreenInFront = _fullScreenWatcher.IsFullScreenInFront;
         var trueFullScreenInFront = _fullScreenWatcher.IsTrueFullScreenInFront || IsTrueFullScreenInFront();
         var notificationState = UserNotificationStateInterop.Query();
 
         if (wantsTopMost)
         {
-            TryLiftPrimaryOrOwningFocusWindow(now, fullScreenInFront, trueFullScreenInFront, notificationState);
+            TryLiftPrimaryOrOwningFocusWindow(now, fullScreenInFront, trueFullScreenInFront, notificationState, quiet);
         }
 
         if (wantsSound && FocusAssistantRules.ShouldAllowAlertSound(
                 wantsSound,
                 fullScreenInFront,
                 trueFullScreenInFront,
-                _gameModeActive,
+                quiet,
                 notificationState))
         {
             _focusAlertTone ??= new FocusAlertTone();
@@ -320,7 +323,8 @@ public sealed partial class WidgetCoordinator
         DateTimeOffset now,
         bool fullScreenInFront,
         bool trueFullScreenInFront,
-        UserNotificationState notificationState)
+        UserNotificationState notificationState,
+        bool quiet)
     {
         if (_isExiting || _exitRequested || _sessionEndedHandled)
         {
@@ -342,7 +346,7 @@ public sealed partial class WidgetCoordinator
             target.IsVisible,
             fullScreenInFront,
             trueFullScreenInFront,
-            _gameModeActive,
+            quiet,
             notificationState);
         if (!allowed)
         {
@@ -490,6 +494,16 @@ public sealed partial class WidgetCoordinator
         }
         SyncFocusRuntime(advanceClocks: true);
         ScheduleSave();
+    }
+
+    private void SetAlertsMuted(bool muted)
+    {
+        _alertsMuted = muted;
+        if (muted)
+        {
+            ReleaseActiveFocusAlertLifts();
+            _focusAlertTone?.StopAndRelease();
+        }
     }
 
     private void OnFocusStateMutated(FocusWidgetWindow source)

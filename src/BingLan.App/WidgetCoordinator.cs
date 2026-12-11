@@ -180,6 +180,7 @@ public sealed partial class WidgetCoordinator : IDisposable
         _dock.AppSettingsRequested += OpenSettings;
         _dock.LauncherRequested += ToggleLauncherPanel;
         _dock.IsLauncherEnabled = () => _state.LauncherEnabled;
+        _dock.ControlCenterServices = new DockControlCenterServices(this);
         _dock.ReadFileBoxes = ReadLauncherFileBoxes;
         _dock.SendToFileBox = SendLauncherPathToFileBoxAsync;
         _dock.ReadScreenPreferences = ReadScreenSurfacePreferences;

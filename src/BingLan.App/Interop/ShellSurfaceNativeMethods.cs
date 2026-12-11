@@ -135,6 +135,13 @@ internal static class ShellSurfaceNativeMethods
 
     internal static bool OpenQuickSettings() => SendChord(WindowsKey, 0x41);
 
+    /// <summary>Opens the Windows "Project" panel (Win+P).</summary>
+    internal static bool OpenProjection() => SendChord(WindowsKey, 0x50);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool LockWorkStation();
+
     /// <summary>Closes the quick settings panel only while it holds the foreground.</summary>
     internal static bool CloseQuickSettings() => IsQuickSettingsForeground() && SendKey(EscapeKey);
 

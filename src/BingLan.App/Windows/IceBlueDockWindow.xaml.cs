@@ -69,7 +69,7 @@ public partial class IceBlueDockWindow : Window
     private bool _bounceRequested;
     private string _lastSignature = string.Empty;
     private string _lastStructureKey = string.Empty;
-    private (bool Start, bool Launcher, bool Desktop, bool TaskView, bool QuickSettings) _renderedCommandButtons;
+    private (bool Start, bool Launcher, bool Desktop, bool TaskView, bool QuickSettings, bool ControlCenter) _renderedCommandButtons;
     private nint _handle;
     private bool _closing;
     private CancellationTokenSource? _quickLinkWatchCts;
@@ -1103,6 +1103,14 @@ public partial class IceBlueDockWindow : Window
             var parts = BuildItem(items[index]);
             _itemButtons.Add(parts);
             ItemPanel.Children.Add(parts.Button);
+        }
+        if (commands.ControlCenter)
+        {
+            if (items.Count > 0)
+            {
+                ItemPanel.Children.Add(BuildDivider());
+            }
+            ItemPanel.Children.Add(BuildControlCenterButton());
         }
 
         if (_dockOverflowing)
@@ -4081,27 +4089,32 @@ public partial class IceBlueDockWindow : Window
     private double ContentLengthDip()
     {
         return DockLayoutMetrics.ContentLengthForItems(
-                   _items.Count + LeadingButtonCount + (_dockOverflowing ? 1 : 0),
+                   _items.Count + LeadingButtonCount + TrailingButtonCount + (_dockOverflowing ? 1 : 0),
                    _effectiveIconSize)
                + (DividerCount(_items) * DockLayoutMetrics.DividerDip);
     }
 
-    private (bool Start, bool Launcher, bool Desktop, bool TaskView, bool QuickSettings) VisibleCommands =>
+    private (bool Start, bool Launcher, bool Desktop, bool TaskView, bool QuickSettings, bool ControlCenter) VisibleCommands =>
         (_state.ShowStartMenuButton, LauncherEnabled && _state.ShowLauncherButton && LauncherRequested is not null,
-            _state.ShowDesktopButton, _state.ShowTaskViewButton, _state.ShowQuickSettingsButton);
+            _state.ShowDesktopButton, _state.ShowTaskViewButton, _state.ShowQuickSettingsButton,
+            _state.ShowControlCenterButton && ControlCenterServices is not null);
 
     private int LeadingButtonCount
     {
         get
         {
-            var (start, launcher, desktop, taskView, quickSettings) = VisibleCommands;
+            var (start, launcher, desktop, taskView, quickSettings, _) = VisibleCommands;
             return (start ? 1 : 0) + (launcher ? 1 : 0) + (desktop ? 1 : 0) + (taskView ? 1 : 0)
                 + (quickSettings ? 1 : 0);
         }
     }
 
+    /// <summary>The control center button sits at the trailing end of the row.</summary>
+    private int TrailingButtonCount => VisibleCommands.ControlCenter ? 1 : 0;
+
     private int DividerCount(IReadOnlyList<DockItem> items) =>
         (LeadingButtonCount > 0 && items.Count > 0 ? 1 : 0)
+        + (TrailingButtonCount > 0 && items.Count > 0 ? 1 : 0)
         + (HasRunningDivider(items) ? 1 : 0);
 
     private static bool HasRunningDivider(IReadOnlyList<DockItem> items) =>
@@ -4120,7 +4133,7 @@ public partial class IceBlueDockWindow : Window
             : nativeSafe;
         var availableDip = DockEdgeRules.AvailableExtentPixels(safeArea, edge)
             * 96d / monitor.Dpi * DockLayoutMetrics.MaxExtentFraction;
-        var cellCount = items.Count + LeadingButtonCount;
+        var cellCount = items.Count + LeadingButtonCount + TrailingButtonCount;
         var dividersDip = DividerCount(items) * DockLayoutMetrics.DividerDip;
         var preferred = _state.AutoIconSize
             ? DockLayoutMetrics.FitIconSize(cellCount, dividersDip, availableDip, _state.IconSize)

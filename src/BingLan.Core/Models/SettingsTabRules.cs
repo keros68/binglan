@@ -90,6 +90,8 @@ public static class SettingsTabRules
         ["DockShowDesktopButtonCheckBox"] = DockAdvancedTab,
         ["DockTaskViewButtonCheckBox"] = DockAdvancedTab,
         ["DockQuickSettingsButtonCheckBox"] = DockAdvancedTab,
+        ["DockControlCenterButtonRow"] = DockAdvancedTab,
+        ["DockControlCenterButtonCheckBox"] = DockAdvancedTab,
         ["DockAutoIconSizeCheckBox"] = DockAdvancedTab,
         ["DockHoverMagnificationScaleRow"] = DockAdvancedTab,
         ["DockHoverMagnificationScaleSlider"] = DockAdvancedTab,

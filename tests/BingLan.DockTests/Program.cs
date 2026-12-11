@@ -5442,4 +5442,18 @@ static void TestDockControlCenterTiles()
 
     DockControlCenterRules.Reset(saved);
     Assert(saved.ControlCenterLargeTiles is null && saved.ControlCenterSmallTiles is null, "恢复默认布局");
+
+    var now = new DateTimeOffset(2026, 12, 11, 20, 0, 0, TimeSpan.FromHours(8));
+    var off = new DockControlCenterSnapshot(false, null, false, null, null);
+    AssertEqual("未连接", DockControlCenterRules.StatusText(DockControlCenterRules.Wifi, off, now), "未连 WLAN");
+    AssertEqual("没有麦克风", DockControlCenterRules.StatusText(DockControlCenterRules.Microphone, off, now), "没有麦克风");
+    AssertEqual("未设置", DockControlCenterRules.StatusText(DockControlCenterRules.ShutdownTimer, off, now), "未定时");
+    Assert(DockControlCenterRules.StatusText(DockControlCenterRules.Screenshot, off, now) is null, "一次性操作没有状态行");
+    var on = new DockControlCenterSnapshot(true, "Home-5G", true, true, now.AddHours(1).ToUniversalTime());
+    AssertEqual("Home-5G", DockControlCenterRules.StatusText(DockControlCenterRules.Wifi, on, now), "显示网络名");
+    AssertEqual("提醒暂不弹出", DockControlCenterRules.StatusText(DockControlCenterRules.DoNotDisturb, on, now), "免打扰开");
+    AssertEqual("已静音", DockControlCenterRules.StatusText(DockControlCenterRules.Microphone, on, now), "麦克风静音");
+    AssertEqual("预计 21:00 关机", DockControlCenterRules.StatusText(DockControlCenterRules.ShutdownTimer, on, now), "按本地时间显示关机时刻");
+    Assert(DockControlCenterRules.IsOn(DockControlCenterRules.Wifi, on) && DockControlCenterRules.IsOn(DockControlCenterRules.ShutdownTimer, on)
+        && !DockControlCenterRules.IsOn(DockControlCenterRules.Wifi, off), "磁贴亮起状态");
 }

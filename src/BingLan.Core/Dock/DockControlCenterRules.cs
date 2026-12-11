@@ -1,6 +1,15 @@
 using BingLan.Core.Models;
+using BingLan.Core.TopBar;
 
 namespace BingLan.Core.Dock;
+
+/// <summary>What the control center tiles show, read when the panel opens.</summary>
+public sealed record DockControlCenterSnapshot(
+    bool WifiConnected,
+    string? WifiSsid,
+    bool DoNotDisturb,
+    bool? MicrophoneMuted,
+    DateTimeOffset? ShutdownUtc);
 
 /// <summary>
 /// The tiles the Dock control center can show and how the user's layout is kept valid.
@@ -166,6 +175,36 @@ public static class DockControlCenterRules
         state.ControlCenterLargeTiles = null;
         state.ControlCenterSmallTiles = null;
     }
+
+    /// <summary>Whether a toggle tile shows as on.</summary>
+    public static bool IsOn(string id, DockControlCenterSnapshot snapshot) => id switch
+    {
+        Wifi => snapshot.WifiConnected,
+        DoNotDisturb => snapshot.DoNotDisturb,
+        Microphone => snapshot.MicrophoneMuted == true,
+        ShutdownTimer => snapshot.ShutdownUtc is not null,
+        _ => false
+    };
+
+    /// <summary>The second line of a large tile, or null for tiles that have none.</summary>
+    public static string? StatusText(string id, DockControlCenterSnapshot snapshot, DateTimeOffset now) => id switch
+    {
+        Wifi => snapshot.WifiConnected
+            ? (string.IsNullOrWhiteSpace(snapshot.WifiSsid) ? "已连接" : snapshot.WifiSsid)
+            : "未连接",
+        Bluetooth or Hotspot => "在设置中开关",
+        DoNotDisturb => snapshot.DoNotDisturb ? "提醒暂不弹出" : "已关闭",
+        ShutdownTimer => snapshot.ShutdownUtc is { } target
+            ? ScheduledShutdownRules.FormatTargetClock(target.ToOffset(now.Offset), now) + " 关机"
+            : "未设置",
+        Microphone => snapshot.MicrophoneMuted switch
+        {
+            true => "已静音",
+            false => "已开",
+            null => "没有麦克风"
+        },
+        _ => null
+    };
 
     private static List<string> Clean(IEnumerable<string> ids, HashSet<string> seen, int limit) =>
         ids.Where(id => IsKnown(id) && seen.Add(id)).Take(limit).ToList();

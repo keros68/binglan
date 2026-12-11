@@ -3894,6 +3894,7 @@ public partial class SettingsWindow : Window
             DockShowDesktopButtonCheckBox.IsChecked = _dockState.ShowDesktopButton;
             DockTaskViewButtonCheckBox.IsChecked = _dockState.ShowTaskViewButton;
             DockQuickSettingsButtonCheckBox.IsChecked = _dockState.ShowQuickSettingsButton;
+            DockControlCenterButtonCheckBox.IsChecked = _dockState.ShowControlCenterButton;
             DockShowRunningPinsSeparatelyCheckBox.IsChecked = _dockState.ShowRunningPinsSeparately;
             DockAllowElevatedWindowControlCheckBox.IsChecked = _dockState.AllowElevatedWindowControl;
             DockBottomGapSlider.Value = _dockState.BottomGapDip;
@@ -4019,7 +4020,8 @@ public partial class SettingsWindow : Window
             || DockBounceOnAttentionCheckBox is null || DockShowRunningPinsSeparatelyCheckBox is null
             || DockHoverWindowPreviewCheckBox is null
             || DockBackgroundMaximizeRow is null || DockBackgroundMaximizeCheckBox is null
-            || DockQuickSettingsButtonCheckBox is null || DockAllowElevatedWindowControlCheckBox is null)
+            || DockQuickSettingsButtonCheckBox is null || DockAllowElevatedWindowControlCheckBox is null
+            || DockControlCenterButtonCheckBox is null)
         {
             return;
         }
@@ -4073,6 +4075,7 @@ public partial class SettingsWindow : Window
         _dockState.ShowDesktopButton = DockShowDesktopButtonCheckBox.IsChecked == true;
         _dockState.ShowTaskViewButton = DockTaskViewButtonCheckBox.IsChecked == true;
         _dockState.ShowQuickSettingsButton = DockQuickSettingsButtonCheckBox.IsChecked == true;
+        _dockState.ShowControlCenterButton = DockControlCenterButtonCheckBox.IsChecked == true;
         _dockState.ShowRunningPinsSeparately = DockShowRunningPinsSeparatelyCheckBox.IsChecked == true;
         _dockState.AllowElevatedWindowControl = DockAllowElevatedWindowControlCheckBox.IsChecked == true;
         if (ReferenceEquals(sender, DockMonitorComboBox)

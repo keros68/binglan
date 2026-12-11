@@ -74,6 +74,7 @@ internal sealed class DockHost : IDisposable
     internal bool IsInteractiveQa { get; set; }
 
     internal Func<bool> IsLauncherEnabled { get; set; } = () => true;
+    internal IDockControlCenterServices? ControlCenterServices { get; set; }
     internal Func<IReadOnlyDictionary<string, ScreenSurfacePreferences>?>? ReadScreenPreferences { get; set; }
     internal Func<string, ScreenSurfacePreferences?>? GetOrCreateScreenPreferences { get; set; }
 
@@ -251,7 +252,8 @@ internal sealed class DockHost : IDisposable
             TryRevealHiddenTaskbarAsync = TryRevealHiddenTaskbarAsync,
             ElevatedHelper = _elevatedHelper,
             IsInteractiveQa = IsInteractiveQa,
-            LauncherEnabled = IsLauncherEnabled()
+            LauncherEnabled = IsLauncherEnabled(),
+            ControlCenterServices = ControlCenterServices
         };
         if (LauncherRequested is not null)
         {

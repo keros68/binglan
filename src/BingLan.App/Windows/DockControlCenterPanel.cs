@@ -1,0 +1,543 @@
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
+using BingLan.App.Interop;
+using BingLan.App.Services;
+using BingLan.Core.Dock;
+using BingLan.Core.Models;
+using BingLan.Core.TopBar;
+using Brush = System.Windows.Media.Brush;
+using Brushes = System.Windows.Media.Brushes;
+using Color = System.Windows.Media.Color;
+using Cursors = System.Windows.Input.Cursors;
+using FontFamily = System.Windows.Media.FontFamily;
+using HorizontalAlignment = System.Windows.HorizontalAlignment;
+using Orientation = System.Windows.Controls.Orientation;
+
+namespace BingLan.App.Windows;
+
+/// <summary>What the control center needs from the app: shared services, never its own polling.</summary>
+internal interface IDockControlCenterServices
+{
+    /// <summary>Reads the tile states off the UI thread.</summary>
+    Task<DockControlCenterSnapshot> ReadSnapshotAsync();
+
+    /// <summary>Holds back BingLan's own alert lifts and chimes until switched off.</summary>
+    void SetAlertsMuted(bool muted);
+
+    Task<ScheduledShutdownResult> ScheduleShutdownAsync(int minutes);
+
+    Task<ScheduledShutdownResult> CancelScheduledShutdownAsync();
+
+    Task<bool> SetMicrophoneMutedAsync(bool muted);
+}
+
+/// <summary>
+/// The Dock control center: large tiles with a status line, small one-click buttons, and an
+/// edit mode that adds, removes and reorders them. It lives inside the Dock's own popup, so
+/// it takes the Dock's colours and glass and closes like the Dock's menus.
+/// </summary>
+internal sealed class DockControlCenterPanel
+{
+    internal const double PanelWidth = 328d;
+    private const double PanelMaxHeight = 560d;
+    private static readonly FontFamily IconFont = new("Segoe Fluent Icons, Segoe MDL2 Assets");
+
+    private readonly DockState _state;
+    private readonly IDockControlCenterServices _services;
+    private readonly Action _layoutChanged;
+    private readonly Action<string> _report;
+    private readonly NonActivatingPopupMenu _menu;
+    private readonly StackPanel _root = new() { Width = PanelWidth, Margin = new Thickness(4, 2, 4, 4) };
+    private readonly Brush _onBrush;
+    private readonly Brush _tileBrush;
+    private DockControlCenterSnapshot _snapshot = new(false, null, false, null, null);
+    private bool _editing;
+    private bool _timerOpen;
+    private bool _busy;
+
+    internal DockControlCenterPanel(
+        NonActivatingPopupMenu menu,
+        DockState state,
+        IDockControlCenterServices services,
+        Action layoutChanged,
+        Action<string> report)
+    {
+        _menu = menu;
+        _state = state;
+        _services = services;
+        _layoutChanged = layoutChanged;
+        _report = report;
+        var highContrast = AccessibilityThemeManager.IsHighContrastEnabled || SystemParameters.HighContrast;
+        _onBrush = highContrast ? SystemColors.HighlightBrush : Frozen(Color.FromArgb(0x66, 0x1E, 0xA9, 0xFF));
+        _tileBrush = highContrast ? SystemColors.ControlBrush : _menu.HoverBrush;
+        AutomationProperties.SetName(_root, "控制中心");
+        _menu.AddContent(_root, PanelMaxHeight);
+        Render();
+        _ = RefreshAsync();
+    }
+
+    internal static string? GlyphOf(string id) => id switch
+    {
+        DockControlCenterRules.Wifi => "",
+        DockControlCenterRules.Bluetooth => "",
+        DockControlCenterRules.DoNotDisturb => "",
+        DockControlCenterRules.ShutdownTimer => "",
+        DockControlCenterRules.Hotspot => "",
+        DockControlCenterRules.Screenshot => "",
+        DockControlCenterRules.Projection => "",
+        DockControlCenterRules.Microphone => "",
+        DockControlCenterRules.Lock => "",
+        DockControlCenterRules.TouchKeyboard => "",
+        DockControlCenterRules.ShowDesktop => "",
+        _ => null
+    };
+
+    private async Task RefreshAsync()
+    {
+        try
+        {
+            _snapshot = await _services.ReadSnapshotAsync();
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            System.Diagnostics.Debug.WriteLine($"控制中心状态读取失败：{exception}");
+        }
+        Render();
+    }
+
+    private void Render()
+    {
+        _root.Children.Clear();
+        _root.Children.Add(BuildHeader());
+
+        var large = new UniformGrid { Columns = 2, Margin = new Thickness(0, 6, 0, 0) };
+        foreach (var id in DockControlCenterRules.EffectiveLarge(_state))
+        {
+            large.Children.Add(BuildLargeTile(id));
+        }
+        _root.Children.Add(large);
+        if (_timerOpen && !_editing)
+        {
+            _root.Children.Add(BuildTimerChoices());
+        }
+
+        var small = new UniformGrid { Columns = 4, Margin = new Thickness(0, 4, 0, 0) };
+        foreach (var id in DockControlCenterRules.EffectiveSmall(_state))
+        {
+            small.Children.Add(BuildSmallTile(id));
+        }
+        _root.Children.Add(small);
+
+        if (_editing)
+        {
+            _root.Children.Add(BuildEditFooter());
+        }
+        else
+        {
+            _root.Children.Add(BuildLink("Windows 快速设置 ›", "打开 Windows 快速设置（Win+A）", async () =>
+            {
+                _menu.IsOpen = false;
+                if (!await ShellSurfaceService.OpenQuickSettingsAsync("ms-settings:"))
+                {
+                    _report("无法打开快速设置，请打开 Windows 设置。");
+                }
+            }));
+        }
+    }
+
+    private FrameworkElement BuildHeader()
+    {
+        var header = new DockPanel { Margin = new Thickness(6, 4, 2, 0) };
+        var edit = BuildLink(_editing ? "完成" : "编辑", _editing ? "结束编辑" : "增删或排列磁贴", () =>
+        {
+            _editing = !_editing;
+            _timerOpen = false;
+            Render();
+        });
+        edit.Margin = new Thickness(0);
+        DockPanel.SetDock(edit, System.Windows.Controls.Dock.Right);
+        header.Children.Add(edit);
+        header.Children.Add(new TextBlock
+        {
+            Text = "控制中心",
+            FontSize = 14,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = _menu.TextBrush,
+            VerticalAlignment = VerticalAlignment.Center
+        });
+        return header;
+    }
+
+    private FrameworkElement BuildLargeTile(string id)
+    {
+        var on = DockControlCenterRules.IsOn(id, _snapshot);
+        var status = DockControlCenterRules.StatusText(id, _snapshot, DateTimeOffset.Now);
+        var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
+        text.Children.Add(new TextBlock
+        {
+            Text = DockControlCenterRules.DisplayName(id),
+            FontSize = 13,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = _menu.TextBrush
+        });
+        if (status is not null)
+        {
+            text.Children.Add(new TextBlock
+            {
+                Text = status,
+                FontSize = 11,
+                Opacity = 0.72,
+                Foreground = _menu.TextBrush,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                MaxWidth = 100
+            });
+        }
+        var row = new DockPanel();
+        var icon = Glyph(id, 18);
+        DockPanel.SetDock(icon, System.Windows.Controls.Dock.Left);
+        row.Children.Add(icon);
+        row.Children.Add(text);
+        var name = status is null
+            ? DockControlCenterRules.DisplayName(id)
+            : $"{DockControlCenterRules.DisplayName(id)}：{status}";
+        return BuildTile(id, row, name, on, new Thickness(12, 10, 8, 10), 58);
+    }
+
+    private FrameworkElement BuildSmallTile(string id)
+    {
+        var column = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
+        var icon = Glyph(id, 16);
+        icon.HorizontalAlignment = HorizontalAlignment.Center;
+        column.Children.Add(icon);
+        column.Children.Add(new TextBlock
+        {
+            Text = DockControlCenterRules.DisplayName(id),
+            FontSize = 11,
+            Margin = new Thickness(0, 4, 0, 0),
+            Foreground = _menu.TextBrush,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis
+        });
+        var on = DockControlCenterRules.IsToggle(id) && DockControlCenterRules.IsOn(id, _snapshot);
+        var name = DockControlCenterRules.StatusText(id, _snapshot, DateTimeOffset.Now) is { } status
+            ? $"{DockControlCenterRules.DisplayName(id)}：{status}"
+            : DockControlCenterRules.DisplayName(id);
+        return BuildTile(id, column, name, on, new Thickness(4, 10, 4, 8), 60);
+    }
+
+    private FrameworkElement BuildTile(string id, UIElement content, string name, bool on, Thickness padding, double height)
+    {
+        var tile = new Border
+        {
+            Background = on ? _onBrush : _tileBrush,
+            CornerRadius = new CornerRadius(12),
+            Padding = padding,
+            Margin = new Thickness(3),
+            Height = height,
+            Cursor = Cursors.Hand,
+            Child = content,
+            Focusable = true
+        };
+        AutomationProperties.SetName(tile, name);
+        tile.MouseLeftButtonUp += (_, e) =>
+        {
+            e.Handled = true;
+            Activate(id);
+        };
+        tile.KeyDown += (_, e) =>
+        {
+            if (e.Key is Key.Enter or Key.Space)
+            {
+                e.Handled = true;
+                Activate(id);
+            }
+        };
+        if (!_editing)
+        {
+            return tile;
+        }
+
+        var grid = new Grid();
+        grid.Children.Add(tile);
+        var remove = new Border
+        {
+            Width = 18,
+            Height = 18,
+            CornerRadius = new CornerRadius(9),
+            Background = _menu.SeparatorBrush,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Top,
+            Cursor = Cursors.Hand,
+            Child = new TextBlock
+            {
+                Text = "×",
+                FontSize = 12,
+                Foreground = _menu.TextBrush,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            }
+        };
+        AutomationProperties.SetName(remove, $"移除{DockControlCenterRules.DisplayName(id)}");
+        remove.MouseLeftButtonUp += (_, e) =>
+        {
+            e.Handled = true;
+            if (DockControlCenterRules.Remove(_state, id))
+            {
+                _layoutChanged();
+                Render();
+            }
+        };
+        grid.Children.Add(remove);
+        return grid;
+    }
+
+    private void Activate(string id)
+    {
+        if (_editing)
+        {
+            // In edit mode a click moves the tile one place earlier in its row.
+            var row = DockControlCenterRules.EffectiveLarge(_state).Contains(id)
+                ? DockControlCenterRules.EffectiveLarge(_state)
+                : DockControlCenterRules.EffectiveSmall(_state);
+            var index = row.ToList().IndexOf(id);
+            if (index > 0 && DockControlCenterRules.Move(_state, id, index - 1))
+            {
+                _layoutChanged();
+                Render();
+            }
+            return;
+        }
+
+        switch (id)
+        {
+            case DockControlCenterRules.Wifi:
+                Close(() => ShellSurfaceService.OpenSystemSettings("ms-settings:network-wifi"));
+                break;
+            case DockControlCenterRules.Bluetooth:
+                Close(() => ShellSurfaceService.OpenSystemSettings("ms-settings:bluetooth"));
+                break;
+            case DockControlCenterRules.Hotspot:
+                Close(() => ShellSurfaceService.OpenSystemSettings("ms-settings:network-mobilehotspot"));
+                break;
+            case DockControlCenterRules.DoNotDisturb:
+                _services.SetAlertsMuted(!_snapshot.DoNotDisturb);
+                _snapshot = _snapshot with { DoNotDisturb = !_snapshot.DoNotDisturb };
+                Render();
+                break;
+            case DockControlCenterRules.ShutdownTimer:
+                _timerOpen = !_timerOpen;
+                Render();
+                break;
+            case DockControlCenterRules.Microphone:
+                _ = ToggleMicrophoneAsync();
+                break;
+            case DockControlCenterRules.Screenshot:
+                Close(ShellSurfaceService.OpenScreenClip, "无法打开截图工具，请按 Win+Shift+S。");
+                break;
+            case DockControlCenterRules.Projection:
+                Close(ShellSurfaceNativeMethods.OpenProjection, "无法打开投影，请按 Win+P。");
+                break;
+            case DockControlCenterRules.Lock:
+                Close(ShellSurfaceNativeMethods.LockWorkStation, "无法锁定，请按 Win+L。");
+                break;
+            case DockControlCenterRules.TouchKeyboard:
+                Close(ShellSurfaceService.OpenTouchKeyboard, "无法打开触摸键盘。");
+                break;
+            case DockControlCenterRules.ShowDesktop:
+                _menu.IsOpen = false;
+                _ = ShowDesktopAsync();
+                break;
+        }
+    }
+
+    // Closes the panel first, so a system surface it opens is not covered or dismissed by it.
+    private void Close(Func<bool> action, string? failure = null)
+    {
+        _menu.IsOpen = false;
+        if (!action())
+        {
+            _report(failure ?? "无法打开 Windows 设置。");
+        }
+    }
+
+    private async Task ShowDesktopAsync()
+    {
+        if (!await ShellSurfaceService.ToggleDesktopAsync())
+        {
+            _report("无法显示桌面，请按 Win+D。");
+        }
+    }
+
+    private async Task ToggleMicrophoneAsync()
+    {
+        if (_busy || _snapshot.MicrophoneMuted is not { } muted)
+        {
+            return;
+        }
+        _busy = true;
+        try
+        {
+            if (await _services.SetMicrophoneMutedAsync(!muted))
+            {
+                _snapshot = _snapshot with { MicrophoneMuted = !muted };
+            }
+            else
+            {
+                _report("麦克风静音没有切换成功。");
+            }
+        }
+        finally
+        {
+            _busy = false;
+        }
+        if (_menu.IsOpen)
+        {
+            Render();
+        }
+    }
+
+    private FrameworkElement BuildTimerChoices()
+    {
+        var panel = new WrapPanel { Margin = new Thickness(6, 2, 6, 4) };
+        foreach (var minutes in ScheduledShutdownRules.PresetMinutes.Take(4))
+        {
+            var captured = minutes;
+            panel.Children.Add(BuildChip(ScheduledShutdownRules.FormatPresetLabel(captured),
+                () => _ = RunShutdownAsync(() => _services.ScheduleShutdownAsync(captured))));
+        }
+        if (_snapshot.ShutdownUtc is not null)
+        {
+            panel.Children.Add(BuildChip("取消定时", () => _ = RunShutdownAsync(_services.CancelScheduledShutdownAsync)));
+        }
+        return panel;
+    }
+
+    private async Task RunShutdownAsync(Func<Task<ScheduledShutdownResult>> operation)
+    {
+        if (_busy)
+        {
+            return;
+        }
+        _busy = true;
+        ScheduledShutdownResult result;
+        try
+        {
+            result = await operation();
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            System.Diagnostics.Debug.WriteLine($"定时关机失败：{exception}");
+            result = new ScheduledShutdownResult(false, "定时关机操作失败，请稍后重试。");
+        }
+        finally
+        {
+            _busy = false;
+        }
+        if (!result.Succeeded && result.Error is { } message)
+        {
+            _report(message);
+        }
+        _timerOpen = false;
+        await RefreshAsync();
+    }
+
+    private FrameworkElement BuildEditFooter()
+    {
+        var footer = new StackPanel { Margin = new Thickness(6, 6, 6, 2) };
+        footer.Children.Add(new TextBlock
+        {
+            Text = "点 × 移除，点磁贴往前挪一格，点下面的项目加入。",
+            FontSize = 11,
+            Opacity = 0.72,
+            TextWrapping = TextWrapping.Wrap,
+            Foreground = _menu.TextBrush
+        });
+        var available = new WrapPanel { Margin = new Thickness(0, 4, 0, 0) };
+        foreach (var id in DockControlCenterRules.Available(_state))
+        {
+            var captured = id;
+            available.Children.Add(BuildChip("+ " + DockControlCenterRules.DisplayName(id), () =>
+            {
+                if (DockControlCenterRules.Add(_state, captured))
+                {
+                    _layoutChanged();
+                    Render();
+                }
+            }));
+        }
+        if (available.Children.Count == 0)
+        {
+            available.Children.Add(new TextBlock { Text = "都已加入", FontSize = 11, Opacity = 0.72, Foreground = _menu.TextBrush });
+        }
+        footer.Children.Add(available);
+        var reset = BuildLink("恢复默认", "恢复默认的 8 项", () =>
+        {
+            DockControlCenterRules.Reset(_state);
+            _layoutChanged();
+            Render();
+        });
+        reset.HorizontalAlignment = HorizontalAlignment.Left;
+        reset.Margin = new Thickness(0, 4, 0, 0);
+        footer.Children.Add(reset);
+        return footer;
+    }
+
+    private Border BuildChip(string label, Action action)
+    {
+        var chip = new Border
+        {
+            Background = _tileBrush,
+            CornerRadius = new CornerRadius(10),
+            Padding = new Thickness(10, 4, 10, 4),
+            Margin = new Thickness(0, 0, 6, 6),
+            Cursor = Cursors.Hand,
+            Focusable = true,
+            Child = new TextBlock { Text = label, FontSize = 12, Foreground = _menu.TextBrush }
+        };
+        AutomationProperties.SetName(chip, label);
+        chip.MouseLeftButtonUp += (_, e) =>
+        {
+            e.Handled = true;
+            action();
+        };
+        chip.KeyDown += (_, e) =>
+        {
+            if (e.Key is Key.Enter or Key.Space)
+            {
+                e.Handled = true;
+                action();
+            }
+        };
+        return chip;
+    }
+
+    private Border BuildLink(string label, string name, Action action)
+    {
+        var link = BuildChip(label, action);
+        link.Background = Brushes.Transparent;
+        link.HorizontalAlignment = HorizontalAlignment.Right;
+        link.Margin = new Thickness(0, 6, 0, 0);
+        AutomationProperties.SetName(link, name);
+        return link;
+    }
+
+    private TextBlock Glyph(string id, double size) => new()
+    {
+        Text = GlyphOf(id) ?? string.Empty,
+        FontFamily = IconFont,
+        FontSize = size,
+        Foreground = _menu.TextBrush,
+        VerticalAlignment = VerticalAlignment.Center
+    };
+
+    private static SolidColorBrush Frozen(Color color)
+    {
+        var brush = new SolidColorBrush(color);
+        brush.Freeze();
+        return brush;
+    }
+}
