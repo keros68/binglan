@@ -23,6 +23,7 @@ internal abstract class AppBarController : IDisposable
     private protected readonly nint _handle;
     private readonly HwndSource _source;
     private readonly uint _callbackMessage;
+    // UI tests reach this field and WindowProc by name through the subclasses, where private members are invisible.
     private protected readonly uint _taskbarCreatedMessage;
     private protected readonly AppBarReservationState _reservation = new();
     private protected readonly AppBarPositionGuard _positionGuard = new();
@@ -293,10 +294,11 @@ internal abstract class AppBarController : IDisposable
                 break;
             case DockNativeMethods.WmDisplayChange:
             case DockNativeMethods.WmDpiChanged:
-                OnDisplayChanged();
                 _window.Dispatcher.BeginInvoke(
                     DispatcherPriority.Background,
                     NotifyEnvironmentChanged);
+                // After the queued pass, so the dock's settle timer never runs ahead of it.
+                OnDisplayChanged();
                 break;
         }
 
