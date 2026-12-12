@@ -290,8 +290,9 @@ public static class FocusAssistantRules
             var elapsed = DateOnly.TryParseExact(reminder.DayKey, "yyyy-MM-dd", CultureInfo.InvariantCulture,
                 DateTimeStyles.None, out var previous)
                 ? DateOnly.FromDateTime(now.Date).DayNumber - previous.DayNumber : 1;
-            reminder.DayKey = key;
+            // Retain the last processed day across a clock rollback.
             if (elapsed <= 0) continue;
+            reminder.DayKey = key;
 
             var length = CycleLength(reminder);
             var day = reminder.CycleDayIndex - 1 + elapsed;
@@ -304,7 +305,11 @@ public static class FocusAssistantRules
             }
             else if (!reminder.StoppedForToday)
             {
-                continue;
+                // A missed evening deadline must not fire on resume after a quiet night.
+                if (!state.QuietHoursEnabled || reminder.NextAt is not { } due || due.Date >= now.Date)
+                {
+                    continue;
+                }
             }
 
             reminder.NextAt = null;
@@ -322,9 +327,10 @@ public static class FocusAssistantRules
         return new DateTimeOffset(day.AddHours(QuietEndHour), now.Offset);
     }
 
-    public static bool TakeStartPrompt(FocusAssistantState state, FocusReminder reminder, DateTimeOffset now)
+    public static bool TakeStartPrompt(FocusAssistantState state, FocusReminder reminder, DateTimeOffset now,
+        bool cardVisible = true)
     {
-        if (!reminder.AwaitingStart || reminder.Paused || reminder.StoppedForToday
+        if (!cardVisible || !reminder.AwaitingStart || reminder.Paused || reminder.StoppedForToday
             || state.ReminderAutoStart || IsReminderExhausted(reminder) || IsQuietHour(state, now.Hour)
             || reminder.StartPromptAt is not { } due || now < due) return false;
         reminder.StartPromptAt = null;

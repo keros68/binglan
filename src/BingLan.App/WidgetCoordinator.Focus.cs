@@ -274,9 +274,10 @@ public sealed partial class WidgetCoordinator
             alerted = true;
         }
 
+        var cardVisible = HasVisibleFocusCard();
         foreach (var item in focus.Reminders)
         {
-            startPrompt |= FocusAssistantRules.TakeStartPrompt(focus, item, now);
+            startPrompt |= FocusAssistantRules.TakeStartPrompt(focus, item, now, cardVisible);
             var due = item.NextAt;
             if (!FocusAssistantRules.IsReminderDue(focus, item, now))
             {

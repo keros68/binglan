@@ -21,6 +21,7 @@ internal static class FocusReminderSettlementTests
         StillAheadInQuietHoursKeepsItsTime();
         AutoStartResumesAfterQuietHours();
         CycleAndWakeUpRules();
+        ResumeAcrossQuietHoursAndClockChanges();
         EarlyQuotaAndStopForToday();
     }
 
@@ -61,6 +62,40 @@ internal static class FocusReminderSettlementTests
         FocusAssistantRules.EnsureDay(state, morning.AddDays(15));
         Assert(longCycle.CycleDayIndex == 3 && longCycle.PendingAt is null && longCycle.FiredToday == 0
             && MissedRows(state) == 1, "关机跨多个周期后应保留余数天并且只结算一次");
+    }
+
+    private static void ResumeAcrossQuietHoursAndClockChanges()
+    {
+        var (state, reminder) = Fresh();
+        reminder.CrossDay = true;
+        reminder.CycleDays = 7;
+        reminder.CycleDayIndex = 3;
+        reminder.TodayCount = reminder.FiredToday = 6;
+        reminder.RepeatTimes = 10;
+        var evening = At(18, 0);
+        var nextMorning = At(9, 0).AddDays(1);
+        FocusAssistantRules.StartReminder(state, reminder, evening);
+        FocusAssistantRules.EnsureDay(state, evening.AddDays(-1));
+        FocusAssistantRules.EnsureDay(state, evening);
+        Assert(reminder.CycleDayIndex == 3 && reminder.FiredToday == 6,
+            "系统日期回拨再恢复不能重复计算经过的天数");
+
+        FocusAssistantRules.EnsureDay(state, nextMorning);
+        FocusAssistantRules.EnsureSchedules(state, nextMorning);
+        Assert(reminder.CycleDayIndex == 4 && reminder.FiredToday == 6 && reminder.AwaitingStart
+            && reminder.NextAt is null && !FocusAssistantRules.IsReminderDue(state, reminder, nextMorning),
+            "关机跨过静默时段后不应补响昨天的提醒");
+        Assert(!FocusAssistantRules.TakeStartPrompt(state, reminder, nextMorning, cardVisible: false)
+            && FocusAssistantRules.TakeStartPrompt(state, reminder, nextMorning.AddMinutes(1), cardVisible: true)
+            && !FocusAssistantRules.TakeStartPrompt(state, reminder, nextMorning.AddMinutes(2), cardVisible: true),
+            "隐藏时保留开始提示，恢复显示后只提示一次");
+        state.ReminderAutoStart = true;
+        FocusAssistantRules.StartReminder(state, reminder, nextMorning);
+        var later = nextMorning.AddDays(1);
+        FocusAssistantRules.EnsureDay(state, later);
+        FocusAssistantRules.EnsureSchedules(state, later);
+        Assert(reminder.NextAt == later.AddMinutes(30) && reminder.FiredToday == 6,
+            "自动开始从开机时重新计时，不消耗昨天的次数");
     }
 
     private static void EarlyQuotaAndStopForToday()
