@@ -63,6 +63,17 @@ internal static class DockFileSystemTests
             Assert(variants.All(pin => folders.GetValueOrDefault(pin) == "StartMenu"),
                 "去重后的启动变体应保留开始菜单文件夹信息");
             var legacy = DockShortcuts.ReadStartMenuApps(preserveLaunchVariants: false, startMenuRoots: [startMenu]);
+            var calculator = Path.Combine(Environment.SystemDirectory, "calc.exe");
+            if (File.Exists(calculator))
+            {
+                Assert(legacy.Single(pin => string.Equals(pin.ExecutablePath, calculator,
+                    StringComparison.OrdinalIgnoreCase)).DisplayName == "计算器",
+                    "开始菜单没有计算器快捷方式时，应列出系统计算器");
+                CreateShortcut(Path.Combine(startMenu, "Calculator.lnk"), calculator, "", defaultDirectory);
+                var indexed = DockShortcuts.ReadStartMenuApps(preserveLaunchVariants: true, startMenuRoots: [startMenu]);
+                Assert(indexed.Count(pin => string.Equals(pin.ExecutablePath, calculator,
+                    StringComparison.OrdinalIgnoreCase)) == 1, "计算器快捷方式不应与系统入口重复");
+            }
             Assert(legacy.Count(pin => string.Equals(pin.ExecutablePath, executable, StringComparison.OrdinalIgnoreCase)) == 1,
                 "Dock 的默认开始菜单列表应继续只按程序目标去重");
         }

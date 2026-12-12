@@ -297,19 +297,75 @@ internal static class ShellSurfaceTests
             apply.Invoke(dock, [apps]);
             pump();
             Assert((double)length.Invoke(dock, null)!
-                    == DockLayoutMetrics.ContentLengthForItems(apps.Count + 9, state.IconSize) + DockLayoutMetrics.DividerDip,
-                "天气、日期、CPU、网速各占 1 格");
+                    == DockLayoutMetrics.ContentLengthForItems(apps.Count + 8, state.IconSize) + DockLayoutMetrics.DividerDip,
+                "托盘时间模式不重复显示日期格，天气、CPU、网速各占 1 格");
             Assert(Named("天气：杭州 晴 12°") is not null, "天气小组件应显示城市缓存的天气");
-            Assert(Named($"日期：{BingLan.Core.Dock.DockWidgetRules.ClockDate(DateTime.Now)}") is not null, "日期小组件应显示今天");
+            Assert(Named($"日期：{BingLan.Core.Dock.DockWidgetRules.ClockDate(DateTime.Now)}") is null, "旧配置同时开启时只显示托盘时间，不重复日历");
             typeof(IceBlueDockWindow).GetMethod("UpdatePerformanceWidgets", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .Invoke(dock, [new PerformanceSnapshot(91, 40, 190 * 1024, 2.1 * 1024 * 1024, DateTimeOffset.Now)]);
             Assert(Named("CPU：91%") is not null, "CPU 小组件应跟随共享采样");
             Assert(Descendants(panel).OfType<TextBlock>().Any(text => text.Text == "↓2.1M"), "网速小组件应显示下载速度");
+
+            var previousEdge = state.Edge;
+            var previousCenter = state.ShowControlCenterButton;
+            var previousCenterOnLeft = state.ControlCenterOnLeft;
+            var previousClockMode = DockWidgetRules.ClockDisplayMode(state);
+            try
+            {
+                state.ShowControlCenterButton = true;
+                foreach (var edge in new[] { DockEdge.Bottom, DockEdge.Left, DockEdge.Right })
+                {
+                    state.Edge = edge;
+                    foreach (var leading in new[] { false, true })
+                    {
+                        state.ControlCenterOnLeft = leading;
+                        foreach (var mode in new[] { DockClockDisplayMode.DateOnly, DockClockDisplayMode.Off,
+                            DockClockDisplayMode.TimeAndDate, DockClockDisplayMode.TrayTimeAndDate, DockClockDisplayMode.Off })
+                        {
+                            DockWidgetRules.SetClockDisplayMode(state, mode);
+                            dock.ApplyState();
+                            Assert((Named($"日期：{DockWidgetRules.ClockDate(DateTime.Now)}") is not null) == (mode == DockClockDisplayMode.DateOnly),
+                                "设置应用时应同步更新日期按钮，无须等待窗口快照或唤出隐藏的 Dock");
+                            Assert((Named("时间和日期") is not null) == (mode == DockClockDisplayMode.TimeAndDate)
+                                && (Named("托盘图标和时间") is not null) == (mode == DockClockDisplayMode.TrayTimeAndDate),
+                                "时间日期与托盘时间日期应互斥显示");
+                            if (mode == DockClockDisplayMode.TimeAndDate)
+                            {
+                                Assert(Named("打开托盘图标") is null, "纯时间日期模式不显示托盘箭头");
+                                if (edge == DockEdge.Bottom && !leading)
+                                {
+                                    var calendar = Descendants(panel).OfType<Button>()
+                                        .Single(button => AutomationProperties.GetName(button) == "时间和日期");
+                                    calendar.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                                    var menu = (NonActivatingPopupMenu?)typeof(IceBlueDockWindow)
+                                        .GetField("_widgetMenu", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(dock);
+                                    Assert(menu is { IsOpen: true }, "纯时间日期按钮应打开日历浮层");
+                                    menu!.IsOpen = false;
+                                    pump();
+                                }
+                            }
+                            Assert(Named("打开冰蓝控制中心") is not null && state.ShowControlCenterButton,
+                                $"切换日期应保留控制中心：{edge}，前端={leading}");
+                            Assert(panel.Children[leading ? 0 : panel.Children.Count - 1] is Button command
+                                && AutomationProperties.GetName(command) == "打开冰蓝控制中心",
+                                "控制中心应在更新后的 Dock 中保持指定位置");
+                        }
+                    }
+                }
+            }
+            finally
+            {
+                state.Edge = previousEdge;
+                state.ShowControlCenterButton = previousCenter;
+                state.ControlCenterOnLeft = previousCenterOnLeft;
+                DockWidgetRules.SetClockDisplayMode(state, previousClockMode);
+            }
         }
         finally
         {
             state.ShowMusicWidget = false;
             state.ShowTrayClockWidget = false;
+            state.ShowClockWidget = false;
             state.ShowWeatherWidget = false;
             state.ShowDateWidget = false;
             state.ShowCpuWidget = false;

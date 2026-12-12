@@ -131,7 +131,7 @@ public sealed partial class WidgetCoordinator
             now,
             _lastMemoryTrimTick,
             IsAnyWidgetDragging(),
-            _fullScreenWatcher.IsFullScreenInFront || _gameModeActive);
+            _fullScreenWatcher.IsFullScreenInFront || IsGameModeActive);
         if (!shouldRun)
         {
             if (retryAfter is { } delay)

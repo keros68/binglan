@@ -552,7 +552,8 @@ internal sealed class MultiScreenHost : IDisposable
                 profile.Experience.GetComponent(DesktopComponentKind.AudioVisualizer).IsVisible);
             if (presets.TryGetValue(componentKind, out var preset))
             {
-                profile.Experience.GetComponent(componentKind).Placement = preset.Placement;
+                DisplayLayoutRules.ApplyPresetPlacement(
+                    profile.Experience.GetComponent(componentKind), preset.Placement, layoutKey);
                 if (componentKind == DesktopComponentKind.Todo
                     && ScreenProfileAccessor.GetPrimaryTodoId(_state, normalized) is { } primaryTodoId
                     && _state.TodoWidgets.FirstOrDefault(item => item.Id == primaryTodoId) is { } primaryTodo)
@@ -2091,7 +2092,7 @@ internal sealed class MultiScreenHost : IDisposable
         var profile = _state.MultiScreen?.Screens.TryGetValue(tag.ScreenKey, out var found) == true
             ? found
             : null;
-        if (!capturePlacement)
+        if (!capturePlacement || WindowScreenRecovery.IsLayoutTransitioning())
         {
             using (window.SuppressPlacementCapture())
             {
@@ -2391,7 +2392,7 @@ internal sealed class MultiScreenHost : IDisposable
             return false;
         }
 
-        if (placement is not null)
+        if (placement is not null && !WindowScreenRecovery.IsLayoutTransitioning())
         {
             var settled = DockNativeMethods.GetWindowRect(handle, out var actual)
                 ? new PixelRect(actual.Left, actual.Top, actual.Right, actual.Bottom)

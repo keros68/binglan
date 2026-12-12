@@ -145,6 +145,14 @@ internal static class DockShortcuts
             }
             apps[Key(controlPath, controlPanel)] = controlPanel;
         }
+        // The packaged Calculator need not have a Start menu .lnk. Use the Windows
+        // launcher, keeping an existing shortcut and its icon when already indexed.
+        var calculator = Path.Combine(Environment.SystemDirectory, "calc.exe");
+        if (CreatePin(calculator) is { } calculatorPin)
+        {
+            calculatorPin.DisplayName = AppDisplayNameRules.TryResolveCanonicalName(calculator) ?? "计算器";
+            apps.TryAdd(Key(calculator, calculatorPin), calculatorPin);
+        }
         return apps.Values.OrderBy(app => app.DisplayName, StringComparer.CurrentCultureIgnoreCase).ToArray();
 
         string Key(string path, DockPinnedApp app) => preserveLaunchVariants

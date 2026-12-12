@@ -14,6 +14,32 @@ internal static class ThemeStyleTests
 
     internal static void TestPortraitPresets()
     {
+        foreach (var (width, height) in new[] { (800d, 450d), (960d, 500d), (1024d, 600d),
+            (1280d, 672d), (1366d, 728d), (1536d, 824d), (1707d, 910d) })
+        foreach (var preset in Enum.GetValues<DesktopLayoutPreset>())
+        foreach (var spectrum in new[] { false, true })
+        {
+            var cards = DesktopExperienceRules.PresetPlacements(preset, -width, 40, 0, 40 + height, spectrum)
+                .Where(pair => spectrum || pair.Key != DesktopComponentKind.AudioVisualizer).ToArray();
+            foreach (var (kind, card) in cards)
+            {
+                Check(card.Left >= -width && card.Top >= 40 && card.Left + card.Width <= 0.001
+                    && card.Top + card.Height <= height + 40.001, $"{preset}/{kind} 应在 {width}×{height} 工作区内");
+                Check(card.Width >= (kind == DesktopComponentKind.Todo ? 226 : 180)
+                    && card.Height >= (kind == DesktopComponentKind.Todo ? 166 : 72), $"{kind} 不应小于卡片下限");
+                if (kind == DesktopComponentKind.Weather)
+                {
+                    Check(card.Height >= DesktopExperienceRules.CalculateWeatherMinHeight(1d), "天气卡应保留默认内容高度");
+                }
+                foreach (var (otherKind, other) in cards.Where(pair => pair.Key != kind))
+                {
+                    Check(card.Left + card.Width <= other.Left || other.Left + other.Width <= card.Left
+                        || card.Top + card.Height <= other.Top || other.Top + other.Height <= card.Top,
+                        $"{preset} {width}×{height} 下 {kind} 与 {otherKind} 不应重叠");
+                }
+            }
+        }
+
         foreach (var preset in Enum.GetValues<DesktopLayoutPreset>())
         foreach (var (width, height) in new[] { (720d, 1280d), (864d, 1536d), (1080d, 1920d) })
         foreach (var (left, top) in new[] { (0d, 0d), (-1080d, -240d) })

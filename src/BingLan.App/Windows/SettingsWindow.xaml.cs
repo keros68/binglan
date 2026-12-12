@@ -4022,9 +4022,10 @@ public partial class SettingsWindow : Window
             DockControlCenterPositionComboBox.SelectedIndex = _dockState.ControlCenterOnLeft ? 1 : 0;
             DockControlCenterPositionRow.IsEnabled = _dockState.ShowControlCenterButton;
             DockMusicWidgetCheckBox.IsChecked = _dockState.ShowMusicWidget;
-            DockTrayClockWidgetCheckBox.IsChecked = _dockState.ShowTrayClockWidget;
             DockWeatherWidgetCheckBox.IsChecked = _dockState.ShowWeatherWidget;
-            DockDateWidgetCheckBox.IsChecked = _dockState.ShowDateWidget;
+            var clockMode = DockWidgetRules.ClockDisplayMode(_dockState);
+            DockClockDisplayComboBox.SelectedItem = DockClockDisplayComboBox.Items.OfType<ComboBoxItem>()
+                .First(item => string.Equals((string)item.Tag, clockMode.ToString(), StringComparison.Ordinal));
             DockCpuWidgetCheckBox.IsChecked = _dockState.ShowCpuWidget;
             DockNetSpeedWidgetCheckBox.IsChecked = _dockState.ShowNetSpeedWidget;
             DockShowRunningPinsSeparatelyCheckBox.IsChecked = _dockState.ShowRunningPinsSeparately;
@@ -4212,9 +4213,12 @@ public partial class SettingsWindow : Window
         _dockState.ControlCenterOnLeft = DockControlCenterPositionComboBox.SelectedIndex == 1;
         DockControlCenterPositionRow.IsEnabled = _dockState.ShowControlCenterButton;
         _dockState.ShowMusicWidget = DockMusicWidgetCheckBox.IsChecked == true;
-        _dockState.ShowTrayClockWidget = DockTrayClockWidgetCheckBox.IsChecked == true;
         _dockState.ShowWeatherWidget = DockWeatherWidgetCheckBox.IsChecked == true;
-        _dockState.ShowDateWidget = DockDateWidgetCheckBox.IsChecked == true;
+        if (DockClockDisplayComboBox.SelectedItem is ComboBoxItem { Tag: string clockTag }
+            && Enum.TryParse<DockClockDisplayMode>(clockTag, out var clockMode))
+        {
+            DockWidgetRules.SetClockDisplayMode(_dockState, clockMode);
+        }
         _dockState.ShowCpuWidget = DockCpuWidgetCheckBox.IsChecked == true;
         _dockState.ShowNetSpeedWidget = DockNetSpeedWidgetCheckBox.IsChecked == true;
         _dockState.ShowRunningPinsSeparately = DockShowRunningPinsSeparatelyCheckBox.IsChecked == true;
@@ -4575,11 +4579,13 @@ public partial class SettingsWindow : Window
 
     private void TopBarResetOrder_Click(object sender, RoutedEventArgs e)
     {
-        if (_topBarState is not { } state || !TopBarRules.ResetOrder(state))
+        if (_topBarState is not { } state)
         {
             return;
         }
-
+        TopBarRules.ResetOrder(state);
+        state.AppMenuSide = null;
+        state.AppMenuIndex = null;
         LoadTopBarVisualEditor();
         ApplyTopBarChange("已恢复顶部信息条默认模块顺序");
     }
@@ -5107,14 +5113,23 @@ public partial class SettingsWindow : Window
 
     internal void RefreshGameMode()
     {
-        if (GameModeCheckBox is null)
+        if (GameModeCheckBox is null || AutomaticGameModeCheckBox is null)
         {
             return;
         }
         _loadingGameMode = true;
         try
         {
-            GameModeCheckBox.IsChecked = _maintenance.IsGameModeActive();
+            var status = _maintenance.GetGameModeStatus();
+            AutomaticGameModeCheckBox.IsChecked = _maintenance.IsAutomaticGameModeEnabled();
+            GameModeCheckBox.IsChecked = status is GameModeStatus.Manual or GameModeStatus.Automatic;
+            GameModeRow.Description = status switch
+            {
+                GameModeStatus.Automatic => "已自动开启。现在关闭，仅本次全屏暂停自动开启",
+                GameModeStatus.Manual => "已手动开启。关闭或重启冰蓝后恢复",
+                GameModeStatus.PausedForFullScreen => "本次全屏已暂停。下次全屏会自动开启",
+                _ => "手动开启可临时收起所有屏幕的顶栏、Dock 与贴边盒"
+            };
         }
         finally
         {
@@ -5128,7 +5143,14 @@ public partial class SettingsWindow : Window
         {
             return;
         }
-        _maintenance.SetGameMode(GameModeCheckBox.IsChecked == true);
+        if (sender == AutomaticGameModeCheckBox)
+        {
+            _maintenance.SetAutomaticGameMode(AutomaticGameModeCheckBox.IsChecked == true);
+        }
+        else
+        {
+            _maintenance.SetGameMode(GameModeCheckBox.IsChecked == true);
+        }
         RefreshGameMode();
     }
 

@@ -15,12 +15,12 @@ internal enum TrayTipKind : uint
 
 internal sealed class TrayMenuItem
 {
-    private readonly Action? _click;
+    internal Action? Click { get; set; }
 
     internal TrayMenuItem(string text, Action? click, bool isSeparator = false)
     {
         Text = text;
-        _click = click;
+        Click = click;
         IsSeparator = isSeparator;
     }
 
@@ -28,7 +28,7 @@ internal sealed class TrayMenuItem
     public bool Visible { get; set; } = true;
     internal bool IsSeparator { get; }
 
-    public void PerformClick() => _click?.Invoke();
+    public void PerformClick() => Click?.Invoke();
 }
 
 /// <summary>
@@ -337,7 +337,7 @@ internal sealed class TrayIconHost : IDisposable
 
         try
         {
-            var commandMap = new Dictionary<int, TrayMenuItem>();
+            var commandMap = new Dictionary<int, Action>();
             var nextId = 1;
             var lastWasSeparator = true;
 
@@ -357,8 +357,10 @@ internal sealed class TrayIconHost : IDisposable
                     continue;
                 }
 
+                // TrackPopupMenuEx pumps messages. Bind the action to the label the user saw.
+                if (item.Click is not { } click) continue;
                 var id = nextId++;
-                commandMap[id] = item;
+                commandMap[id] = click;
                 AppendMenuW(menu, MfString, (nuint)id, item.Text);
                 lastWasSeparator = false;
             }
@@ -378,7 +380,7 @@ internal sealed class TrayIconHost : IDisposable
 
             if (selected != 0 && commandMap.TryGetValue(selected, out var chosen))
             {
-                chosen.PerformClick();
+                chosen();
             }
         }
         finally

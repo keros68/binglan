@@ -78,7 +78,7 @@ public partial class IceBlueDockWindow : Window
     /// <summary>Which one-cell information widgets the row shows; a change rebuilds the row.</summary>
     private string InfoWidgetKey => ControlCenterServices is null
         ? string.Empty
-        : $"{_state.ShowWeatherWidget}{_state.ShowDateWidget}{_state.ShowCpuWidget}{_state.ShowNetSpeedWidget}";
+        : $"{_state.ShowWeatherWidget}|{DockWidgetRules.ClockDisplayMode(_state)}|{_state.ShowCpuWidget}{_state.ShowNetSpeedWidget}";
     private nint _handle;
     private bool _closing;
     private CancellationTokenSource? _quickLinkWatchCts;
@@ -134,7 +134,6 @@ public partial class IceBlueDockWindow : Window
     private bool _hoveredDragOpensWithApp;
     private DockButtonParts? _pinDragIndicatorParts;
     private bool _pinDragIndicatorAfter;
-    private DockEdge _renderedEdge = DockEdge.Bottom;
     private bool _externalDragActive;
     private string[]? _cachedDragPaths;
     private Task<IReadOnlyList<DroppedPathInfo>>? _cachedDragInfoTask;
@@ -546,13 +545,9 @@ public partial class IceBlueDockWindow : Window
             SystemParameters.ClientAreaAnimation);
         var previousOverflowDip = _topOverflowDip;
         ApplyOverflowLayout(thicknessDip, overflowDip);
-        if (_renderedEdge != edge)
-        {
-            _windowPreview.Close();
-            _lastSignature = string.Empty;
-            _lastStructureKey = string.Empty;
-            ApplyItems(_items);
-        }
+        // Apply content switches before sizing the window, including while smart hide
+        // postpones the asynchronous window snapshot refresh.
+        ApplyItemsCore(_items, applyState: false);
         if (DockMagnificationRules.ShouldResetSlotsOnOverflowChange(previousOverflowDip, overflowDip))
         {
             StopMagnification(animateReturn: false);
@@ -1054,11 +1049,14 @@ public partial class IceBlueDockWindow : Window
     }
 
     private void ApplyItems(IReadOnlyList<DockItem> items)
+        => ApplyItemsCore(items, applyState: true);
+
+    private void ApplyItemsCore(IReadOnlyList<DockItem> items, bool applyState)
     {
         using var _ = UiDiagnostics.Measure("Dock 应用行");
         if (_state.ShowRecentWindowsButton)
             (_recentWindows ??= new RecentDockWindows()).Observe(items);
-        if (_appBar?.Monitor is { } monitor)
+        if (applyState && _appBar?.Monitor is { } monitor)
         {
             // The row is built from the fitted size; the reserved length follows it.
             UpdateEffectiveIconSize(monitor, items);
@@ -1088,7 +1086,6 @@ public partial class IceBlueDockWindow : Window
         _renderedCommandButtons = commands;
         _renderedControlCenterOnLeft = _state.ControlCenterOnLeft;
         _renderedInfoWidgets = infoWidgets;
-        _renderedEdge = edge;
         _lastSignature = signature;
         _items = items;
 
@@ -1100,7 +1097,7 @@ public partial class IceBlueDockWindow : Window
             {
                 UpdateItemButton(_itemButtons[index], items[index]);
             }
-            if (countChanged)
+            if (countChanged && applyState)
             {
                 ApplyState();
             }
@@ -1185,7 +1182,7 @@ public partial class IceBlueDockWindow : Window
             ItemPanel.Children.Add(BuildOverflowButton());
         }
 
-        if (countChanged)
+        if (countChanged && applyState)
         {
             ApplyState();
         }
@@ -4181,7 +4178,8 @@ public partial class IceBlueDockWindow : Window
             _state.ShowDesktopButton, _state.ShowTaskViewButton, _state.ShowRecentWindowsButton, _state.ShowQuickSettingsButton,
             _state.ShowControlCenterButton && ControlCenterServices is not null,
             _musicShown && _state.ShowMusicWidget && ControlCenterServices is not null,
-            _state.ShowTrayClockWidget && ControlCenterServices is not null);
+            (DockWidgetRules.ClockDisplayMode(_state) is DockClockDisplayMode.TimeAndDate or DockClockDisplayMode.TrayTimeAndDate)
+                && ControlCenterServices is not null);
 
     private int LeadingButtonCount
     {

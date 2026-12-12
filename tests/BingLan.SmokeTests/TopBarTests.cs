@@ -49,11 +49,37 @@ public static class TopBarTests
         Assert(!TopBarRules.ShowsAppMenuButton(state), "关闭后不应显示冰蓝菜单按钮");
         Assert(TopBarRules.LayoutSignature(state) != shown, "开关冰蓝菜单按钮应触发顶栏重建");
 
+        Assert(TopBarRules.AppMenuPlacement(state) == (TopBarModuleSide.Left, 0), "旧配置菜单默认位于左侧最前");
+        state.ShowAppMenuButton = true;
+        state.AppMenuSide = TopBarModuleSide.Right;
+        state.AppMenuIndex = 3;
+        Assert(TopBarRules.AppMenuPlacement(state) == (TopBarModuleSide.Right, 3), "菜单可放到右侧模块之间");
+        Assert(TopBarRules.LayoutSignature(state) != shown, "移动菜单按钮应触发顶栏重建");
+        state.Modules.Battery = false;
+        Assert(TopBarRules.AppMenuPlacement(state) == (TopBarModuleSide.Right, 3), "关闭相邻模块应保留菜单顺序");
+        state.AppMenuIndex = int.MaxValue;
+        Assert(TopBarRules.AppMenuPlacement(state).Index == TopBarRules.ResolveOrder(state).Right.Count,
+            "越界的菜单位置应位于对应一侧末尾");
+        state.AppMenuSide = (TopBarModuleSide)99;
+        state.AppMenuIndex = -3;
+        TopBarRules.Normalize(state);
+        Assert(TopBarRules.AppMenuPlacement(state) == (TopBarModuleSide.Left, 0), "无效菜单位置应恢复左侧最前");
+
+        foreach (var setting in new[] { "TopBarAppMenuRow", "TopBarAppMenuButtonCheckBox", "TopBarAppMenuPositionRow", "TopBarAppMenuPositionComboBox" })
+        {
+            Assert(SettingsTabRules.TryGetTabForSetting(setting, out var tab) && tab == SettingsTabRules.TopBarModulesTab,
+                "菜单按钮设置搜索应切换到模块编排标签");
+        }
+
         var app = new AppState();
         app.TopBar.ShowAppMenuButton = false;
+        app.TopBar.AppMenuSide = TopBarModuleSide.Right;
+        app.TopBar.AppMenuIndex = 4;
         var json = System.Text.Json.JsonSerializer.Serialize(
             BingLan.Core.Themes.ThemeRules.Export(app, "菜单按钮", new BingLan.Core.Themes.ThemeArea(0, 0, 1920, 1040), new Version(1, 2, 0)));
         Assert(!json.Contains(nameof(TopBarState.ShowAppMenuButton), StringComparison.Ordinal), "冰蓝菜单按钮开关属于本机设置，不进主题包");
+        Assert(!json.Contains(nameof(TopBarState.AppMenuSide), StringComparison.Ordinal)
+            && !json.Contains(nameof(TopBarState.AppMenuIndex), StringComparison.Ordinal), "冰蓝菜单位置属于本机设置，不进主题包");
     }
     private static void TestDefaultsAndNormalize()
     {
@@ -139,6 +165,9 @@ public static class TopBarTests
             state.TopBar.ShowAtBottom = true;
             state.TopBar.DisplayMode = TopBarDisplayMode.Capsule;
             state.TopBar.HideWhenDesktopIconsVisible = true;
+            state.TopBar.ShowAppMenuButton = false;
+            state.TopBar.AppMenuSide = TopBarModuleSide.Right;
+            state.TopBar.AppMenuIndex = 4;
             TopBarRules.SetModule(state.TopBar.Modules, TopBarModuleKind.Network, false);
             TopBarRules.SetModule(state.TopBar.Modules, TopBarModuleKind.Power, true);
             state.TodoWidgets.Add(new TodoWidgetState
@@ -159,6 +188,9 @@ public static class TopBarTests
             Assert(reloaded.TopBar.DisplayMode == TopBarDisplayMode.Capsule, "胶囊布局持久化");
             Assert(reloaded.TopBar.HideWhenDesktopIconsVisible,
                 "显示桌面图标时隐藏顶栏开关持久化");
+            Assert(!TopBarRules.ShowsAppMenuButton(reloaded.TopBar)
+                && TopBarRules.AppMenuPlacement(reloaded.TopBar) == (TopBarModuleSide.Right, 4),
+                "菜单按钮显隐及位置应在重启后保留");
             Assert(!TopBarRules.IsModuleOn(reloaded.TopBar.Modules, TopBarModuleKind.Network), "模块开关持久化");
             Assert(TopBarRules.IsModuleOn(reloaded.TopBar.Modules, TopBarModuleKind.Power), "电源模块开关持久化");
 

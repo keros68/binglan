@@ -10,7 +10,7 @@ namespace BingLan.Core.Dock;
 public static class DisplayLayoutRules
 {
     /// <summary>Arrangements kept per card; the one used longest ago is dropped first.</summary>
-    public const int MaximumRememberedLayouts = 6;
+    public const int MaximumRememberedLayouts = 12;
 
     public static string Key(IEnumerable<(PixelRect Bounds, uint Dpi)> monitors)
     {
@@ -46,6 +46,22 @@ public static class DisplayLayoutRules
         {
             layouts.RemoveRange(0, layouts.Count - MaximumRememberedLayouts);
         }
+    }
+
+    /// <summary>Apply a preset or reset on this desktop without replacing the other arrangements.</summary>
+    public static void ApplyPresetPlacement(
+        DesktopComponentState component, WindowPlacement preset, string? currentLayout)
+    {
+        var history = component.Placement.DisplayLayouts;
+        if (history is { Count: > 0 })
+        {
+            preset.DisplayLayouts = history
+                .Where(entry => entry is not null && entry.Layout != currentLayout)
+                .Concat(preset.DisplayLayouts)
+                .TakeLast(MaximumRememberedLayouts)
+                .ToList();
+        }
+        component.Placement = preset;
     }
 
     public static bool TryRecall(WindowPlacement placement, string layout, out PixelRect bounds)

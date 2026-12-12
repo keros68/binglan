@@ -206,7 +206,7 @@ public sealed partial class WidgetCoordinator
 
     private void OnPeripheralRefreshTimerTick(object? sender, EventArgs e)
     {
-        if (_isExiting || _sessionEndedHandled || _gameModeActive)
+        if (_isExiting || _sessionEndedHandled || IsManualGameMode)
         {
             return;
         }
@@ -228,7 +228,7 @@ public sealed partial class WidgetCoordinator
     private void OnPeripheralDeviceChangeSettled(object? sender, EventArgs e)
     {
         _peripheralDeviceDebounceTimer?.Stop();
-        if (_isExiting || _sessionEndedHandled || _gameModeActive)
+        if (_isExiting || _sessionEndedHandled || IsManualGameMode)
         {
             return;
         }

@@ -83,7 +83,7 @@ Run("Dock 智能隐藏的延迟与最大化立即收起", DockSmartHideTests.Run
 Run("Dock 自动移除已卸载应用的固定项", DockUninstalledPinTests.Run);
 Run("顶端信息条模型、持久化与编排", TopBarTests.Run);
 Run("顶栏多原因抑制与桌面图标可见自动隐藏规则", TopBarVisibilityTests.Run);
-Run("托盘折叠区按需加载、同进程去重、降级和焦点", TestTrayOverflowBootstrap);
+Run("托盘只读刷新、手动加载隐藏图标、降级和焦点", TestTrayOverflowBootstrap);
 Run("顶栏托盘左键优先显示常显和隐藏图标", TestTrayButtonRules);
 Run("退出与会话收尾单步异常隔离不阻断后续任务栏恢复", TestTeardownIsolation);
 Run("托盘孤儿消息角标消除法与词边界匹配规则", TestTrayAttentionOrphanMatching);
@@ -2548,31 +2548,38 @@ static void TestDesktopExperiencePersistence()
 static void TestTrayOverflowBootstrap()
 {
     var explorer = new TrayExplorerInstance(100, 10);
-    var replacement = new TrayExplorerInstance(200, 20);
     TrayOverflowBootstrapDecision Decide(TrayExplorerInstance current, bool readable = false, bool? chevron = true,
-        TrayExplorerInstance? attempted = null, bool manual = false, bool readError = false) =>
-        TrayOverflowBootstrapRules.Decide(current, readable, chevron, attempted, manual, readError);
+        bool manual = false, bool readError = false, bool hidden = false, bool unmatched = false) =>
+        TrayOverflowBootstrapRules.Decide(current, readable, chevron, manual, readError, hidden, unmatched);
 
-    Assert(Decide(explorer) == TrayOverflowBootstrapDecision.Attempt, "有展开按钮的未初始化 Explorer 应自动尝试");
+    foreach (var current in new[] { explorer, new TrayExplorerInstance(200, 20), explorer with { StartedUtcTicks = 20 } })
+    foreach (var hidden in new[] { false, true })
+    {
+        Assert(Decide(current, hidden: hidden) == TrayOverflowBootstrapDecision.OfferRetry,
+            "首次打开、刷新和 Explorer 重启后均应只读，隐藏图标等待用户选择加载");
+        Assert(Decide(current, readable: true, hidden: hidden, unmatched: true) == TrayOverflowBootstrapDecision.OfferRetry,
+            "注册图标尚未匹配也不能自动展开系统托盘");
+        Assert(Decide(current, readable: true, hidden: hidden) == TrayOverflowBootstrapDecision.Skip,
+            "已有可读折叠区且无新增图标时不打扰");
+        Assert(Decide(current, chevron: null, hidden: hidden) == TrayOverflowBootstrapDecision.OfferRetry,
+            "无法确认展开按钮时仅保留手动入口");
+        Assert(Decide(current, manual: true, hidden: hidden) == TrayOverflowBootstrapDecision.Attempt
+            && Decide(current, readable: true, manual: true, hidden: hidden, unmatched: true)
+                == TrayOverflowBootstrapDecision.Attempt, "明确选择加载才允许补齐隐藏图标");
+    }
     Assert(Decide(default) == TrayOverflowBootstrapDecision.Skip, "Explorer 不可用时不尝试");
     Assert(Decide(explorer, readable: true, manual: true) == TrayOverflowBootstrapDecision.Skip, "已有可读折叠区时只刷新");
-    Assert(Decide(explorer, chevron: false, attempted: explorer) == TrayOverflowBootstrapDecision.Skip, "没有展开按钮时不提示重试");
-    Assert(Decide(explorer, chevron: null) == TrayOverflowBootstrapDecision.OfferRetry,
-        "辅助功能读取失败时应保留常显图标和手动出口");
+    Assert(Decide(explorer, chevron: false) == TrayOverflowBootstrapDecision.Skip, "没有展开按钮时不提示重试");
     Assert(Decide(explorer, chevron: false, manual: true) == TrayOverflowBootstrapDecision.OfferRetry,
-        "重试找不到按钮时保留手动入口");
+        "手动加载找不到按钮时保留手动入口");
     Assert(Decide(explorer, chevron: false, readError: true) == TrayOverflowBootstrapDecision.OfferRetry,
         "折叠区报告读取错误时保留手动入口");
+    Assert(Decide(explorer, chevron: null, manual: true, hidden: true) == TrayOverflowBootstrapDecision.Attempt
+        && Decide(explorer, chevron: null, manual: true) == TrayOverflowBootstrapDecision.OfferRetry,
+        "展开按钮状态未知时，只有完全隐藏模式的显式加载可以尝试启用输入");
     Assert(TrayOverflowBootstrapRules.IsOverflowReadable(true, false), "无读取错误的现有折叠区可用");
     Assert(!TrayOverflowBootstrapRules.IsOverflowReadable(true, true), "仍有可用条目的部分读取失败也应报告");
     Assert(!TrayOverflowBootstrapRules.IsOverflowReadable(false, false), "未找到折叠区时应判断能否按需加载");
-    Assert(Decide(explorer, attempted: explorer) == TrayOverflowBootstrapDecision.OfferRetry, "同进程只允许一次自动尝试");
-    Assert(Decide(explorer with { StartedUtcTicks = null }, attempted: explorer) == TrayOverflowBootstrapDecision.OfferRetry,
-        "偶发的进程启动时间读取失败不应取消去重");
-    Assert(Decide(explorer, attempted: explorer, manual: true) == TrayOverflowBootstrapDecision.Attempt, "允许手动重试");
-    Assert(Decide(replacement, attempted: explorer) == TrayOverflowBootstrapDecision.Attempt, "Explorer 重启后可自动尝试");
-    Assert(Decide(explorer with { StartedUtcTicks = 20 }, attempted: explorer) == TrayOverflowBootstrapDecision.Attempt,
-        "PID 被新 Explorer 重用时应允许尝试");
 
     Assert(!TrayOverflowBootstrapRules.NeedsRetry(true, true, true), "收起且同 Explorer 的折叠区可读才算成功");
     Assert(TrayOverflowBootstrapRules.NeedsRetry(false, true, true), "未确认收起时提供重试");
@@ -2585,47 +2592,11 @@ static void TestTrayOverflowBootstrap()
     Assert(!TrayOverflowBootstrapRules.CanRestoreFocus(1, 2, true, true), "用户已切走时不抢回");
     Assert(!TrayOverflowBootstrapRules.CanRestoreFocus(0, 2, true, false), "面板已关闭时不抢回");
 
-    Assert(TrayOverflowBootstrapRules.Decide(explorer, false, true, null, false, taskbarHidden: true)
-            == TrayOverflowBootstrapDecision.Attempt,
-        "完全隐藏任务栏时首次打开面板自动同步一次折叠区");
-    Assert(TrayOverflowBootstrapRules.Decide(explorer, false, null, null, false, taskbarHidden: true)
-            == TrayOverflowBootstrapDecision.OfferRetry,
-        "完全隐藏下展开按钮状态未知时不自动同步，只给重试入口");
-    Assert(TrayOverflowBootstrapRules.Decide(explorer, false, true, explorer, false, taskbarHidden: true)
-            == TrayOverflowBootstrapDecision.OfferRetry,
-        "完全隐藏下对同一个资源管理器已尝试过且无新未同步图标时不反复展开折叠区");
-    Assert(TrayOverflowBootstrapRules.Decide(explorer, false, true, explorer, true, taskbarHidden: true)
-            == TrayOverflowBootstrapDecision.Attempt,
-        "完全隐藏下展开按钮可读时手动重试同样允许同步");
-    Assert(TrayOverflowBootstrapRules.Decide(explorer, false, null, explorer, true, taskbarHidden: true)
-            == TrayOverflowBootstrapDecision.Attempt,
-        "完全隐藏下展开按钮状态未知时手动重试仍允许同步");
-    Assert(TrayOverflowBootstrapRules.Decide(explorer, true, true, explorer, false, hasNewUnmatchedRegisteredIcons: true)
-            == TrayOverflowBootstrapDecision.Attempt,
-        "已有折叠区但检测到新注册未同步托盘图标时应触发一次同步");
-    Assert(TrayOverflowBootstrapRules.Decide(explorer, true, true, explorer, false, taskbarHidden: true,
-            hasNewUnmatchedRegisteredIcons: true) == TrayOverflowBootstrapDecision.Attempt,
-        "完全隐藏下折叠区可读且检测到新未同步注册图标时自动触发一次同步");
-    Assert(TrayOverflowBootstrapRules.Decide(explorer, true, null, explorer, false, taskbarHidden: true,
-            hasNewUnmatchedRegisteredIcons: true) == TrayOverflowBootstrapDecision.OfferRetry
-        && TrayOverflowBootstrapRules.Decide(explorer, true, null, explorer, true, taskbarHidden: true,
-            hasNewUnmatchedRegisteredIcons: true) == TrayOverflowBootstrapDecision.Attempt,
-        "完全隐藏下发现未同步图标但展开按钮状态未知时先给重试入口，手动重试允许同步");
-    Assert(TrayOverflowBootstrapRules.ShowsRetryWithoutSync(true, taskbarHidden: true, hasNewUnmatchedRegisteredIcons: true)
-        && TrayOverflowBootstrapRules.ShowsRetryWithoutSync(false, taskbarHidden: false, hasNewUnmatchedRegisteredIcons: false)
-        && !TrayOverflowBootstrapRules.ShowsRetryWithoutSync(true, taskbarHidden: true, hasNewUnmatchedRegisteredIcons: false)
-        && !TrayOverflowBootstrapRules.ShowsRetryWithoutSync(true, taskbarHidden: false, hasNewUnmatchedRegisteredIcons: true),
-        "等用户手动同步时给出重试入口，没有新图标时不打扰");
-    Assert(TrayOverflowBootstrapRules.Decide(explorer, true, true, explorer, false, hasNewUnmatchedRegisteredIcons: false)
-            == TrayOverflowBootstrapDecision.Skip
-        && TrayOverflowBootstrapRules.Decide(explorer, true, true, explorer, false, taskbarHidden: true,
-            hasNewUnmatchedRegisteredIcons: false) == TrayOverflowBootstrapDecision.Skip,
-        "无新增未同步注册图标时不再重复展开折叠区");
     var synced = new HashSet<string>(StringComparer.Ordinal) { "msaa.window.1.10.1" };
     Assert(!TrayOverflowBootstrapRules.HasNewUnmatchedRegisteredIcons([], synced)
         && !TrayOverflowBootstrapRules.HasNewUnmatchedRegisteredIcons(["msaa.window.1.10.1"], synced)
         && TrayOverflowBootstrapRules.HasNewUnmatchedRegisteredIcons(["msaa.window.1.10.1", "msaa.window.2.20.1"], synced),
-        "仅当出现此前未同步过的新注册键时才触发再次同步");
+        "仅在出现新注册的图标时再次提供加载入口");
 }
 
 static void TestTrayButtonRules()

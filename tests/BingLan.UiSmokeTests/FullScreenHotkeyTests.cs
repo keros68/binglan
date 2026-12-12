@@ -43,7 +43,7 @@ internal static class FullScreenHotkeyTests
         Console.WriteLine($"{monitors.Count} 块显示器，前台窗口 {gameMonitor.Label}，指针 {cursorMonitor.Label}");
 
         var temp = Directory.CreateTempSubdirectory("BingLan-fullscreen-hotkeys-");
-        var state = new AppState();
+        var state = new AppState { OnboardingCompleted = true };
         state.Hotkeys.Launcher = "Ctrl+Alt+Shift+F9";
         state.Hotkeys.PeekFileBoxes = "Ctrl+Alt+Shift+F10";
         new LocalStateStore(temp.FullName).Save(state);
@@ -107,6 +107,49 @@ internal static class FullScreenHotkeyTests
             preferences.BackdropMode = LauncherBackdropMode.ShowDesktop;
             Press(GlobalHotkeyKind.Launcher, Key.F9);
             Press(GlobalHotkeyKind.PeekFileBoxes, Key.F10);
+
+            // Start the real watcher only after the key-delivery checks; it unregisters
+            // business hotkeys when the foreground is full-screen.
+            coordinator.Start();
+            TopBarWindowTests.ForceForeground(hwnd);
+            until(() => coordinator.GameMode == GameModeStatus.Automatic, "启动时已有全屏窗口应自动开启免打扰");
+            coordinator.ToggleGameMode();
+            Check(coordinator.GameMode == GameModeStatus.PausedForFullScreen, "应允许本次退出全屏免打扰");
+            var watcher = Field<FullScreenWatcher>(coordinator, "_fullScreenWatcher");
+            watcher.RefreshNow();
+            Check(coordinator.GameMode == GameModeStatus.PausedForFullScreen, "刷新不能覆盖本次退出");
+            SetProbeFullScreen(false);
+            until(() => coordinator.GameMode == GameModeStatus.Off, "全屏结束应清除本次暂停");
+            SetProbeFullScreen(true);
+            until(() => coordinator.GameMode == GameModeStatus.Automatic, "再次进入全屏应自动开启");
+            var exitAutomatic = Field<TrayMenuItem>(coordinator, "_gameModeMenuItem").Click
+                ?? throw new InvalidOperationException("自动免打扰菜单应提供退出操作");
+            Check(!hotkeys.IsRegistered(GlobalHotkeyKind.Launcher), "游戏保持前台时应让出快捷键");
+            SetProbeFullScreen(false);
+            until(() => coordinator.GameMode == GameModeStatus.Off && hotkeys.IsRegistered(GlobalHotkeyKind.Launcher),
+                "退出全屏应恢复快捷键并关闭自动免打扰");
+            exitAutomatic();
+            Check(coordinator.GameMode == GameModeStatus.Off, "过期的退出菜单不能开启手动免打扰");
+            coordinator.SetAutomaticGameMode(false);
+            SetProbeFullScreen(true);
+            watcher.RefreshNow();
+            Check(coordinator.GameMode == GameModeStatus.Off, "关闭自动开关后不能自动进入游戏模式");
+            coordinator.SetAutomaticGameMode(true);
+            Check(coordinator.GameMode == GameModeStatus.Automatic, "在全屏期间打开自动开关应立即生效");
+            SetProbeFullScreen(false);
+            until(() => coordinator.GameMode == GameModeStatus.Off, "退出全屏应恢复桌面");
+            Console.WriteLine("通过：全屏自动免打扰、临时退出、再次全屏及快捷键恢复");
+
+            void SetProbeFullScreen(bool full)
+            {
+                Check(NativeMethods.SetWindowPos(hwnd, 0, bounds.Left, bounds.Top,
+                    full ? bounds.Width : 480, full ? bounds.Height : 320,
+                    NativeMethods.SwpNoZOrder | NativeMethods.SwpNoActivate), "测试窗口调整尺寸失败");
+                TopBarWindowTests.ForceForeground(hwnd);
+                until(() => DockNativeMethods.GetForegroundWindow() == hwnd
+                    && FullScreenWatcher.IsGameLikeFullScreen(hwnd, gameMonitor.MonitorHandle) == full,
+                    "测试窗口尚未切换全屏状态");
+            }
 
             void Press(GlobalHotkeyKind kind, Key key)
             {

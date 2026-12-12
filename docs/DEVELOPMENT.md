@@ -23,7 +23,8 @@
 - **运行环境**：由 [global.json](../global.json) 固定 .NET 10 SDK，目标框架 `net10.0-windows`；不引入 WinForms，当前零第三方 NuGet 依赖，Windows Composition 等现代 WinRT 能力当前通过原生 C++/WinRT DLL 接入（后续演进规则见 `AGENTS.md` §3）。最低支持 Windows 10 2004（Build 19041），Windows 11 原生特性（Mica、Composition 毛玻璃、XAML 任务栏适配）在不支持的系统或高对比度模式下自动回退。
 - **单宿主与共享服务**：桌面模块共用单一进程与托盘图标，天气、性能、窗口追踪与持久化由共享服务集中管理，避免每个窗口独立轮询；仅在启用「完全隐藏原生任务栏」时运行无界面的轻量原生 `BingLan.TaskbarGuard.exe` 守护进程用于在宿主异常退出后调用主程序恢复原生任务栏，以及在用户手动启用「允许 Dock 控制管理员窗口」并确认一次 UAC 后按需运行轻量原生 `BingLan.ElevatedWindowHelper.exe`（仅处理顶层窗口还原/聚焦/最小化白名单，无启动项、随主进程退出）。
 - **持久化与迁移**：当前核心用户状态保存在 `%LOCALAPPDATA%\BingLanWidgets\widgets.json`，`SchemaVersion` 按顺序递增并提供向前迁移，且迁移不得为已有用户自动创建新桌面卡片；纯向后兼容的可选字段（如 `DesktopComponentState.SpectrumOpacity`、`FileBoxState.CompactTitle`、总览卡本机隐藏偏好 `LauncherPreferencesState.HideSystemToolsInOverview` 与 `HiddenAppKeys`、常驻总览卡的图标与名称设置 `LauncherPreferencesState.Resident`，缺省时沿用默认值；其中 `SpectrumOpacity` 同步导出为 `ThemeComponentTokens.SpectrumOpacity`，总览卡支持隐藏单个应用或系统工具并在面板或设置中心恢复，隐藏偏好仅存本机且不进主题包）无需递增版本号；运行缓存（如任务栏 XAML 熔断记录 `taskbar-xaml-guard.json`）独立存放且不进主题包；保存采用临时文件原子替换并保留 `.bak` 与自动备份；主题导出自动剥离称呼、城市、待办、文件路径与本机偏好，并在清单可选字段 ThemeManifest.Source 写入官方出处（导入时清洗并在预览中显示，旧主题包缺省为空）（后续新增独立大模块的分文件规则见 `AGENTS.md` §4）。
-- **计时卡片**：配置版本 81。每条循环提醒用本地日期和周期天数推进进度，间隔多日按经过的天数计算。待打卡时间用于结算漏打卡，早晨的开始提示不计次数。手动开始为默认值，自动开始仍受夜间静默、暂停和「今天不再提醒」限制。使用记录只保存在本地。
+- **配置版本 82**　`AutomaticGameModeEnabled` 缺省开启。运行中的免打扰状态不持久化。`DockWidgetRules.ClockDisplayMode` 将日期与时间解析为单一模式，旧配置双开时优先保留托盘和时间。`DockPinRules.Normalize` 统一保存为互斥选项。上述偏好不参与主题导出。
+- **计时卡片**　每条循环提醒用本地日期和周期天数推进进度，间隔多日按经过的天数计算。待打卡时间用于结算漏打卡，早晨的开始提示不计次数。手动开始为默认值，自动开始仍受夜间静默、暂停和「今天不再提醒」限制。使用记录只保存在本地。
 - **模块边界**：可选桌面卡片与系统控制浮层的准入与媒体边界以 `AGENTS.md` §2 与 `docs/MVP-PRODUCT-DESIGN.md` §§6.2–6.4 为准；可选外设电量卡片（`PeripheralBatteryWidgetWindow`）、计时卡片（`FocusWidgetWindow`）、常驻总览卡（`ResidentLauncherWindow`，复用总览卡快照与图标缓存，只读启动应用）及顶栏正在播放模块均默认关闭且以独立窗口/分部文件实现，不向 `InformationWidgetWindow` 追加新卡片代码；当前生产代码仍未内置在线曲库抓取型音乐播放器或剪贴板历史。
 - **设置中心与首次引导**：设置中心采用四项一级导航（`桌面方案`、`桌面模块`、`外观主题`、`通用设置`）+「桌面模块」卡片网格 + 单层模块子页（带顶部返回面包屑）+ 水平分段标签结构，路由与兼容映射集中在 `BingLan.Core/Models/SettingsNavigationRules.cs`、`SettingsTabRules.cs`，界面与标签联动在 `SettingsWindow.ModulesHub.cs`、`SettingsWindow.Tabs.cs`；新安装（`OnboardingCompleted == false`）经 `OnboardingFlowRules` 与 `WidgetCoordinator.StartDesktopRuntime()` 先走完四步强制新人引导（默认「苹果式」，未完成前不提前铺开桌面表面，提前关闭需确认退出且不标记已完成），老用户升级不打断，可在「通用设置 → 常规 → 重新运行引导」重开（重开时只应用改动过的选项，保持默认走完不改现有桌面）；首次引导不提供主题导入，导入在引导完成后从「外观主题」或重开引导进行。
 - **隐私与安全约束**：
@@ -31,8 +32,9 @@
   - 分组收纳盒的显示方式（`FileBoxState.GroupLayout`，组内同步）：空或 `Tabs` 为竖排标签，`Sections` 为分区；两个独立盒新合成时默认分区，并入已有分组沿用原方式。分区显示时当前分区仍由 `FileList` 承载全部操作，其余分区只读排在上下（`FileBoxWindow.Sections.cs`），双击打开、右键先切换再弹标准菜单、拖入调用 `AddMappingsToBoxAsync`；收起的分区（`IsSectionCollapsed`）不生成磁贴。
   - 文件夹收纳盒（`FileBoxState.SourceFolder`）只读显示一个文件夹的内容：磁贴来自文件夹列举，不写回 `Items`；跳过、排序与上限规则在 `FolderViewRules`；不参与整理、合并与“发送到文件收纳盒”；文件夹变化由共享的 `FolderViewWatchService`（非递归、统一 0.6 秒去抖）通知，独立于自动刷新开关。
   - Dock 控制中心（`DockControlCenterPanel*.cs`，磁贴布局规则在 `DockControlCenterRules`）借用 Dock 的 `NonActivatingPopupMenu`，系统控制复用顶栏的 `ITopBarEnvironment`，顶栏关闭时也可用。位置由本机偏好 `ControlCenterOnLeft` 决定。面板打开期间通过 `AudioEndpointVolumeInterop` 监听默认音频设备与音量变化，拖动时原位更新数字，写入结束后回读校准。WLAN 与蓝牙开关经 `BingLan.Composition` 的 `RadioBridge.cpp`（`Windows.Devices.Radios`，扁平 C ABI，每次调用在独立 MTA 线程上限时等待），外接屏亮度经 `MonitorBrightnessInterop`（dxva2 DDC/CI，拖动时只写最新值）；
-  - 顶栏「模块编排」页可开关最左侧的冰蓝菜单按钮，布局预览同步更新。按钮默认显示，沿用本机偏好 `ShowAppMenuButton`，独立于模块排序和主题包。
-  - Windows 11 x64 顶栏和 Dock 共用 `TrayPanelWindow` 与 `TrayReader`，按需补齐隐藏图标。完全隐藏时，`TaskbarVisibilityMask` 仅对未分层且未穿透的 Windows 11 任务栏增加透明穿透。写入前在对应窗口上标记原本未设置的两个样式位。临时显示、正常退出及守护进程触发的恢复只撤销冰蓝添加的样式位。预设分层、穿透或不支持时沿用窗口隐藏。
+  - 顶栏「模块编排」页可开关冰蓝菜单按钮并设置位置，预览与顶栏共用排列规则。本机偏好 `ShowAppMenuButton`、`AppMenuSide` 和 `AppMenuIndex` 默认将按钮显示在左侧最前。位置按所选一侧的完整模块顺序计算，包含隐藏项。这三项不随主题导出。
+  - 总览卡和 Dock 的应用列表通过 `DockShortcuts` 收录系统目录中的 `calc.exe`，即使没有开始菜单快捷方式也能搜索「计算器」。Windows 10 上无法确认驻留应用的托盘图标归属时，尝试展开资源管理器的原生折叠区，由用户选择图标。
+  - Windows 11 x64 顶栏、Dock 和控制中心共用 `TrayPanelWindow` 与 `TrayReader`。打开和普通刷新只读取已有图标。折叠区不可读或有未匹配的图标时，面板按需提供「加载隐藏图标」。仅手动加载可通过 `TrayOverflowController.BootstrapAsync` 展开原生折叠区。完全隐藏时，`TaskbarVisibilityMask` 仅对未分层且未穿透的 Windows 11 任务栏增加透明穿透。写入前在对应窗口上标记原本未设置的两个样式位。临时显示、正常退出及守护进程触发的恢复只撤销冰蓝添加的样式位。预设分层、穿透或不支持时沿用窗口隐藏。
   - Dock 小组件（`IceBlueDockWindow.Widgets.cs`、`IceBlueDockWindow.InfoWidgets.cs`，占格与文字规则在 `DockWidgetRules`）按格计入 Dock 长度；音乐跟随共享 SMTC 服务事件，天气与日期跟随小组件自己的整分钟计时，CPU 与网速监听共享性能采样（`WidgetCoordinator.UpdateSamplingMode` 在它们开启时运行采样）；
   - 卡片格子（尺寸、样式、每屏卡片大小）的规则在 `CardTileRules`，卡片右键菜单与设置中心共用 `SetTile` / `SetStyle`，格子视图在 `Windows/TileCards/`；
   - 文件收纳盒默认只记录路径，添加、排序和移除映射不修改磁盘原文件；重命名原文件是单独的菜单操作（规则在 `OriginalFileRenameRules`），改名后所有收纳盒的对应映射随之更新；Dock 固定的文件夹点击后以只读文件夹栈列出内容（`IceBlueDockWindow.FolderStack.cs`，规则在 `DockFolderStackRules`），后台读取、两级浏览、不修改原文件；
@@ -41,6 +43,14 @@
   - 桌面组件默认停留在桌面层，不无条件 `Topmost` 压盖其他程序；待办仅做临期行底淡染，计时卡片的提示音（`-6 dBFS` 内存音频，不写磁盘）与短时非抢焦置顶提醒均默认关闭，且在全屏应用、免打扰（游戏模式）及 Windows 专注助手/勿扰（经 `SHQueryUserNotificationState` 检查 `QUNS_BUSY` / `QUNS_RUNNING_D3D_FULL_SCREEN` / `QUNS_PRESENTATION_MODE` / `QUNS_QUIET_TIME`）期间自动抑制（详见 `AGENTS.md` §5 与 `HOST-04`）；
   - 任务栏与桌面图标适配支持禁用、正常退出与异常崩溃恢复：Windows 11 在任务栏恢复常显后仍可能保留注册表 `StuckRects3` 中的自动隐藏位，清除失败时留下待清理标记（`taskbar-autohide-cleanup.flag`，规则在 `TaskbarStoredAutoHideCleanup`），在之后启动或切换模式时补清，用户自己重新开启自动隐藏则不改动，且不阻止切换其他模式；Windows 11 原生 XAML 透明不设 Build/UBR 白名单，由跨 Build 运行时节点结构校验、已知坏版本小黑名单与六项持久化崩溃熔断保护兜底；发版前须完成 `AGENTS.md` §7 (f) 故障注入真机验收（运行缓存 `taskbar-xaml-guard.json`：注入前原子写入尝试记录、15 秒稳定窗口内 Explorer 退出即熔断、按 `Build + UBR + Explorer/任务栏模块版本 + 自有 DLL 哈希` 命中 1 次即回退模糊直至键变化或设置页手动「重试透明」、单 Explorer PID 最多调用一次 `InitializeXamlDiagnosticsEx`；组件加载后在该 Explorer 进程内常驻并只订阅一次可视树变化，宿主重启或模式切走再切回时经命名共享内存 `Local\BingLan.Taskbar.Xaml.Resident.<explorerPid>` 握手重连而不再次加载，重连前同样写入尝试记录；Explorer 内已有无法重连的组件（如旧版本留下的映像）时回退模糊直至 Explorer 重启）；自动隐藏关闭与异常恢复时同步清理 Windows 11 `StuckRects3` 持久化位，并持续检测用户在 Windows 设置中的手动接管；
   - 顶栏可选能力约束：电源模块默认关闭，重启/关机走两步确认与非强制 Win32 链路（共用 `SeShutdownPrivilege` 作用域），睡眠调用 `SetSuspendState` 并在不支持时提供原生电源对话框回退；“显示桌面图标时隐藏顶栏”使用 Explorer 范围 WinEvent 事件驱动，在完全隐藏原生任务栏配置/运行/恢复期间自动让位；外设电量只用 Windows 原生 CfgMgr32 只读读取（`WindowsPeripheralBatteryReader`，按外设枚举器过滤，与独立外设电量卡片共用刷新计时与 `WM_DEVICECHANGE` 防抖监听）；不接第三方程序或缓存文件，旧配置里的来源与程序路径字段按未知字段原样保留、不再读取；顶栏正在播放模块默认关闭，仅在启用后通过 `BingLan.Composition` 原生事件驱动桥监听本地 SMTC 播放状态（不读封面流），只显示曲目信息与基础播控，不联网。
+
+### 显示变化与布局恢复
+
+`FullScreenWatcher` 汇总前台全屏和各屏仍可见的全屏画面。`FullScreenAvoidanceRules.ResolveGameMode` 区分关闭、自动开启、手动开启和本次暂停。自动开启时复用各屏的全屏避让，保持工作区预留和原生任务栏状态。手动模式才全局收起桌面工具栏。关闭自动免打扰不影响同屏避让、前台快捷键保护和分辨率切换时的布局保护。
+
+`DisplayLayoutRules` 按各屏的像素边界与 DPI 保存每张卡片最近 12 套位置。共用桌面以相同的排列、分辨率和缩放识别同一套布局。应用预设和重置卡片时保留其他排列。屏幕变化后，`WindowScreenRecovery` 暂停自动写入坐标，等待连续两次读取的排列一致，并在窗口恢复后复核。暂时读不到显示器时，先有限重试，再等待新的显示通知或位置保存请求。游戏仍在任一显示器全屏显示时，分辨率变化引起的重排延后到退出全屏。延后期间用户在同一排列内完成的拖动和缩放只更新该卡片在当前排列下的位置。实际插拔屏幕仍按连接状态处理。
+
+实机验收时，在同一进程内用笔记本屏（2560×1600，150%）与外接屏（3840×2160，175%）分别单独显示，设置不同的卡片位置与大小。再切换双屏扩展、主屏、仅外接屏、仅笔记本屏，逐次核对工作区、卡片和最大化窗口边界。对比独占全屏降至 1920×1080 再退出、游戏全屏时切到另一屏、重启冰蓝及 Explorer 后的位置。分别检查共用和每屏独立桌面。
 
 ### 每屏 Dock 的窗口范围
 

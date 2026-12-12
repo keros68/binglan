@@ -26,7 +26,17 @@ internal sealed record SurfaceReport(string Source, int ProcessId, string Class,
 internal sealed record TrayReport(string Windows, int SessionId, bool Interactive, SurfaceReport[] Surfaces, int Actionable, string Limitation);
 internal sealed record TrayRead(TrayReport Report, TrayEntry[] Entries, uint ExplorerProcessId);
 internal sealed record TraySnapshot(uint ExplorerProcessId, TrayPanelEntry[] Entries, bool HasReadableOverflow = false,
-    bool HasOverflowReadError = false, string[]? UnmatchedRegisteredKeys = null, bool HasUnresolvedOverflowArtwork = false);
+    bool HasOverflowReadError = false, string[]? UnmatchedRegisteredKeys = null, bool HasUnresolvedOverflowArtwork = false)
+{
+    // A persistent missing thumbnail should not prompt on every open after a manual load.
+    internal string[] HiddenIconKeys() => HasUnresolvedOverflowArtwork
+        ? (UnmatchedRegisteredKeys ?? []).Concat(MissingArtworkKeys()).ToArray()
+        : UnmatchedRegisteredKeys ?? [];
+
+    internal IEnumerable<string> MissingArtworkKeys() => Entries
+        .Where(entry => entry.Source == "existing-overflow" && entry.Thumbnail is null)
+        .Select(entry => "artwork:" + entry.Identity.RuntimeId);
+}
 
 internal sealed class TraySnapshotCache(Func<uint> readExplorerProcessId, Func<TraySnapshot?> readSnapshot)
 {

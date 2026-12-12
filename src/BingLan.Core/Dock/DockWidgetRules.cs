@@ -3,6 +3,14 @@ using BingLan.Core.Models;
 
 namespace BingLan.Core.Dock;
 
+public enum DockClockDisplayMode
+{
+    Off,
+    DateOnly,
+    TimeAndDate,
+    TrayTimeAndDate
+}
+
 /// <summary>
 /// The widgets at the Dock's trailing end (music; weather, date, CPU and network speed; tray
 /// and time; the control center button) and how many icon cells each takes, so the Dock's length and icon fitting count them like
@@ -21,6 +29,22 @@ public static class DockWidgetRules
 
     public static int TrayClockCells(bool vertical) => vertical ? 1 : TrayClockCellsHorizontal;
 
+    public static DockClockDisplayMode ClockDisplayMode(DockState state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        return state.ShowTrayClockWidget ? DockClockDisplayMode.TrayTimeAndDate
+            : state.ShowClockWidget ? DockClockDisplayMode.TimeAndDate
+            : state.ShowDateWidget ? DockClockDisplayMode.DateOnly : DockClockDisplayMode.Off;
+    }
+
+    public static void SetClockDisplayMode(DockState state, DockClockDisplayMode mode)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        state.ShowTrayClockWidget = mode == DockClockDisplayMode.TrayTimeAndDate;
+        state.ShowClockWidget = mode == DockClockDisplayMode.TimeAndDate;
+        state.ShowDateWidget = mode == DockClockDisplayMode.DateOnly;
+    }
+
     /// <summary>
     /// Cells the trailing group takes: the music widget when shown, the one-cell information
     /// widgets, tray and time, and the control center button.
@@ -33,7 +57,7 @@ public static class DockWidgetRules
     public static int InfoWidgetCount(DockState state)
     {
         ArgumentNullException.ThrowIfNull(state);
-        return (state.ShowWeatherWidget ? 1 : 0) + (state.ShowDateWidget ? 1 : 0)
+        return (state.ShowWeatherWidget ? 1 : 0) + (ClockDisplayMode(state) == DockClockDisplayMode.DateOnly ? 1 : 0)
             + (state.ShowCpuWidget ? 1 : 0) + (state.ShowNetSpeedWidget ? 1 : 0);
     }
 

@@ -111,6 +111,7 @@ internal static class QuickAccessAndHotkeysTests
         var exported = ThemeRules.Export(exportState, "热键隔离主题", new ThemeArea(0, 0, 1920, 1040), new Version(0, 3, 0));
         var exportedJson = JsonSerializer.Serialize(exported);
         Assert(!exportedJson.Contains("LauncherFiles", StringComparison.OrdinalIgnoreCase)
+            && !exportedJson.Contains(nameof(AppState.AutomaticGameModeEnabled), StringComparison.OrdinalIgnoreCase)
             && !exportedJson.Contains("Ctrl+Alt+D", StringComparison.OrdinalIgnoreCase)
             && !exportedJson.Contains("ToggleGameMode", StringComparison.OrdinalIgnoreCase)
             && !exportedJson.Contains("Ctrl+Alt+G", StringComparison.OrdinalIgnoreCase),
@@ -119,6 +120,23 @@ internal static class QuickAccessAndHotkeysTests
 
     private static void TestFullScreenAvoidanceRules()
     {
+        static GameModeStatus Resolve(GameModeStatus current, bool visible, bool? request = null, bool enabled = true)
+            => FullScreenAvoidanceRules.ResolveGameMode(current, enabled, visible, request);
+        var automatic = Resolve(GameModeStatus.Off, true);
+        Assert(automatic == GameModeStatus.Automatic && Resolve(automatic, true) == automatic
+            && Resolve(automatic, false) == GameModeStatus.Off, "全屏可见期间应自动免打扰，退出全屏后恢复");
+        var paused = Resolve(automatic, true, false);
+        Assert(paused == GameModeStatus.PausedForFullScreen && Resolve(paused, true) == paused
+            && Resolve(paused, true, true) == automatic
+            && Resolve(Resolve(paused, false), true) == automatic, "手动退出只暂停本次全屏，也可立即恢复");
+        var manual = Resolve(GameModeStatus.Off, false, true);
+        Assert(manual == GameModeStatus.Manual && Resolve(manual, true) == manual
+            && Resolve(manual, false) == manual && Resolve(manual, true, enabled: false) == manual
+            && Resolve(manual, false, false) == GameModeStatus.Off, "全屏变化和自动开关不能覆盖手动开启");
+        Assert(Resolve(automatic, true, enabled: false) == GameModeStatus.Off
+            && Resolve(GameModeStatus.Off, true, enabled: false) == GameModeStatus.Off
+            && Resolve(GameModeStatus.Off, true, true, false) == manual, "关闭自动模式后仍可手动开启");
+
         Assert(!FullScreenAvoidanceRules.ShouldSuspendBusinessHotkeys(false, false),
             "普通桌面不应暂停业务热键");
         Assert(FullScreenAvoidanceRules.ShouldSuspendBusinessHotkeys(true, false),
@@ -219,6 +237,20 @@ internal static class QuickAccessAndHotkeysTests
             Assert(roundTripped.Hotkeys.LauncherFiles == "Ctrl+Alt+E"
                 && roundTripped.Hotkeys.ToggleGameMode == "Ctrl+Alt+G",
                 "常用文件夹与开关免打扰快捷键应完整持久化往返");
+            var v81 = JsonSerializer.SerializeToNode(roundTripped)!;
+            v81["SchemaVersion"] = 81;
+            v81.AsObject().Remove(nameof(AppState.AutomaticGameModeEnabled));
+            v81["Dock"]!["ShowDateWidget"] = true;
+            v81["Dock"]!["ShowTrayClockWidget"] = true;
+            File.WriteAllText(store.StatePath, v81.ToJsonString());
+            var migrated = store.Load();
+            Assert(migrated.SchemaVersion == AppState.CurrentSchemaVersion && migrated.AutomaticGameModeEnabled
+                && migrated.Dock.ShowTrayClockWidget && !migrated.Dock.ShowDateWidget
+                && migrated.DesktopExperience.Components.Count == roundTripped.DesktopExperience.Components.Count,
+                "v81 迁移默认开启全屏自动免打扰，旧日期双开保留托盘时间，不新增卡片");
+            migrated.AutomaticGameModeEnabled = false;
+            store.Save(migrated);
+            Assert(!store.Load().AutomaticGameModeEnabled, "关闭自动游戏模式后重启仍应保留选择");
         }
         finally
         {

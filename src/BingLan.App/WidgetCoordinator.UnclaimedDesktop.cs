@@ -147,7 +147,7 @@ public sealed partial class WidgetCoordinator
         }
 
         window?.CancelEmptyClose();
-        if (_desktopHidden || _temporaryNativeDesktopActive || _gameModeActive)
+        if (_desktopHidden || _temporaryNativeDesktopActive || IsManualGameMode)
         {
             return;
         }

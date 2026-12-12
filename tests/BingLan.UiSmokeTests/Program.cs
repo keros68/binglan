@@ -8020,6 +8020,21 @@ internal static class Program
             Pump();
             Assert(dock.ControlCenterOnLeft && dockApplied == beforePositionChange + 1,
                 "控制中心左侧位置应保存并立即应用");
+            var clockDisplay = Require<ComboBox>(window, "DockClockDisplayComboBox");
+            dock.ShowDateWidget = dock.ShowTrayClockWidget = true;
+            window.RefreshDockSettings();
+            Assert(clockDisplay.SelectedItem is ComboBoxItem { Tag: "TrayTimeAndDate" },
+                "旧配置双开时日期与时间应显示托盘模式");
+            foreach (var mode in Enum.GetValues<DockClockDisplayMode>())
+            {
+                var beforeClockChange = dockApplied;
+                clockDisplay.SelectedItem = clockDisplay.Items.OfType<ComboBoxItem>()
+                    .Single(item => Equals(item.Tag, mode.ToString()));
+                Pump();
+                Assert(DockWidgetRules.ClockDisplayMode(dock) == mode && dockApplied == beforeClockChange + 1
+                    && dock.ShowControlCenterButton && dock.ControlCenterOnLeft,
+                    "日期与时间每档应单独应用并保留控制中心开关与位置");
+            }
             var edge = Require<ComboBox>(window, "DockEdgeComboBox");
             edge.SelectedItem = edge.Items.OfType<ComboBoxItem>().Single(item => Equals(item.Tag, "Left"));
             Pump();

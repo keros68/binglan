@@ -2,12 +2,44 @@ using BingLan.Core.Dock;
 
 namespace BingLan.Core.Services;
 
+public enum GameModeStatus
+{
+    Off,
+    Automatic,
+    Manual,
+    PausedForFullScreen
+}
+
 /// <summary>
 /// Pure decision rules coordinating automatic full-screen avoidance with manual
 /// do-not-disturb (game mode) so Win32/WPF surfaces and tests share one policy.
 /// </summary>
 public static class FullScreenAvoidanceRules
 {
+    /// <summary>
+    /// A manual session survives display changes. Dismissing an automatic session
+    /// lasts until the last visible full-screen surface goes away.
+    /// </summary>
+    public static GameModeStatus ResolveGameMode(
+        GameModeStatus current, bool automaticEnabled, bool fullScreenVisible, bool? userRequest = null)
+    {
+        var automatic = automaticEnabled && fullScreenVisible;
+        if (userRequest == false)
+        {
+            return automatic ? GameModeStatus.PausedForFullScreen : GameModeStatus.Off;
+        }
+        if (current == GameModeStatus.Manual)
+        {
+            return GameModeStatus.Manual;
+        }
+        if (!automatic)
+        {
+            return userRequest == true ? GameModeStatus.Manual : GameModeStatus.Off;
+        }
+        return current == GameModeStatus.PausedForFullScreen && userRequest is null
+            ? GameModeStatus.PausedForFullScreen : GameModeStatus.Automatic;
+    }
+
     /// <summary>
     /// Minimum fraction of a monitor's area a non-foreground normal window must cover
     /// before it counts as obstructing a visible full-screen window beneath it.

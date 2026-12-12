@@ -67,6 +67,18 @@ internal static class TrayOverflowExperimentTests
     internal static void Run(Action pump)
     {
         ActionLifetime();
+        using (var canceledTrayFallback = new CancellationTokenSource())
+        {
+            canceledTrayFallback.Cancel();
+            Assert(!Windows10TrayOverflow.TryOpenAsync(canceledTrayFallback.Token).GetAwaiter().GetResult(),
+                "取消的 Win10 托盘回退不能展开系统面板");
+        }
+        if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000))
+        {
+            Assert(!Windows10TrayOverflow.IsSupported
+                && !Windows10TrayOverflow.TryOpenAsync(CancellationToken.None).GetAwaiter().GetResult(),
+                "Win11 必须继续使用现有托盘路径");
+        }
         Assert(TrayPanelWindow.IsFeishuMainWindow("飞书", "Chrome_WidgetWin_1"), "飞书主窗口应匹配实测标题和窗口类");
         Assert(!TrayPanelWindow.IsFeishuMainWindow("飞书会议", "Chrome_WidgetWin_1"), "独立会议窗口应保留 Explorer 默认动作");
         Assert(!TrayPanelWindow.IsFeishuMainWindow("文档 - 飞书", "Chrome_WidgetWin_1"), "文档窗口应保留 Explorer 默认动作");
@@ -124,12 +136,27 @@ internal static class TrayOverflowExperimentTests
         try
         {
             using var owner = new WidgetCoordinator(interactiveQa: true, dataDirectory: directory);
+            var environment = (BingLan.App.Windows.ITopBarEnvironment)typeof(WidgetCoordinator)
+                .GetField("_topBarEnvironment", flags)!.GetValue(owner)!;
+            PassiveTrayPanelRefresh(owner, environment, pump);
+            var partial = new TraySnapshot(1, [], HasReadableOverflow: true, UnmatchedRegisteredKeys: ["new"]);
+            var probe = new TaskCompletionSource<(uint, bool?, long?)>(TaskCreationOptions.RunContinuationsAsynchronously);
+            typeof(WidgetCoordinator).GetField("_hiddenTrayProbePid", flags)!.SetValue(owner, partial.ExplorerProcessId);
+            typeof(WidgetCoordinator).GetField("_hiddenTrayProbe", flags)!.SetValue(owner, probe.Task);
+            var passive = environment.LoadHiddenTrayIconsAsync(0, partial, manualRetry: false, CancellationToken.None);
+            probe.SetException(new TimeoutException());
+            var readDeadline = DateTime.UtcNow.AddSeconds(3);
+            while (!passive.IsCompleted && DateTime.UtcNow < readDeadline) pump();
+            Assert(passive.IsCompletedSuccessfully && passive.Result.NeedsRetry,
+                "已读到部分图标但探测超时时应保留手动加载入口");
             var controller = new TrayOverflowController();
             var cleanupCall = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
             callField.SetValue(controller, cleanupCall.Task);
             typeof(WidgetCoordinator).GetField("_trayOverflow", flags)!.SetValue(owner, controller);
             var first = owner.CloseTrayOverflowAsync();
             Assert(ReferenceEquals(first, owner.CloseTrayOverflowAsync()), "模块关闭与退出应复用同一次清理");
+            var retry = environment.LoadHiddenTrayIconsAsync(0, partial, manualRetry: true, CancellationToken.None);
+            Assert(retry.IsCompletedSuccessfully && retry.Result.NeedsRetry, "控制器清理中应保留手动加载入口");
             pump();
             Assert(controller.IsStopping, "宿主清理应先取消唤出");
             cleanupCall.SetResult("cancelled");
@@ -143,6 +170,52 @@ internal static class TrayOverflowExperimentTests
         {
             if (directory.StartsWith(Path.GetFullPath(Path.GetTempPath()), StringComparison.OrdinalIgnoreCase)
                 && Directory.Exists(directory)) Directory.Delete(directory, true);
+        }
+    }
+
+    private static void PassiveTrayPanelRefresh(WidgetCoordinator owner, BingLan.App.Windows.ITopBarEnvironment environment, Action pump)
+    {
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var controller = typeof(WidgetCoordinator).GetField("_trayOverflow", flags)!;
+        var version = typeof(TrayPanelWindow).GetField("_refreshVersion", flags)!;
+        var refreshing = typeof(TrayPanelWindow).GetField("_refreshing", flags)!;
+        var nativeRequested = false;
+        var panel = new TrayPanelWindow(anchored: true)
+        {
+            OpenWindowsTray = () => nativeRequested = true,
+            LoadHiddenIconsAsync = (handle, snapshot, manual, token) =>
+            {
+                nativeRequested |= manual;
+                return environment.LoadHiddenTrayIconsAsync(handle, snapshot, manual, token);
+            }
+        };
+        panel.ReturnFocusOnClose(DockNativeMethods.GetForegroundWindow());
+        try
+        {
+            panel.Show();
+            panel.Activate();
+            CheckRead(1);
+            panel.Refresh.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            CheckRead(2);
+        }
+        finally { panel.Close(); }
+
+        void CheckRead(int expected)
+        {
+            var deadline = DateTime.UtcNow.AddSeconds(15);
+            while (((int)version.GetValue(panel)! < expected || (bool)refreshing.GetValue(panel)!)
+                && DateTime.UtcNow < deadline)
+            {
+                pump();
+                Thread.Sleep(10);
+            }
+            Assert((int)version.GetValue(panel)! == expected && !(bool)refreshing.GetValue(panel)!,
+                "首次打开和普通刷新均应完成读取");
+            Assert(!nativeRequested && controller.GetValue(owner) is null,
+                "首次打开和普通刷新不得调用 Windows 托盘");
+            panel.UpdateLayout();
+            Assert(panel.PanelTitle.ActualWidth >= 56, "标题栏应保留完整的系统托盘标题");
+            Console.WriteLine($"托盘读取 {expected}，图标 {panel.Entries.Children.Count}，手动加载入口 {panel.RetryHiddenIconsLink.IsVisible}，面板活动 {panel.IsActive}");
         }
     }
 
@@ -323,11 +396,20 @@ internal static class TrayOverflowExperimentTests
     private static void AllTrayIconsVisible()
     {
         var nativeOpens = 0;
-        var panel = new TrayPanelWindow(anchored: true) { OpenWindowsTray = () => nativeOpens++ };
+        var panel = new TrayPanelWindow(anchored: true)
+        {
+            OpenWindowsTray = () => nativeOpens++,
+            LoadHiddenIconsAsync = (_, _, _, _) => throw new InvalidOperationException("显示现有图标不应请求展开系统托盘")
+        };
         try
         {
             var entries = Enumerable.Range(1, 8).Select(i => new TrayPanelEntry(
                 new TrayIdentity(1, i.ToString()), $"应用 {i}", i <= 5 ? "taskbar" : "existing-overflow", null)).ToArray();
+            var snapshot = new TraySnapshot(1, entries, HasReadableOverflow: true, HasUnresolvedOverflowArtwork: true);
+            var loaded = snapshot.HiddenIconKeys().ToHashSet(StringComparer.Ordinal);
+            Assert(loaded.Count == 3 && !BingLan.Core.TopBar.TrayOverflowBootstrapRules
+                .HasNewUnmatchedRegisteredIcons(snapshot.HiddenIconKeys(), loaded),
+                "已尝试加载的折叠区图像缺失时不应反复提示");
             panel.ShowEntries(null);
             Assert(panel.NativeTrayLink.Visibility == Visibility.Visible && panel.Status.Text.Contains("无法读取")
                 && nativeOpens == 0, "首次读取失败时应显示恢复入口，等待用户操作");
@@ -346,6 +428,19 @@ internal static class TrayOverflowExperimentTests
             panel.ShowEntries(entries);
             Assert(panel.NativeTrayLink.Visibility == Visibility.Collapsed && panel.Status.Visibility == Visibility.Collapsed,
                 "重新读到相同图标也应收起错误提示");
+            var apply = typeof(TrayPanelWindow).GetMethod("ApplyHiddenIconResult", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            apply.Invoke(panel, [0, (entries, true), false]);
+            Assert(panel.RetryHiddenIconsLink.Visibility == Visibility.Visible
+                && panel.RetryHiddenIconsLink.Parent == panel.Refresh.Parent
+                && panel.Status.Visibility == Visibility.Collapsed && panel.NativeTrayLink.Visibility == Visibility.Collapsed
+                && nativeOpens == 1, "有未匹配图标时只在标题行提供手动加载，不额外展开提示或系统托盘");
+            apply.Invoke(panel, [0, ((TrayPanelEntry[]?)null, true), true]);
+            Assert(panel.Status.Text.Contains("未能加载") && panel.NativeTrayLink.Visibility == Visibility.Visible
+                && panel.Entries.Children.Count == entries.Length && nativeOpens == 1,
+                "手动加载失败时保留图标、提示失败并提供原生托盘入口");
+            apply.Invoke(panel, [0, (entries, false), true]);
+            Assert(panel.RetryHiddenIconsLink.Visibility == Visibility.Collapsed && panel.Status.Visibility == Visibility.Collapsed
+                && panel.NativeTrayLink.Visibility == Visibility.Collapsed, "补齐后收起加载入口和失败提示");
             var buttons = panel.Entries.Children.Cast<Button>().ToArray();
             Assert(buttons.Length == entries.Length && buttons.All(button => button.Visibility == Visibility.Visible)
                 && buttons.Select(AutomationProperties.GetName).SequenceEqual(entries.Select(entry => entry.Name)),

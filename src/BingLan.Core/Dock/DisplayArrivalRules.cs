@@ -52,7 +52,8 @@ public static class DisplayArrivalRules
         var occupied = reserved?.Where(spot => spot.HasArea).ToList() ?? [];
         var targets = new PixelRect[cards.Count];
 
-        // Cards already fully on a work area keep their spot and claim it first.
+        // Windows can clamp several arrivals to the same spot during a mode switch.
+        // Only unclaimed spots are kept. Remembered cards never enter this list.
         var arrivals = new List<int>();
         for (var index = 0; index < cards.Count; index++)
         {
@@ -63,7 +64,8 @@ public static class DisplayArrivalRules
                     $"Card bounds must have a positive area (index {index}).",
                     nameof(cards));
             }
-            if (validAreas.Any(area => FitsInside(card, area)))
+            if (validAreas.Any(area => FitsInside(card, area))
+                && occupied.All(taken => !card.Intersects(taken)))
             {
                 targets[index] = card;
                 occupied.Add(card);

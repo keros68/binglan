@@ -11,7 +11,7 @@ using Image = System.Windows.Controls.Image;
 namespace BingLan.App.Windows;
 
 /// <summary>
-/// The BingLan menu button at the bar's leading edge: the app icon, opening a short menu with
+/// The BingLan menu button opens a short menu with
 /// the settings, the overview card and exit, so a new user finds the settings without
 /// knowing about the tray icon or the bar's right-click menu.
 /// </summary>
@@ -68,6 +68,7 @@ public partial class TopBarWindow
             menu.AddItem("打开冰蓝总览卡", _environment.ToggleLauncherPanel);
         }
         menu.AddItem("顶栏设置…", () => _environment.OpenTopBarSettings());
+        menu.AddItem("菜单按钮位置与显示…", _environment.OpenAppMenuSettings);
         menu.AddSeparator();
         menu.AddItem("退出冰蓝桌面", _environment.ExitApp);
         menu.Opened += (_, _) =>

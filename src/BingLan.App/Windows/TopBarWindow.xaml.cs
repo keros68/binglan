@@ -96,6 +96,8 @@ internal interface ITopBarEnvironment
 
     void OpenTopBarSettings();
 
+    void OpenAppMenuSettings() => OpenTopBarSettings();
+
     /// <summary>Opens the settings window on its home page.</summary>
     void OpenAppSettings() => OpenTopBarSettings();
 
@@ -1304,23 +1306,27 @@ public sealed partial class TopBarWindow : Window
             _environment.CloseTrayOverflow();
         }
 
-        if (TopBarRules.ShowsAppMenuButton(_state))
-        {
-            AddAppMenuButton(LeftModules);
-        }
-
         var (leftOrder, rightOrder) = TopBarRules.ResolveOrder(_state);
-        foreach (var kind in leftOrder)
-        {
-            AddOrderedModule(kind, LeftModules);
-        }
-
-        foreach (var kind in rightOrder)
-        {
-            AddOrderedModule(kind, RightModules);
-        }
+        AddOrderedModules(leftOrder, LeftModules, TopBarModuleSide.Left);
+        AddOrderedModules(rightOrder, RightModules, TopBarModuleSide.Right);
 
         RefreshAttention();
+    }
+
+    private void AddOrderedModules(IReadOnlyList<TopBarModuleKind> order, StackPanel panel, TopBarModuleSide side)
+    {
+        var placement = TopBarRules.AppMenuPlacement(_state);
+        for (var index = 0; index <= order.Count; index++)
+        {
+            if (TopBarRules.ShowsAppMenuButton(_state) && placement.Side == side && placement.Index == index)
+            {
+                AddAppMenuButton(panel);
+            }
+            if (index < order.Count)
+            {
+                AddOrderedModule(order[index], panel);
+            }
+        }
     }
 
     private void AddOrderedModule(TopBarModuleKind kind, StackPanel panel)

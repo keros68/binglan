@@ -492,6 +492,7 @@ internal static class TopBarWindowTests
             RateDigitsDoNotShiftSearchEntry(ShowForInteraction, pump);
             SearchEntrySitsAtBarCentre(ShowForInteraction, pump);
             CustomModuleOrderUpdatesLayout(ShowForInteraction, pump);
+            AppMenuFollowsVisibilityAndPosition(ShowForInteraction, pump);
             PeripheralBatteryReadoutAndRefresh(ShowForInteraction, pump);
             PeripheralBatterySettingsPath(pump);
             EverythingProtocolAndFallback(pump);
@@ -1803,6 +1804,51 @@ internal static class TopBarWindowTests
             pump();
             Assert(entry.Visibility == Visibility.Collapsed,
                 "对称净空不足最小宽度时应临时隐藏搜索入口以避免遮挡侧栏模块");
+        }
+        finally
+        {
+            bar.Close();
+            pump();
+        }
+    }
+
+    private static void AppMenuFollowsVisibilityAndPosition(Action<Window> show, Action pump)
+    {
+        var state = BarState();
+        state.VisibilityMode = TopBarVisibilityMode.SmartHide;
+        using var sampler = new WindowsPerformanceSamplingService();
+        var bar = new TopBarWindow(state, new DesktopStyleState(), new FakeEnvironment(), sampler);
+        show(bar);
+        try
+        {
+            pump();
+            var left = (StackPanel)bar.FindName("LeftModules");
+            var right = (StackPanel)bar.FindName("RightModules");
+            var menu = ElementByName(bar, "冰蓝桌面菜单");
+            Assert(ReferenceEquals(menu.Parent, left) && left.Children.IndexOf(menu) == 0,
+                "默认菜单按钮应位于左侧最前");
+
+            var rightOrder = TopBarRules.ResolveOrder(state).Right;
+            state.AppMenuSide = TopBarModuleSide.Right;
+            state.AppMenuIndex = rightOrder.ToList().IndexOf(TopBarModuleKind.Clock);
+            bar.ApplyState();
+            pump();
+            menu = ElementByName(bar, "冰蓝桌面菜单");
+            var clock = ElementByName(bar, "时间日期模块");
+            Assert(ReferenceEquals(menu.Parent, right) && right.Children.IndexOf(menu) + 1 == right.Children.IndexOf(clock),
+                "选择时钟之前时菜单按钮应跟随位置移至右侧");
+
+            state.ShowAppMenuButton = false;
+            bar.ApplyState();
+            pump();
+            Assert(!left.Children.OfType<FrameworkElement>().Concat(right.Children.OfType<FrameworkElement>())
+                .Any(element => AutomationProperties.GetName(element) == "冰蓝桌面菜单"),
+                "关闭菜单按钮后两侧都不应保留入口");
+            state.ShowAppMenuButton = true;
+            bar.ApplyState();
+            pump();
+            Assert(ReferenceEquals(ElementByName(bar, "冰蓝桌面菜单").Parent, right),
+                "重新开启菜单按钮应保留右侧位置");
         }
         finally
         {

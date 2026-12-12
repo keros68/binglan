@@ -498,35 +498,11 @@ public static class ScreenProfileAccessor
         foreach (var (kind, entry) in computed)
         {
             var component = experience.GetComponent(kind);
-            var existingLayouts = component.Placement.DisplayLayouts;
             if (normalizedKey is null)
             {
                 entry.Placement.MonitorLocal = null;
             }
-            component.Placement = entry.Placement;
-            if (existingLayouts is { Count: > 0 })
-            {
-                var merged = new List<DisplayLayoutPlacement>(existingLayouts.Count + component.Placement.DisplayLayouts.Count);
-                foreach (var old in existingLayouts)
-                {
-                    if (old is not null && old.Layout != currentLayoutKey)
-                    {
-                        merged.Add(old);
-                    }
-                }
-                foreach (var current in component.Placement.DisplayLayouts)
-                {
-                    if (current is not null)
-                    {
-                        merged.Add(current);
-                    }
-                }
-                if (merged.Count > DisplayLayoutRules.MaximumRememberedLayouts)
-                {
-                    merged.RemoveRange(0, merged.Count - DisplayLayoutRules.MaximumRememberedLayouts);
-                }
-                component.Placement.DisplayLayouts = merged;
-            }
+            DisplayLayoutRules.ApplyPresetPlacement(component, entry.Placement, currentLayoutKey);
             pixelMap[kind] = entry.PixelBounds;
         }
 

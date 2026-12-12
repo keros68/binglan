@@ -36,6 +36,7 @@ public static class AppDisplayNameRules
         ["ToDesk.exe"] = "ToDesk",
         ["explorer.exe"] = "文件资源管理器",
         ["control.exe"] = "控制面板",
+        ["calc.exe"] = "计算器",
         ["AliWorkbench.exe"] = "千牛工作台",
         ["QianNiu.exe"] = "千牛工作台",
         ["AliIM.exe"] = "阿里旺旺",
@@ -183,6 +184,11 @@ public static class AppDisplayNameRules
         {
             var exeName = Path.GetFileName(executablePath.Trim().Trim('"'));
             var exeStem = Path.GetFileNameWithoutExtension(exeName);
+            if (exeName.Equals("calc.exe", StringComparison.OrdinalIgnoreCase)
+                && cleaned.Equals("Calculator", StringComparison.OrdinalIgnoreCase))
+            {
+                return KnownExecutableNames["calc.exe"];
+            }
             // Only map by executable filename when no distinct descriptive name was supplied,
             // so a custom tool sharing a generic basename (e.g. Code.exe / et.exe) keeps its FileDescription.
             if (!string.IsNullOrWhiteSpace(exeName)

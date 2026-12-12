@@ -83,6 +83,7 @@ internal static class Program
         Run("Changed 与异步退出回调抛出时仍复位更新忙状态", AppUpdaterTests.ChangedAndExitAppExceptionsStillResetBusy, failures);
         Run("降级仅得发布页且命中限流时冷却后自动重试补全安装包", AppUpdaterTests.PartialReleaseWithRateLimitedFallbackRetriesInstallerAfterCooldown, failures);
         Run("卸载入口只在安装版显示", SettingsWindowTests.UninstallEntryFollowsInstallation, failures);
+        Run("游戏模式自动开关与当前状态分别显示", SettingsWindowTests.GameModeSettings, failures);
         Run("顶端信息条设置页开关与写入", SettingsWindowTests.TopBarSettingsPage, failures);
         Run("无底板推荐效果一键应用并保留自定义文字色", SettingsWindowTests.RecommendedClearLookAppliesAndPreservesCustomInk, failures);
 

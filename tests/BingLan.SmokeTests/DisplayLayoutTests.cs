@@ -26,6 +26,30 @@ internal static class DisplayLayoutTests
             "单屏位置应单独保留");
         Check(!DisplayLayoutRules.TryRecall(placement, "unknown", out _), "未见过的排列不应取回位置");
 
+        var laptopKey = DisplayLayoutRules.Key([(new PixelRect(0, 0, 2560, 1600), 144u)]);
+        var externalKey = DisplayLayoutRules.Key([(new PixelRect(0, 0, 3840, 2160), 168u)]);
+        var component = DesktopExperienceRules.CreateDefaultComponent(DesktopComponentKind.Weather);
+        var home = new PixelRect(2025, 145, 2547, 270);
+        DisplayLayoutRules.Remember(component.Placement, laptopKey, home);
+        DisplayLayoutRules.Remember(component.Placement, externalKey, new PixelRect(3100, 74, 3750, 365));
+        var preset = DesktopExperienceRules.PresetPlacements(DesktopLayoutPreset.TransparentApple,
+            0, 0, 3840 / 1.75, 2160 / 1.75)[component.Kind];
+        DisplayLayoutRules.ApplyPresetPlacement(component, preset, externalKey);
+        Check(!DisplayLayoutRules.TryRecall(component.Placement, externalKey, out _)
+            && DisplayLayoutRules.TryRecall(component.Placement, laptopKey, out var restored) && restored == home,
+            "仅使用外接屏时套用布局，应替换本屏位置并保留笔记本屏上的自定义位置");
+        var custom = new PixelRect(3192, 72, 3801, 366);
+        DisplayLayoutRules.Remember(component.Placement, externalKey, custom);
+        foreach (var dpi in new[] { 96u, 120u, 144u })
+        foreach (var width in new[] { 1280, 1920 })
+        {
+            var gameKey = DisplayLayoutRules.Key([(new PixelRect(0, 0, width, width * 9 / 16), dpi)]);
+            DisplayLayoutRules.Remember(component.Placement, gameKey, new PixelRect(0, 0, 400, 200));
+        }
+        Check(DisplayLayoutRules.TryRecall(component.Placement, externalKey, out restored) && restored == custom
+            && DisplayLayoutRules.TryRecall(component.Placement, laptopKey, out restored) && restored == home,
+            "多个分辨率和缩放档位不得挤掉笔记本与外接屏这两套常用布局");
+
         DisplayLayoutRules.Remember(placement, dual, new PixelRect(2500, 300, 2900, 700));
         Check(placement.DisplayLayouts.Count(entry => entry.Layout == dual) == 1
             && DisplayLayoutRules.TryRecall(placement, dual, out onDual) && onDual.Left == 2500,

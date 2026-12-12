@@ -795,6 +795,14 @@ static void TestDisplayArrivalRules()
     var primary = new PixelRect(0, 0, 1536, 824);
     var kept = new PixelRect(96, 96, 396, 296);
 
+    var firstUse = DisplayArrivalRules.Gather(
+        [kept, kept, new PixelRect(840, 96, 1140, 296)],
+        [primary], primary, [new PixelRect(900, 120, 1200, 320)]);
+    AssertEqual(kept, firstUse[0], "新布局应保留第一张有空间的卡片");
+    Assert(!firstUse[1].Intersects(firstUse[0]) && !firstUse[2].Intersects(firstUse[1])
+        && !firstUse[2].Intersects(new PixelRect(900, 120, 1200, 320)),
+        "即使 Windows 已把卡片全部推入工作区，首次摆放也应避开已占位置");
+
     // 两张卡在已拔掉的右侧屏上，一张半出剩余屏的右下角。
     var targets = DisplayArrivalRules.Gather(
         [
@@ -3050,6 +3058,8 @@ static void TestDockStateRoundTrip()
             && !themeJson.Contains(nameof(DockState.ControlCenterLargeTiles), StringComparison.Ordinal)
             && !themeJson.Contains(nameof(DockState.ShowMusicWidget), StringComparison.Ordinal)
             && !themeJson.Contains(nameof(DockState.ShowTrayClockWidget), StringComparison.Ordinal)
+            && !themeJson.Contains(nameof(DockState.ShowClockWidget), StringComparison.Ordinal)
+            && !themeJson.Contains(nameof(DockState.ShowDateWidget), StringComparison.Ordinal)
             && !themeJson.Contains(nameof(DockState.ShowWeatherWidget), StringComparison.Ordinal)
             && !themeJson.Contains(nameof(DockState.ShowNetSpeedWidget), StringComparison.Ordinal),
             "快速设置按钮和后台最大化让出是本机设置，不进入主题包");
@@ -5549,6 +5559,25 @@ static void TestGameGuards()
 
 static void TestDockWidgets()
 {
+    var clockState = new DockState { ShowDateWidget = true, ShowTrayClockWidget = true };
+    AssertEqual(DockClockDisplayMode.TrayTimeAndDate, DockWidgetRules.ClockDisplayMode(clockState),
+        "旧配置同时开启两种日期时保留托盘、时间和日期");
+    AssertEqual(0, DockWidgetRules.InfoWidgetCount(clockState), "托盘时间模式不重复占用日历图标格");
+    DockPinRules.Normalize(clockState);
+    Assert(clockState.ShowTrayClockWidget && !clockState.ShowDateWidget && !clockState.ShowClockWidget,
+        "旧配置归一后只保留托盘时间模式");
+    foreach (var mode in Enum.GetValues<DockClockDisplayMode>())
+    {
+        DockWidgetRules.SetClockDisplayMode(clockState, mode);
+        var loadedClock = System.Text.Json.JsonSerializer.Deserialize<DockState>(
+            System.Text.Json.JsonSerializer.Serialize(clockState))!;
+        AssertEqual(mode, DockWidgetRules.ClockDisplayMode(loadedClock), "日期与时间四档应保存并恢复");
+        AssertEqual(mode == DockClockDisplayMode.DateOnly ? 1 : 0, DockWidgetRules.InfoWidgetCount(loadedClock),
+            "只有仅日期模式显示红白日期图标");
+        AssertEqual(mode == DockClockDisplayMode.Off ? 0 : 1,
+            (loadedClock.ShowDateWidget ? 1 : 0) + (loadedClock.ShowClockWidget ? 1 : 0)
+                + (loadedClock.ShowTrayClockWidget ? 1 : 0), "日期与时间只启用所选的一种样式");
+    }
     AssertEqual(6, DockWidgetRules.TrailingCells(vertical: false, music: true, trayClock: true, controlCenter: true),
         "横向 Dock：音乐 3 格、托盘和时间 2 格、控制中心 1 格");
     AssertEqual(3, DockWidgetRules.TrailingCells(vertical: true, music: true, trayClock: true, controlCenter: true),

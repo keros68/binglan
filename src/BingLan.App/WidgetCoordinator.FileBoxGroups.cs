@@ -30,7 +30,7 @@ public sealed partial class WidgetCoordinator
         _windows.OfType<FileBoxWindow>()
             .FirstOrDefault(window => !IsSecondaryWindow(window) && window.ContainsBox(boxId));
 
-    private FileBoxWindow ShowFileBoxGroup(IReadOnlyList<FileBoxState> members)
+    private FileBoxWindow ShowFileBoxGroup(IReadOnlyList<FileBoxState> members, bool autoPlace = false)
     {
         var ordered = members.OrderBy(m => m.TabOrder).ToList();
         var lead = ordered.FirstOrDefault(m => m.IsActiveTab) ?? ordered[0];
@@ -65,7 +65,7 @@ public sealed partial class WidgetCoordinator
         _windows.Add(window);
         if (!window.State.IsHidden)
         {
-            ShowRootWindow(window);
+            ShowRootWindow(window, autoPlace);
             if (window.IsEdgeDocked)
             {
                 _edgeDock.ApplyAll();

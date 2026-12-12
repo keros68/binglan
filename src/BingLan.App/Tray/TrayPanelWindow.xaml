@@ -54,6 +54,10 @@
             <DockPanel LastChildFill="True">
                 <Button DockPanel.Dock="Right" Style="{StaticResource HeaderTool}" Content="&#xE8BB;" ToolTip="关闭" AutomationProperties.Name="关闭" Click="OnClose"/>
                 <Button DockPanel.Dock="Right" x:Name="Refresh" Style="{StaticResource HeaderTool}" Content="&#xE72C;" ToolTip="刷新" AutomationProperties.Name="刷新图标" Click="OnRefresh"/>
+                <Button DockPanel.Dock="Right" x:Name="RetryHiddenIconsLink" Width="86" Height="28" FontSize="12"
+                        Foreground="{DynamicResource SoftInk}" Content="加载隐藏图标" Visibility="Collapsed"
+                        ToolTip="加载时可能短暂展开 Windows 托盘" AutomationProperties.HelpText="加载时可能短暂展开 Windows 托盘"
+                        AutomationProperties.Name="加载隐藏图标" Click="OnRetryHiddenIcons"/>
                 <TextBlock x:Name="PanelTitle" Text="系统托盘" Margin="5,0" FontSize="14" FontWeight="SemiBold" Background="Transparent"
                            Foreground="{DynamicResource Ink}" VerticalAlignment="Stretch" Padding="0,5,0,0" MouseLeftButtonDown="OnHeaderDrag"/>
             </DockPanel>
@@ -63,16 +67,10 @@
             <StackPanel Grid.Row="2">
                 <TextBlock x:Name="Status" Margin="5,5,5,3" TextWrapping="Wrap" FontSize="12"
                            Foreground="{DynamicResource SoftInk}" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite"/>
-                <WrapPanel>
-                    <Button x:Name="RetryHiddenIconsLink" Width="Auto" Height="28" Margin="5,0"
-                            Visibility="Collapsed" AutomationProperties.Name="重试读取隐藏图标" Click="OnRetryHiddenIcons">
-                        <TextBlock Text="重试" TextDecorations="Underline"/>
-                    </Button>
-                    <Button x:Name="NativeTrayLink" Width="Auto" Height="28" Margin="5,0" HorizontalAlignment="Left"
-                            Visibility="Collapsed" AutomationProperties.Name="打开 Windows 托盘" Click="OnOpenWindowsTray">
-                        <TextBlock Text="打开 Windows 托盘" TextDecorations="Underline"/>
-                    </Button>
-                </WrapPanel>
+                <Button x:Name="NativeTrayLink" Width="Auto" Height="28" Margin="5,0" HorizontalAlignment="Left"
+                        Visibility="Collapsed" AutomationProperties.Name="打开 Windows 托盘" Click="OnOpenWindowsTray">
+                    <TextBlock Text="打开 Windows 托盘" TextDecorations="Underline"/>
+                </Button>
             </StackPanel>
         </Grid>
     </Border>

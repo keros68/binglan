@@ -267,10 +267,16 @@ public sealed class TopBarState
     public TopBarLyricAlignment? LyricAlignment { get; set; }
 
     /// <summary>
-    /// Whether the BingLan menu button sits at the bar's leading edge, so the settings are one
-    /// click away; null means shown. Machine-local, not part of a theme.
+    /// Whether the BingLan menu button is visible; null means shown. Machine-local,
+    /// not part of a theme.
     /// </summary>
     public bool? ShowAppMenuButton { get; set; }
+
+    /// <summary>Machine-local menu position. Missing values keep the button first on the left.</summary>
+    public TopBarModuleSide? AppMenuSide { get; set; }
+
+    /// <summary>Insertion index in the chosen side's module order, including hidden modules.</summary>
+    public int? AppMenuIndex { get; set; }
 
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? ExtensionData { get; set; }
@@ -310,6 +316,17 @@ public static class TopBarRules
     {
         ArgumentNullException.ThrowIfNull(state);
         return state.ShowAppMenuButton ?? true;
+    }
+
+    public static (TopBarModuleSide Side, int Index) AppMenuPlacement(TopBarState state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        var side = state.AppMenuSide is { } savedSide && Enum.IsDefined(savedSide)
+            ? savedSide
+            : TopBarModuleSide.Left;
+        var (left, right) = ResolveOrder(state);
+        var count = side == TopBarModuleSide.Left ? left.Count : right.Count;
+        return (side, Math.Clamp(state.AppMenuIndex ?? 0, 0, count));
     }
 
     public static bool IsOrderable(TopBarModuleKind kind, bool includeSearch) =>
@@ -681,7 +698,7 @@ public static class TopBarRules
     public static string LayoutSignature(TopBarState state)
     {
         ArgumentNullException.ThrowIfNull(state);
-        return $"{OrderSignature(state)}|{EffectiveSearchPlacement(state)}|{EffectivePerformanceStyle(state)}|{EffectiveClockStyle(state)}|{EffectiveAttentionStyle(state)}|{EffectiveTrayIconOnly(state)}|{ShowsAppMenuButton(state)}";
+        return $"{OrderSignature(state)}|{EffectiveSearchPlacement(state)}|{EffectivePerformanceStyle(state)}|{EffectiveClockStyle(state)}|{EffectiveAttentionStyle(state)}|{EffectiveTrayIconOnly(state)}|{ShowsAppMenuButton(state)}|{AppMenuPlacement(state)}";
     }
 
     private static bool ShouldPreserveSearchInStoredOrder(TopBarState state) =>
@@ -935,6 +952,14 @@ public static class TopBarRules
         if (state.LyricAlignment is { } lyricAlignment && !Enum.IsDefined(lyricAlignment))
         {
             state.LyricAlignment = null;
+        }
+        if (state.AppMenuSide is { } appMenuSide && !Enum.IsDefined(appMenuSide))
+        {
+            state.AppMenuSide = null;
+        }
+        if (state.AppMenuIndex is < 0)
+        {
+            state.AppMenuIndex = 0;
         }
         state.SurfaceColor = WidgetAppearanceRules.CoerceBackgroundColor(state.SurfaceColor);
         if (double.IsNaN(state.SurfaceOpacity) || double.IsInfinity(state.SurfaceOpacity))

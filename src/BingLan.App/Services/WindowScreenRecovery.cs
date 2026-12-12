@@ -19,7 +19,9 @@ internal static class WindowScreenRecovery
     // placed them; while it differs from the live arrangement, a display change is still
     // being handled and moves made by Windows or by the recovery are not remembered.
     private static string? _settledLayout;
-    private static bool _layoutChangeRaised;
+    private static IReadOnlyList<MonitorSnapshot> _settledMonitors = [];
+    private static volatile bool _layoutChangeRaised;
+    private static bool _waitingForMonitors;
     private static int _deferShowRecoveryDepth;
 
     internal static bool IsShowRecoveryDeferred => _deferShowRecoveryDepth > 0;
@@ -54,20 +56,39 @@ internal static class WindowScreenRecovery
     internal static string CurrentLayout() =>
         DisplayLayoutRules.Key(MonitorCatalog.GetAll().Select(monitor => (monitor.Bounds, monitor.Dpi)));
 
+    // The original resolution can return before Windows has finished moving HWNDs.
+    // Keep writes suspended through that interval, even when the key matches again.
+    internal static void BeginLayoutChange() => _layoutChangeRaised = true;
+
+    // Keep writes suspended, but re-arm notifications even when the same layout returns.
+    internal static void WaitForMonitors() => _waitingForMonitors = true;
+
     /// <summary>Starts remembering card positions for the arrangement now in use.</summary>
-    internal static void SettleLayout()
+    internal static bool SettleLayout(string? expectedLayout = null)
     {
-        _settledLayout = CurrentLayout();
+        var monitors = MonitorCatalog.GetAll();
+        var key = DisplayLayoutRules.Key(monitors.Select(monitor => (monitor.Bounds, monitor.Dpi)));
+        if (monitors.Count == 0 || (expectedLayout is not null && key != expectedLayout))
+        {
+            return false;
+        }
+        _settledMonitors = monitors;
+        _settledLayout = key;
+        _waitingForMonitors = false;
         _layoutChangeRaised = false;
+        return true;
     }
 
     internal static bool IsLayoutTransitioning() =>
-        _settledLayout is not null && CurrentLayout() != _settledLayout;
+        _layoutChangeRaised || (_settledLayout is not null && CurrentLayout() != _settledLayout);
 
-    internal static void NotifyLayoutChangedIfNeeded()
+    internal static void NotifyLayoutChangedIfNeeded(bool displayMessage = false)
     {
-        if (_settledLayout is not null && CurrentLayout() != _settledLayout && !_layoutChangeRaised)
+        if (LayoutChanged is not null && (_waitingForMonitors
+            ? CurrentLayout().Length > 0
+            : !_layoutChangeRaised && _settledLayout is not null && (displayMessage || CurrentLayout() != _settledLayout)))
         {
+            _waitingForMonitors = false;
             _layoutChangeRaised = true;
             LayoutChanged?.Invoke();
         }
@@ -77,28 +98,29 @@ internal static class WindowScreenRecovery
     /// Remembers the card's spot for the arrangement now in use: its current bounds, or
     /// <paramref name="bounds"/> when the card sits pushed aside from where the user put it.
     /// </summary>
-    internal static void RememberLayout(Window window, WindowPlacement placement, PixelRect? bounds = null)
+    internal static bool RememberLayout(Window window, WindowPlacement placement, PixelRect? bounds = null)
     {
+        if (_layoutChangeRaised)
+        {
+            if (_waitingForMonitors) NotifyLayoutChangedIfNeeded();
+            return false;
+        }
         if (_settledLayout is null)
         {
-            return;
+            return true;
         }
 
         var layout = CurrentLayout();
         if (layout != _settledLayout)
         {
-            if (!_layoutChangeRaised)
-            {
-                _layoutChangeRaised = true;
-                LayoutChanged?.Invoke();
-            }
-            return;
+            NotifyLayoutChangedIfNeeded(displayMessage: true);
+            return false;
         }
 
         if (bounds is { } spot)
         {
             DisplayLayoutRules.Remember(placement, layout, spot);
-            return;
+            return true;
         }
 
         var handle = new WindowInteropHelper(window).Handle;
@@ -109,6 +131,7 @@ internal static class WindowScreenRecovery
                 layout,
                 new PixelRect(native.Left, native.Top, native.Right, native.Bottom));
         }
+        return true;
     }
 
     /// <summary>Puts a card back where it last sat on the arrangement of monitors now in use.</summary>
@@ -177,7 +200,8 @@ internal static class WindowScreenRecovery
     /// is hidden, so a monitor lost in the meantime does not leave it off-screen
     /// when it is shown again.
     /// </summary>
-    internal static void GatherOnArrival(IEnumerable<Window> arrivals, IEnumerable<Window> settled)
+    internal static void GatherOnArrival(
+        IEnumerable<(Window Window, WindowPlacement? Placement)> arrivals, IEnumerable<Window> settled)
     {
         var monitors = MonitorCatalog.GetAll();
         if (monitors.Count == 0)
@@ -205,12 +229,13 @@ internal static class WindowScreenRecovery
             }
         }
 
-        var entries = new List<(nint Handle, PixelRect Current, Window Window)>();
-        foreach (var window in arrivals)
+        var entries = new List<(nint Handle, PixelRect Current, PixelRect Desired, Window Window)>();
+        foreach (var (window, placement) in arrivals)
         {
             if (ReadRect(window) is { } current)
             {
-                entries.Add((new WindowInteropHelper(window).Handle, current, window));
+                var desired = ProjectArrival(placement, monitors) ?? current;
+                entries.Add((new WindowInteropHelper(window).Handle, current, desired, window));
             }
         }
         if (entries.Count == 0)
@@ -232,7 +257,7 @@ internal static class WindowScreenRecovery
             return ((int)Math.Ceiling(window.MinWidth * targetScale), (int)Math.Ceiling(window.MinHeight * targetScale));
         }
         var minimumSizes = entries
-            .Select(entry => MinimumOf(entry.Window, entry.Current))
+            .Select(entry => MinimumOf(entry.Window, entry.Desired))
             .ToList();
         var workAreas = monitors.Select(monitor => monitor.WorkingArea).ToArray();
         var gatheredCards = entries
@@ -241,7 +266,7 @@ internal static class WindowScreenRecovery
                 if (entry.Window is BingLan.App.Windows.WidgetWindowBase { PreferClampHeightAtBottomEdge: true } widget
                     && minimumSizes[idx] is { } floor)
                 {
-                    var card = entry.Current;
+                    var card = entry.Desired;
                     var topCenterX = (card.Left + card.Right) / 2;
                     var hostArea = workAreas.FirstOrDefault(area =>
                         area.HasArea
@@ -257,7 +282,7 @@ internal static class WindowScreenRecovery
                             isLocked: widget.IsWidgetLocked);
                     }
                 }
-                return entry.Current;
+                return entry.Desired;
             })
             .ToList();
 
@@ -292,6 +317,31 @@ internal static class WindowScreenRecovery
                     NativeMethods.SwpNoZOrder | NativeMethods.SwpNoActivate);
             }
         }
+    }
+
+    // During a display switch Windows may already have moved every window into one
+    // corner. Derive the first position from the previous stable layout instead.
+    private static PixelRect? ProjectArrival(WindowPlacement? placement, IReadOnlyList<MonitorSnapshot> monitors)
+    {
+        if (placement is null || _settledLayout is null
+            || !DisplayLayoutRules.TryRecall(placement, _settledLayout, out var home))
+        {
+            return null;
+        }
+        var x = home.Left + home.Width / 2;
+        var y = home.Top + home.Height / 2;
+        var source = _settledMonitors.FirstOrDefault(monitor =>
+            x >= monitor.Bounds.Left && x < monitor.Bounds.Right
+            && y >= monitor.Bounds.Top && y < monitor.Bounds.Bottom);
+        if (source is null)
+        {
+            return null;
+        }
+        var target = monitors.FirstOrDefault(monitor => monitor.DeviceName == source.DeviceName)
+            ?? monitors.FirstOrDefault(monitor => monitor.IsPrimary) ?? monitors[0];
+        var relative = new WindowPlacement();
+        ScreenProfileAccessor.RecordMonitorLocalPlacement(relative, home, source.WorkingArea, source.Dpi);
+        return ScreenProfileAccessor.ResolveMonitorLocalBounds(relative, target.WorkingArea, target.Dpi);
     }
 
     internal static bool EnsureOnScreen(Window window)

@@ -537,6 +537,7 @@ public class WidgetWindowBase : Window
     protected void RequestMarqueeFileBox() => MarqueeFileBoxRequested?.Invoke();
     internal event Action<WidgetWindowBase>? ShellRecovered;
     internal event Action<WidgetWindowBase>? DragCompleted;
+    internal event Action<WidgetWindowBase, string>? PlacementCommittedDuringRecovery;
 
     public bool IsWidgetLocked { get; private set; }
 
@@ -773,10 +774,7 @@ public class WidgetWindowBase : Window
             WindowScreenRecovery.RememberLayout(this, placement, spot);
             return;
         }
-        placement.Left = Left;
-        placement.Top = Top;
-        placement.Width = _savedWidthBelowMin ?? Width;
-        placement.Height = _savedHeightBelowMin ?? Height;
+        BingLan.Core.Dock.PixelRect? bounds = null;
         if ((_savedWidthBelowMin is not null || _savedHeightBelowMin is not null)
             && _source?.Handle is { } handle
             && handle != 0
@@ -789,17 +787,17 @@ public class WidgetWindowBase : Window
             var rememberedHeight = _savedHeightBelowMin is { } savedHeight
                 ? Math.Max(1, (int)Math.Round(savedHeight * scale.DpiScaleY))
                 : native.Bottom - native.Top;
-            WindowScreenRecovery.RememberLayout(
-                this,
-                placement,
-                new BingLan.Core.Dock.PixelRect(
-                    native.Left,
-                    native.Top,
-                    native.Left + rememberedWidth,
-                    native.Top + rememberedHeight));
-            return;
+            bounds = new BingLan.Core.Dock.PixelRect(
+                native.Left, native.Top, native.Left + rememberedWidth, native.Top + rememberedHeight);
         }
-        WindowScreenRecovery.RememberLayout(this, placement);
+        // A mode change must preserve the DIP fallback as well as the pixel history.
+        if (WindowScreenRecovery.RememberLayout(this, placement, bounds))
+        {
+            placement.Left = Left;
+            placement.Top = Top;
+            placement.Width = _savedWidthBelowMin ?? Width;
+            placement.Height = _savedHeightBelowMin ?? Height;
+        }
     }
 
     /// <summary>
@@ -1685,6 +1683,12 @@ public class WidgetWindowBase : Window
             return HandleHitTest(lParam, ref handled);
         }
 
+        if (message is DockNativeMethods.WmDisplayChange or DockNativeMethods.WmDpiChanged)
+        {
+            // A drag across monitors also raises WM_DPICHANGED, without changing the desktop.
+            WindowScreenRecovery.NotifyLayoutChangedIfNeeded(displayMessage: message == DockNativeMethods.WmDisplayChange);
+        }
+
         if (message == NativeMethods.WmSettingChange && wParam == NativeMethods.SpiSetWorkArea)
         {
             ApplyReservedEdges(BingLan.App.Services.WindowScreenRecovery.ReservedEdgeTarget);
@@ -2095,6 +2099,7 @@ public class WidgetWindowBase : Window
         internal int CursorX { get; } = cursorX;
         internal int CursorY { get; } = cursorY;
         internal BingLan.Core.Dock.PixelRect Start { get; } = start;
+        internal string StartLayout { get; } = WindowScreenRecovery.CurrentLayout();
         internal ResizeEdges Edges { get; } = edges;
         internal bool Moving { get; set; }
     }
@@ -2412,6 +2417,11 @@ public class WidgetWindowBase : Window
             OnResizeEnded();
         }
         OnDragMoveEnded(wasMoving && committed, altHeld);
+        if (committed && drag.Moving && drag.StartLayout.Length > 0
+            && WindowScreenRecovery.IsLayoutTransitioning() && drag.StartLayout == WindowScreenRecovery.CurrentLayout())
+        {
+            PlacementCommittedDuringRecovery?.Invoke(this, drag.StartLayout);
+        }
         QueueHorizontalCentering();
         ScheduleDragBitmapCacheRelease();
         OnDragEnded();

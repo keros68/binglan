@@ -196,6 +196,21 @@ public partial class IceBlueDockWindow
         _minuteWidgets = true;
         ArmClockTimer();
 
+        if (DockWidgetRules.ClockDisplayMode(_state) == DockClockDisplayMode.TimeAndDate)
+        {
+            var calendar = BuildDockCommandButton(clock, "时间和日期", "日历");
+            calendar.Click += (_, _) => OpenCalendar(calendar);
+            if (vertical)
+            {
+                return calendar;
+            }
+            calendar.Width = double.NaN;
+            calendar.Margin = new Thickness(0);
+            var clockFrame = WidgetFrame(calendar, DockWidgetRules.TrayClockCells(vertical: false));
+            AutomationProperties.SetName(clockFrame, "时间和日期");
+            return clockFrame;
+        }
+
         if (vertical)
         {
             // One cell: the time opens the tray, the calendar stays a step away in its tooltip.

@@ -799,12 +799,12 @@ internal static class MultiScreenTests
             && tState.TodoWidgets.Last().Id == todoA.Id,
             "主屏已有待办时移回的待办应追加末尾，不得抢占当前主待办 B");
 
-        // P2-12: ApplyPresetToScreen preserves oldest-first DisplayLayouts order and evicts oldest past 6.
+        // ApplyPresetToScreen preserves oldest-first order and evicts the oldest at capacity.
         var lState = LocalStateStore.CreateDefault();
         lState.MultiScreen = new MultiScreenState { IsEnabled = true };
         var lProfile = ScreenProfileAccessor.EnsureScreenProfile(lState, SecondaryKey);
         var weatherComp = lProfile.Experience.GetComponent(DesktopComponentKind.Weather);
-        weatherComp.Placement.DisplayLayouts = Enumerable.Range(1, 6)
+        weatherComp.Placement.DisplayLayouts = Enumerable.Range(1, DisplayLayoutRules.MaximumRememberedLayouts)
             .Select(i => new DisplayLayoutPlacement { Layout = $"L{i}", Left = i, Top = i, Right = i + 100, Bottom = i + 100 })
             .ToList();
         ScreenProfileAccessor.ApplyPresetToScreen(
@@ -813,11 +813,11 @@ internal static class MultiScreenTests
             DesktopLayoutPreset.GlacierWorkbench,
             SecondaryWorkPx,
             SecondaryDpi,
-            "L7");
+            "latest");
         var layoutsAfter = lProfile.Experience.GetComponent(DesktopComponentKind.Weather).Placement.DisplayLayouts;
         Check(layoutsAfter.Count == DisplayLayoutRules.MaximumRememberedLayouts
             && layoutsAfter[0].Layout == "L2"
-            && layoutsAfter[^1].Layout == "L7",
+            && layoutsAfter[^1].Layout == "latest",
             $"ApplyPresetToScreen 应保留旧→新顺序并仅淘汰最老记录 L1，实际 [{string.Join(',', layoutsAfter.Select(d => d.Layout))}]");
     }
 

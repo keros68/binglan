@@ -124,6 +124,10 @@ internal static class AppDisplayNameAndShortcutsTests
     private static void TestControlPanelDisplayNameAndPinDeduplication()
     {
         const string controlPath = @"C:\Windows\System32\control.exe";
+        const string calculatorPath = @"C:\Windows\System32\calc.exe";
+        Assert(AppDisplayNameRules.Normalize("Calculator", calculatorPath) == "计算器"
+            && LauncherAppCategoryRules.Classify("计算器", calculatorPath, null) == LauncherAppCategory.SystemTools,
+            "系统计算器应以中文名出现在系统工具中");
         Assert(AppDisplayNameRules.TryResolveCanonicalName(controlPath) == "控制面板",
             "control.exe 应规范化为“控制面板”");
         Assert(AppDisplayNameRules.Normalize("Windows Control Panel", controlPath) == "控制面板",

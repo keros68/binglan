@@ -247,7 +247,9 @@ public sealed class SettingsMaintenance
     public Func<BingLan.Core.Models.GlobalHotkeyKind, string, BingLan.Core.Models.GlobalHotkeyProbeResult> ProbeGlobalHotkey { get; init; } =
         (_, _) => BingLan.Core.Models.GlobalHotkeyProbeResult.Available;
     public Action ApplyGlobalHotkeys { get; init; } = () => { };
-    public Func<bool> IsGameModeActive { get; init; } = () => false;
+    public Func<GameModeStatus> GetGameModeStatus { get; init; } = () => GameModeStatus.Off;
+    public Func<bool> IsAutomaticGameModeEnabled { get; init; } = () => true;
+    public Action<bool> SetAutomaticGameMode { get; init; } = _ => { };
     public Action<bool> SetGameMode { get; init; } = _ => { };
     public Func<string?>? GetLastSettingsPage { get; init; }
     public Action<string>? SetLastSettingsPage { get; init; }

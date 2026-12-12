@@ -1913,17 +1913,19 @@
                                     <local:SettingsRow x:Name="DockWeatherWidgetRow" Header="天气小组件" Description="在 Dock 右端显示天气和温度，点开看逐小时预报" local:SettingsSearch.Keywords="天气 温度 预报 小组件">
                                         <CheckBox x:Name="DockWeatherWidgetCheckBox" AutomationProperties.Name="显示天气小组件" Style="{StaticResource ToggleSwitchStyle}" Checked="DockSetting_Changed" Unchecked="DockSetting_Changed"/>
                                     </local:SettingsRow>
-                                    <local:SettingsRow x:Name="DockDateWidgetRow" Header="日期小组件" Description="在 Dock 右端显示今天的日期，点开看月历" local:SettingsSearch.Keywords="日期 日历 月历 小组件">
-                                        <CheckBox x:Name="DockDateWidgetCheckBox" AutomationProperties.Name="显示日期小组件" Style="{StaticResource ToggleSwitchStyle}" Checked="DockSetting_Changed" Unchecked="DockSetting_Changed"/>
+                                    <local:SettingsRow x:Name="DockClockDisplayRow" Header="日期与时间" Description="点击日期或时间打开日历，托盘模式同时提供托盘入口" local:SettingsSearch.Keywords="日期 日历 月历 时间 时钟 托盘 小组件">
+                                        <ComboBox x:Name="DockClockDisplayComboBox" Width="200" AutomationProperties.Name="日期与时间" SelectionChanged="DockSetting_Changed">
+                                            <ComboBoxItem Content="关闭" Tag="Off"/>
+                                            <ComboBoxItem Content="仅日期" Tag="DateOnly"/>
+                                            <ComboBoxItem Content="时间和日期" Tag="TimeAndDate"/>
+                                            <ComboBoxItem Content="托盘、时间和日期" Tag="TrayTimeAndDate"/>
+                                        </ComboBox>
                                     </local:SettingsRow>
                                     <local:SettingsRow x:Name="DockCpuWidgetRow" Header="CPU 小组件" Description="在 Dock 右端显示 CPU 占用，点开看 CPU、内存和网速" local:SettingsSearch.Keywords="CPU 处理器 占用 性能 小组件">
                                         <CheckBox x:Name="DockCpuWidgetCheckBox" AutomationProperties.Name="显示 CPU 小组件" Style="{StaticResource ToggleSwitchStyle}" Checked="DockSetting_Changed" Unchecked="DockSetting_Changed"/>
                                     </local:SettingsRow>
                                     <local:SettingsRow x:Name="DockNetSpeedWidgetRow" Header="网速小组件" Description="在 Dock 右端常驻显示上传和下载速度" local:SettingsSearch.Keywords="网速 上传 下载 网络 小组件">
                                         <CheckBox x:Name="DockNetSpeedWidgetCheckBox" AutomationProperties.Name="显示网速小组件" Style="{StaticResource ToggleSwitchStyle}" Checked="DockSetting_Changed" Unchecked="DockSetting_Changed"/>
-                                    </local:SettingsRow>
-                                    <local:SettingsRow x:Name="DockTrayClockWidgetRow" Header="托盘和时间小组件" Description="在 Dock 右端显示时间，点箭头打开托盘图标，点时间打开日历" local:SettingsSearch.Keywords="托盘 时间 日期 日历 时钟 小组件">
-                                        <CheckBox x:Name="DockTrayClockWidgetCheckBox" AutomationProperties.Name="显示托盘和时间小组件" Style="{StaticResource ToggleSwitchStyle}" Checked="DockSetting_Changed" Unchecked="DockSetting_Changed"/>
                                     </local:SettingsRow>
                                     <local:SettingsRow Header="图标过多时自动缩小">
                                         <CheckBox x:Name="DockAutoIconSizeCheckBox" IsChecked="True" AutomationProperties.Name="Dock 自动缩小图标" Style="{StaticResource ToggleSwitchStyle}" Checked="DockAutoIconSize_Changed" Unchecked="DockAutoIconSize_Changed"/>
@@ -2049,10 +2051,15 @@
                         <!-- Tab 2: 模块编排与搜索行为 -->
                         <StackPanel x:Name="TopBarModulesTabPanel" Visibility="Collapsed" local:SettingsSearch.TabKey="TopBar:Modules">
                             <local:SettingsGroup Margin="0,0,0,12">
-                                <local:SettingsRow Header="显示冰蓝菜单按钮" Description="在信息条最左侧显示冰蓝图标，点击可打开设置或退出冰蓝。"
+                                <local:SettingsRow x:Name="TopBarAppMenuRow" Header="显示冰蓝菜单按钮" Description="点击冰蓝图标可打开设置或退出冰蓝。"
                                                    local:SettingsSearch.Keywords="冰蓝菜单 冰蓝设置 设置按钮 设置入口 打开设置 冰蓝图标 布局">
                                     <CheckBox x:Name="TopBarAppMenuButtonCheckBox" AutomationProperties.Name="显示冰蓝菜单按钮"
                                               Style="{StaticResource ToggleSwitchStyle}" Checked="TopBarSetting_Changed" Unchecked="TopBarSetting_Changed"/>
+                                </local:SettingsRow>
+                                <local:SettingsRow x:Name="TopBarAppMenuPositionRow" Header="冰蓝菜单按钮位置" Description="选择左右两侧及模块之间的位置。"
+                                                   local:SettingsSearch.Keywords="冰蓝菜单 冰蓝设置 设置按钮 移动 位置 左侧 右侧 顺序">
+                                    <ComboBox x:Name="TopBarAppMenuPositionComboBox" Width="230" AutomationProperties.Name="冰蓝菜单按钮位置"
+                                              SelectionChanged="TopBarAppMenuPosition_Changed"/>
                                 </local:SettingsRow>
                             </local:SettingsGroup>
                             <Border x:Name="TopBarVisualEditorPanel" Style="{StaticResource SettingsPanelStyle}" Padding="16,14"
@@ -2080,18 +2087,7 @@
                                                 <ColumnDefinition Width="1.85*"/>
                                             </Grid.ColumnDefinitions>
                                             <Border x:Name="TopBarVisualLeftZone" Grid.Column="0" MinHeight="34" Padding="4,3" CornerRadius="7" BorderThickness="1" BorderBrush="Transparent" Background="Transparent" AllowDrop="True" DragOver="TopBarVisualZone_DragOver" DragLeave="TopBarVisualZone_DragLeave" Drop="TopBarVisualLeftZone_Drop">
-                                                <DockPanel>
-                                                    <Image x:Name="TopBarAppMenuPreview" Width="16" Height="16" Margin="2,0,6,0"
-                                                           Source="{Binding Source, ElementName=SettingsBrandIcon}" RenderOptions.BitmapScalingMode="HighQuality"
-                                                           AutomationProperties.Name="冰蓝菜单按钮预览" ToolTip="冰蓝菜单固定在最左侧">
-                                                        <Image.Visibility>
-                                                            <Binding ElementName="TopBarAppMenuButtonCheckBox" Path="IsChecked">
-                                                                <Binding.Converter><BooleanToVisibilityConverter/></Binding.Converter>
-                                                            </Binding>
-                                                        </Image.Visibility>
-                                                    </Image>
-                                                    <WrapPanel x:Name="TopBarVisualLeftHost" VerticalAlignment="Center"/>
-                                                </DockPanel>
+                                                <WrapPanel x:Name="TopBarVisualLeftHost" VerticalAlignment="Center"/>
                                             </Border>
                                             <Border x:Name="TopBarVisualCenterZone" Grid.Column="1" MinWidth="112" MinHeight="34" VerticalAlignment="Center" Margin="6,0" Padding="6,3" CornerRadius="7" BorderThickness="1" BorderBrush="{DynamicResource SettingsSurfaceBorderBrush}" Background="Transparent" AllowDrop="True" DragOver="TopBarVisualCenterZone_DragOver" DragLeave="TopBarVisualZone_DragLeave" Drop="TopBarVisualCenterZone_Drop">
                                                 <StackPanel x:Name="TopBarVisualCenterHost" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center"/>
@@ -2889,7 +2885,12 @@
                                 <CheckBox x:Name="AutoCheckUpdatesCheckBox" AutomationProperties.Name="每天自动检查更新"
                                           Style="{StaticResource ToggleSwitchStyle}" Checked="AutoCheckUpdates_Changed" Unchecked="AutoCheckUpdates_Changed"/>
                             </local:SettingsRow>
-                            <local:SettingsRow Header="免打扰（游戏模式）" Description="临时收起顶栏、Dock 与贴边盒，重启自动恢复"
+                            <local:SettingsRow Header="全屏时自动开启游戏模式" Description="游戏、视频等进入全屏时自动免打扰，退出全屏后恢复"
+                                               local:SettingsSearch.Keywords="游戏模式 免打扰 自动 全屏 演示">
+                                <CheckBox x:Name="AutomaticGameModeCheckBox" AutomationProperties.Name="全屏时自动开启游戏模式"
+                                          Style="{StaticResource ToggleSwitchStyle}" Checked="GameModeCheckBox_Changed" Unchecked="GameModeCheckBox_Changed"/>
+                            </local:SettingsRow>
+                            <local:SettingsRow x:Name="GameModeRow" Header="免打扰（游戏模式）" Description="可为窗口化游戏临时开启，重启后恢复"
                                                local:SettingsSearch.Keywords="游戏模式 免打扰 全屏 窗口化 演示">
                                 <CheckBox x:Name="GameModeCheckBox" AutomationProperties.Name="免打扰（游戏模式）"
                                           Style="{StaticResource ToggleSwitchStyle}" Checked="GameModeCheckBox_Changed" Unchecked="GameModeCheckBox_Changed"/>

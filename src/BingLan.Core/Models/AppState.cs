@@ -5,7 +5,7 @@ namespace BingLan.Core.Models;
 
 public sealed class AppState
 {
-    public const int CurrentSchemaVersion = 81;
+    public const int CurrentSchemaVersion = 82;
 
     public int SchemaVersion { get; set; } = CurrentSchemaVersion;
 
@@ -31,6 +31,8 @@ public sealed class AppState
     public TaskbarState Taskbar { get; set; } = new();
     public TopBarState TopBar { get; set; } = new();
     public GlobalHotkeysState Hotkeys { get; set; } = new();
+    /// <summary>Only the automatic preference persists. Active game mode belongs to the current session.</summary>
+    public bool AutomaticGameModeEnabled { get; set; } = true;
     public DesktopStyleState Style { get; set; } = new();
     public UpdateState Updates { get; set; } = new();
 

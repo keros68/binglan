@@ -29,7 +29,7 @@ public sealed partial class WidgetCoordinator
 
     internal void ToggleLauncherPanelForTab(LauncherMainTab? targetTab)
     {
-        if (_isExiting || _exitRequested || !_state.LauncherEnabled || _gameModeActive)
+        if (_isExiting || _exitRequested || !_state.LauncherEnabled || IsManualGameMode)
         {
             return;
         }
@@ -117,7 +117,7 @@ public sealed partial class WidgetCoordinator
         _launcherLostFocusAt = null;
         if (_launcherMenuItem is not null)
         {
-            _launcherMenuItem.Visible = enabled && !_gameModeActive;
+            _launcherMenuItem.Visible = enabled && !IsManualGameMode;
         }
         _dock.Apply();
         _topBar.Apply();

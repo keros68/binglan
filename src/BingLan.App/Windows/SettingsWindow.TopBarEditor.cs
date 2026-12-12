@@ -20,6 +20,13 @@ public partial class SettingsWindow
     private TopBarModuleKind? _topBarDragCandidate;
     private int _batteryHubChoiceVersion;
 
+    internal void ShowAppMenuSettings()
+    {
+        ActivateTab(SettingsTabRules.TopBarModulesTab);
+        TopBarAppMenuButtonCheckBox.Focus();
+        TopBarAppMenuRow.BringIntoView();
+    }
+
     public void SelectTopBarModule(TopBarModuleKind kind)
     {
         if (!IsTopBarOrderModuleAvailable(kind))
@@ -99,6 +106,8 @@ public partial class SettingsWindow
                 TopBarVisualRightHost.Children.Add(BuildZonePlaceholder("右侧（可拖入）"));
             }
 
+            LoadTopBarAppMenuPosition(state, leftOrder, rightOrder);
+
             foreach (var kind in TopBarRules.ModuleOrder.Where(IsTopBarOrderModuleAvailable))
             {
                 if (!TopBarRules.IsModuleOn(state.Modules, kind))
@@ -114,7 +123,8 @@ public partial class SettingsWindow
 
             if (TopBarResetOrderButton is not null)
             {
-                TopBarResetOrderButton.IsEnabled = !TopBarRules.IsDefaultOrder(state);
+                TopBarResetOrderButton.IsEnabled = !TopBarRules.IsDefaultOrder(state)
+                    || TopBarRules.AppMenuPlacement(state) != (TopBarModuleSide.Left, 0);
             }
             TopBarSearchInlineCheckBox.IsChecked = state.SearchInline == true;
             SelectTopBarSearchEngine(state.SearchEngine);
@@ -133,6 +143,76 @@ public partial class SettingsWindow
         {
             focusTarget.Focus();
         }
+    }
+
+    private void LoadTopBarAppMenuPosition(
+        TopBarState state,
+        IReadOnlyList<TopBarModuleKind> leftOrder,
+        IReadOnlyList<TopBarModuleKind> rightOrder)
+    {
+        var placement = TopBarRules.AppMenuPlacement(state);
+        TopBarAppMenuPositionComboBox.Items.Clear();
+        foreach (var side in new[] { TopBarModuleSide.Left, TopBarModuleSide.Right })
+        {
+            var order = side == TopBarModuleSide.Left ? leftOrder : rightOrder;
+            var sideName = side == TopBarModuleSide.Left ? "左侧" : "右侧";
+            for (var index = 0; index <= order.Count; index++)
+            {
+                var label = index == 0 ? $"{sideName}最前"
+                    : index == order.Count ? $"{sideName}末尾"
+                    : $"{sideName} · {TopBarRules.ModuleLabel(order[index - 1])}之后";
+                var item = new ComboBoxItem { Content = label, Tag = (side, index) };
+                TopBarAppMenuPositionComboBox.Items.Add(item);
+                if (placement == (side, index))
+                {
+                    TopBarAppMenuPositionComboBox.SelectedItem = item;
+                }
+            }
+        }
+        TopBarAppMenuPositionComboBox.IsEnabled = TopBarRules.ShowsAppMenuButton(state);
+        if (!TopBarRules.ShowsAppMenuButton(state))
+        {
+            return;
+        }
+
+        var menuOrder = placement.Side == TopBarModuleSide.Left ? leftOrder : rightOrder;
+        var host = placement.Side == TopBarModuleSide.Left ? TopBarVisualLeftHost : TopBarVisualRightHost;
+        if (!menuOrder.Any(kind => IsTopBarOrderModuleAvailable(kind) && TopBarRules.IsModuleOn(state.Modules, kind)))
+        {
+            host.Children.Clear();
+        }
+        var preview = new Button
+        {
+            Content = new System.Windows.Controls.Image
+            {
+                Source = SettingsBrandIcon.Source,
+                Width = 16,
+                Height = 16
+            },
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            Padding = new Thickness(5),
+            VerticalAlignment = VerticalAlignment.Center,
+            ToolTip = "通过“冰蓝菜单按钮位置”调整位置"
+        };
+        AutomationProperties.SetName(preview, "冰蓝菜单按钮预览");
+        preview.Click += (_, _) => TopBarAppMenuPositionComboBox.Focus();
+        var visibleIndex = menuOrder.Take(placement.Index)
+            .Count(kind => IsTopBarOrderModuleAvailable(kind) && TopBarRules.IsModuleOn(state.Modules, kind));
+        host.Children.Insert(visibleIndex, preview);
+    }
+
+    private void TopBarAppMenuPosition_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loadingTopBar || _updatingTopBarVisualEditor || _topBarState is not { } state
+            || TopBarAppMenuPositionComboBox.SelectedItem is not ComboBoxItem { Tag: ValueTuple<TopBarModuleSide, int> placement })
+        {
+            return;
+        }
+        state.AppMenuSide = placement.Item1;
+        state.AppMenuIndex = placement.Item2;
+        LoadTopBarVisualEditor();
+        ApplyTopBarChange("已调整冰蓝菜单按钮位置");
     }
 
     private TextBlock BuildZonePlaceholder(string text)

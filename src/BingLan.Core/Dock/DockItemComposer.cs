@@ -712,6 +712,7 @@ public static class DockPinRules
 
         state.HoverMagnificationScale = DockMagnificationRules.ClampScale(state.HoverMagnificationScale);
         DockControlCenterRules.Normalize(state);
+        DockWidgetRules.SetClockDisplayMode(state, DockWidgetRules.ClockDisplayMode(state));
 
         if ((state.HiddenHandleLeftDip is { } handleLeft && !double.IsFinite(handleLeft))
             || (state.HiddenHandleTopDip is { } handleTop && !double.IsFinite(handleTop))

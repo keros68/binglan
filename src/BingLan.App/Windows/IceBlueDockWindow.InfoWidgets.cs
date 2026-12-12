@@ -82,7 +82,8 @@ public partial class IceBlueDockWindow
         {
             ItemPanel.Children.Add(BuildWeatherWidget());
         }
-        if (_state.ShowDateWidget)
+        var dateOnly = DockWidgetRules.ClockDisplayMode(_state) == DockClockDisplayMode.DateOnly;
+        if (dateOnly)
         {
             ItemPanel.Children.Add(BuildDateWidget());
         }
@@ -94,7 +95,7 @@ public partial class IceBlueDockWindow
         {
             ItemPanel.Children.Add(BuildNetSpeedWidget());
         }
-        if (_state.ShowWeatherWidget || _state.ShowDateWidget)
+        if (_state.ShowWeatherWidget || dateOnly)
         {
             _minuteWidgets = true;
             ArmClockTimer();

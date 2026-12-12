@@ -98,7 +98,7 @@ public sealed partial class WidgetCoordinator
         }
     }
 
-    private void ShowRootWindow(WidgetWindowBase window)
+    private void ShowRootWindow(WidgetWindowBase window, bool autoPlace = true)
     {
         if (!CanPresentRootWidgets)
         {
@@ -116,7 +116,14 @@ public sealed partial class WidgetCoordinator
 
         if (_rootMonitor is null)
         {
+            var firstShow = autoPlace && window.WindowHandle == 0 && !WindowScreenRecovery.IsShowRecoveryDeferred
+                && !WindowScreenRecovery.IsLayoutTransitioning() && !window.HasDisplayLayoutMemory();
             window.Show();
+            if (firstShow)
+            {
+                WindowScreenRecovery.GatherOnArrival([(window, null)],
+                    _windows.Where(other => other != window && other.IsVisible));
+            }
             return;
         }
 
@@ -140,7 +147,7 @@ public sealed partial class WidgetCoordinator
     private void PlaceRootWindow(WidgetWindowBase window)
     {
         if (_rootMonitor is not { } monitor || _multiScreen is not { } host
-            || GetRootPlacement(window) is not { } placement)
+            || GetWindowPlacement(window) is not { } placement)
         {
             return;
         }
@@ -151,7 +158,7 @@ public sealed partial class WidgetCoordinator
         {
             MultiScreenHost.ApplyPhysicalBounds(window, bounds, monitor.Dpi);
         }
-        if (placement.MonitorLocal is null && window.WindowHandle != 0)
+        if (placement.MonitorLocal is null && window.WindowHandle != 0 && !WindowScreenRecovery.IsLayoutTransitioning())
         {
             DisplayLayoutRules.Remember(placement, layoutKey, bounds);
             ScreenProfileAccessor.RecordMonitorLocalPlacement(placement, bounds, monitor.WorkingArea, monitor.Dpi);
@@ -162,7 +169,7 @@ public sealed partial class WidgetCoordinator
     {
         if (_rootMonitor is not { } monitor || _multiScreen is not { } host
             || !window.IsVisible || window is FileBoxWindow { IsEdgeDocked: true }
-            || GetRootPlacement(window) is not { } placement
+            || GetWindowPlacement(window) is not { } placement
             || MultiScreenHost.TryReadWindowPixelBounds(window) is not { } bounds
             || MonitorIdentityResolver.FindByBounds(host.ConnectedMonitors, bounds)?.MonitorKey != monitor.MonitorKey)
         {
@@ -177,17 +184,40 @@ public sealed partial class WidgetCoordinator
         ScreenProfileAccessor.RecordMonitorLocalPlacement(placement, bounds, monitor.WorkingArea, monitor.Dpi);
     }
 
-    private WindowPlacement? GetRootPlacement(WidgetWindowBase window) => window switch
+    // A full-screen app can defer recovery for a long time. Only an explicit drag
+    // or resize on an unchanged arrangement may update that card's pixel history.
+    private void RememberUserPlacement(WidgetWindowBase window, string layout)
+    {
+        if (!_windows.Contains(window) || window.IsClosingOrClosed || window is FileBoxWindow { IsEdgeDocked: true }
+            || GetWindowPlacement(window) is not { } placement
+            || MultiScreenHost.TryReadWindowPixelBounds(window) is not { } bounds)
+            return;
+        var screenKey = _multiScreen?.TryGetScreenKey(window);
+        if (_multiScreen is not null)
+        {
+            var monitor = MonitorIdentityResolver.FindByBounds(MonitorIdentityResolver.ResolveConnected(), bounds);
+            if (monitor is null || monitor.MonitorKey != (screenKey ?? _rootMonitor?.MonitorKey)) return;
+        }
+        DisplayLayoutRules.Remember(placement, layout, bounds);
+        if (window is TodoWidgetWindow todo && ScreenProfileAccessor.GetPrimaryTodoId(_state, screenKey) == todo.State.Id)
+        {
+            GetExperienceForWindow(window).GetComponent(DesktopComponentKind.Todo).Placement =
+                ScreenProfileAccessor.ClonePlacement(placement);
+        }
+        ScheduleSave();
+    }
+
+    private WindowPlacement? GetWindowPlacement(WidgetWindowBase window) => window switch
     {
         TodoWidgetWindow todo => todo.State.Placement,
         NoteWidgetWindow note => note.State.Placement,
         FileBoxWindow box => box.State.Placement,
         InformationWidgetWindow { ComponentKind: { } kind } =>
-            _state.DesktopExperience.GetComponent(kind).Placement,
-        QuickPlacesWindow => _state.DesktopExperience.GetComponent(DesktopComponentKind.QuickLaunch).Placement,
-        PeripheralBatteryWidgetWindow => _state.DesktopExperience.GetComponent(DesktopComponentKind.PeripheralBattery).Placement,
-        FocusWidgetWindow => _state.DesktopExperience.GetComponent(DesktopComponentKind.FocusAssistant).Placement,
-        ResidentLauncherWindow => _state.DesktopExperience.GetComponent(DesktopComponentKind.ResidentLauncher).Placement,
+            GetExperienceForWindow(window).GetComponent(kind).Placement,
+        QuickPlacesWindow => GetExperienceForWindow(window).GetComponent(DesktopComponentKind.QuickLaunch).Placement,
+        PeripheralBatteryWidgetWindow => GetExperienceForWindow(window).GetComponent(DesktopComponentKind.PeripheralBattery).Placement,
+        FocusWidgetWindow => GetExperienceForWindow(window).GetComponent(DesktopComponentKind.FocusAssistant).Placement,
+        ResidentLauncherWindow => GetExperienceForWindow(window).GetComponent(DesktopComponentKind.ResidentLauncher).Placement,
         _ => null
     };
 

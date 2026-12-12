@@ -52,6 +52,7 @@ internal static class DisplayLayoutWindowTests
             window.CaptureState();
             GetWindowRect(handle, out var home);
             var layout = WindowScreenRecovery.CurrentLayout();
+            var dip = (state.Placement.Left, state.Placement.Top, state.Placement.Width, state.Placement.Height);
             if (!DisplayLayoutRules.TryRecall(state.Placement, layout, out var remembered)
                 || remembered != new PixelRect(home.Left, home.Top, home.Right, home.Bottom))
             {
@@ -74,6 +75,19 @@ internal static class DisplayLayoutWindowTests
                 throw new InvalidOperationException($"未处理的排列应只通知一次，实际 {raised} 次");
             }
 
+            // The game has returned to the original resolution, but the desktop
+            // windows still have the reduced-resolution positions.
+            settled.SetValue(null, layout);
+            window.CaptureState();
+            if (!WindowScreenRecovery.IsLayoutTransitioning()
+                || WindowScreenRecovery.SettleLayout("superseded-arrangement")
+                || (state.Placement.Left, state.Placement.Top, state.Placement.Width, state.Placement.Height) != dip
+                || !DisplayLayoutRules.TryRecall(state.Placement, layout, out remembered)
+                || remembered != new PixelRect(home.Left, home.Top, home.Right, home.Bottom))
+            {
+                throw new InvalidOperationException("在恢复窗口前，原分辨率重现和过期回调均不得解锁布局写入");
+            }
+
             if (!window.RestoreDisplayLayout())
             {
                 throw new InvalidOperationException("回到记住的排列时卡片应移回原位");
@@ -86,9 +100,46 @@ internal static class DisplayLayoutWindowTests
                 throw new InvalidOperationException(
                     $"卡片应回到 {home.Left},{home.Top}，实际 {restored.Left},{restored.Top}");
             }
+            if (!WindowScreenRecovery.SettleLayout(layout) || WindowScreenRecovery.IsLayoutTransitioning())
+            {
+                throw new InvalidOperationException("窗口恢复完成后应重新允许保存用户调整");
+            }
+            SetWindowPos(handle, 0, home.Left + 20, home.Top, 0, 0, SwpNoSize | SwpNoZOrder | SwpNoActivate);
+            pump();
+            window.CaptureState();
+            if (!DisplayLayoutRules.TryRecall(state.Placement, layout, out remembered) || remembered.Left != home.Left + 20)
+            {
+                throw new InvalidOperationException("恢复后的新位置应能正常写入当前排列");
+            }
+
+            WindowScreenRecovery.BeginLayoutChange();
+            WindowScreenRecovery.WaitForMonitors();
+            window.CaptureState();
+            window.CaptureState();
+            if (raised != 2 || !WindowScreenRecovery.IsLayoutTransitioning())
+                throw new InvalidOperationException("显示器重新出现时应仅重新调度一次恢复，恢复前仍保护布局");
+            var committed = new List<string>();
+            window.PlacementCommittedDuringRecovery += (_, key) => committed.Add(key);
+            foreach (var commit in new[] { false, true })
+            {
+                if (!window.BeginDrag(500, 400)) throw new InvalidOperationException("应允许在恢复延后期间拖动卡片");
+                window.DragTo(536, 410);
+                window.EndDrag(committed: commit);
+                pump();
+            }
+            if (!committed.SequenceEqual([layout]))
+                throw new InvalidOperationException("仅明确松手的拖动可在延后恢复期间记住当前排列的位置");
+            if (!WindowScreenRecovery.SettleLayout(layout) || !window.BeginDrag(500, 400, ResizeEdges.Right))
+                throw new InvalidOperationException("稳定排列应允许调整卡片宽度");
+            WindowScreenRecovery.BeginLayoutChange();
+            window.DragTo(546, 400);
+            window.EndDrag(committed: true);
+            if (!committed.SequenceEqual([layout, layout]))
+                throw new InvalidOperationException("缩放中途收到同排列通知时仍应记住松手后的尺寸");
         }
         finally
         {
+            WindowScreenRecovery.SettleLayout();
             settled.SetValue(null, null);
             WindowScreenRecovery.LayoutChanged -= OnChanged;
             window.Close();

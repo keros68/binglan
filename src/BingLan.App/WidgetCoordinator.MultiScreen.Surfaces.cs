@@ -220,7 +220,7 @@ public sealed partial class WidgetCoordinator
 
     private bool IsInformationCardSuppressed(string? screenKey, DesktopComponentKind kind)
     {
-        if (!ScreenProfileAccessor.IsMultiScreenEnabled(_state) || _gameModeActive
+        if (!ScreenProfileAccessor.IsMultiScreenEnabled(_state) || IsManualGameMode
             || DesktopModeRules.Detect(_state.Dock, _state.Taskbar) != DesktopMode.AppleStyle
             || (screenKey ?? _state.MultiScreen?.RootMonitorKey) is not { } monitorKey
             || !_topBar.IsRunningOnMonitor(monitorKey))

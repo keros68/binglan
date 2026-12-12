@@ -757,7 +757,7 @@ public static class DesktopExperienceRules
             // performance, weather and to-dos in one column at the top right.
             var center = (area.Left + area.Right) / 2d;
             var column = area.Right - 400;
-            return new Dictionary<DesktopComponentKind, WindowPlacement>
+            return FitLandscape(new Dictionary<DesktopComponentKind, WindowPlacement>
             {
                 [DesktopComponentKind.TimeDate] = Placement(center - 280, area.Top + 56, 560, 200),
                 [DesktopComponentKind.Greeting] = Placement(center - 320, area.Bottom - 150, 640, 84),
@@ -765,7 +765,7 @@ public static class DesktopExperienceRules
                 [DesktopComponentKind.Performance] = Placement(column, area.Top + 30, 370, DefaultPerformanceCardHeight),
                 [DesktopComponentKind.Weather] = Placement(column, area.Top + 116 + PresetColumnGap, 370, DefaultWeatherCardHeight),
                 [DesktopComponentKind.Todo] = Placement(column, area.Top + 253 + PresetColumnGap * 2d, 370, 300)
-            };
+            });
         }
 
         var (timeDate, greeting, weather, performance) = preset switch
@@ -798,7 +798,7 @@ public static class DesktopExperienceRules
             DesktopLayoutPreset.TransparentApple => Placement(area.Right - 390, area.Top + 500, 350, 360),
             _ => Placement(area.Right - 370, area.Top + 86, 330, 410)
         };
-        return new Dictionary<DesktopComponentKind, WindowPlacement>
+        return FitLandscape(new Dictionary<DesktopComponentKind, WindowPlacement>
         {
             [DesktopComponentKind.TimeDate] = timeDate,
             [DesktopComponentKind.Greeting] = greeting,
@@ -806,7 +806,85 @@ public static class DesktopExperienceRules
             [DesktopComponentKind.Weather] = weather,
             [DesktopComponentKind.Performance] = performance,
             [DesktopComponentKind.Todo] = todo
-        };
+        });
+
+        IReadOnlyDictionary<DesktopComponentKind, WindowPlacement> FitLandscape(
+            Dictionary<DesktopComponentKind, WindowPlacement> cards)
+        {
+            var visible = cards.Where(pair => audioSpectrumVisible || pair.Key != DesktopComponentKind.AudioVisualizer)
+                .Select(pair => pair.Value).ToArray();
+            if (visible.All(card => card.Left >= left && card.Top >= top
+                && card.Left + card.Width <= right && card.Top + card.Height <= bottom
+                && visible.All(other => card == other || card.Left + card.Width <= other.Left
+                    || other.Left + other.Width <= card.Left || card.Top + card.Height <= other.Top
+                    || other.Top + other.Height <= card.Top)))
+            {
+                return cards;
+            }
+
+            // On small logical desktops keep the two main columns. The greeting and
+            // optional spectrum each have a separate bottom slot, clear of the to-do list.
+            var margin = Math.Min(24d, Math.Min(right - left, bottom - top) / 12d);
+            var columnWidth = Math.Max(1d, (right - left - margin * 3d) / 2d);
+            var availableHeight = Math.Max(1d, bottom - top - 2d * margin);
+            if (preset == DesktopLayoutPreset.CenterClock)
+            {
+                PlaceColumn(false, DesktopComponentKind.TimeDate, DesktopComponentKind.AudioVisualizer, DesktopComponentKind.Greeting);
+                PlaceColumn(true, DesktopComponentKind.Performance, DesktopComponentKind.Weather, DesktopComponentKind.Todo);
+            }
+            else
+            {
+                PlaceColumn(false, DesktopComponentKind.TimeDate, DesktopComponentKind.Weather,
+                    DesktopComponentKind.Performance, DesktopComponentKind.Greeting);
+                PlaceColumn(true, DesktopComponentKind.Todo, DesktopComponentKind.AudioVisualizer);
+            }
+            return cards;
+
+            void PlaceColumn(bool onRight, params DesktopComponentKind[] column)
+            {
+                var kinds = column.Where(kind => audioSpectrumVisible || kind != DesktopComponentKind.AudioVisualizer).ToArray();
+                var heights = kinds.Select(kind => cards[kind].Height).ToArray();
+                var gap = FitColumnHeights(kinds, heights, availableHeight);
+                var y = top + margin;
+                for (var i = 0; i < kinds.Length; i++)
+                {
+                    var card = cards[kinds[i]];
+                    card.Width = Math.Min(card.Width, columnWidth);
+                    card.Left = onRight ? right - margin - card.Width : left + margin;
+                    card.Height = Math.Min(heights[i], availableHeight);
+                    if (kinds[i] is DesktopComponentKind.Greeting or DesktopComponentKind.AudioVisualizer)
+                    {
+                        y = Math.Max(y, bottom - margin - heights.Skip(i).Sum() - gap * (kinds.Length - 1 - i));
+                    }
+                    card.Top = Math.Min(y, bottom - margin - card.Height);
+                    y = card.Top + card.Height + gap;
+                }
+            }
+        }
+    }
+
+    private static double FitColumnHeights(DesktopComponentKind[] kinds, double[] heights, double availableHeight)
+    {
+        var minimums = kinds.Select(kind => kind switch
+        {
+            DesktopComponentKind.Todo => 166d,
+            DesktopComponentKind.Weather => CalculateWeatherMinHeight(1d),
+            _ => 72d
+        }).ToArray();
+        var minimumHeight = minimums.Sum();
+        var gapCount = kinds.Length - 1;
+        var gap = gapCount == 0 ? 0d : Math.Clamp((availableHeight - minimumHeight) / gapCount, 0d, PresetColumnGap);
+        var cardBudget = availableHeight - gap * gapCount;
+        var desiredHeight = heights.Sum();
+        if (desiredHeight > cardBudget)
+        {
+            var reduction = Math.Clamp((cardBudget - minimumHeight) / (desiredHeight - minimumHeight), 0d, 1d);
+            for (var i = 0; i < kinds.Length; i++)
+            {
+                heights[i] = minimums[i] + (heights[i] - minimums[i]) * reduction;
+            }
+        }
+        return gap;
     }
 
     private static IReadOnlyDictionary<DesktopComponentKind, WindowPlacement> PortraitPlacements(
@@ -834,15 +912,7 @@ public static class DesktopExperienceRules
             kinds = kinds.Where(kind => kind != spectrum).ToArray();
             heights = heights.Where((_, index) => index != spectrumIndex).ToArray();
         }
-        var minimums = kinds.Select(kind => kind == DesktopComponentKind.Todo ? 166d : 72d).ToArray();
-        var gapCount = kinds.Length - 1;
-        var gap = Math.Min(PresetColumnGap, Math.Max(0d, (availableHeight - minimums.Sum()) / gapCount));
-        var cardBudget = Math.Max(1d, availableHeight - gap * gapCount);
-        if (heights.Sum() > cardBudget)
-        {
-            var reduction = Math.Clamp((cardBudget - minimums.Sum()) / (heights.Sum() - minimums.Sum()), 0d, 1d);
-            heights = heights.Select((value, index) => minimums[index] + (value - minimums[index]) * reduction).ToArray();
-        }
+        var gap = FitColumnHeights(kinds, heights, availableHeight);
 
         // Below the combined card minimums, visibility takes priority; recovery may
         // overlap cards. Use a larger work area for a non-overlapping preset.

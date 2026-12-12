@@ -319,7 +319,7 @@ public sealed partial class WidgetCoordinator
             return;
         }
 
-        var quiet = _gameModeActive || _alertsMuted;
+        var quiet = IsGameModeActive || _alertsMuted;
         var fullScreenInFront = _fullScreenWatcher.IsFullScreenInFront;
         var trueFullScreenInFront = _fullScreenWatcher.IsTrueFullScreenInFront || IsTrueFullScreenInFront();
         var notificationState = UserNotificationStateInterop.Query();

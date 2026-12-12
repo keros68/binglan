@@ -42,7 +42,6 @@ public sealed partial class WidgetCoordinator : IDisposable
     private readonly TopBarHost _topBar;
     private TrayOverflowController? _trayOverflow;
     private Task<string>? _closingTrayOverflow;
-    private TrayExplorerInstance? _hiddenTrayAttempt;
     private TrayExplorerInstance? _syncedTrayExplorer;
     private readonly HashSet<string> _syncedTrayRegisteredKeys = new(StringComparer.Ordinal);
     private Task<(uint Pid, bool? HasChevron, long? Start)>? _hiddenTrayProbe;
@@ -92,12 +91,16 @@ public sealed partial class WidgetCoordinator : IDisposable
     private TrayMenuItem? _toggleDesktopMenuItem;
     private TrayMenuItem? _gameModeMenuItem;
     private string _trayBaseText = "冰蓝桌面";
-    private bool _gameModeActive;
+    internal GameModeStatus GameMode { get; private set; }
+    private bool IsManualGameMode => GameMode == GameModeStatus.Manual;
+    private bool IsGameModeActive => GameMode is GameModeStatus.Manual or GameModeStatus.Automatic;
     private bool _deferredGameModeTaskbarRestore;
     private int _gameModeTransitionGeneration;
     private DispatcherTimer? _displayLayoutDebounceTimer;
     private bool _pendingDisplayLayoutSync;
     private int _displayLayoutGeneration;
+    private string _displayLayoutCandidate = string.Empty;
+    private int _emptyLayoutRetries;
     private string _lastDisplayTopologyKey = string.Empty;
     private bool _desktopHidden;
     private bool _temporaryNativeDesktopActive;
@@ -985,11 +988,11 @@ public sealed partial class WidgetCoordinator : IDisposable
                 && window.ComponentKind is null or DesktopComponentKind.Performance);
         var hasTopBarPerformance = _topBar.HasWindow
             && !_sessionLocked
-            && !_gameModeActive
+            && !IsManualGameMode
             && TopBarRules.IsModuleOn(_state.TopBar.Modules, TopBarModuleKind.Performance);
         var hasDockPerformance = _dock.HasWindows
             && !_sessionLocked
-            && !_gameModeActive
+            && !IsManualGameMode
             && BingLan.Core.Dock.DockWidgetRules.NeedsPerformance(_state.Dock);
         if (hasVisiblePerformanceCard || hasTopBarPerformance || hasDockPerformance)
         {
@@ -998,7 +1001,7 @@ public sealed partial class WidgetCoordinator : IDisposable
                 _performanceSampler.Start();
             }
             _performanceSampler.SetMode(PerformanceSamplingRules.ResolveMode(
-                _fullScreenWatcher.IsFullScreenInFront || _gameModeActive,
+                _fullScreenWatcher.IsFullScreenInFront || IsGameModeActive,
                 false));
             return;
         }
@@ -1030,7 +1033,7 @@ public sealed partial class WidgetCoordinator : IDisposable
             ? DockNativeMethods.MonitorFromWindow(handle, DockNativeMethods.MonitorDefaultToNearest)
             : 0;
         return DesktopExperienceRules.ShouldSuspendAudioSpectrum(
-            _gameModeActive,
+            IsManualGameMode,
             _fullScreenWatcher.IsOpaqueTrueFullScreenInFront,
             monitorHandle,
             _fullScreenWatcher.OpaqueFullScreenMonitorHandle,
@@ -1060,6 +1063,7 @@ public sealed partial class WidgetCoordinator : IDisposable
             return;
         }
 
+        SyncGameMode();
         UpdateSamplingMode();
         if (_fullScreenWatcher.IsFullScreenInFront || _fullScreenWatcher.IsTrueFullScreenInFront)
         {
@@ -1072,21 +1076,24 @@ public sealed partial class WidgetCoordinator : IDisposable
         _ = SyncDesktopDoubleClickWatcher();
 
         if (_deferredGameModeTaskbarRestore
-            && _gameModeActive
-            && _fullScreenWatcher.VisibleFullScreenMonitors.Count == 0)
+            && IsManualGameMode
+            && !HasVisibleFullScreen)
         {
             _deferredGameModeTaskbarRestore = false;
             _ = CompleteGameModeTaskbarAndTopBarSuppressionAsync(_gameModeTransitionGeneration);
         }
 
-        if (!_fullScreenWatcher.IsGameLikeFullScreenInFront
+        if (!HasVisibleFullScreen
             && _pendingDisplayLayoutSync
-            && !_gameModeActive)
+            && !IsManualGameMode)
         {
             _pendingDisplayLayoutSync = false;
             OnDisplayLayoutChanged();
         }
     }
+
+    private bool HasVisibleFullScreen => _fullScreenWatcher.IsGameLikeFullScreenInFront
+        || _fullScreenWatcher.VisibleFullScreenMonitors.Count > 0;
 
     private string ReadDisplayTopologyKey()
     {
@@ -1171,6 +1178,7 @@ public sealed partial class WidgetCoordinator : IDisposable
             return;
         }
 
+        WindowScreenRecovery.BeginLayoutChange();
         if (!dispatcher.CheckAccess())
         {
             _ = dispatcher.BeginInvoke(OnDisplayLayoutChanged);
@@ -1178,6 +1186,8 @@ public sealed partial class WidgetCoordinator : IDisposable
         }
 
         _displayLayoutGeneration++;
+        _displayLayoutCandidate = WindowScreenRecovery.CurrentLayout();
+        _emptyLayoutRetries = 0;
         if (_displayLayoutDebounceTimer is null)
         {
             _displayLayoutDebounceTimer = new DispatcherTimer(
@@ -1204,8 +1214,8 @@ public sealed partial class WidgetCoordinator : IDisposable
         var topologyChanged = !string.IsNullOrEmpty(_lastDisplayTopologyKey)
             && !string.Equals(currentTopology, _lastDisplayTopologyKey, StringComparison.Ordinal);
         if (FullScreenAvoidanceRules.ShouldDeferDisplayLayoutChange(
-                _gameModeActive,
-                _fullScreenWatcher.IsGameLikeFullScreenInFront,
+                IsManualGameMode,
+                HasVisibleFullScreen,
                 topologyChanged))
         {
             _pendingDisplayLayoutSync = true;
@@ -1227,15 +1237,31 @@ public sealed partial class WidgetCoordinator : IDisposable
                 var liveTopologyChanged = !string.IsNullOrEmpty(_lastDisplayTopologyKey)
                     && !string.Equals(liveTopology, _lastDisplayTopologyKey, StringComparison.Ordinal);
                 if (FullScreenAvoidanceRules.ShouldDeferDisplayLayoutChange(
-                        _gameModeActive,
-                        _fullScreenWatcher.IsGameLikeFullScreenInFront,
+                        IsManualGameMode,
+                        HasVisibleFullScreen,
                         liveTopologyChanged))
                 {
                     _pendingDisplayLayoutSync = true;
                     return;
                 }
 
-                _lastDisplayTopologyKey = liveTopology;
+                var layout = WindowScreenRecovery.CurrentLayout();
+                if (layout != _displayLayoutCandidate)
+                {
+                    // DPI and resolution can arrive in separate updates.
+                    OnDisplayLayoutChanged();
+                    return;
+                }
+                if (string.IsNullOrEmpty(layout))
+                {
+                    // Display drivers can report no screens during a mode switch. Bound the
+                    // retries, then resume on the next display notification or position save.
+                    if (++_emptyLayoutRetries <= 4)
+                        _displayLayoutDebounceTimer?.Start();
+                    else
+                        WindowScreenRecovery.WaitForMonitors();
+                    return;
+                }
                 _pendingDisplayLayoutSync = false;
 
                 HandleMultiScreenDisplayLayoutChanged();
@@ -1255,7 +1281,12 @@ public sealed partial class WidgetCoordinator : IDisposable
                     window.ApplyReservedEdges(WindowScreenRecovery.ReservedEdgeTarget);
                 }
                 // Saving captures the cards again, now remembered for this arrangement.
-                WindowScreenRecovery.SettleLayout();
+                if (generation != _displayLayoutGeneration || !WindowScreenRecovery.SettleLayout(layout))
+                {
+                    OnDisplayLayoutChanged();
+                    return;
+                }
+                _lastDisplayTopologyKey = liveTopology;
                 if (_state.Taskbar.EdgeRevealMode != TaskbarEdgeRevealMode.AnyEdge)
                 {
                     _cornerReveal.Update();
@@ -1281,7 +1312,7 @@ public sealed partial class WidgetCoordinator : IDisposable
             return;
         }
 
-        var arrivals = new List<WidgetWindowBase>();
+        var arrivals = new List<(Window Window, WindowPlacement? Placement)>();
         var settled = new List<WidgetWindowBase>();
         foreach (var window in _windows)
         {
@@ -1294,11 +1325,21 @@ public sealed partial class WidgetCoordinator : IDisposable
             {
                 window.RestoreDisplayLayout();
                 WindowScreenRecovery.EnsureOnScreen(window);
-                settled.Add(window);
+                if (window.IsVisible || _windowsHiddenFromTray.Contains(window))
+                {
+                    settled.Add(window);
+                }
             }
             else
             {
-                arrivals.Add(window);
+                if (window.IsVisible || _windowsHiddenFromTray.Contains(window))
+                {
+                    arrivals.Add((window, GetWindowPlacement(window)));
+                }
+                else
+                {
+                    WindowScreenRecovery.EnsureOnScreen(window);
+                }
             }
         }
         WindowScreenRecovery.GatherOnArrival(arrivals, settled);
@@ -1349,18 +1390,91 @@ public sealed partial class WidgetCoordinator : IDisposable
         UpdateSamplingMode();
     }
 
-    internal void ToggleGameMode() => SetGameMode(!_gameModeActive);
+    internal void ToggleGameMode()
+    {
+        _fullScreenWatcher.RefreshNow();
+        SyncGameMode(!IsGameModeActive);
+    }
 
     internal void SetGameMode(bool active)
     {
-        if (_isExiting || _exitRequested || _gameModeActive == active)
+        _fullScreenWatcher.RefreshNow();
+        SyncGameMode(active);
+    }
+
+    private void SelectGameModeFromTray(GameModeStatus displayed)
+    {
+        _fullScreenWatcher.RefreshNow();
+        if (GameMode == displayed)
+        {
+            RunWhenDesktopReady(() => SyncGameMode(!IsGameModeActive));
+        }
+    }
+
+    internal void SetAutomaticGameMode(bool enabled)
+    {
+        if (_isExiting || _exitRequested || enabled == _state.AutomaticGameModeEnabled)
+        {
+            return;
+        }
+        _state.AutomaticGameModeEnabled = enabled;
+        _fullScreenWatcher.RefreshNow();
+        SyncGameMode();
+        ScheduleSave();
+    }
+
+    private void SyncGameMode(bool? userRequest = null)
+    {
+        var next = FullScreenAvoidanceRules.ResolveGameMode(
+            GameMode, _state.AutomaticGameModeEnabled, HasVisibleFullScreen, userRequest);
+        if (_isExiting || _exitRequested || _sessionEndedHandled || next == GameMode)
         {
             return;
         }
 
+        var wasManual = IsManualGameMode;
+        GameMode = next;
+        RuntimeDiagnostics.Record("GameMode", next.ToString());
+        if (IsGameModeActive)
+        {
+            ReleaseActiveFocusAlertLifts();
+            _launcherPanel?.Dismiss(restoreForeground: false);
+            if (_peek.IsActive)
+            {
+                _peek.End(restoreForeground: false);
+            }
+        }
+
+        // Full-screen surfaces already yield on their own monitors. Releasing AppBars
+        // here would change the game's work area and hide controls on other screens.
+        if (wasManual != IsManualGameMode)
+        {
+            ApplyManualGameMode(IsManualGameMode);
+        }
+        if (_gameModeMenuItem is not null)
+        {
+            _gameModeMenuItem.Click = () => SelectGameModeFromTray(next);
+            _gameModeMenuItem.Text = next switch
+            {
+                GameModeStatus.Automatic => "本次全屏退出免打扰",
+                GameModeStatus.Manual => "退出免打扰（游戏模式）",
+                GameModeStatus.PausedForFullScreen => "恢复本次全屏免打扰",
+                _ => "免打扰（游戏模式）"
+            };
+        }
+        _trayIcon.SetText(next switch
+        {
+            GameModeStatus.Automatic => $"{_trayBaseText}（全屏自动免打扰）",
+            GameModeStatus.Manual => $"{_trayBaseText}（免打扰模式）",
+            _ => _trayBaseText
+        });
+        UpdateSamplingMode();
+        _settingsWindow?.RefreshGameMode();
+    }
+
+    private void ApplyManualGameMode(bool active)
+    {
         var generation = ++_gameModeTransitionGeneration;
-        _gameModeActive = active;
-        RuntimeDiagnostics.Record("GameMode", active ? "enabled" : "disabled");
         _deferredGameModeTaskbarRestore = false;
         SyncUnclaimedDesktopWindow();
         _topBarEnvironment.UpdatePeripheralBatterySource();
@@ -1374,21 +1488,12 @@ public sealed partial class WidgetCoordinator : IDisposable
         _cornerReveal.SetManualSuspended(active);
         if (active)
         {
-            ReleaseActiveFocusAlertLifts();
-            _launcherPanel?.Dismiss(restoreForeground: false);
-            if (_peek.IsActive)
-            {
-                _peek.End(restoreForeground: false);
-            }
-
             _dock.SetSuppressed(true);
             _fullScreenWatcher.RefreshNow();
-            var anyVisibleFullScreen = _fullScreenWatcher.IsGameLikeFullScreenInFront
-                || _fullScreenWatcher.VisibleFullScreenMonitors.Count > 0;
             if (FullScreenAvoidanceRules.ShouldDeferTaskbarRestoreOnGameMode(
                     gameModeActive: true,
                     taskbarFullHideActive: _taskbarFullHide.IsActive,
-                    anyVisibleFullScreen))
+                    HasVisibleFullScreen))
             {
                 // Keep TopBar (already yielded beneath the full-screen game) and the currently active
                 // full-hide taskbar untouched until no visible full-screen surface remains.
@@ -1409,7 +1514,7 @@ public sealed partial class WidgetCoordinator : IDisposable
             _topBar.SetSuppressed(TopBarSuppressionReason.GameMode, false);
             _dock.SetSuppressed(false);
             SyncTaskbarWithTopBar();
-            if (_pendingDisplayLayoutSync && !_fullScreenWatcher.IsGameLikeFullScreenInFront)
+            if (_pendingDisplayLayoutSync && !HasVisibleFullScreen)
             {
                 _pendingDisplayLayoutSync = false;
                 OnDisplayLayoutChanged();
@@ -1418,10 +1523,6 @@ public sealed partial class WidgetCoordinator : IDisposable
 
         RefreshInformationCardVisibility();
         SyncGlobalHotkeys();
-        if (_gameModeMenuItem is not null)
-        {
-            _gameModeMenuItem.Text = active ? "退出免打扰（游戏模式）" : "免打扰（游戏模式）";
-        }
         if (_launcherMenuItem is not null)
         {
             _launcherMenuItem.Visible = !active && _state.LauncherEnabled;
@@ -1430,11 +1531,6 @@ public sealed partial class WidgetCoordinator : IDisposable
         {
             _peekMenuItem.Visible = !active;
         }
-        _trayIcon.SetText(active
-            ? $"{_trayBaseText}（免打扰模式）"
-            : _trayBaseText);
-        UpdateSamplingMode();
-        _settingsWindow?.RefreshGameMode();
         _settingsWindow?.RefreshTaskbarSettings();
     }
 
@@ -1448,7 +1544,7 @@ public sealed partial class WidgetCoordinator : IDisposable
         if (_isExiting
             || _exitRequested
             || _sessionEndedHandled
-            || !_gameModeActive
+            || !IsManualGameMode
             || _deferredGameModeTaskbarRestore)
         {
             return;
@@ -1817,6 +1913,7 @@ public sealed partial class WidgetCoordinator : IDisposable
             _desktopSurfaceWatcher.ScheduleCheck();
         };
         window.WidgetChanged += OnWindowStateChanged;
+        window.PlacementCommittedDuringRecovery += RememberUserPlacement;
         window.DragCompleted += OnWindowDragCompleted;
         window.Selected += selected =>
         {
@@ -2025,8 +2122,14 @@ public sealed partial class WidgetCoordinator : IDisposable
             return;
         }
 
-        using var suppressPlacement = ScreenProfileAccessor.IsMultiScreenEnabled(_state)
-            && (_rootMonitor is null || WindowScreenRecovery.IsLayoutTransitioning()
+        var independent = ScreenProfileAccessor.IsMultiScreenEnabled(_state);
+        var transitioning = independent && WindowScreenRecovery.IsLayoutTransitioning();
+        if (transitioning)
+        {
+            WindowScreenRecovery.NotifyLayoutChangedIfNeeded();
+        }
+        using var suppressPlacement = independent
+            && (_rootMonitor is null || transitioning
                 || !MonitorIdentityResolver.IsDeviceConnected(_rootMonitor.DeviceName))
             ? window.SuppressPlacementCapture()
             : null;
@@ -2148,7 +2251,8 @@ public sealed partial class WidgetCoordinator : IDisposable
             }
         };
         InitializeFileBox(state);
-        var window = ShowFileBox(state);
+        // A marquee specifies the box's exact rectangle, even when it crosses another card.
+        var window = ShowFileBoxGroup([state], autoPlace: placement is null);
         _settingsWindow?.RefreshUnclaimedDesktopSettings();
         ScheduleSave();
         return window;
@@ -2563,7 +2667,9 @@ public sealed partial class WidgetCoordinator : IDisposable
                     _topBar.Apply();
                     ScheduleSave();
                 },
-                IsGameModeActive = () => _gameModeActive,
+                GetGameModeStatus = () => GameMode,
+                IsAutomaticGameModeEnabled = () => _state.AutomaticGameModeEnabled,
+                SetAutomaticGameMode = SetAutomaticGameMode,
                 SetGameMode = SetGameMode,
                 GetLastSettingsPage = () => _state.LastSettingsPage,
                 SetLastSettingsPage = page =>
@@ -3118,7 +3224,7 @@ public sealed partial class WidgetCoordinator : IDisposable
     {
         GlobalHotkeyRules.Normalize(_state.Hotkeys);
         var suspendBusiness = FullScreenAvoidanceRules.ShouldSuspendBusinessHotkeys(
-            _gameModeActive,
+            IsManualGameMode,
             _fullScreenWatcher.IsGameLikeFullScreenInFront);
         _hotkeys.Sync(_state.Hotkeys, _state.LauncherEnabled, _state.CleanDesktopEnabled, suspendAll: suspendBusiness);
     }
@@ -3143,7 +3249,7 @@ public sealed partial class WidgetCoordinator : IDisposable
             return;
         }
 
-        if (_gameModeActive)
+        if (IsManualGameMode)
         {
             return;
         }
@@ -3217,7 +3323,7 @@ public sealed partial class WidgetCoordinator : IDisposable
 
     internal void TogglePeekFileBoxes()
     {
-        if (_isExiting || _exitRequested || _gameModeActive)
+        if (_isExiting || _exitRequested || IsManualGameMode)
         {
             return;
         }
@@ -3277,14 +3383,14 @@ public sealed partial class WidgetCoordinator : IDisposable
 
     private async Task ToggleTemporaryNativeDesktopAsync(bool cancelInGameMode = false)
     {
-        if (_isExiting || _exitRequested || !_state.CleanDesktopEnabled || (cancelInGameMode && _gameModeActive))
+        if (_isExiting || _exitRequested || !_state.CleanDesktopEnabled || (cancelInGameMode && IsManualGameMode))
         {
             return;
         }
         await _cleanDesktopGate.WaitAsync();
         try
         {
-            if (!_state.CleanDesktopEnabled || _isExiting || (cancelInGameMode && _gameModeActive))
+            if (!_state.CleanDesktopEnabled || _isExiting || (cancelInGameMode && IsManualGameMode))
             {
                 return;
             }
@@ -3350,7 +3456,7 @@ public sealed partial class WidgetCoordinator : IDisposable
         // desktop cannot be double-clicked anyway) stops it like the manual game mode does.
         var shouldRun = !_isExiting
             && !_exitRequested
-            && !_gameModeActive
+            && !IsManualGameMode
             && !_fullScreenWatcher.IsGameLikeFullScreenInFront
             && _state.DoubleClickDesktopToToggleIcons == true
             && IsCleanDesktopAvailable();
@@ -3423,7 +3529,7 @@ public sealed partial class WidgetCoordinator : IDisposable
     {
         if (_isExiting
             || _exitRequested
-            || _gameModeActive
+            || IsManualGameMode
             || _isHandlingDesktopDoubleClick
             || _state.DoubleClickDesktopToToggleIcons != true
             || !IsCleanDesktopAvailable()
@@ -3441,7 +3547,7 @@ public sealed partial class WidgetCoordinator : IDisposable
             }
             if (_isExiting
                 || _exitRequested
-                || _gameModeActive
+                || IsManualGameMode
                 || _state.DoubleClickDesktopToToggleIcons != true
                 || !IsCleanDesktopAvailable())
             {
@@ -3530,7 +3636,7 @@ public sealed partial class WidgetCoordinator : IDisposable
         await _cleanDesktopGate.WaitAsync();
         try
         {
-            if (_isExiting || (cancelInGameMode && _gameModeActive))
+            if (_isExiting || (cancelInGameMode && IsManualGameMode))
             {
                 return string.Empty;
             }
@@ -3823,16 +3929,16 @@ public sealed partial class WidgetCoordinator : IDisposable
     }
 
     private bool ShouldKeepDeferredTaskbarFullHide() =>
-        _gameModeActive && _deferredGameModeTaskbarRestore && _taskbarFullHide.IsActive;
+        IsManualGameMode && _deferredGameModeTaskbarRestore && _taskbarFullHide.IsActive;
 
     private string? TaskbarFullHideUnavailable() => _interactiveQa
         ? "隔离测试模式中不可用。"
         : Core.Taskbar.TaskbarFullHideRules.UnavailableReason(
             _state.TopBar.IsEnabled, TopBarRules.IsModuleOn(_state.TopBar.Modules, TopBarModuleKind.TrayOverflow),
             TopBarWindow.CanShowTrayPanel && TaskbarNativeMethods.GetSystemMetrics(TaskbarNativeMethods.SmRemoteSession) == 0,
-            _topBar.HasWindow || _gameModeActive || IsTopBarSuppressedOnlyByDesktopIcons());
+            _topBar.HasWindow || IsManualGameMode || IsTopBarSuppressedOnlyByDesktopIcons());
 
-    private bool CanRunTaskbarFullHide() => !_gameModeActive && TaskbarFullHideUnavailable() is null;
+    private bool CanRunTaskbarFullHide() => !IsManualGameMode && TaskbarFullHideUnavailable() is null;
 
     private bool WantsTaskbarFullHide() =>
         !_isExiting && !_exitRequested && !_sessionEndedHandled
@@ -3849,7 +3955,7 @@ public sealed partial class WidgetCoordinator : IDisposable
         if (_fullHideRecoveryPending && _fullHideProblem is { } recoveryProblem)
             return (_state.Taskbar.FullHide, recoveryProblem);
         if (TaskbarFullHideUnavailable() is { } reason) return (!_interactiveQa && _state.Taskbar.FullHide, reason);
-        if (_gameModeActive) return (_state.Taskbar.FullHide, "免打扰模式期间暂停完全隐藏。");
+        if (IsManualGameMode) return (_state.Taskbar.FullHide, "免打扰模式期间暂停完全隐藏。");
         if (_taskbarFullHide.IsActive)
             return (true, $"已开启。关闭后恢复「{DesktopModeRules.GetTaskbarName(_state.Taskbar.Mode)}」。");
         if (_state.Taskbar.FullHide) return (true, _fullHideProblem ?? "正在启用完全隐藏。");
@@ -3878,7 +3984,7 @@ public sealed partial class WidgetCoordinator : IDisposable
 
     private void SetTaskbarFullHide(bool enabled)
     {
-        if (enabled && (_gameModeActive || TaskbarFullHideUnavailable() is not null)) return;
+        if (enabled && (IsManualGameMode || TaskbarFullHideUnavailable() is not null)) return;
         if (_interactiveQa) return;
         _fullHideRequest++;
         _fullHideTransientFailures = 0;
@@ -4040,9 +4146,10 @@ public sealed partial class WidgetCoordinator : IDisposable
     private void ApplyPresetPlacements(DesktopLayoutPreset preset)
     {
         _state.DesktopExperience.GetComponent(DesktopComponentKind.Greeting).Appearance.TextColor = "#FFFFFF";
+        var layout = WindowScreenRecovery.CurrentLayout();
         foreach (var (kind, placement) in PresetPlacements(preset))
         {
-            _state.DesktopExperience.GetComponent(kind).Placement = placement;
+            DisplayLayoutRules.ApplyPresetPlacement(_state.DesktopExperience.GetComponent(kind), placement, layout);
         }
         if (_state.TodoWidgets.FirstOrDefault(item => ScreenProfileAccessor.IsPrimary(item.ScreenKey)) is { } todo)
         {
@@ -4071,7 +4178,8 @@ public sealed partial class WidgetCoordinator : IDisposable
             : PresetPlacements(activePreset);
         if (kind is { } componentKind && presets.TryGetValue(componentKind, out var preset))
         {
-            _state.DesktopExperience.GetComponent(componentKind).Placement = preset;
+            DisplayLayoutRules.ApplyPresetPlacement(_state.DesktopExperience.GetComponent(componentKind),
+                preset, layoutKey ?? WindowScreenRecovery.CurrentLayout());
             if (componentKind == DesktopComponentKind.Todo
                 && _state.TodoWidgets.FirstOrDefault(item => ScreenProfileAccessor.IsPrimary(item.ScreenKey)) is { } todo)
             {
@@ -4765,7 +4873,7 @@ public sealed partial class WidgetCoordinator : IDisposable
             TopBarSummary: topBarSummary,
             CleanDesktopSummary: cleanDesktopSummary,
             MultiScreenSummary: multiScreenSummary,
-            GameModeActive: _gameModeActive,
+            GameModeActive: IsGameModeActive,
             DetailedRecordingEnabled: RuntimeDiagnostics.IsDetailedRecordingEnabled,
             ActiveWidgetCount: _windows.Count,
             FileBoxCount: _state.FileBoxes.Count);
@@ -5398,14 +5506,9 @@ public sealed partial class WidgetCoordinator : IDisposable
     private async Task<(TrayPanelEntry[]? Entries, bool NeedsRetry)> LoadHiddenTrayIconsAsync(
         nint panel, TraySnapshot snapshot, bool manualRetry, CancellationToken cancellationToken)
     {
-        if (_exitRequested || _isExiting || _closingTrayOverflow is not null) return default;
+        if (_exitRequested || _isExiting || _closingTrayOverflow is not null) return (null, true);
         var pid = snapshot.ExplorerProcessId;
-        var unmatched = snapshot.UnmatchedRegisteredKeys ?? [];
-        if (snapshot.HasReadableOverflow && !manualRetry && _syncedTrayExplorer is { } prev && prev.ProcessId == pid
-            && !TrayOverflowBootstrapRules.HasNewUnmatchedRegisteredIcons(unmatched, _syncedTrayRegisteredKeys))
-        {
-            return default;
-        }
+        var unmatched = snapshot.HiddenIconKeys();
         var probe = _hiddenTrayProbe;
         if (probe is null || probe.IsCompleted || _hiddenTrayProbePid != pid)
         {
@@ -5427,20 +5530,17 @@ public sealed partial class WidgetCoordinator : IDisposable
                 _syncedTrayRegisteredKeys.Clear();
             }
             var hasNewUnmatched = TrayOverflowBootstrapRules.HasNewUnmatchedRegisteredIcons(unmatched, _syncedTrayRegisteredKeys)
-                || (manualRetry && (unmatched.Length > 0 || snapshot.HasUnresolvedOverflowArtwork));
+                || (manualRetry && unmatched.Length > 0);
             var decision = TrayOverflowBootstrapRules.Decide(explorer, snapshot.HasReadableOverflow,
-                observed.HasChevron, _hiddenTrayAttempt, manualRetry, snapshot.HasOverflowReadError,
+                observed.HasChevron, manualRetry, snapshot.HasOverflowReadError,
                 taskbarHidden: _taskbarFullHide.IsActive, hasNewUnmatchedRegisteredIcons: hasNewUnmatched);
             if (decision == TrayOverflowBootstrapDecision.Skip) return default;
-            if (decision == TrayOverflowBootstrapDecision.OfferRetry)
-                return (null, TrayOverflowBootstrapRules.ShowsRetryWithoutSync(
-                    snapshot.HasReadableOverflow, _taskbarFullHide.IsActive, hasNewUnmatched));
+            if (decision == TrayOverflowBootstrapDecision.OfferRetry) return (null, true);
             var controller = _trayOverflow ??= new TrayOverflowController();
-            if (controller.IsStopping || controller.IsBootstrapping || controller.IsInvoking) return (null, !snapshot.HasReadableOverflow);
+            if (controller.IsStopping || controller.IsBootstrapping || controller.IsInvoking) return (null, true);
             var (nativeOverflowClosed, noChevron) = await controller.BootstrapAsync(panel, pid,
                 () =>
                 {
-                    _hiddenTrayAttempt = explorer;
                     _syncedTrayExplorer = explorer;
                     foreach (var key in unmatched) _syncedTrayRegisteredKeys.Add(key);
                 }, cancellationToken);
@@ -5451,14 +5551,16 @@ public sealed partial class WidgetCoordinator : IDisposable
             var fresh = await TrayReader.ReadSnapshotAsync().WaitAsync(TrayReader.OperationTimeout, cancellationToken);
             var sameExplorer = fresh?.ExplorerProcessId == pid;
             var overflowReady = fresh?.HasReadableOverflow == true || noChevron;
-            return (fresh?.Entries,
-                TrayOverflowBootstrapRules.NeedsRetry(nativeOverflowClosed, sameExplorer, overflowReady));
+            var needsRetry = TrayOverflowBootstrapRules.NeedsRetry(nativeOverflowClosed, sameExplorer, overflowReady);
+            if (!needsRetry && fresh is { HasUnresolvedOverflowArtwork: true })
+                _syncedTrayRegisteredKeys.UnionWith(fresh.MissingArtworkKeys());
+            return (fresh?.Entries, needsRetry);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { return default; }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             Debug.WriteLine($"隐藏托盘图标读取失败：{exception}");
-            return (null, !snapshot.HasReadableOverflow);
+            return (null, true);
         }
     }
 
@@ -5598,13 +5700,14 @@ public sealed partial class WidgetCoordinator : IDisposable
         _elevatedModeMenuItem = trayIcon.AddItem("当前为管理员模式 · 切回普通权限…", () => OpenSettings("General"));
         _elevatedModeMenuItem.Visible = _isHostUnexpectedlyElevated;
         _launcherMenuItem = trayIcon.AddItem("打开冰蓝总览卡", () => RunWhenDesktopReady(ToggleLauncherPanel));
-        _launcherMenuItem.Visible = _state.LauncherEnabled && !_gameModeActive;
+        _launcherMenuItem.Visible = _state.LauncherEnabled && !IsManualGameMode;
         _peekMenuItem = trayIcon.AddItem("临时浮起文件收纳盒", () => RunWhenDesktopReady(TogglePeekFileBoxes));
-        _peekMenuItem.Visible = !_gameModeActive;
+        _peekMenuItem.Visible = !IsManualGameMode;
         trayIcon.AddItem("一键整理桌面", () => RunWhenDesktopReady(async () => await OrganizeDesktopAsync()));
         trayIcon.AddSeparator();
         _toggleDesktopMenuItem = trayIcon.AddItem("隐藏桌面组件", () => RunWhenDesktopReady(ToggleDesktop));
-        _gameModeMenuItem = trayIcon.AddItem("免打扰（游戏模式）", () => RunWhenDesktopReady(ToggleGameMode));
+        _gameModeMenuItem = trayIcon.AddItem("免打扰（游戏模式）",
+            () => SelectGameModeFromTray(GameModeStatus.Off));
         trayIcon.AddSeparator();
         trayIcon.AddItem("显示桌面信息", () => RunWhenDesktopReady(AddInformation));
         trayIcon.AddItem("新建待办便签", () => RunWhenDesktopReady(AddTodo));
@@ -5778,7 +5881,7 @@ public sealed partial class WidgetCoordinator : IDisposable
         public void UpdatePeripheralBatterySource()
         {
             var settings = owner._state.TopBar;
-            var active = !owner._isExiting && !owner._sessionEndedHandled && !owner._gameModeActive
+            var active = !owner._isExiting && !owner._sessionEndedHandled && !owner.IsManualGameMode
                 && ((owner._topBar.HasWindow
                         && TopBarRules.IsModuleOn(settings.Modules, TopBarModuleKind.PeripheralBattery))
                     || owner.HasActivePeripheralBatteryCard());
@@ -5858,7 +5961,7 @@ public sealed partial class WidgetCoordinator : IDisposable
             var settings = owner._state.TopBar;
             var active = !owner._isExiting
                 && !owner._sessionEndedHandled
-                && !owner._gameModeActive
+                && !owner.IsManualGameMode
                 && ((owner._topBar.HasWindow && TopBarRules.IsModuleOn(settings.Modules, TopBarModuleKind.Lyrics))
                     || (owner._state.Dock.ShowMusicWidget && owner._dock.HasWindows));
             if (!active)
@@ -6002,6 +6105,12 @@ public sealed partial class WidgetCoordinator : IDisposable
         public void ToggleLauncherPanel() => owner.ToggleLauncherPanel();
 
         public void OpenTopBarSettings() => owner.OpenSettings("TopBar");
+
+        public void OpenAppMenuSettings()
+        {
+            owner.OpenSettings("TopBar");
+            owner._settingsWindow?.ShowAppMenuSettings();
+        }
 
         public void OpenAppSettings() => owner.OpenSettings();
 

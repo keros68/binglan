@@ -507,13 +507,15 @@ internal static class SettingsWindowTests
             Pump();
             Assert(topBar.VisibilityMode == TopBarVisibilityMode.SmartHide, "显示方式应写入状态");
 
-            Require<RadioButton>(window, "TopBarModulesTabRadio").IsChecked = true;
+            window.ShowAppMenuSettings();
             Pump();
+            Assert(Require<RadioButton>(window, "TopBarModulesTabRadio").IsChecked == true,
+                "从冰蓝菜单调整按钮时应直接进入模块编排");
             var searchInline = Require<CheckBox>(window, "TopBarSearchInlineCheckBox");
             Assert(searchInline.IsVisible, "顶栏内联搜索开关应在模块编排标签页直接可见");
 
             var appMenu = Require<CheckBox>(window, "TopBarAppMenuButtonCheckBox");
-            var menuPreview = Require<Image>(window, "TopBarAppMenuPreview");
+            var menuPreview = (Image)FindButtonByAutomationName(window, "冰蓝菜单按钮预览").Content;
             Assert(appMenu.IsVisible && appMenu.IsChecked == true && menuPreview.IsVisible && menuPreview.Source is not null,
                 "模块编排页应直接显示冰蓝菜单开关和默认开启的左侧图标");
             var beforeMenu = applies;
@@ -523,8 +525,22 @@ internal static class SettingsWindowTests
                 "关闭冰蓝菜单应立即应用并收起预览图标");
             appMenu.IsChecked = true;
             Pump();
+            menuPreview = (Image)FindButtonByAutomationName(window, "冰蓝菜单按钮预览").Content;
             Assert(topBar.ShowAppMenuButton == true && menuPreview.IsVisible && applies == beforeMenu + 2,
                 "重新打开冰蓝菜单应恢复预览和顶栏按钮");
+
+            var menuPosition = Require<ComboBox>(window, "TopBarAppMenuPositionComboBox");
+            menuPosition.SelectedItem = menuPosition.Items.Cast<ComboBoxItem>()
+                .Single(item => Equals(item.Tag, (TopBarModuleSide.Right, 2)));
+            Pump();
+            var menuButton = FindButtonByAutomationName(window, "冰蓝菜单按钮预览");
+            Assert(TopBarRules.AppMenuPlacement(topBar) == (TopBarModuleSide.Right, 2)
+                && ReferenceEquals(menuButton.Parent, Require<WrapPanel>(window, "TopBarVisualRightHost")),
+                "菜单位置选项应写入状态并同步移动右侧预览");
+            Click(Require<Button>(window, "TopBarResetOrderButton"));
+            Pump();
+            Assert(TopBarRules.AppMenuPlacement(topBar) == (TopBarModuleSide.Left, 0),
+                "恢复默认顺序应将菜单放回左侧最前");
 
             window.SelectTopBarModule(TopBarModuleKind.Volume);
             Pump();
@@ -756,6 +772,42 @@ internal static class SettingsWindowTests
     }
 
     // 卸载入口只在安装版出现；点击只交给宿主启动卸载程序，失败时在页面说明并指向 Windows 设置。
+    public static void GameModeSettings()
+    {
+        var enabled = true;
+        var status = GameModeStatus.Automatic;
+        var window = new SettingsWindow(CreateCityLookup(), new InformationWidgetState(),
+            DesktopExperienceRules.CreateDefault(), (_, _) => { }, _ => { }, _ => { },
+            maintenance: new SettingsMaintenance
+            {
+                GetGameModeStatus = () => status,
+                IsAutomaticGameModeEnabled = () => enabled,
+                SetAutomaticGameMode = value => enabled = value,
+                SetGameMode = value => status = FullScreenAvoidanceRules.ResolveGameMode(status, enabled, true, value)
+            });
+        try
+        {
+            ShowAndPump(window);
+            var automatic = Require<CheckBox>(window, "AutomaticGameModeCheckBox");
+            var current = Require<CheckBox>(window, "GameModeCheckBox");
+            var row = Require<SettingsRow>(window, "GameModeRow");
+            Assert(automatic.IsChecked == true && current.IsChecked == true && row.Description.Contains("已自动开启"),
+                "自动启用时设置应显示当前来源");
+            current.IsChecked = false;
+            Assert(status == GameModeStatus.PausedForFullScreen && enabled && row.Description.Contains("已暂停"),
+                "本次关闭不应更改自动开启偏好");
+            automatic.IsChecked = false;
+            current.IsChecked = true;
+            Assert(!enabled && status == GameModeStatus.Manual && row.Description.Contains("已手动开启"),
+                "关闭自动开启后仍可手动进入游戏模式");
+        }
+        finally
+        {
+            window.Close();
+            Pump();
+        }
+    }
+
     public static void UninstallEntryFollowsInstallation()
     {
         static SettingsWindow Create(SettingsMaintenance maintenance) => new(
