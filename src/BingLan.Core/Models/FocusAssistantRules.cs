@@ -165,12 +165,7 @@ public static class FocusAssistantRules
             reminder.CycleDayIndex = Math.Clamp(reminder.CycleDayIndex, 1, CycleLength(reminder));
             reminder.FiredToday = Math.Clamp(reminder.FiredToday, 0, 9999);
             reminder.TodayCount = Math.Clamp(reminder.TodayCount, 0, 9999);
-            // A pending stamp from the future can only come from a clock that was wound back; it
-            // would otherwise be booked as a miss at a time that has not happened yet.
-            if (reminder.PendingAt > now.AddMinutes(5))
-            {
-                reminder.PendingAt = null;
-            }
+            DiscardFutureFiring(reminder, now);
             // Only a running loop carries a due instant; a used-up loop waits for its next cycle.
             if (reminder.Paused || reminder.AwaitingStart || IsReminderExhausted(reminder))
             {
@@ -277,12 +272,21 @@ public static class FocusAssistantRules
     public static int CycleLength(FocusReminder reminder) =>
         reminder.CrossDay ? Math.Clamp(reminder.CycleDays, 1, MaxReminderCycleDays) : 1;
 
-    public static void EnsureDay(FocusAssistantState state, DateTimeOffset now)
+    private static bool DiscardFutureFiring(FocusReminder reminder, DateTimeOffset now)
+    {
+        // Allow a small clock correction without logging a missed firing in the future.
+        if (reminder.PendingAt is not { } firedAt || firedAt <= now.AddMinutes(5)) return false;
+        reminder.PendingAt = null;
+        return true;
+    }
+
+    public static bool EnsureDay(FocusAssistantState state, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(state);
         var key = DayKey(now);
         var lastObservedDay = state.PomodoroDayKey;
-        if (lastObservedDay != key)
+        var changed = lastObservedDay != key;
+        if (changed)
         {
             state.PomodoroDayKey = key;
             state.TodayPomodoros = 0;
@@ -291,19 +295,27 @@ public static class FocusAssistantRules
 
         foreach (var reminder in state.Reminders ?? [])
         {
-            if (reminder is null || reminder.DayKey == key) continue;
+            if (reminder is null) continue;
+            var removedFutureFiring = DiscardFutureFiring(reminder, now);
+            changed |= removedFutureFiring;
+            if (reminder.DayKey == key && !removedFutureFiring) continue;
             var elapsed = DateOnly.TryParseExact(reminder.DayKey, "yyyy-MM-dd", CultureInfo.InvariantCulture,
                 DateTimeStyles.None, out var previous)
                 ? DateOnly.FromDateTime(now.Date).DayNumber - previous.DayNumber : 1;
+            if ((removedFutureFiring || elapsed < 0) && reminder.NextAt > NextReminderTime(reminder, now))
+            {
+                reminder.NextAt = null;
+                reminder.AwaitingStart = !reminder.Paused;
+                reminder.StartPromptAt = reminder.AwaitingStart ? MorningPrompt(now, state) : null;
+                changed = true;
+            }
             if (elapsed < 0)
             {
-                if (reminder.NextAt > NextReminderTime(reminder, now))
+                if (reminder.StartPromptAt > now.AddDays(1))
                 {
-                    reminder.NextAt = null;
-                    reminder.AwaitingStart = !reminder.Paused;
-                    reminder.StartPromptAt = reminder.AwaitingStart ? MorningPrompt(now, state) : null;
+                    reminder.StartPromptAt = MorningPrompt(now, state);
+                    changed = true;
                 }
-                if (reminder.StartPromptAt > now.AddDays(1)) reminder.StartPromptAt = MorningPrompt(now, state);
                 // Rebase a far-future date only once the corrected clock has crossed midnight.
                 if (!DateOnly.TryParseExact(lastObservedDay, "yyyy-MM-dd", CultureInfo.InvariantCulture,
                         DateTimeStyles.None, out var observed)
@@ -311,6 +323,7 @@ public static class FocusAssistantRules
                 elapsed = DateOnly.FromDateTime(now.Date).DayNumber - observed.DayNumber;
             }
             if (elapsed <= 0) continue;
+            changed = true;
             reminder.DayKey = key;
 
             var length = CycleLength(reminder);
@@ -337,6 +350,7 @@ public static class FocusAssistantRules
             reminder.StartPromptAt = reminder.AwaitingStart && !IsReminderExhausted(reminder)
                 ? MorningPrompt(now, state) : null;
         }
+        return changed;
     }
 
     private static DateTimeOffset MorningPrompt(DateTimeOffset now, FocusAssistantState state)
@@ -351,7 +365,8 @@ public static class FocusAssistantRules
     {
         if (!cardVisible || !reminder.AwaitingStart || reminder.Paused || reminder.StoppedForToday
             || state.ReminderAutoStart || IsReminderExhausted(reminder) || IsQuietHour(state, now.Hour)
-            || reminder.StartPromptAt is not { } due || now < due) return false;
+            // This is a local wall-clock alarm, even when the UTC offset changes overnight.
+            || reminder.StartPromptAt is not { } due || now.DateTime < due.DateTime) return false;
         reminder.StartPromptAt = null;
         return true;
     }

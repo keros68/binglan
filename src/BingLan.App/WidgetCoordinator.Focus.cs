@@ -255,8 +255,7 @@ public sealed partial class WidgetCoordinator
     private bool AdvanceFocusClocks(DateTimeOffset now)
     {
         var focus = _state.FocusAssistant;
-        var changed = focus.PomodoroDayKey != FocusAssistantRules.DayKey(now);
-        FocusAssistantRules.EnsureDay(focus, now);
+        var changed = FocusAssistantRules.EnsureDay(focus, now);
         changed |= FocusAssistantRules.EnsureSchedules(focus, now);
 
         var alerted = false;

@@ -23,6 +23,7 @@ internal static class FocusReminderSettlementTests
         CycleAndWakeUpRules();
         ResumeAcrossQuietHoursAndClockChanges();
         StagedClockCorrectionPreservesProgress();
+        RuntimeClockChangesAndLocalAlarm();
         EarlyQuotaAndStopForToday();
     }
 
@@ -144,6 +145,32 @@ internal static class FocusReminderSettlementTests
         FocusAssistantRules.EnsureDay(dailyState, today.AddDays(-1));
         FocusAssistantRules.EnsureDay(dailyState, today);
         Assert(daily.TodayCount == 6 && daily.FiredToday == 6, "分步恢复到当天不得重置今日计数");
+    }
+
+    private static void RuntimeClockChangesAndLocalAlarm()
+    {
+        var (state, reminder) = Fresh();
+        var noon = At(12, 0);
+        FocusAssistantRules.FireReminder(state, reminder, noon);
+        var earlier = noon.AddHours(-2);
+        Assert(FocusAssistantRules.EnsureDay(state, earlier) && reminder.PendingAt is null
+            && reminder.AwaitingStart && reminder.NextAt is null, "运行中同日回拨应清理未来的待打卡和后续排程");
+        FocusAssistantRules.ToggleReminder(state, reminder, earlier, paused: true);
+        Assert(MissedRows(state) == 0, "回拨后暂停不能把未来时间记为未打卡");
+
+        var yesterday = earlier.AddDays(-1);
+        FocusAssistantRules.EnsureDay(state, yesterday);
+        FocusAssistantRules.StartReminder(state, reminder, yesterday);
+        var reset = yesterday.AddHours(-2);
+        Assert(FocusAssistantRules.EnsureDay(state, reset) && reminder.AwaitingStart
+            && !FocusAssistantRules.EnsureDay(state, reset), "日期未变时，排程修正也应触发一次保存");
+
+        var midnight = At(0, 0).AddDays(1);
+        FocusAssistantRules.EnsureDay(state, midnight);
+        var eight = new DateTimeOffset(midnight.Date.AddHours(8), midnight.Offset.Add(TimeSpan.FromHours(1)));
+        Assert(!FocusAssistantRules.TakeStartPrompt(state, reminder, eight.AddMinutes(-1))
+            && FocusAssistantRules.TakeStartPrompt(state, reminder, eight),
+            "夜间 UTC 偏移改变后仍应按当地 08:00 提示");
     }
 
     private static void EarlyQuotaAndStopForToday()
