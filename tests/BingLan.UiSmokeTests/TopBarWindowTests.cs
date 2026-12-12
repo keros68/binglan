@@ -1772,8 +1772,11 @@ internal static class TopBarWindowTests
             pump();
             var leftModules = (FrameworkElement)bar.FindName("LeftModules");
             var rightModules = (FrameworkElement)bar.FindName("RightModules");
-            var barLeft = bar.PointToScreen(new Point(0, 0)).X;
-            var barRight = bar.PointToScreen(new Point(bar.ActualWidth, 0)).X;
+            // A window in front of the bar can make it clear that window's caption buttons;
+            // the entry is centred in the area that remains.
+            var surface = (FrameworkElement)bar.FindName("Surface");
+            var barLeft = surface.PointToScreen(new Point(0, 0)).X;
+            var barRight = surface.PointToScreen(new Point(surface.ActualWidth, 0)).X;
             var entryLeft = entry.PointToScreen(new Point(0, 0)).X;
             var entryRight = entry.PointToScreen(new Point(entry.ActualWidth, 0)).X;
             var leftEdge = leftModules.PointToScreen(new Point(leftModules.ActualWidth, 0)).X;
@@ -1786,7 +1789,7 @@ internal static class TopBarWindowTests
                 $"居中搜索入口不得侵入左右模块区域：入口 [{entryLeft}, {entryRight}]，左边界 {leftEdge}，右边界 {rightEdge}");
 
             // Asymmetric wider left side must shrink the centered button by the tighter side's room without overlap.
-            leftModules.MinWidth = Math.Max(rightModules.ActualWidth + 100d, (bar.ActualWidth - 160d) / 2d);
+            leftModules.MinWidth = Math.Max(rightModules.ActualWidth + 100d, (surface.ActualWidth - 160d) / 2d);
             pump();
             Assert(entry.Visibility == Visibility.Visible && entry.ActualWidth < TopBarSearchRules.DefaultCenteredEntryWidth,
                 "一侧模块较宽时居中搜索入口应按对称净空收缩");
