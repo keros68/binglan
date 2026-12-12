@@ -755,7 +755,7 @@ public partial class TopBarWindow
         double availableHeightDip;
         if (monitor is not null)
         {
-            var workArea = DockAppBarController.GetLiveWorkingArea(monitor);
+            var workArea = MonitorCatalog.GetLiveWorkingArea(monitor);
             if (!workArea.HasArea)
             {
                 workArea = monitor.Bounds;

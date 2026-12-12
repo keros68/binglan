@@ -475,7 +475,7 @@ internal sealed class TopBarSearchWindow : Window
         PixelRect workArea;
         if (_monitor is { } monitor)
         {
-            workArea = DockAppBarController.GetLiveWorkingArea(monitor);
+            workArea = MonitorCatalog.GetLiveWorkingArea(monitor);
             if (workArea.Width <= 0 || workArea.Height <= 0)
             {
                 workArea = monitor.WorkingArea.Width > 0 ? monitor.WorkingArea : monitor.Bounds;

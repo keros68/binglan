@@ -988,7 +988,7 @@ internal static class TopBarWindowTests
             bar.RefreshAppearance();
 
             var canReserveTop = TopBarReserveRules.ShouldReserve(true, false, monitor.Bounds,
-                DockAppBarController.GetLiveWorkingArea(monitor),
+                MonitorCatalog.GetLiveWorkingArea(monitor),
                 TaskbarEdgeGuard.GetNativeTaskbarLayout(monitor.Bounds)?.Edge == DockEdge.Top);
             state.VisibilityMode = TopBarVisibilityMode.ReserveTopEdge;
             bar.ApplyState();

@@ -174,7 +174,7 @@ public partial class IceBlueDockWindow
 
         var edge = CurrentEdge;
         var scale = VisualTreeHelper.GetDpi(anchor);
-        var workArea = DockAppBarController.GetLiveWorkingArea(monitor);
+        var workArea = MonitorCatalog.GetLiveWorkingArea(monitor);
         if (!workArea.HasArea) workArea = monitor.Bounds;
         var gap = TrayPanelGapDip * scale.DpiScaleY;
         var origin = DockSurface.PointToScreen(new Point());

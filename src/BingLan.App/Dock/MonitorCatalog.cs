@@ -18,6 +18,16 @@ internal sealed record MonitorSnapshot(
 
 internal static class MonitorCatalog
 {
+    /// <summary>The work area <paramref name="monitor"/> has now, or the one in the snapshot once it is gone.</summary>
+    internal static PixelRect GetLiveWorkingArea(MonitorSnapshot monitor) =>
+        GetAll()
+            .FirstOrDefault(candidate => string.Equals(
+                candidate.DeviceName,
+                monitor.DeviceName,
+                StringComparison.OrdinalIgnoreCase))?
+            .WorkingArea
+        ?? monitor.WorkingArea;
+
     /// <summary>The live work area of one monitor, without enumerating all of them.</summary>
     internal static PixelRect? TryGetWorkingArea(nint monitor)
     {

@@ -75,7 +75,7 @@ internal static class FullScreenHotkeyTests
 
             until(() => { probe.Refresh(); return probe.MainWindowHandle != 0; }, "全屏测试窗口未启动");
             var hwnd = probe.MainWindowHandle;
-            var work = DockAppBarController.GetLiveWorkingArea(gameMonitor);
+            var work = MonitorCatalog.GetLiveWorkingArea(gameMonitor);
             if (!BingLan.Core.Dock.DockVacateRules.CoversMonitor(work, bounds))
             {
                 Check(NativeMethods.SetWindowPos(hwnd, 0, work.Left, work.Top, work.Width, work.Height,

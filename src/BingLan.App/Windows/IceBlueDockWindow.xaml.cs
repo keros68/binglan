@@ -2678,7 +2678,7 @@ public partial class IceBlueDockWindow : Window
         {
             return default;
         }
-        var live = DockAppBarController.GetLiveWorkingArea(monitor);
+        var live = MonitorCatalog.GetLiveWorkingArea(monitor);
         return live.HasArea ? live : monitor.WorkingArea;
     }
 
@@ -4850,7 +4850,7 @@ public partial class IceBlueDockWindow : Window
 
             // The drag may end anywhere; keep the handle inside the work area and
             // remember the spot in monitor-relative DIPs so it survives restarts.
-            var workArea = DockAppBarController.GetLiveWorkingArea(monitor);
+            var workArea = MonitorCatalog.GetLiveWorkingArea(monitor);
             var rect = DockHandleGeometry.ClampToWorkArea(_handleWindow.CurrentRect, workArea);
             _handleWindow.MoveTo(rect);
             var scale = monitor.Dpi / 96d;
@@ -4893,7 +4893,7 @@ public partial class IceBlueDockWindow : Window
 
         var scale = monitor.Dpi / 96d;
         var size = DockHandleGeometry.HandleSizePixels(scale);
-        var workArea = DockAppBarController.GetLiveWorkingArea(monitor);
+        var workArea = MonitorCatalog.GetLiveWorkingArea(monitor);
         var edgeGapPixels = Math.Max(0, (int)Math.Round(_state.BottomGapDip * scale));
         PixelRect handleRect;
         var savedLeft = ScreenSelection?.Preferences?.DockHiddenHandleLeftDip ?? _state.HiddenHandleLeftDip;

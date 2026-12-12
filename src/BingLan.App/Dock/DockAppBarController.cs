@@ -1,6 +1,4 @@
-using System.Runtime.InteropServices;
 using System.Windows;
-using System.Windows.Interop;
 using System.Windows.Threading;
 using BingLan.App.Interop;
 using BingLan.App.Services;
@@ -14,82 +12,24 @@ namespace BingLan.App.Dock;
 /// optionally reserves the work area through the documented AppBar API. Registration is
 /// released on dispose, edge/monitor changes, and replayed after Explorer recreates the taskbar.
 /// </summary>
-internal sealed class DockAppBarController : IDisposable
+internal sealed class DockAppBarController : AppBarController
 {
-    private const int ExplorerRecoveryAttemptCount = 5;
-    private const int MaxTransientReserveFailures = 3;
-    private static readonly TimeSpan ExplorerRecoveryDelay = TimeSpan.FromMilliseconds(400);
-    private static readonly TimeSpan TransientReserveRetryDelay = TimeSpan.FromMilliseconds(400);
     // 换屏后 Windows 会分几步更新显示器、缩放和工作区；稍后再按当前显示器重排一次，
     // 免得 Dock 停在按切换中途状态算出的位置（如笔记本屏的高度）。
     private static readonly TimeSpan DisplaySettleDelay = TimeSpan.FromMilliseconds(1500);
-    private readonly Window _window;
-    private readonly nint _handle;
-    private readonly HwndSource _source;
-    private readonly uint _callbackMessage;
-    private readonly uint _taskbarCreatedMessage;
-    private readonly AppBarReservationState _reservation = new();
-    private readonly AppBarPositionGuard _positionGuard = new();
-    private readonly AppBarWorkAreaCheck _workAreaCheck = new();
-    private readonly DispatcherTimer _deferredPosition;
-    private readonly DispatcherTimer _reserveRetryTimer;
     private readonly DispatcherTimer _displaySettleTimer;
-    private DockEdge _edge = DockEdge.Bottom;
     private int? _topBarReservedBottomPx;
-    private PixelRect _reservedStrip;
-    private MonitorSnapshot? _monitor;
-    private bool _reserveWorkArea;
     private double _contentLengthDip = DockLayoutMetrics.EmptyLengthDip;
     private double _thicknessDip = DockLayoutMetrics.DockThicknessDip;
     private double _edgeGapDip = DockLayoutMetrics.EdgeGapDip;
     private double _overflowDip;
     private PixelRect? _floatingOverride;
-    private bool _fullScreenDetected;
-    private bool _positioning;
-    private bool _updatingLayer;
     private bool _applying;
-    private bool _refreshNativeTaskbarLayout;
     private bool _explorerRecovering;
-    private bool _transientRecovering;
-    private int _consecutiveReserveFailures;
-    private bool _disposed;
-    private bool _shellProbePending;
-    private int _recoveryGeneration;
 
     internal DockAppBarController(Window window)
+        : base(window, DockEdge.Bottom, "BingLan.Dock.AppBar", "无法取得 Dock 窗口消息源。")
     {
-        _window = window;
-        _handle = new WindowInteropHelper(window).Handle;
-        _source = HwndSource.FromHwnd(_handle)
-            ?? throw new InvalidOperationException("无法取得 Dock 窗口消息源。");
-        _callbackMessage = DockNativeMethods.RegisterWindowMessageW(
-            $"BingLan.Dock.AppBar.{Environment.ProcessId}");
-        _taskbarCreatedMessage = DockNativeMethods.RegisterWindowMessageW("TaskbarCreated");
-        _deferredPosition = new DispatcherTimer(
-            AppBarPositionGuard.DeferredDelay,
-            DispatcherPriority.Background,
-            (_, _) =>
-            {
-                _deferredPosition!.Stop();
-                if (!_disposed)
-                {
-                    if (_refreshNativeTaskbarLayout)
-                    {
-                        _refreshNativeTaskbarLayout = false;
-                        InvalidateNativeTaskbarLayout();
-                    }
-                    if (IsMonitorSnapshotStale())
-                    {
-                        NotifyEnvironmentChanged();
-                    }
-                    else
-                    {
-                        Position();
-                    }
-                }
-            },
-            window.Dispatcher);
-        _deferredPosition.Stop();
         _displaySettleTimer = new DispatcherTimer(
             DisplaySettleDelay,
             DispatcherPriority.Background,
@@ -102,48 +42,14 @@ internal sealed class DockAppBarController : IDisposable
             },
             window.Dispatcher);
         _displaySettleTimer.Stop();
-        _reserveRetryTimer = new DispatcherTimer(
-            TransientReserveRetryDelay,
-            DispatcherPriority.Background,
-            (_, _) =>
-            {
-                _reserveRetryTimer!.Stop();
-                if (!_disposed && _reserveWorkArea)
-                {
-                    if (!_reservation.IsRegistered)
-                    {
-                        Dispatch(_reservation.Apply(true));
-                    }
-                    Position();
-                }
-            },
-            window.Dispatcher);
-        _reserveRetryTimer.Stop();
-        _source.AddHook(WindowProc);
     }
 
-    internal event Action? EnvironmentChanged;
-
-    internal event Action? ExplorerRestarted;
-
-    internal event Action? ExplorerNotified;
-
     internal event Action? FullScreenAppNotified;
-
-    internal PixelRect Bounds { get; private set; }
-
-    internal DockEdge Edge => _edge;
-
-    internal bool IsReserved => _reservation.IsRegistered;
 
     internal string DescribeLayout() =>
         $"{_edge} 位置={Describe(Bounds)} 预留={(IsReserved ? Describe(_reservedStrip) : "无")} 恢复中={IsRecovering}";
 
-    internal bool IsFullScreenDetected => _fullScreenDetected;
-
     internal bool IsRecovering => _explorerRecovering || _transientRecovering;
-
-    internal MonitorSnapshot? Monitor => _monitor;
 
     /// <summary>
     /// While the dock is expanded beside its handle, this overrides where Position
@@ -250,7 +156,7 @@ internal sealed class DockAppBarController : IDisposable
             Position();
             if (monitorChanged)
             {
-                StartupLog.Write($"Dock 已按新显示器摆放：Dock {Describe(Bounds)}，预留 {(_reservation.IsRegistered ? Describe(_reservedStrip) : "无")}，工作区 {Describe(GetLiveWorkingArea(monitor))}");
+                StartupLog.Write($"Dock 已按新显示器摆放：Dock {Describe(Bounds)}，预留 {(_reservation.IsRegistered ? Describe(_reservedStrip) : "无")}，工作区 {Describe(MonitorCatalog.GetLiveWorkingArea(monitor))}");
             }
         }
         finally
@@ -259,51 +165,77 @@ internal sealed class DockAppBarController : IDisposable
         }
     }
 
-    public void Dispose()
+    public override void Dispose()
     {
         if (_disposed)
         {
             return;
         }
-        _recoveryGeneration++;
         _explorerRecovering = false;
-        _transientRecovering = false;
-        _consecutiveReserveFailures = 0;
-        _deferredPosition.Stop();
-        _reserveRetryTimer.Stop();
         _displaySettleTimer.Stop();
-        Dispatch(_reservation.Release());
-        _source.RemoveHook(WindowProc);
-        _disposed = true;
+        base.Dispose();
     }
 
-    private void Dispatch(IReadOnlyList<AppBarMessage> messages)
+    // A reserved dock behaves like the taskbar: above normal windows, below a
+    // full-screen app. A smart-hide dock is only on top while it is shown.
+    private protected override bool StaysBelowWindows => _reservation.IsRegistered && _fullScreenDetected;
+
+    private protected override DispatcherPriority ExplorerRecoveryPriority => DispatcherPriority.Normal;
+
+    // 延迟定位时先核对显示器快照是否过时，过时则按当前显示器整体重排。
+    private protected override void PositionDeferred()
     {
-        foreach (var message in messages)
+        if (IsMonitorSnapshotStale())
         {
-            _positionGuard.Reset();
-            _workAreaCheck.Reset();
-            var data = CreateData();
-            if (message == AppBarMessage.Register)
-            {
-                data.CallbackMessage = _callbackMessage;
-                if (DockNativeMethods.SHAppBarMessage(DockNativeMethods.AbmNew, ref data) == 0)
-                {
-                    _reservation.MarkRegisterFailed();
-                }
-                else
-                {
-                    _explorerRecovering = false;
-                }
-            }
-            else
-            {
-                DockNativeMethods.SHAppBarMessage(DockNativeMethods.AbmRemove, ref data);
-            }
+            NotifyEnvironmentChanged();
+        }
+        else
+        {
+            Position();
         }
     }
 
-    private void Position()
+    private protected override void OnRegistered() => _explorerRecovering = false;
+
+    private protected override void OnTaskbarCreated() => _explorerRecovering = _reserveWorkArea;
+
+    private protected override void OnExplorerRecoveryEnded() => _explorerRecovering = false;
+
+    private protected override void OnShellNotice(int notice)
+    {
+        switch (notice)
+        {
+            case DockNativeMethods.AbnPosChanged:
+                UiDiagnostics.Hit(UiActivity.AppBarNotice);
+                break;
+            case DockNativeMethods.AbnFullScreenApp:
+                _window.Dispatcher.BeginInvoke(
+                    DispatcherPriority.Input,
+                    () =>
+                    {
+                        if (!_disposed)
+                        {
+                            FullScreenAppNotified?.Invoke();
+                        }
+                    });
+                break;
+        }
+    }
+
+    private protected override void OnDisplayChanged()
+    {
+        _displaySettleTimer.Stop();
+        _displaySettleTimer.Start();
+    }
+
+    private protected override void NotifyAppBar(uint message, nint parameter)
+    {
+        // A synchronous call into Explorer; a stall right after this mark waited on it.
+        UiDiagnostics.Hit(UiActivity.AppBarNotifyExplorer);
+        base.NotifyAppBar(message, parameter);
+    }
+
+    private protected override void Position()
     {
         if (_monitor is null || _positioning || _shellProbePending)
         {
@@ -356,10 +288,10 @@ internal sealed class DockAppBarController : IDisposable
                 {
                     _window.Dispatcher.BeginInvoke(
                         DispatcherPriority.Background,
-                        () => EnvironmentChanged?.Invoke());
+                        RaiseEnvironmentChanged);
                 }
 
-                var workArea = GetLiveWorkingArea(_monitor);
+                var workArea = MonitorCatalog.GetLiveWorkingArea(_monitor);
                 var fallbackArea = workArea.HasArea ? workArea : _monitor.Bounds;
                 var maxFallbackThickness = DockEdgeRules.IsVertical(_edge)
                     ? fallbackArea.Width
@@ -374,7 +306,7 @@ internal sealed class DockAppBarController : IDisposable
             var safeCrossArea = DockEdgeRules.IsVertical(_edge)
                 ? DockEdgeRules.ComputeSafeVerticalBounds(
                     _monitor.Bounds,
-                    GetLiveWorkingArea(_monitor),
+                    MonitorCatalog.GetLiveWorkingArea(_monitor),
                     nativeSafeArea,
                     _topBarReservedBottomPx)
                 : nativeSafeArea;
@@ -434,27 +366,9 @@ internal sealed class DockAppBarController : IDisposable
             requestBase = requestBase with { Top = topLimit };
         }
         var requested = DockGeometry.Calculate(requestBase, _edge, requestedThickness);
-        var data = CreateData();
-        data.Edge = (uint)_edge;
-        data.Rectangle = ToNative(requested);
-        if (DockNativeMethods.SHAppBarMessage(DockNativeMethods.AbmQueryPos, ref data) == 0)
+        if (!TryQueryStrip(requested, out var data))
         {
-            // Explorer may silently drop an AppBar registration (for example across
-            // monitor changes or shell hiccups); try registering once before falling back.
-            _reservation.ResetRegistration();
-            Dispatch(_reservation.Apply(true));
-            if (!_reservation.IsRegistered)
-            {
-                return null;
-            }
-
-            data = CreateData();
-            data.Edge = (uint)_edge;
-            data.Rectangle = ToNative(requested);
-            if (DockNativeMethods.SHAppBarMessage(DockNativeMethods.AbmQueryPos, ref data) == 0)
-            {
-                return null;
-            }
+            return null;
         }
 
         var queried = ToPixel(data.Rectangle);
@@ -468,7 +382,7 @@ internal sealed class DockAppBarController : IDisposable
         // notify the other AppBars and invite them to answer in kind — unless the
         // work area shows Explorer reserving more than that strip.
         var (workAreaEdge, stripInnerEdge) = DockEdgeRules.WorkAreaEdgesForCheck(
-            GetLiveWorkingArea(monitor),
+            MonitorCatalog.GetLiveWorkingArea(monitor),
             adjusted,
             _edge);
         var stripChanged = _positionGuard.NeedsSubmit(adjusted);
@@ -498,7 +412,7 @@ internal sealed class DockAppBarController : IDisposable
 
             _positionGuard.Submitted(adjusted);
             _reservedStrip = actual;
-            ExplorerNotified?.Invoke();
+            RaiseExplorerNotified();
         }
 
         return AppBarReservationState.IsValidStrip(_reservedStrip, monitor.Bounds, thicknessPixels, _edge)
@@ -506,277 +420,5 @@ internal sealed class DockAppBarController : IDisposable
             : null;
     }
 
-    private nint WindowProc(nint hwnd, int message, nint wParam, nint lParam, ref bool handled)
-    {
-        if (_disposed)
-        {
-            return 0;
-        }
-
-        if ((uint)message == _taskbarCreatedMessage)
-        {
-            InvalidateNativeTaskbarLayout();
-            _shellProbePending = true;
-            _explorerRecovering = _reserveWorkArea;
-            _transientRecovering = false;
-            _consecutiveReserveFailures = 0;
-            _reserveRetryTimer.Stop();
-            _deferredPosition.Stop();
-            _reservation.ResetRegistration();
-            _positionGuard.Reset();
-            _workAreaCheck.Reset();
-            var recoveryGeneration = ++_recoveryGeneration;
-            _window.Dispatcher.BeginInvoke(
-                DispatcherPriority.Normal,
-                () => _ = RecoverAfterExplorerRestartAsync(recoveryGeneration));
-            return 0;
-        }
-
-        if ((uint)message == _callbackMessage)
-        {
-            switch ((int)wParam)
-            {
-                case DockNativeMethods.AbnPosChanged:
-                    UiDiagnostics.Hit(UiActivity.AppBarNotice);
-                    if (IsMonitorSnapshotStale())
-                    {
-                        _window.Dispatcher.BeginInvoke(
-                            DispatcherPriority.Background,
-                            NotifyEnvironmentChanged);
-                    }
-                    else if (_positionGuard.TryHandleNow(Environment.TickCount64))
-                    {
-                        DeferShellCallback(Position);
-                    }
-                    else if (!_deferredPosition.IsEnabled)
-                    {
-                        _deferredPosition.Start();
-                    }
-                    break;
-                case DockNativeMethods.AbnFullScreenApp:
-                    _window.Dispatcher.BeginInvoke(
-                        DispatcherPriority.Input,
-                        () =>
-                        {
-                            if (!_disposed)
-                            {
-                                FullScreenAppNotified?.Invoke();
-                            }
-                        });
-                    break;
-            }
-            return 0;
-        }
-
-        switch (message)
-        {
-            case DockNativeMethods.WmActivate when _reservation.IsRegistered:
-                var activationState = (ushort)(wParam.ToInt64() & 0xFFFF);
-                DeferShellCallback(() => NotifyAppBar(
-                    DockNativeMethods.AbmActivate,
-                    activationState != DockNativeMethods.WaInactive ? 1 : 0));
-                break;
-            case DockNativeMethods.WmWindowPosChanged
-                when AppBarPositionGuard.ShouldNotifyWindowPosChanged(
-                    _reservation.IsRegistered,
-                    _positioning,
-                    _updatingLayer,
-                    IsZOrderOnlyWindowPosChanged(lParam)):
-                DeferShellCallback(() => NotifyAppBar(DockNativeMethods.AbmWindowPosChanged, 0));
-                break;
-            // A work-area change can leave Explorer holding a stale strip for the dock;
-            // Position compares the two once things settle.
-            case NativeMethods.WmSettingChange
-                when wParam == NativeMethods.SpiSetWorkArea && !_reservation.IsRegistered:
-                _window.Dispatcher.BeginInvoke(DispatcherPriority.Background,
-                    NotifyEnvironmentChanged);
-                break;
-            case NativeMethods.WmSettingChange
-                when wParam == NativeMethods.SpiSetWorkArea
-                    && _reservation.IsRegistered:
-                _refreshNativeTaskbarLayout = true;
-                // 延迟定位时会先核对显示器快照是否过时，过时则按当前显示器整体重排。
-                if (!_deferredPosition.IsEnabled)
-                {
-                    _deferredPosition.Start();
-                }
-                break;
-            case DockNativeMethods.WmDisplayChange:
-            case DockNativeMethods.WmDpiChanged:
-                _window.Dispatcher.BeginInvoke(
-                    DispatcherPriority.Background,
-                    NotifyEnvironmentChanged);
-                _displaySettleTimer.Stop();
-                _displaySettleTimer.Start();
-                break;
-        }
-
-        return 0;
-    }
-
-    private bool IsMonitorSnapshotStale() =>
-        _monitor is not null
-        && AppBarReservationState.IsSnapshotStale(
-            _monitor.DeviceName,
-            _monitor.Bounds,
-            _monitor.Dpi,
-            MonitorCatalog.GetAll().Select(candidate => (candidate.DeviceName, candidate.Bounds, candidate.Dpi)));
-
     private static string Describe(PixelRect rect) => $"({rect.Left},{rect.Top})-({rect.Right},{rect.Bottom})";
-
-    private async Task RecoverAfterExplorerRestartAsync(int recoveryGeneration)
-    {
-        var shellResponsive = false;
-        try
-        {
-            for (var attempt = 1; attempt <= ExplorerRecoveryAttemptCount; attempt++)
-            {
-                if (_disposed || recoveryGeneration != _recoveryGeneration)
-                {
-                    return;
-                }
-
-                shellResponsive = await Task.Run(TaskbarAdapter.IsTaskbarResponsive);
-                if (_disposed || recoveryGeneration != _recoveryGeneration)
-                {
-                    return;
-                }
-                if (shellResponsive)
-                {
-                    if (!_reserveWorkArea)
-                    {
-                        break;
-                    }
-                    Dispatch(_reservation.Apply(true));
-                    if (_reservation.IsRegistered)
-                    {
-                        break;
-                    }
-                }
-
-                if (attempt < ExplorerRecoveryAttemptCount)
-                {
-                    await Task.Delay(ExplorerRecoveryDelay);
-                }
-            }
-        }
-        finally
-        {
-            if (recoveryGeneration == _recoveryGeneration)
-            {
-                _shellProbePending = false;
-                _explorerRecovering = false;
-            }
-        }
-
-        if (_disposed || recoveryGeneration != _recoveryGeneration || !shellResponsive)
-        {
-            return;
-        }
-
-        InvalidateNativeTaskbarLayout();
-        Position();
-        ExplorerRestarted?.Invoke();
-    }
-
-    private void InvalidateNativeTaskbarLayout()
-    {
-        if (_monitor is not null)
-        {
-            TaskbarEdgeGuard.InvalidateNativeTaskbarLayout(_monitor.Bounds);
-        }
-    }
-
-    private void NotifyEnvironmentChanged()
-    {
-        if (_disposed) return;
-        InvalidateNativeTaskbarLayout();
-        EnvironmentChanged?.Invoke();
-    }
-
-    internal static PixelRect GetLiveWorkingArea(MonitorSnapshot monitor) =>
-        MonitorCatalog.GetAll()
-            .FirstOrDefault(candidate => string.Equals(
-                candidate.DeviceName,
-                monitor.DeviceName,
-                StringComparison.OrdinalIgnoreCase))?
-            .WorkingArea
-        ?? monitor.WorkingArea;
-
-    private void NotifyAppBar(uint message, nint parameter)
-    {
-        // A synchronous call into Explorer; a stall right after this mark waited on it.
-        UiDiagnostics.Hit(UiActivity.AppBarNotifyExplorer);
-        var data = CreateData();
-        data.Parameter = parameter;
-        DockNativeMethods.SHAppBarMessage(message, ref data);
-        ExplorerNotified?.Invoke();
-    }
-
-    private void DeferShellCallback(Action action)
-    {
-        var generation = _recoveryGeneration;
-        _window.Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
-        {
-            if (!_disposed && generation == _recoveryGeneration && _reservation.IsRegistered)
-            {
-                action();
-            }
-        });
-    }
-
-    private static bool IsZOrderOnlyWindowPosChanged(nint lParam)
-    {
-        if (lParam == 0)
-        {
-            return false;
-        }
-        return AppBarPositionGuard.IsZOrderOnlyWindowPosFlags(
-            Marshal.PtrToStructure<NativeMethods.WindowPos>(lParam).Flags);
-    }
-
-    internal void EnsureLayer() => UpdateWindowLayer();
-
-    // A reserved dock behaves like the taskbar: above normal windows, below a
-    // full-screen app. A smart-hide dock is only on top while it is shown.
-    private void UpdateWindowLayer()
-    {
-        var insertAfter = _reservation.IsRegistered && _fullScreenDetected
-            ? DockNativeMethods.HwndBottom
-            : DockNativeMethods.HwndTopmost;
-        var previous = _updatingLayer;
-        _updatingLayer = true;
-        try
-        {
-            NativeMethods.SetWindowPos(
-                _handle,
-                insertAfter,
-                0,
-                0,
-                0,
-                0,
-                NativeMethods.SwpNoMove | NativeMethods.SwpNoSize | NativeMethods.SwpNoActivate);
-        }
-        finally
-        {
-            _updatingLayer = previous;
-        }
-    }
-
-    private DockNativeMethods.AppBarData CreateData() => new()
-    {
-        Size = (uint)Marshal.SizeOf<DockNativeMethods.AppBarData>(),
-        Window = _handle
-    };
-
-    private static DockNativeMethods.NativeRect ToNative(PixelRect rectangle) => new()
-    {
-        Left = rectangle.Left,
-        Top = rectangle.Top,
-        Right = rectangle.Right,
-        Bottom = rectangle.Bottom
-    };
-
-    private static PixelRect ToPixel(DockNativeMethods.NativeRect rectangle) =>
-        new(rectangle.Left, rectangle.Top, rectangle.Right, rectangle.Bottom);
 }

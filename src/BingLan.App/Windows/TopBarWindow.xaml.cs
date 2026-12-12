@@ -542,7 +542,7 @@ public sealed partial class TopBarWindow : Window
             requestsReservation,
             _appBar is { IsReserved: true, Edge: DockEdge.Top },
             _monitor.Bounds,
-            DockAppBarController.GetLiveWorkingArea(_monitor),
+            MonitorCatalog.GetLiveWorkingArea(_monitor),
             nativeTopEdgeOccupied: _nativeTaskbar?.Edge == DockEdge.Top);
         if (reserve || wasReserved)
         {
@@ -592,7 +592,7 @@ public sealed partial class TopBarWindow : Window
         !_closing && _appBar is { IsReserved: true, Edge: DockEdge.Top } bar
             && bar.Monitor?.MonitorHandle == monitor.MonitorHandle
             && bar.Bounds.Bottom > monitor.Bounds.Top
-            && TopBarReserveRules.IsWorkAreaReserved(DockAppBarController.GetLiveWorkingArea(monitor), bar.Bounds)
+            && TopBarReserveRules.IsWorkAreaReserved(MonitorCatalog.GetLiveWorkingArea(monitor), bar.Bounds)
             ? bar.Bounds.Bottom
             : null;
 
@@ -3108,7 +3108,7 @@ public sealed partial class TopBarWindow : Window
                 rows.Children.Add(row);
             }
             var availableHeight = _monitor is { } monitor
-                ? DockAppBarController.GetLiveWorkingArea(monitor).Height / (monitor.Dpi / 96d) - 140d : 300d;
+                ? MonitorCatalog.GetLiveWorkingArea(monitor).Height / (monitor.Dpi / 96d) - 140d : 300d;
             panel.Children.Add(new ScrollViewer
             {
                 MaxHeight = Math.Clamp(availableHeight, 48d, 300d),
@@ -5149,7 +5149,7 @@ public sealed partial class TopBarWindow : Window
         var isTopmost = (exStyle & NativeMethods.WsExTopmost) != 0;
         var hasOwner = NativeMethods.GetWindow(window, NativeMethods.GwOwner) != 0;
         var windowRect = new PixelRect(nativeRect.Left, nativeRect.Top, nativeRect.Right, nativeRect.Bottom);
-        var workArea = BingLan.App.Dock.DockAppBarController.GetLiveWorkingArea(monitor);
+        var workArea = MonitorCatalog.GetLiveWorkingArea(monitor);
         var nudged = TopBarReserveRules.ComputeNudgedWindowRect(
             visibleBounds,
             windowRect,
