@@ -113,6 +113,14 @@ jobs:
             throw '安装文件保护测试未完成，请检查测试日志。'
           }
 
+      - name: 从正式版升级并验证启动与数据迁移
+        timeout-minutes: 5
+        shell: pwsh
+        env:
+          BINGLAN_RELEASE_VERSION: ${{ steps.version.outputs.version }}
+          BINGLAN_TEST_RUNNER: ${{ runner.environment }}
+        run: ./installer/tests/Upgrade.ps1
+
       - name: 生成 SHA256SUMS.txt
         shell: pwsh
         env:

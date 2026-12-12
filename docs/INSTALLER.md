@@ -5,29 +5,29 @@
 推送版本标签后由 GitHub Actions（`.github/workflows/release.yml`）在 Windows 云端机器上构建、运行全部五套测试（含会创建真实窗口的三套）、打包，并建立带四个文件（安装包、小安装包、免安装包、`SHA256SUMS.txt`）的草稿 Release：
 
 ```powershell
-git tag v1.2.0
-git push origin v1.2.0
+git tag v1.3.0
+git push origin v1.3.0
 ```
 
-标签构建的附件保留 30 天。重试发布作业会核对同标签草稿的附件并补齐缺失文件。补写发布说明后可运行 `gh release edit v1.2.0 --notes-file <说明文件> --draft=false` 正式发布。在 Actions 页面手动运行“发布”并填写版本号，可运行测试并生成试用包，构建附件保留 3 天。
+标签构建的附件保留 30 天。重试发布作业会核对同标签草稿的附件并补齐缺失文件。补写发布说明后可运行 `gh release edit v1.3.0 --notes-file <说明文件> --draft=false` 正式发布。在 Actions 页面手动运行“发布”并填写版本号，可运行测试并生成试用包，构建附件保留 3 天。
 
 ## 构建
 
 ```powershell
-pwsh -NoProfile -File .\installer\build.ps1 -Version 1.2.0
+pwsh -NoProfile -File .\installer\build.ps1 -Version 1.3.0
 ```
 
-输出 `installer\bin\BingLan-Setup-1.2.0.exe` 和免安装包 `installer\bin\BingLan-1.2.0-portable.zip`。脚本先把应用发布为 win-x64 自包含程序（附带 .NET 运行时，只保留中文和英文资源），再用 Inno Setup 打包为按用户安装的安装程序，并把同一份发布输出压成免安装 zip。构建还需要 .NET 10 SDK、PowerShell 7、Visual Studio 2022 C++ x64 工具链和 Windows SDK。自有任务栏与 Dock 玻璃原生 DLL 随发布输出进入安装包。
+输出 `installer\bin\BingLan-Setup-1.3.0.exe` 和免安装包 `installer\bin\BingLan-1.3.0-portable.zip`。脚本先把应用发布为 win-x64 自包含程序（附带 .NET 运行时，只保留中文和英文资源），再用 Inno Setup 打包为按用户安装的安装程序，并把同一份发布输出压成免安装 zip。构建还需要 .NET 10 SDK、PowerShell 7、Visual Studio 2022 C++ x64 工具链和 Windows SDK。自有任务栏与 Dock 玻璃原生 DLL 随发布输出进入安装包。
 
 脚本优先使用 PATH 中的 `ISCC.exe`，也会检查 Inno Setup 6 和 7 的默认安装目录。可运行 `winget install JRSoftware.InnoSetup --scope user` 安装。若缺少简体中文语言文件，从 [istrans 页面](https://jrsoftware.org/files/istrans/) 下载 `ChineseSimplified.isl` 并放入安装目录的 `Languages\` 下。
 
 ## 小安装包
 
 ```powershell
-pwsh -NoProfile -File .\installer\build.ps1 -Version 1.2.0 -Online
+pwsh -NoProfile -File .\installer\build.ps1 -Version 1.3.0 -Online
 ```
 
-输出 `installer\bin\BingLan-OnlineSetup-1.2.0.exe`（约 5.5 MB），程序文件与轻量便携包相同，不含 .NET 运行时。构建时从微软 .NET 10 发布元数据取最新 Windows Desktop Runtime x64 安装程序的下载地址，下载一次并按元数据的 SHA-512 核对，再把地址与 SHA-256 编进安装程序。
+输出 `installer\bin\BingLan-OnlineSetup-1.3.0.exe`（约 5.5 MB），程序文件与轻量便携包相同，不含 .NET 运行时。构建时从微软 .NET 10 发布元数据取最新 Windows Desktop Runtime x64 安装程序的下载地址，下载一次并按元数据的 SHA-512 核对，再把地址与 SHA-256 编进安装程序。
 
 - 电脑已有 .NET 10 桌面运行库时，行为与安装包相同，不需要管理员权限。
 - 缺少运行库时，交互安装先说明需要下载约 55 MB 并请求管理员权限，经用户确认后从微软下载、按 SHA-256 校验，再以管理员身份运行微软的安装程序（`/install /passive /norestart`）。用户拒绝提权、下载或安装失败时停止，并建议改用完整安装包。
@@ -43,10 +43,10 @@ ZIP 包含程序文件、`使用说明.md` 和 `字体许可`，解压后运行 
 ### 轻量便携包
 
 ```powershell
-pwsh -NoProfile -File .\installer\build.ps1 -Version 1.2.0 -FrameworkDependentPortable
+pwsh -NoProfile -File .\installer\build.ps1 -Version 1.3.0 -FrameworkDependentPortable
 ```
 
-生成 `installer\bin\BingLan-1.2.0-portable-framework-dependent.zip`。此构建使用 .NET 10 SDK 和原生组件的构建工具。安装 [.NET 10 Windows Desktop Runtime x64](https://dotnet.microsoft.com/download/dotnet/10.0) 后，可解压并运行 `BingLan.exe`。
+生成 `installer\bin\BingLan-1.3.0-portable-framework-dependent.zip`。此构建使用 .NET 10 SDK 和原生组件的构建工具。安装 [.NET 10 Windows Desktop Runtime x64](https://dotnet.microsoft.com/download/dotnet/10.0) 后，可解压并运行 `BingLan.exe`。
 
 ## 安装程序行为
 
@@ -65,7 +65,9 @@ pwsh -NoProfile -File .\installer\build.ps1 -Version 1.2.0 -FrameworkDependentPo
 
 应用内更新最多等待 60 秒确认新版完成异步启动并短时运行，确认后清理旧程序备份。启动未确认时，安装器保留新版与旧程序备份，显示重新启动和覆盖安装的恢复方式，退出码为 11。新版启动可能已迁移个人数据，启动未确认时不自动切回旧程序。该确认用于检查本次启动，长期稳定性另行验收。
 
-发布流程在完整包和小安装包构建后编译并运行 `installer/tests/PackageMaintenance.iss`。测试使用完整包的实际程序文件和小安装包的运行库清单，在临时目录里验证同名冲突、二次校验、安装中断回退、根目录与子目录文档保留。旧版应用内点击更新、系统注册及启动恢复仍需在隔离的 Windows 环境中验收。
+发布流程在完整包和小安装包构建后编译并运行 `installer/tests/PackageMaintenance.iss`。测试使用完整包的实际程序文件和小安装包的运行库清单，在临时目录里验证同名冲突、二次校验、安装中断回退、根目录与子目录文档保留。
+
+`installer/tests/Upgrade.ps1` 仅在 GitHub 托管的 Windows 运行器中执行。它校验并安装正式版 v1.2.0，运行旧版后按应用内更新参数启动候选安装包，检查启动确认、重开、配置迁移、便签、提醒、收纳盒映射和源文件哈希。检查更新按钮与线上下载入口单独验证。
 
 更新安装日志保存在 `%LOCALAPPDATA%\BingLanWidgets\update-install-*.log`，启动与异常记录分别在同目录的 `startup.log`、`crash.log`。诊断包只附带 `update-status.log` 中固定的安装结果，原始安装日志可能包含文件路径和命令行，保留在本机。启动未确认的程序备份保留在 `%LOCALAPPDATA%\BingLan-Rollback-*`，排查结束后可手动清理。
 

@@ -6,7 +6,7 @@
 
 **Manage desktop info cards, to-dos, file groups, a dock, and the taskbar on Windows 11 from one lightweight app.**
 
-[Website & Demo](https://binglan.win) · [Download v1.2.0](https://github.com/keros68/binglan/releases/tag/v1.2.0) · [User Guide (ZH)](docs/USER-GUIDE.md) · [Development (ZH)](docs/DEVELOPMENT.md) · [简体中文](README.md)
+[Website & Demo](https://binglan.win) · [Download v1.3.0](https://github.com/keros68/binglan/releases/tag/v1.3.0) · [User Guide (ZH)](docs/USER-GUIDE.md) · [Development (ZH)](docs/DEVELOPMENT.md) · [简体中文](README.md)
 
 </div>
 
@@ -25,6 +25,8 @@ BingLan Desktop (冰蓝桌面) is a .NET 10 / WPF app that provides desktop card
 - **File groups**: sort desktop files and apps by type into boxes that fold, dock to screen edges, or merge into stacked sections or tabs, with image thumbnails; a box can also show a folder's contents and follow its changes; right-click to open a file with another app; native desktop icons can be hidden. Only paths are recorded; originals are never moved.
 - **Dock & Overview Card**: pin apps and folders, see running state and window thumbnails, smart hide; an optional control center at either end of the Dock (WLAN, Bluetooth, live volume, brightness, shutdown timer, tray icons) and widgets (music, weather, date, CPU, network speed, tray and time), off by default; the Overview Card (`Ctrl+Alt+F`) gathers app categories, favorite folders, and local search; an optional resident card keeps an app icon board on the desktop (off by default).
 - **Top bar & taskbar**: the top bar shows volume, battery, network, IME, peripheral battery, and optional now-playing information. The layout editor lets you show or hide the BingLan menu button on the left. The taskbar can be transparent, blurred, smart-hidden, or fully hidden. On Windows 11 x64, the Dock and top bar show pinned and hidden tray icons together.
+- **Window switching** lets each Dock show windows from its own monitor. An optional Recent Windows button previews up to six windows.
+- **Timer reminders** support check-ins and independent cycles of up to 30 days per reminder. Automatic starts are optional and respect quiet hours.
 - **Appearance & settings**: light glass, dark glass, and clear materials, per-monitor layouts, theme export without personal data, and settings search (`Ctrl+F`).
 
 See the [User Guide (Chinese)](docs/USER-GUIDE.md) for full details.
@@ -40,7 +42,7 @@ See the [User Guide (Chinese)](docs/USER-GUIDE.md) for full details.
 ## Download & quick start
 
 - **Website**: **[binglan.win](https://binglan.win)** (direct mirror downloads for installer and portable builds).
-- **GitHub Releases**: [v1.2.0](https://github.com/keros68/binglan/releases/tag/v1.2.0) · [Installer](https://github.com/keros68/binglan/releases/download/v1.2.0/BingLan-Setup-1.2.0.exe) · [Portable](https://github.com/keros68/binglan/releases/download/v1.2.0/BingLan-1.2.0-portable.zip) · [Online installer](https://github.com/keros68/binglan/releases/download/v1.2.0/BingLan-OnlineSetup-1.2.0.exe) · `SHA256SUMS.txt`
+- **GitHub Releases**: [v1.3.0](https://github.com/keros68/binglan/releases/tag/v1.3.0) · [Installer](https://github.com/keros68/binglan/releases/download/v1.3.0/BingLan-Setup-1.3.0.exe) · [Portable](https://github.com/keros68/binglan/releases/download/v1.3.0/BingLan-1.3.0-portable.zip) · [Online installer](https://github.com/keros68/binglan/releases/download/v1.3.0/BingLan-OnlineSetup-1.3.0.exe) · `SHA256SUMS.txt`
 
 1. **Install or extract**: the installer installs per-user without admin rights; the portable ZIP runs directly via `BingLan.exe`. Both bundle the .NET runtime and are not code-signed yet, so Windows prompts on first run. From 1.2.0 there is also a small online installer, `BingLan-OnlineSetup-x.y.z.exe` (about 6 MB, no bundled .NET runtime): if the .NET 10 Desktop Runtime is missing, it downloads it from Microsoft and asks once for administrator rights to install it.
 2. **Configure**: on first launch, a short guide sets the desktop scheme, card material, and weather city; open Settings later from the tray icon or any card's right-click menu.
@@ -62,7 +64,7 @@ Requires the .NET 10 SDK and PowerShell 7; packaging also needs Inno Setup 6 and
 ```powershell
 dotnet build .\BingLan.slnx -c Release
 dotnet run --project .\tests\BingLan.SmokeTests\BingLan.SmokeTests.csproj -c Release
-pwsh -NoProfile -File .\installer\build.ps1 -Version 1.2.0
+pwsh -NoProfile -File .\installer\build.ps1 -Version 1.3.0
 ```
 
 See [Development notes (Chinese)](docs/DEVELOPMENT.md) and [Installer guide (Chinese)](docs/INSTALLER.md) for details.
