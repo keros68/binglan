@@ -97,11 +97,11 @@ var
   UpdateStartupFailed: Boolean;
   UpdateAttempted: Boolean;
 
-function CreateEvent(SecurityAttributes: NativeInt; ManualReset, InitialState: Boolean; Name: String): NativeInt;
+function CreateEvent(SecurityAttributes: THandle; ManualReset, InitialState: Boolean; Name: String): THandle;
   external 'CreateEventW@kernel32.dll stdcall';
-function WaitForSingleObject(Handle: NativeInt; Milliseconds: LongWord): LongWord;
+function WaitForSingleObject(Handle: THandle; Milliseconds: LongWord): LongWord;
   external 'WaitForSingleObject@kernel32.dll stdcall';
-function CloseHandle(Handle: NativeInt): Boolean;
+function CloseHandle(Handle: THandle): Boolean;
   external 'CloseHandle@kernel32.dll stdcall';
 
 procedure WriteUpdateStatus(const Status: String);
@@ -414,7 +414,7 @@ end;
 function ReopenAndConfirmUpdate(): Boolean;
 var
   EventName: String;
-  ReadyEvent: NativeInt;
+  ReadyEvent: THandle;
   ResultCode, I: Integer;
   Progress: TOutputProgressWizardPage;
 begin
