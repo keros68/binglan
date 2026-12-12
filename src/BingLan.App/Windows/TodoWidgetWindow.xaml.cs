@@ -1213,8 +1213,7 @@ public partial class TodoWidgetWindow : WidgetWindowBase
         var centerX = (native.Left + native.Right) / 2;
         var centerY = (native.Top + native.Bottom) / 2;
         return monitors.FirstOrDefault(candidate =>
-                centerX >= candidate.Bounds.Left && centerX < candidate.Bounds.Right
-                && centerY >= candidate.Bounds.Top && centerY < candidate.Bounds.Bottom)
+                candidate.Bounds.ContainsPoint(centerX, centerY))
             ?? monitors.FirstOrDefault(candidate => candidate.IsPrimary)
             ?? monitors[0];
     }

@@ -54,7 +54,10 @@ internal static class WindowScreenRecovery
     internal static event Action? LayoutChanged;
 
     internal static string CurrentLayout() =>
-        DisplayLayoutRules.Key(MonitorCatalog.GetAll().Select(monitor => (monitor.Bounds, monitor.Dpi)));
+        LayoutKey(MonitorCatalog.GetAll());
+
+    private static string LayoutKey(IReadOnlyList<MonitorSnapshot> monitors) =>
+        DisplayLayoutRules.Key(monitors.Select(monitor => (monitor.Bounds, monitor.Dpi)));
 
     // The original resolution can return before Windows has finished moving HWNDs.
     // Keep writes suspended through that interval, even when the key matches again.
@@ -67,7 +70,7 @@ internal static class WindowScreenRecovery
     internal static bool SettleLayout(string? expectedLayout = null)
     {
         var monitors = MonitorCatalog.GetAll();
-        var key = DisplayLayoutRules.Key(monitors.Select(monitor => (monitor.Bounds, monitor.Dpi)));
+        var key = LayoutKey(monitors);
         if (monitors.Count == 0 || (expectedLayout is not null && key != expectedLayout))
         {
             return false;
@@ -100,21 +103,14 @@ internal static class WindowScreenRecovery
     /// </summary>
     internal static bool RememberLayout(Window window, WindowPlacement placement, PixelRect? bounds = null)
     {
-        if (_layoutChangeRaised)
-        {
-            if (_waitingForMonitors) NotifyLayoutChangedIfNeeded();
-            return false;
-        }
-        if (_settledLayout is null)
-        {
-            return true;
-        }
-
-        var layout = CurrentLayout();
-        if (layout != _settledLayout)
+        if (IsLayoutTransitioning())
         {
             NotifyLayoutChangedIfNeeded(displayMessage: true);
             return false;
+        }
+        if (_settledLayout is not { } layout)
+        {
+            return true;
         }
 
         if (bounds is { } spot)
@@ -270,8 +266,7 @@ internal static class WindowScreenRecovery
                     var topCenterX = (card.Left + card.Right) / 2;
                     var hostArea = workAreas.FirstOrDefault(area =>
                         area.HasArea
-                        && topCenterX >= area.Left && topCenterX < area.Right
-                        && card.Top >= area.Top && card.Top < area.Bottom);
+                        && area.ContainsPoint(topCenterX, card.Top));
                     if (hostArea.HasArea && card.Bottom > hostArea.Bottom)
                     {
                         return PlacementResolver.FitExpandedWithinWorkArea(
@@ -331,17 +326,15 @@ internal static class WindowScreenRecovery
         var x = home.Left + home.Width / 2;
         var y = home.Top + home.Height / 2;
         var source = _settledMonitors.FirstOrDefault(monitor =>
-            x >= monitor.Bounds.Left && x < monitor.Bounds.Right
-            && y >= monitor.Bounds.Top && y < monitor.Bounds.Bottom);
+            monitor.Bounds.ContainsPoint(x, y));
         if (source is null)
         {
             return null;
         }
         var target = monitors.FirstOrDefault(monitor => monitor.DeviceName == source.DeviceName)
             ?? monitors.FirstOrDefault(monitor => monitor.IsPrimary) ?? monitors[0];
-        var relative = new WindowPlacement();
-        ScreenProfileAccessor.RecordMonitorLocalPlacement(relative, home, source.WorkingArea, source.Dpi);
-        return ScreenProfileAccessor.ResolveMonitorLocalBounds(relative, target.WorkingArea, target.Dpi);
+        return ScreenProfileAccessor.ProjectBetweenWorkAreas(
+            home, source.WorkingArea, source.Dpi, target.WorkingArea, target.Dpi);
     }
 
     internal static bool EnsureOnScreen(Window window)
@@ -480,10 +473,7 @@ internal static class WindowScreenRecovery
             long bestOverlap = -1;
             foreach (var monitor in monitors)
             {
-                if (centerX >= monitor.Bounds.Left
-                    && centerX < monitor.Bounds.Right
-                    && centerY >= monitor.Bounds.Top
-                    && centerY < monitor.Bounds.Bottom)
+                if (monitor.Bounds.ContainsPoint(centerX, centerY))
                 {
                     return monitor.Dpi > 0 ? monitor.Dpi / 96d : 1d;
                 }
@@ -547,8 +537,7 @@ internal static class WindowScreenRecovery
         var centerX = (bounds.Left + bounds.Right) / 2;
         var centerY = (bounds.Top + bounds.Bottom) / 2;
         var monitor = MonitorCatalog.GetAll().FirstOrDefault(candidate =>
-            centerX >= candidate.Bounds.Left && centerX < candidate.Bounds.Right &&
-            centerY >= candidate.Bounds.Top && centerY < candidate.Bounds.Bottom);
+            candidate.Bounds.ContainsPoint(centerX, centerY));
         return monitor is null || !bounds.HasArea
             ? null
             : PlacementResolver.KeepOutOfReservedEdges(bounds, monitor.Bounds, monitor.WorkingArea);
@@ -573,11 +562,9 @@ internal static class WindowScreenRecovery
         var centerX = (bounds.Left + bounds.Right) / 2;
         var centerY = (bounds.Top + bounds.Bottom) / 2;
         var monitor = monitors.FirstOrDefault(candidate =>
-                centerX >= candidate.Bounds.Left && centerX < candidate.Bounds.Right &&
-                bounds.Top >= candidate.Bounds.Top && bounds.Top < candidate.Bounds.Bottom)
+                candidate.Bounds.ContainsPoint(centerX, bounds.Top))
             ?? monitors.FirstOrDefault(candidate =>
-                centerX >= candidate.Bounds.Left && centerX < candidate.Bounds.Right &&
-                centerY >= candidate.Bounds.Top && centerY < candidate.Bounds.Bottom)
+                candidate.Bounds.ContainsPoint(centerX, centerY))
             ?? monitors
                 .Select(candidate => (
                     Monitor: candidate,

@@ -212,14 +212,16 @@ public sealed partial class WidgetCoordinator
         TodoWidgetWindow todo => todo.State.Placement,
         NoteWidgetWindow note => note.State.Placement,
         FileBoxWindow box => box.State.Placement,
-        InformationWidgetWindow { ComponentKind: { } kind } =>
-            GetExperienceForWindow(window).GetComponent(kind).Placement,
-        QuickPlacesWindow => GetExperienceForWindow(window).GetComponent(DesktopComponentKind.QuickLaunch).Placement,
-        PeripheralBatteryWidgetWindow => GetExperienceForWindow(window).GetComponent(DesktopComponentKind.PeripheralBattery).Placement,
-        FocusWidgetWindow => GetExperienceForWindow(window).GetComponent(DesktopComponentKind.FocusAssistant).Placement,
-        ResidentLauncherWindow => GetExperienceForWindow(window).GetComponent(DesktopComponentKind.ResidentLauncher).Placement,
+        InformationWidgetWindow { ComponentKind: { } kind } => ComponentPlacement(window, kind),
+        QuickPlacesWindow => ComponentPlacement(window, DesktopComponentKind.QuickLaunch),
+        PeripheralBatteryWidgetWindow => ComponentPlacement(window, DesktopComponentKind.PeripheralBattery),
+        FocusWidgetWindow => ComponentPlacement(window, DesktopComponentKind.FocusAssistant),
+        ResidentLauncherWindow => ComponentPlacement(window, DesktopComponentKind.ResidentLauncher),
         _ => null
     };
+
+    private WindowPlacement? ComponentPlacement(WidgetWindowBase window, DesktopComponentKind kind) =>
+        GetExperienceForWindow(window).GetComponent(kind).Placement;
 
     private string? GetFileBoxOwnerDeviceName(FileBoxWindow box)
     {

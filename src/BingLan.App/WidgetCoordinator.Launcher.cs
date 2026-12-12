@@ -66,8 +66,7 @@ public sealed partial class WidgetCoordinator
 
         var monitors = MonitorCatalog.GetAll();
         var monitor = DockNativeMethods.GetCursorPos(out var cursor)
-            ? monitors.FirstOrDefault(screen => cursor.X >= screen.Bounds.Left && cursor.X < screen.Bounds.Right
-                && cursor.Y >= screen.Bounds.Top && cursor.Y < screen.Bounds.Bottom)
+            ? monitors.FirstOrDefault(screen => screen.Bounds.ContainsPoint(cursor.X, cursor.Y))
             : null;
         monitor ??= monitors.FirstOrDefault();
         if (monitor is null)

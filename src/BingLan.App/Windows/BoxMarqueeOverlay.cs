@@ -178,8 +178,7 @@ internal sealed class BoxMarqueeOverlay : Window
         if (DockNativeMethods.GetCursorPos(out var cursor))
         {
             target = monitors.FirstOrDefault(m =>
-                cursor.X >= m.Bounds.Left && cursor.X < m.Bounds.Right
-                && cursor.Y >= m.Bounds.Top && cursor.Y < m.Bounds.Bottom);
+                m.Bounds.ContainsPoint(cursor.X, cursor.Y));
         }
         target ??= monitors.FirstOrDefault(m => m.IsPrimary) ?? monitors.FirstOrDefault();
         if (target is null)
@@ -255,8 +254,7 @@ internal sealed class BoxMarqueeOverlay : Window
             var centerY = (physical.Top + physical.Bottom) / 2;
             var monitors = MonitorCatalog.GetAll();
             var target = monitors.FirstOrDefault(m =>
-                    centerX >= m.Bounds.Left && centerX < m.Bounds.Right
-                    && centerY >= m.Bounds.Top && centerY < m.Bounds.Bottom)
+                    m.Bounds.ContainsPoint(centerX, centerY))
                 ?? monitors.FirstOrDefault(m => m.IsPrimary)
                 ?? monitors.FirstOrDefault();
             var scale = target is { Dpi: > 0 } ? target.Dpi / 96d : 1d;

@@ -55,8 +55,7 @@ public static class TaskbarPassiveFocusRules
         int edgeTolerancePixels = 16)
     {
         if (taskbarBounds.HasArea
-            && cursorX >= taskbarBounds.Left && cursorX < taskbarBounds.Right
-            && cursorY >= taskbarBounds.Top && cursorY < taskbarBounds.Bottom)
+            && taskbarBounds.ContainsPoint(cursorX, cursorY))
         {
             return true;
         }

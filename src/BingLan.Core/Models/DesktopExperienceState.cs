@@ -863,14 +863,27 @@ public static class DesktopExperienceRules
         }
     }
 
+    public static (double Width, double Height) GetMinimumComponentSize(
+        DesktopComponentKind kind,
+        double fontScale = 1d,
+        DesktopInformationDensity density = DesktopInformationDensity.Standard,
+        bool showPeripheralBatteryHeader = true) =>
+        kind switch
+        {
+            DesktopComponentKind.Todo => (226d, 166d),
+            DesktopComponentKind.Weather => (180d, CalculateWeatherMinHeight(fontScale, density)),
+            DesktopComponentKind.PeripheralBattery => (
+                PeripheralBatteryMinWidth,
+                CalculatePeripheralBatteryMinHeight(fontScale, density, showPeripheralBatteryHeader)),
+            DesktopComponentKind.FocusAssistant => (240d, CalculateFocusAssistantMinHeight(fontScale, density)),
+            DesktopComponentKind.ResidentLauncher => (ResidentLauncherMinWidth,
+                ResidentLauncherMinHeight),
+            _ => (180d, 72d)
+        };
+
     private static double FitColumnHeights(DesktopComponentKind[] kinds, double[] heights, double availableHeight)
     {
-        var minimums = kinds.Select(kind => kind switch
-        {
-            DesktopComponentKind.Todo => 166d,
-            DesktopComponentKind.Weather => CalculateWeatherMinHeight(1d),
-            _ => 72d
-        }).ToArray();
+        var minimums = kinds.Select(kind => GetMinimumComponentSize(kind).Height).ToArray();
         var minimumHeight = minimums.Sum();
         var gapCount = kinds.Length - 1;
         var gap = gapCount == 0 ? 0d : Math.Clamp((availableHeight - minimumHeight) / gapCount, 0d, PresetColumnGap);

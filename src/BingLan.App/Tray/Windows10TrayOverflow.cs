@@ -12,7 +12,7 @@ internal static class Windows10TrayOverflow
     private static int _opening;
 
     internal static bool IsSupported => OperatingSystem.IsWindowsVersionAtLeast(10)
-        && !OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000);
+        && !TrayOverflowController.IsSupported;
 
     internal static async Task<bool> TryOpenAsync(CancellationToken cancellationToken)
     {
@@ -89,8 +89,8 @@ internal static class Windows10TrayOverflow
         && !ShellSurfaceNativeMethods.HasHeldModifier()
         && !FullScreenWatcher.IsTrueFullScreenContext(DockNativeMethods.GetForegroundWindow());
 
-    private static bool BelongsToExplorer(nint window, uint explorerPid) => window != 0
-        && Native.GetWindowThreadProcessId(window, out var pid) != 0 && pid == explorerPid;
+    private static bool BelongsToExplorer(nint window, uint explorerPid) =>
+        window != 0 && TaskbarFullHideWindows.PidOf(window) == explorerPid;
 
     private static bool IsOpen(uint explorerPid)
     {

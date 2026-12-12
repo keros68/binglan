@@ -502,10 +502,7 @@ public partial class SettingsWindow : Window
         else if (DockNativeMethods.GetCursorPos(out var cursor))
         {
             monitor = monitors.FirstOrDefault(candidate =>
-                cursor.X >= candidate.Bounds.Left
-                && cursor.X < candidate.Bounds.Right
-                && cursor.Y >= candidate.Bounds.Top
-                && cursor.Y < candidate.Bounds.Bottom);
+                candidate.Bounds.ContainsPoint(cursor.X, cursor.Y));
         }
 
         return monitor ?? monitors.FirstOrDefault(candidate => candidate.IsPrimary) ?? monitors[0];
@@ -1449,7 +1446,7 @@ public partial class SettingsWindow : Window
         var showPeripheralHeader = kind == DesktopComponentKind.PeripheralBattery
             ? PeripheralBatteryHeaderCheckBox.IsChecked == true
             : component.ShowPeripheralBatteryHeader;
-        var (minimumWidth, minimumHeight) = GetMinimumComponentSize(
+        var (minimumWidth, minimumHeight) = DesktopExperienceRules.GetMinimumComponentSize(
             kind,
             SelectedComponentFontScaleSlider.Value,
             density,
@@ -4023,9 +4020,7 @@ public partial class SettingsWindow : Window
             DockControlCenterPositionRow.IsEnabled = _dockState.ShowControlCenterButton;
             DockMusicWidgetCheckBox.IsChecked = _dockState.ShowMusicWidget;
             DockWeatherWidgetCheckBox.IsChecked = _dockState.ShowWeatherWidget;
-            var clockMode = DockWidgetRules.ClockDisplayMode(_dockState);
-            DockClockDisplayComboBox.SelectedItem = DockClockDisplayComboBox.Items.OfType<ComboBoxItem>()
-                .First(item => string.Equals((string)item.Tag, clockMode.ToString(), StringComparison.Ordinal));
+            SelectByTag(DockClockDisplayComboBox, DockWidgetRules.ClockDisplayMode(_dockState).ToString());
             DockCpuWidgetCheckBox.IsChecked = _dockState.ShowCpuWidget;
             DockNetSpeedWidgetCheckBox.IsChecked = _dockState.ShowNetSpeedWidget;
             DockShowRunningPinsSeparatelyCheckBox.IsChecked = _dockState.ShowRunningPinsSeparately;
@@ -4584,8 +4579,6 @@ public partial class SettingsWindow : Window
             return;
         }
         TopBarRules.ResetOrder(state);
-        state.AppMenuSide = null;
-        state.AppMenuIndex = null;
         LoadTopBarVisualEditor();
         ApplyTopBarChange("已恢复顶部信息条默认模块顺序");
     }
@@ -5122,7 +5115,7 @@ public partial class SettingsWindow : Window
         {
             var status = _maintenance.GetGameModeStatus();
             AutomaticGameModeCheckBox.IsChecked = _maintenance.IsAutomaticGameModeEnabled();
-            GameModeCheckBox.IsChecked = status is GameModeStatus.Manual or GameModeStatus.Automatic;
+            GameModeCheckBox.IsChecked = FullScreenAvoidanceRules.IsActive(status);
             GameModeRow.Description = status switch
             {
                 GameModeStatus.Automatic => "已自动开启。现在关闭，仅本次全屏暂停自动开启",
@@ -5639,24 +5632,6 @@ public partial class SettingsWindow : Window
         return !string.Equals(trimmed, currentHeight.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal)
             && !string.Equals(trimmed, currentHeight.ToString("0", System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
     }
-
-    private static (double Width, double Height) GetMinimumComponentSize(
-        DesktopComponentKind kind,
-        double fontScale = 1d,
-        DesktopInformationDensity density = DesktopInformationDensity.Standard,
-        bool showPeripheralBatteryHeader = true) =>
-        kind switch
-        {
-            DesktopComponentKind.Todo => (226d, 166d),
-            DesktopComponentKind.Weather => (180d, DesktopExperienceRules.CalculateWeatherMinHeight(fontScale, density)),
-            DesktopComponentKind.PeripheralBattery => (
-                DesktopExperienceRules.PeripheralBatteryMinWidth,
-                DesktopExperienceRules.CalculatePeripheralBatteryMinHeight(fontScale, density, showPeripheralBatteryHeader)),
-            DesktopComponentKind.FocusAssistant => (240d, DesktopExperienceRules.CalculateFocusAssistantMinHeight(fontScale, density)),
-            DesktopComponentKind.ResidentLauncher => (DesktopExperienceRules.ResidentLauncherMinWidth,
-                DesktopExperienceRules.ResidentLauncherMinHeight),
-            _ => (180d, 72d)
-        };
 
     private static double ParseSize(
         string value,

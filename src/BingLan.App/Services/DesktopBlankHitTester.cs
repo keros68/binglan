@@ -367,7 +367,7 @@ internal sealed class DesktopBlankHitTester
     }
 
     private static bool ContainsPoint(DockNativeMethods.NativeRect rect, int x, int y) =>
-        x >= rect.Left && x < rect.Right && y >= rect.Top && y < rect.Bottom;
+        rect.ContainsPoint(x, y);
 
     private static string ClassNameOf(nint window)
     {

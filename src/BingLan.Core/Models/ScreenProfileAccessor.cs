@@ -1123,6 +1123,19 @@ public static class ScreenProfileAccessor
         };
     }
 
+    /// <summary>Where a card at <paramref name="boundsPx"/> belongs on another monitor, by its spot in the work area.</summary>
+    public static PixelRect? ProjectBetweenWorkAreas(
+        PixelRect boundsPx,
+        PixelRect sourceWorkAreaPx,
+        uint sourceDpi,
+        PixelRect targetWorkAreaPx,
+        uint targetDpi)
+    {
+        var relative = new WindowPlacement();
+        RecordMonitorLocalPlacement(relative, boundsPx, sourceWorkAreaPx, sourceDpi);
+        return ResolveMonitorLocalBounds(relative, targetWorkAreaPx, targetDpi);
+    }
+
     public static PixelRect? ResolveMonitorLocalBounds(
         WindowPlacement placement,
         PixelRect targetWorkAreaPx,

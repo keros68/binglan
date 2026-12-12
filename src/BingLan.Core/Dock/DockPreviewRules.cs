@@ -394,7 +394,7 @@ public static class DockPreviewRules
     }
 
     public static bool ContainsPoint(PixelRect rect, int x, int y) =>
-        rect.HasArea && x >= rect.Left && x < rect.Right && y >= rect.Top && y < rect.Bottom;
+        rect.HasArea && rect.ContainsPoint(x, y);
 
     private static double NormalizeScale(double dpiScale) =>
         double.IsFinite(dpiScale) && dpiScale > 0.1d ? dpiScale : 1d;

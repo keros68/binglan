@@ -16,6 +16,9 @@ public enum GameModeStatus
 /// </summary>
 public static class FullScreenAvoidanceRules
 {
+    public static bool IsActive(GameModeStatus status) =>
+        status is GameModeStatus.Manual or GameModeStatus.Automatic;
+
     /// <summary>
     /// A manual session survives display changes. Dismissing an automatic session
     /// lasts until the last visible full-screen surface goes away.

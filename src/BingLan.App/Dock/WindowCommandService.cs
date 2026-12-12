@@ -717,6 +717,21 @@ internal static class WindowCommandService
         DockLaunchCooldown? launchCooldown = null,
         CancellationToken cancellationToken = default)
     {
+        var result = await RevealOrLaunchCoreAsync(app, preferredProcessId, launchCooldown, cancellationToken);
+        if (result.OpenTrayRecommended && Tray.Windows10TrayOverflow.IsSupported)
+        {
+            var opened = await Tray.Windows10TrayOverflow.TryOpenAsync(cancellationToken);
+            RuntimeDiagnostics.Record("Dock.Wake", $"path=Windows10Tray result={(opened ? "opened" : "unavailable")}");
+        }
+        return result;
+    }
+
+    private static async Task<WindowCommandResult> RevealOrLaunchCoreAsync(
+        DockPinnedApp app,
+        uint? preferredProcessId,
+        DockLaunchCooldown? launchCooldown,
+        CancellationToken cancellationToken)
+    {
         if (cancellationToken.IsCancellationRequested)
         {
             return new WindowCommandResult(false, string.Empty);
@@ -748,9 +763,8 @@ internal static class WindowCommandService
                 }
                 return targetExited
                     ? new WindowCommandResult(false, $"{app.DisplayName} 的提醒窗口已关闭", NoLiveWindows: true)
-                    : await CompleteTrayFallbackAsync(new WindowCommandResult(false,
-                        TrayAppRevealRules.FormatChooseTrayInstanceHint(app.DisplayName), OpenTrayRecommended: true),
-                        cancellationToken);
+                    : new WindowCommandResult(false,
+                        TrayAppRevealRules.FormatChooseTrayInstanceHint(app.DisplayName), OpenTrayRecommended: true);
             }
         }
 
@@ -821,14 +835,13 @@ internal static class WindowCommandService
         switch (decision)
         {
             case TrayRevealAction.NotifyTrayInstanceChoiceRequired:
-                return await CompleteTrayFallbackAsync(new WindowCommandResult(false,
-                    TrayAppRevealRules.FormatChooseTrayInstanceHint(app.DisplayName), OpenTrayRecommended: true),
-                    cancellationToken);
+                return new WindowCommandResult(false,
+                    TrayAppRevealRules.FormatChooseTrayInstanceHint(app.DisplayName), OpenTrayRecommended: true);
             case TrayRevealAction.NotifyMultiInstanceInTray:
-                return await CompleteTrayFallbackAsync(new WindowCommandResult(
+                return new WindowCommandResult(
                     false,
                     TrayAppRevealRules.FormatMultiInstanceTrayHint(app.DisplayName),
-                    OpenTrayRecommended: true), cancellationToken);
+                    OpenTrayRecommended: true);
             case TrayRevealAction.NotifyTargetUnavailable:
                 return new WindowCommandResult(false, $"{app.DisplayName} 的提醒窗口已关闭", NoLiveWindows: true);
             case TrayRevealAction.LaunchNewProcess:
@@ -857,19 +870,7 @@ internal static class WindowCommandService
                 return new WindowCommandResult(true, $"已唤回 {app.DisplayName}");
             }
         }
-        return await CompleteTrayFallbackAsync(
-            WindowCommandResult.TrayRevealFailed(app.DisplayName, directTrayProcessIds), cancellationToken);
-    }
-
-    private static async Task<WindowCommandResult> CompleteTrayFallbackAsync(
-        WindowCommandResult result, CancellationToken cancellationToken)
-    {
-        if (Tray.Windows10TrayOverflow.IsSupported)
-        {
-            var opened = await Tray.Windows10TrayOverflow.TryOpenAsync(cancellationToken);
-            RuntimeDiagnostics.Record("Dock.Wake", $"path=Windows10Tray result={(opened ? "opened" : "unavailable")}");
-        }
-        return result;
+        return WindowCommandResult.TrayRevealFailed(app.DisplayName, directTrayProcessIds);
     }
 
     internal static Task EnsureRevealedWindowFocusedAsync(

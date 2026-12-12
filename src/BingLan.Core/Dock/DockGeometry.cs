@@ -14,6 +14,9 @@ public readonly record struct PixelRect(int Left, int Top, int Right, int Bottom
     public int Height => Bottom - Top;
     public bool HasArea => Width > 0 && Height > 0;
 
+    /// <summary>Whether the pixel lies inside; the right and bottom edges belong to the neighbour.</summary>
+    public bool ContainsPoint(int x, int y) => x >= Left && x < Right && y >= Top && y < Bottom;
+
     public bool Intersects(PixelRect other) =>
         Math.Max(Left, other.Left) < Math.Min(Right, other.Right)
         && Math.Max(Top, other.Top) < Math.Min(Bottom, other.Bottom);

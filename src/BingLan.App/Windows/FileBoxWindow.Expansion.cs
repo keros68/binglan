@@ -204,8 +204,7 @@ public partial class FileBoxWindow
         var centerX = (bounds.Left + bounds.Right) / 2;
         var centerY = (bounds.Top + bounds.Bottom) / 2;
         var monitor = monitors.FirstOrDefault(candidate =>
-                centerX >= candidate.Bounds.Left && centerX < candidate.Bounds.Right
-                && centerY >= candidate.Bounds.Top && centerY < candidate.Bounds.Bottom)
+                candidate.Bounds.ContainsPoint(centerX, centerY))
             ?? monitors.FirstOrDefault(candidate => candidate.IsPrimary)
             ?? monitors.FirstOrDefault();
         return monitor is not null && monitor.WorkingArea.HasArea

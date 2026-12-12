@@ -85,8 +85,7 @@ public static class TopBarRevealRules
         bool isVisible,
         PixelRect barBounds) =>
         isVisible && barBounds.HasArea
-        && cursorX >= barBounds.Left && cursorX < barBounds.Right
-        && cursorY >= barBounds.Top && cursorY < barBounds.Bottom;
+        && barBounds.ContainsPoint(cursorX, cursorY);
 
     /// <summary>
     /// Computes the horizontal span covering an overlapping foreground window's top-right

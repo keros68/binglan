@@ -17,12 +17,8 @@ public static class TrayOverflowBootstrapRules
         bool taskbarHidden = false, bool hasNewUnmatchedRegisteredIcons = false)
     {
         if (hasReadableOverflow && !hasNewUnmatchedRegisteredIcons) return TrayOverflowBootstrapDecision.Skip;
-        if (explorer.ProcessId == 0)
+        if (explorer.ProcessId == 0 || hasChevron == false)
             return manualRetry || hasOverflowReadError || hasChevron is null
-                ? TrayOverflowBootstrapDecision.OfferRetry
-                : TrayOverflowBootstrapDecision.Skip;
-        if (hasChevron == false)
-            return manualRetry || hasOverflowReadError
                 ? TrayOverflowBootstrapDecision.OfferRetry
                 : TrayOverflowBootstrapDecision.Skip;
         // Invoking the chevron creates a visible Explorer flyout even with a masked

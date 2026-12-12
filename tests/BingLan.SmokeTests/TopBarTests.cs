@@ -55,6 +55,15 @@ public static class TopBarTests
         state.AppMenuIndex = 3;
         Assert(TopBarRules.AppMenuPlacement(state) == (TopBarModuleSide.Right, 3), "菜单可放到右侧模块之间");
         Assert(TopBarRules.LayoutSignature(state) != shown, "移动菜单按钮应触发顶栏重建");
+        var right = TopBarRules.ResolveOrder(state).Right;
+        Assert(TopBarRules.ArrangeSide(state, TopBarModuleSide.Right).SequenceEqual(
+                right.Take(3).Select(kind => (TopBarModuleKind?)kind).Append(null).Concat(right.Skip(3).Select(kind => (TopBarModuleKind?)kind)))
+            && !TopBarRules.ArrangeSide(state, TopBarModuleSide.Left).Contains(null),
+            "菜单按钮应排在所选一侧的指定位置，且只出现一次");
+        var moved = new TopBarState { AppMenuSide = TopBarModuleSide.Right, AppMenuIndex = 3 };
+        Assert(!TopBarRules.IsDefaultOrder(moved) && TopBarRules.ResetOrder(moved) && TopBarRules.IsDefaultOrder(moved)
+            && moved.AppMenuSide is null && moved.AppMenuIndex is null,
+            "只移动过菜单按钮时也应能恢复默认顺序");
         state.Modules.Battery = false;
         Assert(TopBarRules.AppMenuPlacement(state) == (TopBarModuleSide.Right, 3), "关闭相邻模块应保留菜单顺序");
         state.AppMenuIndex = int.MaxValue;

@@ -656,6 +656,15 @@ internal static class MultiScreenTests
             && Math.Abs(local.HeightDip - 480d) < 0.01d,
             "RecordMonitorLocalPlacement 应记录精确屏内局部 DIP 位置与尺寸");
 
+        var edges = new PixelRect(-1920, 0, 0, 1080);
+        Check(edges.ContainsPoint(-1920, 0) && edges.ContainsPoint(-1, 1079)
+            && !edges.ContainsPoint(0, 0) && !edges.ContainsPoint(-1, 1080),
+            "相邻显示器的公共边界只属于右侧或下方的一块");
+        Check(ScreenProfileAccessor.ProjectBetweenWorkAreas(
+                new PixelRect(100, 200, 400, 500), new PixelRect(0, 0, 1920, 1040), 96, new PixelRect(1920, 0, 3840, 1040), 96)
+            == new PixelRect(2020, 200, 2320, 500),
+            "换到同样大小的工作区应保持相对位置");
+
         // 2a. MonitorLocalPlacement restores exact local DIP & size across rearranged LEFT monitor & 125% DPI (same logical work area).
         var sameLogicalLeft125WorkPx = new PixelRect(-2134, 0, 0, 1284); // 1707x1027 DIP at 120 DPI
         var restoredExact125 = ScreenProfileAccessor.ResolveMonitorLocalBounds(placement, sameLogicalLeft125WorkPx, 120);

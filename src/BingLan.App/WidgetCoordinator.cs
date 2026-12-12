@@ -93,7 +93,7 @@ public sealed partial class WidgetCoordinator : IDisposable
     private string _trayBaseText = "冰蓝桌面";
     internal GameModeStatus GameMode { get; private set; }
     private bool IsManualGameMode => GameMode == GameModeStatus.Manual;
-    private bool IsGameModeActive => GameMode is GameModeStatus.Manual or GameModeStatus.Automatic;
+    private bool IsGameModeActive => FullScreenAvoidanceRules.IsActive(GameMode);
     private bool _deferredGameModeTaskbarRestore;
     private int _gameModeTransitionGeneration;
     private DispatcherTimer? _displayLayoutDebounceTimer;
@@ -1085,13 +1085,7 @@ public sealed partial class WidgetCoordinator : IDisposable
             _ = CompleteGameModeTaskbarAndTopBarSuppressionAsync(_gameModeTransitionGeneration);
         }
 
-        if (!HasVisibleFullScreen
-            && _pendingDisplayLayoutSync
-            && !IsManualGameMode)
-        {
-            _pendingDisplayLayoutSync = false;
-            OnDisplayLayoutChanged();
-        }
+        ResumeDeferredDisplayLayoutChange();
     }
 
     private bool HasVisibleFullScreen => _fullScreenWatcher.IsGameLikeFullScreenInFront
@@ -1203,6 +1197,34 @@ public sealed partial class WidgetCoordinator : IDisposable
         _displayLayoutDebounceTimer.Start();
     }
 
+    // While a game or a full-screen app is in front, the new arrangement waits for
+    // ResumeDeferredDisplayLayoutChange instead of moving windows under it.
+    private bool TryDeferDisplayLayoutChange(out string topology)
+    {
+        _fullScreenWatcher.RefreshNow();
+        topology = ReadDisplayTopologyKey();
+        var topologyChanged = !string.IsNullOrEmpty(_lastDisplayTopologyKey)
+            && !string.Equals(topology, _lastDisplayTopologyKey, StringComparison.Ordinal);
+        if (!FullScreenAvoidanceRules.ShouldDeferDisplayLayoutChange(
+                IsManualGameMode,
+                HasVisibleFullScreen,
+                topologyChanged))
+        {
+            return false;
+        }
+        _pendingDisplayLayoutSync = true;
+        return true;
+    }
+
+    private void ResumeDeferredDisplayLayoutChange()
+    {
+        if (_pendingDisplayLayoutSync && !IsManualGameMode && !HasVisibleFullScreen)
+        {
+            _pendingDisplayLayoutSync = false;
+            OnDisplayLayoutChanged();
+        }
+    }
+
     private void ExecuteDisplayLayoutChanged()
     {
         _displayLayoutDebounceTimer?.Stop();
@@ -1211,16 +1233,8 @@ public sealed partial class WidgetCoordinator : IDisposable
             return;
         }
 
-        _fullScreenWatcher.RefreshNow();
-        var currentTopology = ReadDisplayTopologyKey();
-        var topologyChanged = !string.IsNullOrEmpty(_lastDisplayTopologyKey)
-            && !string.Equals(currentTopology, _lastDisplayTopologyKey, StringComparison.Ordinal);
-        if (FullScreenAvoidanceRules.ShouldDeferDisplayLayoutChange(
-                IsManualGameMode,
-                HasVisibleFullScreen,
-                topologyChanged))
+        if (TryDeferDisplayLayoutChange(out _))
         {
-            _pendingDisplayLayoutSync = true;
             return;
         }
 
@@ -1234,16 +1248,8 @@ public sealed partial class WidgetCoordinator : IDisposable
                     return;
                 }
 
-                _fullScreenWatcher.RefreshNow();
-                var liveTopology = ReadDisplayTopologyKey();
-                var liveTopologyChanged = !string.IsNullOrEmpty(_lastDisplayTopologyKey)
-                    && !string.Equals(liveTopology, _lastDisplayTopologyKey, StringComparison.Ordinal);
-                if (FullScreenAvoidanceRules.ShouldDeferDisplayLayoutChange(
-                        IsManualGameMode,
-                        HasVisibleFullScreen,
-                        liveTopologyChanged))
+                if (TryDeferDisplayLayoutChange(out var liveTopology))
                 {
-                    _pendingDisplayLayoutSync = true;
                     return;
                 }
 
@@ -1316,6 +1322,7 @@ public sealed partial class WidgetCoordinator : IDisposable
 
         var arrivals = new List<(Window Window, WindowPlacement? Placement)>();
         var settled = new List<WidgetWindowBase>();
+        bool TakesPart(WidgetWindowBase window) => window.IsVisible || _windowsHiddenFromTray.Contains(window);
         foreach (var window in _windows)
         {
             if (IsSecondaryWindow(window))
@@ -1327,21 +1334,18 @@ public sealed partial class WidgetCoordinator : IDisposable
             {
                 window.RestoreDisplayLayout();
                 WindowScreenRecovery.EnsureOnScreen(window);
-                if (window.IsVisible || _windowsHiddenFromTray.Contains(window))
+                if (TakesPart(window))
                 {
                     settled.Add(window);
                 }
             }
+            else if (TakesPart(window))
+            {
+                arrivals.Add((window, GetWindowPlacement(window)));
+            }
             else
             {
-                if (window.IsVisible || _windowsHiddenFromTray.Contains(window))
-                {
-                    arrivals.Add((window, GetWindowPlacement(window)));
-                }
-                else
-                {
-                    WindowScreenRecovery.EnsureOnScreen(window);
-                }
+                WindowScreenRecovery.EnsureOnScreen(window);
             }
         }
         WindowScreenRecovery.GatherOnArrival(arrivals, settled);
@@ -1516,11 +1520,7 @@ public sealed partial class WidgetCoordinator : IDisposable
             _topBar.SetSuppressed(TopBarSuppressionReason.GameMode, false);
             _dock.SetSuppressed(false);
             SyncTaskbarWithTopBar();
-            if (_pendingDisplayLayoutSync && !HasVisibleFullScreen)
-            {
-                _pendingDisplayLayoutSync = false;
-                OnDisplayLayoutChanged();
-            }
+            ResumeDeferredDisplayLayoutChange();
         }
 
         RefreshInformationCardVisibility();
@@ -2332,8 +2332,7 @@ public sealed partial class WidgetCoordinator : IDisposable
         var centerX = physical.Left + physical.Width / 2;
         var centerY = physical.Top + physical.Height / 2;
         var monitor = monitors.FirstOrDefault(screen =>
-            centerX >= screen.Bounds.Left && centerX < screen.Bounds.Right
-            && centerY >= screen.Bounds.Top && centerY < screen.Bounds.Bottom);
+            screen.Bounds.ContainsPoint(centerX, centerY));
         if (monitor is null)
         {
             return null;
@@ -5540,15 +5539,15 @@ public sealed partial class WidgetCoordinator : IDisposable
             if (decision == TrayOverflowBootstrapDecision.OfferRetry) return (null, true);
             var controller = _trayOverflow ??= new TrayOverflowController();
             if (controller.IsStopping || controller.IsBootstrapping || controller.IsInvoking) return (null, true);
-            var (nativeOverflowClosed, noChevron) = await controller.BootstrapAsync(panel, pid,
-                () =>
-                {
-                    _syncedTrayExplorer = explorer;
-                    foreach (var key in unmatched) _syncedTrayRegisteredKeys.Add(key);
-                }, cancellationToken);
+            void MarkSynced()
+            {
+                _syncedTrayExplorer = explorer;
+                _syncedTrayRegisteredKeys.UnionWith(unmatched);
+            }
+            var (nativeOverflowClosed, noChevron) =
+                await controller.BootstrapAsync(panel, pid, MarkSynced, cancellationToken);
             if (cancellationToken.IsCancellationRequested) return default;
-            _syncedTrayExplorer = explorer;
-            foreach (var key in unmatched) _syncedTrayRegisteredKeys.Add(key);
+            MarkSynced();
 
             var fresh = await TrayReader.ReadSnapshotAsync().WaitAsync(TrayReader.OperationTimeout, cancellationToken);
             var sameExplorer = fresh?.ExplorerProcessId == pid;

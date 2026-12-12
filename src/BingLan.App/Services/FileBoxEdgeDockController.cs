@@ -704,7 +704,7 @@ internal sealed class FileBoxEdgeDockController : IDisposable
         {
             var entry = _cachedEntries[i];
             var b = entry.Monitor.Bounds;
-            if (cursorX >= b.Left && cursorX < b.Right && cursorY >= b.Top && cursorY < b.Bottom)
+            if (b.ContainsPoint(cursorX, cursorY))
             {
                 return entry;
             }
@@ -725,7 +725,7 @@ internal sealed class FileBoxEdgeDockController : IDisposable
                 primary = entry;
             }
             var b = entry.Monitor.Bounds;
-            if (cx >= b.Left && cx < b.Right && cy >= b.Top && cy < b.Bottom)
+            if (b.ContainsPoint(cx, cy))
             {
                 return entry;
             }

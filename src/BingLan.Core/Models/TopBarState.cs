@@ -674,15 +674,39 @@ public static class TopBarRules
         return NormalizeOrder(state.LeftOrder, state.RightOrder, includeSearch);
     }
 
+    /// <summary>What one side shows from left to right; null stands for the app menu button.</summary>
+    public static IEnumerable<TopBarModuleKind?> ArrangeSide(TopBarState state, TopBarModuleSide side)
+    {
+        var (left, right) = ResolveOrder(state);
+        var order = side == TopBarModuleSide.Left ? left : right;
+        var menu = AppMenuPlacement(state);
+        var menuIndex = ShowsAppMenuButton(state) && menu.Side == side ? menu.Index : -1;
+        for (var index = 0; index <= order.Count; index++)
+        {
+            if (index == menuIndex)
+            {
+                yield return null;
+            }
+            if (index < order.Count)
+            {
+                yield return order[index];
+            }
+        }
+    }
+
     public static bool IsDefaultOrder(TopBarState state)
     {
         ArgumentNullException.ThrowIfNull(state);
-        var includeSearch = EffectiveSearchPlacement(state) == TopBarSearchPlacement.SideIcon;
+        if (AppMenuPlacement(state) != (TopBarModuleSide.Left, 0))
+        {
+            return false;
+        }
         if (state.LeftOrder is null && state.RightOrder is null)
         {
             return true;
         }
 
+        var includeSearch = EffectiveSearchPlacement(state) == TopBarSearchPlacement.SideIcon;
         var (left, right) = NormalizeOrder(state.LeftOrder, state.RightOrder, includeSearch);
         var (defaultLeft, defaultRight) = NormalizeOrder(null, null, includeSearch);
         return left.SequenceEqual(defaultLeft) && right.SequenceEqual(defaultRight);
@@ -827,16 +851,12 @@ public static class TopBarRules
     public static bool ResetOrder(TopBarState state)
     {
         ArgumentNullException.ThrowIfNull(state);
-        if (IsDefaultOrder(state))
-        {
-            state.LeftOrder = null;
-            state.RightOrder = null;
-            return false;
-        }
-
+        var changed = !IsDefaultOrder(state);
         state.LeftOrder = null;
         state.RightOrder = null;
-        return true;
+        state.AppMenuSide = null;
+        state.AppMenuIndex = null;
+        return changed;
     }
 
     private static void StoreOrder(

@@ -97,6 +97,9 @@ internal static class DockNativeMethods
         internal int Top;
         internal int Right;
         internal int Bottom;
+
+        internal readonly bool ContainsPoint(int x, int y) =>
+            x >= Left && x < Right && y >= Top && y < Bottom;
     }
 
     [StructLayout(LayoutKind.Sequential)]

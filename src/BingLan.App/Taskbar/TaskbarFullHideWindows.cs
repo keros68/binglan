@@ -172,7 +172,7 @@ internal sealed class TaskbarFullHideWindows
 
     internal static bool PointerOverBar(IEnumerable<nint> bars) =>
         GetCursorPos(out var point) && bars.Any(window => NativeMethods.IsWindowVisible(window) && GetWindowRect(window, out var rect)
-            && point.X >= rect.Left && point.X < rect.Right && point.Y >= rect.Top && point.Y < rect.Bottom);
+            && rect.ContainsPoint(point.X, point.Y));
 
     internal static nint ReadForeground()
     {
@@ -401,8 +401,7 @@ internal sealed class TaskbarFullHideWindows
                 if (className == Win32PopupMenuClass) return true;
                 var isForeground = foreground == w;
                 var tallEnough = rect.Bottom - rect.Top >= MinimumXamlMenuHeightPixels;
-                var cursorInside = hasCursor && cursor.X >= rect.Left && cursor.X < rect.Right
-                    && cursor.Y >= rect.Top && cursor.Y < rect.Bottom;
+                var cursorInside = hasCursor && rect.ContainsPoint(cursor.X, cursor.Y);
                 if (isForeground || tallEnough || cursorInside) return true;
             }
         }

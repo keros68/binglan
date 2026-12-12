@@ -1247,8 +1247,7 @@ public partial class LauncherPanelWindow : Window
         var centerX = (rect.Left + rect.Right) / 2;
         var centerY = (rect.Top + rect.Bottom) / 2;
         var movedMonitor = MonitorCatalog.GetAll().FirstOrDefault(candidate =>
-            centerX >= candidate.Bounds.Left && centerX < candidate.Bounds.Right
-            && centerY >= candidate.Bounds.Top && centerY < candidate.Bounds.Bottom);
+            candidate.Bounds.ContainsPoint(centerX, centerY));
         if (movedMonitor is not null)
         {
             _activeMonitor = movedMonitor;

@@ -90,8 +90,7 @@ public static class PlacementResolver
         {
             var topCenterX = (sized.Left + sized.Right) / 2;
             var topArea = validWorkAreas.FirstOrDefault(area =>
-                topCenterX >= area.Left && topCenterX < area.Right
-                && sized.Top >= area.Top && sized.Top < area.Bottom);
+                area.ContainsPoint(topCenterX, sized.Top));
             target = topArea.HasArea ? topArea : SelectTargetWorkArea(sized, validWorkAreas, fallback);
             if (sized.Top >= target.Top
                 && sized.Top < target.Bottom
@@ -200,7 +199,7 @@ public static class PlacementResolver
             for (var i = 0; i < monitors.Count; i++)
             {
                 var bounds = monitors[i].Bounds;
-                if (centerX >= bounds.Left && centerX < bounds.Right && centerY >= bounds.Top && centerY < bounds.Bottom)
+                if (bounds.ContainsPoint(centerX, centerY))
                 {
                     chosen = i;
                     break;

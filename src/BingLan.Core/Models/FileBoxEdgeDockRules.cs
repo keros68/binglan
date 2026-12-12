@@ -363,10 +363,7 @@ public static class FileBoxEdgeDockRules
 
     public static bool IsPointerInside(int cursorX, int cursorY, PixelRect rect) =>
         rect.HasArea
-        && cursorX >= rect.Left
-        && cursorX < rect.Right
-        && cursorY >= rect.Top
-        && cursorY < rect.Bottom;
+        && rect.ContainsPoint(cursorX, cursorY);
 
     /// <summary>
     /// Tracks whether the current left-button press started outside the trigger zone.
@@ -428,7 +425,7 @@ public static class FileBoxEdgeDockRules
         for (var i = 0; i < monitors.Count; i++)
         {
             var b = monitors[i].Bounds;
-            if (x >= b.Left && x < b.Right && y >= b.Top && y < b.Bottom)
+            if (b.ContainsPoint(x, y))
             {
                 return monitors[i];
             }

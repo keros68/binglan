@@ -69,18 +69,7 @@ public partial class SettingsWindow
             var (leftOrder, rightOrder) = TopBarRules.ResolveOrder(state);
             var searchCentered = TopBarRules.EffectiveSearchPlacement(state) == TopBarSearchPlacement.CenterBar;
 
-            foreach (var kind in leftOrder.Where(IsTopBarOrderModuleAvailable))
-            {
-                if (TopBarRules.IsModuleOn(state.Modules, kind))
-                {
-                    TopBarVisualLeftHost.Children.Add(BuildVisualModulePill(kind, TopBarModuleSide.Left, enabled: true, out var selectButton));
-                    pillButtons[kind] = selectButton;
-                }
-            }
-            if (TopBarVisualLeftHost.Children.Count == 0)
-            {
-                TopBarVisualLeftHost.Children.Add(BuildZonePlaceholder("左侧（可拖入）"));
-            }
+            FillSide(TopBarVisualLeftHost, TopBarModuleSide.Left, "左侧（可拖入）");
 
             if (searchCentered && TopBarRules.IsModuleOn(state.Modules, TopBarModuleKind.Search))
             {
@@ -92,20 +81,29 @@ public partial class SettingsWindow
                 TopBarVisualCenterHost.Children.Add(BuildZonePlaceholder("居中留白（可拖入搜索）"));
             }
 
-            foreach (var kind in rightOrder.Where(IsTopBarOrderModuleAvailable))
-            {
-                if (TopBarRules.IsModuleOn(state.Modules, kind))
-                {
-                    TopBarVisualRightHost.Children.Add(BuildVisualModulePill(kind, TopBarModuleSide.Right, enabled: true, out var selectButton));
-                    pillButtons[kind] = selectButton;
-                }
-            }
-            if (TopBarVisualRightHost.Children.Count == 0)
-            {
-                TopBarVisualRightHost.Children.Add(BuildZonePlaceholder("右侧（可拖入）"));
-            }
+            FillSide(TopBarVisualRightHost, TopBarModuleSide.Right, "右侧（可拖入）");
 
             LoadTopBarAppMenuPosition(state, leftOrder, rightOrder);
+
+            void FillSide(System.Windows.Controls.Panel host, TopBarModuleSide side, string placeholder)
+            {
+                foreach (var entry in TopBarRules.ArrangeSide(state, side))
+                {
+                    if (entry is not { } kind)
+                    {
+                        host.Children.Add(BuildAppMenuPreview());
+                    }
+                    else if (IsTopBarOrderModuleAvailable(kind) && TopBarRules.IsModuleOn(state.Modules, kind))
+                    {
+                        host.Children.Add(BuildVisualModulePill(kind, side, enabled: true, out var selectButton));
+                        pillButtons[kind] = selectButton;
+                    }
+                }
+                if (host.Children.Count == 0)
+                {
+                    host.Children.Add(BuildZonePlaceholder(placeholder));
+                }
+            }
 
             foreach (var kind in TopBarRules.ModuleOrder.Where(IsTopBarOrderModuleAvailable))
             {
@@ -122,8 +120,7 @@ public partial class SettingsWindow
 
             if (TopBarResetOrderButton is not null)
             {
-                TopBarResetOrderButton.IsEnabled = !TopBarRules.IsDefaultOrder(state)
-                    || TopBarRules.AppMenuPlacement(state) != (TopBarModuleSide.Left, 0);
+                TopBarResetOrderButton.IsEnabled = !TopBarRules.IsDefaultOrder(state);
             }
             TopBarSearchInlineCheckBox.IsChecked = state.SearchInline == true;
             SelectTopBarSearchEngine(state.SearchEngine);
@@ -169,17 +166,10 @@ public partial class SettingsWindow
             }
         }
         TopBarAppMenuPositionComboBox.IsEnabled = TopBarRules.ShowsAppMenuButton(state);
-        if (!TopBarRules.ShowsAppMenuButton(state))
-        {
-            return;
-        }
+    }
 
-        var menuOrder = placement.Side == TopBarModuleSide.Left ? leftOrder : rightOrder;
-        var host = placement.Side == TopBarModuleSide.Left ? TopBarVisualLeftHost : TopBarVisualRightHost;
-        if (!menuOrder.Any(kind => IsTopBarOrderModuleAvailable(kind) && TopBarRules.IsModuleOn(state.Modules, kind)))
-        {
-            host.Children.Clear();
-        }
+    private Button BuildAppMenuPreview()
+    {
         var preview = new Button
         {
             Content = new System.Windows.Controls.Image
@@ -196,9 +186,7 @@ public partial class SettingsWindow
         };
         AutomationProperties.SetName(preview, "冰蓝菜单按钮预览");
         preview.Click += (_, _) => TopBarAppMenuPositionComboBox.Focus();
-        var visibleIndex = menuOrder.Take(placement.Index)
-            .Count(kind => IsTopBarOrderModuleAvailable(kind) && TopBarRules.IsModuleOn(state.Modules, kind));
-        host.Children.Insert(visibleIndex, preview);
+        return preview;
     }
 
     private void TopBarAppMenuPosition_Changed(object sender, SelectionChangedEventArgs e)

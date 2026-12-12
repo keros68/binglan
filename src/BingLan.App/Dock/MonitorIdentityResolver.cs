@@ -152,10 +152,7 @@ internal static class MonitorIdentityResolver
 
         foreach (var monitor in monitors)
         {
-            if (x >= monitor.Bounds.Left
-                && x < monitor.Bounds.Right
-                && y >= monitor.Bounds.Top
-                && y < monitor.Bounds.Bottom)
+            if (monitor.Bounds.ContainsPoint(x, y))
             {
                 return monitor;
             }

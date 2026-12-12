@@ -3929,8 +3929,7 @@ public partial class IceBlueDockWindow : Window
 
         return DockNativeMethods.GetCursorPos(out var cursor)
             && DockNativeMethods.GetWindowRect(_handle, out var rect)
-            && cursor.X >= rect.Left && cursor.X < rect.Right
-            && cursor.Y >= rect.Top && cursor.Y < rect.Bottom;
+            && rect.ContainsPoint(cursor.X, cursor.Y);
     }
 
     private async Task OpenFilesWithItemAsync(DockItem item, IReadOnlyList<DroppedPathInfo> paths) =>
@@ -4444,12 +4443,10 @@ public partial class IceBlueDockWindow : Window
         var now = DateTimeOffset.UtcNow;
         var handleRect = _handleWindow is null ? default : _handleWindow.CurrentRect;
         var pointerOverHandle = _handleWindow is { IsVisible: true, IsDragActive: false }
-            && cursor.X >= handleRect.Left && cursor.X < handleRect.Right
-            && cursor.Y >= handleRect.Top && cursor.Y < handleRect.Bottom;
+            && handleRect.ContainsPoint(cursor.X, cursor.Y);
         _pointerOverHandle = pointerOverHandle;
         var pointerOverStrip = IsVisible && !_suppressedBySystemMenu
-            && cursor.X >= bounds.Left && cursor.X < bounds.Right
-            && cursor.Y >= bounds.Top && cursor.Y < bounds.Bottom;
+            && bounds.ContainsPoint(cursor.X, cursor.Y);
         _handleRevealUntil = DockAutoHideState.UpdateHandleRevealDeadline(
             _handleRevealUntil,
             now,

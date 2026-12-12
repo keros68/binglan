@@ -1306,25 +1306,23 @@ public sealed partial class TopBarWindow : Window
             _environment.CloseTrayOverflow();
         }
 
-        var (leftOrder, rightOrder) = TopBarRules.ResolveOrder(_state);
-        AddOrderedModules(leftOrder, LeftModules, TopBarModuleSide.Left);
-        AddOrderedModules(rightOrder, RightModules, TopBarModuleSide.Right);
+        AddOrderedModules(LeftModules, TopBarModuleSide.Left);
+        AddOrderedModules(RightModules, TopBarModuleSide.Right);
 
         RefreshAttention();
     }
 
-    private void AddOrderedModules(IReadOnlyList<TopBarModuleKind> order, StackPanel panel, TopBarModuleSide side)
+    private void AddOrderedModules(StackPanel panel, TopBarModuleSide side)
     {
-        var placement = TopBarRules.AppMenuPlacement(_state);
-        for (var index = 0; index <= order.Count; index++)
+        foreach (var entry in TopBarRules.ArrangeSide(_state, side))
         {
-            if (TopBarRules.ShowsAppMenuButton(_state) && placement.Side == side && placement.Index == index)
+            if (entry is { } kind)
+            {
+                AddOrderedModule(kind, panel);
+            }
+            else
             {
                 AddAppMenuButton(panel);
-            }
-            if (index < order.Count)
-            {
-                AddOrderedModule(order[index], panel);
             }
         }
     }
@@ -3287,8 +3285,7 @@ public sealed partial class TopBarWindow : Window
             || TopBarNativeMethods.IsMouseButtonDown(TopBarNativeMethods.RightMouseButton))
         {
             if (_capsuleExpanded && _appBar is { } appBar
-                && !(cursor.X >= appBar.Bounds.Left && cursor.X < appBar.Bounds.Right
-                    && cursor.Y >= appBar.Bounds.Top && cursor.Y < appBar.Bounds.Bottom))
+                && !(appBar.Bounds.ContainsPoint(cursor.X, cursor.Y)))
             {
                 CloseTodoFlyout();
             }
@@ -3384,7 +3381,7 @@ public sealed partial class TopBarWindow : Window
             return;
         }
         DockNativeMethods.GetWindowRect(source.Handle, out var rect);
-        if (cursor.X >= rect.Left && cursor.X < rect.Right && cursor.Y >= rect.Top && cursor.Y < rect.Bottom)
+        if (rect.ContainsPoint(cursor.X, cursor.Y))
         {
             return;
         }

@@ -1934,8 +1934,7 @@ public class WidgetWindowBase : Window
         var centerX = (bounds.Left + bounds.Right) / 2;
         var centerY = (bounds.Top + bounds.Bottom) / 2;
         return monitors.FirstOrDefault(candidate =>
-                centerX >= candidate.Bounds.Left && centerX < candidate.Bounds.Right
-                && centerY >= candidate.Bounds.Top && centerY < candidate.Bounds.Bottom)
+                candidate.Bounds.ContainsPoint(centerX, centerY))
             ?? monitors.FirstOrDefault(candidate => candidate.IsPrimary);
     }
 
@@ -2011,8 +2010,7 @@ public class WidgetWindowBase : Window
             }
 
             var monitor = overrideMonitors.FirstOrDefault(candidate =>
-                    centerX >= candidate.Bounds.Left && centerX < candidate.Bounds.Right
-                    && centerY >= candidate.Bounds.Top && centerY < candidate.Bounds.Bottom)
+                    candidate.Bounds.ContainsPoint(centerX, centerY))
                 ?? overrideMonitors.FirstOrDefault(candidate => candidate.IsPrimary)
                 ?? overrideMonitors[0];
             work = monitor.WorkingArea;
@@ -2026,8 +2024,7 @@ public class WidgetWindowBase : Window
             }
 
             var monitor = monitors.FirstOrDefault(candidate =>
-                    centerX >= candidate.Bounds.Left && centerX < candidate.Bounds.Right
-                    && centerY >= candidate.Bounds.Top && centerY < candidate.Bounds.Bottom)
+                    candidate.Bounds.ContainsPoint(centerX, centerY))
                 ?? monitors.FirstOrDefault(candidate => candidate.IsPrimary)
                 ?? monitors[0];
             work = PreferClampHeightAtBottomEdge

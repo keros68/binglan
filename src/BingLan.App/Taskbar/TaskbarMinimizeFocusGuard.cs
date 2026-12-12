@@ -368,8 +368,7 @@ internal sealed class TaskbarMinimizeFocusGuard : IDisposable
         {
             if (NativeMethods.IsWindowVisible(taskbar)
                 && DockNativeMethods.GetWindowRect(taskbar, out var rect)
-                && cursor.X >= rect.Left && cursor.X < rect.Right
-                && cursor.Y >= rect.Top && cursor.Y < rect.Bottom)
+                && rect.ContainsPoint(cursor.X, cursor.Y))
             {
                 return true;
             }
