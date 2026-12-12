@@ -277,7 +277,8 @@ public static class FocusAssistantRules
     {
         ArgumentNullException.ThrowIfNull(state);
         var key = DayKey(now);
-        if (state.PomodoroDayKey != key)
+        var lastObservedDay = state.PomodoroDayKey;
+        if (lastObservedDay != key)
         {
             state.PomodoroDayKey = key;
             state.TodayPomodoros = 0;
@@ -290,7 +291,21 @@ public static class FocusAssistantRules
             var elapsed = DateOnly.TryParseExact(reminder.DayKey, "yyyy-MM-dd", CultureInfo.InvariantCulture,
                 DateTimeStyles.None, out var previous)
                 ? DateOnly.FromDateTime(now.Date).DayNumber - previous.DayNumber : 1;
-            // Retain the last processed day across a clock rollback.
+            if (elapsed < 0)
+            {
+                // A temporary rollback must not count the same day twice. If the clock stays
+                // corrected through midnight, advance from the last observed local date.
+                if (reminder.NextAt > now.AddMinutes(MaxIntervalMinutes))
+                {
+                    reminder.NextAt = null;
+                    reminder.AwaitingStart = !reminder.Paused;
+                    reminder.StartPromptAt = reminder.AwaitingStart ? MorningPrompt(now, state) : null;
+                }
+                if (reminder.StartPromptAt > now.AddDays(1)) reminder.StartPromptAt = MorningPrompt(now, state);
+                if (!DateOnly.TryParseExact(lastObservedDay, "yyyy-MM-dd", CultureInfo.InvariantCulture,
+                        DateTimeStyles.None, out var observed)) continue;
+                elapsed = DateOnly.FromDateTime(now.Date).DayNumber - observed.DayNumber;
+            }
             if (elapsed <= 0) continue;
             reminder.DayKey = key;
 
@@ -303,7 +318,7 @@ public static class FocusAssistantRules
                 reminder.TodayCount = 0;
                 reminder.FiredToday = 0;
             }
-            else if (!reminder.StoppedForToday)
+            else if (!reminder.StoppedForToday && !reminder.AwaitingStart)
             {
                 // A missed evening deadline must not fire on resume after a quiet night.
                 if (!state.QuietHoursEnabled || reminder.NextAt is not { } due || due.Date >= now.Date)
@@ -554,6 +569,12 @@ public static class FocusAssistantRules
     public static bool IsQuietHour(FocusAssistantState state, int hour) =>
         state.QuietHoursEnabled && (hour >= QuietStartHour || hour < QuietEndHour);
 
+    public static bool NextFallsInQuietHours(FocusAssistantState state, FocusReminder reminder, DateTimeOffset now) =>
+        IsQuietHour(state, NextReminderTime(reminder, now).Hour);
+
+    private static DateTimeOffset NextReminderTime(FocusReminder reminder, DateTimeOffset now) =>
+        now.AddMinutes(Math.Clamp(reminder.IntervalMinutes, MinIntervalMinutes, MaxIntervalMinutes));
+
     /// <summary>True when this reminder has used up its cycle (a 0 count means "endless").</summary>
     public static bool IsReminderExhausted(FocusReminder reminder) =>
         reminder.RepeatTimes > 0 && reminder.FiredToday >= reminder.RepeatTimes;
@@ -567,7 +588,7 @@ public static class FocusAssistantRules
     {
         ArgumentNullException.ThrowIfNull(state);
         ArgumentNullException.ThrowIfNull(reminder);
-        var next = now.AddMinutes(Math.Clamp(reminder.IntervalMinutes, MinIntervalMinutes, MaxIntervalMinutes));
+        var next = NextReminderTime(reminder, now);
         reminder.StartPromptAt = null;
         if (IsQuietHour(state, next.Hour))
         {

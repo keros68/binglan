@@ -569,15 +569,16 @@ public partial class FocusWidgetWindow : WidgetWindowBase
         SetText(FocusReminderIndexText, many
             ? $"{Math.Clamp(_focus.ActiveReminderIndex, 0, _focus.Reminders.Count - 1) + 1}/{_focus.Reminders.Count}"
             : string.Empty);
-        SetText(FocusSecondaryText, ReminderStatusLine(item, exhausted, awaiting));
+        var quiet = awaiting && item is not null && FocusAssistantRules.NextFallsInQuietHours(_focus, item, now);
+        SetText(FocusSecondaryText, ReminderStatusLine(item, exhausted, awaiting, quiet));
         var pending = item?.PendingAt is not null;
         SetContent(FocusPrimaryButton, awaiting && !pending ? "开始" : "打卡");
-        FocusPrimaryButton.IsEnabled = pending || (item is { Paused: false } && !exhausted);
+        FocusPrimaryButton.IsEnabled = pending || (item is { Paused: false } && !exhausted && !quiet);
         SetContent(FocusSecondaryButton, "撤销", "撤销打卡");
         SetContent(FocusTertiaryButton, item?.Paused == true ? "恢复" : "暂停");
     }
 
-    private string ReminderStatusLine(FocusReminder? item, bool exhausted, bool awaiting)
+    private string ReminderStatusLine(FocusReminder? item, bool exhausted, bool awaiting, bool quiet)
     {
         if (item is null)
         {
@@ -601,6 +602,7 @@ public partial class FocusWidgetWindow : WidgetWindowBase
         if (awaiting)
         {
             if (item.StoppedForToday) return cycle + "今天不再提醒";
+            if (quiet) return pending + cycle + "下次提醒在静默时段";
             return pending + cycle + (_focus.ReminderAutoStart ? "等待自动开始" : "等待手动开始");
         }
 
@@ -1080,7 +1082,9 @@ public partial class FocusWidgetWindow : WidgetWindowBase
         restart.Click += (_, _) =>
         {
             if (selected is not { } item || !_focus.Reminders.Contains(item)) return;
-            if (MessageBox.Show(this, $"从头开始“{item.Name}”？本周期次数和打卡数会清零，历史记录保留。",
+            var quietNote = FocusAssistantRules.NextFallsInQuietHours(_focus, item, DateTimeOffset.Now)
+                ? "下次提醒在静默时段，清零后将等待开始。" : string.Empty;
+            if (MessageBox.Show(this, $"从头开始“{item.Name}”？本周期次数和打卡数会清零，历史记录保留。{quietNote}",
                     "计时", MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel) != MessageBoxResult.OK
                 || !_focus.Reminders.Contains(item)) return;
             AcknowledgeAlert();

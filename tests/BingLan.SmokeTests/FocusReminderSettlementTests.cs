@@ -80,6 +80,8 @@ internal static class FocusReminderSettlementTests
         Assert(reminder.CycleDayIndex == 3 && reminder.FiredToday == 6,
             "系统日期回拨再恢复不能重复计算经过的天数");
 
+        Assert(reminder.AwaitingStart && reminder.NextAt is null, "时钟大幅回拨时远期安排应进入待开始");
+        FocusAssistantRules.StartReminder(state, reminder, evening);
         FocusAssistantRules.EnsureDay(state, nextMorning);
         FocusAssistantRules.EnsureSchedules(state, nextMorning);
         Assert(reminder.CycleDayIndex == 4 && reminder.FiredToday == 6 && reminder.AwaitingStart
@@ -89,13 +91,32 @@ internal static class FocusReminderSettlementTests
             && FocusAssistantRules.TakeStartPrompt(state, reminder, nextMorning.AddMinutes(1), cardVisible: true)
             && !FocusAssistantRules.TakeStartPrompt(state, reminder, nextMorning.AddMinutes(2), cardVisible: true),
             "隐藏时保留开始提示，恢复显示后只提示一次");
+        var anotherMorning = nextMorning.AddDays(1);
+        FocusAssistantRules.EnsureDay(state, anotherMorning);
+        Assert(FocusAssistantRules.TakeStartPrompt(state, reminder, anotherMorning)
+            && !FocusAssistantRules.TakeStartPrompt(state, reminder, anotherMorning.AddMinutes(1)),
+            "跨天待开始期间，每天早上各提示一次");
         state.ReminderAutoStart = true;
-        FocusAssistantRules.StartReminder(state, reminder, nextMorning);
-        var later = nextMorning.AddDays(1);
+        FocusAssistantRules.StartReminder(state, reminder, anotherMorning);
+        var later = anotherMorning.AddDays(1);
         FocusAssistantRules.EnsureDay(state, later);
         FocusAssistantRules.EnsureSchedules(state, later);
         Assert(reminder.NextAt == later.AddMinutes(30) && reminder.FiredToday == 6,
             "自动开始从开机时重新计时，不消耗昨天的次数");
+
+        var (corrected, daily) = Fresh();
+        var future = evening.AddDays(30);
+        FocusAssistantRules.EnsureDay(corrected, future);
+        FocusAssistantRules.StartReminder(corrected, daily, future);
+        FocusAssistantRules.EnsureDay(corrected, evening);
+        Assert(daily.NextAt is null, "校正未来日期时应清除远期排程");
+        FocusAssistantRules.StopForToday(corrected, daily, evening);
+        FocusAssistantRules.EnsureDay(corrected, nextMorning);
+        Assert(!daily.StoppedForToday && daily.DayKey == FocusAssistantRules.DayKey(nextMorning),
+            "校正后的下一个自然日应恢复日结");
+        Assert(FocusAssistantRules.NextFallsInQuietHours(corrected, daily, At(21, 30))
+            && !FocusAssistantRules.NextFallsInQuietHours(corrected, daily, At(7, 30)),
+            "开始按钮应按下次到点时间判断静默边界");
     }
 
     private static void EarlyQuotaAndStopForToday()
