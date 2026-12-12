@@ -226,7 +226,7 @@ internal sealed class TaskbarMinimizeFocusGuard : IDisposable
         var shellWindow = DockNativeMethods.GetShellWindow();
         var inputTick = _inputTickAtMinimize;
         var hasNewInput = !inputTick.HasValue || inputTick != ShellSurfaceNativeMethods.GetLastInputTick();
-        var isIconic = DockNativeMethods.IsIconic(_minimizingWindow);
+        var isIconic = NativeMethods.IsIconic(_minimizingWindow);
         if (!isIconic && !hasNewInput)
         {
             _settleTimer.Start();
@@ -262,9 +262,9 @@ internal sealed class TaskbarMinimizeFocusGuard : IDisposable
     private static bool HasVisibleApplicationWindow(nint shellWindow)
     {
         var found = false;
-        DockNativeMethods.EnumWindows((window, _) =>
+        NativeMethods.EnumWindows((window, _) =>
         {
-            found = !DockNativeMethods.IsIconic(window)
+            found = !NativeMethods.IsIconic(window)
                 && WindowCatalog.ShouldInclude(window, shellWindow)
                 && !ShellSurfaceWindows.IsShellSurface(ClassNameOf(window));
             return !found;
@@ -299,7 +299,7 @@ internal sealed class TaskbarMinimizeFocusGuard : IDisposable
             }
 
             var desktop = DesktopSurfaceWatcher.FindDesktopSurfaceWindow(out var explorerProcessId);
-            DockNativeMethods.GetWindowThreadProcessId(taskbarWindow, out var taskbarProcessId);
+            NativeMethods.GetWindowThreadProcessId(taskbarWindow, out var taskbarProcessId);
             if (desktop == 0 || explorerProcessId == 0 || explorerProcessId != taskbarProcessId)
             {
                 return;
@@ -307,8 +307,8 @@ internal sealed class TaskbarMinimizeFocusGuard : IDisposable
 
             var view = NativeMethods.FindWindowExW(desktop, 0, "SHELLDLL_DefView", null);
             var icons = view == 0 ? 0 : NativeMethods.FindWindowExW(view, 0, "SysListView32", null);
-            var focusWindow = icons != 0 && DockNativeMethods.IsWindowVisible(icons) ? icons : view;
-            if (focusWindow == 0 || !DockNativeMethods.IsWindowVisible(focusWindow))
+            var focusWindow = icons != 0 && NativeMethods.IsWindowVisible(icons) ? icons : view;
+            if (focusWindow == 0 || !NativeMethods.IsWindowVisible(focusWindow))
             {
                 return;
             }
@@ -339,7 +339,7 @@ internal sealed class TaskbarMinimizeFocusGuard : IDisposable
         && !_suspended
         && Environment.TickCount64 <= deadline
         && DockNativeMethods.GetForegroundWindow() == taskbarWindow
-        && DockNativeMethods.IsIconic(minimizedWindow)
+        && NativeMethods.IsIconic(minimizedWindow)
         && inputTick == ShellSurfaceNativeMethods.GetLastInputTick()
         && !IsPointerNearTaskbar(taskbarWindow)
         && !ShellSurfaceNativeMethods.HasHeldModifier()
@@ -366,7 +366,7 @@ internal sealed class TaskbarMinimizeFocusGuard : IDisposable
         DockNativeMethods.GetCursorPos(out var cursor);
         foreach (var taskbar in TaskbarAdapter.FindTaskbars())
         {
-            if (DockNativeMethods.IsWindowVisible(taskbar)
+            if (NativeMethods.IsWindowVisible(taskbar)
                 && DockNativeMethods.GetWindowRect(taskbar, out var rect)
                 && cursor.X >= rect.Left && cursor.X < rect.Right
                 && cursor.Y >= rect.Top && cursor.Y < rect.Bottom)

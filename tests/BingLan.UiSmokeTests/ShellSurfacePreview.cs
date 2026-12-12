@@ -76,9 +76,9 @@ internal static class ShellSurfacePreview
             bitmap.Save(path);
             status.Text = $"已保存 {path}\n任务栏状态：{ReadTaskbarState()}；原状态：{originalTaskbarState}";
             Console.WriteLine($"CAPTURE {path}");
-            TaskbarNativeMethods.EnumWindows((handle, _) =>
+            NativeMethods.EnumWindows((handle, _) =>
             {
-                if (!DockNativeMethods.IsWindowVisible(handle)) return true;
+                if (!NativeMethods.IsWindowVisible(handle)) return true;
                 var className = new System.Text.StringBuilder(256);
                 DockNativeMethods.GetClassNameW(handle, className, className.Capacity);
                 if (className.ToString() is "ControlCenterWindow" or "TopLevelWindowForOverflowXamlIsland"

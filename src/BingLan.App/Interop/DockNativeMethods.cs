@@ -84,17 +84,6 @@ internal static class DockNativeMethods
     internal static readonly PropertyKey AppUserModelIdKey =
         new(new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"), 5);
 
-    internal delegate bool EnumWindowsProc(nint hwnd, nint lParam);
-
-    internal delegate void WinEventProc(
-        nint hook,
-        uint eventType,
-        nint hwnd,
-        int objectId,
-        int childId,
-        uint eventThread,
-        uint eventTime);
-
     internal delegate bool MonitorEnumProc(
         nint monitor,
         nint deviceContext,
@@ -275,14 +264,6 @@ internal static class DockNativeMethods
     internal sealed class ApplicationActivationManager;
 
     [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    internal static extern bool EnumWindows(EnumWindowsProc callback, nint lParam);
-
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    internal static extern bool IsWindowVisible(nint hwnd);
-
-    [DllImport("user32.dll")]
     internal static extern int GetWindowTextLengthW(nint hwnd);
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
@@ -328,13 +309,6 @@ internal static class DockNativeMethods
     internal static extern nint GetLastActivePopup(nint hwnd);
 
     [DllImport("user32.dll")]
-    internal static extern uint GetWindowThreadProcessId(nint hwnd, out uint processId);
-
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    internal static extern bool IsIconic(nint hwnd);
-
-    [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static extern bool IsZoomed(nint hwnd);
 
@@ -348,10 +322,6 @@ internal static class DockNativeMethods
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
-    internal static extern bool ShowWindowAsync(nint hwnd, int command);
-
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
     internal static extern bool SetForegroundWindow(nint hwnd);
 
     [DllImport("user32.dll")]
@@ -361,20 +331,6 @@ internal static class DockNativeMethods
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static extern bool FlashWindowEx(ref FlashWindowInfo info);
-
-    [DllImport("user32.dll")]
-    internal static extern nint SetWinEventHook(
-        uint eventMin,
-        uint eventMax,
-        nint module,
-        WinEventProc callback,
-        uint processId,
-        uint threadId,
-        uint flags);
-
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    internal static extern bool UnhookWinEvent(nint hook);
 
     [DllImport("user32.dll")]
     internal static extern uint RegisterWindowMessageW([MarshalAs(UnmanagedType.LPWStr)] string message);

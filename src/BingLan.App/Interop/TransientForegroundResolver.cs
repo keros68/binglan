@@ -43,12 +43,12 @@ internal static class TransientForegroundResolver
             return false;
         }
 
-        if (foregroundWindow == ownWindowToIgnore || DockNativeMethods.IsIconic(foregroundWindow))
+        if (foregroundWindow == ownWindowToIgnore || NativeMethods.IsIconic(foregroundWindow))
         {
             return false;
         }
 
-        DockNativeMethods.GetWindowThreadProcessId(foregroundWindow, out var foregroundPid);
+        NativeMethods.GetWindowThreadProcessId(foregroundWindow, out var foregroundPid);
         if (foregroundPid == 0 || foregroundPid == CurrentProcessId)
         {
             return false;
@@ -116,15 +116,15 @@ internal static class TransientForegroundResolver
         var visibleChecked = 0;
         while (cursor != 0 && steps++ < 128 && visibleChecked < 32)
         {
-            if (!DockNativeMethods.IsWindowVisible(cursor)
-                || DockNativeMethods.IsIconic(cursor)
+            if (!NativeMethods.IsWindowVisible(cursor)
+                || NativeMethods.IsIconic(cursor)
                 || NativeMethods.IsWindowCloaked(cursor))
             {
                 cursor = NativeMethods.GetWindow(cursor, NativeMethods.GwHwndNext);
                 continue;
             }
 
-            DockNativeMethods.GetWindowThreadProcessId(cursor, out var candidatePid);
+            NativeMethods.GetWindowThreadProcessId(cursor, out var candidatePid);
             if (candidatePid == 0 || candidatePid == CurrentProcessId)
             {
                 cursor = NativeMethods.GetWindow(cursor, NativeMethods.GwHwndNext);
@@ -201,8 +201,8 @@ internal static class TransientForegroundResolver
             {
                 return true;
             }
-            if (!DockNativeMethods.IsWindowVisible(window)
-                || DockNativeMethods.IsIconic(window)
+            if (!NativeMethods.IsWindowVisible(window)
+                || NativeMethods.IsIconic(window)
                 || NativeMethods.IsWindowCloaked(window))
             {
                 return true;
@@ -305,14 +305,14 @@ internal static class TransientForegroundResolver
             : rawWindow;
         if (window == 0
             || window == ownWindowToIgnore
-            || !DockNativeMethods.IsWindowVisible(window)
-            || DockNativeMethods.IsIconic(window)
+            || !NativeMethods.IsWindowVisible(window)
+            || NativeMethods.IsIconic(window)
             || NativeMethods.IsWindowCloaked(window))
         {
             return false;
         }
 
-        DockNativeMethods.GetWindowThreadProcessId(window, out var pid);
+        NativeMethods.GetWindowThreadProcessId(window, out var pid);
         if (pid == 0 || pid == CurrentProcessId)
         {
             return false;
@@ -380,7 +380,7 @@ internal static class TransientForegroundResolver
         {
             return 0;
         }
-        DockNativeMethods.GetWindowThreadProcessId(tray, out var pid);
+        NativeMethods.GetWindowThreadProcessId(tray, out var pid);
         return pid;
     }
 }

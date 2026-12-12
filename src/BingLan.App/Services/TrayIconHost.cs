@@ -67,7 +67,7 @@ internal sealed class TrayIconHost : IDisposable
     private const int SmCySmIcon = 50;
     private const nint IdiApplication = 32512;
 
-    private static readonly uint TaskbarCreatedMessage = RegisterWindowMessageW("TaskbarCreated");
+    private static readonly uint TaskbarCreatedMessage = DockNativeMethods.RegisterWindowMessageW("TaskbarCreated");
     private static int _nextClassId;
 
     private readonly Dispatcher _dispatcher = Dispatcher.CurrentDispatcher;
@@ -432,8 +432,8 @@ internal sealed class TrayIconHost : IDisposable
             return 0;
         }
 
-        var targetWidth = Math.Max(16, GetSystemMetrics(SmCxSmIcon));
-        var targetHeight = Math.Max(16, GetSystemMetrics(SmCySmIcon));
+        var targetWidth = Math.Max(16, TaskbarNativeMethods.GetSystemMetrics(SmCxSmIcon));
+        var targetHeight = Math.Max(16, TaskbarNativeMethods.GetSystemMetrics(SmCySmIcon));
         var bestOffset = -1;
         var bestLength = 0;
         var bestScore = int.MaxValue;
@@ -493,7 +493,7 @@ internal sealed class TrayIconHost : IDisposable
         }
         if (_ownsIcon && _iconHandle != 0)
         {
-            DestroyIcon(_iconHandle);
+            DockNativeMethods.DestroyIcon(_iconHandle);
             _iconHandle = 0;
         }
         if (_classRegistered)
@@ -529,9 +529,6 @@ internal sealed class TrayIconHost : IDisposable
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool Shell_NotifyIconW(uint message, ref NotifyIconData data);
 
-    [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
-    private static extern uint RegisterWindowMessageW(string message);
-
     [DllImport("user32.dll", ExactSpelling = true)]
     private static extern nint CreatePopupMenu();
 
@@ -551,9 +548,6 @@ internal sealed class TrayIconHost : IDisposable
     private static extern bool PostMessageW(nint hwnd, uint msg, nint wParam, nint lParam);
 
     [DllImport("user32.dll", ExactSpelling = true)]
-    private static extern int GetSystemMetrics(int index);
-
-    [DllImport("user32.dll", ExactSpelling = true)]
     private static extern nint LoadIconW(nint instance, nint iconName);
 
     [DllImport("user32.dll", ExactSpelling = true)]
@@ -565,10 +559,6 @@ internal sealed class TrayIconHost : IDisposable
         int cxDesired,
         int cyDesired,
         uint flags);
-
-    [DllImport("user32.dll", ExactSpelling = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool DestroyIcon(nint hIcon);
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

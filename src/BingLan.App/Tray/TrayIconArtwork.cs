@@ -11,6 +11,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Interop;
 using System.Windows.Automation;
+using BingLan.App.Interop;
 using BingLan.Core.TopBar;
 using Microsoft.Win32;
 using Microsoft.Win32.SafeHandles;
@@ -1298,7 +1299,7 @@ internal static class TrayIconArtwork
             return image;
         }
         catch (Exception exception) when (IsReadFailure(exception)) { return null; }
-        finally { if (large[0] != 0) DestroyIcon(large[0]); }
+        finally { if (large[0] != 0) DockNativeMethods.DestroyIcon(large[0]); }
     }
 
     private static BitmapSource? ExtractApplicationIcon(string path)
@@ -1317,7 +1318,7 @@ internal static class TrayIconArtwork
             return image;
         }
         catch (Exception exception) when (IsReadFailure(exception)) { return null; }
-        finally { if (info.Icon != 0) DestroyIcon(info.Icon); }
+        finally { if (info.Icon != 0) DockNativeMethods.DestroyIcon(info.Icon); }
     }
 
     private static byte[]? ReadSnapshot(RegistryKey key)
@@ -1362,9 +1363,6 @@ internal static class TrayIconArtwork
     private static extern nint SHGetFileInfoW(string path, uint attributes, ref ShellFileInfo info, uint size, uint flags);
     [DllImport("shell32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
     private static extern uint ExtractIconExW(string fileName, int iconIndex, nint[]? largeIcons, nint[]? smallIcons, uint iconCount);
-    [DllImport("user32.dll", ExactSpelling = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool DestroyIcon(nint icon);
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct ShellFileInfo
     {

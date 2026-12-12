@@ -23,7 +23,7 @@ internal static class TaskbarVisibilityMask
         && (flags & NativeMethods.LwaAlpha) != 0 && alpha == 0;
 
     internal static bool IsVisible(nint window) =>
-        DockNativeMethods.IsWindowVisible(window) && !IsMasked(window);
+        NativeMethods.IsWindowVisible(window) && !IsMasked(window);
 
     internal static bool Apply(nint window, uint pid)
     {

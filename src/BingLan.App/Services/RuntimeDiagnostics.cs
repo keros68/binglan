@@ -191,7 +191,7 @@ internal static class RuntimeDiagnostics
 
         var className = new StringBuilder(128);
         DockNativeMethods.GetClassNameW(hwnd, className, className.Capacity);
-        DockNativeMethods.GetWindowThreadProcessId(hwnd, out var pid);
+        NativeMethods.GetWindowThreadProcessId(hwnd, out var pid);
         var classText = className.Length > 0 ? className.ToString() : "unknown";
         if (pid == 0)
         {

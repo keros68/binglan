@@ -1878,7 +1878,7 @@ internal static class Program
             ShowAndPump(target);
             var sourceHandle = new WindowInteropHelper(source).Handle;
             var targetHandle = new WindowInteropHelper(target).Handle;
-            DockNativeMethods.GetWindowThreadProcessId(targetHandle, out var processId);
+            NativeMethods.GetWindowThreadProcessId(targetHandle, out var processId);
             foreach (var minimized in new[] { false, true })
             {
                 if (minimized)
@@ -1887,7 +1887,7 @@ internal static class Program
                 }
                 source.Activate();
                 PumpUntil(() => DockNativeMethods.GetForegroundWindow() == sourceHandle
-                    && DockNativeMethods.IsIconic(targetHandle) == minimized, "测试窗口前台或最小化状态未就绪");
+                    && NativeMethods.IsIconic(targetHandle) == minimized, "测试窗口前台或最小化状态未就绪");
 
                 var focus = WindowCommandService.FocusAsync(
                     new TrackedWindow(targetHandle, processId, target.Title, null, null, false, minimized),
@@ -1895,7 +1895,7 @@ internal static class Program
                 PumpUntil(() => focus.IsCompleted, "Dock 切换窗口未完成");
                 Assert(focus.GetAwaiter().GetResult().Succeeded
                     && DockNativeMethods.GetForegroundWindow() == targetHandle
-                    && !DockNativeMethods.IsIconic(targetHandle), "Dock 报告成功时目标窗口应已经可见且取得前台");
+                    && !NativeMethods.IsIconic(targetHandle), "Dock 报告成功时目标窗口应已经可见且取得前台");
             }
         }
         finally

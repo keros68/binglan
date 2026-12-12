@@ -989,7 +989,7 @@ internal sealed class TaskbarFullHideController : IDisposable
         var deadline = Environment.TickCount64 + timeoutMs;
         while (true)
         {
-            if (DockNativeMethods.IsWindowVisible(bar)
+            if (NativeMethods.IsWindowVisible(bar)
                 && DockNativeMethods.GetWindowRect(bar, out var rect)
                 && rect.Right - rect.Left > 12
                 && rect.Bottom - rect.Top > 12)

@@ -919,17 +919,17 @@ public sealed partial class TopBarWindow : Window
 
         // A flash often names a hidden message window; the process lets the bar show
         // the app's name, coalesce duplicate flashes, and clear once the app activates.
-        DockNativeMethods.GetWindowThreadProcessId(window, out var rawProcessId);
+        NativeMethods.GetWindowThreadProcessId(window, out var rawProcessId);
         var executablePath = rawProcessId != 0 ? WindowCatalog.ExecutablePathOf(rawProcessId) : null;
         var className = new StringBuilder(64);
         DockNativeMethods.GetClassNameW(window, className, className.Capacity);
         var foreground = DockNativeMethods.GetForegroundWindow();
         if (foreground != 0
-            && (DockNativeMethods.IsIconic(foreground) || !DockNativeMethods.IsWindowVisible(foreground)))
+            && (NativeMethods.IsIconic(foreground) || !NativeMethods.IsWindowVisible(foreground)))
         {
             foreground = 0;
         }
-        var foregroundMinimized = foreground != 0 && DockNativeMethods.IsIconic(foreground);
+        var foregroundMinimized = foreground != 0 && NativeMethods.IsIconic(foreground);
         if (!AttentionFlashRules.ShouldRecordFlash(
                 window,
                 isLiveWindow: true,
@@ -940,7 +940,7 @@ public sealed partial class TopBarWindow : Window
                 foreground,
                 EffectiveAttentionProcessId(foreground),
                 foregroundMinimized,
-                DockNativeMethods.IsWindowVisible(window)))
+                NativeMethods.IsWindowVisible(window)))
         {
             return false;
         }
@@ -962,7 +962,7 @@ public sealed partial class TopBarWindow : Window
         {
             return 0;
         }
-        DockNativeMethods.GetWindowThreadProcessId(window, out var processId);
+        NativeMethods.GetWindowThreadProcessId(window, out var processId);
         return processId == 0
             ? 0
             : AttentionFlashRules.EffectiveProcessId(processId, WindowCatalog.ExecutablePathOf(processId));
@@ -4772,8 +4772,8 @@ public sealed partial class TopBarWindow : Window
         {
             var activeWindow = DockNativeMethods.GetForegroundWindow();
             if (activeWindow != 0
-                && !DockNativeMethods.IsIconic(activeWindow)
-                && DockNativeMethods.IsWindowVisible(activeWindow)
+                && !NativeMethods.IsIconic(activeWindow)
+                && NativeMethods.IsWindowVisible(activeWindow)
                 && _attention.Cleared(activeWindow, EffectiveAttentionProcessId(activeWindow)))
             {
                 RefreshAttention();
@@ -4815,7 +4815,7 @@ public sealed partial class TopBarWindow : Window
         var isTopmost = false;
         if (foreground && foregroundWindow != 0)
         {
-            DockNativeMethods.GetWindowThreadProcessId(foregroundWindow, out var foregroundPid);
+            NativeMethods.GetWindowThreadProcessId(foregroundWindow, out var foregroundPid);
             foregroundOwnProcess = foregroundPid == (uint)Environment.ProcessId;
             if (!foregroundOwnProcess)
             {
@@ -5073,7 +5073,7 @@ public sealed partial class TopBarWindow : Window
         bounds = default;
         window = DockNativeMethods.GetForegroundWindow();
         if (window == 0 || window == _handle || window == (_barMenu?.PopupHandle ?? 0)
-            || IsTrayPanelWindow(window) || DockNativeMethods.IsIconic(window))
+            || IsTrayPanelWindow(window) || NativeMethods.IsIconic(window))
         {
             return false;
         }
@@ -5130,7 +5130,7 @@ public sealed partial class TopBarWindow : Window
             _observedTopWindows.RemoveWhere(candidate => !DockNativeMethods.IsWindow(candidate));
         }
 
-        DockNativeMethods.GetWindowThreadProcessId(window, out var processId);
+        NativeMethods.GetWindowThreadProcessId(window, out var processId);
         if (processId == 0 || processId == (uint)Environment.ProcessId)
         {
             return false;

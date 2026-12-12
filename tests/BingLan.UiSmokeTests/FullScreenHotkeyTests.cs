@@ -165,7 +165,7 @@ internal static class FullScreenHotkeyTests
                 until(() => received == kind, $"冰蓝未收到 {kind} 快捷键");
                 pump();
                 Check(Field<LauncherPanelWindow?>(coordinator, "_launcherPanel") is null && !peek.IsActive
-                    && !DockNativeMethods.IsIconic(hwnd) && DockNativeMethods.GetForegroundWindow() == hwnd,
+                    && !NativeMethods.IsIconic(hwnd) && DockNativeMethods.GetForegroundWindow() == hwnd,
                     $"{kind} 唤出了面板、最小化测试窗口或改变了前台焦点");
             }
         }

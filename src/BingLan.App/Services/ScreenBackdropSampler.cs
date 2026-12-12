@@ -152,7 +152,7 @@ internal static class ScreenBackdropSampler
             }
             if (bitmap != 0)
             {
-                BackdropSamplingNativeMethods.DeleteObject(bitmap);
+                NativeMethods.DeleteObject(bitmap);
             }
             if (memoryDc != 0)
             {

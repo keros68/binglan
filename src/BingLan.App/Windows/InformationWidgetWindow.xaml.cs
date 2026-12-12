@@ -491,7 +491,7 @@ public partial class InformationWidgetWindow : WidgetWindowBase
                 continue;
             }
 
-            if (!DockNativeMethods.IsWindowVisible(candidate)
+            if (!NativeMethods.IsWindowVisible(candidate)
                 || NativeMethods.IsWindowCloaked(candidate)
                 || !DockNativeMethods.GetWindowRect(candidate, out var rect)
                 || screenX < rect.Left || screenX >= rect.Right

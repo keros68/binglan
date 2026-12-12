@@ -94,21 +94,18 @@ internal static class TopBarNativeMethods
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static extern bool UnregisterHotKey(nint window, int id);
 
-    [DllImport("user32.dll")]
-    private static extern short GetAsyncKeyState(int key);
-
     /// <summary>
     /// Whether the button is down now or was pressed since the last call in this
     /// thread; a click that falls entirely between two polls still counts.
     /// </summary>
     internal static bool IsMouseButtonDown(int key)
     {
-        var state = GetAsyncKeyState(key);
+        var state = ShellSurfaceNativeMethods.GetAsyncKeyState(key);
         return (state & 0x8000) != 0 || (state & 0x1) != 0;
     }
 
     /// <summary>Whether the key or mouse button is physically held down right now.</summary>
-    internal static bool IsKeyCurrentlyDown(int key) => (GetAsyncKeyState(key) & 0x8000) != 0;
+    internal static bool IsKeyCurrentlyDown(int key) => (ShellSurfaceNativeMethods.GetAsyncKeyState(key) & 0x8000) != 0;
 
     internal const int CapsLockKey = 0x14;
 
@@ -124,7 +121,7 @@ internal static class TopBarNativeMethods
     /// <summary>Reads both current-down (high bit) and pressed-since-last-poll (low bit) in one Win32 call.</summary>
     internal static void ReadKeyState(int key, out bool currentlyDown, out bool pressedSinceLastCheck)
     {
-        var state = GetAsyncKeyState(key);
+        var state = ShellSurfaceNativeMethods.GetAsyncKeyState(key);
         currentlyDown = (state & 0x8000) != 0;
         pressedSinceLastCheck = (state & 0x1) != 0;
     }
@@ -134,7 +131,7 @@ internal static class TopBarNativeMethods
     /// the to-do flyout would otherwise look, one poll later, like a fresh click outside
     /// it and close it right away.
     /// </summary>
-    internal static void ConsumeMouseButtonDown(int key) => GetAsyncKeyState(key);
+    internal static void ConsumeMouseButtonDown(int key) => ShellSurfaceNativeMethods.GetAsyncKeyState(key);
 
     // Native Wi-Fi (wlanapi.dll) read-only query for active SSID and signal quality.
     internal const uint WlanClientVersionVista = 2;

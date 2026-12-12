@@ -73,7 +73,4 @@ internal static class BackdropSamplingNativeMethods
         int ySrc,
         uint rop);
 
-    [DllImport("gdi32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    internal static extern bool DeleteObject(nint ho);
 }

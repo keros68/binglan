@@ -325,14 +325,14 @@ internal sealed class FullScreenWatcher : IDisposable
                 return false;
             }
             if (hwnd == 0
-                || !DockNativeMethods.IsWindowVisible(hwnd)
-                || DockNativeMethods.IsIconic(hwnd)
+                || !NativeMethods.IsWindowVisible(hwnd)
+                || NativeMethods.IsIconic(hwnd)
                 || NativeMethods.IsWindowCloaked(hwnd))
             {
                 return true;
             }
 
-            DockNativeMethods.GetWindowThreadProcessId(hwnd, out var pid);
+            NativeMethods.GetWindowThreadProcessId(hwnd, out var pid);
             if (pid == 0 || pid == ownPid)
             {
                 return true;
@@ -431,7 +431,7 @@ internal sealed class FullScreenWatcher : IDisposable
     /// <summary>A known game filling its monitor's work area, including maximized or thin-border modes.</summary>
     private static bool IsKnownGameCoveringWorkArea(nint window, nint targetMonitor)
     {
-        if (window == 0 || DockNativeMethods.IsIconic(window) || !DockNativeMethods.IsWindowVisible(window)
+        if (window == 0 || NativeMethods.IsIconic(window) || !NativeMethods.IsWindowVisible(window)
             || NativeMethods.IsWindowCloaked(window))
         {
             return false;
@@ -442,7 +442,7 @@ internal sealed class FullScreenWatcher : IDisposable
         {
             return false;
         }
-        DockNativeMethods.GetWindowThreadProcessId(window, out var processId);
+        NativeMethods.GetWindowThreadProcessId(window, out var processId);
         if (processId == 0 || processId == (uint)Environment.ProcessId)
         {
             return false;
@@ -490,7 +490,7 @@ internal sealed class FullScreenWatcher : IDisposable
     /// </summary>
     internal static bool IsTrueFullScreenContext(nint foregroundWindow, nint targetMonitor = 0)
     {
-        if (foregroundWindow == 0 || DockNativeMethods.IsIconic(foregroundWindow))
+        if (foregroundWindow == 0 || NativeMethods.IsIconic(foregroundWindow))
         {
             return false;
         }
@@ -500,7 +500,7 @@ internal sealed class FullScreenWatcher : IDisposable
             return true;
         }
 
-        DockNativeMethods.GetWindowThreadProcessId(foregroundWindow, out var foregroundPid);
+        NativeMethods.GetWindowThreadProcessId(foregroundWindow, out var foregroundPid);
         if (foregroundPid == 0 || foregroundPid == (uint)Environment.ProcessId)
         {
             return false;
@@ -515,7 +515,7 @@ internal sealed class FullScreenWatcher : IDisposable
         var owner = NativeMethods.GetWindow(foregroundWindow, NativeMethods.GwOwner);
         for (var hop = 0; hop < 8 && owner != 0 && visited.Add(owner); hop++)
         {
-            if (DockNativeMethods.IsWindowVisible(owner)
+            if (NativeMethods.IsWindowVisible(owner)
                 && IsGameLikeFullScreen(owner, effectiveMonitor))
             {
                 return true;
@@ -526,7 +526,7 @@ internal sealed class FullScreenWatcher : IDisposable
         var rootOwner = DockNativeMethods.GetAncestor(foregroundWindow, DockNativeMethods.GaRootOwner);
         if (rootOwner != 0
             && rootOwner != foregroundWindow
-            && DockNativeMethods.IsWindowVisible(rootOwner)
+            && NativeMethods.IsWindowVisible(rootOwner)
             && IsGameLikeFullScreen(rootOwner, effectiveMonitor))
         {
             return true;
@@ -561,15 +561,15 @@ internal sealed class FullScreenWatcher : IDisposable
         var candidateClass = new StringBuilder(64);
         while (cursor != 0 && steps++ < 256 && visibleChecked < 48)
         {
-            if (!DockNativeMethods.IsWindowVisible(cursor)
-                || DockNativeMethods.IsIconic(cursor)
+            if (!NativeMethods.IsWindowVisible(cursor)
+                || NativeMethods.IsIconic(cursor)
                 || NativeMethods.IsWindowCloaked(cursor))
             {
                 cursor = NativeMethods.GetWindow(cursor, NativeMethods.GwHwndNext);
                 continue;
             }
 
-            DockNativeMethods.GetWindowThreadProcessId(cursor, out var candidatePid);
+            NativeMethods.GetWindowThreadProcessId(cursor, out var candidatePid);
             if (candidatePid == 0 || candidatePid == (uint)Environment.ProcessId)
             {
                 cursor = NativeMethods.GetWindow(cursor, NativeMethods.GwHwndNext);
@@ -648,7 +648,7 @@ internal sealed class FullScreenWatcher : IDisposable
         {
             return 0;
         }
-        DockNativeMethods.GetWindowThreadProcessId(tray, out var pid);
+        NativeMethods.GetWindowThreadProcessId(tray, out var pid);
         return pid;
     }
 
@@ -686,7 +686,7 @@ internal sealed class FullScreenWatcher : IDisposable
             return false;
         }
 
-        var isVisible = DockNativeMethods.IsWindowVisible(window);
+        var isVisible = NativeMethods.IsWindowVisible(window);
         var isCloaked = NativeMethods.IsWindowCloaked(window);
         var exStyle = NativeMethods.GetExStyleOf(window);
         var isToolOrTransparent = (exStyle & (NativeMethods.WsExToolWindow | NativeMethods.WsExTransparent)) != 0;
@@ -721,13 +721,13 @@ internal sealed class FullScreenWatcher : IDisposable
         bool excludeMaximized = false)
     {
         monitor = 0;
-        if (window == 0 || DockNativeMethods.IsIconic(window)
+        if (window == 0 || NativeMethods.IsIconic(window)
             || (excludeMaximized && DockNativeMethods.IsZoomed(window)))
         {
             return false;
         }
 
-        DockNativeMethods.GetWindowThreadProcessId(window, out var processId);
+        NativeMethods.GetWindowThreadProcessId(window, out var processId);
         if (processId == (uint)Environment.ProcessId)
         {
             return false;

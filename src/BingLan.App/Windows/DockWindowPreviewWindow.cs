@@ -492,7 +492,7 @@ internal sealed class DockWindowPreviewWindow : Window
         bool dwmEnabled,
         List<ThumbnailSlot> pendingSlots)
     {
-        var isMinimized = DockNativeMethods.IsIconic(window.Handle);
+        var isMinimized = NativeMethods.IsIconic(window.Handle);
         var isCloaked = !isMinimized && NativeMethods.IsWindowCloaked(window.Handle);
         var eligibility = DockPreviewRules.ResolveThumbnailEligibility(isMinimized, isCloaked, dwmEnabled);
         var fallbackKind = DockPreviewRules.ResolveFallbackReason(isMinimized, isCloaked);
@@ -578,7 +578,7 @@ internal sealed class DockWindowPreviewWindow : Window
         for (var index = 0; index < windows.Count; index++)
         {
             var window = windows[index];
-            var isMinimized = DockNativeMethods.IsIconic(window.Handle);
+            var isMinimized = NativeMethods.IsIconic(window.Handle);
             var row = new DockPanel
             {
                 Margin = new Thickness(8, 6, 8, 6)

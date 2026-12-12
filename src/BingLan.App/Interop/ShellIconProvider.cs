@@ -42,20 +42,6 @@ internal static class ShellIconProvider
         uint fileInfoSize,
         uint flags);
 
-    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
-    private static extern int SHParseDisplayName(
-        string name,
-        nint bindContext,
-        out nint itemIdList,
-        uint attributesIn,
-        out uint attributesOut);
-
-    [DllImport("shell32.dll")]
-    private static extern void ILFree(nint itemIdList);
-
-    [DllImport("user32.dll")]
-    private static extern bool DestroyIcon(nint iconHandle);
-
     [DllImport("user32.dll", EntryPoint = "LoadImageW", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern nint LoadImageW(
         nint hInst,
@@ -139,7 +125,7 @@ internal static class ShellIconProvider
         int? iconIndex = null;
         if (FileMappingService.IsShellEntry(path))
         {
-            if (SHParseDisplayName(path, 0, out var itemIdList, 0, out _) == 0 && itemIdList != 0)
+            if (DockNativeMethods.SHParseDisplayName(path, 0, out var itemIdList, 0, out _) == 0 && itemIdList != 0)
             {
                 try
                 {
@@ -156,7 +142,7 @@ internal static class ShellIconProvider
                 }
                 finally
                 {
-                    ILFree(itemIdList);
+                    DockNativeMethods.ILFree(itemIdList);
                 }
             }
         }
@@ -475,7 +461,7 @@ internal static class ShellIconProvider
 
     private static ImageSource? GetShellNamespaceIcon(string shellPath)
     {
-        if (SHParseDisplayName(shellPath, 0, out var itemIdList, 0, out _) != 0 || itemIdList == 0)
+        if (DockNativeMethods.SHParseDisplayName(shellPath, 0, out var itemIdList, 0, out _) != 0 || itemIdList == 0)
         {
             return null;
         }
@@ -492,7 +478,7 @@ internal static class ShellIconProvider
         }
         finally
         {
-            ILFree(itemIdList);
+            DockNativeMethods.ILFree(itemIdList);
         }
     }
 
@@ -651,7 +637,7 @@ internal static class ShellIconProvider
         }
         finally
         {
-            DestroyIcon(iconHandle);
+            DockNativeMethods.DestroyIcon(iconHandle);
         }
 
         if (raw.PixelWidth != JumboSize || raw.PixelHeight != JumboSize)
@@ -740,7 +726,7 @@ internal static class ShellIconProvider
         }
         finally
         {
-            DestroyIcon(iconHandle);
+            DockNativeMethods.DestroyIcon(iconHandle);
         }
     }
 

@@ -2847,7 +2847,7 @@ public sealed partial class WidgetCoordinator : IDisposable
         var handle = new System.Windows.Interop.WindowInteropHelper(window).Handle;
         if (handle != 0)
         {
-            if (DockNativeMethods.IsIconic(handle))
+            if (NativeMethods.IsIconic(handle))
             {
                 NativeMethods.ShowWindow(handle, DockNativeMethods.SwRestore);
             }
@@ -6576,14 +6576,14 @@ public sealed partial class WidgetCoordinator : IDisposable
 
             if (processId == 0 && handle != 0 && DockNativeMethods.IsWindow(handle))
             {
-                DockNativeMethods.GetWindowThreadProcessId(handle, out processId);
+                NativeMethods.GetWindowThreadProcessId(handle, out processId);
             }
 
             // A visible top-level window can be raised directly (with async restore retries);
             // hidden message windows or non-top-level ghosts delegate to the owning instance.
             if (handle != 0
                 && DockNativeMethods.IsWindow(handle)
-                && DockNativeMethods.IsWindowVisible(handle)
+                && NativeMethods.IsWindowVisible(handle)
                 && !NativeMethods.IsWindowCloaked(handle)
                 && WindowCatalog.ShouldInclude(handle, DockNativeMethods.GetShellWindow()))
             {
@@ -6602,7 +6602,7 @@ public sealed partial class WidgetCoordinator : IDisposable
 
         private async Task ActivateHandleOrProcessAsync(nint handle, uint processId, nint monitorHandle)
         {
-            var restore = DockNativeMethods.IsIconic(handle);
+            var restore = NativeMethods.IsIconic(handle);
             var result = await WindowCommandService.FocusAsync(
                 new TrackedWindow(handle, processId, "窗口", null, null, false, restore),
                 restore);
@@ -6656,7 +6656,7 @@ public sealed partial class WidgetCoordinator : IDisposable
             // raised directly before the owning app is revealed or launched.
             if (WindowActivationRules.ShouldActivateAttentionWindowDirectly(ReadAttentionWindowFacts(attentionWindow)))
             {
-                var restore = DockNativeMethods.IsIconic(attentionWindow);
+                var restore = NativeMethods.IsIconic(attentionWindow);
                 var directResult = await WindowCommandService.FocusAsync(
                     new TrackedWindow(attentionWindow, processId, "窗口", null, null, false, restore),
                     restore,
@@ -6713,11 +6713,11 @@ public sealed partial class WidgetCoordinator : IDisposable
                 return default;
             }
 
-            var isVisible = DockNativeMethods.IsWindowVisible(handle);
+            var isVisible = NativeMethods.IsWindowVisible(handle);
             var isCloaked = isVisible && NativeMethods.IsWindowCloaked(handle);
-            DockNativeMethods.GetWindowThreadProcessId(handle, out var windowProcessId);
+            NativeMethods.GetWindowThreadProcessId(handle, out var windowProcessId);
             var extendedStyle = (long)NativeMethods.GetWindowLongPtr(handle, NativeMethods.GwlExStyle);
-            var isMinimized = DockNativeMethods.IsIconic(handle);
+            var isMinimized = NativeMethods.IsIconic(handle);
             var isDisabled = !DockNativeMethods.IsWindowEnabled(handle);
             var width = 0;
             var height = 0;

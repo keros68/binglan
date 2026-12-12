@@ -64,7 +64,7 @@ internal sealed partial class TrayPanelWindow : Window
         {
             if (!IsActive) return;
             var usable = previous != 0 && DockNativeMethods.IsWindow(previous)
-                && DockNativeMethods.IsWindowVisible(previous) && !DockNativeMethods.IsIconic(previous)
+                && NativeMethods.IsWindowVisible(previous) && !NativeMethods.IsIconic(previous)
                 && ShellSurfaceNativeMethods.ClassNameOf(previous) is not ("Shell_TrayWnd"
                     or "Shell_SecondaryTrayWnd" or "TopLevelWindowForOverflowXamlIsland");
             var target = usable ? previous : DockNativeMethods.GetShellWindow();

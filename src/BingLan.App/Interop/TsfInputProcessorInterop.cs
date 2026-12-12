@@ -475,7 +475,7 @@ internal static class TsfInputProcessorInterop
 
                 if (!option.IsInputProcessor && option.KeyboardLayout != 0 && foregroundWindow != 0)
                 {
-                    var threadId = DockNativeMethods.GetWindowThreadProcessId(foregroundWindow, out _);
+                    var threadId = NativeMethods.GetWindowThreadProcessId(foregroundWindow, out _);
                     var currentLayout = threadId != 0 ? TopBarNativeMethods.GetKeyboardLayout(threadId) : 0;
                     if (currentLayout != option.KeyboardLayout)
                     {

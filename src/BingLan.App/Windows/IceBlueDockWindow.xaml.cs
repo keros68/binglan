@@ -429,7 +429,7 @@ public partial class IceBlueDockWindow : Window
         var pids = new HashSet<uint>();
         foreach (var handle in _attention.MarkedWindows)
         {
-            DockNativeMethods.GetWindowThreadProcessId(handle, out var pid);
+            NativeMethods.GetWindowThreadProcessId(handle, out var pid);
             if (pid != 0) pids.Add(pid);
         }
         return pids;
@@ -779,8 +779,8 @@ public partial class IceBlueDockWindow : Window
     private bool IsAttentionOnDockMonitor(nint window, IReadOnlyList<DockItem> items)
     {
         if (WindowMonitor == 0) return true;
-        if (DockNativeMethods.IsWindowVisible(window)) return IsOnDockMonitor(window);
-        DockNativeMethods.GetWindowThreadProcessId(window, out var processId);
+        if (NativeMethods.IsWindowVisible(window)) return IsOnDockMonitor(window);
+        NativeMethods.GetWindowThreadProcessId(window, out var processId);
         return AttentionFlashRules.HasLocalMessageTarget(items, processId);
     }
 
@@ -794,12 +794,12 @@ public partial class IceBlueDockWindow : Window
         // Apps like chat clients flash through hidden message windows; remembering the
         // process lets the mark survive on the app's visible windows in the dock, and a
         // count published in the flashed title ("微信(3)") becomes the badge number.
-        DockNativeMethods.GetWindowThreadProcessId(window, out var rawProcessId);
+        NativeMethods.GetWindowThreadProcessId(window, out var rawProcessId);
         var executablePath = rawProcessId != 0 ? WindowCatalog.ExecutablePathOf(rawProcessId) : null;
         var className = new StringBuilder(64);
         DockNativeMethods.GetClassNameW(window, className, className.Capacity);
         var foreground = DockNativeMethods.GetForegroundWindow();
-        var foregroundMinimized = foreground != 0 && DockNativeMethods.IsIconic(foreground);
+        var foregroundMinimized = foreground != 0 && NativeMethods.IsIconic(foreground);
         if (!AttentionFlashRules.ShouldRecordFlash(
                 window,
                 isLiveWindow: true,
@@ -810,7 +810,7 @@ public partial class IceBlueDockWindow : Window
                 foreground,
                 EffectiveAttentionProcessId(foreground),
                 foregroundMinimized,
-                DockNativeMethods.IsWindowVisible(window)))
+                NativeMethods.IsWindowVisible(window)))
         {
             return false;
         }
@@ -853,7 +853,7 @@ public partial class IceBlueDockWindow : Window
             return false;
         }
 
-        DockNativeMethods.GetWindowThreadProcessId(active, out var rawProcessId);
+        NativeMethods.GetWindowThreadProcessId(active, out var rawProcessId);
         var executablePath = rawProcessId != 0 ? WindowCatalog.ExecutablePathOf(rawProcessId) : null;
         var effectivePid = rawProcessId != 0
             ? AttentionFlashRules.EffectiveProcessId(rawProcessId, executablePath)
@@ -910,7 +910,7 @@ public partial class IceBlueDockWindow : Window
         {
             return 0;
         }
-        DockNativeMethods.GetWindowThreadProcessId(window, out var processId);
+        NativeMethods.GetWindowThreadProcessId(window, out var processId);
         return processId == 0
             ? 0
             : AttentionFlashRules.EffectiveProcessId(processId, WindowCatalog.ExecutablePathOf(processId));
@@ -2446,7 +2446,7 @@ public partial class IceBlueDockWindow : Window
 
     private void RecordMinimizedWindow(nint handle)
     {
-        DockNativeMethods.GetWindowThreadProcessId(handle, out var pid);
+        NativeMethods.GetWindowThreadProcessId(handle, out var pid);
         if (pid == 0)
         {
             return;
@@ -2454,7 +2454,7 @@ public partial class IceBlueDockWindow : Window
         if (_lastMinimizedByPid.Count >= 64 && !_lastMinimizedByPid.ContainsKey(pid))
         {
             foreach (var stalePid in _lastMinimizedByPid
-                         .Where(pair => !DockNativeMethods.IsWindow(pair.Value) || !DockNativeMethods.IsIconic(pair.Value))
+                         .Where(pair => !DockNativeMethods.IsWindow(pair.Value) || !NativeMethods.IsIconic(pair.Value))
                          .Select(pair => pair.Key)
                          .ToArray())
             {
@@ -2476,7 +2476,7 @@ public partial class IceBlueDockWindow : Window
                 && _lastMinimizedByPid.TryGetValue(window.ProcessId, out var handle)
                 && handle == window.Handle
                 && DockNativeMethods.IsWindow(handle)
-                && DockNativeMethods.IsIconic(handle))
+                && NativeMethods.IsIconic(handle))
             {
                 return handle;
             }
@@ -2533,7 +2533,7 @@ public partial class IceBlueDockWindow : Window
         {
             return false;
         }
-        DockNativeMethods.GetWindowThreadProcessId(entry.Window, out var livePid);
+        NativeMethods.GetWindowThreadProcessId(entry.Window, out var livePid);
         return livePid != 0 && (entry.ProcessId == 0 || entry.ProcessId == livePid);
     }
 
@@ -2635,7 +2635,7 @@ public partial class IceBlueDockWindow : Window
         }
         var result = await WindowCommandService.FocusAsync(
             window,
-            DockNativeMethods.IsIconic(window.Handle),
+            NativeMethods.IsIconic(window.Handle),
             string.IsNullOrWhiteSpace(displayName) ? window.Title : displayName,
             elevatedHelper: ElevatedHelper,
             allowElevatedWindowControl: _state.AllowElevatedWindowControl);
@@ -4267,7 +4267,7 @@ public partial class IceBlueDockWindow : Window
         if (_attention.Count > 0)
         {
             if (activeWindow != 0
-                && !DockNativeMethods.IsIconic(activeWindow)
+                && !NativeMethods.IsIconic(activeWindow)
                 && _attention.Cleared(activeWindow, EffectiveAttentionProcessId(activeWindow)))
             {
                 _lastSignature = string.Empty;
@@ -4294,7 +4294,7 @@ public partial class IceBlueDockWindow : Window
                 && (surfaceKind != SystemSurfaceKind.Taskbar || TaskbarCoversDock()));
         if (YieldToSystemMenu(shouldYield)) return;
         var useLastApplication = isSystemSurface && surfaceKind is SystemSurfaceKind.Taskbar or SystemSurfaceKind.TaskbarPopup;
-        var candidateForeground = useLastApplication && DockNativeMethods.IsWindowVisible(_lastApplicationForeground)
+        var candidateForeground = useLastApplication && NativeMethods.IsWindowVisible(_lastApplicationForeground)
             && !NativeMethods.IsWindowCloaked(_lastApplicationForeground) ? _lastApplicationForeground
             : isSystemSurface ? 0 : activeWindow;
         var foreground = ForegroundWindowRect(candidateForeground, out var foregroundBounds, out var foregroundWindow);
@@ -4325,7 +4325,7 @@ public partial class IceBlueDockWindow : Window
         var isTopmost = false;
         if (foreground && foregroundWindow != 0)
         {
-            DockNativeMethods.GetWindowThreadProcessId(foregroundWindow, out var foregroundPid);
+            NativeMethods.GetWindowThreadProcessId(foregroundWindow, out var foregroundPid);
             foregroundOwnProcess = foregroundPid == (uint)Environment.ProcessId;
             if (!foregroundOwnProcess)
             {
@@ -4928,7 +4928,7 @@ public partial class IceBlueDockWindow : Window
     {
         bounds = default;
         window = ResolvePanelForeground?.Invoke(currentForeground) ?? currentForeground;
-        if (window == 0 || window == _handle || window == (_openMenu?.PopupHandle ?? 0) || DockNativeMethods.IsIconic(window))
+        if (window == 0 || window == _handle || window == (_openMenu?.PopupHandle ?? 0) || NativeMethods.IsIconic(window))
         {
             return false;
         }

@@ -67,7 +67,7 @@ internal static class ShellSurfaceNativeMethods
     private static extern uint SendInput(uint count, Input[] inputs, int size);
 
     [DllImport("user32.dll")]
-    private static extern short GetAsyncKeyState(int key);
+    internal static extern short GetAsyncKeyState(int key);
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -108,7 +108,7 @@ internal static class ShellSurfaceNativeMethods
             return false;
         }
 
-        DockNativeMethods.GetWindowThreadProcessId(tray, out var explorerPid);
+        NativeMethods.GetWindowThreadProcessId(tray, out var explorerPid);
         if (explorerPid != 0)
         {
             _ = DockNativeMethods.AllowSetForegroundWindow(explorerPid);
@@ -196,7 +196,7 @@ internal static class ShellSurfaceNativeMethods
         }
 
         if ((surfaceKind is BingLan.Core.Dock.SystemSurfaceKind.Taskbar or BingLan.Core.Dock.SystemSurfaceKind.TaskbarPopup)
-            && (!DockNativeMethods.IsWindowVisible(window) || NativeMethods.IsWindowCloaked(window)
+            && (!NativeMethods.IsWindowVisible(window) || NativeMethods.IsWindowCloaked(window)
                 || (surfaceKind == SystemSurfaceKind.Taskbar && Taskbar.TaskbarVisibilityMask.IsMasked(window))))
         {
             return true;
@@ -240,9 +240,9 @@ internal static class ShellSurfaceNativeMethods
     internal static bool IsQuickSettingsVisible()
     {
         var found = false;
-        DockNativeMethods.EnumWindows((window, _) =>
+        NativeMethods.EnumWindows((window, _) =>
         {
-            if (!DockNativeMethods.IsWindowVisible(window) || ClassNameOf(window) != QuickSettingsClass
+            if (!NativeMethods.IsWindowVisible(window) || ClassNameOf(window) != QuickSettingsClass
                 || NativeMethods.IsWindowCloaked(window)
                 || !DockNativeMethods.GetWindowRect(window, out var rect)
                 || rect.Right <= rect.Left || rect.Bottom <= rect.Top) return true;
@@ -283,7 +283,7 @@ internal static class ShellSurfaceNativeMethods
             return WindowElevationStatus.Normal;
         }
 
-        DockNativeMethods.GetWindowThreadProcessId(window, out var processId);
+        NativeMethods.GetWindowThreadProcessId(window, out var processId);
         if (processId == 0 || processId == (uint)Environment.ProcessId)
         {
             return WindowElevationStatus.Normal;
@@ -309,7 +309,7 @@ internal static class ShellSurfaceNativeMethods
             return WindowElevationStatus.Unknown;
         }
 
-        DockNativeMethods.GetWindowThreadProcessId(shellWindow, out var processId);
+        NativeMethods.GetWindowThreadProcessId(shellWindow, out var processId);
         if (processId == 0)
         {
             return WindowElevationStatus.Unknown;
@@ -571,7 +571,7 @@ internal static class ShellSurfaceNativeMethods
     {
         try
         {
-            DockNativeMethods.GetWindowThreadProcessId(window, out var processId);
+            NativeMethods.GetWindowThreadProcessId(window, out var processId);
             using var process = Process.GetProcessById((int)processId);
             return process.ProcessName;
         }
@@ -594,7 +594,7 @@ internal static class ShellSurfaceNativeMethods
     internal static HashSet<nint> SnapshotVisibleExplorerTaskbarPopups()
     {
         var popups = new HashSet<nint>();
-        DockNativeMethods.EnumWindows((window, _) =>
+        NativeMethods.EnumWindows((window, _) =>
         {
             if (IsVisibleExplorerTaskbarPopup(window))
             {
@@ -612,7 +612,7 @@ internal static class ShellSurfaceNativeMethods
     internal static bool TryGetVisibleExplorerTaskbarPopup(out nint popup, IReadOnlySet<nint>? excluded = null)
     {
         nint found = 0;
-        DockNativeMethods.EnumWindows((window, _) =>
+        NativeMethods.EnumWindows((window, _) =>
         {
             if (!IsVisibleExplorerTaskbarPopup(window))
             {
@@ -649,7 +649,7 @@ internal static class ShellSurfaceNativeMethods
 
         if (expectedProcessId != 0)
         {
-            var threadId = DockNativeMethods.GetWindowThreadProcessId(window, out var processId);
+            var threadId = NativeMethods.GetWindowThreadProcessId(window, out var processId);
             if (processId != expectedProcessId || (expectedThreadId != 0 && threadId != expectedThreadId))
             {
                 return false;
@@ -672,7 +672,7 @@ internal static class ShellSurfaceNativeMethods
         out uint processId,
         out string className)
     {
-        threadId = DockNativeMethods.GetWindowThreadProcessId(window, out processId);
+        threadId = NativeMethods.GetWindowThreadProcessId(window, out processId);
         className = threadId != 0 && processId != 0 ? ClassNameOf(window) : string.Empty;
         return threadId != 0 && processId != 0 && !string.IsNullOrEmpty(className);
     }
@@ -688,7 +688,7 @@ internal static class ShellSurfaceNativeMethods
             return false;
         }
 
-        return DockNativeMethods.GetWindowThreadProcessId(window, out var processId) == expectedThreadId
+        return NativeMethods.GetWindowThreadProcessId(window, out var processId) == expectedThreadId
             && processId == expectedProcessId
             && string.Equals(ClassNameOf(window), expectedClassName, StringComparison.Ordinal)
             && IsVisibleExplorerTaskbarPopup(window);
@@ -698,7 +698,7 @@ internal static class ShellSurfaceNativeMethods
     {
         if (window == 0
             || !DockNativeMethods.IsWindow(window)
-            || !DockNativeMethods.IsWindowVisible(window)
+            || !NativeMethods.IsWindowVisible(window)
             || NativeMethods.IsWindowCloaked(window))
         {
             return false;

@@ -99,7 +99,7 @@ internal sealed class TaskbarAdapter : IDisposable
             TaskbarXamlGuardStore.PathForDataDirectory(Path.GetDirectoryName(checkpointPath)!));
         _pump = pump ?? Services.BackgroundWinEventPump.Shared;
         _ops = ops ?? TaskbarPlatformOps.Live;
-        _taskbarCreatedMessage = TaskbarNativeMethods.RegisterWindowMessageW("TaskbarCreated");
+        _taskbarCreatedMessage = DockNativeMethods.RegisterWindowMessageW("TaskbarCreated");
         _reapplyTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = ReapplyDelay };
         _reapplyTimer.Tick += (_, _) =>
         {
@@ -2191,7 +2191,7 @@ internal sealed class TaskbarAdapter : IDisposable
     internal static (nint Window, uint ProcessId) ReadTaskbarIdentity()
     {
         var window = TaskbarNativeMethods.FindWindowW("Shell_TrayWnd", null);
-        return window != 0 && TaskbarNativeMethods.GetWindowThreadProcessId(window, out var processId) != 0
+        return window != 0 && NativeMethods.GetWindowThreadProcessId(window, out var processId) != 0
             ? (window, processId) : default;
     }
 
@@ -2451,7 +2451,7 @@ internal sealed class TaskbarAdapter : IDisposable
 
     private static bool IsExplorerWindow(nint window)
     {
-        TaskbarNativeMethods.GetWindowThreadProcessId(window, out var processId);
+        NativeMethods.GetWindowThreadProcessId(window, out var processId);
         try
         {
             using var process = Process.GetProcessById((int)processId);

@@ -36,7 +36,7 @@ internal sealed class TaskbarCornerReveal : IDisposable
     private readonly DispatcherTimer _timer;
     private readonly DispatcherTimer _zOrderTimer;
     private readonly DispatcherTimer _settle;
-    private readonly DockNativeMethods.WinEventProc _taskbarEventCallback;
+    private readonly NativeMethods.WinEventProc _taskbarEventCallback;
     private nint _showHook;
     private nint _locationHook;
     private nint _foregroundHook;
@@ -277,7 +277,7 @@ internal sealed class TaskbarCornerReveal : IDisposable
         var rects = new List<PixelRect>(2);
         foreach (var taskbar in TaskbarAdapter.FindTaskbars())
         {
-            if ((includeHidden || DockNativeMethods.IsWindowVisible(taskbar))
+            if ((includeHidden || NativeMethods.IsWindowVisible(taskbar))
                 && DockNativeMethods.GetWindowRect(taskbar, out var rect))
             {
                 rects.Add(new PixelRect(rect.Left, rect.Top, rect.Right, rect.Bottom));
@@ -325,7 +325,7 @@ internal sealed class TaskbarCornerReveal : IDisposable
             return;
         }
         // Explorer restarts with a new process; re-hook when it changed.
-        if (DockNativeMethods.GetWindowThreadProcessId(tray, out var processId) == 0 || processId == 0)
+        if (NativeMethods.GetWindowThreadProcessId(tray, out var processId) == 0 || processId == 0)
         {
             Unhook();
             return;
@@ -334,13 +334,13 @@ internal sealed class TaskbarCornerReveal : IDisposable
         Unhook();
         _explorerProcessId = processId;
         // Two single-event hooks instead of a range keep unrelated Explorer events out.
-        _showHook = DockNativeMethods.SetWinEventHook(EventObjectShow, EventObjectShow, 0,
+        _showHook = NativeMethods.SetWinEventHook(EventObjectShow, EventObjectShow, 0,
             _taskbarEventCallback, processId, 0, DockNativeMethods.WineventOutOfContext);
-        _locationHook = DockNativeMethods.SetWinEventHook(EventObjectLocationChange, EventObjectLocationChange, 0,
+        _locationHook = NativeMethods.SetWinEventHook(EventObjectLocationChange, EventObjectLocationChange, 0,
             _taskbarEventCallback, processId, 0, DockNativeMethods.WineventOutOfContext);
         // Catch Z-order-only taskbar reassertions (which do not fire show/location events)
         // after Start menu, popups, or window switches.
-        _foregroundHook = DockNativeMethods.SetWinEventHook(
+        _foregroundHook = NativeMethods.SetWinEventHook(
             DockNativeMethods.EventSystemForeground,
             DockNativeMethods.EventSystemForeground,
             0,
@@ -353,9 +353,9 @@ internal sealed class TaskbarCornerReveal : IDisposable
 
     private void Unhook()
     {
-        if (_showHook != 0) DockNativeMethods.UnhookWinEvent(_showHook);
-        if (_locationHook != 0) DockNativeMethods.UnhookWinEvent(_locationHook);
-        if (_foregroundHook != 0) DockNativeMethods.UnhookWinEvent(_foregroundHook);
+        if (_showHook != 0) NativeMethods.UnhookWinEvent(_showHook);
+        if (_locationHook != 0) NativeMethods.UnhookWinEvent(_locationHook);
+        if (_foregroundHook != 0) NativeMethods.UnhookWinEvent(_foregroundHook);
         _showHook = 0;
         _locationHook = 0;
         _foregroundHook = 0;
@@ -508,7 +508,7 @@ internal sealed class TaskbarCornerReveal : IDisposable
     {
         foreach (var taskbar in TaskbarAdapter.FindTaskbars())
         {
-            if (DockNativeMethods.IsWindowVisible(taskbar)
+            if (NativeMethods.IsWindowVisible(taskbar)
                 && DockNativeMethods.GetWindowRect(taskbar, out var rect)
                 && TaskbarCornerRules.IsBottomTaskbarExpanded(
                     new PixelRect(rect.Left, rect.Top, rect.Right, rect.Bottom),

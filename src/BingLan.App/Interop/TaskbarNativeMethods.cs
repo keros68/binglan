@@ -35,8 +35,6 @@ internal static class TaskbarNativeMethods
     internal const uint WineventSkipOwnProcess = 0x0002;
     internal const int ObjidWindow = 0;
 
-    internal delegate bool EnumWindowsProc(nint window, nint parameter);
-
     /// <summary>
     /// Applies a WCA accent to one window. The tint is an ABGR value used by the
     /// acrylic state; false means the composition attribute is unavailable and the
@@ -67,15 +65,6 @@ internal static class TaskbarNativeMethods
             Marshal.FreeHGlobal(pointer);
         }
     }
-
-    internal delegate void WinEventProc(
-        nint hook,
-        uint eventType,
-        nint window,
-        int objectId,
-        int childId,
-        uint eventThread,
-        uint eventTime);
 
     [StructLayout(LayoutKind.Sequential)]
     internal struct AccentPolicy
@@ -114,13 +103,6 @@ internal static class TaskbarNativeMethods
         internal int Bottom;
     }
 
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    internal static extern bool EnumWindows(EnumWindowsProc callback, nint parameter);
-
-    [DllImport("user32.dll")]
-    internal static extern uint GetWindowThreadProcessId(nint window, out uint processId);
-
     // Undocumented for general use; Microsoft recommends DwmSetWindowAttribute, which has
     // no equivalent for Explorer's taskbar. Only used behind the Windows 11 build gate.
     [DllImport("user32.dll", SetLastError = true)]
@@ -149,23 +131,6 @@ internal static class TaskbarNativeMethods
         uint flags,
         uint timeout,
         out nint result);
-
-    [DllImport("user32.dll")]
-    internal static extern nint SetWinEventHook(
-        uint eventMin,
-        uint eventMax,
-        nint module,
-        WinEventProc callback,
-        uint processId,
-        uint threadId,
-        uint flags);
-
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    internal static extern bool UnhookWinEvent(nint hook);
-
-    [DllImport("user32.dll")]
-    internal static extern uint RegisterWindowMessageW([MarshalAs(UnmanagedType.LPWStr)] string message);
 
     [DllImport("shell32.dll")]
     internal static extern nuint SHAppBarMessage(uint message, ref AppBarData data);

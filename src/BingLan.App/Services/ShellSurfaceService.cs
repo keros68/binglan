@@ -532,7 +532,7 @@ internal static class ShellSurfaceService
                 var tray = ShellSurfaceNativeMethods.ResolveTaskbarForMonitor(targetMonitorHandle);
                 if (tray != 0)
                 {
-                    DockNativeMethods.GetWindowThreadProcessId(tray, out var explorerPid);
+                    NativeMethods.GetWindowThreadProcessId(tray, out var explorerPid);
                     if (explorerPid != 0)
                     {
                         _ = DockNativeMethods.AllowSetForegroundWindow(explorerPid);

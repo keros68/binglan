@@ -233,7 +233,7 @@ internal static class TopBarWindowTests
                 monitor.Bounds.Top + monitor.Bounds.Height / 2 - 240,
                 640, 480, NativeMethods.SwpNoZOrder | NativeMethods.SwpNoActivate), "无法放置测试应用");
             const int maximize = 3;
-            Assert(DockNativeMethods.ShowWindowAsync(window, maximize), "无法最大化测试应用");
+            Assert(NativeMethods.ShowWindowAsync(window, maximize), "无法最大化测试应用");
             Assert(WaitUntil(pump, () => DockNativeMethods.IsZoomed(window)
                 && DockNativeMethods.MonitorFromWindow(window, DockNativeMethods.MonitorDefaultToNearest) == monitor.MonitorHandle),
                 "测试应用未在顶栏所在屏幕最大化");
@@ -247,7 +247,7 @@ internal static class TopBarWindowTests
             CheckFlyouts("正常最大化");
             CheckSmartHide();
 
-            Assert(DockNativeMethods.ShowWindowAsync(window, DockNativeMethods.SwRestore), "无法还原测试应用");
+            Assert(NativeMethods.ShowWindowAsync(window, DockNativeMethods.SwRestore), "无法还原测试应用");
             Assert(WaitUntil(pump, () => !DockNativeMethods.IsZoomed(window)), "测试应用未还原");
             const int overlapPixels = 12;
             Assert(NativeMethods.SetWindowPos(window, 0, monitor.Bounds.Left, barRect.Bottom - overlapPixels,

@@ -424,7 +424,7 @@ internal static class UiDiagnostics
         }
         var className = new StringBuilder(128);
         DockNativeMethods.GetClassNameW(window, className, className.Capacity);
-        DockNativeMethods.GetWindowThreadProcessId(window, out var processId);
+        NativeMethods.GetWindowThreadProcessId(window, out var processId);
         try
         {
             using var process = Process.GetProcessById((int)processId);

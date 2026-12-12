@@ -79,7 +79,7 @@ internal sealed partial class TrayPanelWindow
 
     private static bool IsClashVergeWindow(nint window, uint processId)
     {
-        if (DockNativeMethods.GetWindowThreadProcessId(window, out var ownerPid) == 0 || ownerPid != processId
+        if (NativeMethods.GetWindowThreadProcessId(window, out var ownerPid) == 0 || ownerPid != processId
             || DockNativeMethods.GetAncestor(window, DockNativeMethods.GaRootOwner) != window
             || NativeMethods.IsWindowCloaked(window))
         {
@@ -148,7 +148,7 @@ internal sealed partial class TrayPanelWindow
         return await dispatcher.InvokeAsync(async Task<bool?> () =>
         {
             cancellation.ThrowIfCancellationRequested();
-            if (DockNativeMethods.GetWindowThreadProcessId(target.Handle, out var currentProcessId) == 0
+            if (NativeMethods.GetWindowThreadProcessId(target.Handle, out var currentProcessId) == 0
                 || currentProcessId != processId
                 || !WindowCatalog.ShouldInclude(target.Handle, DockNativeMethods.GetShellWindow()))
             {
@@ -163,7 +163,7 @@ internal sealed partial class TrayPanelWindow
             }
 
             var result = await WindowCommandService.FocusAsync(
-                target, DockNativeMethods.IsIconic(target.Handle), flashOnFailure: false);
+                target, NativeMethods.IsIconic(target.Handle), flashOnFailure: false);
             return result.Succeeded;
         }, DispatcherPriority.Input, cancellation).Task.Unwrap();
     }

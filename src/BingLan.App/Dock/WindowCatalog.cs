@@ -31,7 +31,7 @@ internal sealed class WindowCatalog
         {
             var eligibleCandidates = new List<(nint Window, bool AppWindow, nint RootOwner)>();
             var eligibleByRootOwner = new Dictionary<nint, List<nint>>();
-            DockNativeMethods.EnumWindows((window, _) =>
+            NativeMethods.EnumWindows((window, _) =>
             {
                 if (!IsEligibleTopLevelCandidate(window, shell, out var appWindow))
                 {
@@ -76,7 +76,7 @@ internal sealed class WindowCatalog
 
                 // The app's own cards, dock and guides are tool windows and already left out;
                 // its settings window is an ordinary window and shows like any other app.
-                DockNativeMethods.GetWindowThreadProcessId(window, out var processId);
+                NativeMethods.GetWindowThreadProcessId(window, out var processId);
                 if (processId == 0)
                 {
                     continue;
@@ -98,7 +98,7 @@ internal sealed class WindowCatalog
                     identity.ExecutablePath,
                     window == foreground
                         || GetRootOwnerOrSelf(window) == foregroundRootOwner,
-                    DockNativeMethods.IsIconic(window))
+                    NativeMethods.IsIconic(window))
                 {
                     // MonitorFromWindow uses the pre-minimize rectangle for minimized windows.
                     MonitorHandle = includeMonitors
@@ -226,7 +226,7 @@ internal sealed class WindowCatalog
         appWindow = false;
         if (window == 0
             || window == shell
-            || !DockNativeMethods.IsWindowVisible(window))
+            || !NativeMethods.IsWindowVisible(window))
         {
             return false;
         }
@@ -241,7 +241,7 @@ internal sealed class WindowCatalog
                 out int cloaked,
                 sizeof(int)) == 0
             && cloaked != 0;
-        var isMinimized = DockNativeMethods.IsIconic(window);
+        var isMinimized = NativeMethods.IsIconic(window);
         var isLayeredClickThrough = (extendedStyle & NativeMethods.WsExLayered) != 0
             && (extendedStyle & NativeMethods.WsExTransparent) != 0;
         var isDisabled = !DockNativeMethods.IsWindowEnabled(window);

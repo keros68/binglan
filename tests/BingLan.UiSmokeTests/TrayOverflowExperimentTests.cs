@@ -39,7 +39,7 @@ internal static class TrayOverflowExperimentTests
         if (entry?.ActivationOwner is not { } owner
             || !TrayPanelWindow.UsesClashVergeMainWindowAction(owner.ExecutablePath)
             || TrayPanelWindow.FindClashVergeMainWindow(owner.ProcessId) is not { } window
-            || DockNativeMethods.IsWindowVisible(window))
+            || NativeMethods.IsWindowVisible(window))
         {
             Console.Error.WriteLine("请先将使用默认托盘动作的 Clash Verge 2.5.10 主窗口收回托盘。");
             return 1;
@@ -50,14 +50,14 @@ internal static class TrayOverflowExperimentTests
         {
             var result = TrayReader.InvokeAsync(entry.Identity, activateApp: TrayPanelWindow.ActivateTrayAppAsync,
                 displayedEntry: entry).GetAwaiter().GetResult();
-            Assert(result == "invoked" && SpinWait.SpinUntil(() => DockNativeMethods.IsWindowVisible(window),
+            Assert(result == "invoked" && SpinWait.SpinUntil(() => NativeMethods.IsWindowVisible(window),
                 TimeSpan.FromSeconds(3)), "托盘点击应显示同一 Clash 窗口");
             Assert(TrayPanelWindow.FindClashVergeMainWindow(owner.ProcessId) == window
                 && DockNativeMethods.PostMessageW(window, wmClose, 0, 0), "向该窗口请求关闭");
-            Assert(SpinWait.SpinUntil(() => !DockNativeMethods.IsWindowVisible(window),
+            Assert(SpinWait.SpinUntil(() => !NativeMethods.IsWindowVisible(window),
                 TimeSpan.FromSeconds(3)) && !app.HasExited, "关闭后主窗口应隐藏，原进程应继续运行");
             // Clash 2.5.10 coalesces show requests within 625 ms. Observe the hidden window through that interval.
-            Assert(!SpinWait.SpinUntil(() => DockNativeMethods.IsWindowVisible(window), TimeSpan.FromMilliseconds(750)),
+            Assert(!SpinWait.SpinUntil(() => NativeMethods.IsWindowVisible(window), TimeSpan.FromMilliseconds(750)),
                 "收回托盘后主窗口应保持隐藏");
             Console.WriteLine($"通过：第 {round} 次打开 Clash 并收回托盘");
         }

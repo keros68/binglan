@@ -48,7 +48,7 @@ internal sealed class TaskbarFullHideWindows
         if (primary == 0) primary = _known.FirstOrDefault(pair => pair.Value.Class == PrimaryClass).Key;
         if (primary == 0)
         {
-            DockNativeMethods.EnumWindows((window, _) =>
+            NativeMethods.EnumWindows((window, _) =>
             {
                 if (ShellSurfaceNativeMethods.ClassNameOf(window) != PrimaryClass) return true;
                 primary = window;
@@ -71,7 +71,7 @@ internal sealed class TaskbarFullHideWindows
                 Remember(window, name);
         }
 
-        DockNativeMethods.EnumWindows((window, _) =>
+        NativeMethods.EnumWindows((window, _) =>
         {
             if (!_known.ContainsKey(window) && PidOf(window) == pid)
             {
@@ -105,7 +105,7 @@ internal sealed class TaskbarFullHideWindows
     }
 
     internal static uint PidOf(nint window) =>
-        window != 0 && DockNativeMethods.GetWindowThreadProcessId(window, out var pid) != 0 ? pid : 0;
+        window != 0 && NativeMethods.GetWindowThreadProcessId(window, out var pid) != 0 ? pid : 0;
 
     internal static int ReadFlags(nint primary)
     {
@@ -153,8 +153,8 @@ internal sealed class TaskbarFullHideWindows
     {
         if (!IsSameBar(window, pid) || !TaskbarFullHideRules.CanChangeVisibility(show, IsWindowEnabled(window)))
             return false;
-        if (!forceRequest && IsWindowVisible(window) == show) return true;
-        ShowWindowAsync(window, show ? SwShowNoActivate : SwHide);
+        if (!forceRequest && NativeMethods.IsWindowVisible(window) == show) return true;
+        NativeMethods.ShowWindowAsync(window, show ? SwShowNoActivate : SwHide);
         return false; // Visibility is applied asynchronously by Explorer and checked again.
     }
 
@@ -165,13 +165,13 @@ internal sealed class TaskbarFullHideWindows
     internal static bool HideKeepingInput(nint window, uint pid)
     {
         if (!IsSameBar(window, pid)) return false;
-        if (!IsWindowVisible(window)) return true;
-        ShowWindowAsync(window, SwHide);
+        if (!NativeMethods.IsWindowVisible(window)) return true;
+        NativeMethods.ShowWindowAsync(window, SwHide);
         return false;
     }
 
     internal static bool PointerOverBar(IEnumerable<nint> bars) =>
-        GetCursorPos(out var point) && bars.Any(window => IsWindowVisible(window) && GetWindowRect(window, out var rect)
+        GetCursorPos(out var point) && bars.Any(window => NativeMethods.IsWindowVisible(window) && GetWindowRect(window, out var rect)
             && point.X >= rect.Left && point.X < rect.Right && point.Y >= rect.Top && point.Y < rect.Bottom);
 
     internal static nint ReadForeground()
@@ -263,7 +263,7 @@ internal sealed class TaskbarFullHideWindows
 
         if (sawExplicitOwner) return false;
 
-        var threadId = DockNativeMethods.GetWindowThreadProcessId(foreground, out _);
+        var threadId = NativeMethods.GetWindowThreadProcessId(foreground, out _);
         if (threadId == 0) return false;
         var info = new TopBarNativeMethods.GuiThreadInfo { Size = Marshal.SizeOf<TopBarNativeMethods.GuiThreadInfo>() };
         if (TopBarNativeMethods.GetGUIThreadInfo(threadId, ref info) && info.HwndMenuOwner != 0)
@@ -271,11 +271,11 @@ internal sealed class TaskbarFullHideWindows
             return IsTrayOrOverflowOwner(info.HwndMenuOwner, bars, overflowWindow);
         }
 
-        if (overflowWindow != 0 && DockNativeMethods.GetWindowThreadProcessId(overflowWindow, out _) == threadId)
+        if (overflowWindow != 0 && NativeMethods.GetWindowThreadProcessId(overflowWindow, out _) == threadId)
         {
             return true;
         }
-        return bars.Any(bar => DockNativeMethods.GetWindowThreadProcessId(bar, out _) == threadId);
+        return bars.Any(bar => NativeMethods.GetWindowThreadProcessId(bar, out _) == threadId);
     }
 
     internal static bool HasActiveTrayContextMenu(nint[] bars, uint explorerPid, nint foreground, nint overflowWindow = 0)
@@ -287,7 +287,7 @@ internal sealed class TaskbarFullHideWindows
         void CheckWindowThread(nint candidateWindow, ref bool matched)
         {
             if (matched || candidateWindow == 0) return;
-            var threadId = DockNativeMethods.GetWindowThreadProcessId(candidateWindow, out var windowPid);
+            var threadId = NativeMethods.GetWindowThreadProcessId(candidateWindow, out var windowPid);
             if (threadId == 0 || windowPid != explorerPid || !checkedThreads.Add(threadId)) return;
             var info = new TopBarNativeMethods.GuiThreadInfo { Size = Marshal.SizeOf<TopBarNativeMethods.GuiThreadInfo>() };
             if (!TopBarNativeMethods.GetGUIThreadInfo(threadId, ref info)) return;
@@ -352,8 +352,8 @@ internal sealed class TaskbarFullHideWindows
             owner = NativeMethods.GetWindow(owner, NativeMethods.GwOwner);
         }
 
-        var threadId = DockNativeMethods.GetWindowThreadProcessId(window, out _);
-        return threadId != 0 && bars.Any(bar => DockNativeMethods.GetWindowThreadProcessId(bar, out _) == threadId);
+        var threadId = NativeMethods.GetWindowThreadProcessId(window, out _);
+        return threadId != 0 && bars.Any(bar => NativeMethods.GetWindowThreadProcessId(bar, out _) == threadId);
     }
 
     internal static bool HasActiveTaskbarMenu(nint[] bars, uint explorerPid, nint foreground, bool sessionOrRevealing)
@@ -370,7 +370,7 @@ internal sealed class TaskbarFullHideWindows
         var checkedThreads = new HashSet<uint>();
         foreach (var bar in bars)
         {
-            var threadId = DockNativeMethods.GetWindowThreadProcessId(bar, out var barPid);
+            var threadId = NativeMethods.GetWindowThreadProcessId(bar, out var barPid);
             if (threadId == 0 || barPid != explorerPid || !checkedThreads.Add(threadId)) continue;
             var info = new TopBarNativeMethods.GuiThreadInfo { Size = Marshal.SizeOf<TopBarNativeMethods.GuiThreadInfo>() };
             if (!TopBarNativeMethods.GetGUIThreadInfo(threadId, ref info)) continue;
@@ -427,7 +427,7 @@ internal sealed class TaskbarFullHideWindows
     private static bool IsVisibleNonEmpty(nint window, out NativeRect rect)
     {
         rect = default;
-        return IsWindowVisible(window) && !NativeMethods.IsWindowCloaked(window)
+        return NativeMethods.IsWindowVisible(window) && !NativeMethods.IsWindowCloaked(window)
             && GetWindowRect(window, out rect) && rect.Right > rect.Left && rect.Bottom > rect.Top;
     }
 }

@@ -2,6 +2,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows;
+using BingLan.App.Interop;
 using BingLan.Core.TopBar;
 using Microsoft.Win32.SafeHandles;
 
@@ -42,7 +43,7 @@ internal static class TrayContextMenuPlacement
     internal static void DismissTrackedMenu()
     {
         var previous = (nint)Interlocked.Exchange(ref _trackedMenu, 0);
-        if (previous == 0 || !IsWindow(previous) || !Native.IsWindowVisible(previous)) return;
+        if (previous == 0 || !DockNativeMethods.IsWindow(previous) || !Native.IsWindowVisible(previous)) return;
         const uint wmCancelMode = 0x001F;
         if (Native.ClassName(previous) == "#32768")
         {
@@ -61,7 +62,7 @@ internal static class TrayContextMenuPlacement
     {
         var menu = Interlocked.Read(ref _trackedMenu);
         if (menu == 0) return false;
-        if (IsWindow((nint)menu) && Native.IsWindowVisible((nint)menu) && !Interop.NativeMethods.IsWindowCloaked((nint)menu))
+        if (DockNativeMethods.IsWindow((nint)menu) && Native.IsWindowVisible((nint)menu) && !Interop.NativeMethods.IsWindowCloaked((nint)menu))
             return true;
         Interlocked.CompareExchange(ref _trackedMenu, 0, menu);
         return false;
@@ -80,7 +81,7 @@ internal static class TrayContextMenuPlacement
     {
         var menu = Interlocked.Read(ref _trackedMenu);
         if (window == 0 || menu == 0 || window == menu) return;
-        if (!IsWindow((nint)menu) || !Native.IsWindowVisible((nint)menu) || Interop.NativeMethods.IsWindowCloaked((nint)menu))
+        if (!DockNativeMethods.IsWindow((nint)menu) || !Native.IsWindowVisible((nint)menu) || Interop.NativeMethods.IsWindowCloaked((nint)menu))
             return;
         var menuTopmost = ((long)GetWindowLongPtrW((nint)menu, GwlExStyle) & WsExTopmost) != 0;
         if (menuTopmost)
@@ -231,7 +232,7 @@ internal static class TrayContextMenuPlacement
         {
             while (!stop.IsCancellationRequested && Volatile.Read(ref _requestVersion) == version)
             {
-                var window = GetForegroundWindow();
+                var window = DockNativeMethods.GetForegroundWindow();
                 if (!existing.Contains(window) && IsObservationWindow(window, owner.ObservationExecutablePath!))
                 {
                     var dpi = TrayIconArtwork.SetThreadDpiAwarenessContext(-4);
@@ -242,12 +243,12 @@ internal static class TrayContextMenuPlacement
                         var screen = new MonitorInfo { Size = (uint)Marshal.SizeOf<MonitorInfo>() };
                         if (GetWindowRect(window, out var bounds) && bounds.Right > bounds.Left && bounds.Bottom > bounds.Top
                             && GetMonitorInfoW(monitor, ref screen)
-                            && GetForegroundWindow() == window && !stop.IsCancellationRequested
+                            && DockNativeMethods.GetForegroundWindow() == window && !stop.IsCancellationRequested
                             && Volatile.Read(ref _requestVersion) == version
                             && IsObservationMenuPosition(anchor.Bounds, bounds.ToRect(), screen.WorkArea.ToRect(), anchor.Scale)
                             && TrayIconArtwork.IsCurrentGuidMenuObservation(owner)
                             && IsObservationWindow(window, owner.ObservationExecutablePath!)
-                            && GetForegroundWindow() == window && !stop.IsCancellationRequested
+                            && DockNativeMethods.GetForegroundWindow() == window && !stop.IsCancellationRequested
                             && Volatile.Read(ref _requestVersion) == version)
                         {
                             SetTrackedMenu(window);
@@ -508,13 +509,13 @@ internal static class TrayContextMenuPlacement
         }
         // Custom tray popups can have no owner HWND or UIA Menu role. Only the
         // foreground tool popup from the live registered process is eligible.
-        if (GetForegroundWindow() != menu || ((long)GetWindowLongPtrW(menu, GwlExStyle) & WsExToolWindow) == 0)
+        if (DockNativeMethods.GetForegroundWindow() != menu || ((long)GetWindowLongPtrW(menu, GwlExStyle) & WsExToolWindow) == 0)
             return false;
         if (IsQtPopup(className)) return true;
         if (!IsKnownAppPopupClass(className) || ((long)GetWindowLongPtrW(menu, GwlStyle) & WsPopup) == 0)
             return false;
         Native.GetWindowThreadProcessId(menu, out var menuPid);
-        var popupOwner = GetWindow(menu, GwOwner);
+        var popupOwner = NativeMethods.GetWindow(menu, GwOwner);
         var popupOwnerPid = 0u;
         if (popupOwner != 0) Native.GetWindowThreadProcessId(popupOwner, out popupOwnerPid);
         var expectedPid = menuPid != 0 ? menuPid : owner.ProcessId;
@@ -682,7 +683,7 @@ internal static class TrayContextMenuPlacement
                 await Task.Delay(TrayContextMenuRules.GenericMenuTrackIntervalMs).ConfigureAwait(false);
                 if (Volatile.Read(ref _requestVersion) != version) return;
                 if (menu == 0
-                    || !IsWindow(menu)
+                    || !DockNativeMethods.IsWindow(menu)
                     || !Native.IsWindowVisible(menu)
                     || Interop.NativeMethods.IsWindowCloaked(menu)
                     || Native.GetWindowThreadProcessId(menu, out var currentProcessId) != expectedThreadId
@@ -784,7 +785,7 @@ internal static class TrayContextMenuPlacement
         nint exactFallback = 0;
         nint siblingPreferred = 0;
         nint siblingFallback = 0;
-        var foreground = GetForegroundWindow();
+        var foreground = DockNativeMethods.GetForegroundWindow();
         Native.EnumWindows((window, _) =>
         {
             if (before.Contains(window)
@@ -847,7 +848,7 @@ internal static class TrayContextMenuPlacement
         // a helper process or WinUI island. Scan all top-level windows without stopping at the
         // first Z-order match so SelectForeignMenuCandidate can enforce global uniqueness.
         var ownProcess = (uint)Environment.ProcessId;
-        var foreignForeground = GetForegroundWindow();
+        var foreignForeground = DockNativeMethods.GetForegroundWindow();
         uint foregroundProcessId = 0;
         if (foreignForeground != 0)
         {
@@ -909,7 +910,7 @@ internal static class TrayContextMenuPlacement
         {
             return false;
         }
-        var ownerWindow = GetWindow(window, GwOwner);
+        var ownerWindow = NativeMethods.GetWindow(window, GwOwner);
         return ownerWindow == 0 || Native.ClassName(ownerWindow) is not ("Shell_TrayWnd" or "Shell_SecondaryTrayWnd");
     }
 
@@ -925,7 +926,7 @@ internal static class TrayContextMenuPlacement
         var monitor = MonitorFromRect(ref bounds, MonitorDefaultToNearest);
         var screen = new MonitorInfo { Size = (uint)Marshal.SizeOf<MonitorInfo>() };
         if (!GetMonitorInfoW(monitor, ref screen)) return false;
-        var ownerWindow = GetWindow(window, GwOwner);
+        var ownerWindow = NativeMethods.GetWindow(window, GwOwner);
         var ownerClassName = ownerWindow != 0 ? Native.ClassName(ownerWindow) : null;
         return TrayContextMenuRules.IsStrictMenuCandidateMetrics(
             className,
@@ -954,7 +955,7 @@ internal static class TrayContextMenuPlacement
             className,
             style,
             extendedStyle,
-            hasOwner: GetWindow(window, GwOwner) != 0,
+            hasOwner: NativeMethods.GetWindow(window, GwOwner) != 0,
             width,
             height,
             screen.WorkArea.Right - screen.WorkArea.Left,
@@ -1028,7 +1029,7 @@ internal static class TrayContextMenuPlacement
         {
             while (!stop.IsCancellationRequested && Volatile.Read(ref _requestVersion) == version)
             {
-                var foreground = GetForegroundWindow();
+                var foreground = DockNativeMethods.GetForegroundWindow();
                 uint foregroundProcessId = 0;
                 if (foreground != 0)
                 {
@@ -1147,7 +1148,7 @@ internal static class TrayContextMenuPlacement
                         && !placedThisPass
                         && !trackedUnmovable
                         && !trackedThisPass
-                        && IsWindow(candidate.Window)
+                        && DockNativeMethods.IsWindow(candidate.Window)
                         && Native.IsWindowVisible(candidate.Window)
                         && !Interop.NativeMethods.IsWindowCloaked(candidate.Window))
                     {
@@ -1273,16 +1274,10 @@ internal static class TrayContextMenuPlacement
     private static extern bool GetMonitorInfoW(nint monitor, ref MonitorInfo info);
     [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SetWindowPos(nint window, nint insertAfter, int x, int y, int width, int height, uint flags);
-    [DllImport("user32.dll")]
-    private static extern nint GetForegroundWindow();
-    [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool IsWindow(nint window);
     [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool PostMessageW(nint window, uint message, nint wParam, nint lParam);
     [DllImport("user32.dll")]
     private static extern nint GetWindowLongPtrW(nint window, int index);
-    [DllImport("user32.dll")]
-    private static extern nint GetWindow(nint window, uint command);
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern SafeProcessHandle OpenProcess(uint access, [MarshalAs(UnmanagedType.Bool)] bool inheritHandle, uint processId);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] [return: MarshalAs(UnmanagedType.Bool)]

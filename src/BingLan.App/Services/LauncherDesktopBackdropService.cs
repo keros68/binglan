@@ -271,9 +271,9 @@ internal static class LauncherDesktopBackdropService
         var minimized = new List<nint>();
         var classBuffer = new StringBuilder(128);
 
-        DockNativeMethods.EnumWindows((hwnd, _) =>
+        NativeMethods.EnumWindows((hwnd, _) =>
         {
-            if (hwnd == 0 || !DockNativeMethods.IsWindowVisible(hwnd) || DockNativeMethods.IsIconic(hwnd))
+            if (hwnd == 0 || !NativeMethods.IsWindowVisible(hwnd) || NativeMethods.IsIconic(hwnd))
             {
                 return true;
             }
@@ -281,7 +281,7 @@ internal static class LauncherDesktopBackdropService
             {
                 return true;
             }
-            DockNativeMethods.GetWindowThreadProcessId(hwnd, out var pid);
+            NativeMethods.GetWindowThreadProcessId(hwnd, out var pid);
             if (pid == 0 || pid == ownPid)
             {
                 return true;
@@ -319,7 +319,7 @@ internal static class LauncherDesktopBackdropService
         for (var i = windows.Count - 1; i >= 0; i--)
         {
             var hwnd = windows[i];
-            if (hwnd != 0 && DockNativeMethods.IsWindow(hwnd) && DockNativeMethods.IsIconic(hwnd))
+            if (hwnd != 0 && DockNativeMethods.IsWindow(hwnd) && NativeMethods.IsIconic(hwnd))
             {
                 _ = NativeMethods.ShowWindowAsync(hwnd, DockNativeMethods.SwRestore);
             }

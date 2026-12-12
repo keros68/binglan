@@ -223,10 +223,10 @@ internal static class TopBarSystemInfo
         var targetWindow = ResolveFocusedInputWindow(foreground);
         var threadId = targetWindow == 0
             ? 0u
-            : DockNativeMethods.GetWindowThreadProcessId(targetWindow, out _);
+            : NativeMethods.GetWindowThreadProcessId(targetWindow, out _);
         if (threadId == 0 && foreground != 0)
         {
-            threadId = DockNativeMethods.GetWindowThreadProcessId(foreground, out _);
+            threadId = NativeMethods.GetWindowThreadProcessId(foreground, out _);
         }
 
         // No classic foreground window (a console host, for example) falls back to this

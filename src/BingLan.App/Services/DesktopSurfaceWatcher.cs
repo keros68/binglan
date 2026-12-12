@@ -253,8 +253,8 @@ internal sealed class DesktopSurfaceWatcher : IDisposable
             return false;
         }
 
-        DockNativeMethods.GetWindowThreadProcessId(root, out var rootProcess);
-        DockNativeMethods.GetWindowThreadProcessId(DockNativeMethods.GetShellWindow(), out var shellProcess);
+        NativeMethods.GetWindowThreadProcessId(root, out var rootProcess);
+        NativeMethods.GetWindowThreadProcessId(DockNativeMethods.GetShellWindow(), out var shellProcess);
         var view = NativeMethods.FindWindowExW(root, 0, "SHELLDLL_DefView", null);
         return rootProcess != 0 && rootProcess == shellProcess && view != 0
             && (window == view || window == NativeMethods.FindWindowExW(view, 0, "SysListView32", null));

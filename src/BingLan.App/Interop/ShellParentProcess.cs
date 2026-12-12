@@ -141,7 +141,7 @@ internal static class ShellParentProcess
                 return false;
             }
 
-            _ = DockNativeMethods.GetWindowThreadProcessId(shellWindow, out var shellProcessId);
+            _ = NativeMethods.GetWindowThreadProcessId(shellWindow, out var shellProcessId);
             if (shellProcessId == 0 || shellProcessId == (uint)Environment.ProcessId)
             {
                 return false;
