@@ -188,11 +188,7 @@ public sealed partial class WidgetCoordinator : IDisposable
         _dock.IsLauncherEnabled = () => _state.LauncherEnabled;
         _dock.ControlCenterServices = new DockControlCenterServices(this);
         _dock.PerformanceSampler = _performanceSampler;
-        _dock.Applied += () =>
-        {
-            _topBarEnvironment.UpdateMediaService();
-            UpdateSamplingMode();
-        };
+        _dock.Applied += OnDockApplied;
         _dock.ReadFileBoxes = ReadLauncherFileBoxes;
         _dock.SendToFileBox = SendLauncherPathToFileBoxAsync;
         _dock.ReadScreenPreferences = ReadScreenSurfacePreferences;
@@ -972,6 +968,12 @@ public sealed partial class WidgetCoordinator : IDisposable
                 return new OnboardingEntry(slot, app);
             })
             .ToArray();
+    }
+
+    private void OnDockApplied()
+    {
+        _topBarEnvironment.UpdateMediaService();
+        UpdateSamplingMode();
     }
 
     private void UpdateSamplingMode()

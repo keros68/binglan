@@ -742,7 +742,7 @@ internal static class SettingsWindowTests
             Assert(actionsIndex >= 0 && actionsIndex < notesIndex, "升级按钮应在更新说明之前，窗口矮时也不用往下翻");
             var commonItems = Require<StackPanel>(window, "GeneralCommonTabPanel").Children.Cast<UIElement>().ToList();
             DependencyObject startupAncestor = Require<CheckBox>(window, "StartupCheckBox");
-            while (startupAncestor is not null && !commonItems.Contains(startupAncestor as UIElement))
+            while (startupAncestor is not null && !(startupAncestor is UIElement ancestor && commonItems.Contains(ancestor)))
             {
                 startupAncestor = LogicalTreeHelper.GetParent(startupAncestor);
             }

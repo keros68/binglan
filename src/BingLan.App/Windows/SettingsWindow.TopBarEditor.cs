@@ -18,7 +18,6 @@ public partial class SettingsWindow
     private bool _updatingTopBarVisualEditor;
     private Point _topBarDragStartPoint;
     private TopBarModuleKind? _topBarDragCandidate;
-    private int _batteryHubChoiceVersion;
 
     internal void ShowAppMenuSettings()
     {
