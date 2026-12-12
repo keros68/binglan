@@ -3,7 +3,6 @@ using System.IO;
 using System.IO.MemoryMappedFiles;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
-using BingLan.App.Services;
 
 namespace BingLan.App.Taskbar;
 
@@ -73,7 +72,14 @@ internal sealed class TaskbarXamlSession : IDisposable
         }, null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
     }
 
-    internal static long ReadUnbiasedNowMilliseconds() => UiDiagnostics.NowMilliseconds();
+    internal static long ReadUnbiasedNowMilliseconds() =>
+        QueryUnbiasedInterruptTime(out var unbiasedTime)
+            ? (long)(unbiasedTime / 10_000UL)
+            : Environment.TickCount64;
+
+    [DllImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool QueryUnbiasedInterruptTime(out ulong unbiasedTime);
 
     internal string MappingName { get; }
     internal uint ExplorerProcessId => _explorerProcessId;

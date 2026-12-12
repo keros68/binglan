@@ -29,12 +29,14 @@ public static class TopBarFixesTests
             "断网图标不应再使用右下角角标 U+E871");
 
         var repoRoot = FindRepoRoot();
-        var topBarCs = File.ReadAllText(Path.Combine(repoRoot, "src", "BingLan.App", "Windows", "TopBarWindow.xaml.cs"));
+        var topBarCs = string.Concat(Directory
+            .EnumerateFiles(Path.Combine(repoRoot, "src", "BingLan.App", "Windows"), "TopBarWindow*.cs")
+            .Select(File.ReadAllText));
         Assert(!topBarCs.Contains(@"\uE871", StringComparison.OrdinalIgnoreCase),
-            "TopBarWindow.xaml.cs 不应残留偏移的 U+E871 断网字形");
+            "顶栏代码不应残留偏移的 U+E871 断网字形");
         Assert(topBarCs.Contains("TopBarModuleRules.NetworkOfflineGlyph", StringComparison.Ordinal)
             || topBarCs.Contains(@"\uF384", StringComparison.OrdinalIgnoreCase),
-            "TopBarWindow.xaml.cs 应引用 NetworkOffline（U+F384）字形");
+            "顶栏代码应引用 NetworkOffline（U+F384）字形");
 
         var topBarXaml = XDocument.Load(Path.Combine(repoRoot, "src", "BingLan.App", "Windows", "TopBarWindow.xaml"));
         XNamespace x = "http://schemas.microsoft.com/winfx/2006/xaml";
