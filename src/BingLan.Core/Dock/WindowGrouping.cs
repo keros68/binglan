@@ -9,7 +9,11 @@ public sealed record TrackedWindow(
     string? AppUserModelId,
     string? ExecutablePath,
     bool IsForeground,
-    bool IsMinimized);
+    bool IsMinimized)
+{
+    // Valid for this snapshot only. Screen preferences use the persistent display identity.
+    public nint MonitorHandle { get; init; }
+}
 
 public sealed record WindowGroup(
     string Key,
@@ -35,7 +39,7 @@ public static class WindowGrouping
         return $"pid:{window.ProcessId}";
     }
 
-    public static IReadOnlyList<WindowGroup> Group(IEnumerable<TrackedWindow> windows)
+    public static IReadOnlyList<WindowGroup> Group(IEnumerable<TrackedWindow> windows, nint monitorHandle = 0)
     {
         ArgumentNullException.ThrowIfNull(windows);
 
@@ -44,6 +48,10 @@ public static class WindowGrouping
 
         foreach (var window in windows)
         {
+            if (monitorHandle != 0 && window.MonitorHandle != monitorHandle)
+            {
+                continue;
+            }
             var key = IdentityKey(window);
             if (!groupsByKey.TryGetValue(key, out var group))
             {

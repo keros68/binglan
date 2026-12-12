@@ -40,6 +40,12 @@
   - 任务栏与桌面图标适配支持禁用、正常退出与异常崩溃恢复：Windows 11 在任务栏恢复常显后仍可能保留注册表 `StuckRects3` 中的自动隐藏位，清除失败时留下待清理标记（`taskbar-autohide-cleanup.flag`，规则在 `TaskbarStoredAutoHideCleanup`），在之后启动或切换模式时补清，用户自己重新开启自动隐藏则不改动，且不阻止切换其他模式；Windows 11 原生 XAML 透明不设 Build/UBR 白名单，由跨 Build 运行时节点结构校验、已知坏版本小黑名单与六项持久化崩溃熔断保护兜底；发版前须完成 `AGENTS.md` §7 (f) 故障注入真机验收（运行缓存 `taskbar-xaml-guard.json`：注入前原子写入尝试记录、15 秒稳定窗口内 Explorer 退出即熔断、按 `Build + UBR + Explorer/任务栏模块版本 + 自有 DLL 哈希` 命中 1 次即回退模糊直至键变化或设置页手动「重试透明」、单 Explorer PID 最多调用一次 `InitializeXamlDiagnosticsEx`；组件加载后在该 Explorer 进程内常驻并只订阅一次可视树变化，宿主重启或模式切走再切回时经命名共享内存 `Local\BingLan.Taskbar.Xaml.Resident.<explorerPid>` 握手重连而不再次加载，重连前同样写入尝试记录；Explorer 内已有无法重连的组件（如旧版本留下的映像）时回退模糊直至 Explorer 重启）；自动隐藏关闭与异常恢复时同步清理 Windows 11 `StuckRects3` 持久化位，并持续检测用户在 Windows 设置中的手动接管；
   - 顶栏可选能力约束：电源模块默认关闭，重启/关机走两步确认与非强制 Win32 链路（共用 `SeShutdownPrivilege` 作用域），睡眠调用 `SetSuspendState` 并在不支持时提供原生电源对话框回退；“显示桌面图标时隐藏顶栏”使用 Explorer 范围 WinEvent 事件驱动，在完全隐藏原生任务栏配置/运行/恢复期间自动让位；外设电量只用 Windows 原生 CfgMgr32 只读读取（`WindowsPeripheralBatteryReader`，按外设枚举器过滤，与独立外设电量卡片共用刷新计时与 `WM_DEVICECHANGE` 防抖监听）；不接第三方程序或缓存文件，旧配置里的来源与程序路径字段按未知字段原样保留、不再读取；顶栏正在播放模块默认关闭，仅在启用后通过 `BingLan.Composition` 原生事件驱动桥监听本地 SMTC 播放状态（不读封面流），只显示曲目信息与基础播控，不联网。
 
+### 每屏 Dock 的窗口范围
+
+`ScreenSurfacePreferences.DockOnlyThisScreen` 只保存在本机，默认关闭。任一启用的 Dock 需要筛选时，`DockRuntime` 在共享窗口快照中记录 `MonitorFromWindow` 返回的显示器句柄。各屏在窗口分组前筛选，点击重试沿用同一范围。图标缓存和卸载检查仍使用全局列表。
+
+双屏验收时，在不同缩放的两屏各打开同一应用的一个窗口，分别检查预览、激活、最小化、拖动换屏和关闭窗口。再检查切换主屏、断开重连、全屏退出和 Explorer 重启后的归属。关闭筛选或恢复此屏默认设置后，确认全局窗口列表恢复。
+
 ## 构建与运行
 
 构建依赖：

@@ -26,10 +26,17 @@ public partial class SettingsWindow
     {
         var status = bridge.GetSurfaceStatus(screen.MonitorKey);
         var switches = new SettingsGroup { Margin = new Thickness(0, 16, 0, 0) };
+        static ScreenSurfaceEnableMode Mode(bool enabled) =>
+            enabled ? ScreenSurfaceEnableMode.Enabled : ScreenSurfaceEnableMode.Disabled;
         switches.Items.Add(BuildScreenSurfaceRow("冰蓝 Dock", status.DockEnabled, status.DockStatus,
-            mode => ChangeScreenSurfacePreferences(bridge, screen.MonitorKey, current => current.DockEnableMode = mode)));
+            enabled => ChangeScreenSurfacePreferences(bridge, screen.MonitorKey, current => current.DockEnableMode = Mode(enabled))));
+        switches.Items.Add(BuildScreenSurfaceRow("Dock 只显示此屏窗口",
+            bridge.GetSurfacePreferences(screen.MonitorKey)?.DockOnlyThisScreen == true,
+            "固定的应用、文件和文件夹仍在各屏显示。",
+            enabled => ChangeScreenSurfacePreferences(bridge, screen.MonitorKey, current => current.DockOnlyThisScreen = enabled),
+            automationName: "Dock 只显示此屏窗口"));
         switches.Items.Add(BuildScreenSurfaceRow("顶部信息条", status.TopBarEnabled, status.TopBarStatus,
-            mode => ChangeScreenSurfacePreferences(bridge, screen.MonitorKey, current => current.TopBarEnableMode = mode)));
+            enabled => ChangeScreenSurfacePreferences(bridge, screen.MonitorKey, current => current.TopBarEnableMode = Mode(enabled))));
         host.Children.Add(switches);
 
         var options = new Expander
@@ -47,17 +54,18 @@ public partial class SettingsWindow
         host.Children.Add(options);
     }
 
-    private SettingsRow BuildScreenSurfaceRow(string label, bool enabled, string status, Action<ScreenSurfaceEnableMode> apply)
+    private SettingsRow BuildScreenSurfaceRow(string label, bool enabled, string status, Action<bool> apply,
+        string? automationName = null)
     {
         var control = new CheckBox { IsChecked = enabled };
         if (TryFindResource("ToggleSwitchStyle") is Style style)
         {
             control.Style = style;
         }
-        AutomationProperties.SetName(control, $"此屏的{label}");
+        AutomationProperties.SetName(control, automationName ?? $"此屏的{label}");
         AutomationProperties.SetItemStatus(control, status);
-        control.Checked += (_, _) => apply(ScreenSurfaceEnableMode.Enabled);
-        control.Unchecked += (_, _) => apply(ScreenSurfaceEnableMode.Disabled);
+        control.Checked += (_, _) => apply(true);
+        control.Unchecked += (_, _) => apply(false);
         return new SettingsRow { Header = label, Description = status, Content = control };
     }
 

@@ -17,6 +17,7 @@ Run("拖动卡片在预留边停住、中心离屏时按最近的显示器约束
 Run("组件拖动吸附与参考线", TestSnapRules);
 Run("窗口身份优先级", TestIdentityPriority);
 Run("同应用多窗口稳定分组", TestStableGrouping);
+Run("每屏 Dock 按窗口归属分组并共享固定项", TestMonitorWindowGrouping);
 Run("空标题窗口显示名回退", TestUntitledWindowDisplayName);
 Run("运行应用按首次出现顺序保持稳定", TestFirstSeenOrder);
 Run("Dock 点击动作决策", TestWindowActionPolicy);
@@ -1002,6 +1003,34 @@ static void TestStableGrouping()
     AssertEqual("Editor", groups[1].DisplayName, "分组顺序应按首次出现保持稳定");
     AssertEqual("设置一", groups[2].DisplayName, "无路径的分组显示名应回退到标题");
     AssertEqual("工具窗口", groups[3].DisplayName, "PID 分组显示名应优先使用标题");
+}
+
+static void TestMonitorWindowGrouping()
+{
+    var first = Window(10, 100, "主屏网页", null, @"C:\Apps\Browser.exe", true) with { MonitorHandle = 1 };
+    var second = first with { Handle = 11, Title = "副屏网页", MonitorHandle = 2, IsForeground = false, IsMinimized = true };
+    var editor = Window(20, 200, "文档", null, @"C:\Apps\Editor.exe") with { MonitorHandle = 2 };
+    TrackedWindow[] snapshot = [first, second, editor];
+    var global = WindowGrouping.Group(snapshot);
+    Assert(global.Count == 2 && global[0].Windows.Count == 2, "默认应合并所有屏幕的同应用窗口");
+    var browser = DockPinRules.CreateFromExecutable(first.ExecutablePath!)!;
+    var folder = DockPinRules.CreateFromPath(@"C:\Work")!;
+    var file = DockPinRules.CreateFromPath(@"C:\Work\报告.docx")!;
+    DockPinnedApp[] pinned = [browser, folder, file];
+    var main = DockItemComposer.Compose(pinned, WindowGrouping.Group(snapshot, 1));
+    var other = DockItemComposer.Compose(pinned, WindowGrouping.Group(snapshot, 2));
+    Assert(main.Count == 3 && main[0].IsActive && main[0].Group!.Windows.Single() == first,
+        "主屏只应关联本屏浏览器，副屏编辑器不应出现");
+    Assert(other.Count == 4 && !other[0].IsActive && other[0].Group!.Windows.Single() == second
+        && other[3].Group!.Windows.Single() == editor, "副屏应保留最小化窗口且不继承主屏的活动状态");
+    Assert(main.Take(3).Select(item => item.Pinned).SequenceEqual(pinned)
+        && other.Take(3).Select(item => item.Pinned).SequenceEqual(pinned), "固定应用、文件夹和文件应在每屏共享");
+
+    snapshot[0] = first with { MonitorHandle = 2 };
+    var moved = DockItemComposer.Compose(pinned, WindowGrouping.Group(snapshot, 1), showRunningPinsSeparately: true);
+    Assert(moved.Count == 3 && moved.All(item => item.IsPinned && !item.IsRunning && !item.IsInRunningSection),
+        "移走最后一个窗口后，原屏应只留固定入口");
+    Assert(WindowGrouping.Group(snapshot, 2)[0].Windows.Count == 2, "移入屏应合并同一应用的两个窗口");
 }
 
 static void TestWindowActionPolicy()

@@ -360,6 +360,11 @@ public partial class IceBlueDockWindow : Window
 
     private DockEdge CurrentEdge => DockEdgeRules.Normalize(ScreenSelection?.Preferences?.DockEdge ?? _state.Edge);
     private DockVisibilityMode CurrentVisibilityMode => ScreenSelection?.Preferences?.DockVisibilityMode ?? _state.VisibilityMode;
+    private nint WindowMonitor => ScreenSelection is { Preferences.DockOnlyThisScreen: true } screen
+        ? screen.Monitor.MonitorHandle : 0;
+
+    private bool IsOnDockMonitor(nint window) => WindowMonitor == 0
+        || DockNativeMethods.MonitorFromWindow(window, DockNativeMethods.MonitorDefaultToNearest) == WindowMonitor;
 
     internal int? GetBottomDockTopForMonitor(MonitorSnapshot monitor) =>
         !_closing && CurrentEdge == DockEdge.Bottom && _appBar is { Bounds.HasArea: true } bar
@@ -512,6 +517,7 @@ public partial class IceBlueDockWindow : Window
             return;
         }
 
+        _watcher.WatchWindowMoves(WindowMonitor != 0);
         var edge = CurrentEdge;
         if (!_state.HoverWindowPreview)
         {
@@ -772,7 +778,7 @@ public partial class IceBlueDockWindow : Window
 
     private bool MarkFlashed(nint window)
     {
-        if (window == 0 || !DockNativeMethods.IsWindow(window))
+        if (window == 0 || !DockNativeMethods.IsWindow(window) || !IsOnDockMonitor(window))
         {
             return false;
         }
@@ -952,21 +958,26 @@ public partial class IceBlueDockWindow : Window
                 UiDiagnostics.Hit(UiActivity.DockRefresh);
                 _refreshQueued = false;
                 var sharedItemsVersion = _sharedItemsVersion;
+                var monitor = WindowMonitor;
                 var pinList = _state.PinnedApps;
                 var pinned = pinList.ToArray();
                 var hidden = _state.HiddenApps.ToArray();
                 var snapshot = await _runtime.CaptureAsync();
                 if (_closing) return;
-                if (sharedItemsVersion != _sharedItemsVersion || !ReferenceEquals(pinList, _state.PinnedApps))
+                if (sharedItemsVersion != _sharedItemsVersion || monitor != WindowMonitor
+                    || !ReferenceEquals(pinList, _state.PinnedApps))
                 {
                     _refreshQueued = true;
                     continue;
                 }
                 IReadOnlyList<DockItem> items;
+                IReadOnlyList<DockItem> allItems;
                 var showRunningPinsSeparately = _state.ShowRunningPinsSeparately;
                 using (UiDiagnostics.Measure("Dock 窗口分组"))
                 {
-                    items = DockItemComposer.Compose(
+                    // Shared icons and uninstall checks need every running app, including windows
+                    // on other displays. Only windows with a screen belong in the filtered row.
+                    allItems = DockItemComposer.Compose(
                         pinned,
                         WindowGrouping.Group(snapshot),
                         hidden,
@@ -974,15 +985,18 @@ public partial class IceBlueDockWindow : Window
                         _runtime.RunningTrayExecutables,
                         _runningOrder,
                         showRunningPinsSeparately);
+                    items = monitor == 0 ? allItems : DockItemComposer.Compose(
+                        pinned, WindowGrouping.Group(snapshot, monitor), hidden,
+                        previousRunningOrder: _runningOrder, showRunningPinsSeparately: showRunningPinsSeparately);
                     _attention.RemoveRange(_attention.MarkedWindows
-                        .Where(handle => !DockNativeMethods.IsWindow(handle))
+                        .Where(handle => !DockNativeMethods.IsWindow(handle) || !IsOnDockMonitor(handle))
                         .ToArray());
                 }
                 foreach (var stale in _visuals.Keys.Except(items.Select(item => item.Key)).ToArray())
                 {
                     _visuals.Remove(stale);
                 }
-                _runtime.RetainVisuals(items.Select(item => item.Key));
+                _runtime.RetainVisuals(allItems.Select(item => item.Key));
                 var missing = items.Select(item => (Item: item, Source: DockVisualPinState.Of(item)))
                     .Where(entry => !_visuals.TryGetValue(entry.Item.Key, out var cached) || cached.Source != entry.Source)
                     .ToArray();
@@ -991,6 +1005,7 @@ public partial class IceBlueDockWindow : Window
                     var resolved = await Task.WhenAll(missing.Select(async entry =>
                         (entry.Item.Key, entry.Source, Visual: await _runtime.ResolveVisualAsync(entry.Item))));
                     if (sharedItemsVersion != _sharedItemsVersion
+                        || monitor != WindowMonitor
                         || !ReferenceEquals(pinList, _state.PinnedApps)
                         || showRunningPinsSeparately != _state.ShowRunningPinsSeparately)
                     {
@@ -1011,7 +1026,7 @@ public partial class IceBlueDockWindow : Window
                 _runningOrder = items.Where(item => item.IsInRunningSection).Select(item => item.RunningOrderKey).ToArray();
                 ApplyItems(items);
                 BounceFlashedItems();
-                ScheduleUninstalledPinCheck(items);
+                ScheduleUninstalledPinCheck(allItems);
             }
             while (_refreshQueued);
         }
@@ -2133,6 +2148,13 @@ public partial class IceBlueDockWindow : Window
 
     private async Task InvokeCoreAsync(DockItem item, UIElement? anchor)
     {
+        // A move can finish between the last capture and the debounced row refresh.
+        if (WindowMonitor != 0 && item.Group is { } group
+            && group.Windows.Any(window => DockNativeMethods.IsWindow(window.Handle) && !IsOnDockMonitor(window.Handle)))
+        {
+            RefreshWindows();
+            return;
+        }
         var launchTarget = item.LaunchTarget;
         // A rapid second click on the same tray-resident app while its wake/confirm loop is still
         // in flight must not cancel the in-flight BeginInvocation() and swallow both clicks.
@@ -2152,7 +2174,7 @@ public partial class IceBlueDockWindow : Window
         var discardedExpiredAttention = false;
         foreach (var entry in attentionEntries)
         {
-            if (!IsAttentionWindowAlive(entry))
+            if (!IsAttentionWindowAlive(entry) || !IsOnDockMonitor(entry.Window))
             {
                 discardedExpiredAttention |= _attention.Discard(entry);
             }
@@ -2283,6 +2305,8 @@ public partial class IceBlueDockWindow : Window
             {
                 RefreshWindows();
             }
+            // A stale running item must not fall through to the shared launcher on another screen.
+            if (WindowMonitor != 0) return;
         }
 
         if (discardedExpiredAttention)
@@ -2458,7 +2482,7 @@ public partial class IceBlueDockWindow : Window
             return null;
         }
 
-        var groups = WindowGrouping.Group(snapshot);
+        var groups = WindowGrouping.Group(snapshot, WindowMonitor);
         if (item.Group is { } original)
         {
             var byKey = groups.FirstOrDefault(group =>
@@ -2592,6 +2616,11 @@ public partial class IceBlueDockWindow : Window
 
     private async Task FocusWindowFromMenuAsync(TrackedWindow window, string displayName, UIElement? anchor = null)
     {
+        if (!IsOnDockMonitor(window.Handle))
+        {
+            RefreshWindows();
+            return;
+        }
         var result = await WindowCommandService.FocusAsync(
             window,
             DockNativeMethods.IsIconic(window.Handle),
@@ -3206,6 +3235,12 @@ public partial class IceBlueDockWindow : Window
 
     private bool CloseWindowFromPreview(TrackedWindow window, UIElement? anchor)
     {
+        if (!IsOnDockMonitor(window.Handle))
+        {
+            _windowPreview.Close();
+            RefreshWindows();
+            return false;
+        }
         var result = WindowCommandService.CloseSingle(window);
         if (!result.Succeeded)
         {
@@ -3435,13 +3470,14 @@ public partial class IceBlueDockWindow : Window
             }
             menu.AddItem(
                 item.HasMultipleWindows ? $"关闭全部 {item.WindowCount} 个窗口" : "关闭窗口",
-                () => Report(WindowCommandService.Close(group.Windows)));
-            if (DockQuitRules.CanOfferQuit(item, _items))
+                () => Report(WindowCommandService.Close(group.Windows.Where(window => IsOnDockMonitor(window.Handle)))));
+            // Ending a process can also close windows on other screens.
+            if (WindowMonitor == 0 && DockQuitRules.CanOfferQuit(item, _items))
             {
                 menu.AddItem("结束应用", () => _ = QuitItemFromMenuAsync(item, name));
             }
         }
-        else if (DockQuitRules.CanOfferQuit(item, _items))
+        else if (WindowMonitor == 0 && DockQuitRules.CanOfferQuit(item, _items))
         {
             menu.AddItem("结束后台应用", () => _ = QuitItemFromMenuAsync(item, name));
         }

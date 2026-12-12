@@ -18,7 +18,7 @@ internal sealed class WindowCatalog
     private readonly Dictionary<uint, (long CreationTime, ProcessIdentity Identity)> _processCache = [];
     private readonly Dictionary<nint, (uint ProcessId, string? AppUserModelId, long CheckedTick)> _windowAumidCache = [];
 
-    internal IReadOnlyList<TrackedWindow> Capture()
+    internal IReadOnlyList<TrackedWindow> Capture(bool includeMonitors = false)
     {
         var windows = new List<TrackedWindow>();
         var foreground = DockNativeMethods.GetForegroundWindow();
@@ -98,7 +98,13 @@ internal sealed class WindowCatalog
                     identity.ExecutablePath,
                     window == foreground
                         || GetRootOwnerOrSelf(window) == foregroundRootOwner,
-                    DockNativeMethods.IsIconic(window)));
+                    DockNativeMethods.IsIconic(window))
+                {
+                    // MonitorFromWindow uses the pre-minimize rectangle for minimized windows.
+                    MonitorHandle = includeMonitors
+                        ? DockNativeMethods.MonitorFromWindow(window, DockNativeMethods.MonitorDefaultToNearest)
+                        : 0
+                });
             }
 
             if (_windowAumidCache.Count > seenWindows.Count)

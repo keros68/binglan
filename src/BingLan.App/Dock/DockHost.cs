@@ -176,6 +176,7 @@ internal sealed class DockHost : IDisposable
             var targets = SurfaceMonitorTargetResolver.ResolveTargets(
                 _state.MonitorKey, _state.IsEnabled,
                 preferences, screen => screen.DockEnableMode);
+            _runtime.SetMonitorTracking(targets.Any(target => target.Preferences?.DockOnlyThisScreen == true));
             var activeKeys = targets.Select(target => target.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
             foreach (var key in _windows.Keys.Where(key => !activeKeys.Contains(key)).ToArray())
             {
