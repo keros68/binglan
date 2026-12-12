@@ -781,9 +781,17 @@ public partial class IceBlueDockWindow : Window
         RefreshWindows();
     }
 
+    private bool IsAttentionOnDockMonitor(nint window, IReadOnlyList<DockItem> items)
+    {
+        if (WindowMonitor == 0) return true;
+        if (DockNativeMethods.IsWindowVisible(window)) return IsOnDockMonitor(window);
+        DockNativeMethods.GetWindowThreadProcessId(window, out var processId);
+        return AttentionFlashRules.HasLocalMessageTarget(items, processId);
+    }
+
     private bool MarkFlashed(nint window)
     {
-        if (window == 0 || !DockNativeMethods.IsWindow(window) || !IsOnDockMonitor(window))
+        if (window == 0 || !DockNativeMethods.IsWindow(window) || !IsAttentionOnDockMonitor(window, _items))
         {
             return false;
         }
@@ -994,7 +1002,7 @@ public partial class IceBlueDockWindow : Window
                         pinned, WindowGrouping.Group(snapshot, monitor), hidden,
                         previousRunningOrder: _runningOrder, showRunningPinsSeparately: showRunningPinsSeparately);
                     _attention.RemoveRange(_attention.MarkedWindows
-                        .Where(handle => !DockNativeMethods.IsWindow(handle) || !IsOnDockMonitor(handle))
+                        .Where(handle => !DockNativeMethods.IsWindow(handle) || !IsAttentionOnDockMonitor(handle, items))
                         .ToArray());
                 }
                 foreach (var stale in _visuals.Keys.Except(items.Select(item => item.Key)).ToArray())
@@ -2206,7 +2214,7 @@ public partial class IceBlueDockWindow : Window
         var discardedExpiredAttention = false;
         foreach (var entry in attentionEntries)
         {
-            if (!IsAttentionWindowAlive(entry) || !IsOnDockMonitor(entry.Window))
+            if (!IsAttentionWindowAlive(entry) || !IsAttentionOnDockMonitor(entry.Window, _items))
             {
                 discardedExpiredAttention |= _attention.Discard(entry);
             }
@@ -2241,9 +2249,9 @@ public partial class IceBlueDockWindow : Window
                     : [];
             }
 
-            var instanceWindows = item.Group?.Windows.Where(window =>
-                MatchesAttentionWindow(window)
-                || (window.ProcessId != 0 && latestInstancePids.Contains(window.ProcessId)))
+            var instanceWindows = item.Group?.Windows.Where(window => IsOnDockMonitor(window.Handle)
+                && (MatchesAttentionWindow(window)
+                    || (window.ProcessId != 0 && latestInstancePids.Contains(window.ProcessId))))
                 .ToArray() ?? [];
             if (instanceWindows.Length > 0)
             {
@@ -2267,6 +2275,8 @@ public partial class IceBlueDockWindow : Window
                 RefreshWindows();
             }
 
+            // A message whose target has disappeared must not activate an instance on another screen.
+            if (WindowMonitor != 0) return;
             var targetPin = launchTarget ?? CreateTransientRevealPin(item, latest.ExecutablePath, displayName);
             if (targetPin is not null)
             {

@@ -849,6 +849,30 @@ internal static class WidgetWindowTests
             focus.AlertSound = false;
             menu.RaiseEvent(new RoutedEventArgs(ContextMenu.OpenedEvent));
             Assert(topMost.IsChecked && !sound.IsChecked, "菜单打开时应反映设置页里的改动");
+
+            var stop = items.Single(item => Equals(item.Header, "今天不再提醒"));
+            Assert(stop.Visibility == Visibility.Collapsed, "倒计时模式隐藏循环提醒操作");
+            var now = DateTimeOffset.Now;
+            var reminder = new FocusReminder
+            {
+                Name = "喝水", DayKey = FocusAssistantRules.DayKey(now),
+                AwaitingStart = true, PendingAt = now, FiredToday = 1, RepeatTimes = 1
+            };
+            focus.Reminders.Add(reminder);
+            Require<Button>(window, "FocusReminderTab").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var primary = Require<Button>(window, "FocusPrimaryButton");
+            var secondary = Require<Button>(window, "FocusSecondaryButton");
+            Assert(primary.IsEnabled && Equals(primary.Content, "打卡"), "最后一次提醒仍须可以打卡");
+            AssertEqual("撤销打卡", System.Windows.Automation.AutomationProperties.GetName(secondary), "撤销按钮的无障碍名称");
+            primary.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert(reminder.TodayCount == 1 && !primary.IsEnabled, "打卡后次数已满，不能重复打卡");
+            menu.RaiseEvent(new RoutedEventArgs(ContextMenu.OpenedEvent));
+            Assert(stop.Visibility == Visibility.Visible, "循环提醒操作只出现在提醒模式");
+            stop.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            secondary.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert(reminder.StoppedForToday && reminder.NextAt is null, "撤销打卡不能恢复今天的提醒");
+            Require<Button>(window, "FocusCountdownTab").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert(primary.IsEnabled && Equals(primary.Content, "开始"), "切换回倒计时应恢复开始按钮");
         }
         finally
         {

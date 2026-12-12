@@ -102,6 +102,13 @@ public sealed class FocusAssistantState
     /// </summary>
     public bool QuietHoursEnabled { get; set; } = true;
 
+    /// <summary>
+    /// Resume parked reminder loops by themselves on a new day and once the quiet window ends.
+    /// Off by default: a parked loop waits for "开始" on the card, so nothing is booked as a miss
+    /// before the user is at the desk.
+    /// </summary>
+    public bool ReminderAutoStart { get; set; }
+
     // ---- Usage log ----
     /// <summary>Finished runs of the three timers; exported one kind at a time from the settings.</summary>
     public List<FocusUsageEntry> Usage { get; set; } = [];

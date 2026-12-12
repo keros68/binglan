@@ -1258,9 +1258,9 @@
                                             <TextBox x:Name="LongBreakMinutesEditor" Width="56" Margin="6,0,0,0" AutomationProperties.Name="长休分钟数" TextChanged="FocusSetting_TextChanged"/>
                                         </StackPanel>
                                     </local:SettingsRow>
-                                    <local:SettingsRow x:Name="FocusReminderRow" Header="循环提醒" Description="间隔 5–180 分钟，循环填 0 表示持续提醒"
+                                    <local:SettingsRow x:Name="FocusReminderRow" Header="循环提醒" Description="间隔 5–180 分钟。循环次数按天或整个跨天周期计算，填 0 表示不限。"
                                                        Style="{StaticResource StackedSettingsRowStyle}"
-                                                       local:SettingsSearch.Keywords="计时 循环提醒 喝水 站起">
+                                                       local:SettingsSearch.Keywords="计时 循环提醒 跨天累计 周期天数 喝水 站起">
                                         <StackPanel x:Name="FocusReminderHost">
                                             <StackPanel x:Name="FocusReminderList"/>
                                             <Button x:Name="FocusReminderAddButton" Content="＋ 添加提醒" Margin="0,8,0,0" Padding="10,4"
@@ -1273,6 +1273,13 @@
                                         <CheckBox x:Name="FocusQuietHoursCheckBox" AutomationProperties.Name="静默时间 22点到8点不提醒"
                                                   Style="{StaticResource ToggleSwitchStyle}"
                                                   Checked="FocusQuietHours_Changed" Unchecked="FocusQuietHours_Changed"/>
+                                    </local:SettingsRow>
+                                    <local:SettingsRow x:Name="FocusReminderAutoStartRow" Header="循环提醒自动开始"
+                                                       Description="关闭时，新周期或静默结束后需点“开始”，早上 8 点提示一次。"
+                                                       local:SettingsSearch.Keywords="计时 循环提醒 自动开始 每天">
+                                        <CheckBox x:Name="FocusReminderAutoStartCheckBox" AutomationProperties.Name="循环提醒自动开始"
+                                                  Style="{StaticResource ToggleSwitchStyle}"
+                                                  Checked="FocusReminderAutoStart_Changed" Unchecked="FocusReminderAutoStart_Changed"/>
                                     </local:SettingsRow>
                                     <local:SettingsRow x:Name="FocusAlertColorRow" Header="提醒闪光颜色"
                                                        local:SettingsSearch.Keywords="计时 提醒 颜色 光圈 闪光">

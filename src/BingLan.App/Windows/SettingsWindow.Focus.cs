@@ -30,6 +30,7 @@ public partial class SettingsWindow
         FocusAlertGlowCheckBox.IsChecked = focus.AlertGlow;
         FocusAlertTopMostCheckBox.IsChecked = focus.AlertTopMost;
         FocusQuietHoursCheckBox.IsChecked = focus.QuietHoursEnabled;
+        FocusReminderAutoStartCheckBox.IsChecked = focus.ReminderAutoStart;
         UpdateFocusAlertSwatches(FocusAlertPalette.Normalize(focus.AlertGlowColor));
         FocusCountdownMinutesEditor.Text = (focus.CountdownSeconds / 60d).ToString("0.##", CultureInfo.InvariantCulture);
         FocusMinutesEditor.Text = focus.FocusMinutes.ToString(CultureInfo.InvariantCulture);
@@ -242,9 +243,7 @@ public partial class SettingsWindow
 
             var countLabel = new TextBlock
             {
-                Text = reminder.RepeatTimes > 0
-                    ? $"今日已提醒 {reminder.FiredToday}/{reminder.RepeatTimes} 次"
-                    : $"今日 {reminder.TodayCount} 次 · 循环填 0 表示不限",
+                Text = ReminderCounts(reminder),
                 Margin = new Thickness(0, 6, 0, 0),
                 Opacity = 0.55,
                 TextWrapping = TextWrapping.Wrap
@@ -262,11 +261,56 @@ public partial class SettingsWindow
 
             var row = new StackPanel { Margin = new Thickness(0, 0, 0, 12) };
             row.Children.Add(boxes);
+            var cycle = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
+            var crossDay = new CheckBox
+            {
+                Content = "跨天累计",
+                IsChecked = reminder.CrossDay,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            var days = new ComboBox
+            {
+                Margin = new Thickness(12, 0, 0, 0),
+                MinWidth = 92,
+                IsEnabled = reminder.CrossDay,
+                ItemsSource = Enumerable.Range(1, FocusAssistantRules.MaxReminderCycleDays).Select(day => $"{day} 天"),
+                SelectedIndex = reminder.CycleDays - 1
+            };
+            void UpdateCycleNames()
+            {
+                AutomationProperties.SetName(crossDay, $"跨天累计（{reminder.Name}）");
+                AutomationProperties.SetName(days, $"周期天数（{reminder.Name}）");
+            }
+            UpdateCycleNames();
+            nameBox.TextChanged += (_, _) => UpdateCycleNames();
+            repeatBox.TextChanged += (_, _) => countLabel.Text = ReminderCounts(reminder);
+            void SaveCycle()
+            {
+                if (_loadingComponentEditor || days.SelectedIndex < 0 || !focus.Reminders.Contains(reminder)) return;
+                days.IsEnabled = reminder.CrossDay = crossDay.IsChecked == true;
+                reminder.CycleDays = days.SelectedIndex + 1;
+                FocusAssistantRules.Normalize(focus);
+                countLabel.Text = ReminderCounts(reminder);
+                _maintenance.SaveFocusAssistant();
+            }
+            crossDay.Click += (_, _) => SaveCycle();
+            days.SelectionChanged += (_, _) => SaveCycle();
+            cycle.Children.Add(crossDay);
+            cycle.Children.Add(days);
+            row.Children.Add(cycle);
             row.Children.Add(countLabel);
             FocusReminderList.Children.Add(row);
         }
 
         FocusReminderAddButton.IsEnabled = focus.Reminders.Count < FocusAssistantRules.MaxReminders;
+    }
+
+    private static string ReminderCounts(FocusReminder reminder)
+    {
+        var length = FocusAssistantRules.CycleLength(reminder);
+        var period = length > 1 ? $"本周期第 {reminder.CycleDayIndex}/{length} 天" : "今日";
+        var limit = reminder.RepeatTimes > 0 ? $"/{reminder.RepeatTimes}" : "";
+        return $"{period} · 已用 {reminder.FiredToday}{limit} 次 · 打卡 {reminder.TodayCount} 次";
     }
 
     private void FocusReminderText_Changed(object sender, TextChangedEventArgs e)
@@ -303,11 +347,8 @@ public partial class SettingsWindow
             {
                 return;
             }
+            // A loop smaller than today's count ends today's loop; Normalize clears its due time.
             reminder.RepeatTimes = Math.Clamp(times, 0, FocusAssistantRules.MaxRepeatTimes);
-            if (FocusAssistantRules.IsReminderExhausted(reminder))
-            {
-                reminder.NextAt = null;
-            }
         }
         else if (int.TryParse(box.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var minutes))
         {
@@ -515,13 +556,29 @@ public partial class SettingsWindow
         }
         focus.QuietHoursEnabled = FocusQuietHoursCheckBox.IsChecked == true;
         var now = DateTimeOffset.Now;
-        foreach (var reminder in focus.Reminders.Where(item => !item.Paused && !FocusAssistantRules.IsReminderExhausted(item)))
+        // Running loops restart from now under the new rule; one whose cycle would now end in the
+        // quiet window waits for a manual start.
+        foreach (var reminder in focus.Reminders.Where(item =>
+                     !item.Paused && !item.AwaitingStart && !FocusAssistantRules.IsReminderExhausted(item)))
         {
-            reminder.NextAt = FocusAssistantRules.NextReminderAt(now, reminder.IntervalMinutes, focus);
+            FocusAssistantRules.ScheduleNext(focus, reminder, now);
         }
         SaveFocusAlertEdit(focus.QuietHoursEnabled
             ? "已开启静默时间：22:00–08:00 不提醒"
             : "已关闭静默时间：按间隔一直提醒");
+    }
+
+    private void FocusReminderAutoStart_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!TryEditFocusAlert(out var focus))
+        {
+            return;
+        }
+        focus.ReminderAutoStart = FocusReminderAutoStartCheckBox.IsChecked == true;
+        FocusAssistantRules.EnsureSchedules(focus, DateTimeOffset.Now);
+        SaveFocusAlertEdit(focus.ReminderAutoStart
+            ? "新周期和夜间静默结束后自动开始"
+            : "新周期和夜间静默结束后手动开始");
     }
 
     private void FocusReminderAdd_Click(object sender, RoutedEventArgs e)
@@ -551,7 +608,7 @@ public partial class SettingsWindow
         }
 
         var focus = _maintenance.FocusAssistant();
-        FocusAssistantRules.RemoveReminder(focus, id);
+        FocusAssistantRules.RemoveReminder(focus, DateTimeOffset.Now, id);
         FocusAssistantRules.Normalize(focus);
         _maintenance.SaveFocusAssistant();
         ReloadFocusReminderRows(focus);

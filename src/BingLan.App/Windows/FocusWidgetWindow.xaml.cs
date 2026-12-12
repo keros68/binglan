@@ -57,6 +57,8 @@ public partial class FocusWidgetWindow : WidgetWindowBase
     private Color _primaryInkColor = Colors.White;
 
     private bool _alertActive;
+    private bool _startPrompt;
+    private bool _skippedFocus;
     private DateTimeOffset _alertStartedAt = DateTimeOffset.MinValue;
     private bool _isBreathing;
 
@@ -207,7 +209,7 @@ public partial class FocusWidgetWindow : WidgetWindowBase
     /// <summary>
     /// Repaints the card from the coordinator's single shared focus state and alert status.
     /// </summary>
-    internal void RenderSharedState(bool alertActive, DateTimeOffset alertStartedAt, DateTimeOffset now)
+    internal void RenderSharedState(bool alertActive, DateTimeOffset alertStartedAt, DateTimeOffset now, bool startPrompt = false)
     {
         if (IsClosingOrClosed)
         {
@@ -215,6 +217,7 @@ public partial class FocusWidgetWindow : WidgetWindowBase
         }
 
         _alertActive = alertActive;
+        _startPrompt = startPrompt;
         _alertStartedAt = alertStartedAt;
         UpdateFocusView(now);
     }
@@ -276,6 +279,7 @@ public partial class FocusWidgetWindow : WidgetWindowBase
         FocusPomodoroTab.Opacity = mode == FocusCardMode.Pomodoro ? 1d : 0.55d;
         FocusReminderTab.Opacity = mode == FocusCardMode.Reminder ? 1d : 0.55d;
         FocusReminderPager.Visibility = Visibility.Collapsed;
+        if (mode != FocusCardMode.Reminder) FocusPrimaryButton.IsEnabled = true;
 
         FocusRepeatButton.Visibility = CanRepeat(_focus, now) ? Visibility.Visible : Visibility.Collapsed;
 
@@ -310,7 +314,9 @@ public partial class FocusWidgetWindow : WidgetWindowBase
             && !IsClosingOrClosed
             && !IsOccludedByExpandedBox;
 
-        SetText(FocusHintText, alerting ? "时间到" : string.Empty);
+        var hint = _skippedFocus && _focus.Mode == FocusCardMode.Pomodoro && !_focus.PhaseRunning
+            ? "已跳过，不计轮次" : string.Empty;
+        SetText(FocusHintText, alerting ? (_startPrompt ? "该开始了" : "时间到") : hint);
         if (_hintAlerting != alerting)
         {
             _hintAlerting = alerting;
@@ -469,8 +475,13 @@ public partial class FocusWidgetWindow : WidgetWindowBase
         }
     }
 
-    private static void SetContent(ContentControl control, string value)
+    private void SetContent(ContentControl control, string value, string? automationName = null)
     {
+        automationName ??= value;
+        if (control != FocusPrimaryText && AutomationProperties.GetName(control) != automationName)
+        {
+            AutomationProperties.SetName(control, automationName);
+        }
         if (control.Content is not string current || !string.Equals(current, value, StringComparison.Ordinal))
         {
             control.Content = value;
@@ -519,8 +530,7 @@ public partial class FocusWidgetWindow : WidgetWindowBase
 
         var name = string.IsNullOrWhiteSpace(_focus.TaskName) ? "未命名专注" : _focus.TaskName.Trim();
         SetContent(FocusPrimaryText, $"{FocusAssistantRules.PhaseName(_focus.Phase)} · {name}");
-        var round = Math.Min(_focus.CompletedInCycle + 1, _focus.LongBreakEvery);
-        var rounds = $"第 {round}/{_focus.LongBreakEvery} 轮";
+        var rounds = $"已完成 {_focus.CompletedInCycle}/{_focus.LongBreakEvery} 轮";
         SetText(FocusSecondaryText, _compact
             ? rounds
             : rounds + $" · 今日 {_focus.TodayPomodoros} 个 · {_focus.TodayFocusMinutes} 分钟");
@@ -534,6 +544,9 @@ public partial class FocusWidgetWindow : WidgetWindowBase
         var item = FocusAssistantRules.ActiveReminder(_focus);
         var intervalSeconds = Math.Max(1, (item?.IntervalMinutes ?? 45) * 60);
         var exhausted = item is not null && FocusAssistantRules.IsReminderExhausted(item);
+        // Parked after a cycle that would end in the quiet window, or on a new day: nothing runs
+        // until the card is clicked, so the dial says so instead of showing a stale countdown.
+        var awaiting = item is { AwaitingStart: true, Paused: false } && !exhausted;
         var remaining = item?.NextAt is { } due && !item.Paused
             ? Math.Max(0, (int)Math.Ceiling((due - now).TotalSeconds))
             : 0;
@@ -541,9 +554,11 @@ public partial class FocusWidgetWindow : WidgetWindowBase
             ? "暂停"
             : exhausted
                 ? "完成"
-                : item.NextAt is null
-                    ? "--:--"
-                    : FocusAssistantRules.FormatClock(remaining));
+                : awaiting
+                    ? "待开始"
+                    : item.NextAt is null
+                        ? "--:--"
+                        : FocusAssistantRules.FormatClock(remaining));
         SetFocusRing(item is null || item.Paused || item.NextAt is null
             ? 0d
             : 100d * FocusAssistantRules.Progress(remaining, intervalSeconds));
@@ -554,20 +569,48 @@ public partial class FocusWidgetWindow : WidgetWindowBase
         SetText(FocusReminderIndexText, many
             ? $"{Math.Clamp(_focus.ActiveReminderIndex, 0, _focus.Reminders.Count - 1) + 1}/{_focus.Reminders.Count}"
             : string.Empty);
-        SetText(FocusSecondaryText, item is null
-            ? "在设置里添加提醒"
-            : item.Paused
-                ? $"已暂停 · 每 {item.IntervalMinutes} 分钟"
-                : exhausted
-                    ? $"今日已提醒 {item.RepeatTimes} 次 · 明天继续"
-                    : item.NextAt is { } nextAt
-                        ? item.RepeatTimes > 0
-                            ? $"下次 {nextAt:HH:mm} · 今日 {item.FiredToday}/{item.RepeatTimes} 次"
-                            : $"下次 {nextAt:HH:mm} · 今日 {item.TodayCount} 次"
-                        : $"每 {item.IntervalMinutes} 分钟");
-        SetContent(FocusPrimaryButton, "打卡");
-        SetContent(FocusSecondaryButton, "撤销");
+        var quiet = awaiting && item is not null && FocusAssistantRules.NextFallsInQuietHours(_focus, item, now);
+        SetText(FocusSecondaryText, ReminderStatusLine(item, exhausted, awaiting, quiet));
+        var pending = item?.PendingAt is not null;
+        SetContent(FocusPrimaryButton, awaiting && !pending ? "开始" : "打卡");
+        FocusPrimaryButton.IsEnabled = pending || (item is { Paused: false } && !exhausted && !quiet);
+        SetContent(FocusSecondaryButton, "撤销", "撤销打卡");
         SetContent(FocusTertiaryButton, item?.Paused == true ? "恢复" : "暂停");
+    }
+
+    private string ReminderStatusLine(FocusReminder? item, bool exhausted, bool awaiting, bool quiet)
+    {
+        if (item is null)
+        {
+            return "在设置里添加提醒";
+        }
+        if (item.Paused)
+        {
+            return $"已暂停 · 每 {item.IntervalMinutes} 分钟";
+        }
+
+        // A firing still waiting for its check-in stays on screen, so a reminder that went off
+        // while the card was covered does not pass unnoticed.
+        var pending = item.PendingAt is { } pendingAt ? $"待打卡 {pendingAt:HH:mm} · " : string.Empty;
+        var days = FocusAssistantRules.CycleLength(item);
+        var cycle = days > 1 ? $"第 {item.CycleDayIndex}/{days} 天 · " : string.Empty;
+        if (exhausted)
+        {
+            var done = days > 1 ? "本周期已完成" : "今日已完成";
+            return pending + cycle + done + (_compact ? "" : $" · 打卡 {item.TodayCount} 次");
+        }
+        if (awaiting)
+        {
+            if (item.StoppedForToday) return cycle + "今天不再提醒";
+            if (quiet) return pending + cycle + "下次提醒在静默时段";
+            return pending + cycle + (_focus.ReminderAutoStart ? "等待自动开始" : "等待手动开始");
+        }
+
+        var next = item.NextAt is { } nextAt ? $"下次 {nextAt:HH:mm}" : $"每 {item.IntervalMinutes} 分钟";
+        var counts = item.RepeatTimes > 0
+            ? $"提醒 {item.FiredToday}/{item.RepeatTimes} · 打卡 {item.TodayCount}"
+            : $"打卡 {item.TodayCount} 次";
+        return pending + cycle + next + (_compact ? "" : " · " + counts);
     }
 
     private void ApplyInkBrushes(DesktopComponentState component, double renderedBackgroundOpacity)
@@ -855,6 +898,7 @@ public partial class FocusWidgetWindow : WidgetWindowBase
 
     private void FocusMode_Click(object sender, RoutedEventArgs e)
     {
+        _skippedFocus = false;
         AcknowledgeAlert();
         EndTaskEdit(commit: true);
         EndLengthEdit(commit: false);
@@ -868,6 +912,7 @@ public partial class FocusWidgetWindow : WidgetWindowBase
 
     private void FocusPrimary_Click(object sender, RoutedEventArgs e)
     {
+        _skippedFocus = false;
         AcknowledgeAlert();
         var now = DateTimeOffset.Now;
         switch (_focus.Mode)
@@ -899,7 +944,15 @@ public partial class FocusWidgetWindow : WidgetWindowBase
             default:
                 if (FocusAssistantRules.ActiveReminder(_focus) is { } current)
                 {
-                    FocusAssistantRules.CheckIn(_focus, current, now);
+                    // A parked loop is started by this click; once it runs the button checks in.
+                    if (current.AwaitingStart && current.PendingAt is null && !FocusAssistantRules.IsReminderExhausted(current))
+                    {
+                        FocusAssistantRules.StartReminder(_focus, current, now);
+                    }
+                    else
+                    {
+                        FocusAssistantRules.CheckIn(_focus, current, now);
+                    }
                 }
                 break;
         }
@@ -908,6 +961,7 @@ public partial class FocusWidgetWindow : WidgetWindowBase
 
     private void FocusSecondary_Click(object sender, RoutedEventArgs e)
     {
+        _skippedFocus = false;
         AcknowledgeAlert();
         var now = DateTimeOffset.Now;
         switch (_focus.Mode)
@@ -938,6 +992,7 @@ public partial class FocusWidgetWindow : WidgetWindowBase
                 _focus.CountdownLoop = !_focus.CountdownLoop;
                 break;
             case FocusCardMode.Pomodoro:
+                _skippedFocus = _focus.Phase == PomodoroPhase.Focus;
                 FocusAssistantRules.SkipPhase(_focus);
                 break;
             default:
@@ -952,6 +1007,7 @@ public partial class FocusWidgetWindow : WidgetWindowBase
 
     private void FocusRepeat_Click(object sender, RoutedEventArgs e)
     {
+        _skippedFocus = false;
         AcknowledgeAlert();
         var now = DateTimeOffset.Now;
         if (_focus.Mode == FocusCardMode.Countdown)
@@ -1020,12 +1076,39 @@ public partial class FocusWidgetWindow : WidgetWindowBase
             _focus.AlertSound = sound.IsChecked;
             _onStateMutated?.Invoke(this);
         };
+        var restart = new MenuItem { Header = "从头开始提醒…" };
+        var stop = new MenuItem { Header = "今天不再提醒" };
+        FocusReminder? selected = null;
+        restart.Click += (_, _) =>
+        {
+            if (selected is not { } item || !_focus.Reminders.Contains(item)) return;
+            var quietNote = FocusAssistantRules.NextFallsInQuietHours(_focus, item, DateTimeOffset.Now)
+                ? "下次提醒在静默时段，清零后将等待开始。" : string.Empty;
+            if (MessageBox.Show(this, $"从头开始“{item.Name}”？本周期次数和打卡数会清零，历史记录保留。{quietNote}",
+                    "计时", MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel) != MessageBoxResult.OK
+                || !_focus.Reminders.Contains(item)) return;
+            AcknowledgeAlert();
+            FocusAssistantRules.RestartReminder(_focus, item, DateTimeOffset.Now, clearCheckIns: true);
+            CommitFocusChange();
+        };
+        stop.Click += (_, _) =>
+        {
+            if (selected is not { } item || !_focus.Reminders.Contains(item)) return;
+            AcknowledgeAlert();
+            FocusAssistantRules.StopForToday(_focus, item, DateTimeOffset.Now);
+            CommitFocusChange();
+        };
         menu.Opened += (_, _) =>
         {
+            selected = _focus.Mode == FocusCardMode.Reminder ? FocusAssistantRules.ActiveReminder(_focus) : null;
+            restart.Visibility = stop.Visibility = selected is null ? Visibility.Collapsed : Visibility.Visible;
+            stop.IsEnabled = selected is { Paused: false, StoppedForToday: false };
             topMost.IsChecked = _focus.AlertTopMost;
             sound.IsChecked = _focus.AlertSound;
         };
         menu.Items.Add(new Separator());
+        menu.Items.Add(restart);
+        menu.Items.Add(stop);
         menu.Items.Add(topMost);
         menu.Items.Add(sound);
     }
