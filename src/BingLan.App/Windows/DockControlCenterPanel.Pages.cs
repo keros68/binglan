@@ -51,6 +51,10 @@ internal sealed partial class DockControlCenterPanel
 
     private void OnMenuClosed()
     {
+        _audioClosed = true;
+        _audioSubscription?.Dispose();
+        _audioSubscription = null;
+        ++_audioReadVersion;
         _actionGeneration++;
         _powerConfirmTimer?.Stop();
         _powerConfirmTimer = null;
@@ -328,8 +332,8 @@ internal sealed partial class DockControlCenterPanel
             ShowNotice(generation, Page.Sound, $"没能切换到 {device.Name}");
             return;
         }
-        _audio = await _services.Environment.ReadAudioSnapshotAsync();
-        ShowNotice(generation, Page.Sound, null);
+        _pageNotice = null;
+        await RefreshAudioAsync();
     }
 
     private FrameworkElement BuildSessionRow(TopBarAudioSnapshot audio, TopBarAudioSession session)
@@ -414,22 +418,48 @@ internal sealed partial class DockControlCenterPanel
         mute.Width = 28;
         DockPanel.SetDock(mute, System.Windows.Controls.Dock.Left);
         row.Children.Add(mute);
+        _volumeMuteButton = mute;
         var slider = TopBarWindow.CreateFlyoutSlider(audio.MasterPercent, IsHighContrast, _menu.UseDarkInk, AccentHex, "音量");
-        slider.ValueChanged += (_, e) => _ = SetVolumeAsync((int)Math.Round(e.NewValue));
+        _volumeSlider = slider;
+        slider.ValueChanged += (_, e) =>
+        {
+            if (!_syncingAudio) _ = SetVolumeAsync((int)Math.Round(e.NewValue));
+        };
+        slider.LostMouseCapture += (_, _) =>
+        {
+            if (_audioRefreshPending || _renderAfterDrag)
+                _ = _root.Dispatcher.BeginInvoke(DispatcherPriority.Background, FinishVolumeDrag);
+        };
         row.Children.Add(slider);
         return row;
     }
 
     private async Task SetVolumeAsync(int percent)
     {
-        // A later drag supersedes this write; only the newest result updates the tile.
+        percent = TopBarControlRules.ClampPercent(percent);
         var version = ++_volumeWriteVersion;
-        var ok = await _services.Environment.SetMasterVolumeAsync(percent);
-        if (ok && version == _volumeWriteVersion && _audio is { } audio)
+        ++_audioReadVersion;
+        _volumeWritePending = true;
+        if (_audio is { } audio)
         {
-            _audio = audio with { MasterPercent = percent, MasterMuted = percent == 0 && audio.MasterMuted };
-            _snapshot = _snapshot with { VolumePercent = percent, SpeakerMuted = _audio.MasterMuted };
+            ApplyAudioSnapshot(audio with { MasterPercent = percent, MasterMuted = percent == 0 && audio.MasterMuted });
+            UpdateAudioVisuals();
         }
+        try
+        {
+            if (!await _services.Environment.SetMasterVolumeAsync(percent) && version == _volumeWriteVersion && !_audioClosed)
+                _report("音量没有调整成功。");
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            System.Diagnostics.Debug.WriteLine(exception);
+            if (version == _volumeWriteVersion && !_audioClosed) _report("音量没有调整成功。");
+        }
+        finally
+        {
+            if (version == _volumeWriteVersion) _volumeWritePending = false;
+        }
+        if (version == _volumeWriteVersion) await RefreshAudioAsync();
     }
 
     private async Task SetBrightnessAsync(int percent)

@@ -3946,6 +3946,9 @@ public partial class SettingsWindow : Window
         DockMaximizeReleaseRow.Header = DockEdgeWording.MaximizeReleaseHeader(edge);
         DockMaximizeReleaseRow.Description = DockEdgeWording.MaximizeReleaseDescription(edge);
         AutomationProperties.SetName(DockMaximizeReleaseCheckBox, DockEdgeWording.MaximizeReleaseHeader(edge));
+        var vertical = DockEdgeRules.IsVertical(edge);
+        DockControlCenterTrailingItem.Content = vertical ? "下端" : "右侧";
+        DockControlCenterLeadingItem.Content = vertical ? "上端" : "左侧";
     }
     // 每屏独立桌面下某块屏单独设了显示方式时，这里的全局选项管不到它，需在此说明。
     private void RefreshDockScreenVisibilityNote()
@@ -4015,6 +4018,8 @@ public partial class SettingsWindow : Window
             DockTaskViewButtonCheckBox.IsChecked = _dockState.ShowTaskViewButton;
             DockQuickSettingsButtonCheckBox.IsChecked = _dockState.ShowQuickSettingsButton;
             DockControlCenterButtonCheckBox.IsChecked = _dockState.ShowControlCenterButton;
+            DockControlCenterPositionComboBox.SelectedIndex = _dockState.ControlCenterOnLeft ? 1 : 0;
+            DockControlCenterPositionRow.IsEnabled = _dockState.ShowControlCenterButton;
             DockMusicWidgetCheckBox.IsChecked = _dockState.ShowMusicWidget;
             DockTrayClockWidgetCheckBox.IsChecked = _dockState.ShowTrayClockWidget;
             DockWeatherWidgetCheckBox.IsChecked = _dockState.ShowWeatherWidget;
@@ -4202,6 +4207,8 @@ public partial class SettingsWindow : Window
         _dockState.ShowTaskViewButton = DockTaskViewButtonCheckBox.IsChecked == true;
         _dockState.ShowQuickSettingsButton = DockQuickSettingsButtonCheckBox.IsChecked == true;
         _dockState.ShowControlCenterButton = DockControlCenterButtonCheckBox.IsChecked == true;
+        _dockState.ControlCenterOnLeft = DockControlCenterPositionComboBox.SelectedIndex == 1;
+        DockControlCenterPositionRow.IsEnabled = _dockState.ShowControlCenterButton;
         _dockState.ShowMusicWidget = DockMusicWidgetCheckBox.IsChecked == true;
         _dockState.ShowTrayClockWidget = DockTrayClockWidgetCheckBox.IsChecked == true;
         _dockState.ShowWeatherWidget = DockWeatherWidgetCheckBox.IsChecked == true;

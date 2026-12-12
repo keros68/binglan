@@ -33,6 +33,12 @@ internal static class TaskbarFullHideRecovery
         return true;
     });
 
+    // A queued style change must never run after restoration or against a replacement shell.
+    internal static bool WithCurrentShell(TaskbarFullHideJournal journal, Func<bool> work) =>
+        WithLock(() => journal.Shell is { } shell && Read()?.RunId == journal.RunId
+            && TaskbarFullHideWindows.ReadExplorerStart(shell.ExplorerPid) == shell.ExplorerStartedUtcTicks
+            && work());
+
     private static void Save(TaskbarFullHideJournal journal, bool overwrite)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(JournalPath)!);
@@ -95,6 +101,8 @@ internal static class TaskbarFullHideRecovery
                 if (primary == 0) return false;
 
                 var restored = true;
+                foreach (var window in bars)
+                    restored &= TaskbarVisibilityMask.Restore(window, pid);
                 foreach (var window in bars)
                     restored &= TaskbarFullHideWindows.ApplyInput(window, pid, enabled: true);
                 if (restored && journal is not null)

@@ -87,6 +87,8 @@ public sealed class DockState
     public bool ShowQuickSettingsButton { get; set; }
     /// <summary>Whether to show the BingLan control center button. Machine-local, off by default.</summary>
     public bool ShowControlCenterButton { get; set; }
+    /// <summary>Place the control center at the left (top for a vertical Dock). Machine-local.</summary>
+    public bool ControlCenterOnLeft { get; set; }
     /// <summary>Whether the music widget shows at the Dock's trailing end while something plays. Machine-local, off by default.</summary>
     public bool ShowMusicWidget { get; set; }
     /// <summary>Whether the tray and time widget shows at the Dock's trailing end. Machine-local, off by default.</summary>

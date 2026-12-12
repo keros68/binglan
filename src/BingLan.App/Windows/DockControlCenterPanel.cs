@@ -28,6 +28,8 @@ internal interface IDockControlCenterServices
 {
     ITopBarEnvironment Environment { get; }
 
+    IDisposable? SubscribeAudioChanges(Action changed) => null;
+
     /// <summary>Whether BingLan's own alert lifts and chimes are held back.</summary>
     bool AlertsMuted { get; }
 
@@ -92,6 +94,7 @@ internal sealed partial class DockControlCenterPanel
         AutomationProperties.SetName(_root, "控制中心");
         _menu.AddContent(_root, PanelMaxHeight);
         _menu.Closed += (_, _) => OnMenuClosed();
+        _audioSubscription = _services.SubscribeAudioChanges(OnAudioChanged);
         // A radio switched on joins its network seconds later; re-read when the addresses change.
         _networkRefresh = new DispatcherTimer(TimeSpan.FromMilliseconds(600), DispatcherPriority.Background,
             (_, _) =>
@@ -140,6 +143,8 @@ internal sealed partial class DockControlCenterPanel
 
     private async Task RefreshAsync()
     {
+        var audioVersion = _volumeWriteVersion;
+        var audioReadVersion = _audioReadVersion;
         try
         {
             var environment = _services.Environment;
@@ -152,7 +157,8 @@ internal sealed partial class DockControlCenterPanel
             await Task.WhenAll(network, audio, microphone, battery, radios, monitors);
             _monitors = monitors.Result;
             _network = network.Result;
-            _audio = audio.Result;
+            if (audioVersion == _volumeWriteVersion && audioReadVersion == _audioReadVersion && !_volumeWritePending)
+                _audio = audio.Result;
             _battery = battery.Result;
             var wifiConnected = network.Result.IsConnected && network.Result.IsWireless;
             _snapshot = new DockControlCenterSnapshot(
@@ -161,8 +167,8 @@ internal sealed partial class DockControlCenterPanel
                 _services.AlertsMuted,
                 microphone.Result,
                 environment.ReadScheduledShutdownUtc(),
-                audio.Result.Available ? audio.Result.MasterPercent : null,
-                audio.Result.Available ? audio.Result.MasterMuted : null,
+                _audio is { Available: true } currentAudio ? currentAudio.MasterPercent : null,
+                _audio is { Available: true } currentMute ? currentMute.MasterMuted : null,
                 radios.Result.Wifi,
                 radios.Result.Bluetooth);
         }
@@ -170,7 +176,9 @@ internal sealed partial class DockControlCenterPanel
         {
             System.Diagnostics.Debug.WriteLine($"控制中心状态读取失败：{exception}");
         }
-        Render();
+        if (_audioClosed) return;
+        if (IsVolumeDragging) _renderAfterDrag = true;
+        else Render();
     }
 
     /// <summary>
@@ -207,6 +215,11 @@ internal sealed partial class DockControlCenterPanel
 
     private void Render()
     {
+        _renderAfterDrag = false;
+        _volumeTile = null;
+        _volumeStatus = null;
+        _volumeSlider = null;
+        _volumeMuteButton = null;
         _root.Children.Clear();
         if (_page != Page.Tiles)
         {
@@ -314,7 +327,7 @@ internal sealed partial class DockControlCenterPanel
         });
         if (status is not null)
         {
-            text.Children.Add(new TextBlock
+            var statusText = new TextBlock
             {
                 Text = status,
                 FontSize = 11,
@@ -324,7 +337,9 @@ internal sealed partial class DockControlCenterPanel
                 MaxWidth = 100,
                 // Left, or a short status is centred under a wider title once MaxWidth applies.
                 HorizontalAlignment = HorizontalAlignment.Left
-            });
+            };
+            text.Children.Add(statusText);
+            if (id == DockControlCenterRules.Volume) _volumeStatus = statusText;
         }
         var row = new DockPanel();
         if (!_editing && PageOf(id) is { } page)
@@ -340,7 +355,9 @@ internal sealed partial class DockControlCenterPanel
         var name = status is null
             ? DockControlCenterRules.DisplayName(id)
             : $"{DockControlCenterRules.DisplayName(id)}：{status}";
-        return BuildTile(id, row, name, on, new Thickness(12, 10, 8, 10), 58);
+        var tile = BuildTile(id, row, name, on, new Thickness(12, 10, 8, 10), 58);
+        if (id == DockControlCenterRules.Volume) _volumeTile = tile as Border;
+        return tile;
     }
 
     private FrameworkElement BuildSmallTile(string id)
@@ -687,27 +704,30 @@ internal sealed partial class DockControlCenterPanel
         {
             return;
         }
+        var version = ++_volumeWriteVersion;
+        ++_audioReadVersion;
+        _volumeWritePending = true;
         _busy = true;
         try
         {
-            if (await _services.Environment.SetMasterMuteAsync(!muted))
-            {
-                _snapshot = _snapshot with { SpeakerMuted = !muted };
-                if (_audio is { } audio)
-                {
-                    _audio = audio with { MasterMuted = !muted };
-                }
-            }
-            else
+            if (_audio is { } current) ApplyAudioSnapshot(current with { MasterMuted = !muted });
+            UpdateAudioVisuals();
+            if (!await _services.Environment.SetMasterMuteAsync(!muted))
             {
                 _report("静音没有切换成功。");
             }
         }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            System.Diagnostics.Debug.WriteLine(exception);
+            _report("静音没有切换成功。");
+        }
         finally
         {
             _busy = false;
+            if (version == _volumeWriteVersion) _volumeWritePending = false;
         }
-        Render();
+        if (version == _volumeWriteVersion) await RefreshAudioAsync();
     }
 
     private FrameworkElement BuildTimerChoices()

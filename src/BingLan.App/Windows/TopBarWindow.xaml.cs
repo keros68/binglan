@@ -5232,20 +5232,9 @@ public sealed partial class TopBarWindow : Window
                     _state.TrayIconOnly = !trayIconOnly;
                     ApplyTopBarQuickEdit();
                 });
-                if (_environment.IsTaskbarFullHideActive)
+                if (CanShowTrayPanel)
                 {
                     menu.AddItem("打开 Windows 原生托盘", OpenNativeTrayOverflow);
-                }
-                else if (CanShowTrayPanel)
-                {
-                    menu.AddItem("打开冰蓝托盘面板", () =>
-                    {
-                        if (_modules.TryGetValue(TopBarModuleKind.TrayOverflow, out var trayElement)
-                            && trayElement is Button trayAnchor)
-                        {
-                            OpenTrayPanel(trayAnchor, loadHiddenIcons: true);
-                        }
-                    });
                 }
                 menu.AddItem("打开任务栏托盘设置…", () => _environment.OpenSystemSettings("ms-settings:taskbar"));
                 if (_environment.IsTaskbarFullHideActive)

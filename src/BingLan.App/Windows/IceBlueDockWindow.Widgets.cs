@@ -232,7 +232,7 @@ public partial class IceBlueDockWindow
     {
         if (ControlCenterServices is { } services)
         {
-            _ = OpenTraySurfaceAsync(anchor, services);
+            OpenTraySurface(anchor, services);
         }
     }
 
@@ -326,7 +326,7 @@ public partial class IceBlueDockWindow
         };
         var content = build(menu);
         menu.AddContent(content, content.Height + 24);
-        HangFromTrailingEnd(menu);
+        HangFromDockEnd(menu);
         menu.IsOpen = true;
     }
 

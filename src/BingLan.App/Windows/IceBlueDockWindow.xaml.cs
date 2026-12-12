@@ -70,6 +70,7 @@ public partial class IceBlueDockWindow : Window
     private string _lastSignature = string.Empty;
     private string _lastStructureKey = string.Empty;
     private (bool Start, bool Launcher, bool Desktop, bool TaskView, bool QuickSettings, bool ControlCenter, bool Music, bool TrayClock) _renderedCommandButtons;
+    private bool _renderedControlCenterOnLeft;
     private string _renderedInfoWidgets = string.Empty;
 
     /// <summary>Which one-cell information widgets the row shows; a change rebuilds the row.</summary>
@@ -1036,7 +1037,7 @@ public partial class IceBlueDockWindow : Window
         var commands = VisibleCommands;
         var edge = CurrentEdge;
         var infoWidgets = InfoWidgetKey;
-        var rowSettings = $"{_effectiveIconSize}|{commands}|{infoWidgets}|{_dockOverflowing}|{edge}";
+        var rowSettings = $"{_effectiveIconSize}|{commands}|{_state.ControlCenterOnLeft}|{infoWidgets}|{_dockOverflowing}|{edge}";
         var signature = $"{rowSettings}|{BuildSignature(items)}|{string.Join(",", items.Select(item => $"{(_attention.Wants(item) ? '!' : '-')}{_attention.UnreadCount(item)}"))}";
         if (string.Equals(signature, _lastSignature, StringComparison.Ordinal) && _itemButtons.Count == items.Count)
         {
@@ -1053,8 +1054,10 @@ public partial class IceBlueDockWindow : Window
         var countChanged = items.Count != _items.Count
             || HasRunningDivider(items) != HasRunningDivider(_items)
             || _renderedCommandButtons != commands
+            || _renderedControlCenterOnLeft != _state.ControlCenterOnLeft
             || !string.Equals(_renderedInfoWidgets, infoWidgets, StringComparison.Ordinal);
         _renderedCommandButtons = commands;
+        _renderedControlCenterOnLeft = _state.ControlCenterOnLeft;
         _renderedInfoWidgets = infoWidgets;
         _renderedEdge = edge;
         _lastSignature = signature;
@@ -1105,6 +1108,10 @@ public partial class IceBlueDockWindow : Window
         {
             ItemPanel.Children.Add(BuildQuickSettingsButton());
         }
+        if (commands.ControlCenter && _state.ControlCenterOnLeft)
+        {
+            ItemPanel.Children.Add(BuildControlCenterButton());
+        }
         if (LeadingButtonCount > 0 && items.Count > 0)
         {
             ItemPanel.Children.Add(BuildDivider());
@@ -1132,7 +1139,7 @@ public partial class IceBlueDockWindow : Window
         {
             ItemPanel.Children.Add(BuildTrayClockWidget());
         }
-        if (commands.ControlCenter)
+        if (commands.ControlCenter && !_state.ControlCenterOnLeft)
         {
             ItemPanel.Children.Add(BuildControlCenterButton());
         }
@@ -1167,7 +1174,7 @@ public partial class IceBlueDockWindow : Window
             Width = _effectiveIconSize + 16,
             Height = _effectiveIconSize + 16,
             Margin = IsVertical ? new Thickness(0, 4, 0, 4) : new Thickness(4, 0, 4, 0),
-            Style = (Style)Resources["DockItemButtonStyle"],
+            Style = (Style)Resources["DockCommandButtonStyle"],
             ToolTip = IsVertical ? "应用较多，点击查看全部应用；也可用滚轮纵向滚动" : "应用较多，点击查看全部应用；也可用滚轮横向滚动",
             Focusable = true
         };
@@ -1356,14 +1363,13 @@ public partial class IceBlueDockWindow : Window
             Width = _effectiveIconSize + 16,
             Height = _effectiveIconSize + 16,
             Margin = vertical ? new Thickness(0, 4, 0, 4) : new Thickness(4, 0, 4, 0),
-            Style = (Style)Resources["DockItemButtonStyle"],
+            Style = (Style)Resources["DockCommandButtonStyle"],
             ToolTip = toolTip,
             Focusable = true
         };
         ApplyToolTipPlacement(button);
         button.MouseEnter += (_, _) => _windowPreview.HoverNonPreviewAnchor();
         AutomationProperties.SetName(button, name);
-        AddHoverZoom(button, icon);
         return button;
     }
 
@@ -4129,9 +4135,9 @@ public partial class IceBlueDockWindow : Window
     {
         get
         {
-            var (start, launcher, desktop, taskView, quickSettings, _, _, _) = VisibleCommands;
+            var (start, launcher, desktop, taskView, quickSettings, controlCenter, _, _) = VisibleCommands;
             return (start ? 1 : 0) + (launcher ? 1 : 0) + (desktop ? 1 : 0) + (taskView ? 1 : 0)
-                + (quickSettings ? 1 : 0);
+                + (quickSettings ? 1 : 0) + (controlCenter && _state.ControlCenterOnLeft ? 1 : 0);
         }
     }
 
@@ -4144,7 +4150,8 @@ public partial class IceBlueDockWindow : Window
         get
         {
             var commands = VisibleCommands;
-            return DockWidgetRules.TrailingCells(IsVertical, commands.Music, commands.TrayClock, commands.ControlCenter, InfoWidgetCount);
+            return DockWidgetRules.TrailingCells(IsVertical, commands.Music, commands.TrayClock,
+                commands.ControlCenter && !_state.ControlCenterOnLeft, InfoWidgetCount);
         }
     }
 
@@ -4224,11 +4231,8 @@ public partial class IceBlueDockWindow : Window
         var isSystemSurface = ShellSurfaceNativeMethods.TryGetSystemMenu(activeWindow, out var surfaceKind, out var surfaceBounds);
         var temporaryTaskbarReveal = IsTemporaryTaskbarRevealActive?.Invoke() == true
             && (edge == DockEdge.Bottom || TaskbarCoversDock());
-        // Windows' hidden-icons panel this Dock opened shows first at its usual place, over the
-        // Dock, and only then moves above it; yielding to it would make the Dock flicker.
         var shouldYield = temporaryTaskbarReveal
             || (!ShellSurfaceService.IsShellMenuInteractionActive
-                && !(_nativeTrayOpening || NativeTrayShownFromDock)
                 && isSystemSurface
                 && DockVacateRules.ShouldYieldToSystemSurface(
                     surfaceKind,
@@ -4438,7 +4442,7 @@ public partial class IceBlueDockWindow : Window
                     revealDepth,
                     edge),
             PointerOverDock: pointerOverDock,
-            InteractionActive: _menuOpen || _trayPanel is not null || NativeTrayShownFromDock || _folderStackLoading > 0 || _hintOpen || _dragging || _externalDragActive
+            InteractionActive: _menuOpen || _trayPanel is not null || _folderStackLoading > 0 || _hintOpen || _dragging || _externalDragActive
                 || _windowPreview.IsActive || ShellSurfaceService.IsShellMenuInteractionActive
                 || now < _attentionRevealUntil || now < _handleRevealUntil,
             OverlapIsMaximizedWindow: effectiveOverlapMaximized);

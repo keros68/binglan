@@ -7,6 +7,7 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
 using System.Windows.Media.Imaging;
+using BingLan.App.Interop;
 
 namespace BingLan.App.Tray;
 
@@ -56,8 +57,31 @@ internal sealed partial class TrayPanelWindow : Window
             ApplyAttentionHighlights(_shown);
         }
     }
-    /// <summary>Raised when the panel stops holding itself open for a hidden-icon load.</summary>
-    internal event Action? HiddenIconsLoadFinished;
+    // Letting Windows choose the next window can focus and reveal an auto-hidden taskbar.
+    internal void ReturnFocusOnClose(nint previous)
+    {
+        Closing += (_, _) =>
+        {
+            if (!IsActive) return;
+            var usable = previous != 0 && DockNativeMethods.IsWindow(previous)
+                && DockNativeMethods.IsWindowVisible(previous) && !DockNativeMethods.IsIconic(previous)
+                && ShellSurfaceNativeMethods.ClassNameOf(previous) is not ("Shell_TrayWnd"
+                    or "Shell_SecondaryTrayWnd" or "TopLevelWindowForOverflowXamlIsland");
+            var target = usable ? previous : DockNativeMethods.GetShellWindow();
+            if (target != 0) DockNativeMethods.SetForegroundWindow(target);
+        };
+    }
+
+    private void CheckFocusAfterHiddenLoad()
+    {
+        if (_closed || !_anchored || IsActive || IsRequestingContextMenu) return;
+        // Explorer can hold focus while the overflow closes. Dismiss only for a different app.
+        var foreground = DockNativeMethods.GetForegroundWindow();
+        if (foreground != 0 && ShellSurfaceNativeMethods.ClassNameOf(foreground)
+            is not ("Shell_TrayWnd" or "Shell_SecondaryTrayWnd" or "TopLevelWindowForOverflowXamlIsland"))
+            Close();
+    }
+
     internal Func<nint, TraySnapshot, bool, CancellationToken, Task<(TrayPanelEntry[]? Entries, bool NeedsRetry)>>? LoadHiddenIconsAsync { get; init; }
 
     private readonly Func<TrayActivationOwner, CancellationToken, Task<bool?>>? _activateApp;
@@ -208,7 +232,7 @@ internal sealed partial class TrayPanelWindow : Window
                 finally
                 {
                     _loadingHiddenIcons = false;
-                    if (!_closed) HiddenIconsLoadFinished?.Invoke();
+                    CheckFocusAfterHiddenLoad();
                 }
             }
             Services.RuntimeDiagnostics.RecordDetail("Tray", $"refresh count={snapshot?.Entries.Length ?? 0}");

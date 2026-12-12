@@ -84,7 +84,7 @@ Run("Dock 自动移除已卸载应用的固定项", DockUninstalledPinTests.Run)
 Run("顶端信息条模型、持久化与编排", TopBarTests.Run);
 Run("顶栏多原因抑制与桌面图标可见自动隐藏规则", TopBarVisibilityTests.Run);
 Run("托盘折叠区按需加载、同进程去重、降级和焦点", TestTrayOverflowBootstrap);
-Run("顶栏托盘左键按完全隐藏状态选择面板", TestTrayButtonRules);
+Run("顶栏托盘左键优先显示常显和隐藏图标", TestTrayButtonRules);
 Run("退出与会话收尾单步异常隔离不阻断后续任务栏恢复", TestTeardownIsolation);
 Run("托盘孤儿消息角标消除法与词边界匹配规则", TestTrayAttentionOrphanMatching);
 Run("Win11 原生托盘折叠区重定位几何与跨屏重夹紧规则", TrayOverflowPlacementTests.Run);
@@ -2628,14 +2628,10 @@ static void TestTrayOverflowBootstrap()
 
 static void TestTrayButtonRules()
 {
-    Assert(TrayButtonRules.LeftClickSurface(taskbarFullHideActive: true, canShowTrayPanel: true) == TrayButtonSurface.TrayPanel,
-        "完全隐藏生效且支持冰蓝面板时，左键打开冰蓝托盘面板");
-    Assert(TrayButtonRules.LeftClickSurface(taskbarFullHideActive: true, canShowTrayPanel: false) == TrayButtonSurface.NativeOverflow,
-        "完全隐藏生效但不支持冰蓝面板时，左键走原生折叠区");
-    Assert(TrayButtonRules.LeftClickSurface(taskbarFullHideActive: false, canShowTrayPanel: true) == TrayButtonSurface.NativeOverflow,
-        "未完全隐藏且支持冰蓝面板时，左键走原生折叠区");
-    Assert(TrayButtonRules.LeftClickSurface(taskbarFullHideActive: false, canShowTrayPanel: false) == TrayButtonSurface.NativeOverflow,
-        "未完全隐藏且不支持冰蓝面板时，左键走原生折叠区");
+    Assert(TrayButtonRules.LeftClickSurface(canShowTrayPanel: true) == TrayButtonSurface.TrayPanel,
+        "支持冰蓝面板时，左键统一显示常显和隐藏图标");
+    Assert(TrayButtonRules.LeftClickSurface(canShowTrayPanel: false) == TrayButtonSurface.NativeOverflow,
+        "不支持冰蓝面板时，左键走原生折叠区");
 }
 
 static void TestTrayArtworkMatching()

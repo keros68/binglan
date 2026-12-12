@@ -11,7 +11,7 @@ namespace BingLan.App.Interop;
 /// Master volume, output-device enumeration/switching and per-app audio session controls
 /// through Windows WASAPI COM interfaces. No elevated privileges or external packages required.
 /// </summary>
-internal static class AudioEndpointVolumeInterop
+internal static partial class AudioEndpointVolumeInterop
 {
     private const string EnumeratorClsid = "BCDE0395-E52F-467C-8E3D-C4579291692E";
     private const string EnumeratorInterfaceId = "A95664D2-9614-4F35-A746-DE8DB63617E6";
@@ -723,10 +723,10 @@ internal static class AudioEndpointVolumeInterop
         int GetDevice([MarshalAs(UnmanagedType.LPWStr)] string id, out IMMDevice? device);
 
         [PreserveSig]
-        int RegisterEndpointNotificationCallback(nint callback);
+        int RegisterEndpointNotificationCallback(IMMNotificationClient callback);
 
         [PreserveSig]
-        int UnregisterEndpointNotificationCallback(nint callback);
+        int UnregisterEndpointNotificationCallback(IMMNotificationClient callback);
     }
 
     [ComImport, Guid(DeviceCollectionInterfaceId)]
@@ -786,10 +786,10 @@ internal static class AudioEndpointVolumeInterop
     private interface IAudioEndpointVolume
     {
         [PreserveSig]
-        int RegisterControlChangeNotify(nint callback);
+        int RegisterControlChangeNotify(IAudioEndpointVolumeCallback callback);
 
         [PreserveSig]
-        int UnregisterControlChangeNotify(nint callback);
+        int UnregisterControlChangeNotify(IAudioEndpointVolumeCallback callback);
 
         [PreserveSig]
         int GetChannelCount(out int channelCount);

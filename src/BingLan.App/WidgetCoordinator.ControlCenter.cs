@@ -14,6 +14,8 @@ public sealed partial class WidgetCoordinator
     {
         public ITopBarEnvironment Environment => owner._topBarEnvironment;
 
+        public IDisposable? SubscribeAudioChanges(Action changed) => AudioEndpointVolumeInterop.SubscribeChanges(changed);
+
         public bool AlertsMuted => owner._alertsMuted;
 
         public void SetAlertsMuted(bool muted) => owner.SetAlertsMuted(muted);

@@ -512,6 +512,20 @@ internal static class SettingsWindowTests
             var searchInline = Require<CheckBox>(window, "TopBarSearchInlineCheckBox");
             Assert(searchInline.IsVisible, "顶栏内联搜索开关应在模块编排标签页直接可见");
 
+            var appMenu = Require<CheckBox>(window, "TopBarAppMenuButtonCheckBox");
+            var menuPreview = Require<Image>(window, "TopBarAppMenuPreview");
+            Assert(appMenu.IsVisible && appMenu.IsChecked == true && menuPreview.IsVisible && menuPreview.Source is not null,
+                "模块编排页应直接显示冰蓝菜单开关和默认开启的左侧图标");
+            var beforeMenu = applies;
+            appMenu.IsChecked = false;
+            Pump();
+            Assert(topBar.ShowAppMenuButton == false && !menuPreview.IsVisible && applies == beforeMenu + 1,
+                "关闭冰蓝菜单应立即应用并收起预览图标");
+            appMenu.IsChecked = true;
+            Pump();
+            Assert(topBar.ShowAppMenuButton == true && menuPreview.IsVisible && applies == beforeMenu + 2,
+                "重新打开冰蓝菜单应恢复预览和顶栏按钮");
+
             window.SelectTopBarModule(TopBarModuleKind.Volume);
             Pump();
             var selectedToggle = Require<CheckBox>(window, "TopBarSelectedModuleEnabledCheckBox");

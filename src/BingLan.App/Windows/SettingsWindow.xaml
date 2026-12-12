@@ -86,7 +86,7 @@
         </Grid>
         <!-- 顶栏：品牌名、模块面包屑与全局搜索；右侧与内容区同一片底色，不另铺底 -->
         <StackPanel Margin="20,0,0,0" Orientation="Horizontal" VerticalAlignment="Center">
-            <Image Width="26" Height="26" Margin="0,0,9,0" RenderOptions.BitmapScalingMode="HighQuality">
+            <Image x:Name="SettingsBrandIcon" Width="26" Height="26" Margin="0,0,9,0" RenderOptions.BitmapScalingMode="HighQuality">
                 <Image.Source>
                     <BitmapImage UriSource="pack://application:,,,/BingLan;component/Assets/Brand/binglan-icon.png" DecodePixelWidth="64"/>
                 </Image.Source>
@@ -1888,8 +1888,14 @@
                                     <local:SettingsRow Header="快速设置按钮" local:SettingsSearch.Keywords="快速设置 音量 网络 蓝牙">
                                         <CheckBox x:Name="DockQuickSettingsButtonCheckBox" AutomationProperties.Name="显示快速设置按钮" Style="{StaticResource ToggleSwitchStyle}" Checked="DockSetting_Changed" Unchecked="DockSetting_Changed"/>
                                     </local:SettingsRow>
-                                    <local:SettingsRow x:Name="DockControlCenterButtonRow" Header="控制中心按钮" Description="在 Dock 右端打开 WLAN、蓝牙、音量、定时关机等常用开关" local:SettingsSearch.Keywords="控制中心 磁贴 WLAN 蓝牙 音量 定时关机 截图 投影 麦克风 托盘">
+                                    <local:SettingsRow x:Name="DockControlCenterButtonRow" Header="控制中心按钮" Description="打开 WLAN、蓝牙、音量、定时关机等常用开关" local:SettingsSearch.Keywords="控制中心 磁贴 WLAN 蓝牙 音量 定时关机 截图 投影 麦克风 托盘">
                                         <CheckBox x:Name="DockControlCenterButtonCheckBox" AutomationProperties.Name="显示控制中心按钮" Style="{StaticResource ToggleSwitchStyle}" Checked="DockSetting_Changed" Unchecked="DockSetting_Changed"/>
+                                    </local:SettingsRow>
+                                    <local:SettingsRow x:Name="DockControlCenterPositionRow" Header="控制中心位置" local:SettingsSearch.Keywords="控制中心 左侧 右侧 上端 下端">
+                                        <ComboBox x:Name="DockControlCenterPositionComboBox" Width="180" AutomationProperties.Name="控制中心位置" SelectionChanged="DockSetting_Changed">
+                                            <ComboBoxItem x:Name="DockControlCenterTrailingItem" Content="右侧"/>
+                                            <ComboBoxItem x:Name="DockControlCenterLeadingItem" Content="左侧"/>
+                                        </ComboBox>
                                     </local:SettingsRow>
                                     <local:SettingsRow x:Name="DockMusicWidgetRow" Header="音乐小组件" Description="有歌在播放时在 Dock 右端显示歌名和播放控制" local:SettingsSearch.Keywords="音乐 正在播放 歌名 上一首 下一首 暂停 小组件">
                                         <CheckBox x:Name="DockMusicWidgetCheckBox" AutomationProperties.Name="显示音乐小组件" Style="{StaticResource ToggleSwitchStyle}" Checked="DockSetting_Changed" Unchecked="DockSetting_Changed"/>
@@ -2026,17 +2032,19 @@
                                                       Style="{StaticResource ToggleSwitchStyle}" Checked="TopBarSetting_Changed" Unchecked="TopBarSetting_Changed"/>
                                         </StackPanel>
                                     </local:SettingsRow>
-                                    <local:SettingsRow Header="显示冰蓝菜单按钮" Description="顶栏最左侧的冰蓝图标，点开可进入设置或退出"
-                                                       local:SettingsSearch.Keywords="冰蓝菜单 菜单按钮 设置入口 打开设置 图标">
-                                        <CheckBox x:Name="TopBarAppMenuButtonCheckBox" AutomationProperties.Name="显示冰蓝菜单按钮"
-                                                  Style="{StaticResource ToggleSwitchStyle}" Checked="TopBarSetting_Changed" Unchecked="TopBarSetting_Changed"/>
-                                    </local:SettingsRow>
                                 </StackPanel>
                             </local:SettingsGroup>
                         </StackPanel>
 
                         <!-- Tab 2: 模块编排与搜索行为 -->
                         <StackPanel x:Name="TopBarModulesTabPanel" Visibility="Collapsed" local:SettingsSearch.TabKey="TopBar:Modules">
+                            <local:SettingsGroup Margin="0,0,0,12">
+                                <local:SettingsRow Header="显示冰蓝菜单按钮" Description="在信息条最左侧显示冰蓝图标，点击可打开设置或退出冰蓝。"
+                                                   local:SettingsSearch.Keywords="冰蓝菜单 冰蓝设置 设置按钮 设置入口 打开设置 冰蓝图标 布局">
+                                    <CheckBox x:Name="TopBarAppMenuButtonCheckBox" AutomationProperties.Name="显示冰蓝菜单按钮"
+                                              Style="{StaticResource ToggleSwitchStyle}" Checked="TopBarSetting_Changed" Unchecked="TopBarSetting_Changed"/>
+                                </local:SettingsRow>
+                            </local:SettingsGroup>
                             <Border x:Name="TopBarVisualEditorPanel" Style="{StaticResource SettingsPanelStyle}" Padding="16,14"
                                     local:SettingsSearch.EntryName="顶栏模块编排"
                                     local:SettingsSearch.Keywords="模块 排序 拖拽 音量 网络 WLAN Wi-Fi 电量 输入法 天气 性能 托盘 搜索 媒体 正在播放">
@@ -2062,7 +2070,18 @@
                                                 <ColumnDefinition Width="1.85*"/>
                                             </Grid.ColumnDefinitions>
                                             <Border x:Name="TopBarVisualLeftZone" Grid.Column="0" MinHeight="34" Padding="4,3" CornerRadius="7" BorderThickness="1" BorderBrush="Transparent" Background="Transparent" AllowDrop="True" DragOver="TopBarVisualZone_DragOver" DragLeave="TopBarVisualZone_DragLeave" Drop="TopBarVisualLeftZone_Drop">
-                                                <WrapPanel x:Name="TopBarVisualLeftHost" VerticalAlignment="Center"/>
+                                                <DockPanel>
+                                                    <Image x:Name="TopBarAppMenuPreview" Width="16" Height="16" Margin="2,0,6,0"
+                                                           Source="{Binding Source, ElementName=SettingsBrandIcon}" RenderOptions.BitmapScalingMode="HighQuality"
+                                                           AutomationProperties.Name="冰蓝菜单按钮预览" ToolTip="冰蓝菜单固定在最左侧">
+                                                        <Image.Visibility>
+                                                            <Binding ElementName="TopBarAppMenuButtonCheckBox" Path="IsChecked">
+                                                                <Binding.Converter><BooleanToVisibilityConverter/></Binding.Converter>
+                                                            </Binding>
+                                                        </Image.Visibility>
+                                                    </Image>
+                                                    <WrapPanel x:Name="TopBarVisualLeftHost" VerticalAlignment="Center"/>
+                                                </DockPanel>
                                             </Border>
                                             <Border x:Name="TopBarVisualCenterZone" Grid.Column="1" MinWidth="112" MinHeight="34" VerticalAlignment="Center" Margin="6,0" Padding="6,3" CornerRadius="7" BorderThickness="1" BorderBrush="{DynamicResource SettingsSurfaceBorderBrush}" Background="Transparent" AllowDrop="True" DragOver="TopBarVisualCenterZone_DragOver" DragLeave="TopBarVisualZone_DragLeave" Drop="TopBarVisualCenterZone_Drop">
                                                 <StackPanel x:Name="TopBarVisualCenterHost" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center"/>

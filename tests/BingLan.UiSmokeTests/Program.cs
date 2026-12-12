@@ -358,7 +358,7 @@ internal static class Program
         Run("独立外观折叠与未跟随全局的部分", TestComponentOwnLookAndOverrides, failures);
         Run("设置中心深色配色只作用于设置窗口", TestSettingsDarkPalette, failures);
         Run("小工作区下设置窗口不越界且各页底部控件可滚动可见", TestSettingsWindowSmallWorkAreaScrollsAllPages, failures);
-        Run("系统入口选择与 Dock 开始菜单开关", () => ShellSurfaceTests.Run(ShowAndPump, Pump), failures);
+        Run("系统入口选择与 Dock 开始菜单开关", () => ShellSurfaceTests.Run(ShowAndPump, Pump, PumpUntil), failures);
         Run("托盘调用门控、迟到会话与宿主清理", () => TrayOverflowExperimentTests.Run(Pump), failures);
         Run("待办按 Enter 提交后文字写入状态", TestTodoEnterCommitsText, failures);
         Run("待办勾选后各行仍可被辅助技术访问", TestTodoRowsStayAccessible, failures);
@@ -7999,6 +7999,23 @@ internal static class Program
             Pump();
             Assert(!dock.ShowQuickSettingsButton && dockApplied == beforeQuickSettingsChange + 2,
                 "关闭快速设置按钮应立即应用");
+            var controlCenter = Require<CheckBox>(window, "DockControlCenterButtonCheckBox");
+            var position = Require<ComboBox>(window, "DockControlCenterPositionComboBox");
+            Assert(position.SelectedIndex == 0 && !Require<FrameworkElement>(window, "DockControlCenterPositionRow").IsEnabled,
+                "控制中心默认在右端，关闭时位置设置禁用");
+            controlCenter.IsChecked = true;
+            Pump();
+            var beforePositionChange = dockApplied;
+            position.SelectedIndex = 1;
+            Pump();
+            Assert(dock.ControlCenterOnLeft && dockApplied == beforePositionChange + 1,
+                "控制中心左侧位置应保存并立即应用");
+            var edge = Require<ComboBox>(window, "DockEdgeComboBox");
+            edge.SelectedItem = edge.Items.OfType<ComboBoxItem>().Single(item => Equals(item.Tag, "Left"));
+            Pump();
+            Assert(Equals(Require<ComboBoxItem>(window, "DockControlCenterLeadingItem").Content, "上端")
+                    && dock.ControlCenterOnLeft,
+                "切换为竖向 Dock 后保留位置偏好并使用上端下端说明");
         }
         finally
         {
@@ -8711,6 +8728,17 @@ internal static class Program
             var zoomMethod = typeof(IceBlueDockWindow).GetMethod("Zoom", privateStatic)!;
             var stopMag = typeof(IceBlueDockWindow).GetMethod("StopMagnification", privateInstance)!;
             var magSlotsField = typeof(IceBlueDockWindow).GetField("_magSlots", privateInstance)!;
+            var buildCommand = typeof(IceBlueDockWindow).GetMethod("BuildDockCommandButton", privateInstance)!;
+
+            var commandIcon = new Border { Width = 48, Height = 48 };
+            var command = (Button)buildCommand.Invoke(dock, [commandIcon, "控制中心", "控制中心"])!;
+            command.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, Environment.TickCount)
+            {
+                RoutedEvent = UIElement.MouseEnterEvent
+            });
+            Assert(commandIcon.RenderTransform == Transform.Identity
+                    && ((System.Collections.ICollection)magSlotsField.GetValue(dock)!).Count == 0,
+                "功能按钮悬停应保持静止，且不加入应用图标的放大范围");
 
             var button = new Button();
             var icon = new Border { Width = 48, Height = 48 };

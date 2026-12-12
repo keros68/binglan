@@ -2110,32 +2110,52 @@ internal static class TopBarWindowTests
 
         public void OpenShutdownDialog() => ShutdownDialogRequested++;
 
+        internal int AudioMasterPercent { get; set; } = 60;
+        internal bool AudioMasterMuted { get; set; }
+        internal bool AudioWriteSucceeds { get; set; } = true;
+        internal string AudioDefaultDeviceId { get; set; } = "dev-spk";
+        internal Func<int, Task<bool>>? MasterVolumeWriteOverride { get; set; }
+
         public Task<TopBarAudioSnapshot> ReadAudioSnapshotAsync() => Task.FromResult(
             new TopBarAudioSnapshot(
-                MasterPercent: 60,
-                MasterMuted: false,
+                MasterPercent: AudioMasterPercent,
+                MasterMuted: AudioMasterMuted,
                 Available: true,
                 Devices:
                 [
-                    new TopBarAudioDevice("dev-spk", "扬声器", IsDefault: true),
-                    new TopBarAudioDevice("dev-bt", "蓝牙耳机", IsDefault: false)
+                    new TopBarAudioDevice("dev-spk", "扬声器", IsDefault: AudioDefaultDeviceId == "dev-spk"),
+                    new TopBarAudioDevice("dev-bt", "蓝牙耳机", IsDefault: AudioDefaultDeviceId == "dev-bt")
                 ],
                 Sessions:
                 [
                     new TopBarAudioSession(42, "Edge", 80, false, true)
-                ]));
+                ],
+                DefaultDeviceId: AudioDefaultDeviceId));
 
-        public Task<bool> SetMasterVolumeAsync(int percent) => Task.FromResult(true);
+        public async Task<bool> SetMasterVolumeAsync(int percent)
+        {
+            var applied = MasterVolumeWriteOverride is { } write
+                ? await write(percent)
+                : AudioWriteSucceeds;
+            if (applied)
+            {
+                AudioMasterPercent = percent;
+                if (percent > 0) AudioMasterMuted = false;
+            }
+            return applied;
+        }
 
         public Task<bool> SetMasterMuteAsync(bool muted)
         {
             MasterMutedCalls.Add(muted);
-            return Task.FromResult(true);
+            if (AudioWriteSucceeds) AudioMasterMuted = muted;
+            return Task.FromResult(AudioWriteSucceeds);
         }
 
         public Task<bool> SetDefaultOutputDeviceAsync(string deviceId)
         {
             SwitchedAudioDevices.Add(deviceId);
+            AudioDefaultDeviceId = deviceId;
             return Task.FromResult(true);
         }
 

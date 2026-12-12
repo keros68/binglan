@@ -2913,6 +2913,7 @@ static void TestStartMenuMigration()
         Assert(!state.Dock.ShowTaskViewButton, "旧配置的任务视图按钮应默认关闭");
         Assert(!state.Dock.ShowQuickSettingsButton, "旧配置的快速设置按钮应默认关闭");
         Assert(!state.Dock.ShowControlCenterButton && state.Dock.ControlCenterLargeTiles is null, "旧配置升级后不出现控制中心按钮，磁贴用默认布局");
+        Assert(!state.Dock.ControlCenterOnLeft, "旧配置控制中心保留右端位置");
         Assert(!state.Dock.ShowMusicWidget && !state.Dock.ShowTrayClockWidget && DockWidgetRules.InfoWidgetCount(state.Dock) == 0,
             "旧配置升级后不出现 Dock 小组件");
         Assert(state.Dock.ReleaseForBackgroundMaximizedWindow, "没有后台最大化设置的配置应使用默认开启");
@@ -2942,6 +2943,7 @@ static void TestDockStateRoundTrip()
         state.Dock.ShowTaskViewButton = true;
         state.Dock.ShowQuickSettingsButton = true;
         state.Dock.ShowControlCenterButton = true;
+        state.Dock.ControlCenterOnLeft = true;
         state.Dock.ShowMusicWidget = true;
         state.Dock.ShowTrayClockWidget = true;
         state.Dock.ShowWeatherWidget = true;
@@ -2981,6 +2983,7 @@ static void TestDockStateRoundTrip()
         Assert(loaded.Dock.ShowTaskViewButton, "开启任务视图按钮的个人设置应保留");
         Assert(loaded.Dock.ShowQuickSettingsButton, "开启快速设置按钮的个人设置应保留");
         Assert(loaded.Dock.ShowControlCenterButton, "开启控制中心按钮的个人设置应保留");
+        Assert(loaded.Dock.ControlCenterOnLeft, "控制中心左端位置应保存并恢复");
         Assert(loaded.Dock.ShowMusicWidget && loaded.Dock.ShowTrayClockWidget && loaded.Dock.ShowWeatherWidget
             && loaded.Dock.ShowNetSpeedWidget && !loaded.Dock.ShowDateWidget && !loaded.Dock.ShowCpuWidget, "开启的 Dock 小组件应保留");
         AssertEqual("wifi,volume,shutdown-timer", string.Join(",", loaded.Dock.ControlCenterLargeTiles!), "控制中心磁贴布局应保留");
@@ -2992,6 +2995,7 @@ static void TestDockStateRoundTrip()
         Assert(!themeJson.Contains(nameof(DockState.ShowQuickSettingsButton), StringComparison.Ordinal)
             && !themeJson.Contains(nameof(DockState.ReleaseForBackgroundMaximizedWindow), StringComparison.Ordinal)
             && !themeJson.Contains(nameof(DockState.ShowControlCenterButton), StringComparison.Ordinal)
+            && !themeJson.Contains(nameof(DockState.ControlCenterOnLeft), StringComparison.Ordinal)
             && !themeJson.Contains(nameof(DockState.ControlCenterLargeTiles), StringComparison.Ordinal)
             && !themeJson.Contains(nameof(DockState.ShowMusicWidget), StringComparison.Ordinal)
             && !themeJson.Contains(nameof(DockState.ShowTrayClockWidget), StringComparison.Ordinal)

@@ -16,7 +16,7 @@ using SolidColorBrush = System.Windows.Media.SolidColorBrush;
 namespace BingLan.App.Windows;
 
 /// <summary>
-/// The control center button at the trailing end of the Dock. The panel opens in the Dock's
+/// The control center button at either end of the Dock. The panel opens in the Dock's
 /// own popup, so the Dock stays shown and keeps its colours while it is open.
 /// </summary>
 public partial class IceBlueDockWindow
@@ -29,25 +29,6 @@ public partial class IceBlueDockWindow
     private long _controlCenterClosedAt;
     private NonActivatingPopupMenu? _controlCenterMenu;
     private TrayPanelWindow? _trayPanel;
-    private bool _nativeTrayShown;
-    private bool _nativeTrayOpening;
-
-    /// <summary>
-    /// Keeps the Dock shown while Windows' tray panel it opened is up. The window lookup runs
-    /// only after such an open, not on every reveal check.
-    /// </summary>
-    private bool NativeTrayShownFromDock
-    {
-        get
-        {
-            if (_nativeTrayShown && !BingLan.App.Taskbar.TrayOverflowController.IsVisible)
-            {
-                _nativeTrayShown = false;
-            }
-            return _nativeTrayShown;
-        }
-    }
-
     /// <summary>The app services behind the tiles; the button shows only when this is set.</summary>
     internal IDockControlCenterServices? ControlCenterServices { get; set; }
 
@@ -107,8 +88,8 @@ public partial class IceBlueDockWindow
             services,
             () => DockStateChanged?.Invoke(),
             message => CommandFailed?.Invoke(message),
-            () => _ = OpenTraySurfaceAsync(anchor, services));
-        HangFromTrailingEnd(menu);
+            () => OpenTraySurface(anchor, services, _state.ControlCenterOnLeft));
+        HangFromDockEnd(menu, _state.ControlCenterOnLeft);
         // A Closed that lands before the click (a slow click) still swallows that click.
         menu.Closed += (_, _) =>
         {
@@ -122,10 +103,10 @@ public partial class IceBlueDockWindow
     }
 
     /// <summary>
-    /// Lines a panel up with the Dock bar itself: flush with its trailing end and a small gap
+    /// Lines a panel up with the Dock bar itself: flush with the chosen end and a small gap
     /// away from it, the way a menu-bar panel hangs from its bar.
     /// </summary>
-    private void HangFromTrailingEnd(NonActivatingPopupMenu menu)
+    private void HangFromDockEnd(NonActivatingPopupMenu menu, bool leading = false)
     {
         var edge = CurrentEdge;
         menu.PlaceCustom(DockSurface, (popupSize, targetSize, _) =>
@@ -133,79 +114,27 @@ public partial class IceBlueDockWindow
             var gap = ControlCenterGapDip * VisualTreeHelper.GetDpi(DockSurface).DpiScaleY;
             var point = edge switch
             {
-                DockEdge.Left => new Point(targetSize.Width + gap, targetSize.Height - popupSize.Height),
-                DockEdge.Right => new Point(-popupSize.Width - gap, targetSize.Height - popupSize.Height),
-                _ => new Point(targetSize.Width - popupSize.Width, -popupSize.Height - gap)
+                DockEdge.Left => new Point(targetSize.Width + gap, leading ? 0 : targetSize.Height - popupSize.Height),
+                DockEdge.Right => new Point(-popupSize.Width - gap, leading ? 0 : targetSize.Height - popupSize.Height),
+                _ => new Point(leading ? 0 : targetSize.Width - popupSize.Width, -popupSize.Height - gap)
             };
             return [new CustomPopupPlacement(point, PopupPrimaryAxis.Horizontal)];
         });
     }
 
     /// <summary>
-    /// Shows the tray icons next to the control center button. A bottom Dock moves Windows' own
-    /// "hidden icons" panel there, which needs no read of the icons first and so does not bring
-    /// the taskbar out; otherwise, or when that fails, BingLan's own tray panel opens instead.
+    /// Opens the same tray panel the top bar uses, next to the control center button. It takes
+    /// the Dock's colours and closes when it loses focus.
     /// </summary>
-    private async Task OpenTraySurfaceAsync(Button anchor, IDockControlCenterServices services)
+    private void OpenTraySurface(Button anchor, IDockControlCenterServices services, bool leading = false)
     {
         if (_closing || !anchor.IsLoaded || _appBar?.Monitor is not { } monitor)
         {
             return;
         }
-        var loadHiddenIcons = true;
-        if (CurrentEdge == DockEdge.Bottom && PresentationSource.FromVisual(anchor) is not null)
+        if (!TopBarWindow.CanShowTrayPanel)
         {
-            var scale = VisualTreeHelper.GetDpi(anchor);
-            var workArea = DockAppBarController.GetLiveWorkingArea(monitor);
-            if (!workArea.HasArea) workArea = monitor.Bounds;
-            // Hang from the Dock bar's trailing end, like the control center panel.
-            var origin = DockSurface.PointToScreen(new Point());
-            var end = DockSurface.PointToScreen(new Point(DockSurface.ActualWidth, DockSurface.ActualHeight));
-            var spec = new BingLan.App.Taskbar.TrayOverflowAnchor(
-                new PixelRect((int)Math.Round(origin.X), (int)Math.Round(origin.Y), (int)Math.Round(end.X), (int)Math.Round(end.Y)),
-                workArea,
-                (int)Math.Round(TrayPanelGapDip * scale.DpiScaleY),
-                (int)Math.Round(TrayPanelGapDip * scale.DpiScaleX),
-                PreferAbove: true,
-                AlignRight: true);
-            NativeTrayOverflowOpenResult result;
-            _nativeTrayOpening = true;
-            try
-            {
-                result = await services.Environment.OpenAnchoredTrayOverflowAsync(spec);
-            }
-            finally
-            {
-                _nativeTrayOpening = false;
-            }
-            switch (result)
-            {
-                case NativeTrayOverflowOpenResult.Opened:
-                    _nativeTrayShown = true;
-                    return;
-                case NativeTrayOverflowOpenResult.Closed:
-                case NativeTrayOverflowOpenResult.Busy:
-                case NativeTrayOverflowOpenResult.Failed:
-                    return;
-                case NativeTrayOverflowOpenResult.FallbackWithoutHiddenSync:
-                    loadHiddenIcons = false;
-                    break;
-            }
-        }
-        if (!_closing && anchor.IsLoaded)
-        {
-            OpenTrayPanel(anchor, services, loadHiddenIcons);
-        }
-    }
-
-    /// <summary>
-    /// Opens the same tray panel the top bar uses, next to the control center button. It takes
-    /// the Dock's colours and closes when it loses focus.
-    /// </summary>
-    private void OpenTrayPanel(Button anchor, IDockControlCenterServices services, bool loadHiddenIcons)
-    {
-        if (_closing || !anchor.IsLoaded || _appBar?.Monitor is not { } monitor)
-        {
+            services.Environment.OpenTrayOverflow();
             return;
         }
         _trayPanel?.Close();
@@ -215,7 +144,7 @@ public partial class IceBlueDockWindow
         var highContrast = AccessibilityThemeManager.IsHighContrastEnabled || SystemParameters.HighContrast;
         var panel = new TrayPanelWindow(anchored: true, activateApp: TrayPanelWindow.ActivateTrayAppAsync)
         {
-            LoadHiddenIconsAsync = loadHiddenIcons ? environment.LoadHiddenTrayIconsAsync : null,
+            LoadHiddenIconsAsync = environment.LoadHiddenTrayIconsAsync,
             ReadAttentionProcessIds = environment.ReadActiveAttentionProcessIds,
             OpenWindowsTray = () =>
             {
@@ -261,9 +190,9 @@ public partial class IceBlueDockWindow
             var height = (panel.ActualHeight > 0 ? panel.ActualHeight : panel.DesiredSize.Height) * scale.DpiScaleY;
             var (left, top) = edge switch
             {
-                DockEdge.Left => (end.X + gap, end.Y - height),
-                DockEdge.Right => (origin.X - gap - width, end.Y - height),
-                _ => (end.X - width, origin.Y - gap - height)
+                DockEdge.Left => (end.X + gap, leading ? origin.Y : end.Y - height),
+                DockEdge.Right => (origin.X - gap - width, leading ? origin.Y : end.Y - height),
+                _ => (leading ? origin.X : end.X - width, origin.Y - gap - height)
             };
             left = Math.Clamp(left, workArea.Left, Math.Max(workArea.Left, workArea.Right - width));
             top = Math.Clamp(top, workArea.Top, Math.Max(workArea.Top, workArea.Bottom - height));
@@ -288,14 +217,7 @@ public partial class IceBlueDockWindow
                 panel.Close();
             }
         });
-        panel.Closing += (_, _) =>
-        {
-            // Closing a focused window lets Windows pick the taskbar; go back to the earlier window.
-            if (panel.IsActive && previous != 0 && DockNativeMethods.IsWindow(previous))
-            {
-                DockNativeMethods.SetForegroundWindow(previous);
-            }
-        };
+        panel.ReturnFocusOnClose(previous);
         panel.Closed += (_, _) =>
         {
             if (ReferenceEquals(_trayPanel, panel)) _trayPanel = null;

@@ -196,7 +196,8 @@ internal static class ShellSurfaceNativeMethods
         }
 
         if ((surfaceKind is BingLan.Core.Dock.SystemSurfaceKind.Taskbar or BingLan.Core.Dock.SystemSurfaceKind.TaskbarPopup)
-            && (!DockNativeMethods.IsWindowVisible(window) || NativeMethods.IsWindowCloaked(window)))
+            && (!DockNativeMethods.IsWindowVisible(window) || NativeMethods.IsWindowCloaked(window)
+                || (surfaceKind == SystemSurfaceKind.Taskbar && Taskbar.TaskbarVisibilityMask.IsMasked(window))))
         {
             return true;
         }

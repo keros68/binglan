@@ -29,7 +29,7 @@ public partial class TopBarWindow
     private nint _trayPreviousForeground;
     private bool HasOpenTrayPanel => _trayPanel is { IsVisible: true };
     private bool LeftClickOpensTrayPanel =>
-        TrayButtonRules.LeftClickSurface(_environment.IsTaskbarFullHideActive, CanShowTrayPanel) == TrayButtonSurface.TrayPanel;
+        TrayButtonRules.LeftClickSurface(CanShowTrayPanel) == TrayButtonSurface.TrayPanel;
 
     internal static void EnableTrayPanelWarmup()
     {
@@ -156,14 +156,10 @@ public partial class TopBarWindow
 
     private string BuildTrayButtonToolTip()
     {
-        if (_environment.IsTaskbarFullHideActive)
-        {
-            return (LeftClickOpensTrayPanel ? "打开冰蓝托盘面板" : "打开 Windows 原生托盘")
-                + "（右键可打开 Windows 原生托盘、任务栏设置或临时显示任务栏）";
-        }
-        return CanShowTrayPanel
-            ? "打开系统托盘（右键可打开冰蓝托盘面板或任务栏设置）"
-            : "打开系统托盘";
+        if (!LeftClickOpensTrayPanel) return "打开 Windows 原生托盘";
+        return _environment.IsTaskbarFullHideActive
+            ? "打开冰蓝托盘面板（右键可打开 Windows 原生托盘、任务栏设置或临时显示任务栏）"
+            : "打开冰蓝托盘面板（右键可打开 Windows 原生托盘或任务栏设置）";
     }
 
     private async Task OpenPreferredTraySurfaceAsync(Button anchor)
@@ -393,23 +389,7 @@ public partial class TopBarWindow
                 }
             });
         };
-        panel.HiddenIconsLoadFinished += () =>
-        {
-            if (!ReferenceEquals(_trayPanel, panel) || panel.IsActive || panel.IsRequestingContextMenu) return;
-            // Deactivation was ignored during the load. A refused focus restore leaves the
-            // shell in front, so only another window means the user moved on.
-            var foreground = DockNativeMethods.GetForegroundWindow();
-            if (foreground != 0 && ShellSurfaceNativeMethods.ClassNameOf(foreground)
-                    is not ("Shell_TrayWnd" or "TopLevelWindowForOverflowXamlIsland"))
-            {
-                CloseTrayPanel();
-            }
-        };
-        // Covers every way the panel closes while it still holds the keyboard.
-        panel.Closing += (_, _) =>
-        {
-            if (panel.IsActive) HandBackTrayPanelFocus(previous);
-        };
+        panel.ReturnFocusOnClose(previous);
         panel.Closed += (_, _) =>
         {
             if (ReferenceEquals(_trayPanel, panel))
@@ -433,18 +413,6 @@ public partial class TopBarWindow
         var panel = _trayPanel;
         _trayPanel = null;
         panel?.Close();
-    }
-
-    // Closing a focused owned window lets Windows pick the taskbar, which slides an
-    // auto-hidden taskbar into view. Return to the earlier window, or else the desktop.
-    private static void HandBackTrayPanelFocus(nint previous)
-    {
-        var usable = previous != 0 && DockNativeMethods.IsWindow(previous)
-            && DockNativeMethods.IsWindowVisible(previous) && !DockNativeMethods.IsIconic(previous)
-            && ShellSurfaceNativeMethods.ClassNameOf(previous) is not ("Shell_TrayWnd"
-                or "Shell_SecondaryTrayWnd" or "TopLevelWindowForOverflowXamlIsland");
-        var target = usable ? previous : DockNativeMethods.GetShellWindow();
-        if (target != 0) DockNativeMethods.SetForegroundWindow(target);
     }
 
     private void CheckTrayPanelDismissal()

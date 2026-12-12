@@ -56,7 +56,7 @@ internal static class TaskbarEdgeGuard
         NativeTaskbarLayout? layout = null;
         foreach (var window in TaskbarAdapter.FindTaskbars())
         {
-            if ((FullHideOwnsTaskbars && !DockNativeMethods.IsWindowVisible(window))
+            if ((FullHideOwnsTaskbars && !TaskbarVisibilityMask.IsVisible(window))
                 || !DockNativeMethods.GetWindowRect(window, out var rectangle)) continue;
             var bounds = new CoreRect(rectangle.Left, rectangle.Top, rectangle.Right, rectangle.Bottom);
             for (uint edge = AbeLeft; edge <= AbeBottom; edge++)
@@ -115,7 +115,7 @@ internal static class TaskbarEdgeGuard
 
         foreach (var window in TaskbarAdapter.FindTaskbars())
         {
-            if (DockNativeMethods.IsWindowVisible(window)
+            if (TaskbarVisibilityMask.IsVisible(window)
                 && DockNativeMethods.GetWindowRect(window, out var rect))
             {
                 var bounds = new CoreRect(rect.Left, rect.Top, rect.Right, rect.Bottom);
@@ -156,7 +156,7 @@ internal static class TaskbarEdgeGuard
     }
 
     private static bool VisibleWindowOverlaps(nint window, CoreRect bounds) =>
-        DockNativeMethods.IsWindowVisible(window)
+        TaskbarVisibilityMask.IsVisible(window)
         && DockNativeMethods.GetWindowRect(window, out var rect)
         && new CoreRect(rect.Left, rect.Top, rect.Right, rect.Bottom).Intersects(bounds);
 

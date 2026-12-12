@@ -20,7 +20,7 @@ using Button = System.Windows.Controls.Button;
 
 internal static class ShellSurfaceTests
 {
-    internal static void Run(Action<Window> show, Action pump)
+    internal static void Run(Action<Window> show, Action pump, Action<Func<bool>, string> pumpUntil)
     {
         var input = typeof(ShellSurfaceNativeMethods).GetNestedType("Input", BindingFlags.NonPublic)!;
         Assert(Marshal.SizeOf(input) == (Environment.Is64BitProcess ? 40 : 28),
@@ -230,7 +230,7 @@ internal static class ShellSurfaceTests
             Assert(panel.Children.Count == 1 && panel.Children[0] is IceBlueDockWindow.DockItemButton,
                 "关闭快速设置后同一应用快照应移除按钮和分隔线");
 
-            TestControlCenter(dock, state, apps, panel, apply, length, pump);
+            TestControlCenter(dock, state, apps, panel, apply, length, pump, pumpUntil);
             TestDockWidgets(dock, state, apps, panel, apply, length, pump);
         }
         finally
@@ -345,7 +345,8 @@ internal static class ShellSurfaceTests
         Panel panel,
         MethodInfo apply,
         MethodInfo length,
-        Action pump)
+        Action pump,
+        Action<Func<bool>, string> pumpUntil)
     {
         var services = new FakeControlCenterServices();
         state.ShowControlCenterButton = true;
@@ -359,6 +360,26 @@ internal static class ShellSurfaceTests
         Assert((double)length.Invoke(dock, null)!
                 == DockLayoutMetrics.ContentLengthForItems(2, state.IconSize) + DockLayoutMetrics.DividerDip,
             "控制中心按钮应计入 Dock 宽度与分隔线");
+
+        var originalEdge = state.Edge;
+        foreach (var edge in new[] { DockEdge.Bottom, DockEdge.Left, DockEdge.Right })
+        {
+            state.Edge = edge;
+            foreach (var leading in new[] { true, false })
+            {
+                state.ControlCenterOnLeft = leading;
+                apply.Invoke(dock, [apps]);
+                Assert(panel.Children.Count == 3 && panel.Children[1] is Border
+                    && panel.Children[leading ? 0 : 2] is Button command
+                    && AutomationProperties.GetName(command) == "打开冰蓝控制中心"
+                    && panel.Children[leading ? 2 : 0] is IceBlueDockWindow.DockItemButton
+                    && (double)length.Invoke(dock, null)!
+                        == DockLayoutMetrics.ContentLengthForItems(2, state.IconSize) + DockLayoutMetrics.DividerDip,
+                    $"控制中心应随方向换端且只占一格：{edge}，前端={leading}");
+            }
+        }
+        state.Edge = originalEdge;
+        apply.Invoke(dock, [apps]);
 
         var saved = 0;
         void OnSaved() => saved++;
@@ -384,6 +405,39 @@ internal static class ShellSurfaceTests
             Find("打开托盘图标");
             var tiles = Descendants(root).Count(element => element is Border { CornerRadius.TopLeft: 12 });
             var environment = (TopBarWindowTests.FakeEnvironment)services.Environment;
+            var volumeSlider = (Slider)Find("音量");
+            var pendingVolume = new TaskCompletionSource<bool>();
+            environment.MasterVolumeWriteOverride = _ => pendingVolume.Task;
+            volumeSlider.Value = 50;
+            Find("音量：50%");
+            Assert(ReferenceEquals(volumeSlider, Find("音量")), "拖动音量时应保留滑块控件");
+            environment.AudioMasterPercent = 38;
+            services.NotifyAudioChanged();
+            pump();
+            Find("音量：50%");
+            pendingVolume.SetResult(true);
+            pump();
+            environment.MasterVolumeWriteOverride = null;
+            environment.AudioMasterPercent = 72;
+            services.NotifyAudioChanged();
+            pump();
+            Find("音量：72%");
+            Assert(volumeSlider.Value == 72 && ReferenceEquals(volumeSlider, Find("音量")),
+                "外部音量变化应更新原有滑块");
+            environment.AudioMasterMuted = true;
+            services.NotifyAudioChanged();
+            pump();
+            Find("音量：已静音");
+            Find("取消静音");
+            environment.AudioWriteSucceeds = false;
+            volumeSlider.Value = 35;
+            pump();
+            Find("音量：已静音");
+            Assert(volumeSlider.Value == 72, "音量写入失败后应回读系统实际值");
+            environment.AudioWriteSucceeds = true;
+            environment.AudioMasterMuted = false;
+            services.NotifyAudioChanged();
+            pump();
             Click(Find("蓝牙：已关闭"));
             pump();
             Assert(services.Bluetooth == DockRadioState.On && Descendants(root).Any(element => AutomationProperties.GetName(element) == "蓝牙：已开启"),
@@ -399,6 +453,13 @@ internal static class ShellSurfaceTests
             Click(Find("返回控制中心"));
             pump();
             Click(Find("音量详细设置"));
+            pump();
+            environment.AudioDefaultDeviceId = "dev-bt";
+            services.NotifyAudioChanged();
+            pump();
+            Find("蓝牙耳机（使用中）");
+            environment.AudioDefaultDeviceId = "dev-spk";
+            services.NotifyAudioChanged();
             pump();
             Click(Find("切换到 蓝牙耳机"));
             pump();
@@ -450,8 +511,12 @@ internal static class ShellSurfaceTests
             AssertSequence(["projection", "screenshot", "show-desktop", "dnd"], DockControlCenterRules.EffectiveSmall(state),
                 "编辑时方向键应把磁贴往后挪一格并保存");
             Assert(saved == 3, "键盘排序应保存");
-            menu.GetType().GetProperty("IsOpen", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(menu, false);
-            pump();
+            var popup = (NonActivatingPopupMenu)menu;
+            var closed = false;
+            popup.Closed += (_, _) => closed = true;
+            popup.IsOpen = false;
+            pumpUntil(() => closed, "控制中心关闭动画没有结束");
+            Assert(services.AudioListenerCount == 0, "关闭控制中心应注销音量变化监听");
         }
         finally
         {
@@ -492,6 +557,19 @@ internal static class ShellSurfaceTests
     private sealed class FakeControlCenterServices : IDockControlCenterServices
     {
         public ITopBarEnvironment Environment { get; } = new TopBarWindowTests.FakeEnvironment();
+
+        private Action? _audioChanged;
+        internal int AudioListenerCount => _audioChanged?.GetInvocationList().Length ?? 0;
+        public IDisposable? SubscribeAudioChanges(Action changed)
+        {
+            _audioChanged += changed;
+            return new AudioSubscription(() => _audioChanged -= changed);
+        }
+        internal void NotifyAudioChanged() => _audioChanged?.Invoke();
+        private sealed class AudioSubscription(Action unsubscribe) : IDisposable
+        {
+            public void Dispose() => unsubscribe();
+        }
 
         public bool AlertsMuted { get; private set; }
 

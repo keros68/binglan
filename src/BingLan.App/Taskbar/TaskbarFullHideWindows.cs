@@ -135,7 +135,7 @@ internal sealed class TaskbarFullHideWindows
     internal static bool Responsive(nint window) =>
         SendMessageTimeoutW(window, WmNull, 0, 0, DockNativeMethods.SmtoAbortIfHung | SmtoErrorOnExit, 150, out _) != 0;
 
-    private static bool IsSameBar(nint window, uint pid) =>
+    internal static bool IsSameBar(nint window, uint pid) =>
         PidOf(window) == pid && ShellSurfaceWindows.IsTaskbar(ShellSurfaceNativeMethods.ClassNameOf(window));
 
     internal static bool ApplyInput(nint window, uint pid, bool enabled)
