@@ -29,6 +29,7 @@ internal sealed class DockRuntime
     private readonly object _gate = new();
     private Task<IReadOnlyList<TrackedWindow>>? _snapshot;
     private long _snapshotTick;
+    private bool _includeMonitors;
     private readonly Func<IReadOnlyList<RunningAppProcess>> _captureProcesses;
     private readonly Func<long> _backgroundTick;
     private readonly Func<DockItem, DockAppVisual> _resolveVisual;
@@ -62,6 +63,16 @@ internal sealed class DockRuntime
     internal DockToggleCooldown ToggleCooldown { get; } = new(() => Environment.TickCount64);
     internal DockLaunchCooldown LaunchCooldown { get; } = new(() => Environment.TickCount64);
 
+    internal void SetMonitorTracking(bool enabled)
+    {
+        lock (_gate)
+        {
+            if (_includeMonitors == enabled) return;
+            _includeMonitors = enabled;
+            _snapshot = null;
+        }
+    }
+
     internal Task<IReadOnlyList<TrackedWindow>> CaptureAsync()
     {
         lock (_gate)
@@ -74,8 +85,7 @@ internal sealed class DockRuntime
             {
                 return _snapshot;
             }
-            _snapshotTick = Environment.TickCount64;
-            return _snapshot = Task.Run(_catalog.Capture);
+            return StartCapture();
         }
     }
 
@@ -83,9 +93,15 @@ internal sealed class DockRuntime
     {
         lock (_gate)
         {
-            _snapshotTick = Environment.TickCount64;
-            return _snapshot = Task.Run(_catalog.Capture);
+            return StartCapture();
         }
+    }
+
+    private Task<IReadOnlyList<TrackedWindow>> StartCapture()
+    {
+        var includeMonitors = _includeMonitors;
+        _snapshotTick = Environment.TickCount64;
+        return _snapshot = Task.Run(() => _catalog.Capture(includeMonitors));
     }
 
     internal void SetPaused(bool paused)

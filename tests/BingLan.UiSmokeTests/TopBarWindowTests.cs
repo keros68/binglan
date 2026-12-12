@@ -33,6 +33,7 @@ internal static class TopBarWindowTests
 {
     private const int GwlExStyle = -20;
     private const uint MakeProbeBorderless = 0x8001;
+    private const uint ObserveProbeClose = 0x8002;
 
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
     private static extern nint GetWindowLongPtr(nint window, int index);
@@ -168,6 +169,14 @@ internal static class TopBarWindowTests
     {
         app.ShutdownMode = ShutdownMode.OnMainWindowClose;
         var window = new Window { Title = "冰蓝顶栏浮层测试窗口", Width = 640, Height = 480 };
+        var observeClose = false;
+        window.Closing += (_, args) =>
+        {
+            if (!observeClose) return;
+            observeClose = false;
+            args.Cancel = true;
+            window.Title = "冰蓝顶栏关闭按钮已点击";
+        };
         window.SourceInitialized += (_, _) =>
         {
             ((HwndSource)PresentationSource.FromVisual(window)).AddHook(MakeBorderless);
@@ -176,6 +185,12 @@ internal static class TopBarWindowTests
 
         nint MakeBorderless(nint handle, int message, nint wParam, nint lParam, ref bool handled)
         {
+            if (message == ObserveProbeClose)
+            {
+                observeClose = true;
+                window.Title = "冰蓝顶栏关闭测试已准备";
+                handled = true;
+            }
             if (message == MakeProbeBorderless)
             {
                 window.WindowStyle = WindowStyle.None;
@@ -289,13 +304,51 @@ internal static class TopBarWindowTests
                     Assert(!bar.IsVisible, "从窗口右上角标题按钮区域接近时不应唤出信息条");
 
                     RevealSmartBar(bar, barHandle, pump);
+                    Hold(TimeSpan.FromMilliseconds(1000));
+                    Assert(DockNativeMethods.PostMessageW(window, ObserveProbeClose, 0, 0), "无法准备窗口关闭点击检查");
+                    Assert(WaitUntil(pump, () =>
+                    {
+                        probe.Refresh();
+                        return probe.MainWindowTitle == "冰蓝顶栏关闭测试已准备";
+                    }), "测试窗口未准备好接收关闭操作");
+                    var closeX = monitor.Bounds.Right - (int)Math.Round(20 * monitor.Dpi / 96d);
+                    var closeY = ReadAppFrame().Top + (int)Math.Round(14 * monitor.Dpi / 96d);
+                    Assert(WindowFromPoint(new DockNativeMethods.NativePoint { X = closeX, Y = closeY }) == window,
+                        "发送关闭输入前，标题按钮位置必须直接命中测试进程窗口");
+                    var desktopLeft = GetSystemMetrics(VirtualScreenLeft);
+                    var desktopTop = GetSystemMetrics(VirtualScreenTop);
+                    var desktopWidth = GetSystemMetrics(VirtualScreenWidth);
+                    var desktopHeight = GetSystemMetrics(VirtualScreenHeight);
+                    Assert(desktopWidth > 0 && desktopHeight > 0, "虚拟桌面应有有效尺寸");
+                    // One input batch gives the bar no polling interval between pointer movement and the press.
+                    SendMouseInputs(new MouseInput
+                    {
+                        X = (int)((closeX - desktopLeft + 0.5) * 65536d / desktopWidth),
+                        Y = (int)((closeY - desktopTop + 0.5) * 65536d / desktopHeight),
+                        Flags = MouseMove | MouseMoveNoCoalesce | MouseVirtualDesktop | MouseAbsolute
+                    }, new MouseInput { Flags = MouseLeftDown }, new MouseInput { Flags = MouseLeftUp });
+                    Assert(WaitUntil(pump, () =>
+                    {
+                        probe.Refresh();
+                        return probe.MainWindowTitle == "冰蓝顶栏关闭按钮已点击";
+                    }), "顶栏被动停留后快速移到窗口关闭按钮的首次点击应送达应用");
+                    Assert(WaitUntil(pump, () => !bar.IsVisible) && GetForegroundWindow() == window,
+                        "让位应收起顶栏并保持应用前台");
+                    MoveMouseTo(monitor.Bounds.Left + monitor.Bounds.Width / 2, barRect.Top);
+                    Hold(TimeSpan.FromMilliseconds(150));
+                    Assert(!bar.IsVisible, "沿顶边滑回中间时应重新等待，避免闪现");
+                    Assert(WaitUntil(pump, () => bar.IsVisible), "沿顶边滑回中间并正常停留后应重新唤出");
+                    var search = bar.SearchEntryButton ?? throw new InvalidOperationException("需要中心搜索控件验证主动使用");
+                    var searchPoint = search.PointToScreen(new Point(search.ActualWidth / 2, search.ActualHeight / 2));
+                    Click(barHandle, (int)searchPoint.X, (int)searchPoint.Y);
                     var clock = ButtonByName(bar, "时间日期模块");
                     var clockPoint = clock.PointToScreen(new Point(clock.ActualWidth / 2, clock.ActualHeight / 2));
-                    Assert(clockPoint.X >= monitor.Bounds.Right - TopBarRevealRules.CaptionButtonsExclusionDip * monitor.Dpi / 96d,
-                        "测试的时间日期按钮应处于窗口右上角标题按钮范围");
+                    var clockRight = clock.PointToScreen(new Point(clock.ActualWidth, 0)).X;
+                    Assert(clockRight <= monitor.Bounds.Right - TopBarRevealRules.CaptionButtonsExclusionDip * monitor.Dpi / 96d + 1,
+                        "被动展开时完整的时间日期按钮应排在窗口标题按钮区域之外");
                     MoveMouseTo((int)clockPoint.X, (int)clockPoint.Y);
                     Hold(TimeSpan.FromMilliseconds(850));
-                    Assert(bar.IsVisible, "唤出信息条后移动到右端时，信息条应保持显示");
+                    Assert(bar.IsVisible, "主动操作中心控件后移动到右端时，信息条应保持显示");
                     ClickModule("时间日期模块");
                     Assert(WaitUntil(pump, () => bar.ClockFlyout is
                         { IsOpen: true, Child: FrameworkElement { IsLoaded: true, ActualWidth: > 0, ActualHeight: > 0 } }),

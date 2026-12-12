@@ -27,6 +27,7 @@ internal static class DockNativeMethods
     internal const uint EventObjectReorder = 0x8004;
     internal const uint EventObjectNameChange = 0x800C;
     internal const uint EventObjectStateChange = 0x800A;
+    internal const uint EventObjectLocationChange = 0x800B;
     internal const uint EventObjectCloaked = 0x8017;
     internal const uint EventObjectUncloaked = 0x8018;
     internal const uint WineventOutOfContext = 0x0000;

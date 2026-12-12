@@ -135,27 +135,20 @@ public static class DockVacateRules
     }
 
     /// <summary>
-    /// A window that fills the monitor because it is maximized (for example while the
-    /// taskbar auto-hides), a normal resizable desktop window with standard chrome
-    /// (caption + sizing frame), or a tool/click-through overlay is working space the
-    /// user may want the dock over, not a full-screen app. Only a window that covers
-    /// the monitor without being maximized, without being a tool/overlay window, and
-    /// without standard resizable chrome (unless explicitly topmost) counts as truly
-    /// full-screen and keeps the dock fully out of sight.
+    /// Work-area geometry alone cannot distinguish games from ordinary custom-framed apps.
+    /// A verified game executable may use the work area with or without maximization or a border.
     /// </summary>
-    /// <summary>
-    /// A borderless game window that fills the work area instead of the whole monitor (the
-    /// "windowed full screen" of many games while the taskbar stays). It counts as a
-    /// full-screen game: no caption at all, not maximized (maximized apps report that), not a
-    /// tool or overlay window. Normal apps that fill the work area are maximized or have a
-    /// caption, so they keep the normal Dock and top bar behaviour.
-    /// </summary>
-    public static bool IsBorderlessWorkAreaGame(
+    public static bool IsGameCoveringWorkArea(
         bool coversWorkArea,
-        bool isZoomed,
-        bool hasCaption,
+        bool isKnownGame,
         bool isToolOrOverlayWindow) =>
-        coversWorkArea && !isZoomed && !hasCaption && !isToolOrOverlayWindow;
+        coversWorkArea && isKnownGame && !isToolOrOverlayWindow;
+
+    // Riot documents the in-game process separately from LeagueClient and its launcher.
+    // Keep this list limited to verified reports. Unknown games still use true-full-screen
+    // detection and the existing session game-mode control.
+    public static bool IsKnownGameExecutable(string? executablePath) =>
+        string.Equals(Path.GetFileName(executablePath), "League of Legends.exe", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// How long after the Dock appears from hiding its buttons ignore presses. A click aimed at

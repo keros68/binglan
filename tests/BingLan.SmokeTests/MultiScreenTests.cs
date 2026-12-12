@@ -558,6 +558,15 @@ internal static class MultiScreenTests
 
     private static void TestFollowGlobalSurfaceSwitches()
     {
+        var filter = JsonSerializer.Deserialize<ScreenSurfacePreferences>("{}")!;
+        Check(!filter.DockOnlyThisScreen && filter.IsEmpty, "旧屏幕配置默认显示全部窗口");
+        filter.DockOnlyThisScreen = true;
+        var restored = JsonSerializer.Deserialize<ScreenSurfacePreferences>(JsonSerializer.Serialize(filter))!;
+        restored.Normalize();
+        Check(restored.DockOnlyThisScreen && !restored.IsEmpty, "只设置本屏窗口过滤也应保存并恢复");
+        restored.DockOnlyThisScreen = false;
+        Check(restored.IsEmpty, "关闭唯一的本屏窗口过滤后应可清除覆盖设置");
+
         var state = LocalStateStore.CreateDefault();
         var screen = new ScreenSurfacePreferences
         {

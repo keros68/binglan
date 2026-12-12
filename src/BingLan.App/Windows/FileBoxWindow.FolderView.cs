@@ -192,7 +192,7 @@ public partial class FileBoxWindow
     {
         var folderView = IsFolderView;
         AutoOrganizeButton.Visibility = folderView ? Visibility.Collapsed : Visibility.Visible;
-        AddButton.ToolTip = folderView ? "在资源管理器中打开或新建收纳盒" : "添加文件、文件夹或桌面项目";
+        AddButton.ToolTip = folderView ? "在资源管理器中打开或新建收纳盒" : "添加文件、文件夹或桌面项目，也可新建收纳盒";
         AddButton.ContextMenu?.Items.OfType<FrameworkElement>().ToList().ForEach(element =>
         {
             var tag = element.Tag as string;

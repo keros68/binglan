@@ -1,5 +1,4 @@
-# 三套测试创建真实 WPF 窗口，在无交互 runner 上可能出现环境性失败。
-# 手动触发，构建成功后三套测试独立执行。
+# 真实窗口和跨进程输入需要交互桌面。手动触发，构建成功后分别报告各项结果。
 name: UI 烟雾测试
 
 on:
@@ -28,6 +27,14 @@ jobs:
       - name: WPF UI 烟雾测试
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: dotnet run --project tests/BingLan.UiSmokeTests -c Release --no-build
+
+      - name: 顶栏避让与跨进程首次点击
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: dotnet run --project tests/BingLan.UiSmokeTests -c Release --no-build -- --topbar-reserved-flyout-tests
+
+      - name: 无边框窗口与全屏快捷键
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: dotnet run --project tests/BingLan.UiSmokeTests -c Release --no-build -- --fullscreen-hotkey-tests
 
       - name: 信息卡片测试
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}

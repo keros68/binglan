@@ -75,11 +75,31 @@ internal static class FullScreenHotkeyTests
 
             until(() => { probe.Refresh(); return probe.MainWindowHandle != 0; }, "全屏测试窗口未启动");
             var hwnd = probe.MainWindowHandle;
+            var work = DockAppBarController.GetLiveWorkingArea(gameMonitor);
+            if (!BingLan.Core.Dock.DockVacateRules.CoversMonitor(work, bounds))
+            {
+                Check(NativeMethods.SetWindowPos(hwnd, 0, work.Left, work.Top, work.Width, work.Height,
+                    NativeMethods.SwpNoZOrder | NativeMethods.SwpNoActivate), "无法铺满工作区");
+                TopBarWindowTests.ForceForeground(hwnd);
+                until(() => DockNativeMethods.GetForegroundWindow() == hwnd
+                    && DockNativeMethods.GetWindowRect(hwnd, out var frame)
+                    && frame.Left == work.Left && frame.Top == work.Top
+                    && frame.Right == work.Right && frame.Bottom == work.Bottom, "无边框窗口尚未铺满工作区");
+                Check(!FullScreenWatcher.IsGameLikeFullScreen(hwnd, gameMonitor.MonitorHandle),
+                    "普通无边框窗口只铺满工作区时不能拦截 Dock 点击");
+                Console.WriteLine("通过：跨进程无边框窗口铺满工作区时保留 Dock 点击");
+            }
+            else
+            {
+                Console.WriteLine("工作区与显示器等大，无法区分仅覆盖工作区的窗口");
+            }
             Check(NativeMethods.SetWindowPos(hwnd, 0, bounds.Left, bounds.Top, bounds.Width, bounds.Height,
                 NativeMethods.SwpNoZOrder | NativeMethods.SwpNoActivate), "无法设置测试窗口全屏");
             until(() => FullScreenWatcher.IsFullScreen(hwnd, excludeMaximized: true), "测试窗口未覆盖整个显示器");
             TopBarWindowTests.ForceForeground(hwnd);
             until(() => DockNativeMethods.GetForegroundWindow() == hwnd, "测试窗口未获得前台焦点");
+            Check(FullScreenWatcher.IsGameLikeFullScreen(hwnd, gameMonitor.MonitorHandle),
+                "同一无边框窗口进入真正全屏后应保护 Dock 点击");
             var cursorX = cursorBounds.Left + cursorBounds.Width / 2;
             var cursorY = cursorBounds.Top + cursorBounds.Height / 2;
             Press(GlobalHotkeyKind.Launcher, Key.F9);

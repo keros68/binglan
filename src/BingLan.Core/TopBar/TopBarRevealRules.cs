@@ -110,6 +110,52 @@ public static class TopBarRevealRules
         var right = Math.Min(foregroundBounds.Right, barBounds.Right);
         return left < right ? (left, right) : null;
     }
+
+    /// <summary>Uses one continuous area so modules can lay out without crossing the caption buttons.</summary>
+    public static PixelRect CaptionSafeBounds(PixelRect barBounds, (int Left, int Right)? excludedSpan)
+    {
+        if (excludedSpan is not { } span || span.Right <= barBounds.Left || span.Left >= barBounds.Right)
+        {
+            return barBounds;
+        }
+        var leftEnd = Math.Clamp(span.Left, barBounds.Left, barBounds.Right);
+        var rightStart = Math.Clamp(span.Right, barBounds.Left, barBounds.Right);
+        return leftEnd - barBounds.Left >= barBounds.Right - rightStart
+            ? barBounds with { Right = leftEnd }
+            : barBounds with { Left = rightStart };
+    }
+}
+
+/// <summary>Keeps a hover-revealed bar clear of a window's caption buttons until used deliberately.</summary>
+public sealed class TopBarCaptionInteraction
+{
+    private bool _engaged;
+
+    public bool IsEngaged => _engaged;
+
+    public void Engage() => _engaged = true;
+
+    public void Reset()
+    {
+        _engaged = false;
+    }
+
+    public bool Update(
+        bool pointerInBarBounds,
+        bool pointerInCaptionSpan,
+        bool interactionActive)
+    {
+        if (!pointerInBarBounds && !interactionActive)
+        {
+            Reset();
+            return false;
+        }
+        if (interactionActive || _engaged)
+        {
+            return false;
+        }
+        return pointerInCaptionSpan;
+    }
 }
 
 /// <summary>

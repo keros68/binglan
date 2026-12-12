@@ -10,35 +10,24 @@ public readonly record struct ProcessHierarchyEntry(uint ProcessId, uint ParentP
 
 public readonly record struct TrayProcessIdentity(string ExecutablePath, long CreationTime);
 
-/// <summary>Decision for how a tray-resident hotkey app should be revealed when no visible window is found.</summary>
+/// <summary>Decision for restoring a tray app when no visible window is found.</summary>
 public enum TrayRevealAction
 {
     LaunchNewProcess,
-    SendGlobalHotkey,
+    TryInvokeUniqueTrayIcon,
     NotifyMultiInstanceInTray,
-    NotifyHotkeyUnavailable,
     NotifyTargetUnavailable,
     NotifyTrayInstanceChoiceRequired
 }
 
 /// <summary>
-/// Apps that close to the tray keep only hidden windows, which must not be shown from
-/// outside. A small static table handles apps whose re-launch opens a fresh login panel
-/// or silently no-ops while running (WeChat, QQ, TIM): WeChat prefers its default global
-/// reveal hotkey, while QQ/TIM (or hotkey-unavailable single instances) use closed-loop
-/// PID-verified direct tray invocation with tray-panel fallback. Other single-instance
-/// apps (QQ Music, NetEase Cloud Music, DingTalk, Feishu, Telegram, Steam, etc.) rely on
-/// their own single-instance launch path plus launch cooldown.
-/// Future extension: if another tray-resident app silently ignores re-launch while already
-/// running, either add it to <see cref="PreventsRelaunchWhenRunning"/> (e.g. WXWork if
-/// confirmed) or fall back to closed-loop unique-PID tray wake when an already-running
-/// app produces no visible window shortly after launch.
+/// Known tray-resident apps keep hidden windows whose state belongs to the app. A single
+/// verified instance is opened through its own tray icon, with the tray panel as fallback.
+/// Global hotkey ownership cannot be verified, so automatic wake uses process identity.
+/// Other apps retain their own single-instance launch behavior and launch cooldown.
 /// </summary>
 public static class TrayAppRevealRules
 {
-    /// <summary>How long the dock waits for the hotkey-raised window to appear.</summary>
-    public static readonly TimeSpan RevealTimeout = TimeSpan.FromMilliseconds(2500);
-
     /// <summary>How long each direct tray-icon wake attempt waits to confirm a visible window.</summary>
     public static readonly TimeSpan DirectTrayWakeConfirmTimeout = TimeSpan.FromMilliseconds(900);
 
@@ -56,8 +45,6 @@ public static class TrayAppRevealRules
         TopBarSearchRules.ModifierControl | TopBarSearchRules.ModifierAlt,
         'W');
 
-    private static readonly string[] WeChatProcessNames = ["Weixin", "WeChat"];
-
     public static TrayRevealHotkey? HotkeyFor(string? executablePath)
     {
         if (Path.GetFileName(executablePath) is not { Length: > 0 } name)
@@ -73,27 +60,6 @@ public static class TrayAppRevealRules
 
         return null;
     }
-
-    /// <summary>
-    /// Process image names (without extension) that compete for the same global reveal hotkey.
-    /// WeChat 3.x (<c>WeChat.exe</c>) and 4.x (<c>Weixin.exe</c>) both claim Ctrl+Alt+W, as do
-    /// dual-opened copies installed in different folders.
-    /// </summary>
-    public static IReadOnlyList<string> HotkeySharingProcessNames(string? executablePath)
-    {
-        var hotkey = HotkeyFor(executablePath);
-        if (hotkey == WeChat)
-        {
-            return WeChatProcessNames;
-        }
-
-        var name = Path.GetFileNameWithoutExtension(executablePath);
-        return string.IsNullOrWhiteSpace(name) ? [] : [name];
-    }
-
-    public static bool SharesHotkey(string? firstExecutablePath, string? secondExecutablePath) =>
-        HotkeyFor(firstExecutablePath) is { } first
-        && Equals(first, HotkeyFor(secondExecutablePath));
 
     /// <summary>Uses the alert instance's main executable to reveal an account from its tray.</summary>
     public static string? ResolveRevealExecutable(string? pinnedExecutable, string? instanceRootExecutable) =>
@@ -226,13 +192,6 @@ public static class TrayAppRevealRules
         return (instancePids, root.ExecutablePath);
     }
 
-    public static bool IsSharedHotkeyOwnerAmbiguous(
-        IReadOnlyList<ProcessHierarchyEntry> hotkeyProcesses, IReadOnlySet<uint> targetInstance)
-    {
-        return hotkeyProcesses.Any(entry => !entry.IsIdentityVerified
-            || (targetInstance.Count > 0 && !targetInstance.Contains(entry.ProcessId)));
-    }
-
     public static List<ProcessHierarchyEntry> ConfirmRunningHierarchy(
         IReadOnlyDictionary<uint, uint>? parentSnapshot,
         IReadOnlyDictionary<uint, TrayProcessIdentity?> identities)
@@ -255,8 +214,8 @@ public static class TrayAppRevealRules
     }
 
     /// <summary>
-    /// Returns true for tray-resident chat apps (WeChat, QQ, TIM) whose re-launch while already
-    /// running opens a new login panel instead of raising the logged-in main window.
+    /// Returns true for tray-resident apps whose running instance must be restored through
+    /// its own window or tray icon rather than by starting another process.
     /// </summary>
     public static bool PreventsRelaunchWhenRunning(string? executablePath)
     {
@@ -269,7 +228,8 @@ public static class TrayAppRevealRules
             || name.Equals("WeChat.exe", StringComparison.OrdinalIgnoreCase)
             || name.Equals("QQ.exe", StringComparison.OrdinalIgnoreCase)
             || name.Equals("QQNT.exe", StringComparison.OrdinalIgnoreCase)
-            || name.Equals("TIM.exe", StringComparison.OrdinalIgnoreCase);
+            || name.Equals("TIM.exe", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("YY.exe", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>
@@ -405,23 +365,38 @@ public static class TrayAppRevealRules
         return current;
     }
 
+    /// <summary>Verifies that an explicit alert resolves to one known process-tree instance.</summary>
+    public static bool IsVerifiedTargetInstance(
+        IReadOnlyList<ProcessHierarchyEntry> hierarchy,
+        IReadOnlySet<uint> targetInstance,
+        uint preferredProcessId)
+    {
+        if (preferredProcessId == 0 || !targetInstance.Contains(preferredProcessId))
+        {
+            return false;
+        }
+        var targetEntries = hierarchy.Where(entry => targetInstance.Contains(entry.ProcessId)).ToArray();
+        return targetEntries.Length > 0
+            && targetEntries.All(entry => entry.IsIdentityVerified)
+            && CountRootInstances(targetEntries) == 1;
+    }
+
     /// <summary>
-    /// Decides what to do for a hotkey-table app when no visible window exists for the target.
-    /// Multi-instance tray apps never fire the global hotkey (which always wakes instance #1),
-    /// and a single running tray instance never falls back to spawning a fresh login window.
+    /// Decides how to restore a known tray app when no visible window exists.
+    /// Multiple instances require an explicit verified target, otherwise the user selects a tray icon.
     /// </summary>
     public static TrayRevealAction DecideWhenHidden(
         int rootInstanceCount,
-        bool hotkeyRegistered,
         bool hasPreferredInstance = false,
         bool preferredInstanceExited = false,
-        bool ambiguousHotkeyOwner = false)
+        bool ambiguousOwner = false,
+        bool preferredInstanceVerified = false)
     {
         if (preferredInstanceExited)
         {
             return TrayRevealAction.NotifyTargetUnavailable;
         }
-        if (ambiguousHotkeyOwner)
+        if (ambiguousOwner)
         {
             return TrayRevealAction.NotifyTrayInstanceChoiceRequired;
         }
@@ -432,20 +407,17 @@ public static class TrayAppRevealRules
                 : TrayRevealAction.LaunchNewProcess;
         }
 
-        if (rootInstanceCount > 1)
+        if (rootInstanceCount > 1 && !(hasPreferredInstance && preferredInstanceVerified))
         {
             return TrayRevealAction.NotifyMultiInstanceInTray;
         }
 
-        return hotkeyRegistered
-            ? TrayRevealAction.SendGlobalHotkey
-            : TrayRevealAction.NotifyHotkeyUnavailable;
+        return TrayRevealAction.TryInvokeUniqueTrayIcon;
     }
 
     /// <summary>
-    /// Returns whether a failed or unavailable hotkey reveal for a single verified tray-resident
-    /// instance can safely attempt a direct PID-verified tray icon click before falling back to
-    /// opening the tray panel. Multi-instance or ambiguous targets must never auto-invoke.
+    /// Returns whether a single verified tray-resident instance can safely attempt a direct
+    /// PID-verified tray icon click. Ambiguous targets require the tray panel.
     /// </summary>
     public static bool AllowsDirectTrayInvoke(
         TrayRevealAction decision,
@@ -453,7 +425,7 @@ public static class TrayAppRevealRules
         bool ambiguousOwner) =>
         !ambiguousOwner
         && verifiedProcessCount > 0
-        && decision is TrayRevealAction.NotifyHotkeyUnavailable or TrayRevealAction.SendGlobalHotkey;
+        && decision == TrayRevealAction.TryInvokeUniqueTrayIcon;
 
     /// <summary>
     /// Confirms whether a direct tray-icon invocation actually succeeded. When window
@@ -516,6 +488,6 @@ public static class TrayAppRevealRules
     public static string FormatChooseTrayInstanceHint(string displayName) =>
         $"请从系统托盘打开对应的 {displayName} 账号";
 
-    public static string FormatTrayHotkeyHint(string displayName) =>
-        $"{displayName} 已驻留托盘，请用其快捷键或从系统托盘打开（需多开请右键“启动新实例”）";
+    public static string FormatTrayRevealHint(string displayName) =>
+        $"{displayName} 已驻留托盘，请从系统托盘打开（需多开请右键“启动新实例”）";
 }

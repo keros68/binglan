@@ -25,6 +25,8 @@ public sealed record ScreenSurfacePreferences
     public bool TopBarFollowsGlobal { get; set; }
     public DockEdge? DockEdge { get; set; }
     public DockVisibilityMode? DockVisibilityMode { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool DockOnlyThisScreen { get; set; }
     public TopBarVisibilityMode? TopBarVisibilityMode { get; set; }
     public double? TopBarHeight { get; set; }
     public double? DockHiddenHandleLeftDip { get; set; }
@@ -50,7 +52,7 @@ public sealed record ScreenSurfacePreferences
     [JsonIgnore]
     public bool IsEmpty => DockEnableMode == ScreenSurfaceEnableMode.GlobalTarget
         && TopBarEnableMode == ScreenSurfaceEnableMode.GlobalTarget && DockEdge is null
-        && DockVisibilityMode is null && TopBarVisibilityMode is null && TopBarHeight is null
+        && DockVisibilityMode is null && !DockOnlyThisScreen && TopBarVisibilityMode is null && TopBarHeight is null
         && DockHiddenHandleLeftDip is null && DockHiddenHandleTopDip is null
         && ExtensionData is not { Count: > 0 };
 

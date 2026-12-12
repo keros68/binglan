@@ -645,56 +645,54 @@ internal sealed class TaskbarFullHideController : IDisposable
         // mutex, and keep using SW_HIDE on systems where the extra protection is unavailable.
         var skipped = new List<nint>();
         var changed = await Task.Run(() => TaskbarFullHideRecovery.WithCurrentShell(journal, () =>
-        {
-            foreach (var bar in bars)
+            TaskbarFullHideRules.ApplyToAll(bars, bar =>
             {
                 if (!show && (TaskbarVisibilityMask.IsMasked(bar) || TaskbarVisibilityMask.Apply(bar, pid)))
-                    continue;
+                    return true;
                 if (!TaskbarVisibilityMask.Restore(bar, pid)) return false;
                 if (!show) skipped.Add(bar);
-            }
-            return true;
-        }));
+                return true;
+            })));
         if (!IsActive || _journal != journal) return;
         if (RuntimeDiagnostics.IsDetailedRecordingEnabled)
             RuntimeDiagnostics.RecordDetail("Taskbar.Mask", $"show={show} bars={bars.Length} skipped={skipped.Count} applied={changed}");
-        if (changed)
-        {
-            _unmaskableBars.UnionWith(skipped);
-            TaskbarEdgeGuard.InvalidateNativeTaskbarLayouts();
-            Queue();
-        }
+        // Keep successful fallbacks even if a different display still needs recovery.
+        _unmaskableBars.UnionWith(skipped);
+        TaskbarEdgeGuard.InvalidateNativeTaskbarLayouts();
+        if (changed) Queue();
     }
 
     private bool ApplyQuickLinkHidden(nint primary, uint pid, nint[] bars)
     {
         var protectedBars = EnsureMask(pid, bars, show: false);
-        if (!RestoreBarInput(bars, pid)) return false;
+        var inputReady = RestoreBarInput(bars, pid);
         var flags = _journal!.OriginalAppBarFlags | TaskbarNativeMethods.AbsAutoHide;
         if (!TaskbarFullHideWindows.SetFlags(primary, pid, flags)) return false;
         EdgeBlockingChanged?.Invoke(true);
-        var settled = true;
-        foreach (var bar in bars)
-        {
-            settled &= TaskbarFullHideWindows.HideKeepingInput(bar, pid);
-        }
-        return settled && protectedBars;
+        var settled = TaskbarFullHideRules.ApplyToAll(bars,
+            bar => TaskbarFullHideWindows.HideKeepingInput(bar, pid));
+        return settled && protectedBars && inputReady;
     }
 
     private bool Apply(nint primary, uint pid, nint[] bars, bool show)
     {
         var maskReady = EnsureMask(pid, bars, show);
-        if (show && !maskReady) return false;
-        if (show && !RestoreBarInput(bars, pid)) return false;
         // Auto-hide stays on while the mode is active: switching it per panel would resize
         // every maximized window. SetFlags only writes when the current value differs.
         var flags = _journal!.OriginalAppBarFlags | TaskbarNativeMethods.AbsAutoHide;
         if (!TaskbarFullHideWindows.SetFlags(primary, pid, flags)) return false;
         EdgeBlockingChanged?.Invoke(!show);
-        var settled = true;
-        foreach (var bar in bars)
-            settled &= (show || TaskbarFullHideWindows.ApplyInput(bar, pid, enabled: false))
-                && TaskbarFullHideWindows.ApplyVisibility(bar, pid, show);
+        var settled = TaskbarFullHideRules.ApplyToAll(bars, bar =>
+        {
+            // Only the display still carrying our mask waits for the background restore.
+            if (show && TaskbarVisibilityMask.Owns(bar)) return false;
+            if (!TaskbarFullHideWindows.ApplyInput(bar, pid, enabled: show))
+            {
+                if (show) TaskbarFullHideWindows.ApplyVisibility(bar, pid, show: false);
+                return false;
+            }
+            return TaskbarFullHideWindows.ApplyVisibility(bar, pid, show);
+        });
         return settled && maskReady;
     }
 

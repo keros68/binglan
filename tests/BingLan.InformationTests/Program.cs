@@ -75,6 +75,8 @@ internal static class Program
         Run("三套布局预设与组件开关可应用", SettingsWindowTests.ApplyPresetAndComponents, failures);
         Run("统一设置卡片尺寸应用到已显示窗口", SettingsWindowTests.ComponentSizeAppliesToShownWindow, failures);
         Run("安装版通用页提供安装更新", () => SettingsWindowTests.UpdatePageShowsFoundRelease(isInstalled: true), failures);
+        Run("新版启动完成后确认安装", UpdateStartupConfirmationTests.ConfirmsOnlyAfterStartupTaskCompletes, failures);
+        Run("新版启动失败时保留恢复副本", UpdateStartupConfirmationTests.FailedStartupDoesNotConfirm, failures);
         Run("免安装版通用页提供 ZIP 更新入口", () => SettingsWindowTests.UpdatePageShowsFoundRelease(isInstalled: false), failures);
         Run("自动检查更新尊重限流冷却并在重置后恢复", AppUpdaterTests.AutoCheckRespectsRateLimitCooldownAndRecoversAfterReset, failures);
         Run("检查与下载未预期异常复位忙状态并通知界面", AppUpdaterTests.UnexpectedExceptionsResetBusyAndNotifyChanged, failures);

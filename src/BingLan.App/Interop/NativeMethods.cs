@@ -333,26 +333,27 @@ internal static class NativeMethods
     /// Restricts a Win32 window's region to <paramref name="localRegion"/>, or clears the region
     /// when <paramref name="localRegion"/> is null. Safely frees the GDI region if Windows rejects it.
     /// </summary>
-    internal static void ApplyWindowRegion(nint window, BingLan.Core.Dock.PixelRect? localRegion)
+    internal static bool ApplyWindowRegion(nint window, BingLan.Core.Dock.PixelRect? localRegion)
     {
         if (window == 0)
         {
-            return;
+            return false;
         }
         if (localRegion is not { HasArea: true } rect)
         {
-            SetWindowRgn(window, 0, true);
-            return;
+            return SetWindowRgn(window, 0, true) != 0;
         }
         var hrgn = CreateRectRgn(rect.Left, rect.Top, rect.Right, rect.Bottom);
         if (hrgn == 0)
         {
-            return;
+            return false;
         }
         if (SetWindowRgn(window, hrgn, true) == 0)
         {
             DeleteObject(hrgn);
+            return false;
         }
+        return true;
     }
 
     [DllImport("dwmapi.dll")]

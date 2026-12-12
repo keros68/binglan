@@ -83,6 +83,8 @@ public sealed class DockState
     public bool ShowDesktopButton { get; set; } = true;
     /// <summary>Whether to show the Windows Task View button. Machine-local.</summary>
     public bool ShowTaskViewButton { get; set; }
+
+    public bool ShowRecentWindowsButton { get; set; }
     /// <summary>Whether to show the Windows Quick Settings button. Machine-local.</summary>
     public bool ShowQuickSettingsButton { get; set; }
     /// <summary>Whether to show the BingLan control center button. Machine-local, off by default.</summary>

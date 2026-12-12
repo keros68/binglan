@@ -2,6 +2,12 @@ namespace BingLan.Core.Dock;
 
 public static class FloatingDockGeometry
 {
+    // Split the existing bottom margin inside the reserved strip without growing the work-area inset.
+    public static int OuterGapPixels(DockEdge edge, bool reserved, int gap, uint dpi) =>
+        reserved && edge == DockEdge.Bottom
+            ? gap - Math.Min(gap / 2, (int)Math.Round(6d * dpi / 96d))
+            : gap;
+
     public static int ClampExtent(
         int requestedLength,
         int stripExtent,

@@ -152,7 +152,8 @@ public static partial class DiagnosticReportBuilder
         "crash.log",
         "stall.log",
         "diag.log",
-        "diag.prev.log"
+        "diag.prev.log",
+        "update-status.log"
     };
 
     private static readonly JsonSerializerOptions JsonOptions = new()

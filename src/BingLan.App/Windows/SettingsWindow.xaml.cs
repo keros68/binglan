@@ -4016,6 +4016,7 @@ public partial class SettingsWindow : Window
             DockLauncherButtonCheckBox.IsChecked = _dockState.ShowLauncherButton;
             DockShowDesktopButtonCheckBox.IsChecked = _dockState.ShowDesktopButton;
             DockTaskViewButtonCheckBox.IsChecked = _dockState.ShowTaskViewButton;
+            DockRecentWindowsButtonCheckBox.IsChecked = _dockState.ShowRecentWindowsButton;
             DockQuickSettingsButtonCheckBox.IsChecked = _dockState.ShowQuickSettingsButton;
             DockControlCenterButtonCheckBox.IsChecked = _dockState.ShowControlCenterButton;
             DockControlCenterPositionComboBox.SelectedIndex = _dockState.ControlCenterOnLeft ? 1 : 0;
@@ -4205,6 +4206,7 @@ public partial class SettingsWindow : Window
         _dockState.ShowLauncherButton = DockLauncherButtonCheckBox.IsChecked == true;
         _dockState.ShowDesktopButton = DockShowDesktopButtonCheckBox.IsChecked == true;
         _dockState.ShowTaskViewButton = DockTaskViewButtonCheckBox.IsChecked == true;
+        _dockState.ShowRecentWindowsButton = DockRecentWindowsButtonCheckBox.IsChecked == true;
         _dockState.ShowQuickSettingsButton = DockQuickSettingsButtonCheckBox.IsChecked == true;
         _dockState.ShowControlCenterButton = DockControlCenterButtonCheckBox.IsChecked == true;
         _dockState.ControlCenterOnLeft = DockControlCenterPositionComboBox.SelectedIndex == 1;

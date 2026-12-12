@@ -17,12 +17,14 @@ git push origin v1.2.0
 pwsh -NoProfile -File .\installer\build.ps1 -Version 1.2.0
 ```
 
-输出 `installer\bin\BingLan-Setup-1.2.0.exe` 和免安装包 `installer\bin\BingLan-1.2.0-portable.zip`。脚本先把应用发布为 win-x64 自包含程序（附带 .NET 运行时，只保留中文和英文资源），再用 Inno Setup 打包为按用户安装的安装程序，并把同一份发布输出压成免安装 zip。构建还需要 .NET 10 SDK、PowerShell 7、Visual Studio 2022 C++ x64 工具链和 Windows SDK；自有任务栏与 Dock 玻璃原生 DLL 随发布输出进入安装包。需要 Inno Setup 6：`winget install JRSoftware.InnoSetup --scope user`。注意 winget 安装的 Inno Setup 不带简体中文语言文件（非官方翻译），脚本引用的 `Languages\ChineseSimplified.isl` 需从 [istrans 页面](https://jrsoftware.org/files/istrans/) 下载后放入 Inno Setup 安装目录的 `Languages\` 下。
+输出 `installer\bin\BingLan-Setup-1.2.0.exe` 和免安装包 `installer\bin\BingLan-1.2.0-portable.zip`。脚本先把应用发布为 win-x64 自包含程序（附带 .NET 运行时，只保留中文和英文资源），再用 Inno Setup 打包为按用户安装的安装程序，并把同一份发布输出压成免安装 zip。构建还需要 .NET 10 SDK、PowerShell 7、Visual Studio 2022 C++ x64 工具链和 Windows SDK。自有任务栏与 Dock 玻璃原生 DLL 随发布输出进入安装包。
+
+脚本优先使用 PATH 中的 `ISCC.exe`，也会检查 Inno Setup 6 和 7 的默认安装目录。可运行 `winget install JRSoftware.InnoSetup --scope user` 安装。若缺少简体中文语言文件，从 [istrans 页面](https://jrsoftware.org/files/istrans/) 下载 `ChineseSimplified.isl` 并放入安装目录的 `Languages\` 下。
 
 ## 小安装包
 
 ```powershell
-pwsh -NoProfile -File .\installer\build.ps1 -Version 1.1.0 -Online
+pwsh -NoProfile -File .\installer\build.ps1 -Version 1.2.0 -Online
 ```
 
 输出 `installer\bin\BingLan-OnlineSetup-1.2.0.exe`（约 5.5 MB），程序文件与轻量便携包相同，不含 .NET 运行时。构建时从微软 .NET 10 发布元数据取最新 Windows Desktop Runtime x64 安装程序的下载地址，下载一次并按元数据的 SHA-512 核对，再把地址与 SHA-256 编进安装程序。
@@ -54,10 +56,18 @@ pwsh -NoProfile -File .\installer\build.ps1 -Version 1.2.0 -FrameworkDependentPo
 - 安装目录附带面向用户的 `使用说明.md`，开始菜单提供“冰蓝桌面使用说明”入口。
 - 卸载入口有三处：设置中心“通用”页“退出”分组中的“卸载冰蓝桌面”、开始菜单“卸载冰蓝桌面”，以及 Windows 设置 > 应用 > 已安装的应用。设置中心的入口只在程序目录中有 `unins000.exe` 时显示（免安装版和测试模式不显示），点击后先打开卸载程序，再正常退出冰蓝桌面（保存状态并恢复任务栏和桌面图标）；卸载程序打开失败时在设置页说明原因并指向 Windows 设置。
 - 安装或覆盖安装（更新）前，除结束本安装位置运行中的冰蓝桌面外，还会结束当前用户下从其他路径运行的其他 `BingLan` 进程并逐个等待退出，避免单实例互斥锁阻止新版本启动；覆盖安装时再运行 `--restore-taskbar` 恢复任务栏和桌面图标后替换文件。恢复未完成时检查点保留，新版本启动时再次恢复。
-- 覆盖安装先备份原安装目录，再删除原目录中本安装包不包含的文件（保留卸载程序、`字体许可` 和 `使用说明.md`，不进入链接目录），例如在安装包与小安装包之间切换时遗留的 .NET 运行时文件；另按文件名和 SHA-256 清理与 v0.2.63、v0.2.64 旧包一致的运行库。安装完成后校验全部程序文件。校验通过后可启动新版本，校验失败时恢复原版本。恢复失败时，备份保留在 `%LOCALAPPDATA%\BingLan-Rollback-*`。
+- 覆盖安装只备份需要替换的程序文件、卸载程序和可确认归属的旧运行库。其他文件和子目录留在原处。若目标文件经过链接或遇到同名目录，安装停止。
+- 从完整包切换到小安装包时，安装器按构建时生成的 .NET 运行库文件名和 SHA-256 核对旧文件。删除前再次核对原件与备份。若版本不同或文件已改动，保留文件并提示改用完整安装包。v0.2.63 和 v0.2.64 的过时运行库也按已知文件名和哈希清理。
+- 安装完成后校验全部程序文件。校验失败时恢复原版本，恢复失败时备份保留在 `%LOCALAPPDATA%\BingLan-Rollback-*`。
 - 安装完成后可直接启动冰蓝桌面；升级安装时由安装程序先等待原实例完成保存与恢复，超时或仍有残留时强制结束并等待进程彻底退出后再替换文件。应用内更新以 `/SILENT /SUPPRESSMSGBOXES /NORESTART /NOCLOSEAPPLICATIONS /UPDATE=1` 启动安装程序，带 `/UPDATE=1` 时装完自动重新打开冰蓝桌面。安装包不启用 RedirectionGuard；冰蓝桌面以普通权限启动时若检测到继承了该限制，会自动尝试以资源管理器为父进程重新启动以脱离该限制；若当时无法通过资源管理器拉起，或属于管理员启动与恢复辅助调用，则继续以当前进程运行。
 - 卸载时先结束本安装位置的冰蓝桌面进程（按完整路径匹配，不影响同名程序），再运行 `BingLan.exe --restore-taskbar` 撤销任务栏和清爽桌面改动，然后删除程序文件、快捷方式和启动项；恢复失败时提示用户在 Windows 设置和桌面右键菜单中手动恢复，并且不再询问删除个人数据，保留其中的恢复记录。
 - 卸载最后询问是否删除个人数据 `%LOCALAPPDATA%\BingLanWidgets`（组件、待办、便签、文件映射、设置和备份），默认“否”；选择“是”时移到回收站。静默卸载（`/SILENT`、`/VERYSILENT`）始终保留数据。
+
+应用内更新最多等待 60 秒确认新版完成异步启动并短时运行，确认后清理旧程序备份。启动未确认时，安装器保留新版与旧程序备份，显示重新启动和覆盖安装的恢复方式，退出码为 11。新版启动可能已迁移个人数据，启动未确认时不自动切回旧程序。该确认用于检查本次启动，长期稳定性另行验收。
+
+发布流程在完整包和小安装包构建后编译并运行 `installer/tests/PackageMaintenance.iss`。测试使用完整包的实际程序文件和小安装包的运行库清单，在临时目录里验证同名冲突、二次校验、安装中断回退、根目录与子目录文档保留。旧版应用内点击更新、系统注册及启动恢复仍需在隔离的 Windows 环境中验收。
+
+更新安装日志保存在 `%LOCALAPPDATA%\BingLanWidgets\update-install-*.log`，启动与异常记录分别在同目录的 `startup.log`、`crash.log`。诊断包只附带 `update-status.log` 中固定的安装结果，原始安装日志可能包含文件路径和命令行，保留在本机。启动未确认的程序备份保留在 `%LOCALAPPDATA%\BingLan-Rollback-*`，排查结束后可手动清理。
 
 ## 依赖记录
 
@@ -75,7 +85,7 @@ pwsh -NoProfile -File .\installer\build.ps1 -Version 1.2.0 -FrameworkDependentPo
 
 | 项目 | 内容 |
 | --- | --- |
-| 依赖 | Inno Setup 6.7.3（构建工具，不随应用分发） |
+| 依赖 | Inno Setup 6.7.3 或 7（构建工具，不随应用分发） |
 | 用途 | 生成安装程序：文件安装、快捷方式、启动项、卸载和数据保留询问 |
 | 许可证 | Inno Setup License：允许包括商业用途在内的任何用途；官方请求商业用户购买许可证，但不强制，个人和非商业使用免费 |
 | 打包体积 | 安装程序约 45.8 MB，主要体积为自包含 .NET 10 WPF 运行时 |

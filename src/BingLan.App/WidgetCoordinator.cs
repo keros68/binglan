@@ -326,7 +326,12 @@ public sealed partial class WidgetCoordinator : IDisposable
         WindowScreenRecovery.SettleLayout();
         // Catches offline deletions and populates the desktop view before live watcher updates.
         ApplyFileBoxAutomation();
-        StartShellModulesAsync().ContinueWith(
+        var startupTask = StartShellModulesAsync();
+        if (!_interactiveQa)
+        {
+            _ = UpdateStartupConfirmation.ConfirmAsync(Environment.GetCommandLineArgs(), startupTask, () => _isExiting);
+        }
+        startupTask.ContinueWith(
             task => StartupLog.Write($"启动未完成：{task.Exception?.GetBaseException().Message}"),
             CancellationToken.None,
             TaskContinuationOptions.OnlyOnFaulted,
@@ -4713,6 +4718,11 @@ public sealed partial class WidgetCoordinator : IDisposable
             ? "关"
             : $"{_state.Dock.Edge}/{_state.Dock.VisibilityMode}" +
               (_state.Dock.ReleaseWhenMaximized ? "/最大化让位" : string.Empty);
+        for (var i = 0; i < liveMonitors.Count; i++)
+        {
+            if (_dock.DescribeLayout(liveMonitors[i].MonitorHandle) is { } layout)
+                dockSummary += $" [屏{i + 1} {layout}]";
+        }
 
         var taskbarSummary = _taskbarFullHide.IsActive
             ? "完全隐藏(运行中)"
@@ -6575,11 +6585,6 @@ public sealed partial class WidgetCoordinator : IDisposable
                 {
                     var attentionPids = new HashSet<uint>(instancePids);
                     if (processId != 0) attentionPids.Add(processId);
-                    if (attentionPids.Count > 0
-                        && await Tray.TrayReader.TryInvokeUniqueByProcessIdsAsync(attentionPids))
-                    {
-                        return;
-                    }
                     if (!owner._isExiting && owner.TryOpenTrayForApplication(monitorHandle, attentionPids))
                     {
                         return;

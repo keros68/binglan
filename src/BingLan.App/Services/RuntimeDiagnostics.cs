@@ -149,7 +149,8 @@ internal static class RuntimeDiagnostics
             ["crash.log"] = ReadLogFileBounded(Path.Combine(dataDir, "crash.log")),
             ["stall.log"] = ReadLogFileBounded(Path.Combine(dataDir, "stall.log")),
             ["diag.log"] = ReadLogFileBounded(Path.Combine(dataDir, "diag.log")),
-            ["diag.prev.log"] = ReadLogFileBounded(Path.Combine(dataDir, "diag.prev.log"))
+            ["diag.prev.log"] = ReadLogFileBounded(Path.Combine(dataDir, "diag.prev.log")),
+            ["update-status.log"] = UpdateRecoveryRules.ExportStatus(ReadLogFileBounded(Path.Combine(dataDir, "update-status.log")))
         };
 
         DiagnosticReportBuilder.ExportZip(outputZipPath, env, summary, rawLogs, userProfile);

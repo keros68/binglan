@@ -89,6 +89,7 @@ public static class SettingsTabRules
         ["DockLauncherButtonCheckBox"] = DockAdvancedTab,
         ["DockShowDesktopButtonCheckBox"] = DockAdvancedTab,
         ["DockTaskViewButtonCheckBox"] = DockAdvancedTab,
+        ["DockRecentWindowsButtonCheckBox"] = DockAdvancedTab,
         ["DockQuickSettingsButtonCheckBox"] = DockAdvancedTab,
         ["DockControlCenterButtonRow"] = DockAdvancedTab,
         ["DockControlCenterButtonCheckBox"] = DockAdvancedTab,

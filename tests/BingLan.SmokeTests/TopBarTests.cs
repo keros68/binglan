@@ -22,6 +22,7 @@ public static class TopBarTests
 
     public static void Run()
     {
+        TestCaptionInteraction();
         TestDefaultsAndNormalize();
         TestAppMenuButton();
         TestFrostedScrimRule();
@@ -1567,6 +1568,47 @@ public static class TopBarTests
             singleOverflow, item => item.Bounds, chevronBounds: chevron);
         Assert(filteredWithChevron.Select(item => item.Id).SequenceEqual(["pinned-main"]),
             "仅有单个折叠区图标时，命中已知折叠箭头矩形应被排除，避免点击弹出原生托盘");
+    }
+
+    private static void TestCaptionInteraction()
+    {
+        var state = new TopBarCaptionInteraction();
+        Assert(!state.Update(true, false, false), "中间悬停展开后保持显示");
+        Assert(!state.Update(true, false, false) && !state.IsEngaged, "被动停留不解除窗口标题按钮保护");
+        Assert(state.Update(true, true, false), "悬停后移到浏览器关闭按钮时立即让开");
+        Assert(state.Update(true, true, false), "指针仍在标题按钮区时保持让位");
+        Assert(!state.Update(true, false, false), "沿顶边滑回安全区域后允许正常停留唤出");
+        long? revealSince = null;
+        Assert(!TopBarRevealRules.ShouldTriggerRevealAfterDwell(true, true, false, ref revealSince, false, 1000),
+            "返回安全顶边后从头等待，避免立刻闪现");
+        Assert(!TopBarRevealRules.ShouldTriggerRevealAfterDwell(true, true, false, ref revealSince, false, 1200),
+            "不足正常唤出延迟时保持收起");
+        Assert(TopBarRevealRules.ShouldTriggerRevealAfterDwell(true, true, false, ref revealSince, false, 1350),
+            "正常停留后重新展开");
+        Assert(state.Update(true, true, false), "重新展开后仍保护标题按钮");
+        state.Update(false, false, false);
+        Assert(!state.IsEngaged, "移开后清除本次使用意图");
+        state.Engage();
+        Assert(!state.Update(true, true, false), "主动操作控件后可直接使用右侧模块");
+        state.Reset();
+        Assert(!state.Update(true, true, true), "菜单或浮层打开期间不因右上角避让而中断操作");
+        state.Reset();
+        Assert(state.Update(true, true, false), "新窗口或布局变更后恢复按钮避让");
+
+        var secondaryBar = new PixelRect(-2560, -1440, 0, -1400);
+        var secondaryWindow = new PixelRect(-2560, -1440, -320, 0);
+        var span = TopBarRevealRules.ComputeCaptionButtonExclusion(secondaryWindow, secondaryBar, 240);
+        Assert(span == (-560, -320), "负坐标副屏150%缩放按实际窗口右缘避让");
+        Assert(!TopBarRevealRules.IsInRevealZone(-330, -1440, secondaryBar, 3, span), "副屏关闭按钮不触发顶栏");
+        Assert(TopBarRevealRules.IsInRevealZone(-100, -1440, secondaryBar, 3, span), "副屏窗口右侧未覆盖区域仍可正常唤出");
+        Assert(TopBarRevealRules.CaptionSafeBounds(new PixelRect(0, 0, 1920, 32), (1760, 1920))
+            == new PixelRect(0, 0, 1760, 32), "右端按钮区外的连续区域供完整模块排布");
+        Assert(TopBarRevealRules.CaptionSafeBounds(secondaryBar, span)
+            == new PixelRect(-2560, -1440, -560, -1400), "副屏按窗口实际右缘保留较大的左侧区域");
+        Assert(TopBarRevealRules.CaptionSafeBounds(new PixelRect(0, 0, 1920, 32), (400, 560))
+            == new PixelRect(560, 0, 1920, 32), "窗口标题按钮位于屏幕中部时可使用右侧更大的连续区域");
+        Assert(TopBarRevealRules.CaptionSafeBounds(secondaryBar, null) == secondaryBar,
+            "没有重叠窗口时使用完整顶栏");
     }
 
     [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]

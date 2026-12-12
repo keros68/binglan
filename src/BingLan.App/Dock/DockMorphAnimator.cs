@@ -29,7 +29,7 @@ internal sealed class DockMorphAnimator
 {
     private readonly Border _surface;
     private readonly ScaleTransform _scale = new(1, 1);
-    private readonly DockFrameDiagnostics? _frames;
+    private readonly DockFrameDiagnostics _frames;
     private DockMorphKind _active;
     // Replacing or removing an animation clock still raises its Completed, so every
     // completion is tagged with the flight it belongs to; stale ones are ignored.
@@ -39,10 +39,7 @@ internal sealed class DockMorphAnimator
     {
         _surface = surface;
         surface.RenderTransform = _scale;
-        if (DockFrameDiagnostics.CanStart)
-        {
-            _frames = new DockFrameDiagnostics(() => _scale.ScaleX);
-        }
+        _frames = new DockFrameDiagnostics(() => _scale.ScaleX);
     }
 
     /// <summary>Raised once when a collapse flight finishes; the owner hides the window then.</summary>

@@ -147,6 +147,7 @@ public static class SettingsFoldRules
         ["DockLauncherButtonCheckBox"] = DockAdvancedFold,
         ["DockShowDesktopButtonCheckBox"] = DockAdvancedFold,
         ["DockTaskViewButtonCheckBox"] = DockAdvancedFold,
+        ["DockRecentWindowsButtonCheckBox"] = DockAdvancedFold,
         ["DockQuickSettingsButtonCheckBox"] = DockAdvancedFold,
         ["DockControlCenterButtonRow"] = DockAdvancedFold,
         ["DockControlCenterButtonCheckBox"] = DockAdvancedFold,

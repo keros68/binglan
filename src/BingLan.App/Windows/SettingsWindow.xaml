@@ -561,7 +561,7 @@
                         <StackPanel>
                             <TextBlock Style="{StaticResource PageTitleStyle}" Text="桌面模块"/>
                             <TextBlock x:Name="ComponentsPageSubtitle" Style="{StaticResource PageSubtitleStyle}"
-                                       Text="卡片上直接开关，点击进入详细设置。"/>
+                                       Text="右键桌面卡片标题栏，选择“新建”也可添加收纳盒。"/>
                         </StackPanel>
                         <StackPanel x:Name="ComponentCreationButtons" Grid.Column="1" VerticalAlignment="Center" Orientation="Horizontal">
                             <Button x:Name="AddTodoButton" AutomationProperties.Name="新建待办便签" Click="AddTodo_Click">
@@ -1884,6 +1884,9 @@
                                     </local:SettingsRow>
                                     <local:SettingsRow Header="任务视图按钮" local:SettingsSearch.Keywords="任务视图 虚拟桌面 Win+Tab">
                                         <CheckBox x:Name="DockTaskViewButtonCheckBox" AutomationProperties.Name="显示任务视图按钮" Style="{StaticResource ToggleSwitchStyle}" Checked="DockSetting_Changed" Unchecked="DockSetting_Changed"/>
+                                    </local:SettingsRow>
+                                    <local:SettingsRow Header="最近窗口按钮" Description="点击后预览并切换最近使用的窗口，最多显示 6 个。" local:SettingsSearch.Keywords="最近窗口 应用切换 窗口预览 台前调度">
+                                        <CheckBox x:Name="DockRecentWindowsButtonCheckBox" AutomationProperties.Name="显示最近窗口按钮" Style="{StaticResource ToggleSwitchStyle}" Checked="DockSetting_Changed" Unchecked="DockSetting_Changed"/>
                                     </local:SettingsRow>
                                     <local:SettingsRow Header="快速设置按钮" local:SettingsSearch.Keywords="快速设置 音量 网络 蓝牙">
                                         <CheckBox x:Name="DockQuickSettingsButtonCheckBox" AutomationProperties.Name="显示快速设置按钮" Style="{StaticResource ToggleSwitchStyle}" Checked="DockSetting_Changed" Unchecked="DockSetting_Changed"/>

@@ -34,14 +34,14 @@ public static class DockEdgeWording
         ? "入口按钮、缩放与放大强度、距底高度、唤出与最大化行为及隐藏应用"
         : "入口按钮、缩放与放大强度、距边缘距离、唤出与最大化行为及隐藏应用";
 
-    public static string GapHeader(DockEdge edge) => edge == DockEdge.Bottom ? "距底部高度" : "距屏幕边缘距离";
+    public static string GapHeader(DockEdge edge) => edge == DockEdge.Bottom ? "底部留白" : "距屏幕边缘距离";
 
     public static string GapDescription(DockEdge edge) => edge == DockEdge.Bottom
-        ? "Dock 底边到屏幕底边的距离；任务栏常显时从任务栏上沿算起"
+        ? "始终显示时，从留白中分出最多 6 DIP 作为窗口与 Dock 的间距。智能隐藏时，留白全部位于 Dock 下方。"
         : $"Dock 到屏幕{Border(edge)}的距离；任务栏常显时不含任务栏占用的部分";
 
     public static string GapAutomationName(DockEdge edge) => edge == DockEdge.Bottom
-        ? "Dock 距底部高度"
+        ? "Dock 底部留白"
         : "Dock 距屏幕边缘距离";
 
     public static string MaximizeReleaseHeader(DockEdge edge) => $"最大化窗口时临时隐藏并释放{Side(edge)}空间";

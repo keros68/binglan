@@ -27,7 +27,7 @@ internal sealed record WindowCommandResult(
     internal static WindowCommandResult TrayRevealFailed(
         string displayName,
         IReadOnlySet<uint>? directTrayProcessIds = null) =>
-        new(false, TrayAppRevealRules.FormatTrayHotkeyHint(displayName),
+        new(false, TrayAppRevealRules.FormatTrayRevealHint(displayName),
             OpenTrayRecommended: true,
             DirectTrayProcessIds: directTrayProcessIds);
 }
@@ -709,9 +709,8 @@ internal static class WindowCommandService
     }
 
     // Apps like WeChat and QQ close to the tray with hidden windows that must not be force-shown
-    // from outside, and re-launching their exe spawns a new login panel. Single-instance tray
-    // residency uses the app's own reveal hotkey; multi-instance tray residency or hotkey failure
-    // opens the tray when available so the user can select the intended account.
+    // from outside. Restore a verified instance through its own tray icon; multiple instances
+    // and uncertain process identity are left to the tray panel.
     internal static async Task<WindowCommandResult> RevealOrLaunchAsync(
         DockPinnedApp app,
         uint? preferredProcessId = null,
@@ -733,12 +732,20 @@ internal static class WindowCommandService
         if (targetPid != 0)
         {
             var preferred = await Task.Run(() => ResolveInstanceInfo(targetPid, executablePath));
+            if (cancellationToken.IsCancellationRequested)
+            {
+                return new WindowCommandResult(false, string.Empty);
+            }
             instancePids = preferred.ProcessIds;
             executablePath = TrayAppRevealRules.ResolveRevealExecutable(executablePath, preferred.RootExecutablePath);
             if (TrayAppRevealRules.IsWeChatHelperExecutable(executablePath))
             {
                 var targetExited = instancePids.Count == 0
                     && await Task.Run(() => ReadParentProcessIds([targetPid]) is { Count: 0 });
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    return new WindowCommandResult(false, string.Empty);
+                }
                 return targetExited
                     ? new WindowCommandResult(false, $"{app.DisplayName} 的提醒窗口已关闭", NoLiveWindows: true)
                     : new WindowCommandResult(false, TrayAppRevealRules.FormatChooseTrayInstanceHint(app.DisplayName),
@@ -748,8 +755,7 @@ internal static class WindowCommandService
 
         var cooldownKey = executablePath ?? app.AppUserModelId;
         var preventsRelaunch = TrayAppRevealRules.PreventsRelaunchWhenRunning(executablePath);
-        var hotkey = TrayAppRevealRules.HotkeyFor(executablePath);
-        if (!preventsRelaunch && hotkey is null)
+        if (!preventsRelaunch)
         {
             if (launchCooldown is not null && !launchCooldown.TryAcquire(cooldownKey))
             {
@@ -766,8 +772,8 @@ internal static class WindowCommandService
         var processIds = hierarchy.Where(entry => entry.IsIdentityVerified).Select(entry => entry.ProcessId).ToHashSet();
 
         // If a specific flashing instance was targeted (e.g. from the top bar or dock attention),
-        // check all processes belonging to that root instance before falling back to any global
-        // hotkey (an alert may come from a hidden helper process while the main process has a window).
+        // check all processes belonging to that root instance (an alert may come from a hidden
+        // helper process while the main process has a window).
         if (instancePids is not null)
         {
             var preferredShown = FindShownWindow(instancePids);
@@ -796,23 +802,19 @@ internal static class WindowCommandService
             preferredInstanceExited = await Task.Run(() => ReadParentProcessIds(targetPids) is { Count: 0 });
         }
 
-        var ambiguousHotkeyOwner = unresolvedTarget || hierarchy.Any(entry => !entry.IsIdentityVerified);
-        if (!unresolvedTarget && hotkey is not null)
+        if (cancellationToken.IsCancellationRequested)
         {
-            var hotkeyHierarchy = await Task.Run(() => RunningHotkeySharingHierarchy(executablePath!));
-            ambiguousHotkeyOwner |= TrayAppRevealRules.IsSharedHotkeyOwnerAmbiguous(
-                hotkeyHierarchy, instancePids ?? []);
-            if (rootCount > 0)
-            {
-                rootCount = Math.Max(rootCount, TrayAppRevealRules.CountRootInstances(hotkeyHierarchy));
-            }
+            return new WindowCommandResult(false, string.Empty);
         }
-        var canSendHotkey = rootCount == 1 && !ambiguousHotkeyOwner && hotkey is not null && IsHotkeyRegistered(hotkey);
+        var preferredInstanceVerified = instancePids is not null
+            && TrayAppRevealRules.IsVerifiedTargetInstance(hierarchy, instancePids, targetPid);
+        var ambiguousOwner = unresolvedTarget
+            || (!preferredInstanceVerified && hierarchy.Any(entry => !entry.IsIdentityVerified));
         var decision = TrayAppRevealRules.DecideWhenHidden(
-            rootCount, canSendHotkey, targetPid != 0, preferredInstanceExited, ambiguousHotkeyOwner);
+            rootCount, targetPid != 0, preferredInstanceExited, ambiguousOwner, preferredInstanceVerified);
         var directTrayCandidates = instancePids is { Count: > 0 } ? instancePids : processIds;
         var directTrayProcessIds = TrayAppRevealRules.AllowsDirectTrayInvoke(
-            decision, directTrayCandidates.Count, ambiguousHotkeyOwner)
+            decision, directTrayCandidates.Count, ambiguousOwner)
             ? directTrayCandidates
             : null;
         switch (decision)
@@ -825,8 +827,6 @@ internal static class WindowCommandService
                     false,
                     TrayAppRevealRules.FormatMultiInstanceTrayHint(app.DisplayName),
                     OpenTrayRecommended: true);
-            case TrayRevealAction.NotifyHotkeyUnavailable:
-                return WindowCommandResult.TrayRevealFailed(app.DisplayName, directTrayProcessIds);
             case TrayRevealAction.NotifyTargetUnavailable:
                 return new WindowCommandResult(false, $"{app.DisplayName} 的提醒窗口已关闭", NoLiveWindows: true);
             case TrayRevealAction.LaunchNewProcess:
@@ -841,28 +841,20 @@ internal static class WindowCommandService
         {
             return new WindowCommandResult(false, string.Empty);
         }
-        if (hotkey is null || !ShellSurfaceNativeMethods.SendChord(ModifierKeysOf(hotkey), (ushort)hotkey.VirtualKey))
+        if (directTrayProcessIds is not null)
         {
-            return WindowCommandResult.TrayRevealFailed(app.DisplayName, directTrayProcessIds);
-        }
-
-        var deadline = Environment.TickCount64 + (long)TrayAppRevealRules.RevealTimeout.TotalMilliseconds;
-        while (Environment.TickCount64 < deadline)
-        {
-            try
-            {
-                await Task.Delay(100, cancellationToken);
-            }
-            catch (OperationCanceledException)
+            var woke = await Tray.TrayReader.TryInvokeUniqueByProcessIdsAsync(directTrayProcessIds, cancellationToken);
+            if (cancellationToken.IsCancellationRequested)
             {
                 return new WindowCommandResult(false, string.Empty);
             }
-            if (FindShownWindow(instancePids ?? processIds) != 0)
+            RuntimeDiagnostics.Record("Dock.Wake",
+                $"target={Path.GetFileName(executablePath)} path=DirectTray pids={directTrayProcessIds.Count} result={(woke ? "ok" : "fallback")}");
+            if (woke)
             {
                 return new WindowCommandResult(true, $"已唤回 {app.DisplayName}");
             }
         }
-
         return WindowCommandResult.TrayRevealFailed(app.DisplayName, directTrayProcessIds);
     }
 
@@ -1238,7 +1230,7 @@ internal static class WindowCommandService
         }
     }
 
-    private static bool IsLiveFocusWindow(TrackedWindow window)
+    internal static bool IsLiveFocusWindow(TrackedWindow window)
     {
         var handle = window.Handle;
         if (handle == 0 || !DockNativeMethods.IsWindow(handle)
@@ -1445,32 +1437,6 @@ internal static class WindowCommandService
             path => DockQuitRules.MatchesExecutableOrVersionSibling(executablePath, path));
     }
 
-    private static List<ProcessHierarchyEntry> RunningHotkeySharingHierarchy(string executablePath)
-    {
-        var names = TrayAppRevealRules.HotkeySharingProcessNames(executablePath);
-        if (names.Count == 0)
-        {
-            return [];
-        }
-
-        var ids = new HashSet<uint>();
-        foreach (var name in names)
-        {
-            foreach (var process in Process.GetProcessesByName(name))
-            {
-                using (process)
-                {
-                    // Session and image are verified against the fresh process snapshot.
-                    // A matching name whose identity cannot be read still makes the hotkey ambiguous.
-                    ids.Add((uint)process.Id);
-                }
-            }
-        }
-
-        return ReadRunningProcessHierarchy(ids, path =>
-            names.Contains(Path.GetFileNameWithoutExtension(path), StringComparer.OrdinalIgnoreCase));
-    }
-
     private static List<ProcessHierarchyEntry> ReadRunningProcessHierarchy(
         HashSet<uint> ids, Func<string, bool> matchesExecutable)
     {
@@ -1598,12 +1564,14 @@ internal static class WindowCommandService
                 }
                 catch (Exception exception) when (exception is Win32Exception or InvalidOperationException)
                 {
+                    // Keep unreadable candidates until a fresh process snapshot confirms exit.
+                    ids.Add((uint)process.Id);
                     continue;
                 }
 
                 var candidatePath = WindowCatalog.ExecutablePathOf((uint)process.Id);
-                if (!string.IsNullOrWhiteSpace(candidatePath)
-                    && DockQuitRules.MatchesExecutableOrVersionSibling(normalizedTarget, candidatePath))
+                if (string.IsNullOrWhiteSpace(candidatePath)
+                    || DockQuitRules.MatchesExecutableOrVersionSibling(normalizedTarget, candidatePath))
                 {
                     ids.Add((uint)process.Id);
                 }
@@ -1642,34 +1610,6 @@ internal static class WindowCommandService
 
         return SelectBestWindow(candidates).Handle;
     }
-
-    // A free combination means the app has no such hotkey now; sending it then would
-    // reach whatever window is in front instead.
-    private static bool IsHotkeyRegistered(TrayRevealHotkey hotkey)
-    {
-        if (!TopBarNativeMethods.RegisterHotKey(0, ProbeHotkeyId, hotkey.Modifiers | TopBarNativeMethods.ModNoRepeat, hotkey.VirtualKey))
-        {
-            return true;
-        }
-        TopBarNativeMethods.UnregisterHotKey(0, ProbeHotkeyId);
-        return false;
-    }
-
-    private static ushort[] ModifierKeysOf(TrayRevealHotkey hotkey)
-    {
-        var keys = new List<ushort>();
-        if ((hotkey.Modifiers & TopBarSearchRules.ModifierControl) != 0) keys.Add(VkControl);
-        if ((hotkey.Modifiers & TopBarSearchRules.ModifierAlt) != 0) keys.Add(VkMenu);
-        if ((hotkey.Modifiers & TopBarSearchRules.ModifierShift) != 0) keys.Add(VkShift);
-        if ((hotkey.Modifiers & TopBarSearchRules.ModifierWindows) != 0) keys.Add(VkLeftWindows);
-        return [.. keys];
-    }
-
-    private const int ProbeHotkeyId = 0x7A11;
-    private const ushort VkShift = 0x10;
-    private const ushort VkControl = 0x11;
-    private const ushort VkMenu = 0x12;
-    private const ushort VkLeftWindows = 0x5B;
 
     private static (string? ExecutablePath, string? WorkingDirectory) ResolveFileLaunch(
         DockItem item,

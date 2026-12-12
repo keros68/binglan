@@ -10,6 +10,15 @@ public readonly record struct TaskbarFullHideDecision(bool Show, bool PanelSessi
 
 public static class TaskbarFullHideRules
 {
+    /// <summary>Attempts every taskbar even when an earlier display needs another recovery attempt.</summary>
+    public static bool ApplyToAll<T>(IReadOnlyList<T> taskbars, Func<T, bool> apply)
+    {
+        var completed = true;
+        for (var index = 0; index < taskbars.Count; index++)
+            completed &= apply(taskbars[index]);
+        return completed;
+    }
+
     public static string? UnavailableReason(bool topBarOn, bool trayOn, bool supported, bool hasTopBar) =>
         !topBarOn ? "开启顶部信息条后可用。"
         : !trayOn ? "开启顶部信息条的托盘模块后可用。"

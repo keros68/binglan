@@ -39,6 +39,7 @@ internal sealed class DockWindowPreviewWindow : Window
     private readonly Window _ownerDock;
     private readonly Action<TrackedWindow> _selectWindow;
     private readonly Action<TrackedWindow> _closeWindow;
+    private bool _allowClose;
     private readonly Action _environmentInvalidated;
     private static readonly ControlTemplate CloseButtonTemplate = CreateCloseButtonTemplate();
     private readonly Border _shellBorder;
@@ -150,8 +151,10 @@ internal sealed class DockWindowPreviewWindow : Window
         PixelRect workAreaPx,
         double dpiScale,
         bool darkSurface,
-        bool frostedGlass)
+        bool frostedGlass,
+        bool allowClose = true)
     {
+        _allowClose = allowClose;
         if (windows.Count == 0)
         {
             HidePreview();
@@ -666,6 +669,7 @@ internal sealed class DockWindowPreviewWindow : Window
         var button = new System.Windows.Controls.Button
         {
             Width = DockPreviewRules.CloseButtonSizeDip,
+            Visibility = _allowClose ? Visibility.Visible : Visibility.Collapsed,
             Height = DockPreviewRules.CloseButtonSizeDip,
             Margin = new Thickness(4, 0, 0, 0),
             VerticalAlignment = VerticalAlignment.Center,
@@ -814,7 +818,7 @@ internal sealed class DockWindowPreviewWindow : Window
                 leftPressedOnCard = true;
                 _activePointerPressCount++;
             }
-            else if (e.ChangedButton == MouseButton.Middle && !middlePressedOnCard)
+            else if (_allowClose && e.ChangedButton == MouseButton.Middle && !middlePressedOnCard)
             {
                 middlePressedOnCard = true;
                 _activePointerPressCount++;

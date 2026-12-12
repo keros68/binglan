@@ -17,9 +17,11 @@ if ($buildsInstaller) {
     $iscc = @(
         (Get-Command ISCC.exe -ErrorAction SilentlyContinue)?.Source,
         "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe",
-        "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+        "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+        "$env:LOCALAPPDATA\Programs\Inno Setup 7\ISCC.exe",
+        "${env:ProgramFiles(x86)}\Inno Setup 7\ISCC.exe"
     ) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
-    if (-not $iscc) { throw "未找到 Inno Setup 6：winget install JRSoftware.InnoSetup --scope user" }
+    if (-not $iscc) { throw "未找到 Inno Setup。可运行 winget install JRSoftware.InnoSetup --scope user 安装。" }
 }
 
 $publish = Join-Path $PSScriptRoot "obj\publish$variant"
@@ -57,6 +59,32 @@ if ($Online) {
     $isccArgs += "/DOnline=1", "/DRuntimeVersion=$runtimeVersion", "/DRuntimeUrl=$($runtime.url)", "/DRuntimeSha256=$runtimeSha256"
 }
 if ($buildsInstaller) {
+    # The online installer can replace a self-contained build. Only the SDK's runtime
+    # assets at their published names and exact hashes may be retired during that switch.
+    $runtimeFiles = @()
+    if ($Online) {
+        $reference = Join-Path $PSScriptRoot ("obj\runtime-" + [guid]::NewGuid().ToString("N"))
+        try {
+            dotnet publish (Join-Path $root "src\BingLan.App\BingLan.App.csproj") -c Release -r win-x64 --self-contained true -p:SatelliteResourceLanguages="zh-Hans%3Ben" -p:Version=$Version -o $reference
+            if ($LASTEXITCODE -ne 0) { throw "无法生成完整包的运行库清单。" }
+            $deps = Get-Content -LiteralPath (Join-Path $reference "BingLan.deps.json") -Raw | ConvertFrom-Json -AsHashtable
+            $runtimeFiles = @(foreach ($library in $deps.targets[$deps.runtimeTarget.name].GetEnumerator()) {
+                if ($library.Key -notmatch '^runtimepack\.Microsoft\.(NETCore|WindowsDesktop)\.App\.Runtime\.win-x64/') { continue }
+                foreach ($type in "native", "runtime") {
+                    foreach ($name in $library.Value[$type].Keys) {
+                        if ($name -notmatch '^[A-Za-z0-9_.-]+\.(dll|exe)$' -or (Test-Path -LiteralPath (Join-Path $publish $name))) { continue }
+                        $sha = (Get-FileHash -LiteralPath (Join-Path $reference $name) -Algorithm SHA256).Hash
+                        "$sha  $name"
+                    }
+                }
+            })
+            if (-not ($runtimeFiles -match '  hostfxr\.dll$')) { throw "运行库清单缺少 hostfxr.dll。" }
+        } finally {
+            if ((Test-Path -LiteralPath $reference) -and (Resolve-Path -LiteralPath $reference).Path -eq $reference) {
+                Remove-Item -Recurse -Force -LiteralPath $reference
+            }
+        }
+    }
     $packageHashes = & {
         foreach ($file in (Get-ChildItem -LiteralPath $publish -File -Recurse)) {
             $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash
@@ -73,6 +101,10 @@ if ($buildsInstaller) {
         "  SetArrayLength(PackageFiles, $($packageHashes.Count));")
     $manifest += for ($i = 0; $i -lt $packageHashes.Count; $i++) {
         "  PackageFiles[$i] := '$($packageHashes[$i].Replace("'", "''"))';"
+    }
+    $manifest += "  SetArrayLength(BundledRuntimeFiles, $($runtimeFiles.Count));"
+    $manifest += for ($i = 0; $i -lt $runtimeFiles.Count; $i++) {
+        "  BundledRuntimeFiles[$i] := '$($runtimeFiles[$i])';"
     }
     $manifest += "end;"
     $manifest | Set-Content -LiteralPath (Join-Path $PSScriptRoot "obj\package-manifest.iss") -Encoding utf8BOM

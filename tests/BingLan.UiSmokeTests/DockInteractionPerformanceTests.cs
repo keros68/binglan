@@ -27,6 +27,7 @@ internal static class DockInteractionPerformanceTests
             var first = Item(1, "First window");
             var second = Item(2, "Second window");
             TestRunningDivider();
+            TestRecentWindows();
             var attention = (DockAttention)typeof(IceBlueDockWindow)
                 .GetField("_attention", PrivateInstance)!.GetValue(dock)!;
             attention.Flashed(1, 1, unread: 3);
@@ -300,6 +301,44 @@ internal static class DockInteractionPerformanceTests
         }
         finally
         {
+            dock.Close();
+        }
+    }
+
+    private static void TestRecentWindows()
+    {
+        var state = new DockState { ShowRecentWindowsButton = true, HoverWindowPreview = false };
+        var dock = new IceBlueDockWindow(state);
+        var target = new Window { Width = 160, Height = 100, ShowActivated = false, ShowInTaskbar = false };
+        var anchor = new Button { Content = "最近窗口" };
+        var owner = new Window { Width = 160, Height = 60, Content = anchor, ShowActivated = false, ShowInTaskbar = false };
+        try
+        {
+            target.Show();
+            owner.Show();
+            var handle = new System.Windows.Interop.WindowInteropHelper(target).Handle;
+            var tracked = new TrackedWindow(handle, (uint)Environment.ProcessId, "测试窗口", null, null, true, false);
+            var apply = Bind<Action<IReadOnlyList<DockItem>>>(dock, "ApplyItems");
+            apply([new DockItem("test", "测试窗口", null, new WindowGroup("test", "测试窗口", [tracked]))]);
+            var recent = (Button)typeof(IceBlueDockWindow).GetField("_recentButton", PrivateInstance)!.GetValue(dock)!;
+            var resolve = Bind<Func<UIElement, DockItem?>>(dock, "ResolvePreviewItem");
+            Check(recent is not null && resolve(recent)?.Group?.Windows.Single() == tracked,
+                "关闭悬停预览后，最近窗口按钮仍能获取当前窗口");
+            using var preview = new DockWindowPreviewController(owner, _ => true, _ => resolve(recent!),
+                item => item.DisplayName, () => DockEdge.Bottom, () => new PixelRect(0, 600, 1000, 660),
+                () => 0, () => new PixelRect(0, 0, 1000, 660), () => 1, () => false, () => false,
+                (_, _) => { }, (_, _) => throw new InvalidOperationException("最近窗口不能关闭应用"));
+            Check(preview.Toggle(anchor) && preview.IsOpen, "点击最近窗口应展示真实窗口预览");
+            Check(preview.Toggle(anchor) && !preview.IsOpen, "再次点击应收起预览");
+            Check(preview.Toggle(anchor), "再次打开预览");
+            target.Close();
+            preview.Refresh();
+            Check(!preview.IsOpen, "窗口关闭后不得保留失效的预览");
+        }
+        finally
+        {
+            owner.Close();
+            if (target.IsVisible) target.Close();
             dock.Close();
         }
     }

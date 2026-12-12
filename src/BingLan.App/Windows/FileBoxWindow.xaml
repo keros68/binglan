@@ -699,7 +699,7 @@
                             BorderThickness="0"
                             FontSize="{StaticResource CardFont.Title}"
                             Content="+"
-                            ToolTip="添加文件、文件夹或桌面项目"
+                            ToolTip="添加文件、文件夹或桌面项目，也可新建收纳盒"
                             Click="AddButton_Click">
                         <Button.ContextMenu>
                             <ContextMenu>

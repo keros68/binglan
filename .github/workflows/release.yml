@@ -77,7 +77,14 @@ jobs:
         shell: pwsh
         run: |
           choco install innosetup -y --no-progress
-          $languages = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\Languages'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $inno = @('Inno Setup 6', 'Inno Setup 7') |
+            ForEach-Object { Join-Path ${env:ProgramFiles(x86)} $_ } |
+            Where-Object { Test-Path -LiteralPath (Join-Path $_ 'ISCC.exe') } |
+            Select-Object -First 1
+          if (-not $inno) { throw '未找到 Inno Setup 编译器。' }
+          $inno >> $env:GITHUB_PATH
+          $languages = Join-Path $inno 'Languages'
           $chinese = Join-Path $languages 'ChineseSimplified.isl'
           if (-not (Test-Path $chinese)) {
             Invoke-WebRequest 'https://raw.githubusercontent.com/jrsoftware/issrc/main/Files/Languages/ChineseSimplified.isl' -OutFile $chinese
@@ -92,6 +99,19 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           pwsh -NoProfile -File installer/build.ps1 -Version $env:BINGLAN_RELEASE_VERSION -Online
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: 验证运行库切换、用户文件保留和安装失败回退
+        shell: pwsh
+        run: |
+          & ISCC.exe "/O$env:RUNNER_TEMP" installer\tests\PackageMaintenance.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $full = (Resolve-Path installer\obj\publish).Path
+          $log = Join-Path $env:RUNNER_TEMP 'PackageMaintenanceTests.log'
+          $test = Start-Process -FilePath (Join-Path $env:RUNNER_TEMP 'PackageMaintenanceTests.exe') -WindowStyle Hidden -Wait -PassThru -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', ('/FullDir="' + $full + '"'), ('/LOG="' + $log + '"'))
+          Select-String -LiteralPath $log -Pattern 'PASS |FAILED '
+          if ($test.ExitCode -ne 0 -or !(Select-String -LiteralPath $log -SimpleMatch 'PASS all runtime hashes verified and user documents preserved' -Quiet)) {
+            throw '安装文件保护测试未完成，请检查测试日志。'
+          }
 
       - name: 生成 SHA256SUMS.txt
         shell: pwsh

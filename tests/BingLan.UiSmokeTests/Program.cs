@@ -3564,8 +3564,9 @@ internal static class Program
             window.EndTitleEdit(commit: false);
             Pump();
             var buttons = FindVisualChildren<Button>(window).ToList();
-            var importButton = buttons.Single(
-                button => Equals(button.ToolTip, "添加文件、文件夹或桌面项目"));
+            var importButton = buttons.Single(button => button.Name == "AddButton");
+            Assert(importButton.ToolTip is string hint && hint.Contains("新建收纳盒", StringComparison.Ordinal)
+                && hint.Contains("添加文件", StringComparison.Ordinal), "加号提示应包含添加文件和新建收纳盒");
             Assert(Equals(importButton.Content, "+"), "桌面分组盒缺少可见导入入口");
             importButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
             Pump();
@@ -3739,8 +3740,7 @@ internal static class Program
                 "失效映射不应提供重命名原文件入口");
 
             var buttons = FindVisualChildren<Button>(window).ToList();
-            var addButton = buttons.Single(
-                button => Equals(button.ToolTip, "添加文件、文件夹或桌面项目"));
+            var addButton = buttons.Single(button => button.Name == "AddButton");
             addButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
             Pump();
             var systemEntryMenu = addButton.ContextMenu!.Items.OfType<MenuItem>()
@@ -7989,6 +7989,16 @@ internal static class Program
                 "关闭后台最大化选项应保存并立即应用");
 
             var quickSettings = Require<CheckBox>(window, "DockQuickSettingsButtonCheckBox");
+            var recent = Require<CheckBox>(window, "DockRecentWindowsButtonCheckBox");
+            Assert(recent.IsChecked == false, "最近窗口按钮应默认关闭");
+            var beforeRecent = dockApplied;
+            recent.IsChecked = true;
+            Pump();
+            Assert(dock.ShowRecentWindowsButton && !dock.ShowTaskViewButton && dockApplied == beforeRecent + 1,
+                "最近窗口按钮应单独开启并立即应用");
+            recent.IsChecked = false;
+            Pump();
+            Assert(!dock.ShowRecentWindowsButton && dockApplied == beforeRecent + 2, "最近窗口按钮应立即关闭");
             Assert(quickSettings.IsChecked == false, "快速设置按钮应默认关闭");
             var beforeQuickSettingsChange = dockApplied;
             quickSettings.IsChecked = true;

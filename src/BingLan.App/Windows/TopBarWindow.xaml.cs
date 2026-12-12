@@ -345,6 +345,12 @@ public sealed partial class TopBarWindow : Window
     private nint _searchPopupOpenedForegroundWindow;
     private bool _searchPopupObservedForeground;
     private long? _revealZoneEnteredTick;
+    private readonly TopBarCaptionInteraction _captionInteraction = new();
+    private (int Left, int Right)? _captionExclusion;
+    private PixelRect? _captionWindowRegion;
+    private PixelRect? _captionSafeScreenBounds;
+    private PixelRect _captionRegionHostBounds;
+    private nint _captionForegroundWindow;
     private bool _smartHideOverlappingWindow;
     private int _moduleMask = -1;
     private string _orderSignature = string.Empty;
@@ -379,6 +385,27 @@ public sealed partial class TopBarWindow : Window
         _screenTarget = screenTarget;
         _ownsGlobalEvents = ownsGlobalEvents;
         InitializeComponent();
+        PreviewMouseMove += (_, _) =>
+        {
+            if (DockNativeMethods.GetCursorPos(out var cursor))
+            {
+                TryYieldToCaptionButtons(cursor.X, cursor.Y);
+            }
+        };
+        PreviewMouseDown += (_, e) =>
+        {
+            if (_captionExclusion is null) return;
+            UpdateForForeground();
+            if (!IsVisible)
+            {
+                e.Handled = true;
+                return;
+            }
+            if (e.ChangedButton == MouseButton.Right || HitTestModule(e.OriginalSource as DependencyObject) is not null)
+            {
+                _captionInteraction.Engage();
+            }
+        };
         SourceInitialized += OnSourceInitialized;
         Closing += OnClosing;
         _maximizeWatcher = new MaximizeStateWatcher(Dispatcher);
@@ -520,6 +547,9 @@ public sealed partial class TopBarWindow : Window
             _autoHide = new DockAutoHideState();
             _smartHideOverlappingWindow = false;
             _revealZoneEnteredTick = null;
+            _captionInteraction.Reset();
+            _captionExclusion = null;
+            ApplyCaptionWindowRegion(null);
             _sampledBackdrop = null;
             _lastAdaptiveDarkInk = null;
         }
@@ -731,6 +761,15 @@ public sealed partial class TopBarWindow : Window
 
     private nint PreventActivation(nint hwnd, int message, nint wParam, nint lParam, ref bool handled)
     {
+        if (message == NativeMethods.WmNcHitTest)
+        {
+            var point = lParam.ToInt64();
+            if (TryYieldToCaptionButtons((short)point, (short)(point >> 16)))
+            {
+                handled = true;
+                return NativeMethods.HtTransparent;
+            }
+        }
         if (message == WmMouseActivate)
         {
             handled = true;
@@ -755,6 +794,59 @@ public sealed partial class TopBarWindow : Window
             }
         }
         return 0;
+    }
+
+    private bool TryYieldToCaptionButtons(int x, int y)
+    {
+        if (_closing || _isChangingVisibilityByApp || !IsVisible || _captionInteraction.IsEngaged
+            || _captionExclusion is not { } span || x < span.Left || x >= span.Right
+            || _appBar is not { IsReserved: false } appBar
+            || !TopBarRevealRules.IsPointerOverBar(x, y, isVisible: true, appBar.Bounds)
+            || !_captionInteraction.Update(true, true, IsMouseCaptureWithin || _menuOpen || _capsuleExpanded
+                || HasAnyOpenFlyout || _searchPopup is not null))
+        {
+            return false;
+        }
+
+        // Yield during native hit testing, before WPF routes a button press to a module.
+        // Windows can already have queued a press for this HWND; PreviewMouseDown still
+        // consumes that last race instead of invoking a module or replaying input.
+        _revealZoneEnteredTick = null;
+        _autoHide.Update(new DockAutoHideInput(true, false, false, false, false, true), DateTimeOffset.UtcNow);
+        HideFromApp();
+        return true;
+    }
+
+    private bool ApplyCaptionWindowRegion(PixelRect? screenBounds)
+    {
+        if (_handle == 0) return screenBounds is null;
+        PixelRect? local = null;
+        var margin = new Thickness();
+        if (screenBounds is { } safe)
+        {
+            if (!safe.HasArea || !DockNativeMethods.GetWindowRect(_handle, out var window)) return false;
+            local = new PixelRect(safe.Left - window.Left, safe.Top - window.Top,
+                safe.Right - window.Left, safe.Bottom - window.Top);
+            var dpi = PresentationSource.FromVisual(this)?.CompositionTarget?.TransformToDevice.M11 ?? 1d;
+            margin = new Thickness(Math.Max(0, safe.Left - window.Left) / dpi, 0,
+                Math.Max(0, window.Right - safe.Right) / dpi, 0);
+        }
+        if (_captionWindowRegion == local && Surface.Margin == margin)
+        {
+            _captionSafeScreenBounds = screenBounds;
+            _captionRegionHostBounds = _appBar?.Bounds ?? default;
+            return true;
+        }
+        if (!NativeMethods.ApplyWindowRegion(_handle, local)) return false;
+        _captionWindowRegion = local;
+        _captionSafeScreenBounds = screenBounds;
+        _captionRegionHostBounds = _appBar?.Bounds ?? default;
+        Surface.Margin = margin;
+        // Lay out complete controls in the safe area before showing the HWND. Keep this
+        // layout during a pointer interaction so a button cannot move between down/up.
+        Surface.UpdateLayout();
+        UpdateSearchHostWidth();
+        return true;
     }
 
     private void RecoverFromShell(bool minimized)
@@ -4763,6 +4855,13 @@ public sealed partial class TopBarWindow : Window
 
         if (_appBar.IsReserved)
         {
+            _captionInteraction.Reset();
+            _captionExclusion = null;
+            if (!ApplyCaptionWindowRegion(null))
+            {
+                HideFromApp();
+                return;
+            }
             if (!_state.ShowAtBottom && !_observedWindowsSeeded)
             {
                 SeedObservedTopWindows();
@@ -4846,22 +4945,58 @@ public sealed partial class TopBarWindow : Window
         var excludedCaptionSpan = captionExclusionPx > 0
             ? TopBarRevealRules.ComputeCaptionButtonExclusion(captionSourceBounds, bounds, captionExclusionPx)
             : null;
+        var interactionActive = IsMouseCaptureWithin || _menuOpen || _capsuleExpanded
+            || HasAnyOpenFlyout || _searchPopup is not null;
+        var retainCaptionLayout = IsVisible && (interactionActive || _captionInteraction.IsEngaged)
+            && _captionRegionHostBounds == bounds && _captionSafeScreenBounds is not null;
+        if (retainCaptionLayout)
+        {
+            excludedCaptionSpan = _captionExclusion;
+        }
+        // Opening a bar-owned popup can briefly replace the underlying foreground window.
+        var captionOwner = interactionActive || foregroundOwnProcess || foregroundWindow == _handle
+            ? _captionForegroundWindow : foregroundWindow;
+        if (_captionForegroundWindow != captionOwner || excludedCaptionSpan != _captionExclusion)
+        {
+            _captionInteraction.Reset();
+            _captionForegroundWindow = captionOwner;
+        }
+        _captionExclusion = excludedCaptionSpan;
+        var safeBounds = retainCaptionLayout ? _captionSafeScreenBounds.GetValueOrDefault(bounds)
+            : TopBarRevealRules.CaptionSafeBounds(bounds, excludedCaptionSpan);
+        if (!ApplyCaptionWindowRegion(safeBounds == bounds ? null : safeBounds))
+        {
+            HideFromApp();
+            return;
+        }
         var pointerOverBar = TopBarRevealRules.IsPointerOverBar(
             cursor.X,
             cursor.Y,
             IsVisible,
-            bounds);
+            safeBounds);
         var inRawRevealZone = TopBarRevealRules.IsInRevealZone(
             cursor.X,
             cursor.Y,
-            revealBounds,
+            revealBounds with { Left = safeBounds.Left, Right = safeBounds.Right },
             IsCapsule ? bounds.Top - revealBounds.Top + revealDepth : revealDepth,
             excludedCaptionSpan,
             BarEdge);
         var nowTick = Environment.TickCount64;
         var leftButtonDown = TopBarNativeMethods.IsKeyCurrentlyDown(TopBarNativeMethods.LeftMouseButton);
+        var yieldToCaption = false;
+        if (excludedCaptionSpan is { } captionSpan)
+        {
+            yieldToCaption = _captionInteraction.Update(
+                TopBarRevealRules.IsPointerOverBar(cursor.X, cursor.Y, isVisible: true, bounds),
+                cursor.X >= captionSpan.Left && cursor.X < captionSpan.Right,
+                interactionActive);
+        }
+        else
+        {
+            _captionInteraction.Reset();
+        }
         var pointerInRevealZone = TopBarRevealRules.ShouldTriggerRevealAfterDwell(
-            inRawRevealZone,
+            inRawRevealZone && !yieldToCaption,
             overlaps,
             IsVisible,
             ref _revealZoneEnteredTick,
@@ -4872,10 +5007,9 @@ public sealed partial class TopBarWindow : Window
             WindowOverlapsDock: overlaps || (leftButtonDown && !IsVisible),
             ForegroundIsFullScreen: trueFullScreen || taskbarOverlaps,
             PointerInRevealZone: pointerInRevealZone,
-            PointerOverDock: pointerOverBar,
-            InteractionActive: IsMouseCaptureWithin || _menuOpen || _capsuleExpanded
-                || HasAnyOpenFlyout || _searchPopup is not null,
-            OverlapIsMaximizedWindow: effectiveZoomed);
+            PointerOverDock: pointerOverBar && !yieldToCaption,
+            InteractionActive: interactionActive,
+            OverlapIsMaximizedWindow: effectiveZoomed || yieldToCaption);
         _autoHide.Update(input, DateTimeOffset.UtcNow);
         var overlappingWhileShown = overlaps && _autoHide.IsShown;
         var overlapStateChanged = overlappingWhileShown != _smartHideOverlappingWindow;

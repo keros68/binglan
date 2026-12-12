@@ -11,6 +11,7 @@ internal sealed class WindowEventWatcher : IDisposable
     private readonly DispatcherTimer _debounceTimer;
     private readonly DispatcherTimer _reconcileTimer;
     private readonly List<BackgroundWinEventPump.WinEventSubscription> _subscriptions = [];
+    private BackgroundWinEventPump.WinEventSubscription? _locationChanges;
     private int _disposed;
     private int _refreshQueued;
     private int _foregroundQueued;
@@ -57,6 +58,22 @@ internal sealed class WindowEventWatcher : IDisposable
         return _subscriptions.Count;
     }
 
+    internal void WatchWindowMoves(bool enabled)
+    {
+        if (!enabled)
+        {
+            _locationChanges?.Dispose();
+            _locationChanges = null;
+        }
+        else if (_disposed == 0)
+        {
+            _locationChanges ??= _pump.Subscribe(
+                DockNativeMethods.EventObjectLocationChange, DockNativeMethods.EventObjectLocationChange,
+                static message => BackgroundWinEventPump.IsTopLevelWindowEvent(message),
+                OnBackgroundWindowEvent);
+        }
+    }
+
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0)
@@ -65,6 +82,7 @@ internal sealed class WindowEventWatcher : IDisposable
         }
         _debounceTimer.Stop();
         _reconcileTimer.Stop();
+        WatchWindowMoves(false);
         foreach (var subscription in _subscriptions)
         {
             subscription.Dispose();

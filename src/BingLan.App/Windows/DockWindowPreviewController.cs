@@ -21,7 +21,7 @@ internal sealed class DockWindowPreviewController : IDisposable
     private static readonly TimeSpan LeaveGrace = TimeSpan.FromMilliseconds(DockPreviewRules.LeaveGraceDelayMs);
 
     private readonly Window _ownerDock;
-    private readonly Func<bool> _isEnabled;
+    private readonly Func<UIElement, bool> _isEnabled;
     private readonly Func<UIElement, DockItem?> _resolveItem;
     private readonly Func<DockItem, string> _resolveDisplayName;
     private readonly Func<DockEdge> _edge;
@@ -42,16 +42,17 @@ internal sealed class DockWindowPreviewController : IDisposable
     private UIElement? _activeAnchor;
     private UIElement? _toolTipSuppressed;
     private bool _toolTipWasEnabled;
-    private nint[] _activeHandles = [];
+    private (nint Handle, uint ProcessId)[] _activeHandles = [];
     private DateTimeOffset _lastPointerInside;
     private int _watchTick;
     private int _fastRefreshTicks;
     private bool _watchingInput;
+    private bool _switchOnly;
     private bool _disposed;
 
     internal DockWindowPreviewController(
         Window ownerDock,
-        Func<bool> isEnabled,
+        Func<UIElement, bool> isEnabled,
         Func<UIElement, DockItem?> resolveItem,
         Func<DockItem, string> resolveDisplayName,
         Func<DockEdge> edge,
@@ -115,7 +116,7 @@ internal sealed class DockWindowPreviewController : IDisposable
 
     internal void Hover(UIElement anchor)
     {
-        if (_disposed || !_ownerDock.IsVisible || !_isEnabled())
+        if (_disposed || !_ownerDock.IsVisible || !_isEnabled(anchor))
         {
             return;
         }
@@ -147,6 +148,16 @@ internal sealed class DockWindowPreviewController : IDisposable
         _hoverTimer.Start();
     }
 
+    internal bool Toggle(UIElement anchor)
+    {
+        var dismiss = ReferenceEquals(_activeAnchor, anchor) && IsOpen;
+        Close();
+        if (dismiss) return true;
+        _pendingAnchor = anchor;
+        ShowPendingAnchor(explicitRequest: true);
+        return IsOpen;
+    }
+
     internal void HoverNonPreviewAnchor()
     {
         if (_disposed)
@@ -169,7 +180,7 @@ internal sealed class DockWindowPreviewController : IDisposable
             return;
         }
 
-        if (!_isEnabled() || !_ownerDock.IsVisible || _activeAnchor is null || !_activeAnchor.IsVisible)
+        if (!_ownerDock.IsVisible || _activeAnchor is null || !_activeAnchor.IsVisible || !_isEnabled(_activeAnchor))
         {
             Close();
             return;
@@ -182,18 +193,14 @@ internal sealed class DockWindowPreviewController : IDisposable
             return;
         }
 
-        var liveWindows = item.Group.Windows
-            .Where(window => DockNativeMethods.IsWindow(window.Handle)
-                && DockNativeMethods.IsWindowVisible(window.Handle)
-                && !NativeMethods.IsWindowCloaked(window.Handle))
-            .ToArray();
+        var liveWindows = LiveWindows(item.Group, _switchOnly);
         if (!DockPreviewRules.ShouldKeepPreviewOpenAfterClose(liveWindows.Length))
         {
             Close();
             return;
         }
 
-        var nextHandles = liveWindows.Select(window => window.Handle).ToArray();
+        var nextHandles = liveWindows.Select(window => (window.Handle, window.ProcessId)).ToArray();
         if (!nextHandles.SequenceEqual(_activeHandles))
         {
             if (_window is { HasActivePointerPress: true })
@@ -212,6 +219,7 @@ internal sealed class DockWindowPreviewController : IDisposable
         _pendingAnchor = null;
         _activeAnchor = null;
         _activeHandles = [];
+        _switchOnly = false;
         _fastRefreshTicks = 0;
         DetachInputHook();
         _window?.HidePreview();
@@ -231,12 +239,12 @@ internal sealed class DockWindowPreviewController : IDisposable
         _window = null;
     }
 
-    private void ShowPendingAnchor()
+    private void ShowPendingAnchor(bool explicitRequest = false)
     {
         _hoverTimer.Stop();
         var anchor = _pendingAnchor;
         _pendingAnchor = null;
-        if (_disposed || anchor is null || !_isEnabled() || !_ownerDock.IsVisible || !anchor.IsVisible)
+        if (_disposed || anchor is null || !_isEnabled(anchor) || !_ownerDock.IsVisible || !anchor.IsVisible)
         {
             if (!IsOpen)
             {
@@ -245,7 +253,7 @@ internal sealed class DockWindowPreviewController : IDisposable
             return;
         }
 
-        if (!IsPointerOverAnchor(anchor))
+        if (!explicitRequest && !IsPointerOverAnchor(anchor))
         {
             if (!IsOpen)
             {
@@ -264,19 +272,22 @@ internal sealed class DockWindowPreviewController : IDisposable
             return;
         }
 
-        var liveWindows = item.Group.Windows
-            .Where(window => DockNativeMethods.IsWindow(window.Handle)
-                && DockNativeMethods.IsWindowVisible(window.Handle)
-                && !NativeMethods.IsWindowCloaked(window.Handle))
-            .ToArray();
+        var liveWindows = LiveWindows(item.Group, explicitRequest);
         if (!DockPreviewRules.ShouldKeepPreviewOpenAfterClose(liveWindows.Length))
         {
             Close();
             return;
         }
 
+        _switchOnly = explicitRequest;
         PresentAnchor(anchor, item, liveWindows);
     }
+
+    // Recent windows are freshly validated before applying the six-window limit in ResolvePreviewItem.
+    private static TrackedWindow[] LiveWindows(WindowGroup group, bool recent) =>
+        recent && group.Windows is TrackedWindow[] selected
+            ? selected
+            : group.Windows.Where(WindowCommandService.IsLiveFocusWindow).ToArray();
 
     private void PresentAnchor(UIElement anchor, DockItem item, TrackedWindow[] liveWindows)
     {
@@ -314,7 +325,7 @@ internal sealed class DockWindowPreviewController : IDisposable
 
         SuppressToolTip(anchor);
         _activeAnchor = anchor;
-        _activeHandles = liveWindows.Select(window => window.Handle).ToArray();
+        _activeHandles = liveWindows.Select(window => (window.Handle, window.ProcessId)).ToArray();
         _lastPointerInside = DateTimeOffset.UtcNow;
         _watchTick = 0;
 
@@ -330,7 +341,8 @@ internal sealed class DockWindowPreviewController : IDisposable
             workAreaPx,
             dpiScale,
             _isDarkSurface(),
-            _isFrostedGlass());
+            _isFrostedGlass(),
+            allowClose: !_switchOnly);
 
         if (_window.IsShowing)
         {
@@ -355,7 +367,7 @@ internal sealed class DockWindowPreviewController : IDisposable
 
     private void OnWindowCloseRequested(TrackedWindow window)
     {
-        if (_disposed || !IsOpen)
+        if (_disposed || !IsOpen || _switchOnly)
         {
             return;
         }
@@ -377,7 +389,7 @@ internal sealed class DockWindowPreviewController : IDisposable
             return;
         }
 
-        if (!_isEnabled() || !_ownerDock.IsVisible || _activeAnchor is null || !_activeAnchor.IsVisible)
+        if (!_ownerDock.IsVisible || _activeAnchor is null || !_activeAnchor.IsVisible || !_isEnabled(_activeAnchor))
         {
             Close();
             return;

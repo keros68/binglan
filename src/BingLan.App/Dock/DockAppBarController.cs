@@ -136,6 +136,9 @@ internal sealed class DockAppBarController : IDisposable
 
     internal bool IsReserved => _reservation.IsRegistered;
 
+    internal string DescribeLayout() =>
+        $"{_edge} 位置={Describe(Bounds)} 预留={(IsReserved ? Describe(_reservedStrip) : "无")} 恢复中={IsRecovering}";
+
     internal bool IsFullScreenDetected => _fullScreenDetected;
 
     internal bool IsRecovering => _explorerRecovering || _transientRecovering;
@@ -388,7 +391,7 @@ internal sealed class DockAppBarController : IDisposable
                 _edge,
                 contentLength,
                 thicknessPixels,
-                edgeGapPixels);
+                FloatingDockGeometry.OuterGapPixels(_edge, IsReserved, edgeGapPixels, _monitor.Dpi));
 
             var placement = _floatingOverride ?? Bounds;
             var overflowPixels = _overflowDip > 0d

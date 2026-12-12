@@ -9,6 +9,7 @@ internal static class TaskbarFixTests
 {
     internal static void Run()
     {
+        TestTaskbarBatchRecoveryContinuesAcrossDisplays();
         TestStuckRectsClearAutoHideBit();
         TestStoredAutoHideCleanupMarker();
         TestXamlGuardPreInjectionAndStabilityWindow();
@@ -24,6 +25,45 @@ internal static class TaskbarFixTests
         TestXamlGuardTransientNullStartTimeDoesNotFalseTrip();
         TestXamlGuardNotExportedInTheme();
         TestXamlGuardStartupLazyFingerprintPolicyAndPendingTrip();
+    }
+
+    private static void TestTaskbarBatchRecoveryContinuesAcrossDisplays()
+    {
+        var displays = new[] { "primary", "secondary", "third" };
+        var pending = displays.ToHashSet();
+        var visited = new List<string>();
+        var firstReady = false;
+        bool Restore(string display)
+        {
+            visited.Add(display);
+            if (display == "primary" && !firstReady) return false;
+            pending.Remove(display);
+            return true;
+        }
+
+        Check(!TaskbarFullHideRules.ApplyToAll(displays, Restore), "首屏恢复失败时整批不能报告成功");
+        Check(visited.SequenceEqual(displays), "首屏失败仍必须尝试其余两屏");
+        Check(pending.SetEquals(["primary"]), "次屏和第三屏恢复成功后不继续保留遮罩");
+
+        firstReady = true;
+        visited.Clear();
+        Check(TaskbarFullHideRules.ApplyToAll(displays, Restore) && pending.Count == 0,
+            "下轮首屏恢复后整批应成功");
+        Check(visited.SequenceEqual(displays), "重试仍覆盖所有当前屏幕");
+
+        var fallback = new List<string>();
+        visited.Clear();
+        Check(!TaskbarFullHideRules.ApplyToAll(displays, display =>
+        {
+            visited.Add(display);
+            if (display == "secondary") return false;
+            fallback.Add(display);
+            return true;
+        }), "中间屏仍有本应用遮罩时应保留恢复状态");
+        Check(visited.SequenceEqual(displays) && fallback.SequenceEqual(["primary", "third"]),
+            "失败屏前后的安全隐藏回退均需保留");
+        Check(TaskbarFullHideRules.ApplyToAll(Array.Empty<string>(), _ => throw new InvalidOperationException()),
+            "没有当前任务栏时不执行窗口操作");
     }
 
     private static void TestStuckRectsClearAutoHideBit()

@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO;
 using System.Windows.Media;
+using BingLan.App.Services;
 
 namespace BingLan.App.Dock;
 
@@ -18,7 +19,8 @@ internal sealed class DockFrameDiagnostics(Func<double> readScale)
     private double _maxScale;
     private bool _subscribed;
 
-    internal static bool CanStart => Deadline != 0 && Stopwatch.GetTimestamp() < Deadline;
+    private static bool TraceFileEnabled => Deadline != 0 && Stopwatch.GetTimestamp() < Deadline;
+    private static bool CanStart => RuntimeDiagnostics.IsDetailedRecordingEnabled || TraceFileEnabled;
 
     internal void Begin(string action, bool useOwnRendering)
     {
@@ -59,7 +61,7 @@ internal sealed class DockFrameDiagnostics(Func<double> readScale)
         }
 
         var now = Stopwatch.GetTimestamp();
-        if (now >= Deadline)
+        if (!CanStart)
         {
             Finish(completed: false);
             return;
@@ -92,7 +94,7 @@ internal sealed class DockFrameDiagnostics(Func<double> readScale)
         _intervals = null;
 
         var now = Stopwatch.GetTimestamp();
-        var status = now >= Deadline ? "expired" : completed ? "completed" : "interrupted";
+        var status = !CanStart ? "expired" : completed ? "completed" : "interrupted";
         var endScale = readScale();
         var frameCount = _lastTicks == 0 ? 0 : intervals.Count + 1;
         var elapsedMs = Stopwatch.GetElapsedTime(_startTicks, now).TotalMilliseconds;
@@ -112,6 +114,9 @@ internal sealed class DockFrameDiagnostics(Func<double> readScale)
         var over50 = intervals.Count(ms => ms > 50d);
         var line = FormattableString.Invariant(
             $"{DateTimeOffset.UtcNow:O} action={action} status={status} frames={frameCount} elapsedMs={elapsedMs:F2} p95Ms={p95:F2} maxMs={max:F2} over33Ms={over33} over50Ms={over50} startScale={startScale:F4} minRenderedScale={minScale:F4} maxRenderedScale={maxScale:F4} endScale={endScale:F4}");
+        RuntimeDiagnostics.RecordDetail("Dock.Frames", line);
+        if (!TraceFileEnabled && status != "expired") return;
+        if (Deadline == 0) return;
         var path = Path.Combine(Path.GetTempPath(), $"BingLan-Dock-Frames-{Environment.ProcessId}.log");
         try
         {
