@@ -410,6 +410,13 @@ public sealed class DockAttention
 /// </summary>
 public static class AttentionFlashRules
 {
+    // A hidden notification window has no meaningful screen coordinates. Use only the
+    // process's actual windows in this Dock, never a shared pin or a shared host process.
+    public static bool HasLocalMessageTarget(IReadOnlyList<DockItem> items, uint processId) =>
+        processId != 0 && items.Any(item => item.Group is { } group
+            && group.Windows.Any(window => window.ProcessId == processId
+                && EffectiveProcessId(processId, window.ExecutablePath) != 0));
+
     /// <summary>
     /// Dedicated desktop apps share their process across visible and hidden message windows;
     /// <c>ApplicationFrameHost.exe</c> and WSLg's <c>msrdc.exe</c> host unrelated windows in one

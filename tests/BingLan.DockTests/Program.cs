@@ -1026,8 +1026,13 @@ static void TestMonitorWindowGrouping()
     Assert(main.Take(3).Select(item => item.Pinned).SequenceEqual(pinned)
         && other.Take(3).Select(item => item.Pinned).SequenceEqual(pinned), "固定应用、文件夹和文件应在每屏共享");
 
+    Assert(AttentionFlashRules.HasLocalMessageTarget(other, editor.ProcessId)
+        && !AttentionFlashRules.HasLocalMessageTarget(main, editor.ProcessId),
+        "隐藏消息窗口应按同进程的实际窗口归属屏幕");
     snapshot[0] = first with { MonitorHandle = 2 };
     var moved = DockItemComposer.Compose(pinned, WindowGrouping.Group(snapshot, 1), showRunningPinsSeparately: true);
+    Assert(!AttentionFlashRules.HasLocalMessageTarget(moved, first.ProcessId),
+        "共享固定入口不能让其他屏幕的消息在本屏闪烁");
     Assert(moved.Count == 3 && moved.All(item => item.IsPinned && !item.IsRunning && !item.IsInRunningSection),
         "移走最后一个窗口后，原屏应只留固定入口");
     Assert(WindowGrouping.Group(snapshot, 2)[0].Windows.Count == 2, "移入屏应合并同一应用的两个窗口");
