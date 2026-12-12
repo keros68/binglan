@@ -14,6 +14,10 @@ public static class FocusAssistantRules
     public const int MaxCountdownSeconds = 99 * 3600;
     public const int MinIntervalMinutes = 5;
     public const int MaxIntervalMinutes = 180;
+
+    // A local date alone cannot distinguish a clock correction from a temporary rollback.
+    // Keep the last counted date for short reversals, including a two-step date correction.
+    private const int ClockRollbackGraceDays = 2;
     public const int MaxReminders = 8;
 
     /// <summary>Longest reminder name the card can show without ellipsising.</summary>
@@ -293,17 +297,17 @@ public static class FocusAssistantRules
                 ? DateOnly.FromDateTime(now.Date).DayNumber - previous.DayNumber : 1;
             if (elapsed < 0)
             {
-                // A temporary rollback must not count the same day twice. If the clock stays
-                // corrected through midnight, advance from the last observed local date.
-                if (reminder.NextAt > now.AddMinutes(MaxIntervalMinutes))
+                if (reminder.NextAt > NextReminderTime(reminder, now))
                 {
                     reminder.NextAt = null;
                     reminder.AwaitingStart = !reminder.Paused;
                     reminder.StartPromptAt = reminder.AwaitingStart ? MorningPrompt(now, state) : null;
                 }
                 if (reminder.StartPromptAt > now.AddDays(1)) reminder.StartPromptAt = MorningPrompt(now, state);
+                // Rebase a far-future date only once the corrected clock has crossed midnight.
                 if (!DateOnly.TryParseExact(lastObservedDay, "yyyy-MM-dd", CultureInfo.InvariantCulture,
-                        DateTimeStyles.None, out var observed)) continue;
+                        DateTimeStyles.None, out var observed)
+                    || previous.DayNumber - observed.DayNumber <= ClockRollbackGraceDays) continue;
                 elapsed = DateOnly.FromDateTime(now.Date).DayNumber - observed.DayNumber;
             }
             if (elapsed <= 0) continue;
@@ -783,6 +787,7 @@ public static class FocusAssistantRules
         reminder.FiredToday = 0;
         if (clearCheckIns)
         {
+            reminder.DayKey = DayKey(now);
             reminder.TodayCount = 0;
             reminder.CycleDayIndex = 1;
         }

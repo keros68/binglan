@@ -22,6 +22,7 @@ internal static class FocusReminderSettlementTests
         AutoStartResumesAfterQuietHours();
         CycleAndWakeUpRules();
         ResumeAcrossQuietHoursAndClockChanges();
+        StagedClockCorrectionPreservesProgress();
         EarlyQuotaAndStopForToday();
     }
 
@@ -117,6 +118,32 @@ internal static class FocusReminderSettlementTests
         Assert(FocusAssistantRules.NextFallsInQuietHours(corrected, daily, At(21, 30))
             && !FocusAssistantRules.NextFallsInQuietHours(corrected, daily, At(7, 30)),
             "开始按钮应按下次到点时间判断静默边界");
+    }
+
+    private static void StagedClockCorrectionPreservesProgress()
+    {
+        var (state, reminder) = Fresh();
+        reminder.CrossDay = true;
+        reminder.CycleDays = 5;
+        reminder.CycleDayIndex = 3;
+        reminder.TodayCount = reminder.FiredToday = 6;
+        var today = At(0, 10);
+        state.QuietHoursEnabled = false;
+        FocusAssistantRules.StartReminder(state, reminder, today);
+        FocusAssistantRules.EnsureDay(state, today.AddHours(-1));
+        Assert(reminder.NextAt is null, "回拨后距到点超过本条间隔时应取消远期排程");
+        FocusAssistantRules.EnsureDay(state, today.AddDays(-2));
+        FocusAssistantRules.EnsureDay(state, today.AddDays(-1));
+        FocusAssistantRules.EnsureDay(state, today.AddDays(1));
+        Assert(reminder.CycleDayIndex == 4 && reminder.TodayCount == 6 && reminder.FiredToday == 6,
+            "分步校正到次日只能前进一天，不得提早结束周期");
+
+        var (dailyState, daily) = Fresh();
+        daily.TodayCount = daily.FiredToday = 6;
+        FocusAssistantRules.EnsureDay(dailyState, today.AddDays(-2));
+        FocusAssistantRules.EnsureDay(dailyState, today.AddDays(-1));
+        FocusAssistantRules.EnsureDay(dailyState, today);
+        Assert(daily.TodayCount == 6 && daily.FiredToday == 6, "分步恢复到当天不得重置今日计数");
     }
 
     private static void EarlyQuotaAndStopForToday()
