@@ -419,7 +419,7 @@ var
   Progress: TOutputProgressWizardPage;
 begin
   Result := False;
-  EventName := 'Local\BingLan.Update.Ready.' + GetSHA256OfString(ExpandConstant('{tmp}') + GetDateTimeString('yyyymmddhhnnsszzz', '', ''));
+  EventName := 'Local\BingLan.Update.Ready.' + GetSHA256OfString(ExpandConstant('{tmp}') + GetDateTimeString('yyyymmddhhnnsszzz', '-', ':'));
   ReadyEvent := CreateEvent(0, True, False, EventName);
   if ReadyEvent = 0 then
   begin
@@ -565,12 +565,18 @@ begin
     exit;
   end;
   InstallSucceeded := True;
+  // An exception in ssPostInstall must not turn an unconfirmed launch into a successful update.
+  UpdateStartupFailed := UpdateAttempted;
   WriteUpdateStatus('files-verified');
-  if ExpandConstant('{param:UPDATE|0}') = '1' then
+  if UpdateAttempted then
   begin
-    if not ReopenAndConfirmUpdate() then
+    try
+      UpdateStartupFailed := not ReopenAndConfirmUpdate();
+    except
+      Log('Update startup check failed: ' + GetExceptionMessage);
+    end;
+    if UpdateStartupFailed then
     begin
-      UpdateStartupFailed := True;
       WriteUpdateStatus('startup-unconfirmed');
       BackupHint := '';
       if UpdateBackupDir <> '' then

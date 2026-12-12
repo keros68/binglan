@@ -66,8 +66,10 @@ if (!$setup.WaitForExit(120000) -or $setup.ExitCode -ne 0) {
     if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -Tail 25 }
     throw "升级未完成，安装程序退出码 $($setup.ExitCode)。"
 }
-if ((Get-Content -LiteralPath (Join-Path $data 'update-status.log') -Raw).Trim() -ne 'startup-confirmed') {
-    throw '未收到新版启动确认。'
+$status = (Get-Content -LiteralPath (Join-Path $data 'update-status.log') -Raw).Trim()
+if ($status -ne 'startup-confirmed') {
+    Select-String -LiteralPath $log -Pattern 'Update outcome|startup|Exception|Error:'
+    throw "未收到新版启动确认，安装状态为 $status。"
 }
 $current = Wait-BingLanDesktop
 if (((Get-Item -LiteralPath $exe).VersionInfo.ProductVersion -split '\+')[0] -ne $version -or
@@ -80,8 +82,9 @@ $reopened = Wait-BingLanDesktop
 Start-Sleep -Seconds 4
 Stop-BingLanDesktop $reopened
 $state = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
-if ($state.SchemaVersion -lt 81 -or !$state.OnboardingCompleted -or $state.Updates.AutoCheck -or
-    '保留这条便签' -notin $state.NoteWidgets.Content -or $document -notin $state.FileBoxes.Items.Path -or
-    !(($state.FocusAssistant.Reminders | Where-Object Name -eq '起身').IntervalMinutes -eq 35) -or
-    (Get-FileHash -LiteralPath $document).Hash -ne $digest) { throw '升级后数据校验失败。' }
+if ($state.SchemaVersion -lt 81 -or !$state.OnboardingCompleted -or $state.Updates.AutoCheck) { throw '升级后设置校验失败。' }
+if ('保留这条便签' -notin $state.NoteWidgets.Content) { throw '升级后便签校验失败。' }
+if ($document -notin $state.FileBoxes.Items.Path) { throw '升级后文件映射校验失败。' }
+if (($state.FocusAssistant.Reminders | Where-Object Name -eq '起身').IntervalMinutes -ne 35) { throw '升级后循环提醒校验失败。' }
+if ((Get-FileHash -LiteralPath $document).Hash -ne $digest) { throw '升级后源文件哈希变化。' }
 Write-Host "PASS v1.2.0 -> $version, startup confirmation, restart, migration and original document"
