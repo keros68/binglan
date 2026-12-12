@@ -1,0 +1,314 @@
+using System.Windows;
+using System.Windows.Media;
+using BingLan.Core.Models;
+using Brush = System.Windows.Media.Brush;
+using Brushes = System.Windows.Media.Brushes;
+using Color = System.Windows.Media.Color;
+using Point = System.Windows.Point;
+using SystemColors = System.Windows.SystemColors;
+
+namespace BingLan.App.Windows;
+
+public partial class WidgetWindowBase
+{
+    internal static (Brush Brush, Thickness Thickness) ResolveSurfaceBorder(
+        WidgetAppearanceState appearance) =>
+        ResolveSurfaceBorder(appearance.BackgroundColor, appearance.BackgroundOpacity);
+
+    internal static (Brush Brush, Thickness Thickness) ResolveSurfaceBorder(
+        string backgroundColor,
+        double backgroundOpacity)
+    {
+        if (AccessibilityThemeManager.IsHighContrastEnabled)
+        {
+            return (SystemColors.WindowTextBrush, new Thickness(1));
+        }
+
+        if (backgroundOpacity <= WidgetAppearanceRules.MinimumBackgroundOpacity + 0.005d)
+        {
+            return (Brushes.Transparent, new Thickness(0));
+        }
+
+        var isDark = ColorContrastRules.RelativeLuminance(backgroundColor) < 0.25d;
+        if (LitRimEnabled && backgroundOpacity >= DesktopStyleRules.MinimumGlassDensity)
+        {
+            // A bright top edge that fades into a faint ice tint around the rest of the card;
+            // drawn inside the border, so neighbouring cards do not glow into each other.
+            var tint = isDark ? Color.FromArgb(0x29, 0x8C, 0xD2, 0xFF) : Color.FromArgb(0x38, 0x1E, 0xA9, 0xFF);
+            var rim = new LinearGradientBrush(
+                new GradientStopCollection
+                {
+                    new(isDark ? Color.FromArgb(0x73, 0xFF, 0xFF, 0xFF) : Colors.White, 0d),
+                    new(tint, 0.18d),
+                    new(tint, 1d)
+                },
+                new Point(0, 0),
+                new Point(0, 1));
+            rim.Freeze();
+            return (rim, new Thickness(1));
+        }
+        var top = (Color)System.Windows.Media.ColorConverter.ConvertFromString(isDark ? "#38FFFFFF" : "#99FFFFFF")!;
+        var bottom = (Color)System.Windows.Media.ColorConverter.ConvertFromString(isDark ? "#18FFFFFF" : "#4DFFFFFF")!;
+        var brush = new LinearGradientBrush(top, bottom, new Point(0, 0), new Point(0, 1));
+        brush.Freeze();
+        return (brush, new Thickness(1));
+    }
+
+    private void RefreshAppearanceBrushes()
+    {
+        if (AccessibilityThemeManager.IsHighContrastEnabled)
+        {
+            SetValue(WidgetBorderBrushPropertyKey, SystemColors.WindowTextBrush);
+            SetValue(WidgetBorderThicknessPropertyKey, new Thickness(1));
+            SetValue(WidgetBackgroundBrushPropertyKey, SystemColors.WindowBrush);
+            SetValue(WidgetHeaderBrushPropertyKey, SystemColors.ControlBrush);
+            SetValue(WidgetTextBrushPropertyKey, SystemColors.WindowTextBrush);
+            SetValue(WidgetSecondaryTextBrushPropertyKey, SystemColors.WindowTextBrush);
+            SetValue(WidgetDisabledTextBrushPropertyKey, SystemColors.WindowTextBrush);
+            SetValue(WidgetDividerBrushPropertyKey, SystemColors.WindowTextBrush);
+            ClearManagedSurfaceOverrides();
+            ApplyEffectiveCardShadow(CardShadow.None);
+            OnAppearanceRefreshed();
+            return;
+        }
+
+        var rendered = DesktopStyleRules.ResolveRenderedCard(WidgetAppearance, _currentStyle);
+        var (borderBrush, borderThickness) = ResolveSurfaceBorder(
+            rendered.BackgroundColor,
+            rendered.BackgroundOpacity);
+        SetValue(WidgetBorderBrushPropertyKey, borderBrush);
+        SetValue(WidgetBorderThicknessPropertyKey, borderThickness);
+        SetValue(
+            WidgetBackgroundBrushPropertyKey,
+            CreateAppearanceBrush(
+                rendered.BackgroundColor,
+                rendered.BackgroundOpacity));
+        SetValue(
+            WidgetHeaderBrushPropertyKey,
+            CreateAppearanceBrush(
+                WidgetAppearance.HeaderColor,
+                WidgetAppearance.HeaderOpacity));
+        SetValue(
+            WidgetTextBrushPropertyKey,
+            CreateAppearanceBrush(WidgetAppearance.TextColor, 1d));
+        SetValue(
+            WidgetSecondaryTextBrushPropertyKey,
+            CreateAppearanceBrush(WidgetAppearance.TextColor, rendered.SecondaryTextAlpha));
+        SetValue(
+            WidgetDisabledTextBrushPropertyKey,
+            CreateAppearanceBrush(WidgetAppearance.TextColor, ColorContrastRules.DisabledTextAlpha));
+        var isClear = rendered.BackgroundOpacity <= WidgetAppearanceRules.MinimumBackgroundOpacity + 0.005d;
+        SetValue(
+            WidgetDividerBrushPropertyKey,
+            isClear ? Brushes.Transparent : CreateAppearanceBrush(WidgetAppearance.TextColor, 0.14d));
+        ApplyRenderedSurfaceOverrides(rendered);
+        ApplyEffectiveCardShadow(rendered.EffectiveShadow);
+        OnAppearanceRefreshed();
+    }
+
+    protected void ApplyRenderedSurfaceOverrides(RenderedCardLook rendered)
+    {
+        if (AccessibilityThemeManager.IsHighContrastEnabled)
+        {
+            ClearManagedSurfaceOverrides();
+            return;
+        }
+
+        var global = DesktopStyleRules.ResolveRenderedCard(_currentStyle);
+        RefreshManagedBrushOverride(
+            ref _managedItemSurfaceBrush,
+            "WidgetItemSurfaceBrush",
+            rendered.ItemSurfaceColor,
+            global.ItemSurfaceColor);
+        RefreshManagedBrushOverride(
+            ref _managedNoteBodySurfaceBrush,
+            "WidgetNoteBodySurfaceBrush",
+            rendered.NoteBodySurfaceColor,
+            global.NoteBodySurfaceColor);
+        RefreshManagedBrushOverride(
+            ref _managedSubtleControlBrush,
+            "WidgetSubtleControlBrush",
+            rendered.SubtleControlColor,
+            global.SubtleControlColor);
+        RefreshManagedBrushOverride(
+            ref _managedControlBrush,
+            "WidgetControlBrush",
+            rendered.ControlColor,
+            global.ControlColor);
+    }
+
+    private void RefreshManagedBrushOverride(
+        ref Brush? managedBrush,
+        string resourceKey,
+        string resolvedColor,
+        string globalColor)
+    {
+        if (Resources.Contains(resourceKey)
+            && !ReferenceEquals(Resources[resourceKey], managedBrush))
+        {
+            return;
+        }
+
+        var parsedResolved = (Color)System.Windows.Media.ColorConverter.ConvertFromString(resolvedColor)!;
+        var matchesAppResource =
+            System.Windows.Application.Current?.TryFindResource(resourceKey) is SolidColorBrush appBrush
+            && appBrush.Color == parsedResolved;
+
+        if (string.Equals(resolvedColor, globalColor, StringComparison.OrdinalIgnoreCase)
+            && matchesAppResource)
+        {
+            ClearManagedBrushOverride(ref managedBrush, resourceKey);
+            return;
+        }
+
+        managedBrush = CreateHexBrush(resolvedColor);
+        Resources[resourceKey] = managedBrush;
+    }
+
+    private void ClearManagedSurfaceOverrides()
+    {
+        ClearManagedBrushOverride(ref _managedItemSurfaceBrush, "WidgetItemSurfaceBrush");
+        ClearManagedBrushOverride(ref _managedNoteBodySurfaceBrush, "WidgetNoteBodySurfaceBrush");
+        ClearManagedBrushOverride(ref _managedSubtleControlBrush, "WidgetSubtleControlBrush");
+        ClearManagedBrushOverride(ref _managedControlBrush, "WidgetControlBrush");
+    }
+
+    private void ClearManagedBrushOverride(ref Brush? managedBrush, string resourceKey)
+    {
+        if (managedBrush is not null
+            && Resources.Contains(resourceKey)
+            && ReferenceEquals(Resources[resourceKey], managedBrush))
+        {
+            Resources.Remove(resourceKey);
+        }
+        managedBrush = null;
+    }
+
+    private static Brush CreateHexBrush(string value)
+    {
+        var color = (Color)System.Windows.Media.ColorConverter.ConvertFromString(value)!;
+        var brush = new SolidColorBrush(color);
+        brush.Freeze();
+        return brush;
+    }
+
+    protected virtual void OnAppearanceRefreshed()
+    {
+    }
+
+    private void AccessibilityThemeManager_HighContrastChanged(object? sender, EventArgs e)
+    {
+        RefreshAppearanceBrushes();
+        RefreshBackdrop();
+    }
+
+    private void RefreshTitleTypography()
+    {
+        var family = InstalledFontCatalog.Resolve(WidgetAppearance.TitleFontFamily);
+        SetValue(WidgetTitleFontFamilyPropertyKey, InstalledFontCatalog.Create(family));
+        SetValue(
+            WidgetTitleFontWeightPropertyKey,
+            WidgetAppearance.TitleFontBold
+                ? FontWeights.Bold
+                : InstalledFontCatalog.WeightOf(family, FontWeights.Normal));
+        SetValue(
+            WidgetTitleFontStylePropertyKey,
+            WidgetAppearance.TitleFontItalic ? FontStyles.Italic : FontStyles.Normal);
+    }
+
+    private static Brush CreateAppearanceBrush(string value, double opacity)
+    {
+        var color = (Color)System.Windows.Media.ColorConverter.ConvertFromString(value)!;
+        color.A = (byte)Math.Round(Math.Clamp(opacity, 0d, 1d) * byte.MaxValue);
+        var brush = new SolidColorBrush(color);
+        brush.Freeze();
+        return brush;
+    }
+
+    protected void ApplyAppearance(WidgetAppearanceState appearance)
+    {
+        WidgetAppearance = appearance;
+        WidgetAppearance.BackgroundColor = WidgetAppearance.BackgroundColor;
+        WidgetAppearance.BackgroundOpacity = WidgetAppearance.BackgroundOpacity;
+        WidgetAppearance.HeaderColor = WidgetAppearance.HeaderColor;
+        WidgetAppearance.HeaderOpacity = WidgetAppearance.HeaderOpacity;
+        WidgetAppearance.TextColor = WidgetAppearance.TextColor;
+        WidgetAppearance.TitleFontFamily = InstalledFontCatalog.Resolve(
+            WidgetAppearance.TitleFontFamily);
+        RefreshAppearanceBrushes();
+        RefreshTitleTypography();
+    }
+
+    public void SetWidgetBackgroundColor(string value)
+    {
+        WidgetAppearance.BackgroundColor = value;
+        RefreshAppearanceBrushes();
+        NotifyAppearanceChanged();
+    }
+
+    public void SetWidgetHeaderColor(string value)
+    {
+        WidgetAppearance.HeaderColor = value;
+        RefreshAppearanceBrushes();
+        NotifyAppearanceChanged();
+    }
+
+    public void SetWidgetBackgroundOpacity(double value)
+    {
+        WidgetAppearance.BackgroundOpacity = value;
+        RefreshAppearanceBrushes();
+        NotifyAppearanceChanged();
+    }
+
+    public void SetWidgetHeaderOpacity(double value)
+    {
+        WidgetAppearance.HeaderOpacity = value;
+        RefreshAppearanceBrushes();
+        NotifyAppearanceChanged();
+    }
+
+    public void SetWidgetTextColor(string value)
+    {
+        WidgetAppearance.TextColor = value;
+        RefreshAppearanceBrushes();
+        NotifyAppearanceChanged();
+    }
+
+    public void SetWidgetTitleFontFamily(string value)
+    {
+        WidgetAppearance.TitleFontFamily = InstalledFontCatalog.Resolve(value);
+        RefreshTitleTypography();
+        NotifyAppearanceChanged();
+    }
+
+    public void SetWidgetTitleFontBold(bool value)
+    {
+        WidgetAppearance.TitleFontBold = value;
+        RefreshTitleTypography();
+        NotifyAppearanceChanged();
+    }
+
+    public void SetWidgetTitleFontItalic(bool value)
+    {
+        WidgetAppearance.TitleFontItalic = value;
+        RefreshTitleTypography();
+        NotifyAppearanceChanged();
+    }
+
+    public void ResetWidgetAppearance()
+    {
+        WidgetAppearance.BackgroundColor = WidgetAppearanceRules.DefaultBackgroundColor;
+        WidgetAppearance.BackgroundOpacity = WidgetAppearanceRules.DefaultBackgroundOpacity;
+        WidgetAppearance.HeaderColor = WidgetAppearanceRules.DefaultHeaderColor;
+        WidgetAppearance.HeaderOpacity = WidgetAppearanceRules.DefaultHeaderOpacity;
+        WidgetAppearance.TextColor = WidgetAppearanceRules.DefaultTextColor;
+        WidgetAppearance.TitleFontFamily = InstalledFontCatalog.Resolve(
+            WidgetAppearanceRules.DefaultTitleFontFamily);
+        WidgetAppearance.TitleFontBold = WidgetAppearanceRules.DefaultTitleFontBold;
+        WidgetAppearance.TitleFontItalic = WidgetAppearanceRules.DefaultTitleFontItalic;
+        WidgetCornerRadius = WidgetAppearanceRules.DefaultCornerRadius;
+        RefreshAppearanceBrushes();
+        RefreshTitleTypography();
+        NotifyAppearanceChanged();
+    }
+}
