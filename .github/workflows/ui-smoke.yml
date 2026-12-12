@@ -24,6 +24,15 @@ jobs:
         id: build
         run: dotnet build BingLan.slnx -c Release
 
+      # 运行器桌面上残留的窗口会让智能隐藏的顶栏和 Dock 让位或收起，测试需要空桌面。
+      - name: 最小化运行器上的其他窗口
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          Get-Process | Where-Object MainWindowHandle -ne 0 | Format-Table Id, ProcessName, MainWindowTitle -AutoSize
+          (New-Object -ComObject Shell.Application).MinimizeAll()
+          Start-Sleep -Seconds 2
+
       - name: WPF UI 烟雾测试
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: dotnet run --project tests/BingLan.UiSmokeTests -c Release --no-build

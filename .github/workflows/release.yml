@@ -64,6 +64,14 @@ jobs:
       - name: Dock 测试
         run: dotnet run --project tests/BingLan.DockTests -c Release --no-build
 
+      # 运行器桌面上残留的窗口会让智能隐藏的顶栏和 Dock 让位或收起，测试需要空桌面。
+      - name: 最小化运行器上的其他窗口
+        shell: pwsh
+        run: |
+          Get-Process | Where-Object MainWindowHandle -ne 0 | Format-Table Id, ProcessName, MainWindowTitle -AutoSize
+          (New-Object -ComObject Shell.Application).MinimizeAll()
+          Start-Sleep -Seconds 2
+
       - name: 便签测试
         run: dotnet run --project tests/BingLan.NoteTests -c Release --no-build
 

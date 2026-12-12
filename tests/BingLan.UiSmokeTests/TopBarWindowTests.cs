@@ -657,6 +657,8 @@ internal static class TopBarWindowTests
             var deadline = Stopwatch.StartNew();
             while (environment.PeripheralAutomaticRefreshes == 0 && deadline.Elapsed < TimeSpan.FromSeconds(7))
             {
+                // Another window can make the smart bar hide; the refresh is promised only while it shows.
+                if (!bar.IsVisible) show(bar);
                 Thread.Sleep(20);
                 pump();
             }
