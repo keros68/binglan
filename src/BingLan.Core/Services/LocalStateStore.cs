@@ -1410,6 +1410,21 @@ public sealed class LocalStateStore
         state.DesktopExperience ??= DesktopExperienceRules.CreateDefault();
         DesktopExperienceRules.Normalize(state.DesktopExperience);
         state.FocusAssistant ??= new FocusAssistantState();
+        // Apply legacy cycle settings before normalization can settle an overnight reminder.
+        if (state.SchemaVersion < 81 && state.FocusAssistant.ExtensionData is { } legacyFocus)
+        {
+            var hasSwitch = legacyFocus.Remove("ReminderCrossDay", out var crossDay)
+                && crossDay.ValueKind is JsonValueKind.True or JsonValueKind.False;
+            var days = 0;
+            var hasDays = legacyFocus.Remove("ReminderCycleDays", out var cycle)
+                && cycle.ValueKind == JsonValueKind.Number && cycle.TryGetInt32(out days);
+            foreach (var reminder in state.FocusAssistant.Reminders ?? [])
+            {
+                if (reminder is null) continue;
+                if (hasSwitch) reminder.CrossDay = crossDay.GetBoolean();
+                if (hasDays) reminder.CycleDays = days;
+            }
+        }
         FocusAssistantRules.Normalize(state.FocusAssistant);
         state.Dock ??= new DockState();
         DockPinRules.Normalize(state.Dock);

@@ -12,6 +12,7 @@ public sealed partial class WidgetCoordinator
     private FocusAlertTone? _focusAlertTone;
     private bool _focusSystemEventsHooked;
     private bool _focusAlertActive;
+    private bool _focusStartPrompt;
     private DateTimeOffset _focusAlertStartedAt = DateTimeOffset.MinValue;
     private FocusWidgetWindow? _focusAlertLiftedWindow;
     private DateTimeOffset _focusAlertLiftUntil = DateTimeOffset.MinValue;
@@ -89,7 +90,12 @@ public sealed partial class WidgetCoordinator
         focusWindow.FocusVisibilityOrLifecycleChanged += () => OnFocusWindowLifecycleChanged(focusWindow);
     }
 
+    // The reminder schedule keeps running while a focus card exists, even hidden (game mode,
+    // full screen, tray): a reminder that comes due then is still fired and logged.
     private bool HasActiveFocusCard() =>
+        _windows.OfType<FocusWidgetWindow>().Any(win => !win.IsClosingOrClosed);
+
+    private bool HasVisibleFocusCard() =>
         _windows.OfType<FocusWidgetWindow>().Any(win => !win.IsClosingOrClosed && win.IsVisible);
 
     private void OnFocusWindowLifecycleChanged(FocusWidgetWindow window)
@@ -103,6 +109,11 @@ public sealed partial class WidgetCoordinator
         {
             StopFocusRuntime(disposing: false);
             return;
+        }
+
+        if (!HasVisibleFocusCard())
+        {
+            EndFocusAlert();
         }
 
         SyncFocusRuntime(advanceClocks: window.IsVisible && !window.IsClosingOrClosed);
@@ -216,7 +227,8 @@ public sealed partial class WidgetCoordinator
             now,
             _focusAlertActive && now - _focusAlertStartedAt < FocusAssistantRules.AlertBreathDuration,
             _focusAlertLiftedWindow is not null,
-            anyEditing);
+            anyEditing,
+            HasVisibleFocusCard());
 
         if (nextInterval is not { } interval)
         {
@@ -243,12 +255,12 @@ public sealed partial class WidgetCoordinator
     private bool AdvanceFocusClocks(DateTimeOffset now)
     {
         var focus = _state.FocusAssistant;
-        FocusAssistantRules.Normalize(focus, now);
+        var changed = focus.PomodoroDayKey != FocusAssistantRules.DayKey(now);
         FocusAssistantRules.EnsureDay(focus, now);
-        FocusAssistantRules.EnsureSchedules(focus, now);
+        changed |= FocusAssistantRules.EnsureSchedules(focus, now);
 
-        var changed = false;
         var alerted = false;
+        var startPrompt = false;
 
         if (focus.CountdownRunning && FocusAssistantRules.CountdownRemaining(focus, now) <= 0)
         {
@@ -264,16 +276,20 @@ public sealed partial class WidgetCoordinator
 
         foreach (var item in focus.Reminders)
         {
+            startPrompt |= FocusAssistantRules.TakeStartPrompt(focus, item, now);
+            var due = item.NextAt;
             if (!FocusAssistantRules.IsReminderDue(focus, item, now))
             {
+                changed |= due != item.NextAt;
                 continue;
             }
             FocusAssistantRules.FireReminder(focus, item, now);
             alerted = true;
         }
 
-        if (alerted)
+        if (alerted || startPrompt)
         {
+            _focusStartPrompt = !alerted;
             StartFocusAlert(now);
             changed = true;
         }
@@ -287,6 +303,12 @@ public sealed partial class WidgetCoordinator
 
     private void StartFocusAlert(DateTimeOffset now)
     {
+        // A hidden card has nothing to breathe or lift; the firing is already in the state.
+        if (!HasVisibleFocusCard())
+        {
+            return;
+        }
+
         _focusAlertActive = true;
         _focusAlertStartedAt = now;
 
@@ -436,7 +458,7 @@ public sealed partial class WidgetCoordinator
             {
                 continue;
             }
-            window.RenderSharedState(_focusAlertActive, _focusAlertStartedAt, now);
+            window.RenderSharedState(_focusAlertActive, _focusAlertStartedAt, now, _focusStartPrompt);
         }
     }
 
@@ -459,19 +481,25 @@ public sealed partial class WidgetCoordinator
             SystemEvents.PowerModeChanged -= OnFocusPowerModeChanged;
         }
 
-        ReleaseActiveFocusAlertLifts();
-        // Hiding the card ends its alert; showing it again later must not bring back a stale one.
-        _focusAlertActive = false;
-
         if (disposing)
         {
+            ReleaseActiveFocusAlertLifts();
+            _focusAlertActive = false;
             _focusAlertTone?.Dispose();
             _focusAlertTone = null;
         }
         else
         {
-            _focusAlertTone?.StopAndRelease();
+            EndFocusAlert();
         }
+    }
+
+    /// <summary>Hiding the card ends its alert; showing it again later must not bring back a stale one.</summary>
+    private void EndFocusAlert()
+    {
+        ReleaseActiveFocusAlertLifts();
+        _focusAlertActive = false;
+        _focusAlertTone?.StopAndRelease();
     }
 
     private void CaptureFocusWindow(FocusWidgetWindow window)

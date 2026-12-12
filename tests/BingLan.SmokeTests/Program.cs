@@ -202,6 +202,7 @@ Run("卡片格子：三档尺寸、拖动选档、样式、卡片大小、旧卡
 Run("时间卡月历的待办圆点：到期、过期、已完成与跨卡汇总", TodoCalendarMarksTests.Run);
 Run("天气逐小时：同一次请求、从当前小时起取 6 小时、缺值与旧回复", WeatherHourlyTests.Run);
 Run("计时卡片：默认关闭与安全迁移、置顶抑制矩阵、倒计时/番茄/提醒规则、使用日志与主题隐私隔离", FocusAssistantTests.Run);
+Run("循环提醒：未打卡补记、提前与撤销打卡留痕、跨日与暂停结算、静默后手动开始", FocusReminderSettlementTests.Run);
 Run("第三步联合集成：v77→v78 多屏安全迁移与跨模块主题隐私导出隔离", Step3IntegrationTests.Run);
 Run("任务栏 StuckRects3 持久化清理、XAML 六项熔断保护与故障注入防崩溃循环", TaskbarFixTests.Run);
 

@@ -12,21 +12,30 @@ public sealed class FocusReminder
 
     public int IntervalMinutes { get; set; } = 45;
 
-    /// <summary>
-    /// How many times a day this reminder may fire; 0 means it never stops. The loop resets at
-    /// local midnight, together with <see cref="FiredToday"/>.
-    /// </summary>
+    /// <summary>Maximum firings per cycle, including early check-ins. Zero is unlimited.</summary>
     public int RepeatTimes { get; set; }
 
-    /// <summary>How many times it has already fired today, so the day's loop can end.</summary>
-    public int FiredToday { get; set; }
+    public bool CrossDay { get; set; }
+    public int CycleDays { get; set; } = 7;
+    public int CycleDayIndex { get; set; } = 1;
 
-    /// <summary>When this reminder is next due; null while it is paused or exhausted for today.</summary>
+    // Both counters cover the current cycle. Their JSON names also serve older daily records.
+    public int FiredToday { get; set; }
+    public int TodayCount { get; set; }
+
     public DateTimeOffset? NextAt { get; set; }
+
+    /// <summary>
+    /// When it last fired and nobody has checked in since. The next firing (or the cycle boundary)
+    /// books it as a miss, so a skipped check-in still leaves a row in the usage log.
+    /// </summary>
+    public DateTimeOffset? PendingAt { get; set; }
 
     public bool Paused { get; set; }
 
-    public int TodayCount { get; set; }
+    public bool AwaitingStart { get; set; }
+    public DateTimeOffset? StartPromptAt { get; set; }
+    public bool StoppedForToday { get; set; }
 
     public string DayKey { get; set; } = string.Empty;
 }
