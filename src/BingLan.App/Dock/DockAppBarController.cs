@@ -2,7 +2,6 @@ using System.Windows;
 using System.Windows.Threading;
 using BingLan.App.Interop;
 using BingLan.App.Services;
-using BingLan.App.Taskbar;
 using BingLan.Core.Dock;
 
 namespace BingLan.App.Dock;
