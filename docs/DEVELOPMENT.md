@@ -44,6 +44,14 @@
   - 任务栏与桌面图标适配支持禁用、正常退出与异常崩溃恢复：Windows 11 在任务栏恢复常显后仍可能保留注册表 `StuckRects3` 中的自动隐藏位，清除失败时留下待清理标记（`taskbar-autohide-cleanup.flag`，规则在 `TaskbarStoredAutoHideCleanup`），在之后启动或切换模式时补清，用户自己重新开启自动隐藏则不改动，且不阻止切换其他模式；Windows 11 原生 XAML 透明不设 Build/UBR 白名单，由跨 Build 运行时节点结构校验、已知坏版本小黑名单与六项持久化崩溃熔断保护兜底；发版前须完成 `AGENTS.md` §7 (f) 故障注入真机验收（运行缓存 `taskbar-xaml-guard.json`：注入前原子写入尝试记录、15 秒稳定窗口内 Explorer 退出即熔断、按 `Build + UBR + Explorer/任务栏模块版本 + 自有 DLL 哈希` 命中 1 次即回退模糊直至键变化或设置页手动「重试透明」、单 Explorer PID 最多调用一次 `InitializeXamlDiagnosticsEx`；组件加载后在该 Explorer 进程内常驻并只订阅一次可视树变化，宿主重启或模式切走再切回时经命名共享内存 `Local\BingLan.Taskbar.Xaml.Resident.<explorerPid>` 握手重连而不再次加载，重连前同样写入尝试记录；Explorer 内已有无法重连的组件（如旧版本留下的映像）时回退模糊直至 Explorer 重启）；自动隐藏关闭与异常恢复时同步清理 Windows 11 `StuckRects3` 持久化位，并持续检测用户在 Windows 设置中的手动接管；
   - 顶栏可选能力约束：电源模块默认关闭，重启/关机走两步确认与非强制 Win32 链路（共用 `SeShutdownPrivilege` 作用域），睡眠调用 `SetSuspendState` 并在不支持时提供原生电源对话框回退；“显示桌面图标时隐藏顶栏”使用 Explorer 范围 WinEvent 事件驱动，在完全隐藏原生任务栏配置/运行/恢复期间自动让位；外设电量只用 Windows 原生 CfgMgr32 只读读取（`WindowsPeripheralBatteryReader`，按外设枚举器过滤，与独立外设电量卡片共用刷新计时与 `WM_DEVICECHANGE` 防抖监听）；不接第三方程序或缓存文件，旧配置里的来源与程序路径字段按未知字段原样保留、不再读取；顶栏正在播放模块默认关闭，仅在启用后通过 `BingLan.Composition` 原生事件驱动桥监听本地 SMTC 播放状态（不读封面流），只显示曲目信息与基础播控，不联网。
 
+### 代码组织
+
+- **窗口与协调器**　`WidgetCoordinator`、`SettingsWindow`、`TopBarWindow`、`IceBlueDockWindow`、`FileBoxWindow`、`TodoWidgetWindow`、`WidgetWindowBase` 按主题分成多个 `partial` 文件，命名为 `类名.主题.cs`。主文件保留字段、构造函数和公共入口。带初始值的实例字段和静态字段放在主文件，因为跨 `partial` 文件的初始化顺序没有保证。新功能写入对应主题文件，没有合适主题时新建。
+- **AppBar**　`AppBarController` 负责 Dock 与顶栏共用的注册、Shell 通知、重试和 Explorer 重建后的恢复；`DockAppBarController`、`TopBarAppBarController` 各自处理摆放位置和预留失败后的行为。
+- **Win32 声明**　窗口、钩子等通用函数放在 `NativeMethods`，AppBar、图标和显示器相关函数放在 `DockNativeMethods`。只有参数结构或 `SetLastError` 不同时才另行声明。
+- **显示器与坐标**　当前工作区用 `MonitorCatalog.GetLiveWorkingArea`，判断坐标是否在矩形内用 `PixelRect.ContainsPoint`（右、下边界不含）。
+- **测试锁定的成员**　UI 测试通过反射按名称访问部分私有成员，编译器不会检查。改名或移到其他类之前先在 `tests/` 中搜索该名称。
+
 ### 显示变化与布局恢复
 
 `FullScreenWatcher` 汇总前台全屏和各屏仍可见的全屏画面。`FullScreenAvoidanceRules.ResolveGameMode` 区分关闭、自动开启、手动开启和本次暂停。自动开启时复用各屏的全屏避让，保持工作区预留和原生任务栏状态。手动模式才全局收起桌面工具栏。关闭自动免打扰不影响同屏避让、前台快捷键保护和分辨率切换时的布局保护。
