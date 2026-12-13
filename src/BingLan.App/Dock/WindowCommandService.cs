@@ -22,7 +22,8 @@ internal sealed record WindowCommandResult(
     uint BlockedWindowProcessId = 0,
     string BlockedDisplayName = "",
     ElevatedWindowOperation BlockedOperation = ElevatedWindowOperation.None,
-    IReadOnlySet<uint>? DirectTrayProcessIds = null)
+    IReadOnlySet<uint>? DirectTrayProcessIds = null,
+    Tray.WeChatTrayRequest? WeChatTray = null)
 {
     internal static WindowCommandResult TrayRevealFailed(
         string displayName,
@@ -592,12 +593,8 @@ internal static class WindowCommandService
         return new WindowCommandResult(false, $"找不到 {displayName} 的程序文件");
     }
 
-    // A pinned app closed to the tray still runs with its windows hidden, but those
-    // windows must NOT be shown from outside: the app still believes they are hidden,
-    // so forcing SW_SHOW yields a blank or input-dead shell (verified with WeChat 4.x
-    // in issue #12 - its tray ghost window showed up empty, and the real Qt main
-    // window ignores input when force-shown). Launching the executable lets the app's
-    // own single-instance logic raise its window properly.
+    // Explicit launch, including the "启动新实例" command. Ordinary Dock clicks go through
+    // RevealOrLaunchAsync so tray-resident apps can restore their own hidden windows.
     internal static async Task<WindowCommandResult> LaunchAsync(DockPinnedApp app)
     {
         if (DockPinRules.IsPathPin(app))
@@ -708,20 +705,22 @@ internal static class WindowCommandService
             : new WindowCommandResult(false, $"无法打开 {item.DisplayName}：{failure.Message}");
     }
 
-    // Apps like WeChat and QQ close to the tray with hidden windows that must not be force-shown
-    // from outside. Restore a verified instance through its own tray icon; multiple instances
-    // and uncertain process identity are left to the tray panel.
+    // Forcing SW_SHOW on a hidden Qt window can leave it blank or unable to receive input.
+    // Ask the app to restore itself through its own tray icon.
     internal static async Task<WindowCommandResult> RevealOrLaunchAsync(
         DockPinnedApp app,
         uint? preferredProcessId = null,
         DockLaunchCooldown? launchCooldown = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        RecentWeChatProcess? recentWeChat = null)
     {
-        var result = await RevealOrLaunchCoreAsync(app, preferredProcessId, launchCooldown, cancellationToken);
+        var result = await RevealOrLaunchCoreAsync(app, preferredProcessId, launchCooldown, cancellationToken, recentWeChat);
         if (result.OpenTrayRecommended && Tray.Windows10TrayOverflow.IsSupported)
         {
             var opened = await Tray.Windows10TrayOverflow.TryOpenAsync(cancellationToken);
             RuntimeDiagnostics.Record("Dock.Wake", $"path=Windows10Tray result={(opened ? "opened" : "unavailable")}");
+            if (opened && result.WeChatTray is not null)
+                return result with { OpenTrayRecommended = false, Message = string.Empty };
         }
         return result;
     }
@@ -730,7 +729,8 @@ internal static class WindowCommandService
         DockPinnedApp app,
         uint? preferredProcessId,
         DockLaunchCooldown? launchCooldown,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        RecentWeChatProcess? recentWeChat)
     {
         if (cancellationToken.IsCancellationRequested)
         {
@@ -809,6 +809,12 @@ internal static class WindowCommandService
         }
 
         var rootCount = TrayAppRevealRules.CountRootInstances(hierarchy);
+        var recentPid = TrayAppRevealRules.RecentWeChatTarget(executablePath, hierarchy, recentWeChat, targetPid);
+        if (rootCount > 1 && recentPid != 0)
+        {
+            targetPid = recentPid;
+            instancePids = TrayAppRevealRules.InstanceProcessIdsFor(hierarchy, recentPid);
+        }
         var unresolvedTarget = instancePids is not null && !instancePids.Overlaps(processIds);
         var preferredInstanceExited = false;
         if (unresolvedTarget)
@@ -827,6 +833,9 @@ internal static class WindowCommandService
             || (!preferredInstanceVerified && hierarchy.Any(entry => !entry.IsIdentityVerified));
         var decision = TrayAppRevealRules.DecideWhenHidden(
             rootCount, targetPid != 0, preferredInstanceExited, ambiguousOwner, preferredInstanceVerified);
+        var weChat = TrayAppRevealRules.IsWeChatExecutable(executablePath)
+            ? new Tray.WeChatTrayRequest(executablePath!, hierarchy)
+            : null;
         var directTrayCandidates = instancePids is { Count: > 0 } ? instancePids : processIds;
         var directTrayProcessIds = TrayAppRevealRules.AllowsDirectTrayInvoke(
             decision, directTrayCandidates.Count, ambiguousOwner)
@@ -836,12 +845,13 @@ internal static class WindowCommandService
         {
             case TrayRevealAction.NotifyTrayInstanceChoiceRequired:
                 return new WindowCommandResult(false,
-                    TrayAppRevealRules.FormatChooseTrayInstanceHint(app.DisplayName), OpenTrayRecommended: true);
+                    TrayAppRevealRules.FormatChooseTrayInstanceHint(app.DisplayName), OpenTrayRecommended: true,
+                    WeChatTray: weChat);
             case TrayRevealAction.NotifyMultiInstanceInTray:
                 return new WindowCommandResult(
                     false,
                     TrayAppRevealRules.FormatMultiInstanceTrayHint(app.DisplayName),
-                    OpenTrayRecommended: true);
+                    OpenTrayRecommended: true, WeChatTray: weChat);
             case TrayRevealAction.NotifyTargetUnavailable:
                 return new WindowCommandResult(false, $"{app.DisplayName} 的提醒窗口已关闭", NoLiveWindows: true);
             case TrayRevealAction.LaunchNewProcess:
@@ -858,7 +868,8 @@ internal static class WindowCommandService
         }
         if (directTrayProcessIds is not null)
         {
-            var woke = await Tray.TrayReader.TryInvokeUniqueByProcessIdsAsync(directTrayProcessIds, cancellationToken);
+            var woke = await Tray.TrayReader.TryInvokeUniqueByProcessIdsAsync(
+                directTrayProcessIds, cancellationToken, weChat: weChat);
             if (cancellationToken.IsCancellationRequested)
             {
                 return new WindowCommandResult(false, string.Empty);
@@ -870,7 +881,7 @@ internal static class WindowCommandService
                 return new WindowCommandResult(true, $"已唤回 {app.DisplayName}");
             }
         }
-        return WindowCommandResult.TrayRevealFailed(app.DisplayName, directTrayProcessIds);
+        return WindowCommandResult.TrayRevealFailed(app.DisplayName, directTrayProcessIds) with { WeChatTray = weChat };
     }
 
     internal static Task EnsureRevealedWindowFocusedAsync(
@@ -1407,7 +1418,11 @@ internal static class WindowCommandService
         HashSet<uint>? windowProcessIds = null;
         bool HasIndependentWindow(uint pid)
         {
-            windowProcessIds ??= new WindowCatalog().Capture().Select(window => window.ProcessId).ToHashSet();
+            if (windowProcessIds is null)
+            {
+                windowProcessIds = new WindowCatalog().Capture().Select(window => window.ProcessId).ToHashSet();
+                windowProcessIds.UnionWith(WeChatTrayOwners());
+            }
             return windowProcessIds.Contains(pid);
         }
 
@@ -1445,11 +1460,37 @@ internal static class WindowCommandService
         }
     }
 
-    private static List<ProcessHierarchyEntry> RunningProcessHierarchy(string executablePath)
+    internal static List<ProcessHierarchyEntry> RunningProcessHierarchy(string executablePath)
     {
         var ids = RunningProcessIds(executablePath);
-        return ReadRunningProcessHierarchy(ids,
+        var hierarchy = ReadRunningProcessHierarchy(ids,
             path => DockQuitRules.MatchesExecutableOrVersionSibling(executablePath, path));
+        if (ids.Count > 1 && TrayAppRevealRules.IsWeChatExecutable(executablePath))
+        {
+            var owners = WeChatTrayOwners(ids);
+            for (var i = 0; i < hierarchy.Count; i++)
+            {
+                if (owners.Contains(hierarchy[i].ProcessId))
+                    hierarchy[i] = hierarchy[i] with { ParentProcessId = 0 };
+            }
+        }
+        return hierarchy;
+    }
+
+    // Weixin 4.x can start a second account as a child of the first. Its tray callback
+    // window identifies an independent instance even with both main windows hidden.
+    private static HashSet<uint> WeChatTrayOwners(IReadOnlySet<uint>? candidates = null)
+    {
+        var owners = new HashSet<uint>();
+        NativeMethods.EnumWindows((window, _) =>
+        {
+            if (NativeMethods.GetWindowThreadProcessId(window, out var pid) != 0
+                && (candidates is null || candidates.Contains(pid))
+                && Tray.Native.ClassName(window).EndsWith("WxTrayIconMessageWindowClass", StringComparison.Ordinal))
+                owners.Add(pid);
+            return true;
+        }, 0);
+        return owners;
     }
 
     private static List<ProcessHierarchyEntry> ReadRunningProcessHierarchy(

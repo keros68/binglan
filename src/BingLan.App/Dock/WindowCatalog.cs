@@ -17,6 +17,8 @@ internal sealed class WindowCatalog
     private readonly object _cacheGate = new();
     private readonly Dictionary<uint, (long CreationTime, ProcessIdentity Identity)> _processCache = [];
     private readonly Dictionary<nint, (uint ProcessId, string? AppUserModelId, long CheckedTick)> _windowAumidCache = [];
+    private volatile RecentWeChatProcess? _recentWeChat;
+    internal RecentWeChatProcess? RecentWeChat => _recentWeChat;
 
     internal IReadOnlyList<TrackedWindow> Capture(bool includeMonitors = false)
     {
@@ -89,6 +91,16 @@ internal sealed class WindowCatalog
                     identities.Add(processId, identity);
                 }
 
+                // Closing to the tray removes the window from the next capture. Keep only
+                // the foreground process identity, independent of the recent-windows button.
+                if (window == foreground && !NativeMethods.IsIconic(window)
+                    && TrayAppRevealRules.IsWeChatExecutable(identity.ExecutablePath)
+                    && foreground == DockNativeMethods.GetForegroundWindow())
+                {
+                    _recentWeChat = _processCache.TryGetValue(processId, out var live)
+                        ? new RecentWeChatProcess(processId, live.CreationTime)
+                        : null;
+                }
                 var windowAumid = ResolveCachedWindowAppUserModelId(window, processId, identity.ExecutablePath);
                 windows.Add(new TrackedWindow(
                     window,
@@ -337,7 +349,10 @@ internal sealed class WindowCatalog
         }
     }
 
-    internal static string? ExecutablePathOf(uint processId)
+    internal static string? ExecutablePathOf(uint processId) => ExecutablePathOf(processId, null);
+
+    // A smart-hidden Dock defers window captures, but still receives shell activations.
+    internal static string? ExecutablePathOf(uint processId, WindowCatalog? activatedIn)
     {
         var process = DockNativeMethods.OpenProcess(
             DockNativeMethods.ProcessQueryLimitedInformation,
@@ -350,7 +365,15 @@ internal sealed class WindowCatalog
 
         try
         {
-            return TryGetExecutablePath(process);
+            var path = TryGetExecutablePath(process);
+            if (activatedIn is not null && TrayAppRevealRules.IsWeChatExecutable(path))
+            {
+                activatedIn._recentWeChat = DockNativeMethods.GetProcessTimes(
+                    process, out var creationTime, out _, out _, out _)
+                    ? new RecentWeChatProcess(processId, creationTime)
+                    : null;
+            }
+            return path;
         }
         finally
         {

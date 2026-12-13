@@ -2,11 +2,11 @@ using BingLan.Core.TopBar;
 
 namespace BingLan.Core.Dock;
 
-/// <summary>An app's own global "show window" hotkey, in RegisterHotKey terms.</summary>
-public sealed record TrayRevealHotkey(uint Modifiers, int VirtualKey);
-
 /// <summary>Process/parent pair used to count independent top-level app instances.</summary>
-public readonly record struct ProcessHierarchyEntry(uint ProcessId, uint ParentProcessId, bool IsIdentityVerified = true);
+public readonly record struct ProcessHierarchyEntry(
+    uint ProcessId, uint ParentProcessId, bool IsIdentityVerified = true, long CreationTime = 0);
+
+public sealed record RecentWeChatProcess(uint ProcessId, long CreationTime);
 
 public readonly record struct TrayProcessIdentity(string ExecutablePath, long CreationTime);
 
@@ -40,26 +40,10 @@ public static class TrayAppRevealRules
     /// <summary>Maximum direct tray-icon clicks before falling back to opening the tray panel.</summary>
     public const int DirectTrayWakeMaxAttempts = 2;
 
-    // WeChat 3.x (WeChat.exe) and 4.x (Weixin.exe) default to Ctrl+Alt+W (verified with WeChat 4.1.15).
-    private static readonly TrayRevealHotkey WeChat = new(
-        TopBarSearchRules.ModifierControl | TopBarSearchRules.ModifierAlt,
-        'W');
-
-    public static TrayRevealHotkey? HotkeyFor(string? executablePath)
-    {
-        if (Path.GetFileName(executablePath) is not { Length: > 0 } name)
-        {
-            return null;
-        }
-
-        if (name.Equals("Weixin.exe", StringComparison.OrdinalIgnoreCase)
-            || name.Equals("WeChat.exe", StringComparison.OrdinalIgnoreCase))
-        {
-            return WeChat;
-        }
-
-        return null;
-    }
+    public static bool IsWeChatExecutable(string? executablePath) =>
+        Path.GetFileName(executablePath) is { } name
+        && (name.Equals("Weixin.exe", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("WeChat.exe", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Uses the alert instance's main executable to reveal an account from its tray.</summary>
     public static string? ResolveRevealExecutable(string? pinnedExecutable, string? instanceRootExecutable) =>
@@ -82,7 +66,7 @@ public static class TrayAppRevealRules
     }
 
     internal static bool MatchesWeChatHelper(string executablePath, string candidatePath) =>
-        HotkeyFor(executablePath) == WeChat
+        IsWeChatExecutable(executablePath)
         && IsWeChatHelperExecutable(candidatePath)
         && DockQuitRules.ResolveDedicatedAppRoot(executablePath) is { } appRoot
         && string.Equals(appRoot, DockQuitRules.ResolveDedicatedAppRoot(candidatePath), StringComparison.OrdinalIgnoreCase);
@@ -106,7 +90,7 @@ public static class TrayAppRevealRules
 
         var seedDirectory = DockQuitRules.ResolveDedicatedAppRoot(seed.ExecutablePath);
         var isWeChatHelper = IsWeChatHelperExecutable(seed.ExecutablePath);
-        var isWeChatMain = HotkeyFor(seed.ExecutablePath) == WeChat;
+        var isWeChatMain = IsWeChatExecutable(seed.ExecutablePath);
         var identities = new Dictionary<uint, TrayProcessIdentity?> { [processId] = seed };
         TrayProcessIdentity? ReadSameApp(uint pid, string reference, string? appRoot)
         {
@@ -126,8 +110,8 @@ public static class TrayAppRevealRules
                 return null;
             }
             return DockQuitRules.MatchesExecutableOrVersionSibling(reference, candidate.ExecutablePath)
-                || (IsWeChatProfileHelper(reference) && HotkeyFor(candidate.ExecutablePath) == WeChat)
-                || (HotkeyFor(reference) == WeChat && IsWeChatProfileHelper(candidate.ExecutablePath))
+                || (IsWeChatProfileHelper(reference) && IsWeChatExecutable(candidate.ExecutablePath))
+                || (IsWeChatExecutable(reference) && IsWeChatProfileHelper(candidate.ExecutablePath))
                 || (appRoot is not null && string.Equals(appRoot,
                     DockQuitRules.ResolveDedicatedAppRoot(candidate.ExecutablePath), StringComparison.OrdinalIgnoreCase))
                 ? candidate
@@ -137,7 +121,7 @@ public static class TrayAppRevealRules
         var children = parentByPid.ToLookup(pair => pair.Value, pair => pair.Key);
         bool IsSeparateWeChatProcess(uint pid, TrayProcessIdentity identity)
         {
-            if (HotkeyFor(identity.ExecutablePath) != WeChat)
+            if (!IsWeChatExecutable(identity.ExecutablePath))
             {
                 return false;
             }
@@ -154,7 +138,7 @@ public static class TrayAppRevealRules
         var rootPid = processId;
         var root = seed;
         var visited = new HashSet<uint> { processId };
-        while ((!isWeChatHelper || HotkeyFor(root.ExecutablePath) != WeChat)
+        while ((!isWeChatHelper || !IsWeChatExecutable(root.ExecutablePath))
             && (!isWeChatMain || !IsSeparateWeChatProcess(rootPid, root))
             && parentByPid.TryGetValue(rootPid, out var parentPid)
             && visited.Add(parentPid)
@@ -165,7 +149,7 @@ public static class TrayAppRevealRules
             root = parent;
         }
 
-        if (isWeChatHelper && HotkeyFor(root.ExecutablePath) != WeChat)
+        if (isWeChatHelper && !IsWeChatExecutable(root.ExecutablePath))
         {
             return ([processId], seed.ExecutablePath);
         }
@@ -208,7 +192,8 @@ public static class TrayAppRevealRules
                 && identity is { } child
                 && identities.TryGetValue(parentPid, out var parentIdentity) && parentIdentity is { } parent
                 && parent.CreationTime <= child.CreationTime;
-            entries.Add(new ProcessHierarchyEntry(pid, hasConfirmedParent ? parentPid : 0, identity is not null));
+            entries.Add(new ProcessHierarchyEntry(pid, hasConfirmedParent ? parentPid : 0,
+                identity is not null, identity?.CreationTime ?? 0));
         }
         return entries;
     }
@@ -224,12 +209,66 @@ public static class TrayAppRevealRules
             return false;
         }
 
-        return name.Equals("Weixin.exe", StringComparison.OrdinalIgnoreCase)
-            || name.Equals("WeChat.exe", StringComparison.OrdinalIgnoreCase)
+        return IsWeChatExecutable(name)
             || name.Equals("QQ.exe", StringComparison.OrdinalIgnoreCase)
             || name.Equals("QQNT.exe", StringComparison.OrdinalIgnoreCase)
             || name.Equals("TIM.exe", StringComparison.OrdinalIgnoreCase)
             || name.Equals("YY.exe", StringComparison.OrdinalIgnoreCase);
+    }
+
+    // A remembered foreground process is only a preference for an ordinary click.
+    // A recycled PID, an incomplete tree or an explicit alert cannot use this preference.
+    public static uint RecentWeChatTarget(string? executablePath, IReadOnlyList<ProcessHierarchyEntry> hierarchy,
+        RecentWeChatProcess? recent, uint alertProcessId)
+    {
+        if (alertProcessId != 0 || !IsWeChatExecutable(executablePath)
+            || recent is not { ProcessId: > 0, CreationTime: > 0 }
+            || hierarchy.Any(entry => !entry.IsIdentityVerified)
+            || !hierarchy.Any(entry => entry.ProcessId == recent.ProcessId
+                && entry.CreationTime == recent.CreationTime))
+        {
+            return 0;
+        }
+        return recent.ProcessId;
+    }
+
+    public static bool IsWeChatTrayLabel(string? label)
+    {
+        // An unbound button has no process to distinguish WeChat from WeChat Work.
+        if (string.IsNullOrWhiteSpace(label)) return false;
+        var name = TrayArtworkMatchRules.FirstLine(label).Trim();
+        return name == "微信" || name.Equals("Weixin", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("WeChat", StringComparison.OrdinalIgnoreCase);
+    }
+
+    // Shell registrations identified by a GUID have no owner PID. Only the last unbound
+    // button can be inferred, with one live registration and one button per account.
+    public static uint RemainingWeChatOwner(
+        IReadOnlyList<ProcessHierarchyEntry> hierarchy,
+        IReadOnlyList<uint> registrationOwners, IReadOnlyList<uint> otherButtonOwners)
+    {
+        if (hierarchy.Count == 0 || hierarchy.Any(entry => !entry.IsIdentityVerified)
+            || registrationOwners.Count != otherButtonOwners.Count + 1)
+        {
+            return 0;
+        }
+        var roots = hierarchy.Where(entry => entry.ParentProcessId == 0)
+            .Select(entry => entry.ProcessId).ToHashSet();
+        if (roots.Count != registrationOwners.Count)
+        {
+            return 0;
+        }
+        var remaining = registrationOwners.ToHashSet();
+        if (remaining.Count != registrationOwners.Count) return 0;
+        foreach (var pid in otherButtonOwners)
+        {
+            if (pid == 0 || !roots.Remove(pid) || !remaining.Remove(pid))
+            {
+                return 0;
+            }
+        }
+        var owner = remaining.Single();
+        return owner == 0 || roots.Contains(owner) ? roots.Single() : 0;
     }
 
     /// <summary>

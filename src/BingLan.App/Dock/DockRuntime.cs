@@ -54,6 +54,8 @@ internal sealed class DockRuntime
     }
 
     internal event Action? BackgroundPinsChanged;
+    internal RecentWeChatProcess? RecentWeChat => _catalog.RecentWeChat;
+    internal string? ObserveActivation(uint processId) => WindowCatalog.ExecutablePathOf(processId, _catalog);
     internal IReadOnlyCollection<string> RunningTrayExecutables => _runningTrayExecutables;
 
     private readonly Dictionary<string, (DockVisualPinState Source, Task<DockAppVisual> Task)> _visuals =

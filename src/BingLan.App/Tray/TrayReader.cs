@@ -426,7 +426,8 @@ internal static class TrayReader
     internal static async Task<bool> TryInvokeUniqueByProcessIdsAsync(
         IReadOnlySet<uint> targetProcessIds,
         CancellationToken token = default,
-        bool confirmWindowShown = true)
+        bool confirmWindowShown = true,
+        WeChatTrayRequest? weChat = null)
     {
         if (targetProcessIds.Count == 0 || token.IsCancellationRequested)
         {
@@ -436,7 +437,7 @@ internal static class TrayReader
         try
         {
             var classic = Windows10TrayOverflow.IsSupported;
-            var matched = classic ? null : await ResolveVerifiedUniqueEntryAsync(targetProcessIds, token);
+            var matched = classic ? null : await ResolveTrayEntryAsync(targetProcessIds, weChat, token);
             if ((!classic && matched is null) || token.IsCancellationRequested)
             {
                 return false;
@@ -461,10 +462,15 @@ internal static class TrayReader
                 }
 
                 GrantForegroundPermission(targetProcessIds);
-                var result = matched is null
+                var entry = matched;
+                var result = entry is null
                     ? await Windows10TrayOverflow.InvokeTargetAsync(targetProcessIds, token)
-                    : await InvokeAsync(matched.Identity, contextMenu: false, token,
-                        TrayPanelWindow.ActivateTrayAppAsync, matched).WaitAsync(TimeSpan.FromSeconds(3), token);
+                    : await InvokeAsync(entry.Identity, contextMenu: false, token,
+                        TrayPanelWindow.ActivateTrayAppAsync, entry, verify: (live, buttons) =>
+                            weChat?.Verify(entry, live, buttons, targetProcessIds)
+                                ?? TrayIconArtwork.VerifyEntryBelongsToProcesses(live, targetProcessIds))
+                        .WaitAsync(TimeSpan.FromSeconds(3), token);
+                if (result == "owner-changed") return false;
 
                 var invoked = result is "invoked" or "already-visible";
                 var needsWindow = confirmWindowShown || result == "already-visible";
@@ -513,7 +519,7 @@ internal static class TrayReader
                 }
                 if (!classic && result is ("element-unavailable" or "invoke-unavailable"))
                 {
-                    matched = await ResolveVerifiedUniqueEntryAsync(targetProcessIds, token);
+                    matched = await ResolveTrayEntryAsync(targetProcessIds, weChat, token);
                     if (matched is null)
                     {
                         return false;
@@ -529,37 +535,30 @@ internal static class TrayReader
         }
     }
 
-    private static async Task<TrayPanelEntry?> ResolveVerifiedUniqueEntryAsync(
+    private static async Task<TrayPanelEntry?> ResolveTrayEntryAsync(
         IReadOnlySet<uint> targetProcessIds,
+        WeChatTrayRequest? weChat,
         CancellationToken token)
     {
-        var snapshot = await ReadSnapshotAsync().WaitAsync(TimeSpan.FromSeconds(2), token);
-        if (snapshot is not { Entries.Length: > 0 } || token.IsCancellationRequested)
+        var entries = weChat is null
+            ? (await ReadSnapshotAsync().WaitAsync(TimeSpan.FromSeconds(2), token))?.Entries
+            : await weChat.ReadButtonsAsync(token);
+        if (entries is not { Length: > 0 } || token.IsCancellationRequested)
         {
             return null;
         }
 
-        var candidates = snapshot.Entries
+        if (weChat?.Selection is { } selected)
+        {
+            return entries.FirstOrDefault(entry => entry.Identity == selected.Identity
+                && entry.OwnerProcessId == selected.OwnerProcessId && entry.Name == selected.Name
+                && entry.Source == selected.Source);
+        }
+        var candidates = entries
             .Select((entry, index) => new BingLan.Core.TopBar.TrayAttentionCandidate(index, entry.OwnerProcessId, entry.ExecutablePath))
             .ToArray();
         var targetIndex = BingLan.Core.TopBar.TrayAttentionMatchRules.FindUniqueTargetIndex(candidates, targetProcessIds);
-        if (targetIndex < 0)
-        {
-            return null;
-        }
-
-        var matched = snapshot.Entries[targetIndex];
-        var verified = await Task.Run(() =>
-        {
-            if (token.IsCancellationRequested || !IsCurrentExplorer(matched.Identity.ExplorerProcessId))
-            {
-                return false;
-            }
-            var live = SelectSnapshotEntries(Read());
-            var fresh = live?.FirstOrDefault(candidate => candidate.Identity == matched.Identity);
-            return fresh is not null && TrayIconArtwork.VerifyEntryBelongsToProcesses(fresh, targetProcessIds);
-        }, token).WaitAsync(TimeSpan.FromSeconds(2), token);
-        return verified && !token.IsCancellationRequested ? matched : null;
+        return targetIndex >= 0 ? entries[targetIndex] : null;
     }
 
     private static void GrantForegroundPermission(IReadOnlySet<uint> targetProcessIds)
@@ -605,7 +604,8 @@ internal static class TrayReader
         CancellationToken cancellation = default,
         Func<TrayActivationOwner, CancellationToken, Task<bool?>>? activateApp = null,
         TrayPanelEntry? displayedEntry = null,
-        TrayMenuAnchor? menuAnchor = null)
+        TrayMenuAnchor? menuAnchor = null,
+        Func<TrayEntry, TrayEntry[], bool>? verify = null)
         => RunActionAsync(async token =>
         {
             TrayContextMenuPlacement.CancelPending();
@@ -615,6 +615,7 @@ internal static class TrayReader
                 var currentEntries = Read().Entries;
                 var fresh = currentEntries.SingleOrDefault(entry => entry.Identity == identity);
                 if (fresh is null || token.IsCancellationRequested) return "element-unavailable";
+                if (verify is not null && !verify(fresh, currentEntries)) return "owner-changed";
                 var element = fresh.Element;
                 int[]? runtimeId = null;
                 if (element is not null)
@@ -666,7 +667,7 @@ internal static class TrayReader
             {
                 return exception.GetType().Name;
             }
-        }, cancellation, OperationTimeout);
+        }, cancellation, verify is null ? OperationTimeout : TimeSpan.FromSeconds(3));
 
     internal static Task<string> RunActionAsync(
         Func<CancellationToken, Task<string>> action, CancellationToken cancellation, TimeSpan timeout)

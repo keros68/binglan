@@ -12,6 +12,7 @@ using System.Windows.Media.Imaging;
 using System.Windows.Interop;
 using System.Windows.Automation;
 using BingLan.App.Interop;
+using BingLan.Core.Dock;
 using BingLan.Core.TopBar;
 using Microsoft.Win32;
 using Microsoft.Win32.SafeHandles;
@@ -523,6 +524,44 @@ internal static class TrayIconArtwork
         {
             return false;
         }
+    }
+
+    // A wake needs live buttons and registrations only. Avoid reading unrelated application
+    // artwork, shortcuts and aliases on the click path.
+    internal static TrayPanelEntry[] ReadWeChatButtons(IReadOnlyList<TrayEntry> entries, WeChatTrayRequest request)
+    {
+        try
+        {
+            var snapshots = ReadSnapshots().Where(icon => TrayAppRevealRules.IsWeChatExecutable(icon.Path)).ToArray();
+            var located = LocateRegisteredIcons(snapshots, ReadRunningProcesses(snapshots));
+            var sameInstallation = located.Count > 0 && located.All(icon =>
+                DockQuitRules.MatchesExecutableOrVersionSibling(request.ExecutablePath, icon.Icon.Path));
+            var buttons = new List<TrayPanelEntry>();
+            foreach (var button in entries)
+            {
+                var matches = button.Source == "existing-overflow" && !TrayReader.IsVisibleOverflowWindow(button.ExplorerProcessId)
+                    ? [] : MatchLocatedForEntry(button, located);
+                if (matches.Length == 0 && button.Source == "existing-overflow")
+                    matches = ResolveCachedOverflowMatches(button, Normalize(FirstLine(button.Name)), located, null);
+                var (pid, _) = ResolveUniqueOwnerIdentity(button, matches, owner: null);
+                if (pid != 0
+                    ? !request.Hierarchy.Any(entry => entry.IsIdentityVerified && entry.ProcessId == pid)
+                    : !sameInstallation || !TrayAppRevealRules.IsWeChatTrayLabel(button.Name))
+                    continue;
+                buttons.Add(new TrayPanelEntry(button.Identity, button.Name, button.Source, null,
+                    OwnerProcessId: pid, ExecutablePath: request.ExecutablePath));
+            }
+            if (sameInstallation && buttons.Count(button => button.OwnerProcessId == 0) == 1)
+            {
+                var owners = located.DistinctBy(icon => icon.RegistrationKey).Select(icon => icon.ProcessId).ToArray();
+                var siblings = buttons.Where(button => button.OwnerProcessId != 0).Select(button => button.OwnerProcessId).ToArray();
+                var remaining = TrayAppRevealRules.RemainingWeChatOwner(request.Hierarchy, owners, siblings);
+                var index = buttons.FindIndex(button => button.OwnerProcessId == 0);
+                buttons[index] = buttons[index] with { OwnerProcessId = remaining };
+            }
+            return buttons.ToArray();
+        }
+        catch (Exception exception) when (IsReadFailure(exception)) { return []; }
     }
 
     private static LocatedIcon[] MatchLocatedForEntry(

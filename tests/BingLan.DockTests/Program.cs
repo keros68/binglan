@@ -27,7 +27,8 @@ Run("运行应用按首次出现顺序保持稳定", TestFirstSeenOrder);
 Run("Dock 点击动作决策", TestWindowActionPolicy);
 Run("Dock 刚最小化应用的再次点击冷却", TestDockToggleCooldown);
 Run("未读数字角标的标题解析与上限", TestUnreadBadgeRules);
-Run("托盘驻留应用的唤回快捷键", TestTrayAppRevealRules);
+Run("托盘驻留应用的进程识别和唤回", TestTrayAppRevealRules);
+Run("微信多开关闭到托盘后按最近使用、消息目标和图标归属唤回", TestRecentWeChatTrayReveal);
 Run("Dock 内容尺寸边界", TestContentLengthBounds);
 Run("Dock 图标大小决定按钮与高度并被钳制", TestDockIconSize);
 Run("Dock 悬停余弦放大与设置规范化", TestDockHoverMagnification);
@@ -1112,16 +1113,51 @@ static void TestUnreadBadgeRules()
     AssertEqual(0, attention.UnreadCount(chat), "闪烁清除后计数归零");
 }
 
+static void TestRecentWeChatTrayReveal()
+{
+    const string path = @"D:\App\Weixin\Weixin.exe";
+    var tree = TrayAppRevealRules.ConfirmRunningHierarchy(
+        new Dictionary<uint, uint> { [10] = 1, [11] = 10, [20] = 2, [21] = 20 },
+        new Dictionary<uint, TrayProcessIdentity?>
+        {
+            [10] = new(path, 100), [11] = new(path, 110), [20] = new(path, 200), [21] = new(path, 210)
+        });
+    var recent = new RecentWeChatProcess(20, 200);
+    var pid = TrayAppRevealRules.RecentWeChatTarget(path, tree, recent, 0);
+    var target = TrayAppRevealRules.InstanceProcessIdsFor(tree, pid);
+    Assert(target.SetEquals([20u, 21u]), "普通点击只唤回最近使用的第二个微信");
+    AssertEqual(TrayRevealAction.TryInvokeUniqueTrayIcon,
+        TrayAppRevealRules.DecideWhenHidden(2, hasPreferredInstance: true,
+            preferredInstanceVerified: TrayAppRevealRules.IsVerifiedTargetInstance(tree, target, pid)),
+        "两个窗口均收进托盘时，已确认最近进程应进入托盘唤回");
+    AssertEqual(0u, TrayAppRevealRules.RecentWeChatTarget(path, tree, recent, 10), "最近记录不能覆盖明确的消息账号");
+    AssertEqual(0u, TrayAppRevealRules.RecentWeChatTarget(path, tree, null, 0), "启动后没有前台记录时应选择账号");
+    AssertEqual(0u, TrayAppRevealRules.RecentWeChatTarget(path, tree, new(20, 190), 0), "PID 复用不得继承历史账号");
+    AssertEqual(0u, TrayAppRevealRules.RecentWeChatTarget("QQ.exe", tree, recent, 0), "微信记录不能影响其他应用");
+    Assert(TrayAppRevealRules.IsWeChatTrayLabel(" 微信") && !TrayAppRevealRules.IsWeChatTrayLabel("微信输入法")
+        && !TrayAppRevealRules.IsWeChatTrayLabel("WeChat Work"),
+        "识别带空格的微信按钮并排除同名前缀");
+    AssertEqual(20u, TrayAppRevealRules.RemainingWeChatOwner(tree, [10, 0], [10]),
+        "第一账号的常显图标已核验，唯一 GUID 折叠图标应归第二个账号");
+    AssertEqual(10u, TrayAppRevealRules.RemainingWeChatOwner(tree, [20, 10], [20]),
+        "常显位置和启动顺序不能决定账号归属");
+    AssertEqual(0u, TrayAppRevealRules.RemainingWeChatOwner(tree, [10, 0], [0]), "两个按钮都无归属时不得猜测");
+    AssertEqual(0u, TrayAppRevealRules.RemainingWeChatOwner(tree, [10], [10]), "注册信息缺失时不得补造账号");
+    AssertEqual(0u, TrayAppRevealRules.RemainingWeChatOwner(tree, [10, 10], [10]), "同一账号两个图标不能分给另一账号");
+    AssertEqual(0u, TrayAppRevealRules.RemainingWeChatOwner(tree, [10, 0], [20]), "按钮和注册信息冲突时不自动调用");
+    AssertEqual(10u, TrayAppRevealRules.RemainingWeChatOwner(tree.Take(2).ToArray(), [0], []),
+        "单开微信的唯一折叠图标可唤回");
+    tree.Add(new(30, 0, false));
+    AssertEqual(0u, TrayAppRevealRules.RecentWeChatTarget(path, tree, recent, 0), "无法核验全部候选时不选最近账号");
+    AssertEqual(0u, TrayAppRevealRules.RemainingWeChatOwner(tree, [10, 0, 30], [10, 30]), "未知进程不能用于推定归属");
+}
+
 static void TestTrayAppRevealRules()
 {
-    var weixin = TrayAppRevealRules.HotkeyFor(@"D:\App\Weixin\Weixin.exe");
-    Assert(weixin is not null, "微信 4.x 应有唤回快捷键");
-    AssertEqual(0x0003u, weixin!.Modifiers, "微信唤回快捷键应为 Ctrl+Alt");
-    AssertEqual((int)'W', weixin.VirtualKey, "微信唤回快捷键主键应为 W");
-    AssertEqual(weixin, TrayAppRevealRules.HotkeyFor(@"C:\Program Files\Tencent\WeChat\WECHAT.EXE"), "微信 3.x 不区分大小写也应匹配");
-
-    AssertEqual<TrayRevealHotkey?>(null, TrayAppRevealRules.HotkeyFor(@"D:\App\QQ\QQ.exe"), "QQ 不在无法确认归属时盲发 Ctrl+Alt+Z");
-    AssertEqual<TrayRevealHotkey?>(null, TrayAppRevealRules.HotkeyFor(@"D:\App\TIM\Bin\TIM.exe"), "TIM 不在无法确认归属时盲发全局热键");
+    Assert(TrayAppRevealRules.IsWeChatExecutable(@"D:\App\Weixin\Weixin.exe"), "应识别微信 4.x");
+    Assert(TrayAppRevealRules.IsWeChatExecutable(@"C:\Program Files\Tencent\WeChat\WECHAT.EXE"), "微信 3.x 不区分大小写也应匹配");
+    Assert(!TrayAppRevealRules.IsWeChatExecutable(@"D:\App\QQ\QQ.exe"), "QQ 不使用微信账号匹配规则");
+    Assert(!TrayAppRevealRules.IsWeChatExecutable(@"D:\App\TIM\Bin\TIM.exe"), "TIM 不使用微信账号匹配规则");
     Assert(TrayAppRevealRules.PreventsRelaunchWhenRunning(@"D:\App\QQ\QQ.exe"), "QQ 驻留托盘时左键不应重复拉起新登录窗");
     Assert(TrayAppRevealRules.PreventsRelaunchWhenRunning(@"D:\App\QQNT\QQNT.exe"), "QQNT 驻留托盘时左键不应重复拉起新登录窗");
     Assert(TrayAppRevealRules.PreventsRelaunchWhenRunning(@"D:\App\TIM\Bin\TIM.exe"), "TIM 驻留托盘时左键不应重复拉起新登录窗");
@@ -1133,8 +1169,8 @@ static void TestTrayAppRevealRules()
         TrayAppRevealRules.ResolveRevealExecutable(@"D:\App\TIM\Bin\QQScLauncher.exe", @"D:\App\TIM\Bin\TIM.exe"),
         "TIM 提醒激活时应优先使用真实 TIM.exe 判定防重复启动");
     Assert(!TrayAppRevealRules.PreventsRelaunchWhenRunning(@"C:\Users\me\AppData\Local\Feishu\Feishu.exe"), "单实例自唤回的通讯软件允许默认启动唤回");
-    AssertEqual<TrayRevealHotkey?>(null, TrayAppRevealRules.HotkeyFor(@"D:\Tools\Weixin.exe.lnk"), "只按可执行文件名匹配");
-    AssertEqual<TrayRevealHotkey?>(null, TrayAppRevealRules.HotkeyFor(null), "无路径的固定项（打包应用）不发送快捷键");
+    Assert(!TrayAppRevealRules.IsWeChatExecutable(@"D:\Tools\Weixin.exe.lnk"), "只按可执行文件名匹配");
+    Assert(!TrayAppRevealRules.IsWeChatExecutable(null), "无路径的固定项不推定为微信");
 
     // 单开多进程（例如微信 4.x / NTQQ 含渲染、OCR、GPU 子进程）必须只计为 1 个根实例。
     var singleWeixinWithChildren = new ProcessHierarchyEntry[]
@@ -4611,6 +4647,12 @@ static void TestSystemSurfaceYieldAndEdgeInference()
     var sameScreenOverlap = overflow with { Left = 1200 };
     var otherScreenPopup = new PixelRect(-450, 880, -150, 1032);
 
+    var popup = ShellSurfaceWindows.ClassifySystemMenu("TopLevelWindowForOverflowXamlIsland", "explorer");
+    Assert(!ShellSurfaceWindows.IsOpenSystemMenu(popup, default)
+        && ShellSurfaceWindows.IsOpenSystemMenu(popup, overflow),
+        "托盘浮层收起后即使保留前台也不能关掉微信选择菜单，真正打开时仍应避让");
+    Assert(ShellSurfaceWindows.IsOpenSystemMenu(SystemSurfaceKind.GlobalSystemMenu, default),
+        "开始菜单和快速设置不依赖托盘弹窗范围");
     Assert(!DockVacateRules.ShouldYieldToSystemSurface(SystemSurfaceKind.Taskbar, taskbar, monitor, dock),
         "获焦的同边任务栏与 Dock 并排时，Dock 保持显示");
     Assert(!DockVacateRules.ShouldYieldToSystemSurface(SystemSurfaceKind.Taskbar, collapsedTaskbar, monitor, dockAtScreenEdge),

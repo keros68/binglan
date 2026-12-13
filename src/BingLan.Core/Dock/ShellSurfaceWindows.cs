@@ -17,6 +17,11 @@ public static class ShellSurfaceWindows
     public static bool IsExplorer(string? processName) =>
         string.Equals(processName, "explorer", StringComparison.OrdinalIgnoreCase);
 
+    // Explorer can keep its hidden overflow host in the foreground after invoking
+    // a tray button. Only a visible popup should dismiss another menu.
+    public static bool IsOpenSystemMenu(SystemSurfaceKind kind, PixelRect bounds) =>
+        kind != SystemSurfaceKind.None && (kind != SystemSurfaceKind.TaskbarPopup || bounds.HasArea);
+
     public static bool IsStartMenu(string className, string processName) =>
         (className == "Windows.UI.Core.CoreWindow"
             && (processName.Equals("StartMenuExperienceHost", StringComparison.OrdinalIgnoreCase)

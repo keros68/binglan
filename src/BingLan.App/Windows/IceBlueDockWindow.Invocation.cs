@@ -1,6 +1,7 @@
 using System.Windows;
 using BingLan.App.Dock;
 using BingLan.App.Interop;
+using BingLan.App.Tray;
 using BingLan.Core.Dock;
 using BingLan.Core.Models;
 
@@ -210,8 +211,10 @@ public partial class IceBlueDockWindow
             var revealResult = await WindowCommandService.RevealOrLaunchAsync(
                 launchTarget,
                 launchCooldown: _launchCooldown,
-                cancellationToken: cancellationToken);
-            if (!IsInvocationCurrent(generation))
+                cancellationToken: cancellationToken,
+                recentWeChat: _runtime.RecentWeChat);
+            if (!IsInvocationCurrent(generation)
+                || await TryShowWeChatChoicesAsync(revealResult, anchor, generation, cancellationToken))
             {
                 return;
             }
@@ -251,6 +254,59 @@ public partial class IceBlueDockWindow
                 _revealPendingKey = null;
             }
         }
+    }
+
+    private async Task<bool> TryShowWeChatChoicesAsync(
+        WindowCommandResult result, UIElement? anchor, int generation, CancellationToken token)
+    {
+        if (result.WeChatTray is not { } request || !TopBarWindow.CanShowTrayPanel) return false;
+        TrayPanelEntry[] icons;
+        try
+        {
+            icons = await request.ReadButtonsAsync(token);
+        }
+        catch (OperationCanceledException) { return true; }
+        if (!IsInvocationCurrent(generation)) return true;
+
+        if (icons.Length == 0 || icons.Length < TrayAppRevealRules.CountRootInstances(request.Hierarchy))
+        {
+            // A newly started Explorer may not have populated the hidden icons yet.
+            // The Dock's tray panel can request them even when the top bar is off.
+            if (anchor is System.Windows.Controls.Button { IsLoaded: true } button
+                && ControlCenterServices is { } services && _appBar?.Monitor is not null)
+            {
+                OpenTraySurface(button, services);
+                return _trayPanel is { IsVisible: true };
+            }
+            return false;
+        }
+
+        _windowPreview.Close();
+        var menu = anchor is { IsVisible: true }
+            ? CreateMenu(anchor, InwardMenuPlacement(CurrentEdge))
+            : CreateMenu();
+        for (var i = 0; i < icons.Length; i++)
+        {
+            var icon = icons[i];
+            var location = icon.Source == "taskbar" ? "任务栏" : "隐藏图标";
+            menu.AddItem($"微信 {i + 1}（{location}）",
+                () => _ = OpenWeChatChoiceAsync(request, icon, anchor));
+        }
+        menu.IsOpen = true;
+        return true;
+    }
+
+    private async Task OpenWeChatChoiceAsync(WeChatTrayRequest request, TrayPanelEntry icon, UIElement? anchor)
+    {
+        if (_closing) return;
+        var (generation, token) = BeginInvocation();
+        var pids = icon.OwnerProcessId != 0
+            ? TrayAppRevealRules.InstanceProcessIdsFor(request.Hierarchy, icon.OwnerProcessId)
+            : request.Hierarchy.Where(entry => entry.IsIdentityVerified).Select(entry => entry.ProcessId).ToHashSet();
+        var woke = await TrayReader.TryInvokeUniqueByProcessIdsAsync(pids, token,
+            weChat: request with { Selection = icon });
+        if (IsInvocationCurrent(generation) && !woke)
+            ReportCommandResultWithAnchor(WindowCommandResult.TrayRevealFailed("微信"), anchor);
     }
 
     private (int Generation, CancellationToken Token) BeginInvocation()
@@ -396,7 +452,8 @@ public partial class IceBlueDockWindow
             {
                 RefreshAttentionBadges();
             }
-            if (!IsInvocationCurrent(generation))
+            if (!IsInvocationCurrent(generation)
+                || await TryShowWeChatChoicesAsync(result, anchor, generation, cancellationToken))
             {
                 return;
             }
