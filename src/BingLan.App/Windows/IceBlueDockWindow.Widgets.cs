@@ -197,8 +197,9 @@ public partial class IceBlueDockWindow
         _minuteWidgets = true;
         ArmClockTimer();
 
-        // A clock with seconds can use the entire cell instead of the square command icon.
-        var button = _state.ShowClockSeconds
+        // Across its two cells, or with seconds, the clock keeps its own text size and only shrinks
+        // when it does not fit; a single cell without seconds is sized like the command icons.
+        var button = !vertical || _state.ShowClockSeconds
             ? InfoButton(new Viewbox { Child = clock, StretchDirection = StretchDirection.DownOnly }, "时间和日期", "日历")
             : BuildDockCommandButton(clock, "时间和日期", "日历");
         button.Click += (_, _) => OpenCalendar(button);

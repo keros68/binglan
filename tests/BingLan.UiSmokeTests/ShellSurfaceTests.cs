@@ -290,6 +290,11 @@ internal static class ShellSurfaceTests
             var clock = Descendants(panel).OfType<TextBlock>()
                 .Any(text => text.Text == BingLan.Core.Dock.DockWidgetRules.ClockDate(DateTime.Now));
             Assert(clock, "时间和日期小组件应显示今天的日期");
+            var dateText = Descendants(panel).OfType<TextBlock>()
+                .First(text => text.Text == BingLan.Core.Dock.DockWidgetRules.ClockDate(DateTime.Now));
+            var shownHeight = dateText.TransformToAncestor(panel)
+                .TransformBounds(new Rect(0, 0, dateText.ActualWidth, dateText.ActualHeight)).Height;
+            Assert(shownHeight >= dateText.ActualHeight * 0.9, "横向 Dock 的时间和日期应按原字号显示，不缩进图标格");
 
             environment.Weather = new WeatherSnapshot(WeatherStatus.Fresh, "杭州", 12.4, 16, 5, 62, "晴", false, DateTimeOffset.Now, null);
             state.ShowWeatherWidget = true;
@@ -395,12 +400,13 @@ internal static class ShellSurfaceTests
         {
             for (var index = 0; index < System.Windows.Media.VisualTreeHelper.GetChildrenCount(parent); index++)
             {
-                if (System.Windows.Media.VisualTreeHelper.GetChild(parent, index) is not FrameworkElement child)
+                // A Viewbox holds its content in a plain visual, so look through those as well.
+                var visual = System.Windows.Media.VisualTreeHelper.GetChild(parent, index);
+                if (visual is FrameworkElement child)
                 {
-                    continue;
+                    yield return child;
                 }
-                yield return child;
-                foreach (var nested in Descendants(child))
+                foreach (var nested in Descendants(visual))
                 {
                     yield return nested;
                 }
