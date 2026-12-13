@@ -28,7 +28,9 @@ Run("Dock 点击动作决策", TestWindowActionPolicy);
 Run("Dock 刚最小化应用的再次点击冷却", TestDockToggleCooldown);
 Run("未读数字角标的标题解析与上限", TestUnreadBadgeRules);
 Run("托盘驻留应用的进程识别和唤回", TestTrayAppRevealRules);
-Run("微信多开关闭到托盘后按最近使用、消息目标和图标归属唤回", TestRecentWeChatTrayReveal);
+Run("聊天应用按消息目标、最近使用和图标归属唤回", TestRecentTrayReveal);
+Run("六款聊天应用共用窗口、托盘和账号选择规则", TestChatAppReveal);
+Run("聊天应用启动器、进程别名和应用 ID 只对应一个 Dock 入口", TestChatAppLaunchers);
 Run("Dock 内容尺寸边界", TestContentLengthBounds);
 Run("Dock 图标大小决定按钮与高度并被钳制", TestDockIconSize);
 Run("Dock 悬停余弦放大与设置规范化", TestDockHoverMagnification);
@@ -1113,7 +1115,101 @@ static void TestUnreadBadgeRules()
     AssertEqual(0, attention.UnreadCount(chat), "闪烁清除后计数归零");
 }
 
-static void TestRecentWeChatTrayReveal()
+static void TestChatAppReveal()
+{
+    var history = new RecentTrayProcesses();
+    var apps = new (string Name, string Path, string Label)[]
+    {
+        ("微信", @"D:\Apps\Weixin\Weixin.exe", "WeChat"),
+        ("QQ", @"D:\Apps\QQ\QQNT.exe", "QQ"),
+        ("TIM", @"D:\Apps\TIM\Bin\TIM.exe", "TIM"),
+        ("飞书", @"D:\Apps\Feishu\app\Feishu.exe", "Feishu"),
+        ("企业微信", @"D:\Apps\WXWork\WXWork.exe", "WeChat Work"),
+        ("钉钉", @"D:\Apps\DingDing\main\current\DingTalk.exe", "DingTalk")
+    };
+    for (var i = 0; i < apps.Length; i++)
+    {
+        var (name, path, label) = apps[i];
+        var profile = TrayAppProfile.ForExecutable(path.ToUpperInvariant())!;
+        Assert(profile.DisplayName == name && profile.MatchesTrayLabel($" {label}\n状态")
+            && profile.MatchesTrayLabel(name + "：账号") && !profile.MatchesTrayLabel(name + "会议"), name + " 名称和图标边界");
+        Assert(!apps.Any(other => other.Name != name && profile.MatchesTrayLabel(other.Label)), name + " 不串用其他应用的托盘名");
+        Assert(TrayAppRevealRules.PreventsRelaunchWhenRunning(path), name + " 运行中不重复启动");
+        Assert(history.For(path) is null, name + " 首次使用没有其他应用的历史");
+        var owner = (uint)(100 + i);
+        ProcessHierarchyEntry[] tree = [new(10, 0, true, 9), new(owner, 0, true, 20), new(200, owner, true, 30)];
+        TrayAttentionCandidate[] buttons = [new(0, 10, path), new(1, owner, path)];
+        history.Observe(profile, owner, 20);
+        var recent = TrayAppRevealRules.RecentTarget(path, tree, history.For(path), 0);
+        var target = TrayAppRevealRules.InstanceProcessIdsFor(tree, recent);
+        Assert(recent == owner && target.SetEquals([owner, 200u]), name + " 最近使用的实例及子进程");
+        AssertEqual(1, TrayAppRevealRules.SelectTrayButton(buttons, target, recent), name + " 唤回最近账号");
+        AssertEqual(0u, TrayAppRevealRules.RecentTarget(path, tree, history.For(path), 10), name + " 消息提醒优先");
+        AssertEqual(0, TrayAppRevealRules.SelectTrayButton(buttons, new HashSet<uint> { 10 }, 10), name + " 唤回消息账号");
+        AssertEqual(-1, TrayAppRevealRules.SelectTrayButton(buttons, null, 0), name + " 没有目标时不猜账号");
+        Assert(TrayAppRevealRules.ShouldOfferChoice(profile, 2, 2)
+            && !TrayAppRevealRules.ShouldOfferChoice(profile, 2, 1)
+            && !TrayAppRevealRules.ShouldOfferChoice(profile, 1, 0), name + " 多账号可选，图标不全打开托盘");
+        AssertEqual(TrayRevealAction.TryInvokeUniqueTrayIcon, TrayAppRevealRules.DecideWhenHidden(1), name + " 单开直接唤回");
+        AssertEqual(TrayRevealAction.LaunchNewProcess, TrayAppRevealRules.DecideWhenHidden(0), name + " 未运行可正常启动");
+    }
+    for (var i = 0; i < apps.Length; i++)
+        AssertEqual((uint)(100 + i), history.For(apps[i].Path)?.ProcessId ?? 0, "按应用保留最近账号");
+
+    var sameTree = new HashSet<uint> { 10, 20 };
+    TrayAttentionCandidate[] related = [new(0, 10, null), new(1, 20, null)];
+    AssertEqual(1, TrayAppRevealRules.SelectTrayButton(related, sameTree, 20), "同一父进程下可凭独立图标确认账号");
+    AssertEqual(-1, TrayAppRevealRules.SelectTrayButton([new(0, 10, null), new(1, 10, null)], sameTree, 10),
+        "同一进程的多个图标不能自动选取");
+    AssertEqual(-1, TrayAppRevealRules.SelectTrayButton([new(0, 10, null), new(1, 0, null)], sameTree, 0),
+        "存在未绑定图标且无目标时应选择");
+    AssertEqual(-1, TrayAppRevealRules.SelectTrayButton([], sameTree, 10), "空列表打开托盘面板");
+    Assert(TrayAppProfile.ForExecutable("QQMusic.exe") is null && TrayAppProfile.ForExecutable("WeChatAppEx.exe") is null,
+        "音乐播放器和聊天辅助进程不是独立的聊天账号");
+}
+
+static void TestChatAppLaunchers()
+{
+    foreach (var (launcher, process) in new[]
+    {
+        (@"D:\App\Feishu\Feishu.exe", @"D:\App\Feishu\app\launch\Feishu.exe"),
+        (@"D:\App\Feishu\FeishuLauncher.exe", @"D:\App\Feishu\app\Feishu.exe"),
+        (@"D:\App\QQ\QQ.exe", @"D:\App\QQ\QQNT.exe"),
+        (@"D:\App\TIM\Bin\QQScLauncher.exe", @"D:\App\TIM\Bin\TIM.exe"),
+        (@"D:\App\DingDing\DingtalkLauncher.exe", @"D:\App\DingDing\main\current\DingTalk.exe"),
+        (@"D:\App\GRP\DingtalkLauncher.exe", @"D:\App\GRP\main\current\GRP.exe")
+    })
+    {
+        Assert(TrayAppProfile.SameInstallation(launcher, process), launcher + " 与主程序匹配");
+        Assert(TrayAppProfile.ForExecutable(launcher)!.ProcessNames().Contains(Path.GetFileNameWithoutExtension(process),
+            StringComparer.OrdinalIgnoreCase), launcher + " 枚举主程序名");
+        var pin = DockPinRules.CreateFromExecutable(launcher)!;
+        var hidden = DockItemComposer.Compose([pin], [], runningTrayExecutables: [process, launcher]).Single();
+        Assert(hidden.IsRunningInBackground && hidden.IsPinned, "固定项和后台主程序共用图标");
+        var groups = WindowGrouping.Group([Window(80, 300, "窗口", null, process)]);
+        var visible = DockItemComposer.Compose([pin], groups, runningTrayExecutables: [process, launcher]).Single();
+        Assert(visible.IsPinned && visible.WindowCount == 1, "有可用窗口时不显示第二个托盘项");
+        AssertEqual(0, DockItemComposer.Compose([], [], [pin], runningTrayExecutables: [process]).Count,
+            "手动隐藏对同一安装目录的启动器和主程序都生效");
+    }
+
+    Assert(!TrayAppProfile.SameInstallation(@"D:\App\QQ\Bin\QQScLauncher.exe", @"D:\App\TIM\Bin\TIM.exe")
+        && !TrayAppProfile.SameInstallation(@"D:\App\QQ\QQ.exe", @"D:\Other\QQ\QQNT.exe")
+        && TrayAppProfile.ForExecutable(@"D:\Tools\QQScLauncher.exe") is null,
+        "启动器必须能核实所属软件，不能跨安装目录");
+    var idPin = new DockPinnedApp { DisplayName = "企业微信", AppUserModelId = "Corp.Chat" };
+    const string exe = @"D:\Apps\WXWork\WXWork.exe";
+    var matched = new DockBackgroundPinMatcher([idPin]).MatchProcesses([new(exe, "Corp.Chat")]);
+    var item = DockItemComposer.Compose([idPin], [], backgroundMatches: matched, runningTrayExecutables: [exe]).Single();
+    Assert(TrayAppRevealRules.ResolvePinnedExecutable(idPin, item.RunningTrayPath) == exe && idPin.ExecutablePath is null,
+        "仅含应用 ID 的固定项按运行路径唤回，不改写配置");
+    var updater = new DockPinnedApp { ExecutablePath = @"D:\App\Feishu\Update.exe", Arguments = "--processStart Feishu.exe" };
+    AssertEqual(@"D:\App\Feishu\Feishu.exe", TrayAppRevealRules.ResolvePinnedExecutable(updater, null),
+        "后台扫描完成前也能按启动参数识别聊天主程序");
+    AssertEqual(@"D:\App\Feishu\Update.exe", updater.ExecutablePath, "启动仍保留原快捷方式");
+}
+
+static void TestRecentTrayReveal()
 {
     const string path = @"D:\App\Weixin\Weixin.exe";
     var tree = TrayAppRevealRules.ConfirmRunningHierarchy(
@@ -1122,42 +1218,46 @@ static void TestRecentWeChatTrayReveal()
         {
             [10] = new(path, 100), [11] = new(path, 110), [20] = new(path, 200), [21] = new(path, 210)
         });
-    var recent = new RecentWeChatProcess(20, 200);
-    var pid = TrayAppRevealRules.RecentWeChatTarget(path, tree, recent, 0);
+    var recent = new RecentTrayProcess(20, 200);
+    var pid = TrayAppRevealRules.RecentTarget(path, tree, recent, 0);
     var target = TrayAppRevealRules.InstanceProcessIdsFor(tree, pid);
     Assert(target.SetEquals([20u, 21u]), "普通点击只唤回最近使用的第二个微信");
     AssertEqual(TrayRevealAction.TryInvokeUniqueTrayIcon,
         TrayAppRevealRules.DecideWhenHidden(2, hasPreferredInstance: true,
             preferredInstanceVerified: TrayAppRevealRules.IsVerifiedTargetInstance(tree, target, pid)),
         "两个窗口均收进托盘时，已确认最近进程应进入托盘唤回");
-    AssertEqual(0u, TrayAppRevealRules.RecentWeChatTarget(path, tree, recent, 10), "最近记录不能覆盖明确的消息账号");
-    AssertEqual(0u, TrayAppRevealRules.RecentWeChatTarget(path, tree, null, 0), "启动后没有前台记录时应选择账号");
-    AssertEqual(0u, TrayAppRevealRules.RecentWeChatTarget(path, tree, new(20, 190), 0), "PID 复用不得继承历史账号");
-    AssertEqual(0u, TrayAppRevealRules.RecentWeChatTarget("QQ.exe", tree, recent, 0), "微信记录不能影响其他应用");
-    Assert(TrayAppRevealRules.IsWeChatTrayLabel(" 微信") && !TrayAppRevealRules.IsWeChatTrayLabel("微信输入法")
-        && !TrayAppRevealRules.IsWeChatTrayLabel("WeChat Work"),
+    AssertEqual(0u, TrayAppRevealRules.RecentTarget(path, tree, recent, 10), "最近记录不能覆盖明确的消息账号");
+    AssertEqual(0u, TrayAppRevealRules.RecentTarget(path, tree, null, 0), "启动后没有前台记录时应选择账号");
+    AssertEqual(0u, TrayAppRevealRules.RecentTarget(path, tree, new(20, 190), 0), "PID 复用不得继承历史账号");
+    var history = new RecentTrayProcesses();
+    var wechat = TrayAppProfile.ForExecutable(path)!;
+    history.Observe(wechat, recent.ProcessId, recent.CreationTime);
+    Assert(history.For("QQ.exe") is null, "微信记录不能影响其他应用");
+    Assert(wechat.MatchesTrayLabel(" 微信") && !wechat.MatchesTrayLabel("微信输入法")
+        && !wechat.MatchesTrayLabel("WeChat Work"),
         "识别带空格的微信按钮并排除同名前缀");
-    AssertEqual(20u, TrayAppRevealRules.RemainingWeChatOwner(tree, [10, 0], [10]),
+    AssertEqual(20u, TrayAppRevealRules.RemainingOwner(tree, [10, 0], [10]),
         "第一账号的常显图标已核验，唯一 GUID 折叠图标应归第二个账号");
-    AssertEqual(10u, TrayAppRevealRules.RemainingWeChatOwner(tree, [20, 10], [20]),
+    AssertEqual(10u, TrayAppRevealRules.RemainingOwner(tree, [20, 10], [20]),
         "常显位置和启动顺序不能决定账号归属");
-    AssertEqual(0u, TrayAppRevealRules.RemainingWeChatOwner(tree, [10, 0], [0]), "两个按钮都无归属时不得猜测");
-    AssertEqual(0u, TrayAppRevealRules.RemainingWeChatOwner(tree, [10], [10]), "注册信息缺失时不得补造账号");
-    AssertEqual(0u, TrayAppRevealRules.RemainingWeChatOwner(tree, [10, 10], [10]), "同一账号两个图标不能分给另一账号");
-    AssertEqual(0u, TrayAppRevealRules.RemainingWeChatOwner(tree, [10, 0], [20]), "按钮和注册信息冲突时不自动调用");
-    AssertEqual(10u, TrayAppRevealRules.RemainingWeChatOwner(tree.Take(2).ToArray(), [0], []),
+    AssertEqual(0u, TrayAppRevealRules.RemainingOwner(tree, [10, 0], [0]), "两个按钮都无归属时不得猜测");
+    AssertEqual(0u, TrayAppRevealRules.RemainingOwner(tree, [10], [10]), "注册信息缺失时不得补造账号");
+    AssertEqual(0u, TrayAppRevealRules.RemainingOwner(tree, [10, 10], [10]), "同一账号两个图标不能分给另一账号");
+    AssertEqual(0u, TrayAppRevealRules.RemainingOwner(tree, [10, 0], [20]), "按钮和注册信息冲突时不自动调用");
+    AssertEqual(10u, TrayAppRevealRules.RemainingOwner(tree.Take(2).ToArray(), [0], []),
         "单开微信的唯一折叠图标可唤回");
     tree.Add(new(30, 0, false));
-    AssertEqual(0u, TrayAppRevealRules.RecentWeChatTarget(path, tree, recent, 0), "无法核验全部候选时不选最近账号");
-    AssertEqual(0u, TrayAppRevealRules.RemainingWeChatOwner(tree, [10, 0, 30], [10, 30]), "未知进程不能用于推定归属");
+    AssertEqual(0u, TrayAppRevealRules.RecentTarget(path, tree, recent, 0), "无法核验全部候选时不选最近账号");
+    AssertEqual(0u, TrayAppRevealRules.RemainingOwner(tree, [10, 0, 30], [10, 30]), "未知进程不能用于推定归属");
 }
 
 static void TestTrayAppRevealRules()
 {
-    Assert(TrayAppRevealRules.IsWeChatExecutable(@"D:\App\Weixin\Weixin.exe"), "应识别微信 4.x");
-    Assert(TrayAppRevealRules.IsWeChatExecutable(@"C:\Program Files\Tencent\WeChat\WECHAT.EXE"), "微信 3.x 不区分大小写也应匹配");
-    Assert(!TrayAppRevealRules.IsWeChatExecutable(@"D:\App\QQ\QQ.exe"), "QQ 不使用微信账号匹配规则");
-    Assert(!TrayAppRevealRules.IsWeChatExecutable(@"D:\App\TIM\Bin\TIM.exe"), "TIM 不使用微信账号匹配规则");
+    var wechat = TrayAppProfile.ForExecutable(@"D:\App\Weixin\Weixin.exe");
+    Assert(wechat is not null && wechat == TrayAppProfile.ForExecutable(@"C:\Program Files\Tencent\WeChat\WECHAT.EXE"),
+        "微信 3.x 和 4.x 共用同一款软件的唤回规则");
+    Assert(wechat != TrayAppProfile.ForExecutable("QQ.exe") && wechat != TrayAppProfile.ForExecutable("TIM.exe"),
+        "不同聊天应用分别记录最近账号");
     Assert(TrayAppRevealRules.PreventsRelaunchWhenRunning(@"D:\App\QQ\QQ.exe"), "QQ 驻留托盘时左键不应重复拉起新登录窗");
     Assert(TrayAppRevealRules.PreventsRelaunchWhenRunning(@"D:\App\QQNT\QQNT.exe"), "QQNT 驻留托盘时左键不应重复拉起新登录窗");
     Assert(TrayAppRevealRules.PreventsRelaunchWhenRunning(@"D:\App\TIM\Bin\TIM.exe"), "TIM 驻留托盘时左键不应重复拉起新登录窗");
@@ -1168,9 +1268,10 @@ static void TestTrayAppRevealRules()
     AssertEqual(@"D:\App\TIM\Bin\TIM.exe",
         TrayAppRevealRules.ResolveRevealExecutable(@"D:\App\TIM\Bin\QQScLauncher.exe", @"D:\App\TIM\Bin\TIM.exe"),
         "TIM 提醒激活时应优先使用真实 TIM.exe 判定防重复启动");
-    Assert(!TrayAppRevealRules.PreventsRelaunchWhenRunning(@"C:\Users\me\AppData\Local\Feishu\Feishu.exe"), "单实例自唤回的通讯软件允许默认启动唤回");
-    Assert(!TrayAppRevealRules.IsWeChatExecutable(@"D:\Tools\Weixin.exe.lnk"), "只按可执行文件名匹配");
-    Assert(!TrayAppRevealRules.IsWeChatExecutable(null), "无路径的固定项不推定为微信");
+    foreach (var name in new[] { "Feishu.exe", "FeishuLauncher.exe", "Lark.exe", "WXWork.exe", "DingTalk.exe", "DingtalkLauncher.exe" })
+        Assert(TrayAppRevealRules.PreventsRelaunchWhenRunning(name), $"{name} 驻留后台时不能重新启动");
+    Assert(!TrayAppRevealRules.PreventsRelaunchWhenRunning(@"D:\Tools\Weixin.exe.lnk"), "只按可执行文件名匹配");
+    Assert(!TrayAppRevealRules.PreventsRelaunchWhenRunning(null), "无路径的固定项不推定为微信");
 
     // 单开多进程（例如微信 4.x / NTQQ 含渲染、OCR、GPU 子进程）必须只计为 1 个根实例。
     var singleWeixinWithChildren = new ProcessHierarchyEntry[]
@@ -4648,6 +4749,9 @@ static void TestSystemSurfaceYieldAndEdgeInference()
     var otherScreenPopup = new PixelRect(-450, 880, -150, 1032);
 
     var popup = ShellSurfaceWindows.ClassifySystemMenu("TopLevelWindowForOverflowXamlIsland", "explorer");
+    Assert(!ShellSurfaceWindows.IsOpenSystemMenu(SystemSurfaceKind.Taskbar, default)
+        && ShellSurfaceWindows.IsOpenSystemMenu(SystemSurfaceKind.Taskbar, taskbar),
+        "完全隐藏的任务栏即使子窗口仍有焦点也不能关闭账号菜单，可见时仍应避让");
     Assert(!ShellSurfaceWindows.IsOpenSystemMenu(popup, default)
         && ShellSurfaceWindows.IsOpenSystemMenu(popup, overflow),
         "托盘浮层收起后即使保留前台也不能关掉微信选择菜单，真正打开时仍应避让");

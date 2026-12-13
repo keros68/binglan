@@ -16,6 +16,7 @@ public sealed record DockItem(
     WindowGroup? Group)
 {
     public DockPinnedApp? TrayApp { get; init; }
+    public string? RunningTrayPath { get; init; }
     public bool IsRunningInBackground { get; init; }
     public bool IsInRunningSection { get; init; } = Pinned is null;
     public bool IsPinned => Pinned is not null;
@@ -104,20 +105,21 @@ public static class DockItemComposer
         if (runningTrayExecutables is { Count: > 0 })
         {
             var visiblePaths = allGroups.SelectMany(group => group.Windows)
-                .Where(window => !string.IsNullOrWhiteSpace(window.ExecutablePath))
-                .Select(window => WindowGrouping.NormalizeExecutablePath(window.ExecutablePath!))
-                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+                .Where(window => TrayAppRevealRules.PreventsRelaunchWhenRunning(window.ExecutablePath))
+                .Select(window => window.ExecutablePath!)
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
             foreach (var path in runningTrayExecutables)
             {
                 if (TrayAppRevealRules.PreventsRelaunchWhenRunning(path)
                     && DockPinRules.CreateFromExecutable(path) is { ExecutablePath: { } executable } app
-                    && !visiblePaths.Contains(executable))
+                    && !visiblePaths.Any(visible => TrayAppProfile.SameInstallation(visible, executable)))
                 {
                     trayApps.TryAdd(executable, app);
                 }
             }
         }
 
+        var trayOwners = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         if (backgroundMatches is { Count: > 0 })
         {
             var verifiedKeys = DockBackgroundPinMatcher.VerifyMatches(items, allGroups, backgroundMatches);
@@ -149,7 +151,8 @@ public static class DockItemComposer
                     if (verifiedKeys.Contains(match.PinKey)
                         && (match.ProcessExecutable ?? match.IdentityExecutablePath) is { } path)
                     {
-                        trayApps.Remove(path);
+                        if (trayApps.Remove(path))
+                            trayOwners[match.PinKey] = path;
                     }
                 }
             }
@@ -159,16 +162,26 @@ public static class DockItemComposer
                 var item = items[index];
                 if (item.Group is null && verifiedKeys.Contains(item.Key))
                 {
-                    items[index] = item with { IsRunningInBackground = true };
+                    items[index] = item with
+                    {
+                        IsRunningInBackground = true,
+                        RunningTrayPath = trayOwners.GetValueOrDefault(item.Key)
+                    };
                 }
             }
         }
 
         foreach (var (executable, app) in trayApps)
         {
+            if (trayOwners.Values.Any(path => TrayAppProfile.SameInstallation(path, executable))) continue;
             var key = DockPinRules.IdentityKey(app);
+            trayOwners[key] = executable;
             var exactOwner = items.FindIndex(item => item.Pinned is { } pin
                 && StringComparer.OrdinalIgnoreCase.Equals(DockPinRules.IdentityKey(pin), key));
+            if (exactOwner < 0)
+                exactOwner = items.FindIndex(item => item.Pinned is { } pin
+                    && string.IsNullOrWhiteSpace(pin.AppUserModelId)
+                    && TrayAppProfile.SameInstallation(pin.ExecutablePath, executable));
             if (exactOwner >= 0)
             {
                 var item = items[exactOwner];
@@ -177,9 +190,7 @@ public static class DockItemComposer
                     items[exactOwner] = item with { IsRunningInBackground = true };
                 }
             }
-            else if (hiddenApps?.Any(hidden => hidden.ExecutablePath is { Length: > 0 } hiddenPath
-                && StringComparer.OrdinalIgnoreCase.Equals(
-                    WindowGrouping.NormalizeExecutablePath(hiddenPath), executable)) != true)
+            else if (hiddenApps?.Any(hidden => TrayAppProfile.SameInstallation(hidden.ExecutablePath, executable)) != true)
             {
                 app.DisplayName = AppDisplayNameRules.Normalize(app.DisplayName, executable) ?? app.DisplayName;
                 runningItems.Add(new DockItem(key, app.DisplayName, null, null)
@@ -514,6 +525,7 @@ public static class DockPinRules
 
         bool MatchesLaunchTarget(string executable) => squirrelTarget is null
             ? DockQuitRules.IsSubfolderStubPair(pinnedPath, executable)
+                || TrayAppProfile.SameInstallation(pinnedPath, executable)
                 || IsKnownWindowHostPair(pinnedPath, executable)
             : Path.GetDirectoryName(pinnedPath) is { Length: > 0 } directory
                 && DockQuitRules.MatchesSquirrelTarget(directory, squirrelTarget, executable);

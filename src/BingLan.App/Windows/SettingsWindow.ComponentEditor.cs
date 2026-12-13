@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using BingLan.App.Interop;
+using BingLan.App.Services;
 using BingLan.Core.Dock;
 using BingLan.Core.Models;
 using Button = System.Windows.Controls.Button;
@@ -683,6 +684,18 @@ public partial class SettingsWindow
         }
     }
 
+    private (string Layout, PixelRect Bounds)? CommitEditedSize(WindowPlacement placement, WidgetWindowBase? window)
+    {
+        if (WindowScreenRecovery.ProfileFor(WindowScreenRecovery.CurrentLayout()) is not { } profile) return null;
+        var ownerKey = profile.Independent && !profile.Remote
+            ? _activeScreenKey ?? _multiScreenOptions.FirstOrDefault(option => option.IsConnected && option.ScreenKey is null)?.MonitorKey
+            : null;
+        var original = window?.DisplacedFrom(profile.LayoutKey);
+        var live = window is { IsVisible: true, WindowState: WindowState.Normal }
+            ? MultiScreenHost.TryReadWindowPixelBounds(window) : null;
+        return WindowScreenRecovery.CommitEditedSize(placement, profile, ownerKey, live, original);
+    }
+
     private void ApplySelectedComponent(bool refreshList)
     {
         if (_selectedComponentEntry?.Kind is not { } kind)
@@ -710,8 +723,10 @@ public partial class SettingsWindow
             ? font
             : null;
 
+        var editedWindow = _selectedComponentEntry.Window;
+        (string Layout, PixelRect Bounds)? displacedSize = null;
         if (kind == DesktopComponentKind.Todo
-            && IsSecondaryTodoWindow(_selectedComponentEntry.Window, out var secondaryTodo))
+            && IsSecondaryTodoWindow(editedWindow, out var secondaryTodo))
         {
             var visibilityChanged = component.IsVisible != (SelectedComponentVisibleCheckBox.IsChecked == true);
             component.IsVisible = SelectedComponentVisibleCheckBox.IsChecked == true;
@@ -731,6 +746,7 @@ public partial class SettingsWindow
                 WidgetAppearanceRules.CoerceHeaderOpacity(
                     SelectedComponentHeaderOpacitySlider.Value);
             todoState.CornerRadius = SelectedComponentCornerRadiusSlider.Value;
+            var oldSize = (todoState.Placement.Width, todoState.Placement.Height);
             todoState.Placement.Width = ParseSize(
                 SelectedComponentWidthEditor.Text,
                 todoState.Placement.Width,
@@ -742,6 +758,8 @@ public partial class SettingsWindow
                 minimumHeight,
                 1200d);
 
+            if (oldSize != (todoState.Placement.Width, todoState.Placement.Height))
+                displacedSize = CommitEditedSize(todoState.Placement, secondaryTodo);
             secondaryTodo.SetWidgetBackgroundColor(todoState.Appearance.BackgroundColor);
             secondaryTodo.SetWidgetBackgroundOpacity(todoState.Appearance.BackgroundOpacity);
             secondaryTodo.SetWidgetHeaderColor(todoState.Appearance.HeaderColor);
@@ -810,20 +828,14 @@ public partial class SettingsWindow
             }
             var sizeEdited = Math.Abs(component.Placement.Width - previousWidth) > 0.5d
                 || Math.Abs(component.Placement.Height - previousHeight) > 0.5d;
-            if (sizeEdited && IsMultiScreenActive)
+            if (sizeEdited)
             {
                 if (component.Placement.MonitorLocal is { } editedLocal)
                 {
                     editedLocal.WidthDip = component.Placement.Width;
                     editedLocal.HeightDip = component.Placement.Height;
                 }
-                // Drop only the current arrangement's stale layout entry so MultiScreenHost applies
-                // the edited DIP size while preserving saved placements for other monitor arrangements.
-                var currentLayoutKey = _multiScreenOptions.Count > 0
-                    ? DisplayLayoutRules.Key(_multiScreenOptions.Select(option => (option.Bounds, option.Dpi)))
-                    : BingLan.App.Services.WindowScreenRecovery.CurrentLayout();
-                component.Placement.DisplayLayouts.RemoveAll(layout =>
-                    layout is null || string.Equals(layout.Layout, currentLayoutKey, StringComparison.Ordinal));
+                displacedSize = CommitEditedSize(component.Placement, editedWindow);
             }
             component.Density = density;
             if (_selectedComponentEntry.Window is { } targetWindow)
@@ -846,6 +858,13 @@ public partial class SettingsWindow
                 component.IsLocked = SelectedComponentLockedCheckBox.IsChecked == true;
                 ApplyActiveDesktopExperience(activeExperience);
             }
+        }
+        // Applying the component can move the HWND and clear its temporary displacement.
+        // Recheck the reserved edge with the new size at the same original corner.
+        if (displacedSize is { } resized && editedWindow is { IsVisible: true, IsClosingOrClosed: false }
+            && resized.Layout == WindowScreenRecovery.CurrentLayout())
+        {
+            editedWindow.ApplyReservedEdges(WindowScreenRecovery.ReservedEdgeTarget, resized.Layout, resized.Bounds);
         }
         ComponentSettingsStatusText.Text = $"已保存“{_selectedComponentEntry.Name}”设置";
         UpdateOwnLookSummary(kind);

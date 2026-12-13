@@ -367,32 +367,52 @@ public sealed partial class WidgetCoordinator : IDisposable
 
     private bool _sessionLocked;
 
+    private void ShowHiddenCards()
+    {
+        using (WindowScreenRecovery.DeferShowRecovery())
+        {
+            foreach (var window in _windowsHiddenFromTray.Where(_windows.Contains)
+                         .Where(window => window is not FileBoxWindow { IsUnclaimedDesktop: true }))
+            {
+                if (!IsSecondaryWindow(window) && CanPresentRootWidgets)
+                    window.Show();
+            }
+            _windowsHiddenFromTray.Clear();
+            // This also shows secondary cards created while the desktop was hidden.
+            SyncMultiScreenRuntime();
+        }
+    }
+
     private void ToggleDesktop()
     {
         _desktopToggleVersion++;
         if (_desktopHidden)
         {
             _desktopHidden = false;
-            foreach (var window in _windowsHiddenFromTray.Where(_windows.Contains)
-                         .Where(window => window is not FileBoxWindow { IsUnclaimedDesktop: true }))
+            WindowScreenRecovery.ArrangeCards(ShowHiddenCards, () =>
             {
-                if (IsSecondaryWindow(window))
+                if (!WindowScreenRecovery.IsLayoutTransitioning())
                 {
-                    window.Show();
+                    ApplyDisplayRecovery();
+                    ApplyCardReservedEdges(WindowScreenRecovery.CurrentLayout());
                 }
-                else
-                {
-                    ShowRootWindow(window);
-                }
+            });
+            if (WindowScreenRecovery.IsLayoutTransitioning())
+            {
+                WindowScreenRecovery.NotifyLayoutChangedIfNeeded();
             }
-            _windowsHiddenFromTray.Clear();
-            SyncMultiScreenRuntime();
+            else if (!_isApplyingDesktopExperience)
+            {
+                CaptureAll();
+                ScheduleSave();
+            }
         }
         else
         {
             _windowsHiddenFromTray.Clear();
             foreach (var window in _windows.Where(window => window.IsVisible).ToList())
             {
+                Capture(window);
                 _windowsHiddenFromTray.Add(window);
                 window.HideFromApp();
             }

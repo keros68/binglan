@@ -6,6 +6,9 @@ namespace BingLan.App.Interop;
 
 internal static class NativeMethods
 {
+    internal const int WmDeviceChange = 0x0219;
+    internal const long DbtDevNodesChanged = 0x0007;
+
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
     internal static extern uint GetFinalPathNameByHandleW(SafeFileHandle file, StringBuilder path, uint length, uint flags);
 

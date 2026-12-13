@@ -542,7 +542,8 @@ public static class ThemeRules
     }
 
     /// <summary>Applies visual tokens, component switches and layout to the desktop.</summary>
-    public static void ApplyVisuals(ThemePackage package, DesktopExperienceState experience, ThemeArea workArea)
+    public static void ApplyVisuals(ThemePackage package, DesktopExperienceState experience, ThemeArea workArea,
+        string? currentLayout = null)
     {
         ArgumentNullException.ThrowIfNull(package);
         ArgumentNullException.ThrowIfNull(experience);
@@ -571,13 +572,13 @@ public static class ThemeRules
 
         foreach (var placement in package.Layout.Components)
         {
-            experience.GetComponent(placement.Kind).Placement = new WindowPlacement
+            DisplayLayoutRules.ApplyPresetPlacement(experience.GetComponent(placement.Kind), new WindowPlacement
             {
                 Left = workArea.Left + (placement.X * workArea.Width),
                 Top = workArea.Top + (placement.Y * workArea.Height),
                 Width = placement.Width * workArea.Width,
                 Height = placement.Height * workArea.Height
-            };
+            }, currentLayout);
         }
     }
 

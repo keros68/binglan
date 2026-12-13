@@ -589,7 +589,7 @@ internal sealed class FileBoxEdgeDockController : IDisposable
         _cachedEntries = entries;
         _cachedMonitors = snapshots;
         _cachedBounds = bounds;
-        _cachedLayoutKey = DisplayLayoutRules.Key(layoutInputs);
+        _cachedLayoutKey = WindowScreenRecovery.KeyForGeometry(DisplayLayoutRules.Key(layoutInputs));
     }
 
     private bool TryResolveMonitorEntry(FileBoxWindow box, FileBoxEdgeDockSide side, out EdgeDockMonitorEntry entry)

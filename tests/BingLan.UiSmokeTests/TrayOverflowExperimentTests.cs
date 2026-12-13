@@ -83,10 +83,11 @@ internal static class TrayOverflowExperimentTests
                 && !Windows10TrayOverflow.TryOpenAsync(CancellationToken.None).GetAwaiter().GetResult(),
                 "Win11 必须继续使用现有托盘路径");
         }
-        Assert(TrayPanelWindow.IsFeishuMainWindow("飞书", "Chrome_WidgetWin_1"), "飞书主窗口应匹配实测标题和窗口类");
-        Assert(!TrayPanelWindow.IsFeishuMainWindow("飞书会议", "Chrome_WidgetWin_1"), "独立会议窗口应保留 Explorer 默认动作");
-        Assert(!TrayPanelWindow.IsFeishuMainWindow("文档 - 飞书", "Chrome_WidgetWin_1"), "文档窗口应保留 Explorer 默认动作");
-        Assert(!TrayPanelWindow.IsFeishuMainWindow("飞书", "未知窗口类"), "未知窗口类应保留 Explorer 默认动作");
+        var feishu = BingLan.Core.Dock.TrayAppProfile.ForExecutable("Feishu.exe")!;
+        Assert(feishu.MatchesMainWindow("飞书", "Chrome_WidgetWin_1"), "飞书主窗口应匹配实测标题和窗口类");
+        Assert(!feishu.MatchesMainWindow("飞书会议", "Chrome_WidgetWin_1"), "独立会议窗口应保留 Explorer 默认动作");
+        Assert(!feishu.MatchesMainWindow("文档 - 飞书", "Chrome_WidgetWin_1"), "文档窗口应保留 Explorer 默认动作");
+        Assert(!feishu.MatchesMainWindow("飞书", "未知窗口类"), "未知窗口类应保留 Explorer 默认动作");
         Assert(TrayIconArtwork.IsClashVergeTooltip("Clash Verge 2.5.10\n系统代理: 开启"), "Clash Verge 托盘提示应按首行确认版本");
         Assert(!TrayIconArtwork.IsClashVergeTooltip("Clash Verge 2.5.100"), "未核验的 Clash Verge 构建应保留 Explorer 默认动作");
         Assert(TrayPanelWindow.IsClashVergeMainWindow("Clash Verge", "Tauri Window"), "Clash Verge 应匹配已核验的主窗口");

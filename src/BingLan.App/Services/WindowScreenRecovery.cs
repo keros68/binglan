@@ -19,10 +19,31 @@ internal static class WindowScreenRecovery
     // placed them; while it differs from the live arrangement, a display change is still
     // being handled and moves made by Windows or by the recovery are not remembered.
     private static string? _settledLayout;
-    private static IReadOnlyList<MonitorSnapshot> _settledMonitors = [];
+    private static DisplayProfile? _profile;
     private static volatile bool _layoutChangeRaised;
     private static bool _waitingForMonitors;
     private static int _deferShowRecoveryDepth;
+    private static bool _arrangingCards;
+
+    // Show and ApplyPlacement raise synchronous callbacks before neighbouring cards
+    // have been placed. Only the final positions belong to this desktop.
+    internal static void ArrangeCards(Action refresh, Action recover)
+    {
+        var previous = _arrangingCards;
+        _arrangingCards = true;
+        try
+        {
+            refresh();
+            recover();
+        }
+        finally
+        {
+            _arrangingCards = previous;
+        }
+    }
+
+    internal static bool CanCapturePlacement(bool isVisible, WindowState state) =>
+        !_arrangingCards && isVisible && state == WindowState.Normal;
 
     internal static bool IsShowRecoveryDeferred => _deferShowRecoveryDepth > 0;
 
@@ -53,11 +74,72 @@ internal static class WindowScreenRecovery
     /// </summary>
     internal static event Action? LayoutChanged;
 
-    internal static string CurrentLayout() =>
-        LayoutKey(MonitorCatalog.GetAll());
+    // Resolve physical paths on display/session events, never on every card capture.
+    internal static DisplayProfile RefreshProfile(bool independent) => _profile = ReadProfile(independent);
+
+    internal static bool HasProfileChanged(bool independent) =>
+        ReadProfile(independent).LayoutKey != _profile?.LayoutKey;
+
+    private static DisplayProfile ReadProfile(bool independent)
+    {
+        var monitors = MonitorIdentityResolver.ResolveConnected();
+        return new DisplayProfile(monitors.Select(monitor => new LayoutScreen(
+            monitor.IsPersistentIdentity ? monitor.MonitorKey : string.Empty,
+            monitor.Bounds, monitor.WorkingArea, monitor.Dpi, monitor.IsPrimary)),
+            independent, DisplaySession.IsRemote());
+    }
+
+    internal static DisplayProfile? ProfileFor(string layout) =>
+        _profile?.LayoutKey == layout ? _profile : null;
+
+    internal static bool IsRemote => _profile?.Remote == true;
+
+    internal static (string Layout, PixelRect Bounds)? CommitEditedSize(
+        WindowPlacement placement, DisplayProfile profile, string? ownerKey, PixelRect? live, PixelRect? original)
+    {
+        // The settings picker can still have the previous arrangement's bounds.
+        var owner = ownerKey is null ? null : profile.FindPhysicalScreen(ownerKey);
+        if (ownerKey is not null && owner is null) return null;
+        if (_arrangingCards || IsLayoutTransitioning())
+        {
+            // A pending size edit can outlive the desktop where it was typed.
+            // Use the target profile's saved or projected corner until placement settles.
+            live = null;
+            original = null;
+        }
+        var edited = DisplayLayoutRules.RememberEditedSize(placement, profile, live, owner?.Bounds, original);
+        return original is not null && edited is { } bounds ? (profile.LayoutKey, bounds) : null;
+    }
+
+    internal static void CommitEditedPlacement(WindowPlacement placement)
+    {
+        var layout = CurrentLayout();
+        if (ProfileFor(layout) is not { } profile) return;
+        var screen = profile.Screens.FirstOrDefault(candidate => candidate.IsPrimary);
+        if (screen is null) return;
+        var scale = ScreenProfileAccessor.ResolveScale(screen.Dpi);
+        var left = (int)Math.Round(placement.Left * scale);
+        var top = (int)Math.Round(placement.Top * scale);
+        var bounds = new PixelRect(left, top, left + (int)Math.Round(placement.Width * scale),
+            top + (int)Math.Round(placement.Height * scale));
+        DisplayLayoutRules.Remember(placement, layout, bounds, profile);
+    }
+
+    internal static string CurrentLayout() => LayoutKey(MonitorCatalog.GetAll());
 
     private static string LayoutKey(IReadOnlyList<MonitorSnapshot> monitors) =>
-        DisplayLayoutRules.Key(monitors.Select(monitor => (monitor.Bounds, monitor.Dpi)));
+        KeyForGeometry(DisplayLayoutRules.Key(monitors.Select(monitor => (monitor.Bounds, monitor.Dpi))));
+
+    internal static string KeyForGeometry(string geometry) =>
+        _profile?.GeometryKey == geometry ? _profile.LayoutKey : geometry;
+
+    internal static void CaptureLayout(WindowPlacement placement, string layout, PixelRect bounds)
+    {
+        if (ProfileFor(layout) is { } profile)
+            DisplayLayoutRules.Capture(placement, profile, bounds);
+        else if (_profile is null)
+            DisplayLayoutRules.Remember(placement, layout, bounds);
+    }
 
     // The original resolution can return before Windows has finished moving HWNDs.
     // Keep writes suspended through that interval, even when the key matches again.
@@ -69,13 +151,14 @@ internal static class WindowScreenRecovery
     /// <summary>Starts remembering card positions for the arrangement now in use.</summary>
     internal static bool SettleLayout(string? expectedLayout = null)
     {
+        var profile = RefreshProfile(_profile?.Independent == true);
         var monitors = MonitorCatalog.GetAll();
         var key = LayoutKey(monitors);
-        if (monitors.Count == 0 || (expectedLayout is not null && key != expectedLayout))
+        if (monitors.Count == 0 || (expectedLayout is not null && key != expectedLayout)
+            || profile.LayoutKey != key)
         {
             return false;
         }
-        _settledMonitors = monitors;
         _settledLayout = key;
         _waitingForMonitors = false;
         _layoutChangeRaised = false;
@@ -101,8 +184,9 @@ internal static class WindowScreenRecovery
     /// Remembers the card's spot for the arrangement now in use: its current bounds, or
     /// <paramref name="bounds"/> when the card sits pushed aside from where the user put it.
     /// </summary>
-    internal static bool RememberLayout(Window window, WindowPlacement placement, PixelRect? bounds = null)
+    internal static bool RememberLayout(BingLan.App.Windows.WidgetWindowBase window, WindowPlacement placement, PixelRect? bounds = null)
     {
+        if (!window.CanCapturePlacement) return false;
         if (IsLayoutTransitioning())
         {
             NotifyLayoutChangedIfNeeded(displayMessage: true);
@@ -115,14 +199,14 @@ internal static class WindowScreenRecovery
 
         if (bounds is { } spot)
         {
-            DisplayLayoutRules.Remember(placement, layout, spot);
+            CaptureLayout(placement, layout, spot);
             return true;
         }
 
         var handle = new WindowInteropHelper(window).Handle;
         if (handle != 0 && DockNativeMethods.GetWindowRect(handle, out var native))
         {
-            DisplayLayoutRules.Remember(
+            CaptureLayout(
                 placement,
                 layout,
                 new PixelRect(native.Left, native.Top, native.Right, native.Bottom));
@@ -225,12 +309,15 @@ internal static class WindowScreenRecovery
             }
         }
 
+        var profile = ProfileFor(LayoutKey(monitors));
         var entries = new List<(nint Handle, PixelRect Current, PixelRect Desired, Window Window)>();
         foreach (var (window, placement) in arrivals)
         {
             if (ReadRect(window) is { } current)
             {
-                var desired = ProjectArrival(placement, monitors) ?? current;
+                var desired = placement is not null && profile is not null
+                    ? DisplayLayoutRules.Project(placement, profile) ?? current
+                    : current;
                 entries.Add((new WindowInteropHelper(window).Handle, current, desired, window));
             }
         }
@@ -314,29 +401,6 @@ internal static class WindowScreenRecovery
         }
     }
 
-    // During a display switch Windows may already have moved every window into one
-    // corner. Derive the first position from the previous stable layout instead.
-    private static PixelRect? ProjectArrival(WindowPlacement? placement, IReadOnlyList<MonitorSnapshot> monitors)
-    {
-        if (placement is null || _settledLayout is null
-            || !DisplayLayoutRules.TryRecall(placement, _settledLayout, out var home))
-        {
-            return null;
-        }
-        var x = home.Left + home.Width / 2;
-        var y = home.Top + home.Height / 2;
-        var source = _settledMonitors.FirstOrDefault(monitor =>
-            monitor.Bounds.ContainsPoint(x, y));
-        if (source is null)
-        {
-            return null;
-        }
-        var target = monitors.FirstOrDefault(monitor => monitor.DeviceName == source.DeviceName)
-            ?? monitors.FirstOrDefault(monitor => monitor.IsPrimary) ?? monitors[0];
-        return ScreenProfileAccessor.ProjectBetweenWorkAreas(
-            home, source.WorkingArea, source.Dpi, target.WorkingArea, target.Dpi);
-    }
-
     internal static bool EnsureOnScreen(Window window)
     {
         var handle = new WindowInteropHelper(window).Handle;
@@ -414,15 +478,20 @@ internal static class WindowScreenRecovery
         }
 
         var primary = monitors.FirstOrDefault(monitor => monitor.IsPrimary) ?? monitors[0];
-        var layout = CurrentLayout();
-        var scaleReference = placement is not null && DisplayLayoutRules.TryRecall(placement, layout, out var recalled)
-            ? recalled
-            : current;
-        var scale = ResolveTargetScale(scaleReference, monitors, window, primary.Dpi / 96d);
+        var layout = LayoutKey(monitors);
+        var desired = current;
+        if (placement is not null)
+        {
+            if (DisplayLayoutRules.TryRecall(placement, layout, out var recalled))
+                desired = recalled;
+            else if (ProfileFor(layout) is { } profile)
+                desired = DisplayLayoutRules.Project(placement, profile) ?? current;
+        }
+        var scale = ResolveTargetScale(desired, monitors, window, primary.Dpi / 96d);
         var minWidth = window.MinWidth > 0d ? (int)Math.Ceiling(window.MinWidth * scale) : 1;
         var minHeight = window.MinHeight > 0d ? (int)Math.Ceiling(window.MinHeight * scale) : 1;
         var target = PlacementResolver.ResolveShownBounds(
-            current,
+            desired,
             placement,
             layout,
             monitors.Select(monitor => monitor.WorkingArea).ToArray(),

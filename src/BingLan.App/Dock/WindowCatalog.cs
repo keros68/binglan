@@ -17,8 +17,7 @@ internal sealed class WindowCatalog
     private readonly object _cacheGate = new();
     private readonly Dictionary<uint, (long CreationTime, ProcessIdentity Identity)> _processCache = [];
     private readonly Dictionary<nint, (uint ProcessId, string? AppUserModelId, long CheckedTick)> _windowAumidCache = [];
-    private volatile RecentWeChatProcess? _recentWeChat;
-    internal RecentWeChatProcess? RecentWeChat => _recentWeChat;
+    internal RecentTrayProcesses RecentApps { get; } = new();
 
     internal IReadOnlyList<TrackedWindow> Capture(bool includeMonitors = false)
     {
@@ -94,12 +93,10 @@ internal sealed class WindowCatalog
                 // Closing to the tray removes the window from the next capture. Keep only
                 // the foreground process identity, independent of the recent-windows button.
                 if (window == foreground && !NativeMethods.IsIconic(window)
-                    && TrayAppRevealRules.IsWeChatExecutable(identity.ExecutablePath)
+                    && TrayAppProfile.ForExecutable(identity.ExecutablePath) is { } app
                     && foreground == DockNativeMethods.GetForegroundWindow())
                 {
-                    _recentWeChat = _processCache.TryGetValue(processId, out var live)
-                        ? new RecentWeChatProcess(processId, live.CreationTime)
-                        : null;
+                    RecentApps.Observe(app, processId, _processCache.GetValueOrDefault(processId).CreationTime);
                 }
                 var windowAumid = ResolveCachedWindowAppUserModelId(window, processId, identity.ExecutablePath);
                 windows.Add(new TrackedWindow(
@@ -366,12 +363,10 @@ internal sealed class WindowCatalog
         try
         {
             var path = TryGetExecutablePath(process);
-            if (activatedIn is not null && TrayAppRevealRules.IsWeChatExecutable(path))
+            if (activatedIn is not null && TrayAppProfile.ForExecutable(path) is { } app)
             {
-                activatedIn._recentWeChat = DockNativeMethods.GetProcessTimes(
-                    process, out var creationTime, out _, out _, out _)
-                    ? new RecentWeChatProcess(processId, creationTime)
-                    : null;
+                activatedIn.RecentApps.Observe(app, processId, DockNativeMethods.GetProcessTimes(
+                    process, out var creationTime, out _, out _, out _) ? creationTime : 0);
             }
             return path;
         }

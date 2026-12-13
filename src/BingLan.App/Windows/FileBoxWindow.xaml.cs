@@ -879,7 +879,7 @@ public partial class FileBoxWindow : WidgetWindowBase
 
     public void CaptureState()
     {
-        if (!IsEdgeDocked)
+        if (!IsEdgeDocked && CanCapturePlacement)
         {
             CopyPlacementTo(State.Placement);
             if (State.IsCollapsed)

@@ -119,6 +119,7 @@ internal sealed class TrayIconHost : IDisposable
     internal event EventHandler? BalloonTipClosed;
     /// <summary>Raised on WM_ENDSESSION: true when the session is ending, false when shutdown was cancelled.</summary>
     internal event Action<bool>? SessionEndingResolved;
+    internal event Action? DeviceNodesChanged;
 
     internal IReadOnlyList<TrayMenuItem> Items => _items;
 
@@ -267,6 +268,10 @@ internal sealed class TrayIconHost : IDisposable
     {
         try
         {
+            if (!_disposed && message == NativeMethods.WmDeviceChange && wParam == NativeMethods.DbtDevNodesChanged)
+            {
+                DeviceNodesChanged?.Invoke();
+            }
             if (message == WmQueryEndSession)
             {
                 return 1;

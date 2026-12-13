@@ -215,9 +215,9 @@ public partial class WidgetWindowBase
         }
         OnDragMoveEnded(wasMoving && committed, altHeld);
         if (committed && drag.Moving && drag.StartLayout.Length > 0
-            && WindowScreenRecovery.IsLayoutTransitioning() && drag.StartLayout == WindowScreenRecovery.CurrentLayout())
+            && drag.StartLayout == WindowScreenRecovery.CurrentLayout())
         {
-            PlacementCommittedDuringRecovery?.Invoke(this, drag.StartLayout);
+            PlacementCommitted?.Invoke(this, drag.StartLayout);
         }
         QueueHorizontalCentering();
         ScheduleDragBitmapCacheRelease();

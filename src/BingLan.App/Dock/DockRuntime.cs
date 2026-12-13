@@ -54,7 +54,7 @@ internal sealed class DockRuntime
     }
 
     internal event Action? BackgroundPinsChanged;
-    internal RecentWeChatProcess? RecentWeChat => _catalog.RecentWeChat;
+    internal RecentTrayProcesses RecentApps => _catalog.RecentApps;
     internal string? ObserveActivation(uint processId) => WindowCatalog.ExecutablePathOf(processId, _catalog);
     internal IReadOnlyCollection<string> RunningTrayExecutables => _runningTrayExecutables;
 

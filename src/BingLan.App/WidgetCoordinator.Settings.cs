@@ -397,31 +397,45 @@ public sealed partial class WidgetCoordinator
 
     private void ApplyDesktopExperienceWithSave(DesktopExperienceState experience, bool saveImmediate)
     {
-        // Changing which cards show brings back cards hidden from the tray first, so the
-        // tray menu and the desktop agree.
-        if (_desktopHidden)
-        {
-            ToggleDesktop();
-        }
-        _isApplyingDesktopExperience = true;
-        try
-        {
-            ApplyDesktopExperienceCore(experience, saveImmediate);
-        }
-        finally
-        {
-            _isApplyingDesktopExperience = false;
-        }
+        ApplyCardSettings(() => ApplyDesktopExperienceCore(experience), saveImmediate && CanPresentRootWidgets);
         _topBar?.RefreshClock();
     }
 
-    private void ApplyDesktopExperienceCore(DesktopExperienceState experience, bool saveImmediate)
+    private void ApplyCardSettings(Action apply, bool saveImmediate)
+    {
+        var previous = _isApplyingDesktopExperience;
+        _isApplyingDesktopExperience = true;
+        try
+        {
+            // The editor already updated the model. Reveal callbacks must not copy
+            // the old window appearance back before applying those settings.
+            if (_desktopHidden)
+            {
+                ToggleDesktop();
+            }
+            RefreshCardLayout(apply);
+            UpdateSamplingMode();
+            if (saveImmediate)
+            {
+                SaveNow();
+            }
+            else
+            {
+                ScheduleSave();
+            }
+        }
+        finally
+        {
+            _isApplyingDesktopExperience = previous;
+        }
+    }
+
+    private void ApplyDesktopExperienceCore(DesktopExperienceState experience)
     {
         DesktopExperienceRules.Normalize(experience);
         _state.DesktopExperience = experience;
         if (!CanPresentRootWidgets)
         {
-            ScheduleSave();
             return;
         }
         if (HasVisibleInformationComponent() && !_state.InformationWidgets.Any())
@@ -473,16 +487,6 @@ public sealed partial class WidgetCoordinator
         ApplyPeripheralBatteryCard();
         ApplyFocusAssistantCard();
         ApplyResidentLauncherCard();
-        UpdateSamplingMode();
-
-        if (saveImmediate)
-        {
-            SaveNow();
-        }
-        else
-        {
-            ScheduleSave();
-        }
     }
 
     private void ApplyRootInformationCards(DesktopExperienceState experience)
@@ -561,7 +565,7 @@ public sealed partial class WidgetCoordinator
             ScreenProfileAccessor.ApplyPresetToScreen(_state, null, experience.ActivePreset,
                 monitor.WorkingArea, monitor.Dpi, MultiScreenHost.CurrentLayoutKey(host.ConnectedMonitors));
         }
-        else if (!ScreenProfileAccessor.IsMultiScreenEnabled(_state))
+        else if (!UsesPhysicalDesktops)
         {
             ApplyPresetPlacements(experience.ActivePreset);
         }

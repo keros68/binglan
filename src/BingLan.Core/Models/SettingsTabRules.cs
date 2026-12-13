@@ -97,6 +97,8 @@ public static class SettingsTabRules
         ["DockMusicWidgetCheckBox"] = DockAdvancedTab,
         ["DockClockDisplayRow"] = DockAdvancedTab,
         ["DockClockDisplayComboBox"] = DockAdvancedTab,
+        ["DockClockSecondsRow"] = DockAdvancedTab,
+        ["DockClockSecondsCheckBox"] = DockAdvancedTab,
         ["DockWeatherWidgetRow"] = DockAdvancedTab,
         ["DockWeatherWidgetCheckBox"] = DockAdvancedTab,
         ["DockCpuWidgetRow"] = DockAdvancedTab,

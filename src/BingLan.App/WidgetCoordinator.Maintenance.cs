@@ -89,7 +89,11 @@ public sealed partial class WidgetCoordinator
 
         CaptureAll();
         _store.CreateBackup(_state, allowWhenReloadRequired: false);
-        ThemeRules.ApplyVisuals(package, _state.DesktopExperience, WorkArea());
+        ThemeRules.ApplyVisuals(package, _state.DesktopExperience, WorkArea(), WindowScreenRecovery.CurrentLayout());
+        foreach (var item in package.Layout.Components)
+        {
+            WindowScreenRecovery.CommitEditedPlacement(_state.DesktopExperience.GetComponent(item.Kind).Placement);
+        }
         ApplyDesktopExperience(_state.DesktopExperience);
         var taskbarBefore = _state.Taskbar.Mode;
         ThemeRules.ApplyStyle(package, _state.Style, _state.Taskbar);

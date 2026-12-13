@@ -331,6 +331,7 @@ public partial class WidgetWindowBase : Window
     // program's docked toolbar) pushed it aside, in pixels. Saved positions keep this
     // spot, and the card returns to it once the edge is free again.
     private BingLan.Core.Dock.PixelRect? _displacedFrom;
+    private BingLan.Core.Dock.PixelRect _displacedTo;
     // The arrangement of monitors the spot above belongs to; another arrangement drops it.
     private string? _displacedLayout;
     private bool _isApplyingReservedEdges;
@@ -535,7 +536,7 @@ public partial class WidgetWindowBase : Window
     protected void RequestMarqueeFileBox() => MarqueeFileBoxRequested?.Invoke();
     internal event Action<WidgetWindowBase>? ShellRecovered;
     internal event Action<WidgetWindowBase>? DragCompleted;
-    internal event Action<WidgetWindowBase, string>? PlacementCommittedDuringRecovery;
+    internal event Action<WidgetWindowBase, string>? PlacementCommitted;
 
     public bool IsWidgetLocked { get; private set; }
 
@@ -760,13 +761,16 @@ public partial class WidgetWindowBase : Window
         }
     }
 
+    internal bool CanCapturePlacement => _suppressPlacementCaptureDepth == 0
+        && WindowScreenRecovery.CanCapturePlacement(IsVisible, WindowState);
+
     public void CopyPlacementTo(WindowPlacement placement)
     {
-        if (_suppressPlacementCaptureDepth > 0 || WindowState != WindowState.Normal)
+        if (!CanCapturePlacement)
         {
             return;
         }
-        if (_displacedFrom is { } spot)
+        if (_displacedFrom is not null && DisplacedFrom(WindowScreenRecovery.CurrentLayout()) is { } spot)
         {
             // The saved position stays the user's spot; the arrangement still learns it.
             WindowScreenRecovery.RememberLayout(this, placement, spot);
@@ -997,6 +1001,11 @@ public partial class WidgetWindowBase : Window
     private void PlacementChanged()
     {
         if (_isApplyingReservedEdges || (_isApplyingPlacement && !IsVisible))
+        {
+            return;
+        }
+        // WPF can deliver SizeChanged after SetWindowPos has returned.
+        if (_displacedFrom is not null && MultiScreenHost.TryReadWindowPixelBounds(this) == _displacedTo)
         {
             return;
         }

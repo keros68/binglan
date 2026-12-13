@@ -39,6 +39,7 @@ internal sealed class MultiScreenCoordinatorCallbacks
     public required Action RefreshSettingsUi { get; init; }
     public required Func<bool> IsDesktopHidden { get; init; }
     public required Action EnsureDesktopVisible { get; init; }
+    public required Action<Action, bool> ApplyCardSettings { get; init; }
     public required Action<Action> RunSuppressingExperienceChanges { get; init; }
     public Func<string?, DesktopComponentKind, bool>? IsInformationCardSuppressed { get; init; }
 }
@@ -199,12 +200,7 @@ internal sealed class MultiScreenHost : IDisposable
             return;
         }
 
-        if (_callbacks.IsDesktopHidden())
-        {
-            _callbacks.EnsureDesktopVisible();
-        }
-
-        _callbacks.RunSuppressingExperienceChanges(() =>
+        _callbacks.ApplyCardSettings(() =>
         {
             DesktopExperienceRules.Normalize(experience);
             var monitor = FindConnectedMonitor(normalized);
@@ -263,17 +259,7 @@ internal sealed class MultiScreenHost : IDisposable
                     SyncProfileWindows(profile, monitor, CurrentLayoutKey(_connectedMonitors));
                 }
             }
-
-            _callbacks.UpdateSamplingMode();
-            if (saveImmediate)
-            {
-                _callbacks.SaveNow();
-            }
-            else
-            {
-                _callbacks.ScheduleSave();
-            }
-        });
+        }, saveImmediate);
     }
 
     internal void ApplyLayoutPresetForScreen(string screenKey, DesktopExperienceState experience)
@@ -612,11 +598,11 @@ internal sealed class MultiScreenHost : IDisposable
                 monitor.Dpi);
             if (liveWindow is not null && liveWindow.IsVisible)
             {
-                ApplyPhysicalBounds(liveWindow, compTargetPx, monitor.Dpi, component.Placement, layoutKey, monitor.WorkingArea);
+                ApplyPhysicalBounds(liveWindow, compTargetPx, monitor.Dpi, component.Placement, layoutKey, monitor.WorkingArea, userInitiated: true);
             }
             else
             {
-                RecordPlacementFromPhysicalBounds(component.Placement, compTargetPx, monitor.Dpi, layoutKey, monitor.WorkingArea);
+                RecordPlacementFromPhysicalBounds(component.Placement, compTargetPx, monitor.Dpi, layoutKey, monitor.WorkingArea, userInitiated: true);
             }
             _callbacks.SaveNow();
             return true;
@@ -644,7 +630,7 @@ internal sealed class MultiScreenHost : IDisposable
             heightDip,
             monitor.WorkingArea,
             monitor.Dpi);
-        ApplyPhysicalBounds(window, targetPx, monitor.Dpi, placement, layoutKey, monitor.WorkingArea);
+        ApplyPhysicalBounds(window, targetPx, monitor.Dpi, placement, layoutKey, monitor.WorkingArea, userInitiated: true);
         if (window is FileBoxWindow fileBox)
         {
             fileBox.SyncGroupSharedProperties();
@@ -893,7 +879,7 @@ internal sealed class MultiScreenHost : IDisposable
                         {
                             infoWindow.Show();
                         }
-                        ApplyPhysicalBounds(infoWindow, targetPx, targetMonitor.Dpi, destComponent.Placement, layoutKey, targetWorkArea);
+                        ApplyPhysicalBounds(infoWindow, targetPx, targetMonitor.Dpi, destComponent.Placement, layoutKey, targetWorkArea, userInitiated: true);
                     }
                 });
                 _callbacks.SaveNow();
@@ -949,7 +935,7 @@ internal sealed class MultiScreenHost : IDisposable
                         {
                             quickWindow.Show();
                         }
-                        ApplyPhysicalBounds(quickWindow, targetPx, targetMonitor.Dpi, destComponent.Placement, layoutKey, targetWorkArea);
+                        ApplyPhysicalBounds(quickWindow, targetPx, targetMonitor.Dpi, destComponent.Placement, layoutKey, targetWorkArea, userInitiated: true);
                     }
                 });
                 _callbacks.SaveNow();
@@ -1000,7 +986,7 @@ internal sealed class MultiScreenHost : IDisposable
                         {
                             batteryWindow.Show();
                         }
-                        ApplyPhysicalBounds(batteryWindow, targetPx, targetMonitor.Dpi, destComponent.Placement, layoutKey, targetWorkArea);
+                        ApplyPhysicalBounds(batteryWindow, targetPx, targetMonitor.Dpi, destComponent.Placement, layoutKey, targetWorkArea, userInitiated: true);
                     }
                 });
                 _callbacks.OnPeripheralBatteryChanged?.Invoke();
@@ -1052,7 +1038,7 @@ internal sealed class MultiScreenHost : IDisposable
                         {
                             focusWindow.Show();
                         }
-                        ApplyPhysicalBounds(focusWindow, targetPx, targetMonitor.Dpi, destComponent.Placement, layoutKey, targetWorkArea);
+                        ApplyPhysicalBounds(focusWindow, targetPx, targetMonitor.Dpi, destComponent.Placement, layoutKey, targetWorkArea, userInitiated: true);
                     }
                 });
                 _callbacks.SaveNow();
@@ -1103,7 +1089,7 @@ internal sealed class MultiScreenHost : IDisposable
                         {
                             residentWindow.Show();
                         }
-                        ApplyPhysicalBounds(residentWindow, targetPx, targetMonitor.Dpi, destComponent.Placement, layoutKey, targetWorkArea);
+                        ApplyPhysicalBounds(residentWindow, targetPx, targetMonitor.Dpi, destComponent.Placement, layoutKey, targetWorkArea, userInitiated: true);
                     }
                 });
                 _callbacks.SaveNow();
@@ -1185,7 +1171,7 @@ internal sealed class MultiScreenHost : IDisposable
 
         void UpdateMonitorLocalForLanding(WindowPlacement targetPlacement)
         {
-            DisplayLayoutRules.Remember(targetPlacement, landingLayoutKey, bounds);
+            DisplayLayoutRules.Remember(targetPlacement, landingLayoutKey, bounds, WindowScreenRecovery.ProfileFor(landingLayoutKey));
             ScreenProfileAccessor.RecordMonitorLocalPlacement(
                 targetPlacement, bounds, landingMonitor.WorkingArea, landingMonitor.Dpi);
         }
@@ -2120,8 +2106,10 @@ internal sealed class MultiScreenHost : IDisposable
         }
 
         var monitor = FindConnectedMonitor(tag.ScreenKey);
-        var boundsPx = TryReadWindowPixelBounds(window);
         var layoutKey = CurrentLayoutKey(_connectedMonitors);
+        var boundsPx = window.CanCapturePlacement
+            ? window.DisplacedFrom(layoutKey) ?? TryReadWindowPixelBounds(window)
+            : null;
 
         void RecordLocal(WindowPlacement targetPlacement)
         {
@@ -2129,7 +2117,7 @@ internal sealed class MultiScreenHost : IDisposable
             {
                 if (!string.IsNullOrEmpty(layoutKey))
                 {
-                    DisplayLayoutRules.Remember(targetPlacement, layoutKey, px);
+                    WindowScreenRecovery.CaptureLayout(targetPlacement, layoutKey, px);
                 }
                 ScreenProfileAccessor.RecordMonitorLocalPlacement(
                     targetPlacement,
@@ -2163,7 +2151,7 @@ internal sealed class MultiScreenHost : IDisposable
                 }
                 box.SyncGroupSharedProperties();
                 break;
-            case InformationWidgetWindow info:
+            case InformationWidgetWindow info when info.CanCapturePlacement:
                 info.CaptureState();
                 if (profile is not null && info.ComponentKind is { } infoKind)
                 {
@@ -2282,7 +2270,7 @@ internal sealed class MultiScreenHost : IDisposable
 
     internal static string CurrentLayoutKey(IReadOnlyList<ResolvedMonitor> monitors) =>
         monitors.Count > 0
-            ? DisplayLayoutRules.Key(monitors.Select(monitor => (monitor.Bounds, monitor.Dpi)))
+            ? WindowScreenRecovery.KeyForGeometry(DisplayLayoutRules.Key(monitors.Select(monitor => (monitor.Bounds, monitor.Dpi))))
             : WindowScreenRecovery.CurrentLayout();
 
     internal static PixelRect ResolveTargetPixelBounds(
@@ -2301,6 +2289,13 @@ internal sealed class MultiScreenHost : IDisposable
                 [monitor.WorkingArea],
                 monitor.WorkingArea,
                 minimumVisiblePixels: 64);
+        }
+
+        if (WindowScreenRecovery.ProfileFor(layoutKey) is { } profile
+            && profile.Screens.FirstOrDefault(screen => screen.Bounds == monitor.Bounds) is { } owner
+            && DisplayLayoutRules.Project(placement, profile, owner.Id) is { } projected)
+        {
+            return projected;
         }
 
         // Priority 2: monitor-relative DIP placement (resists left/right rearrangement, DPI, or resolution changes).
@@ -2347,7 +2342,8 @@ internal sealed class MultiScreenHost : IDisposable
         uint targetDpi,
         WindowPlacement? placement = null,
         string? layoutKey = null,
-        PixelRect? monitorWorkingArea = null)
+        PixelRect? monitorWorkingArea = null,
+        bool userInitiated = false)
     {
         var handle = new WindowInteropHelper(window).Handle;
         if (handle == 0)
@@ -2392,7 +2388,8 @@ internal sealed class MultiScreenHost : IDisposable
             return false;
         }
 
-        if (placement is not null && !WindowScreenRecovery.IsLayoutTransitioning())
+        if (placement is not null && (userInitiated || window.CanCapturePlacement)
+            && !WindowScreenRecovery.IsLayoutTransitioning())
         {
             var settled = DockNativeMethods.GetWindowRect(handle, out var actual)
                 ? new PixelRect(actual.Left, actual.Top, actual.Right, actual.Bottom)
@@ -2401,7 +2398,7 @@ internal sealed class MultiScreenHost : IDisposable
             {
                 settled = clamped;
             }
-            RecordPlacementFromPhysicalBounds(placement, settled, targetDpi, layoutKey, monitorWorkingArea);
+            RecordPlacementFromPhysicalBounds(placement, settled, targetDpi, layoutKey, monitorWorkingArea, userInitiated);
         }
 
         return moved;
@@ -2412,7 +2409,8 @@ internal sealed class MultiScreenHost : IDisposable
         PixelRect bounds,
         uint targetDpi,
         string? layoutKey = null,
-        PixelRect? monitorWorkingArea = null)
+        PixelRect? monitorWorkingArea = null,
+        bool userInitiated = false)
     {
         var scale = ScreenProfileAccessor.ResolveScale(targetDpi);
         placement.Left = bounds.Left / scale;
@@ -2421,7 +2419,10 @@ internal sealed class MultiScreenHost : IDisposable
         placement.Height = bounds.Height / scale;
         if (!string.IsNullOrEmpty(layoutKey))
         {
-            DisplayLayoutRules.Remember(placement, layoutKey, bounds);
+            if (userInitiated)
+                DisplayLayoutRules.Remember(placement, layoutKey, bounds, WindowScreenRecovery.ProfileFor(layoutKey));
+            else
+                WindowScreenRecovery.CaptureLayout(placement, layoutKey, bounds);
         }
         if (monitorWorkingArea is { HasArea: true } workArea)
         {

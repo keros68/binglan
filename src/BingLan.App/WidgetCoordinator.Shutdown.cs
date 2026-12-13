@@ -130,6 +130,7 @@ public sealed partial class WidgetCoordinator
         RunTeardownStep("WidgetCoordinator.Dispose", "SystemEvents", () =>
         {
             SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
+            _trayIcon.DeviceNodesChanged -= CheckDisplayIdentity;
             SystemEvents.SessionSwitch -= OnSessionSwitch;
             WindowScreenRecovery.LayoutChanged -= OnDisplayLayoutChanged;
             AccessibilityThemeManager.HighContrastChanged -= OnHighContrastChanged;
