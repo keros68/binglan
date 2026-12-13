@@ -13,11 +13,11 @@ internal static partial class UiScaleTests
     private static readonly string[] Pending =
         ["SettingsWindow", "SettingsTheme", "Onboarding", "IceBlueDockWindow", "AppearancePreview", "AppearanceSampleView"];
 
-    // The clock flyout's large time and the overview card's panel and app initial have sizes of their own,
+    // The calendar panel's large time and the overview card's panel and app initial have sizes of their own,
     // and the battery card's three-character name has only 44 DIPs.
     private static readonly HashSet<string> Exceptions =
     [
-        "TopBarWindow.ClockFlyout.cs font 30", "LauncherPanelWindow.xaml font 30", "LauncherPanelWindow.xaml radius 24",
+        "CalendarPanel.cs font 30", "LauncherPanelWindow.xaml font 30", "LauncherPanelWindow.xaml radius 24",
         "TopBarWindow.Surface.cs radius 20", "PeripheralBatteryWidgetWindow.xaml.cs font 9.5"
     ];
 

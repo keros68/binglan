@@ -1924,12 +1924,11 @@
                                     <local:SettingsRow x:Name="DockWeatherWidgetRow" Header="天气小组件" Description="在 Dock 右端显示天气和温度，点开看逐小时预报" local:SettingsSearch.Keywords="天气 温度 预报 小组件">
                                         <CheckBox x:Name="DockWeatherWidgetCheckBox" AutomationProperties.Name="显示天气小组件" Style="{StaticResource ToggleSwitchStyle}" Checked="DockSetting_Changed" Unchecked="DockSetting_Changed"/>
                                     </local:SettingsRow>
-                                    <local:SettingsRow x:Name="DockClockDisplayRow" Header="日期与时间" Description="点击日期或时间打开日历，托盘模式同时提供托盘入口" local:SettingsSearch.Keywords="日期 日历 月历 时间 时钟 托盘 小组件">
+                                    <local:SettingsRow x:Name="DockClockDisplayRow" Header="日期与时间" Description="点击日期或时间打开日历" local:SettingsSearch.Keywords="日期 日历 月历 时间 时钟 小组件">
                                         <ComboBox x:Name="DockClockDisplayComboBox" Width="200" AutomationProperties.Name="日期与时间" SelectionChanged="DockSetting_Changed">
                                             <ComboBoxItem Content="关闭" Tag="Off"/>
                                             <ComboBoxItem Content="仅日期" Tag="DateOnly"/>
                                             <ComboBoxItem Content="时间和日期" Tag="TimeAndDate"/>
-                                            <ComboBoxItem Content="托盘、时间和日期" Tag="TrayTimeAndDate"/>
                                         </ComboBox>
                                     </local:SettingsRow>
                                     <local:SettingsRow x:Name="DockClockSecondsRow" Header="显示秒" Description="在 Dock 显示时间时生效" local:SettingsSearch.Keywords="Dock 时钟 时间 秒数 小组件">

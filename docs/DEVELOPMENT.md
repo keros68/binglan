@@ -26,7 +26,7 @@
   - 普通退出、更新、卸载入口与恢复重启在关闭窗口或启动接替程序前同步保存各屏状态。普通退出失败可另存、取消或再次确认放弃修改。系统结束会话时不弹窗。手动备份独立写入并回读校验，主题导入前仍要求主文件保存成功。
   - 恢复请求仅使用数据目录内的 `widgets.restore.json`。确认后启动的接替进程通过专属环境变量取得该文件的 SHA-256，启动时取出并清除，校验一致后先归档原件再恢复。后续普通启动保留现状，设置页提供重试和归档。无配置格式变化。
   - 文件夹监听通过后台读取卷标识和目录文件 ID 核对来源。清扫、导入和提交改名结果前排除过期事件。目录身份变化或暂时不可读时，重建相应监听，本次运行保留受影响的映射供核对。移除后重新添加的映射按新目录跟随改名。
-- **配置版本 82**　`AutomaticGameModeEnabled` 缺省开启。运行中的免打扰状态不持久化。`DockWidgetRules.ClockDisplayMode` 将日期与时间解析为单一模式，旧配置双开时优先保留托盘和时间。`DockPinRules.Normalize` 统一保存为互斥选项。上述偏好不参与主题导出。
+- **配置版本 82**　`AutomaticGameModeEnabled` 缺省开启。运行中的免打扰状态不持久化。`DockWidgetRules.ClockDisplayMode` 将日期与时间解析为单一模式。`ShowTrayClockWidget` 仅从旧配置读取，加载时由 `DockWidgetRules.RetireTrayClock` 按字段值改为时间和日期；顶栏没有托盘入口时同时打开控制中心按钮。顶栏与 Dock 的月历共用 `CalendarPanel`。`DockPinRules.Normalize` 统一保存为互斥选项。上述偏好不参与主题导出。
 - **计时卡片**　每条循环提醒用本地日期和周期天数推进进度，间隔多日按经过的天数计算。待打卡时间用于结算漏打卡，早晨的开始提示不计次数。手动开始为默认值，自动开始仍受夜间静默、暂停和「今天不再提醒」限制。使用记录只保存在本地。
 - **模块边界**：可选桌面卡片与系统控制浮层的准入与媒体边界以 `AGENTS.md` §2 与 `docs/MVP-PRODUCT-DESIGN.md` §§6.2–6.4 为准；可选外设电量卡片（`PeripheralBatteryWidgetWindow`）、计时卡片（`FocusWidgetWindow`）、常驻总览卡（`ResidentLauncherWindow`，复用总览卡快照与图标缓存，只读启动应用）及顶栏正在播放模块均默认关闭且以独立窗口/分部文件实现，不向 `InformationWidgetWindow` 追加新卡片代码；当前生产代码仍未内置在线曲库抓取型音乐播放器或剪贴板历史。
 - **设置中心与首次引导**：设置中心采用四项一级导航（`桌面方案`、`桌面模块`、`外观主题`、`通用设置`）+「桌面模块」卡片网格 + 单层模块子页（带顶部返回面包屑）+ 水平分段标签结构，路由与兼容映射集中在 `BingLan.Core/Models/SettingsNavigationRules.cs`、`SettingsTabRules.cs`，界面与标签联动在 `SettingsWindow.ModulesHub.cs`、`SettingsWindow.Tabs.cs`；新安装（`OnboardingCompleted == false`）经 `OnboardingFlowRules` 与 `WidgetCoordinator.StartDesktopRuntime()` 先走完四步强制新人引导（默认「苹果式」，未完成前不提前铺开桌面表面，提前关闭需确认退出且不标记已完成），老用户升级不打断，可在「通用设置 → 常规 → 重新运行引导」重开（重开时只应用改动过的选项，保持默认走完不改现有桌面）；首次引导不提供主题导入，导入在引导完成后从「外观主题」或重开引导进行。

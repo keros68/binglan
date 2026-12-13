@@ -104,7 +104,7 @@ public partial class SettingsWindow
             DockWeatherWidgetCheckBox.IsChecked = _dockState.ShowWeatherWidget;
             SelectByTag(DockClockDisplayComboBox, DockWidgetRules.ClockDisplayMode(_dockState).ToString());
             DockClockSecondsCheckBox.IsChecked = _dockState.ShowClockSeconds;
-            DockClockSecondsRow.IsEnabled = _dockState.ShowClockWidget || _dockState.ShowTrayClockWidget;
+            RefreshDockClockRows();
             DockCpuWidgetCheckBox.IsChecked = _dockState.ShowCpuWidget;
             DockNetSpeedWidgetCheckBox.IsChecked = _dockState.ShowNetSpeedWidget;
             DockShowRunningPinsSeparatelyCheckBox.IsChecked = _dockState.ShowRunningPinsSeparately;
@@ -299,7 +299,7 @@ public partial class SettingsWindow
             DockWidgetRules.SetClockDisplayMode(_dockState, clockMode);
         }
         _dockState.ShowClockSeconds = DockClockSecondsCheckBox.IsChecked == true;
-        DockClockSecondsRow.IsEnabled = _dockState.ShowClockWidget || _dockState.ShowTrayClockWidget;
+        RefreshDockClockRows();
         _dockState.ShowCpuWidget = DockCpuWidgetCheckBox.IsChecked == true;
         _dockState.ShowNetSpeedWidget = DockNetSpeedWidgetCheckBox.IsChecked == true;
         _dockState.ShowRunningPinsSeparately = DockShowRunningPinsSeparatelyCheckBox.IsChecked == true;
@@ -572,5 +572,14 @@ public partial class SettingsWindow
     {
         _applyDock();
         DockStatusText.Text = status;
+    }
+
+    private void RefreshDockClockRows()
+    {
+        var showsTime = DockWidgetRules.ClockDisplayMode(_dockState) == DockClockDisplayMode.TimeAndDate;
+        DockClockSecondsRow.IsEnabled = showsTime;
+        DockClockDisplayRow.Description = showsTime && _topBarState is { IsEnabled: true, Modules.Clock: true }
+            ? "点击日期或时间打开日历。顶栏已显示时间，可以关闭这里"
+            : "点击日期或时间打开日历";
     }
 }

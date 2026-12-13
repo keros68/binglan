@@ -267,7 +267,7 @@ internal static class ShellSurfaceTests
             default, SmtcPlaybackStatus.Playing);
         dock.ControlCenterServices = services;
         state.ShowMusicWidget = true;
-        state.ShowTrayClockWidget = true;
+        state.ShowClockWidget = true;
         try
         {
             dock.RefreshMusicWidget();
@@ -276,10 +276,10 @@ internal static class ShellSurfaceTests
             FrameworkElement? Named(string name) =>
                 Descendants(panel).FirstOrDefault(element => AutomationProperties.GetName(element) == name);
             Assert(Named("正在播放：富士山下 · 陈奕迅") is not null, "有歌在播放时 Dock 应显示音乐小组件和歌名");
-            Assert(Named("托盘图标和时间") is not null, "开启后 Dock 应显示托盘和时间小组件");
+            Assert(Named("时间和日期") is not null, "开启后 Dock 应显示时间和日期小组件");
             Assert((double)length.Invoke(dock, null)!
                     == DockLayoutMetrics.ContentLengthForItems(apps.Count + 5, state.IconSize) + DockLayoutMetrics.DividerDip,
-                "音乐占 3 格、托盘和时间占 2 格，都计入 Dock 宽度");
+                "音乐占 3 格、时间和日期占 2 格，都计入 Dock 宽度");
             ((Button)Named("播放或暂停")!).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert(environment.MediaCommands.SequenceEqual([SmtcCommand.TogglePlayPause]), "播放键应发出播放或暂停");
             environment.Media = environment.Media with { Title = "红豆", Artist = "王菲" };
@@ -289,7 +289,7 @@ internal static class ShellSurfaceTests
                 "切歌只更新文字，不重建 Dock");
             var clock = Descendants(panel).OfType<TextBlock>()
                 .Any(text => text.Text == BingLan.Core.Dock.DockWidgetRules.ClockDate(DateTime.Now));
-            Assert(clock, "托盘和时间小组件应显示今天的日期");
+            Assert(clock, "时间和日期小组件应显示今天的日期");
 
             environment.Weather = new WeatherSnapshot(WeatherStatus.Fresh, "杭州", 12.4, 16, 5, 62, "晴", false, DateTimeOffset.Now, null);
             state.ShowWeatherWidget = true;
@@ -300,9 +300,9 @@ internal static class ShellSurfaceTests
             pump();
             Assert((double)length.Invoke(dock, null)!
                     == DockLayoutMetrics.ContentLengthForItems(apps.Count + 8, state.IconSize) + DockLayoutMetrics.DividerDip,
-                "托盘时间模式不重复显示日期格，天气、CPU、网速各占 1 格");
+                "显示时间时不重复显示日期格，天气、CPU、网速各占 1 格");
             Assert(Named("天气：杭州 晴 12°") is not null, "天气小组件应显示城市缓存的天气");
-            Assert(Named($"日期：{BingLan.Core.Dock.DockWidgetRules.ClockDate(DateTime.Now)}") is null, "旧配置同时开启时只显示托盘时间，不重复日历");
+            Assert(Named($"日期：{BingLan.Core.Dock.DockWidgetRules.ClockDate(DateTime.Now)}") is null, "同时开启时只显示时间和日期，不重复日历");
             typeof(IceBlueDockWindow).GetMethod("UpdatePerformanceWidgets", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .Invoke(dock, [new PerformanceSnapshot(91, 40, 190 * 1024, 2.1 * 1024 * 1024, DateTimeOffset.Now)]);
             Assert(Named("CPU：91%") is not null, "CPU 小组件应跟随共享采样");
@@ -322,18 +322,17 @@ internal static class ShellSurfaceTests
                     {
                         state.ControlCenterOnLeft = leading;
                         foreach (var mode in new[] { DockClockDisplayMode.DateOnly, DockClockDisplayMode.Off,
-                            DockClockDisplayMode.TimeAndDate, DockClockDisplayMode.TrayTimeAndDate, DockClockDisplayMode.Off })
+                            DockClockDisplayMode.TimeAndDate, DockClockDisplayMode.Off })
                         {
                             DockWidgetRules.SetClockDisplayMode(state, mode);
                             dock.ApplyState();
                             Assert((Named($"日期：{DockWidgetRules.ClockDate(DateTime.Now)}") is not null) == (mode == DockClockDisplayMode.DateOnly),
                                 "设置应用时应同步更新日期按钮，无须等待窗口快照或唤出隐藏的 Dock");
-                            Assert((Named("时间和日期") is not null) == (mode == DockClockDisplayMode.TimeAndDate)
-                                && (Named("托盘图标和时间") is not null) == (mode == DockClockDisplayMode.TrayTimeAndDate),
-                                "时间日期与托盘时间日期应互斥显示");
+                            Assert((Named("时间和日期") is not null) == (mode == DockClockDisplayMode.TimeAndDate),
+                                "只有时间和日期一档显示时间");
                             if (mode == DockClockDisplayMode.TimeAndDate)
                             {
-                                Assert(Named("打开托盘图标") is null, "纯时间日期模式不显示托盘箭头");
+                                Assert(Named("打开托盘图标") is null, "Dock 的时间旁不显示托盘入口");
                                 if (edge == DockEdge.Bottom && !leading)
                                 {
                                     var calendar = Descendants(panel).OfType<Button>()
@@ -341,7 +340,21 @@ internal static class ShellSurfaceTests
                                     calendar.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                                     var menu = (NonActivatingPopupMenu?)typeof(IceBlueDockWindow)
                                         .GetField("_widgetMenu", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(dock);
-                                    Assert(menu is { IsOpen: true }, "纯时间日期按钮应打开日历浮层");
+                                    Assert(menu is { IsOpen: true }, "时间和日期按钮应打开日历浮层");
+                                    pump();
+                                    var items = (StackPanel)typeof(NonActivatingPopupMenu)
+                                        .GetField("_itemsPanel", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(menu)!;
+                                    var month = (CalendarPanel)items.Children[0];
+                                    string Title() => Descendants(month).OfType<TextBlock>()
+                                        .Single(text => text.Text.EndsWith('月') && text.Text.Contains('年')).Text;
+                                    var firstTitle = Title();
+                                    Descendants(month).OfType<Button>()
+                                        .Single(button => AutomationProperties.GetName(button) == "下一月")
+                                        .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                                    pump();
+                                    Assert(Title() != firstTitle && month.ActualHeight > 0
+                                        && Descendants(month).OfType<Grid>().Any(grid => grid.RowDefinitions.Count == 7),
+                                        "Dock 日历与顶栏共用，可以翻月");
                                     menu!.IsOpen = false;
                                     pump();
                                 }
@@ -366,7 +379,6 @@ internal static class ShellSurfaceTests
         finally
         {
             state.ShowMusicWidget = false;
-            state.ShowTrayClockWidget = false;
             state.ShowClockWidget = false;
             state.ShowWeatherWidget = false;
             state.ShowDateWidget = false;

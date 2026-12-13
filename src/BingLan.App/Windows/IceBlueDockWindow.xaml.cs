@@ -58,7 +58,7 @@ public partial class IceBlueDockWindow : Window
     private bool _bounceRequested;
     private string _lastSignature = string.Empty;
     private string _lastStructureKey = string.Empty;
-    private (bool Start, bool Launcher, bool Desktop, bool TaskView, bool Recent, bool QuickSettings, bool ControlCenter, bool Music, bool TrayClock) _renderedCommandButtons;
+    private (bool Start, bool Launcher, bool Desktop, bool TaskView, bool Recent, bool QuickSettings, bool ControlCenter, bool Music, bool Clock) _renderedCommandButtons;
     private RecentDockWindows? _recentWindows;
     private Button? _recentButton;
     private bool _renderedControlCenterOnLeft;
@@ -1000,12 +1000,12 @@ public partial class IceBlueDockWindow : Window
                + (DividerCount(_items) * DockLayoutMetrics.DividerDip);
     }
 
-    private (bool Start, bool Launcher, bool Desktop, bool TaskView, bool Recent, bool QuickSettings, bool ControlCenter, bool Music, bool TrayClock) VisibleCommands =>
+    private (bool Start, bool Launcher, bool Desktop, bool TaskView, bool Recent, bool QuickSettings, bool ControlCenter, bool Music, bool Clock) VisibleCommands =>
         (_state.ShowStartMenuButton, LauncherEnabled && _state.ShowLauncherButton && LauncherRequested is not null,
             _state.ShowDesktopButton, _state.ShowTaskViewButton, _state.ShowRecentWindowsButton, _state.ShowQuickSettingsButton,
             _state.ShowControlCenterButton && ControlCenterServices is not null,
             _musicShown && _state.ShowMusicWidget && ControlCenterServices is not null,
-            (DockWidgetRules.ClockDisplayMode(_state) is DockClockDisplayMode.TimeAndDate or DockClockDisplayMode.TrayTimeAndDate)
+            DockWidgetRules.ClockDisplayMode(_state) == DockClockDisplayMode.TimeAndDate
                 && ControlCenterServices is not null);
 
     private int LeadingButtonCount
@@ -1028,7 +1028,7 @@ public partial class IceBlueDockWindow : Window
         get
         {
             var commands = VisibleCommands;
-            return DockWidgetRules.TrailingCells(IsVertical, commands.Music, commands.TrayClock,
+            return DockWidgetRules.TrailingCells(IsVertical, commands.Music, commands.Clock,
                 commands.ControlCenter && !_state.ControlCenterOnLeft, InfoWidgetCount);
         }
     }

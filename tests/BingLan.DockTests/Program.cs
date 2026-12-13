@@ -3042,7 +3042,7 @@ static void TestDockStateRoundTrip()
         state.Dock.ShowControlCenterButton = true;
         state.Dock.ControlCenterOnLeft = true;
         state.Dock.ShowMusicWidget = true;
-        state.Dock.ShowTrayClockWidget = true;
+        state.Dock.ShowClockWidget = true;
         state.Dock.ShowWeatherWidget = true;
         state.Dock.ShowNetSpeedWidget = true;
         DockControlCenterRules.Remove(state.Dock, DockControlCenterRules.Bluetooth);
@@ -3082,7 +3082,7 @@ static void TestDockStateRoundTrip()
         Assert(loaded.Dock.ShowQuickSettingsButton, "开启快速设置按钮的个人设置应保留");
         Assert(loaded.Dock.ShowControlCenterButton, "开启控制中心按钮的个人设置应保留");
         Assert(loaded.Dock.ControlCenterOnLeft, "控制中心左端位置应保存并恢复");
-        Assert(loaded.Dock.ShowMusicWidget && loaded.Dock.ShowTrayClockWidget && loaded.Dock.ShowWeatherWidget
+        Assert(loaded.Dock.ShowMusicWidget && loaded.Dock.ShowClockWidget && loaded.Dock.ShowWeatherWidget
             && loaded.Dock.ShowNetSpeedWidget && !loaded.Dock.ShowDateWidget && !loaded.Dock.ShowCpuWidget, "开启的 Dock 小组件应保留");
         AssertEqual("wifi,volume,shutdown-timer", string.Join(",", loaded.Dock.ControlCenterLargeTiles!), "控制中心磁贴布局应保留");
         Assert(loaded.Dock.ShowRunningPinsSeparately, "运行中的固定应用分组应保留");
@@ -5617,28 +5617,41 @@ static void TestDockWidgets()
     var clockState = new DockState { ShowDateWidget = true, ShowTrayClockWidget = true };
     Assert(!clockState.ShowClockSeconds, "Dock 时钟默认沿用短时间格式");
     clockState.ShowClockSeconds = true;
-    AssertEqual(DockClockDisplayMode.TrayTimeAndDate, DockWidgetRules.ClockDisplayMode(clockState),
-        "旧配置同时开启两种日期时保留托盘、时间和日期");
-    AssertEqual(0, DockWidgetRules.InfoWidgetCount(clockState), "托盘时间模式不重复占用日历图标格");
+    AssertEqual(DockClockDisplayMode.TimeAndDate, DockWidgetRules.ClockDisplayMode(clockState),
+        "旧配置的托盘、时间和日期按时间和日期显示");
+    AssertEqual(0, DockWidgetRules.InfoWidgetCount(clockState), "显示时间时不重复占用日历图标格");
     DockPinRules.Normalize(clockState);
-    Assert(clockState.ShowTrayClockWidget && !clockState.ShowDateWidget && !clockState.ShowClockWidget,
-        "旧配置归一后只保留托盘时间模式");
+    Assert(clockState.ShowClockWidget && !clockState.ShowDateWidget && !clockState.ShowTrayClockWidget,
+        "旧配置归一后只保留时间和日期");
+    foreach (var topBarShowsTray in new[] { true, false })
+    {
+        var retired = new DockState { ShowTrayClockWidget = true };
+        DockWidgetRules.RetireTrayClock(retired, topBarShowsTray);
+        Assert(retired is { ShowClockWidget: true, ShowTrayClockWidget: false }
+            && retired.ShowControlCenterButton == !topBarShowsTray,
+            "旧的托盘、时间和日期换成时间和日期，顶栏没有托盘时打开控制中心");
+        retired.ShowControlCenterButton = false;
+        DockWidgetRules.RetireTrayClock(retired, topBarShowsTray: false);
+        Assert(!retired.ShowControlCenterButton, "只转换一次，之后关闭控制中心不再打开");
+    }
+    var untouched = new DockState { ShowClockWidget = true };
+    DockWidgetRules.RetireTrayClock(untouched, topBarShowsTray: false);
+    Assert(!untouched.ShowControlCenterButton, "没用过托盘时间的配置不改动");
     foreach (var mode in Enum.GetValues<DockClockDisplayMode>())
     {
         DockWidgetRules.SetClockDisplayMode(clockState, mode);
         var loadedClock = System.Text.Json.JsonSerializer.Deserialize<DockState>(
             System.Text.Json.JsonSerializer.Serialize(clockState))!;
-        AssertEqual(mode, DockWidgetRules.ClockDisplayMode(loadedClock), "日期与时间四档应保存并恢复");
+        AssertEqual(mode, DockWidgetRules.ClockDisplayMode(loadedClock), "日期与时间三档应保存并恢复");
         Assert(loadedClock.ShowClockSeconds, "切换日期与时间模式后保留显示秒偏好");
         AssertEqual(mode == DockClockDisplayMode.DateOnly ? 1 : 0, DockWidgetRules.InfoWidgetCount(loadedClock),
             "只有仅日期模式显示红白日期图标");
         AssertEqual(mode == DockClockDisplayMode.Off ? 0 : 1,
-            (loadedClock.ShowDateWidget ? 1 : 0) + (loadedClock.ShowClockWidget ? 1 : 0)
-                + (loadedClock.ShowTrayClockWidget ? 1 : 0), "日期与时间只启用所选的一种样式");
+            (loadedClock.ShowDateWidget ? 1 : 0) + (loadedClock.ShowClockWidget ? 1 : 0), "日期与时间只启用所选的一种样式");
     }
-    AssertEqual(6, DockWidgetRules.TrailingCells(vertical: false, music: true, trayClock: true, controlCenter: true),
-        "横向 Dock：音乐 3 格、托盘和时间 2 格、控制中心 1 格");
-    AssertEqual(3, DockWidgetRules.TrailingCells(vertical: true, music: true, trayClock: true, controlCenter: true),
+    AssertEqual(6, DockWidgetRules.TrailingCells(vertical: false, music: true, clock: true, controlCenter: true),
+        "横向 Dock：音乐 3 格、时间和日期 2 格、控制中心 1 格");
+    AssertEqual(3, DockWidgetRules.TrailingCells(vertical: true, music: true, clock: true, controlCenter: true),
         "竖向 Dock 每个小组件只占 1 格");
     AssertEqual(0, DockWidgetRules.TrailingCells(false, false, false, false), "都关闭时不占位");
     AssertEqual(4, DockWidgetRules.TrailingCells(false, false, false, false, infoWidgets: 4), "天气、日期、CPU、网速各占 1 格");

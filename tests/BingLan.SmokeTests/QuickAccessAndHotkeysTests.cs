@@ -245,9 +245,9 @@ internal static class QuickAccessAndHotkeysTests
             File.WriteAllText(store.StatePath, v81.ToJsonString());
             var migrated = store.Load();
             Assert(migrated.SchemaVersion == AppState.CurrentSchemaVersion && migrated.AutomaticGameModeEnabled
-                && migrated.Dock.ShowTrayClockWidget && !migrated.Dock.ShowDateWidget
+                && migrated.Dock.ShowClockWidget && !migrated.Dock.ShowTrayClockWidget && !migrated.Dock.ShowDateWidget
                 && migrated.DesktopExperience.Components.Count == roundTripped.DesktopExperience.Components.Count,
-                "v81 迁移默认开启全屏自动免打扰，旧日期双开保留托盘时间，不新增卡片");
+                "v81 迁移默认开启全屏自动免打扰，旧的托盘时间改为时间和日期，不新增卡片");
             migrated.AutomaticGameModeEnabled = false;
             store.Save(migrated);
             Assert(!store.Load().AutomaticGameModeEnabled, "关闭自动游戏模式后重启仍应保留选择");

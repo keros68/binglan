@@ -107,6 +107,7 @@ public partial class SettingsWindow
         UpdateBreadcrumbBar();
         RefreshSurfaceMonitorChoices();
         UpdateMonitorRowVisibility();
+        RefreshDockClockRows();
         if (!_initializingNavigation)
         {
             _maintenance.SetLastSettingsPage?.Invoke(page);

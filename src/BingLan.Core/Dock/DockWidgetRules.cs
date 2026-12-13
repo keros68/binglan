@@ -7,50 +7,64 @@ public enum DockClockDisplayMode
 {
     Off,
     DateOnly,
-    TimeAndDate,
-    TrayTimeAndDate
+    TimeAndDate
 }
 
 /// <summary>
-/// The widgets at the Dock's trailing end (music; weather, date, CPU and network speed; tray
-/// and time; the control center button) and how many icon cells each takes, so the Dock's length and icon fitting count them like
+/// The widgets at the Dock's trailing end (music; weather, date, CPU and network speed; time
+/// and date; the control center button) and how many icon cells each takes, so the Dock's length and icon fitting count them like
 /// app icons. A horizontal Dock gives the wide widgets several cells; a vertical Dock keeps
 /// every widget to one cell.
 /// </summary>
 public static class DockWidgetRules
 {
     public const int MusicCellsHorizontal = 3;
-    public const int TrayClockCellsHorizontal = 2;
+    public const int ClockCellsHorizontal = 2;
 
     /// <summary>How long the music widget stays after playback ends, so a track change does not make the Dock jump.</summary>
     public static readonly TimeSpan MusicLinger = TimeSpan.FromSeconds(8);
 
     public static int MusicCells(bool vertical) => vertical ? 1 : MusicCellsHorizontal;
 
-    public static int TrayClockCells(bool vertical) => vertical ? 1 : TrayClockCellsHorizontal;
+    public static int ClockCells(bool vertical) => vertical ? 1 : ClockCellsHorizontal;
 
     public static DockClockDisplayMode ClockDisplayMode(DockState state)
     {
         ArgumentNullException.ThrowIfNull(state);
-        return state.ShowTrayClockWidget ? DockClockDisplayMode.TrayTimeAndDate
-            : state.ShowClockWidget ? DockClockDisplayMode.TimeAndDate
+        return state.ShowClockWidget || state.ShowTrayClockWidget ? DockClockDisplayMode.TimeAndDate
             : state.ShowDateWidget ? DockClockDisplayMode.DateOnly : DockClockDisplayMode.Off;
+    }
+
+    /// <summary>
+    /// Turns a saved tray, time and date widget into time and date. The Dock's tray entry is the
+    /// control center, so its button is switched on when the top bar offers no tray either.
+    /// Goes by the saved field rather than a schema version, so restored backups convert as well.
+    /// </summary>
+    public static void RetireTrayClock(DockState state, bool topBarShowsTray)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        if (!state.ShowTrayClockWidget)
+        {
+            return;
+        }
+        SetClockDisplayMode(state, DockClockDisplayMode.TimeAndDate);
+        state.ShowControlCenterButton |= !topBarShowsTray;
     }
 
     public static void SetClockDisplayMode(DockState state, DockClockDisplayMode mode)
     {
         ArgumentNullException.ThrowIfNull(state);
-        state.ShowTrayClockWidget = mode == DockClockDisplayMode.TrayTimeAndDate;
+        state.ShowTrayClockWidget = false;
         state.ShowClockWidget = mode == DockClockDisplayMode.TimeAndDate;
         state.ShowDateWidget = mode == DockClockDisplayMode.DateOnly;
     }
 
     /// <summary>
     /// Cells the trailing group takes: the music widget when shown, the one-cell information
-    /// widgets, tray and time, and the control center button.
+    /// widgets, time and date, and the control center button.
     /// </summary>
-    public static int TrailingCells(bool vertical, bool music, bool trayClock, bool controlCenter, int infoWidgets = 0) =>
-        (music ? MusicCells(vertical) : 0) + Math.Max(0, infoWidgets) + (trayClock ? TrayClockCells(vertical) : 0)
+    public static int TrailingCells(bool vertical, bool music, bool clock, bool controlCenter, int infoWidgets = 0) =>
+        (music ? MusicCells(vertical) : 0) + Math.Max(0, infoWidgets) + (clock ? ClockCells(vertical) : 0)
         + (controlCenter ? 1 : 0);
 
     /// <summary>The one-cell information widgets the user turned on.</summary>

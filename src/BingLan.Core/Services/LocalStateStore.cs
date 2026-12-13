@@ -1485,9 +1485,12 @@ public sealed class LocalStateStore
         }
         FocusAssistantRules.Normalize(state.FocusAssistant);
         state.Dock ??= new DockState();
-        DockPinRules.Normalize(state.Dock);
         state.TopBar ??= new TopBarState();
         TopBarRules.Normalize(state.TopBar);
+        DockWidgetRules.RetireTrayClock(state.Dock, state.TopBar.IsEnabled
+            && TopBarRules.IsModuleOn(state.TopBar.Modules, TopBarModuleKind.TrayOverflow)
+            && OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000));
+        DockPinRules.Normalize(state.Dock);
         state.Taskbar ??= new TaskbarState();
         if (state.SchemaVersion < 57)
         {

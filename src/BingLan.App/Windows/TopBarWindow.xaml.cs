@@ -302,7 +302,6 @@ public sealed partial class TopBarWindow : Window
     private PeripheralBatterySnapshot? _peripheralFlyoutSnapshot;
     private StackPanel? _peripheralRoot;
     private string? _peripheralSignature;
-    private DateTime _clockMonth;
     private MonitorSnapshot? _monitor;
     private TaskbarEdgeGuard.NativeTaskbarLayout? _nativeTaskbar;
     private nint _handle;
@@ -1678,8 +1677,6 @@ public sealed partial class TopBarWindow : Window
         panel.Children.Add(button);
     }
 
-    private static readonly SolidColorBrush TodayBrush = CreateTodayBrush();
-
     /// <summary>
     /// Opens a tool tip manually after the pointer rests on the host for a moment and
     /// closes it when the pointer leaves. WPF's own tool tips never open in this
@@ -2023,7 +2020,7 @@ public sealed partial class TopBarWindow : Window
                 _environment.ShowSeconds);
         }
         if (_capsuleShowsTime && _capsuleSummary is { } summary) summary.Text = TimeOnlyText(now);
-        if (_clockFlyoutTime is { } time) time.Text = TimeOnlyText(now);
+        _calendar?.Update(now);
     }
 
     // ---------------------------------------------------------------- appearance

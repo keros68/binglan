@@ -136,9 +136,9 @@ public partial class IceBlueDockWindow
             ItemPanel.Children.Add(BuildMusicWidget());
         }
         AddInfoWidgets();
-        if (commands.TrayClock)
+        if (commands.Clock)
         {
-            ItemPanel.Children.Add(BuildTrayClockWidget());
+            ItemPanel.Children.Add(BuildClockWidget());
         }
         if (commands.ControlCenter && !_state.ControlCenterOnLeft)
         {

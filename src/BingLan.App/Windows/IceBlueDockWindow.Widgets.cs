@@ -36,7 +36,7 @@ public partial class IceBlueDockWindow
     private bool _minuteWidgets;
     private TextBlock? _clockTime;
     private TextBlock? _clockDate;
-    private TimeTileView? _calendarTile;
+    private CalendarPanel? _calendar;
     private long _lastWidgetMinute;
 
     private double WidgetCellLength => _effectiveIconSize + 24;
@@ -173,7 +173,7 @@ public partial class IceBlueDockWindow
         }
     }
 
-    private FrameworkElement BuildTrayClockWidget()
+    private FrameworkElement BuildClockWidget()
     {
         var vertical = IsVertical;
         _clockTime = new TextBlock
@@ -198,66 +198,20 @@ public partial class IceBlueDockWindow
         ArmClockTimer();
 
         // A clock with seconds can use the entire cell instead of the square command icon.
-        Button ClockButton(string name, string tooltip) => _state.ShowClockSeconds
-            ? InfoButton(new Viewbox { Child = clock, StretchDirection = StretchDirection.DownOnly }, name, tooltip)
-            : BuildDockCommandButton(clock, name, tooltip);
-
-        if (DockWidgetRules.ClockDisplayMode(_state) == DockClockDisplayMode.TimeAndDate)
-        {
-            var calendar = ClockButton("时间和日期", "日历");
-            calendar.Click += (_, _) => OpenCalendar(calendar);
-            if (vertical)
-            {
-                return calendar;
-            }
-            calendar.Width = double.NaN;
-            calendar.Height = double.NaN;
-            calendar.Margin = new Thickness(0);
-            var clockFrame = WidgetFrame(calendar, DockWidgetRules.TrayClockCells(vertical: false));
-            AutomationProperties.SetName(clockFrame, "时间和日期");
-            return clockFrame;
-        }
-
+        var button = _state.ShowClockSeconds
+            ? InfoButton(new Viewbox { Child = clock, StretchDirection = StretchDirection.DownOnly }, "时间和日期", "日历")
+            : BuildDockCommandButton(clock, "时间和日期", "日历");
+        button.Click += (_, _) => OpenCalendar(button);
         if (vertical)
         {
-            // One cell: the time opens the tray, the calendar stays a step away in its tooltip.
-            var button = ClockButton("托盘图标和时间", "托盘图标");
-            button.Click += (_, _) => OpenTrayFromWidget(button);
             return button;
         }
-
-        var row = new Grid();
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        var trayButton = WidgetIconButton("", "打开托盘图标", () => { });
-        trayButton.Click += (_, _) => OpenTrayFromWidget(trayButton);
-        trayButton.VerticalAlignment = VerticalAlignment.Stretch;
-        trayButton.Width = _effectiveIconSize * 0.62;
-        var timeButton = new Button
-        {
-            Content = _state.ShowClockSeconds
-                ? new Viewbox { Child = clock, StretchDirection = StretchDirection.DownOnly }
-                : clock,
-            Style = (Style)Resources["DockItemButtonStyle"],
-            Focusable = true,
-            ToolTip = "日历"
-        };
-        AutomationProperties.SetName(timeButton, "打开日历");
-        timeButton.Click += (_, _) => OpenCalendar(timeButton);
-        Grid.SetColumn(timeButton, 1);
-        row.Children.Add(trayButton);
-        row.Children.Add(timeButton);
-        var frame = WidgetFrame(row, DockWidgetRules.TrayClockCells(vertical: false));
-        AutomationProperties.SetName(frame, "托盘图标和时间");
+        button.Width = double.NaN;
+        button.Height = double.NaN;
+        button.Margin = new Thickness(0);
+        var frame = WidgetFrame(button, DockWidgetRules.ClockCells(vertical: false));
+        AutomationProperties.SetName(frame, "时间和日期");
         return frame;
-    }
-
-    private void OpenTrayFromWidget(Button anchor)
-    {
-        if (ControlCenterServices is { } services)
-        {
-            OpenTraySurface(anchor, services);
-        }
     }
 
     private void UpdateClockTexts(DateTime now)
@@ -268,7 +222,6 @@ public partial class IceBlueDockWindow
         }
         _clockTime.Text = DockWidgetRules.ClockTime(now, CultureInfo.CurrentCulture, _state.ShowClockSeconds);
         _clockDate.Text = DockWidgetRules.ClockDate(now);
-        _calendarTile?.Update(now);
     }
 
     private void ArmClockTimer()
@@ -293,6 +246,7 @@ public partial class IceBlueDockWindow
         }
         var now = DateTime.Now;
         UpdateClockTexts(now);
+        _calendar?.Update(now);
         var minute = now.Ticks / TimeSpan.TicksPerMinute;
         if (_lastWidgetMinute != minute)
         {
@@ -366,21 +320,18 @@ public partial class IceBlueDockWindow
 
     private void OpenCalendar(Button anchor) => ToggleWidgetPanel(anchor, "calendar", menu =>
     {
-        var month = new TimeTileView
-        {
-            Width = CardTileRules.Size(CardTile.Large, 1).Width,
-            Height = CardTileRules.Size(CardTile.Large, 1).Height
-        };
-        // The time card's month tile: today highlighted, lunar dates, the same look as the card.
-        month.Configure(CardTile.Large, 2, menu.TextBrush, Muted(menu.TextBrush), IceBlue, null, 0, null,
-            true, true, true, _clockTime is not null && _state.ShowClockSeconds);
-        _calendarTile = month;
+        var calendar = new CalendarPanel(menu.TextBrush, (Style)Resources["DockItemButtonStyle"],
+            now => DockWidgetRules.ClockTime(now, CultureInfo.CurrentCulture, _clockTime is not null && _state.ShowClockSeconds));
+        // The popup sizes itself from the content's height; every month takes the same six rows.
+        calendar.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        calendar.Height = calendar.DesiredSize.Height;
+        _calendar = calendar;
         menu.Closed += (_, _) =>
         {
-            if (ReferenceEquals(_calendarTile, month)) _calendarTile = null;
+            if (ReferenceEquals(_calendar, calendar)) _calendar = null;
         };
-        AutomationProperties.SetName(month, "日历");
-        return month;
+        AutomationProperties.SetName(calendar, "日历");
+        return calendar;
     });
 
     private static readonly SolidColorBrush IceBlue = FrozenBrush(Color.FromRgb(0x1E, 0xA9, 0xFF));

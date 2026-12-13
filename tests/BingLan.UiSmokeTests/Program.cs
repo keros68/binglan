@@ -8116,8 +8116,8 @@ internal static class Program
             var clockDisplay = Require<ComboBox>(window, "DockClockDisplayComboBox");
             dock.ShowDateWidget = dock.ShowTrayClockWidget = true;
             window.RefreshDockSettings();
-            Assert(clockDisplay.SelectedItem is ComboBoxItem { Tag: "TrayTimeAndDate" },
-                "旧配置双开时日期与时间应显示托盘模式");
+            Assert(clockDisplay.SelectedItem is ComboBoxItem { Tag: "TimeAndDate" } && clockDisplay.Items.Count == 3,
+                "旧配置双开时日期与时间应显示时间和日期，且只有三档");
             var clockSeconds = Require<CheckBox>(window, "DockClockSecondsCheckBox");
             Assert(clockSeconds.IsEnabled && clockSeconds.IsChecked == false, "Dock 时间默认不显示秒");
             clockSeconds.IsChecked = true;
@@ -8132,8 +8132,8 @@ internal static class Program
                 Assert(DockWidgetRules.ClockDisplayMode(dock) == mode && dockApplied == beforeClockChange + 1
                     && dock.ShowControlCenterButton && dock.ControlCenterOnLeft,
                     "日期与时间每档应单独应用并保留控制中心开关与位置");
-                Assert(clockSeconds.IsEnabled == (mode is DockClockDisplayMode.TimeAndDate or DockClockDisplayMode.TrayTimeAndDate)
-                    && dock.ShowClockSeconds, "仅显示时间的两档可切换秒数，其他模式保留偏好");
+                Assert(clockSeconds.IsEnabled == (mode == DockClockDisplayMode.TimeAndDate)
+                    && dock.ShowClockSeconds, "仅显示时间时可切换秒数，其他模式保留偏好");
             }
             var edge = Require<ComboBox>(window, "DockEdgeComboBox");
             edge.SelectedItem = edge.Items.OfType<ComboBoxItem>().Single(item => Equals(item.Tag, "Left"));
