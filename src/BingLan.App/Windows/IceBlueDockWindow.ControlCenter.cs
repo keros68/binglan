@@ -27,6 +27,7 @@ public partial class IceBlueDockWindow
     private const double ControlCenterGapDip = 10d;
 
     private long _controlCenterClosedAt;
+    private int? _controlCenterOpening;
     private NonActivatingPopupMenu? _controlCenterMenu;
     private TrayPanelWindow? _trayPanel;
     /// <summary>The app services behind the tiles; the button shows only when this is set.</summary>
@@ -53,12 +54,31 @@ public partial class IceBlueDockWindow
         glyph.Children.Add(knob);
         var button = BuildDockCommandButton(glyph, "打开冰蓝控制中心", "控制中心");
         AutomationProperties.SetHelpText(button, "WLAN、蓝牙、音量、定时关机等常用开关和系统托盘");
-        button.Click += (_, _) => ToggleControlCenter(button);
+        DockControlCenterPanel.Readings? pressed = null;
+        button.PreviewMouseLeftButtonDown += (_, _) =>
+        {
+            if (_controlCenterMenu is null && _controlCenterOpening is null && ControlCenterServices is { } services)
+                pressed = new DockControlCenterPanel.Readings(services);
+        };
+        // WPF releases capture before Click. Discard an abandoned press after that input event.
+        button.LostMouseCapture += (_, _) => Dispatcher.BeginInvoke(() => pressed = null);
+        button.Click += async (_, _) =>
+        {
+            var readings = pressed;
+            pressed = null;
+            await ToggleControlCenterAsync(button, readings);
+        };
         return button;
     }
 
-    private void ToggleControlCenter(Button anchor)
+    private async Task ToggleControlCenterAsync(Button anchor, DockControlCenterPanel.Readings? readings)
     {
+        if (_controlCenterOpening is { } pending && IsInvocationCurrent(pending))
+        {
+            InvalidatePendingInvocations();
+            _controlCenterOpening = null;
+            return;
+        }
         // The press on the button counts as a click outside the panel and starts closing it,
         // but the popup reports Closed only a moment later, after this click. Until then the
         // panel is still tracked here, so this click finishes the close instead of reopening.
@@ -80,12 +100,23 @@ public partial class IceBlueDockWindow
             return;
         }
 
+        var (generation, token) = BeginInvocation();
+        _controlCenterOpening = generation;
+        var foreground = DockNativeMethods.GetForegroundWindow();
+        readings ??= new DockControlCenterPanel.Readings(services);
+        await readings.WaitForSlidersAsync(token);
+        if (_controlCenterOpening == generation) _controlCenterOpening = null;
+        if (!IsInvocationCurrent(generation) || !anchor.IsLoaded || !IsVisible || _hiddenBySmartHide
+            || !ReferenceEquals(ControlCenterServices, services) || foreground != DockNativeMethods.GetForegroundWindow())
+            return;
+
         var menu = CreateMenu(anchor, InwardMenuPlacement(CurrentEdge));
         _controlCenterMenu = menu;
         _ = new DockControlCenterPanel(
             menu,
             _state,
             services,
+            readings,
             () => DockStateChanged?.Invoke(),
             message => CommandFailed?.Invoke(message),
             () => OpenTraySurface(anchor, services, _state.ControlCenterOnLeft));

@@ -230,6 +230,8 @@ internal static class ShellSurfaceTests
             Assert(panel.Children.Count == 1 && panel.Children[0] is IceBlueDockWindow.DockItemButton,
                 "关闭快速设置后同一应用快照应移除按钮和分隔线");
 
+            showDock.Invoke(dock, null);
+            pump();
             TestControlCenter(dock, state, apps, panel, apply, length, pump, pumpUntil);
             TestDockWidgets(dock, state, apps, panel, apply, length, pump);
         }
@@ -442,10 +444,27 @@ internal static class ShellSurfaceTests
         dock.DockStateChanged += OnSaved;
         try
         {
-            ((Button)panel.Children[^1]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var environment = (TopBarWindowTests.FakeEnvironment)services.Environment;
+            var battery = environment.ReadBatterySnapshotAsync().Result;
+            var pendingBattery = new TaskCompletionSource<TopBarBatterySnapshot>();
+            var pendingRadios = new TaskCompletionSource<(DockRadioState, DockRadioState)>();
+            environment.BatteryReadTask = pendingBattery.Task;
+            services.RadioReadTask = pendingRadios.Task;
+            var menuField = typeof(IceBlueDockWindow).GetField("_openMenu", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            var button = (Button)panel.Children[^1];
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert(menuField.GetValue(dock) is null && services.AudioListenerCount == 0,
+                "亮度未读完时不应先弹出缺少滑块的面板");
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            pendingBattery.SetResult(battery);
             pump();
-            var menu = typeof(IceBlueDockWindow).GetField("_openMenu", BindingFlags.Instance | BindingFlags.NonPublic)!
-                .GetValue(dock)!;
+            Assert(menuField.GetValue(dock) is null && services.AudioListenerCount == 0,
+                "等待滑块时再次点击应取消打开");
+            pendingBattery = new TaskCompletionSource<TopBarBatterySnapshot>();
+            environment.BatteryReadTask = pendingBattery.Task;
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            pumpUntil(() => menuField.GetValue(dock) is not null, "设备响应慢时应限时打开面板");
+            var menu = menuField.GetValue(dock)!;
             var items = (StackPanel)menu.GetType().GetField("_itemsPanel", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .GetValue(menu)!;
             var root = (FrameworkElement)items.Children[0];
@@ -454,14 +473,28 @@ internal static class ShellSurfaceTests
             FrameworkElement Find(string name) =>
                 Descendants(root).FirstOrDefault(element => AutomationProperties.GetName(element) == name)
                 ?? throw new InvalidOperationException($"找不到“{name}”");
-            Find("WLAN：Home5G");
             Find("音量：60%");
-            Find("屏幕亮度");
-            Find("外接屏 1亮度");
+            Assert(!Find("正在读取屏幕亮度").IsHitTestVisible && Find("外接屏 1亮度") is Slider { Value: 40 },
+                "首帧应预留慢设备的轨道，并显示已经可用的滑块");
+            var initialHeight = root.ActualHeight;
+            pendingBattery.SetResult(battery);
+            environment.BatteryReadTask = null;
+            pump();
+            var volumeSlider = (Slider)Find("音量");
+            var builtIn = (Slider)Find("屏幕亮度");
+            var external = (Slider)Find("外接屏 1亮度");
+            Assert(root.ActualHeight == initialHeight && volumeSlider.Value == 60 && builtIn.Value == 70 && external.Value == 40,
+                "亮度就绪时应保持首帧高度，不必等待无线状态");
+            services.RadioReadTask = null;
+            pendingRadios.SetResult((DockRadioState.On, services.Bluetooth));
+            pump();
+            Find("WLAN：Home5G");
+            Assert(root.ActualHeight == initialHeight && initialHeight > 0
+                && ReferenceEquals(volumeSlider, Find("音量")) && ReferenceEquals(builtIn, Find("屏幕亮度"))
+                && ReferenceEquals(external, Find("外接屏 1亮度")),
+                "无线状态更新不应改变面板高度或重建滑块");
             Find("打开托盘图标");
             var tiles = Descendants(root).Count(element => element is Border { CornerRadius.TopLeft: 12 });
-            var environment = (TopBarWindowTests.FakeEnvironment)services.Environment;
-            var volumeSlider = (Slider)Find("音量");
             var pendingVolume = new TaskCompletionSource<bool>();
             environment.MasterVolumeWriteOverride = _ => pendingVolume.Task;
             volumeSlider.Value = 50;
@@ -633,8 +666,10 @@ internal static class ShellSurfaceTests
 
         internal DockRadioState Bluetooth { get; private set; } = DockRadioState.Off;
 
+        internal Task<(DockRadioState Wifi, DockRadioState Bluetooth)>? RadioReadTask { get; set; }
+
         public Task<(DockRadioState Wifi, DockRadioState Bluetooth)> ReadRadiosAsync() =>
-            Task.FromResult((DockRadioState.On, Bluetooth));
+            RadioReadTask ?? Task.FromResult((DockRadioState.On, Bluetooth));
 
         public Task<IReadOnlyList<ExternalMonitorBrightness>> ReadExternalMonitorsAsync() =>
             Task.FromResult<IReadOnlyList<ExternalMonitorBrightness>>([new ExternalMonitorBrightness(@"\\.\DISPLAY2", "外接屏 1", 40)]);

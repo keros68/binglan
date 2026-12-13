@@ -44,6 +44,8 @@ internal interface IDockControlCenterServices
     /// <summary>External screens whose brightness can be set over DDC/CI.</summary>
     Task<IReadOnlyList<Interop.ExternalMonitorBrightness>> ReadExternalMonitorsAsync();
 
+    int? LastExternalBrightnessCount => null;
+
     /// <summary>Sets an external screen's brightness; a newer call for the same screen wins.</summary>
     Task<bool> SetExternalBrightnessAsync(string deviceName, int percent);
 }
@@ -66,6 +68,8 @@ internal sealed partial class DockControlCenterPanel
     private readonly Action? _openTray;
     private readonly NonActivatingPopupMenu _menu;
     private readonly StackPanel _root = new() { Width = PanelWidth, Margin = new Thickness(4, 2, 4, 4) };
+    private readonly UniformGrid _largeTiles = new() { Columns = 2, Margin = new Thickness(0, 6, 0, 0) };
+    private readonly UniformGrid _smallTiles = new() { Margin = new Thickness(0, 4, 0, 0) };
     private readonly Brush _onBrush;
     private readonly Brush _tileBrush;
     private DockControlCenterSnapshot _snapshot = new(false, null, false, null, null);
@@ -73,11 +77,42 @@ internal sealed partial class DockControlCenterPanel
     private bool _timerOpen;
     private bool _busy;
     private DispatcherTimer? _networkRefresh;
+    private bool _loadingAudio = true;
+    private bool _loadingBattery = true;
+    private int _pendingMonitorRows;
+    private int _refreshVersion;
+
+    // Start on press. Only slider availability affects the popup height.
+    internal sealed class Readings(IDockControlCenterServices services)
+    {
+        internal Task<TopBarAudioSnapshot> Audio { get; } = services.Environment.ReadAudioSnapshotAsync();
+        internal Task<TopBarBatterySnapshot> Battery { get; } = services.Environment.ReadBatterySnapshotAsync();
+        internal Task<IReadOnlyList<ExternalMonitorBrightness>> Monitors { get; } = services.ReadExternalMonitorsAsync();
+        internal Task<TopBarNetworkSnapshot> Network { get; } = services.Environment.ReadNetworkSnapshotAsync();
+        internal Task<bool?> Microphone { get; } = services.Environment.ReadMicrophoneMutedAsync();
+        internal Task<(DockRadioState Wifi, DockRadioState Bluetooth)> Radios { get; } = services.ReadRadiosAsync();
+
+        internal async Task WaitForSlidersAsync(CancellationToken cancellationToken)
+        {
+            try
+            {
+                // A stalled display driver must not prevent access to the other controls.
+                await Task.WhenAll(Audio, Battery, Monitors).WaitAsync(TimeSpan.FromMilliseconds(120), cancellationToken);
+            }
+            catch (TimeoutException) { }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                System.Diagnostics.Debug.WriteLine($"控制中心滑块读取未完成：{exception.Message}");
+            }
+        }
+    }
 
     internal DockControlCenterPanel(
         NonActivatingPopupMenu menu,
         DockState state,
         IDockControlCenterServices services,
+        Readings readings,
         Action layoutChanged,
         Action<string> report,
         Action? openTray = null)
@@ -107,8 +142,9 @@ internal sealed partial class DockControlCenterPanel
             }, _root.Dispatcher);
         _networkRefresh.Stop();
         System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged += OnNetworkAddressChanged;
+        _pendingMonitorRows = services.LastExternalBrightnessCount ?? 1;
+        _ = RefreshAsync(readings);
         Render();
-        _ = RefreshAsync();
     }
 
     private void OnNetworkAddressChanged(object? sender, EventArgs e) =>
@@ -141,42 +177,78 @@ internal sealed partial class DockControlCenterPanel
         _ => null
     };
 
-    private async Task RefreshAsync()
+    private async Task RefreshAsync(Readings? initial = null)
     {
-        var audioVersion = _volumeWriteVersion;
-        var audioReadVersion = _audioReadVersion;
+        var version = ++_refreshVersion;
         try
         {
-            var environment = _services.Environment;
-            var network = environment.ReadNetworkSnapshotAsync();
-            var audio = environment.ReadAudioSnapshotAsync();
-            var microphone = environment.ReadMicrophoneMutedAsync();
-            var battery = environment.ReadBatterySnapshotAsync();
-            var radios = _services.ReadRadiosAsync();
-            var monitors = _services.ReadExternalMonitorsAsync();
-            await Task.WhenAll(network, audio, microphone, battery, radios, monitors);
-            _monitors = monitors.Result;
-            _network = network.Result;
-            if (audioVersion == _volumeWriteVersion && audioReadVersion == _audioReadVersion && !_volumeWritePending)
-                _audio = audio.Result;
-            _battery = battery.Result;
-            var wifiConnected = network.Result.IsConnected && network.Result.IsWireless;
-            _snapshot = new DockControlCenterSnapshot(
-                wifiConnected,
-                wifiConnected ? network.Result.CurrentSsid : null,
-                _services.AlertsMuted,
-                microphone.Result,
-                environment.ReadScheduledShutdownUtc(),
-                _audio is { Available: true } currentAudio ? currentAudio.MasterPercent : null,
-                _audio is { Available: true } currentMute ? currentMute.MasterMuted : null,
-                radios.Result.Wifi,
-                radios.Result.Bluetooth);
+            var readings = initial ?? new Readings(_services);
+            var audioVersion = _audioReadVersion;
+            var brightnessVersion = _brightnessWriteVersion;
+            if (initial is null)
+            {
+                // Explicit refreshes keep the current controls until the new values are ready.
+                await Task.WhenAll(readings.Audio, readings.Battery, readings.Monitors);
+                if (_audioClosed || version != _refreshVersion) return;
+            }
+            _ = ReadSliderAsync(readings.Audio, audio =>
+            {
+                _loadingAudio = false;
+                // The initial endpoint notification can start another read before the first one returns.
+                if (audio is not null && !_volumeWritePending && (_audio is null || audioVersion == _audioReadVersion))
+                    ApplyAudioSnapshot(audio);
+            });
+            _ = ReadSliderAsync(readings.Battery, battery =>
+            {
+                _loadingBattery = false;
+                if (brightnessVersion == _brightnessWriteVersion) _battery = battery;
+            });
+            _ = ReadSliderAsync(readings.Monitors, monitors =>
+            {
+                _pendingMonitorRows = 0;
+                _monitors = monitors ?? [];
+            });
+            await Task.WhenAll(readings.Network, readings.Microphone, readings.Radios);
+            if (_audioClosed || version != _refreshVersion) return;
+            _network = readings.Network.Result;
+            var wifiConnected = _network.IsConnected && _network.IsWireless;
+            _snapshot = _snapshot with
+            {
+                WifiConnected = wifiConnected,
+                WifiSsid = wifiConnected ? _network.CurrentSsid : null,
+                DoNotDisturb = _services.AlertsMuted,
+                MicrophoneMuted = readings.Microphone.Result,
+                ShutdownUtc = _services.Environment.ReadScheduledShutdownUtc(),
+                WifiRadio = readings.Radios.Result.Wifi,
+                Bluetooth = readings.Radios.Result.Bluetooth
+            };
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             System.Diagnostics.Debug.WriteLine($"控制中心状态读取失败：{exception}");
         }
-        if (_audioClosed) return;
+        if (_audioClosed || version != _refreshVersion || _root.Children.Count == 0) return;
+        if (initial is not null && _page == Page.Tiles && !_editing) RenderTiles();
+        else if (IsVolumeDragging) _renderAfterDrag = true;
+        else Render();
+    }
+
+    private async Task ReadSliderAsync<T>(Task<T> reading, Action<T?> apply) where T : class
+    {
+        var version = _refreshVersion;
+        var pending = !reading.IsCompleted;
+        T? value = null;
+        try
+        {
+            value = await reading;
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            System.Diagnostics.Debug.WriteLine($"控制中心滑块读取失败：{exception.Message}");
+        }
+        if (_audioClosed || version != _refreshVersion) return;
+        apply(value);
+        if (!pending || _root.Children.Count == 0) return;
         if (IsVolumeDragging) _renderAfterDrag = true;
         else Render();
     }
@@ -209,43 +281,48 @@ internal sealed partial class DockControlCenterPanel
         }
         if (_menu.IsOpen && !(Mouse.Captured is DependencyObject captured && _root.IsAncestorOf(captured)))
         {
-            Render();
+            if (_page == Page.Tiles && !_editing) RenderTiles();
+            else Render();
         }
+    }
+
+    private void RenderTiles()
+    {
+        _volumeTile = null;
+        _volumeStatus = null;
+        _largeTiles.Children.Clear();
+        foreach (var id in DockControlCenterRules.EffectiveLarge(_state))
+            _largeTiles.Children.Add(BuildLargeTile(id));
+
+        var smallTiles = DockControlCenterRules.EffectiveSmall(_state);
+        _smallTiles.Children.Clear();
+        _smallTiles.Columns = Math.Clamp(smallTiles.Count, 1, 4);
+        foreach (var id in smallTiles)
+            _smallTiles.Children.Add(BuildSmallTile(id));
     }
 
     private void Render()
     {
         _renderAfterDrag = false;
-        _volumeTile = null;
-        _volumeStatus = null;
         _volumeSlider = null;
         _volumeMuteButton = null;
         _root.Children.Clear();
         if (_page != Page.Tiles)
         {
+            _volumeTile = null;
+            _volumeStatus = null;
             RenderPage();
             return;
         }
         _root.Children.Add(BuildHeader());
-
-        var large = new UniformGrid { Columns = 2, Margin = new Thickness(0, 6, 0, 0) };
-        foreach (var id in DockControlCenterRules.EffectiveLarge(_state))
-        {
-            large.Children.Add(BuildLargeTile(id));
-        }
-        _root.Children.Add(large);
+        RenderTiles();
+        _root.Children.Add(_largeTiles);
         if (_timerOpen && !_editing)
         {
             _root.Children.Add(BuildTimerChoices());
         }
 
-        var smallTiles = DockControlCenterRules.EffectiveSmall(_state);
-        var small = new UniformGrid { Columns = Math.Clamp(smallTiles.Count, 1, 4), Margin = new Thickness(0, 4, 0, 0) };
-        foreach (var id in smallTiles)
-        {
-            small.Children.Add(BuildSmallTile(id));
-        }
-        _root.Children.Add(small);
+        _root.Children.Add(_smallTiles);
 
         if (_editing)
         {
@@ -316,7 +393,9 @@ internal sealed partial class DockControlCenterPanel
     private FrameworkElement BuildLargeTile(string id)
     {
         var on = DockControlCenterRules.IsOn(id, _snapshot);
-        var status = DockControlCenterRules.StatusText(id, _snapshot, DateTimeOffset.Now);
+        var status = id == DockControlCenterRules.Volume && _loadingAudio && _audio is null
+            ? "正在读取音量"
+            : DockControlCenterRules.StatusText(id, _snapshot, DateTimeOffset.Now);
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
         text.Children.Add(new TextBlock
         {

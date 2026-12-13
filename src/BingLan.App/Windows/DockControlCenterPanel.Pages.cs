@@ -370,13 +370,25 @@ internal sealed partial class DockControlCenterPanel
         {
             panel.Children.Add(BuildVolumeSlider(audio));
         }
+        else if (_loadingAudio && _audio is null)
+        {
+            panel.Children.Add(BuildPendingSlider("", "正在读取音量"));
+        }
         // One slider per lit screen: the laptop panel, then each external screen with DDC/CI.
         var builtIn = _battery is { BrightnessSupported: true } ? _battery : null;
-        var named = (builtIn is null ? 0 : 1) + _monitors.Count > 1;
+        var named = (builtIn is not null || _loadingBattery ? 1 : 0) + _pendingMonitorRows + _monitors.Count > 1;
         if (builtIn is not null)
         {
             panel.Children.Add(BuildBrightnessRow(named ? "笔记本屏幕" : null, "屏幕亮度", builtIn.BrightnessPercent,
                 percent => _ = SetBrightnessAsync(percent)));
+        }
+        else if (_loadingBattery)
+        {
+            panel.Children.Add(BuildPendingSlider(GlyphBrightness, "正在读取屏幕亮度", named ? "笔记本屏幕" : null));
+        }
+        for (var index = 0; index < _pendingMonitorRows; index++)
+        {
+            panel.Children.Add(BuildPendingSlider(GlyphBrightness, "正在读取外接屏亮度"));
         }
         foreach (var monitor in _monitors)
         {
@@ -387,11 +399,27 @@ internal sealed partial class DockControlCenterPanel
         return panel.Children.Count == 0 ? null : panel;
     }
 
-    private FrameworkElement BuildBrightnessRow(string? caption, string name, int percent, Action<int> changed)
+    // DDC/CI only identifies adjustable screens on completion. Reserve the last known count
+    // (one on first use) until the driver responds, never a guessed brightness value.
+    private FrameworkElement BuildPendingSlider(string glyph, string name, string? caption = null)
+    {
+        var row = BuildSliderRow(glyph, caption);
+        row.IsHitTestVisible = false;
+        row.MinHeight = 22;
+        AutomationProperties.SetName(row, name);
+        row.Children.Add(new Border
+        {
+            Height = 4, VerticalAlignment = VerticalAlignment.Center, CornerRadius = new CornerRadius(2),
+            Background = _menu.SeparatorBrush
+        });
+        return row;
+    }
+
+    private DockPanel BuildSliderRow(string glyph, string? caption)
     {
         var row = new DockPanel { Margin = new Thickness(6, 2, 6, 2) };
         // Same 28-wide slot as the mute button, so the icons line up.
-        var icon = new Border { Width = 28, Padding = new Thickness(4), Child = Icon(GlyphBrightness, 14), ToolTip = caption };
+        var icon = new Border { Width = 28, Padding = new Thickness(4), Child = Icon(glyph, 14), ToolTip = caption };
         DockPanel.SetDock(icon, System.Windows.Controls.Dock.Left);
         row.Children.Add(icon);
         if (caption is not null)
@@ -404,6 +432,12 @@ internal sealed partial class DockControlCenterPanel
             DockPanel.SetDock(label, System.Windows.Controls.Dock.Left);
             row.Children.Add(label);
         }
+        return row;
+    }
+
+    private FrameworkElement BuildBrightnessRow(string? caption, string name, int percent, Action<int> changed)
+    {
+        var row = BuildSliderRow(GlyphBrightness, caption);
         var slider = TopBarWindow.CreateFlyoutSlider(percent, IsHighContrast, _menu.UseDarkInk, AccentHex, name);
         slider.ValueChanged += (_, e) => changed((int)Math.Round(e.NewValue));
         row.Children.Add(slider);

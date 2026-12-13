@@ -27,8 +27,14 @@ public sealed partial class WidgetCoordinator
         public Task<RadioSwitchResult> SetRadioAsync(int kind, bool on) =>
             Task.Run(() => RadioNativeInterop.SetRadio(kind, on));
 
-        public Task<IReadOnlyList<ExternalMonitorBrightness>> ReadExternalMonitorsAsync() =>
-            Task.Run(MonitorBrightnessInterop.ReadExternalMonitors);
+        public int? LastExternalBrightnessCount { get; private set; }
+
+        public async Task<IReadOnlyList<ExternalMonitorBrightness>> ReadExternalMonitorsAsync()
+        {
+            var monitors = await Task.Run(MonitorBrightnessInterop.ReadExternalMonitors);
+            LastExternalBrightnessCount = monitors.Count;
+            return monitors;
+        }
 
         private readonly SemaphoreSlim _brightnessGate = new(1, 1);
         private long _brightnessTicket;
