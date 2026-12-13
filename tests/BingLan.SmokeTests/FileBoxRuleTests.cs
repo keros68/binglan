@@ -30,6 +30,7 @@ internal static class FileBoxRuleTests
         TestTransferMovesMappingBetweenBoxes();
         TestReorderMappings();
         TestDistributeHonoursCustomBoxes();
+        TestDocumentCollectTypes();
         TestViewModePersistenceAndMigration();
         TestDeleteOriginalRules();
         TestDeleteOriginalSettingDefaultsOff();
@@ -501,6 +502,49 @@ internal static class FileBoxRuleTests
         finally
         {
             Directory.Delete(temp, true);
+        }
+    }
+
+    private static void TestDocumentCollectTypes()
+    {
+        var expected = new Dictionary<string, string[]>
+        {
+            ["word"] = [".doc", ".docx", ".wps"],
+            ["excel"] = [".xls", ".xlsx", ".csv", ".et"],
+            ["ppt"] = [".ppt", ".pptx", ".dps"],
+            ["txt"] = [".txt"],
+            ["pdf"] = [".pdf"],
+            ["otherDocuments"] = [".md", ".rtf"]
+        };
+        var temp = Directory.CreateTempSubdirectory("BingLan-documents-");
+        try
+        {
+            var boxes = FileMappingService.DocumentTypes.Select(type => new FileBoxState
+            {
+                Title = type.Key, CollectExtensions = [.. type.Extensions]
+            }).ToList();
+            string FilePath(string extension) => Path.Combine(temp.FullName, "资料" + extension.ToUpperInvariant());
+            var files = expected.Values.SelectMany(group => group).Select(FilePath).ToArray();
+            foreach (var path in files)
+            {
+                File.WriteAllText(path, "资料");
+            }
+
+            var manual = FileMappingService.Distribute(files, boxes);
+            var prepared = FileMappingService.PrepareAutomaticDesktopEntries(files);
+            var automatic = FileMappingService.DistributePreparedAutomatically(prepared, boxes, boxes);
+            Assert(boxes.Count == expected.Count && boxes.Sum(box => box.CollectExtensions.Count) == files.Length,
+                "全部文档应覆盖原有的 14 种扩展名，各组不重叠");
+            foreach (var box in boxes)
+            {
+                var paths = expected[box.Title].Select(FilePath).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                Assert(paths.SetEquals(manual.ByBox[box.Id]) && paths.SetEquals(automatic.ByBox[box.Id]),
+                    $"自动整理和新文件自动入盒都应按 {box.Title} 的扩展名收纳");
+            }
+        }
+        finally
+        {
+            temp.Delete(recursive: true);
         }
     }
 

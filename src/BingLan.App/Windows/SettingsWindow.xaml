@@ -1591,10 +1591,16 @@
                                 <StackPanel x:Name="FileBoxCollectPanel" Visibility="Collapsed" Margin="0,12,0,0"
                                             local:SettingsSearch.Scope="FileBox" local:SettingsSearch.Title="文件收纳盒">
                                     <TextBlock Style="{StaticResource SectionHeaderStyle}" Margin="2,4,0,8" Text="自动整理收纳类型"
-                                               local:SettingsSearch.Keywords="自动整理 类型 扩展名"/>
+                                               local:SettingsSearch.Keywords="自动整理 文件类型 扩展名 文档 Word Excel PPT PowerPoint TXT PDF WPS"/>
                                     <Border Style="{StaticResource SettingsPanelStyle}">
                                         <StackPanel>
-                                            <WrapPanel x:Name="FileBoxCollectTypes"/>
+                                            <WrapPanel x:Name="FileBoxCollectTypes">
+                                                <CheckBox x:Name="FileBoxCollectFolders" Content="文件夹" Margin="0,4,18,4" Click="FileBoxCollect_Changed"/>
+                                            </WrapPanel>
+                                            <WrapPanel x:Name="FileBoxDocumentTypes" Margin="0,4,0,0">
+                                                <CheckBox x:Name="FileBoxAllDocuments" Content="全部文档" Margin="0,4,18,4"
+                                                          ToolTip="全选或取消本行的文档类型" Click="FileBoxCollect_Changed"/>
+                                            </WrapPanel>
                                             <StackPanel Margin="0,10,0,0" Orientation="Horizontal">
                                                 <TextBlock Width="84" VerticalAlignment="Center" Text="其他扩展名"/>
                                                 <TextBox x:Name="FileBoxExtraExtensionsEditor" Width="300" AutomationProperties.Name="其他扩展名"

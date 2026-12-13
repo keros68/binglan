@@ -353,6 +353,8 @@ public partial class SettingsWindow
         ComponentSettingsStatusText.Text = $"已保存“{box.State.Title}”的显示方式";
     }
 
+    private readonly Dictionary<string, CheckBox> _collectChecks = [];
+
     private void LoadFileBoxCollect(FileBoxWindow? box)
     {
         if (box is { IsUnclaimedDesktop: true })
@@ -369,20 +371,8 @@ public partial class SettingsWindow
             return;
         }
 
-        _loadingCollect = true;
-        try
+        if (_collectChecks.Count == 0)
         {
-            FileBoxCollectTypes.Children.Clear();
-            var folders = new CheckBox
-            {
-                Content = "文件夹",
-                Tag = "folders",
-                Margin = new Thickness(0, 4, 18, 4),
-                IsChecked = box.State.CollectFolders
-            };
-            folders.Click += FileBoxCollect_Changed;
-            FileBoxCollectTypes.Children.Add(folders);
-            var known = new HashSet<string>(StringComparer.Ordinal);
             foreach (var type in FileMappingService.CollectTypes)
             {
                 var check = new CheckBox
@@ -390,19 +380,37 @@ public partial class SettingsWindow
                     Content = type.Name,
                     Tag = type.Key,
                     Margin = new Thickness(0, 4, 18, 4),
-                    ToolTip = string.Join(" ", type.Extensions),
-                    IsChecked = type.Extensions.All(box.State.CollectExtensions.Contains)
+                    ToolTip = string.Join(" ", type.Extensions)
                 };
                 check.Click += FileBoxCollect_Changed;
-                FileBoxCollectTypes.Children.Add(check);
+                _collectChecks.Add(type.Key, check);
+                var panel = FileMappingService.DocumentTypes.Contains(type) ? FileBoxDocumentTypes : FileBoxCollectTypes;
+                panel.Children.Add(check);
+            }
+        }
+        RefreshCollectChecks(box.State);
+    }
+
+    private void RefreshCollectChecks(FileBoxState state)
+    {
+        _loadingCollect = true;
+        try
+        {
+            FileBoxCollectFolders.IsChecked = state.CollectFolders;
+            var known = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var type in FileMappingService.CollectTypes)
+            {
+                var check = _collectChecks[type.Key];
+                check.IsChecked = type.Extensions.All(state.CollectExtensions.Contains);
                 if (check.IsChecked == true)
                 {
                     known.UnionWith(type.Extensions);
                 }
             }
+            FileBoxAllDocuments.IsChecked = FileMappingService.DocumentTypes.All(type => _collectChecks[type.Key].IsChecked == true);
             FileBoxExtraExtensionsEditor.Text = string.Join(
                 " ",
-                box.State.CollectExtensions.Where(extension => !known.Contains(extension)));
+                state.CollectExtensions.Where(extension => !known.Contains(extension)));
         }
         finally
         {
@@ -417,13 +425,20 @@ public partial class SettingsWindow
             return;
         }
 
-        var checks = FileBoxCollectTypes.Children.OfType<CheckBox>().ToList();
+        if (sender == FileBoxAllDocuments)
+        {
+            foreach (var type in FileMappingService.DocumentTypes)
+            {
+                _collectChecks[type.Key].IsChecked = FileBoxAllDocuments.IsChecked;
+            }
+        }
+
         var extensions = FileMappingService.CollectTypes
-            .Where(type => checks.Any(check => Equals(check.Tag, type.Key) && check.IsChecked == true))
+            .Where(type => _collectChecks[type.Key].IsChecked == true)
             .SelectMany(type => type.Extensions)
-            .Concat(FileMappingService.NormalizeExtensions([FileBoxExtraExtensionsEditor.Text]));
-        var folders = checks.Any(check => Equals(check.Tag, "folders") && check.IsChecked == true);
-        box.SetCollectRule(extensions, folders);
+            .Append(FileBoxExtraExtensionsEditor.Text);
+        box.SetCollectRule(extensions, FileBoxCollectFolders.IsChecked == true);
+        RefreshCollectChecks(box.State);
         ComponentSettingsStatusText.Text = $"已保存“{box.State.Title}”的收纳类型";
     }
 }
