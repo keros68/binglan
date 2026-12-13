@@ -5,6 +5,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using BingLan.Core.Models;
 using Button = System.Windows.Controls.Button;
 using Image = System.Windows.Controls.Image;
 
@@ -40,6 +41,7 @@ public partial class TopBarWindow
         AutomationProperties.SetName(button, "冰蓝桌面菜单");
         SetModuleGlassToolTip(button, "冰蓝桌面：设置与更多");
         button.Click += (_, _) => Dispatcher.BeginInvoke(() => OpenAppMenu(button), DispatcherPriority.Input);
+        _modules[TopBarModuleKind.AppMenu] = button;
         panel.Children.Add(button);
     }
 

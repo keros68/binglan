@@ -501,7 +501,7 @@ public sealed partial class TopBarWindow : Window
             {
                 var enabled = kind == TopBarModuleKind.Search
                     ? IsSearchEntryEnabled
-                    : TopBarRules.IsModuleOn(_state.Modules, kind);
+                    : TopBarRules.IsModuleOn(_state, kind);
                 return mask | (enabled ? 1 << (int)kind : 0);
             });
         var layoutSignature = TopBarRules.LayoutSignature(_state);
@@ -1240,31 +1240,23 @@ public sealed partial class TopBarWindow : Window
             _environment.CloseTrayOverflow();
         }
 
-        AddOrderedModules(LeftModules, TopBarModuleSide.Left);
-        AddOrderedModules(RightModules, TopBarModuleSide.Right);
+        var (left, right) = TopBarRules.ArrangeOrder(_state);
+        foreach (var kind in left) AddOrderedModule(kind, LeftModules);
+        foreach (var kind in right) AddOrderedModule(kind, RightModules);
 
         RefreshAttention();
-    }
-
-    private void AddOrderedModules(StackPanel panel, TopBarModuleSide side)
-    {
-        foreach (var entry in TopBarRules.ArrangeSide(_state, side))
-        {
-            if (entry is { } kind)
-            {
-                AddOrderedModule(kind, panel);
-            }
-            else
-            {
-                AddAppMenuButton(panel);
-            }
-        }
     }
 
     private void AddOrderedModule(TopBarModuleKind kind, StackPanel panel)
     {
         switch (kind)
         {
+            case TopBarModuleKind.AppMenu:
+                if (TopBarRules.ShowsAppMenuButton(_state))
+                {
+                    AddAppMenuButton(panel);
+                }
+                break;
             case TopBarModuleKind.TodoSummary:
                 // The to-do module shows its own flyout instead of opening settings.
                 AddTodoModule(panel);

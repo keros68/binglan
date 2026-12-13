@@ -32,8 +32,9 @@
   - 分组收纳盒的显示方式（`FileBoxState.GroupLayout`，组内同步）：空或 `Tabs` 为竖排标签，`Sections` 为分区；两个独立盒新合成时默认分区，并入已有分组沿用原方式。分区显示时当前分区仍由 `FileList` 承载全部操作，其余分区只读排在上下（`FileBoxWindow.Sections.cs`），双击打开、右键先切换再弹标准菜单、拖入调用 `AddMappingsToBoxAsync`；收起的分区（`IsSectionCollapsed`）不生成磁贴。
   - 文件夹收纳盒（`FileBoxState.SourceFolder`）只读显示一个文件夹的内容：磁贴来自文件夹列举，不写回 `Items`；跳过、排序与上限规则在 `FolderViewRules`；不参与整理、合并与“发送到文件收纳盒”；文件夹变化由共享的 `FolderViewWatchService`（非递归、统一 0.6 秒去抖）通知，独立于自动刷新开关。
   - Dock 控制中心（`DockControlCenterPanel*.cs`，磁贴布局规则在 `DockControlCenterRules`）借用 Dock 的 `NonActivatingPopupMenu`，系统控制复用顶栏的 `ITopBarEnvironment`，顶栏关闭时也可用。位置由本机偏好 `ControlCenterOnLeft` 决定。面板打开期间通过 `AudioEndpointVolumeInterop` 监听默认音频设备与音量变化，拖动时原位更新数字，写入结束后回读校准。WLAN 与蓝牙开关经 `BingLan.Composition` 的 `RadioBridge.cpp`（`Windows.Devices.Radios`，扁平 C ABI，每次调用在独立 MTA 线程上限时等待），外接屏亮度经 `MonitorBrightnessInterop`（dxva2 DDC/CI，拖动时只写最新值）；
-  - 顶栏「模块编排」页可开关冰蓝菜单按钮并设置位置，预览与顶栏共用排列规则。本机偏好 `ShowAppMenuButton`、`AppMenuSide` 和 `AppMenuIndex` 默认将按钮显示在左侧最前。位置按所选一侧的完整模块顺序计算，包含隐藏项。这三项不随主题导出。
-  - 总览卡和 Dock 的应用列表通过 `DockShortcuts` 收录系统目录中的 `calc.exe`，即使没有开始菜单快捷方式也能搜索「计算器」。Windows 10 上无法确认驻留应用的托盘图标归属时，尝试展开资源管理器的原生折叠区，由用户选择图标。
+  - 顶栏「模块编排」中的「冰蓝菜单」与其他模块共用拖放、隐藏、恢复和移动操作，独立开关与位置下拉框同步更新。预览与顶栏按 `TopBarRules.ArrangeOrder` 排列。菜单默认在左侧最前，位置按所选一侧的完整模块顺序计算，包含隐藏项。菜单开关和位置保存在本机的 `ShowAppMenuButton`、`AppMenuSide` 和 `AppMenuIndex` 中。位置不计居中的搜索条。可选字段 `AppMenuBeforeCenteredSearch` 记录搜索图标与菜单相邻时菜单是否在前。这些偏好不随主题导出。
+  - 总览卡和 Dock 的应用列表通过 `DockShortcuts` 收录系统目录中的 `calc.exe`，即使没有开始菜单快捷方式也能搜索「计算器」。
+  - Dock 和顶栏消息共用 `WindowCommandService.RevealOrLaunchAsync`。Windows 10 上，`Windows10TrayOverflow` 按已确认的目标进程查询最多 64 个顶层窗口的托盘图标（编号 0、1），用 `Shell_NotifyIconGetRect` 与资源管理器传统工具栏的按钮位置交叉核对。折叠区可按需展开再匹配一次。仅调用唯一匹配的按钮，由 `TrayReader` 确认目标窗口出现。其他编号、仅用 GUID 注册或归属不明的图标保留手动选择入口。
   - Windows 11 x64 顶栏、Dock 和控制中心共用 `TrayPanelWindow` 与 `TrayReader`。打开和普通刷新只读取已有图标。折叠区不可读或有未匹配的图标时，面板按需提供「加载隐藏图标」。仅手动加载可通过 `TrayOverflowController.BootstrapAsync` 展开原生折叠区。完全隐藏时，`TaskbarVisibilityMask` 仅对未分层且未穿透的 Windows 11 任务栏增加透明穿透。写入前在对应窗口上标记原本未设置的两个样式位。临时显示、正常退出及守护进程触发的恢复只撤销冰蓝添加的样式位。预设分层、穿透或不支持时沿用窗口隐藏。
   - Dock 小组件（`IceBlueDockWindow.Widgets.cs`、`IceBlueDockWindow.InfoWidgets.cs`，占格与文字规则在 `DockWidgetRules`）按格计入 Dock 长度；音乐跟随共享 SMTC 服务事件，天气与日期跟随小组件自己的整分钟计时，CPU 与网速监听共享性能采样（`WidgetCoordinator.UpdateSamplingMode` 在它们开启时运行采样）；
   - 卡片格子（尺寸、样式、每屏卡片大小）的规则在 `CardTileRules`，卡片右键菜单与设置中心共用 `SetTile` / `SetStyle`，格子视图在 `Windows/TileCards/`；
@@ -132,13 +133,14 @@ GitHub Actions 工作流说明：
 - 浏览器最大化时从顶边中间唤出顶栏，停留一秒，再快速移向关闭按钮。首次点击应送达浏览器。沿顶边移回后检查日历和音量。顶边空闲的测试机可运行 `dotnet run --project tests/BingLan.UiSmokeTests -c Release -- --topbar-reserved-flyout-tests`，测试会使用真实窗口和鼠标。
 - 运行 `dotnet run --project tests/BingLan.UiSmokeTests -c Release -- --fullscreen-hotkey-tests`，验证普通无边框窗口铺满工作区与真正全屏两种状态的区别，并检查快捷键不会抢走全屏焦点。仅铺满工作区时另行识别《英雄联盟》对局进程，不把同尺寸的普通软件统一视作游戏。
 - 分别测试微信与 QQ 音乐同时驻留、微信多账号、YY 最小化和关闭到托盘。核对目标窗口、歌词状态和进程数量。对旧版配置检查文件收纳盒新建入口及原文件路径。
+- Windows 10 和 11 上分别测试微信、TIM 的常显及折叠图标。关闭主窗口并确认仍在后台后，单击 Dock 应恢复原账号窗口，无需再次点击托盘。核对实例数量和前台窗口。切换缩放、重启资源管理器后重复测试，多账号无法区分时应提示选择。
 
 ## 打包与发布
 
 应用内更新以当前可执行文件同目录的卸载程序识别安装版。免安装版也可检查更新，从发布页下载 ZIP 后手动覆盖原目录。两种版本使用同一默认个人数据目录。
 
 ```powershell
-pwsh -NoProfile -File .\installer\build.ps1 -Version 1.3.1
+pwsh -NoProfile -File .\installer\build.ps1 -Version 1.3.2
 ```
 
 完整打包选项（含小安装包与轻量框架依赖便携包）、安装卸载行为与第三方依赖详见 [安装包说明](INSTALLER.md) 与 [NOTICE](../NOTICE.md)。

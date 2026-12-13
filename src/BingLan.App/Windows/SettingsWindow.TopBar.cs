@@ -31,7 +31,6 @@ public partial class SettingsWindow
             TopBarReserveRadio.IsChecked = state.VisibilityMode == TopBarVisibilityMode.ReserveTopEdge;
             TopBarSmartHideRadio.IsChecked = state.VisibilityMode == TopBarVisibilityMode.SmartHide;
             TopBarHideWhenDesktopIconsVisibleCheckBox.IsChecked = state.HideWhenDesktopIconsVisible;
-            TopBarAppMenuButtonCheckBox.IsChecked = TopBarRules.ShowsAppMenuButton(state);
             UpdateTopBarDesktopIconsHint();
             TopBarPositionComboBox.SelectedIndex = state.ShowAtBottom ? 1 : 0;
             ApplyTopBarPositionWording(state.ShowAtBottom);
@@ -57,9 +56,15 @@ public partial class SettingsWindow
 
     private void TopBarSetting_Changed(object sender, RoutedEventArgs e)
     {
-        if (_loadingTopBar || _topBarState is not { } state
+        if (_loadingTopBar || _updatingTopBarVisualEditor || _topBarState is not { } state
             || TopBarEnabledCheckBox is null || TopBarMonitorComboBox is null || TopBarPositionComboBox is null)
         {
+            return;
+        }
+
+        if (ReferenceEquals(sender, TopBarAppMenuButtonCheckBox))
+        {
+            SetTopBarModuleEnabled(TopBarModuleKind.AppMenu, TopBarAppMenuButtonCheckBox.IsChecked == true);
             return;
         }
 
@@ -71,7 +76,6 @@ public partial class SettingsWindow
             ? TopBarVisibilityMode.SmartHide
             : TopBarVisibilityMode.ReserveTopEdge;
         state.HideWhenDesktopIconsVisible = TopBarHideWhenDesktopIconsVisibleCheckBox?.IsChecked == true;
-        state.ShowAppMenuButton = TopBarAppMenuButtonCheckBox?.IsChecked != false;
         UpdateTopBarDesktopIconsHint();
         if (ReferenceEquals(sender, TopBarPositionComboBox) && TopBarPositionComboBox.SelectedIndex >= 0)
         {
@@ -218,6 +222,9 @@ public partial class SettingsWindow
     private static bool IsTopBarOrderModuleAvailable(TopBarModuleKind kind) =>
         kind != TopBarModuleKind.TrayOverflow || OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000);
 
+    private static bool IsTopBarModuleVisible(TopBarState state, TopBarModuleKind kind) =>
+        IsTopBarOrderModuleAvailable(kind) && TopBarRules.IsModuleOn(state, kind);
+
     private void MoveTopBarModule(TopBarModuleKind kind, int delta)
     {
         if (_topBarState is not { } state)
@@ -225,7 +232,7 @@ public partial class SettingsWindow
             return;
         }
 
-        if (!TopBarRules.MoveModule(state, kind, delta, IsTopBarOrderModuleAvailable))
+        if (!TopBarRules.MoveModule(state, kind, delta, item => IsTopBarModuleVisible(state, item)))
         {
             return;
         }

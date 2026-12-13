@@ -3,16 +3,118 @@ using System.Windows.Automation;
 using BingLan.App.Interop;
 using BingLan.App.Services;
 using BingLan.App.Taskbar;
+using BingLan.Core.TopBar;
+using static BingLan.App.Tray.TrayAccessibleIcons;
 
 namespace BingLan.App.Tray;
 
-/// <summary>Opens Explorer's Windows 10 tray picker when an app's icon owner cannot be resolved.</summary>
+/// <summary>Windows 10 notification-area buttons and the native overflow picker.</summary>
 internal static class Windows10TrayOverflow
 {
     private static int _opening;
 
     internal static bool IsSupported => OperatingSystem.IsWindowsVersionAtLeast(10)
         && !TrayOverflowController.IsSupported;
+
+    // The classic shell has no NotifyItemIcon XAML elements. Verify the app's registration
+    // with the shell, then use the matching Explorer toolbar button's own default action.
+    internal static Task<string> InvokeTargetAsync(IReadOnlySet<uint> processIds, CancellationToken cancellationToken) =>
+        TrayReader.RunActionAsync(token => Task.FromResult(InvokeTarget(processIds, token)),
+            cancellationToken, TimeSpan.FromSeconds(2));
+
+    private static string InvokeTarget(IReadOnlySet<uint> processIds, CancellationToken token)
+    {
+        if (!IsSupported || !CanOpen(token)) return "unavailable";
+        var dpi = TrayIconArtwork.SetThreadDpiAwarenessContext(-4);
+        try
+        {
+            var pid = TrayReader.ReadExplorerProcessId();
+            if (pid == 0 || TaskbarFullHideWindows.ReadExplorerStart(pid) is null) return "unavailable";
+            var icon = FindTargetIcon(processIds, token);
+            if (icon is null) return "unresolved-owner";
+
+            var buttons = new List<AutomationElement>();
+            var tray = Native.FindWindowW("Shell_TrayWnd", null);
+            if (BelongsToExplorer(tray, pid))
+                ReadButtons(NativeMethods.FindWindowExW(tray, 0, "TrayNotifyWnd", null), pid, buttons, token);
+            var overflow = Native.FindWindowW("NotifyIconOverflowWindow", null);
+            if (BelongsToExplorer(overflow, pid) && Native.IsWindowVisible(overflow))
+                ReadButtons(overflow, pid, buttons, token);
+
+            var slots = buttons.Select(button => ToIconBounds(button.Current.BoundingRectangle)).ToArray();
+            var index = TrayAccessibleFilterRules.FindClassicButton(ToIconBounds(icon.Bounds), slots);
+            if (index < 0) return "no-visible-button";
+            var button = buttons[index];
+            if (!button.TryGetCurrentPattern(InvokePattern.Pattern, out var pattern)
+                || pattern is not InvokePattern invoke) return "invoke-unavailable";
+
+            var current = button.Current;
+            if (current.ProcessId != pid || !current.IsEnabled || current.IsOffscreen
+                || TrayAccessibleFilterRules.IsOverflowChevronName(current.Name)
+                || TaskbarFullHideWindows.PidOf(icon.Owner) != icon.ProcessId
+                || TrayIconArtwork.ReadRegisteredBounds(icon.Owner, icon.IconId, Guid.Empty) is not { } bounds
+                || !TrayIconArtwork.MatchBounds(bounds, icon.Bounds)
+                || !TrayAccessibleFilterRules.MatchesSameSlot(ToIconBounds(current.BoundingRectangle), slots[index])
+                || TrayReader.ReadExplorerProcessId() != pid || !CanOpen(token)) return "element-unavailable";
+            if (Dock.WindowCommandService.FindShownWindow(processIds) != 0) return "already-visible";
+            token.ThrowIfCancellationRequested();
+            invoke.Invoke();
+            return "invoked";
+        }
+        catch (Exception exception) when (IsRecoverableAccessibilityFailure(exception)
+            || exception is ElementNotAvailableException or ElementNotEnabledException or NotSupportedException
+                or System.ComponentModel.Win32Exception)
+        {
+            return "element-unavailable";
+        }
+        finally { if (dpi != 0) TrayIconArtwork.SetThreadDpiAwarenessContext(dpi); }
+    }
+
+    private static TrayRegisteredIcon? FindTargetIcon(IReadOnlySet<uint> processIds, CancellationToken token)
+    {
+        TrayRegisteredIcon? found = null;
+        var checkedWindows = 0;
+        var complete = Native.EnumWindows((window, _) =>
+        {
+            if (token.IsCancellationRequested) return false;
+            if (Native.GetWindowThreadProcessId(window, out var owner) == 0 || !processIds.Contains(owner)) return true;
+            // Bound shell queries to 64 target windows and IDs 0 (Qt/Weixin) and 1.
+            // Other IDs and GUID-only registrations require the native picker.
+            if (++checkedWindows > 64) return false;
+            for (uint id = 0; id <= 1; id++)
+            {
+                if (TrayIconArtwork.ReadRegisteredBounds(window, id, Guid.Empty) is not { } bounds) continue;
+                if (found is not null) return false;
+                found = new TrayRegisteredIcon(window, owner, id, Guid.Empty, bounds);
+            }
+            return true;
+        }, 0);
+        return complete && !token.IsCancellationRequested ? found : null;
+    }
+
+    private static void ReadButtons(nint root, uint pid, List<AutomationElement> buttons, CancellationToken token)
+    {
+        if (!BelongsToExplorer(root, pid)) return;
+        var toolbars = new List<nint>();
+        Native.EnumChildWindows(root, (child, _) =>
+        {
+            if (Native.ClassName(child) == "ToolbarWindow32" && BelongsToExplorer(child, pid)
+                && Native.IsWindowVisible(child)) toolbars.Add(child);
+            return !token.IsCancellationRequested;
+        }, 0);
+        var condition = new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button);
+        foreach (var toolbar in toolbars)
+        {
+            token.ThrowIfCancellationRequested();
+            var items = AutomationElement.FromHandle(toolbar).FindAll(TreeScope.Children, condition);
+            foreach (AutomationElement item in items)
+            {
+                var current = item.Current;
+                if (current.ProcessId == pid && current.IsEnabled && !current.IsOffscreen
+                    && !TrayAccessibleFilterRules.IsOverflowChevronName(current.Name)) buttons.Add(item);
+            }
+        }
+    }
 
     internal static async Task<bool> TryOpenAsync(CancellationToken cancellationToken)
     {

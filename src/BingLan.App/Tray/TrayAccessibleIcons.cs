@@ -214,7 +214,7 @@ internal static class TrayAccessibleIcons
         finally { if (hit is not null && Marshal.IsComObject(hit)) Marshal.ReleaseComObject(hit); }
     }
 
-    private static TrayIconBounds ToIconBounds(Rect rect) =>
+    internal static TrayIconBounds ToIconBounds(Rect rect) =>
         rect.IsEmpty ? default : new TrayIconBounds(rect.Left, rect.Top, rect.Width, rect.Height);
 
     private static TrayIconBounds? ToIconBounds(Rect? rect) =>

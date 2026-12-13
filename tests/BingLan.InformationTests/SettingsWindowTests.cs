@@ -515,28 +515,46 @@ internal static class SettingsWindowTests
             Assert(searchInline.IsVisible, "顶栏内联搜索开关应在模块编排标签页直接可见");
 
             var appMenu = Require<CheckBox>(window, "TopBarAppMenuButtonCheckBox");
-            var menuPreview = (Image)FindButtonByAutomationName(window, "冰蓝菜单按钮预览").Content;
-            Assert(appMenu.IsVisible && appMenu.IsChecked == true && menuPreview.IsVisible && menuPreview.Source is not null,
-                "模块编排页应直接显示冰蓝菜单开关和默认开启的左侧图标");
+            var leftHost = Require<WrapPanel>(window, "TopBarVisualLeftHost");
+            var rightHost = Require<WrapPanel>(window, "TopBarVisualRightHost");
+            var hiddenHost = Require<WrapPanel>(window, "TopBarVisualHiddenHost");
+            var selectedToggle = Require<CheckBox>(window, "TopBarSelectedModuleEnabledCheckBox");
+            var menuTitle = Require<TextBlock>(window, "TopBarSelectedModuleTitle");
+            var menuButton = FindButtonByAutomationName(leftHost.Children[0], "顶栏冰蓝菜单胶囊");
+            Assert(appMenu.IsVisible && appMenu.IsChecked == true && menuButton.IsVisible
+                && ((StackPanel)menuButton.Content).Children.OfType<Image>().Single().Source is not null
+                && ((Border)leftHost.Children[0]).AllowDrop && menuTitle.Text == "冰蓝菜单",
+                "从菜单进入编排时应选中左侧第一个带图标且可拖放的冰蓝菜单胶囊");
             var beforeMenu = applies;
-            appMenu.IsChecked = false;
-            Pump();
-            Assert(topBar.ShowAppMenuButton == false && !menuPreview.IsVisible && applies == beforeMenu + 1,
-                "关闭冰蓝菜单应立即应用并收起预览图标");
-            appMenu.IsChecked = true;
-            Pump();
-            menuPreview = (Image)FindButtonByAutomationName(window, "冰蓝菜单按钮预览").Content;
-            Assert(topBar.ShowAppMenuButton == true && menuPreview.IsVisible && applies == beforeMenu + 2,
-                "重新打开冰蓝菜单应恢复预览和顶栏按钮");
+            Click(FindButtonByAutomationName(leftHost, "隐藏冰蓝菜单模块"));
+            Assert(topBar.ShowAppMenuButton == false && !menuButton.IsVisible && applies == beforeMenu + 1
+                && appMenu.IsChecked == false && selectedToggle.IsChecked == false,
+                "点击冰蓝菜单的 × 应同步两个开关且只应用一次");
+            Click(FindButtonByAutomationName(hiddenHost, "未启用冰蓝菜单胶囊"));
+            Assert(topBar.ShowAppMenuButton == true && appMenu.IsChecked == true && selectedToggle.IsChecked == true
+                && applies == beforeMenu + 2, "从未启用区点回冰蓝菜单应恢复两个开关和顶栏按钮");
 
             var menuPosition = Require<ComboBox>(window, "TopBarAppMenuPositionComboBox");
+            window.SelectTopBarModule(TopBarModuleKind.Volume);
+            Click(FindButtonByAutomationName(leftHost, "顶栏冰蓝菜单胶囊"));
+            Click(Require<Button>(window, "TopBarSelectedMoveRightButton"));
+            Assert(menuTitle.Text == "冰蓝菜单" && FindButtonByAutomationName(leftHost.Children[1], "顶栏冰蓝菜单胶囊").IsVisible
+                && Equals(((ComboBoxItem)menuPosition.SelectedItem).Tag, (TopBarModuleSide.Left, 1)),
+                "选中菜单后右移应同步胶囊与位置选项");
+            Click(Require<Button>(window, "TopBarSelectedSwitchSideButton"));
+            Assert(FindButtonByAutomationName(rightHost.Children[rightHost.Children.Count - 1], "顶栏冰蓝菜单胶囊").IsVisible,
+                "菜单应能通过换边按钮移到右侧末尾");
             menuPosition.SelectedItem = menuPosition.Items.Cast<ComboBoxItem>()
                 .Single(item => Equals(item.Tag, (TopBarModuleSide.Right, 2)));
             Pump();
-            var menuButton = FindButtonByAutomationName(window, "冰蓝菜单按钮预览");
+            selectedToggle.IsChecked = false;
+            Pump();
+            Assert(appMenu.IsChecked == false && !menuPosition.IsEnabled, "详情开关应同步冰蓝菜单设置");
+            appMenu.IsChecked = true;
+            Pump();
             Assert(TopBarRules.AppMenuPlacement(topBar) == (TopBarModuleSide.Right, 2)
-                && ReferenceEquals(menuButton.Parent, Require<WrapPanel>(window, "TopBarVisualRightHost")),
-                "菜单位置选项应写入状态并同步移动右侧预览");
+                && FindButtonByAutomationName(rightHost, "顶栏冰蓝菜单胶囊").IsVisible && menuPosition.IsEnabled,
+                "通过独立开关恢复菜单后应保留右侧位置");
             Click(Require<Button>(window, "TopBarResetOrderButton"));
             Pump();
             Assert(TopBarRules.AppMenuPlacement(topBar) == (TopBarModuleSide.Left, 0),
@@ -544,7 +562,6 @@ internal static class SettingsWindowTests
 
             window.SelectTopBarModule(TopBarModuleKind.Volume);
             Pump();
-            var selectedToggle = Require<CheckBox>(window, "TopBarSelectedModuleEnabledCheckBox");
             Assert(selectedToggle.IsChecked == true, "选中音量模块时开关应反映已启用");
             selectedToggle.IsChecked = false;
             Pump();

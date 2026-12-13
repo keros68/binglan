@@ -417,7 +417,7 @@ internal static class TrayReader
 
     /// <summary>
     /// Attempts to directly click the unique tray icon belonging to <paramref name="targetProcessIds"/>
-    /// (for example QQ or a specific flashing account in dual WeChat) without opening the tray picker.
+    /// (for example QQ or a specific flashing account in dual WeChat) using the native overflow when needed on Windows 10.
     /// Re-verifies live process ownership before invoking, prepares silent taskbar input up-front when
     /// full-hide is active, confirms a visible window actually appears (retrying once on a silent drop),
     /// and returns <see langword="false"/> on ambiguity, unconfirmed wake, cancellation, or timeout so
@@ -435,8 +435,9 @@ internal static class TrayReader
 
         try
         {
-            var matched = await ResolveVerifiedUniqueEntryAsync(targetProcessIds, token);
-            if (matched is null || token.IsCancellationRequested)
+            var classic = Windows10TrayOverflow.IsSupported;
+            var matched = classic ? null : await ResolveVerifiedUniqueEntryAsync(targetProcessIds, token);
+            if ((!classic && matched is null) || token.IsCancellationRequested)
             {
                 return false;
             }
@@ -460,15 +461,14 @@ internal static class TrayReader
                 }
 
                 GrantForegroundPermission(targetProcessIds);
-                var result = await InvokeAsync(
-                    matched.Identity,
-                    contextMenu: false,
-                    token,
-                    TrayPanelWindow.ActivateTrayAppAsync,
-                    matched).WaitAsync(TimeSpan.FromSeconds(3), token);
+                var result = matched is null
+                    ? await Windows10TrayOverflow.InvokeTargetAsync(targetProcessIds, token)
+                    : await InvokeAsync(matched.Identity, contextMenu: false, token,
+                        TrayPanelWindow.ActivateTrayAppAsync, matched).WaitAsync(TimeSpan.FromSeconds(3), token);
 
-                var invoked = result == "invoked";
-                var shownHandle = invoked && confirmWindowShown
+                var invoked = result is "invoked" or "already-visible";
+                var needsWindow = confirmWindowShown || result == "already-visible";
+                var shownHandle = invoked && needsWindow
                     ? await WaitForShownWindowAsync(
                         targetProcessIds,
                         BingLan.Core.Dock.TrayAppRevealRules.DirectTrayWakeConfirmTimeout,
@@ -477,7 +477,7 @@ internal static class TrayReader
 
                 if (BingLan.Core.Dock.TrayAppRevealRules.DidDirectTrayWakeSucceed(
                         invoked,
-                        verificationRequired: confirmWindowShown,
+                        verificationRequired: needsWindow,
                         windowAppeared: shownHandle != 0))
                 {
                     if (shownHandle != 0)
@@ -487,7 +487,7 @@ internal static class TrayReader
                     return true;
                 }
 
-                if (!BingLan.Core.Dock.TrayAppRevealRules.ShouldRetryDirectTrayWake(
+                if (attempt >= maxAttempts || !BingLan.Core.Dock.TrayAppRevealRules.ShouldRetryDirectTrayWake(
                         attempt,
                         windowAppeared: shownHandle != 0,
                         cancelled: token.IsCancellationRequested))
@@ -495,6 +495,15 @@ internal static class TrayReader
                     return false;
                 }
 
+                if (classic)
+                {
+                    // A collapsed icon may have no rectangle until Explorer shows the overflow.
+                    if (result is "no-visible-button" or "unresolved-owner")
+                    {
+                        if (!await Windows10TrayOverflow.TryOpenAsync(token)) return false;
+                    }
+                    else if (!invoked && result != "element-unavailable") return false;
+                }
                 await Task.Delay(BingLan.Core.Dock.TrayAppRevealRules.DirectTrayWakeRetryDelay, token);
                 if (confirmWindowShown
                     && Dock.WindowCommandService.FindShownWindow(targetProcessIds) is var lateShown and not 0)
@@ -502,7 +511,7 @@ internal static class TrayReader
                     await Dock.WindowCommandService.EnsureRevealedWindowFocusedAsync(lateShown, token);
                     return true;
                 }
-                if (result is ("element-unavailable" or "invoke-unavailable"))
+                if (!classic && result is ("element-unavailable" or "invoke-unavailable"))
                 {
                     matched = await ResolveVerifiedUniqueEntryAsync(targetProcessIds, token);
                     if (matched is null)

@@ -6,7 +6,7 @@
 
 **在一个轻量应用里管理 Windows 11 桌面信息、待办、文件收纳、Dock 与任务栏。**
 
-[官方网站与演示](https://binglan.win) · [下载 v1.3.1](https://github.com/keros68/binglan/releases/tag/v1.3.1) · [使用说明](docs/USER-GUIDE.md) · [开发说明](docs/DEVELOPMENT.md) · [English](README_en.md)
+[官方网站与演示](https://binglan.win) · [下载 v1.3.2](https://github.com/keros68/binglan/releases/tag/v1.3.2) · [使用说明](docs/USER-GUIDE.md) · [开发说明](docs/DEVELOPMENT.md) · [English](README_en.md)
 
 </div>
 
@@ -21,8 +21,8 @@
 - **桌面卡片**：时钟与农历、天气、CPU / 内存 / 网速、音频频谱；时间、天气、性能卡可改成小、标准、大三档格子并选样式；可选外设电量卡片与[计时卡片](docs/USER-GUIDE.md#计时卡片)（倒计时、番茄钟、按天或跨天累计的循环提醒），默认关闭。卡片停留在桌面层，`Win+D` 后仍可见。
 - **待办与便签**：今日列表与 1–5 周农历周历，支持截止提醒、关联文件和未完成跨天保留，可复制周报或按日期范围导出。
 - **文件收纳盒**：按类型归类桌面文件和程序，可折叠、贴边隐藏，多个盒子可合成分区或标签页，图片显示缩略图；也可直接显示某个文件夹的内容并随文件夹变化更新；右键可换程序打开文件；可隐藏原生桌面图标。只记录路径，不移动原文件。
-- **Dock 与总览卡**　可固定应用和文件夹、查看运行状态与窗口缩略图，支持智能隐藏。控制中心和小组件默认关闭。控制中心位置可选，支持 WLAN、蓝牙、实时音量、亮度、定时关机和托盘图标。小组件可显示音乐、天气、日期与时间、CPU 和网速。日期可单独显示，也可搭配时间和托盘入口。总览卡（`Ctrl+Alt+F`）汇总应用分类、常用文件夹和本机搜索，可选择将图标板常驻桌面。
-- **顶部信息条与任务栏**　顶栏显示音量、电量、网络、输入法、外设电量和可选的正在播放。在「模块编排」中可隐藏冰蓝菜单按钮，或选择它在顶栏左侧、右侧的排列位置。任务栏可设为透明、模糊、智能隐藏或完全隐藏。Windows 11 x64 上，顶栏、Dock 和控制中心共用冰蓝托盘面板。打开和刷新时只读取现有图标，不主动展开 Windows 托盘。
+- **Dock 与总览卡**　可固定应用和文件夹、查看运行状态与窗口缩略图，支持智能隐藏。微信关闭主窗口后仍在后台运行时，点击 Dock 图标可尝试直接恢复原窗口。控制中心和小组件默认关闭。控制中心位置可选，支持 WLAN、蓝牙、实时音量、亮度、定时关机和托盘图标。小组件可显示音乐、天气、日期与时间、CPU 和网速。日期可单独显示，也可搭配时间和托盘入口。总览卡（`Ctrl+Alt+F`）汇总应用分类、常用文件夹和本机搜索，可选择将图标板常驻桌面。
+- **顶部信息条与任务栏**　顶栏显示音量、电量、网络、输入法、外设电量和可选的正在播放。在「模块编排」中拖动「冰蓝菜单」可换边或排序，点击「×」可隐藏，点击「未启用模块」中的「冰蓝菜单」可恢复。任务栏可设为透明、模糊、智能隐藏或完全隐藏。Windows 11 x64 上，顶栏、Dock 和控制中心共用冰蓝托盘面板。打开和刷新时只读取现有图标，不主动展开 Windows 托盘。
 - **外观与设置**　可选浅色玻璃、深色玻璃和纯透明材质。冰蓝按屏幕排列、分辨率和缩放分别记住卡片位置。多屏时还可为每块显示器单独布局，让 Dock 只显示本屏窗口。主题导出时去除个人信息，设置支持搜索（`Ctrl+F`）。
 
 各项设置的详细用法见 [使用说明](docs/USER-GUIDE.md)。
@@ -42,7 +42,7 @@
 ## 下载与快速开始
 
 - **推荐**：打开官网 **[binglan.win](https://binglan.win)** 获取加速直连下载（含安装版、免安装版与夸克网盘）。
-- **GitHub Releases**：[v1.3.1 发布页](https://github.com/keros68/binglan/releases/tag/v1.3.1) · [安装版](https://github.com/keros68/binglan/releases/download/v1.3.1/BingLan-Setup-1.3.1.exe) · [免安装版](https://github.com/keros68/binglan/releases/download/v1.3.1/BingLan-1.3.1-portable.zip) · [小安装包](https://github.com/keros68/binglan/releases/download/v1.3.1/BingLan-OnlineSetup-1.3.1.exe) · `SHA256SUMS.txt`
+- **GitHub Releases**：[v1.3.2 发布页](https://github.com/keros68/binglan/releases/tag/v1.3.2) · [安装版](https://github.com/keros68/binglan/releases/download/v1.3.2/BingLan-Setup-1.3.2.exe) · [免安装版](https://github.com/keros68/binglan/releases/download/v1.3.2/BingLan-1.3.2-portable.zip) · [小安装包](https://github.com/keros68/binglan/releases/download/v1.3.2/BingLan-OnlineSetup-1.3.2.exe) · `SHA256SUMS.txt`
 
 1. **安装或解压**：安装版按当前用户安装，无需管理员权限；免安装版解压后运行 `BingLan.exe`。两者均自带 .NET 运行时，尚未加入代码签名，首次运行需按 Windows 提示放行。从 1.2.0 起另有小安装包 `BingLan-OnlineSetup-x.y.z.exe`（约 6 MB，不含 .NET 运行时）：电脑缺少 .NET 10 桌面运行库时会从微软下载，并请求一次管理员权限安装。
 2. **首次设置**：首次启动按引导选择桌面方案、卡片材质和天气城市；之后可从托盘图标或卡片右键菜单打开设置，也可在「通用设置 → 常规」重新运行引导。
@@ -64,7 +64,7 @@
 ```powershell
 dotnet build .\BingLan.slnx -c Release
 dotnet run --project .\tests\BingLan.SmokeTests\BingLan.SmokeTests.csproj -c Release
-pwsh -NoProfile -File .\installer\build.ps1 -Version 1.3.1
+pwsh -NoProfile -File .\installer\build.ps1 -Version 1.3.2
 ```
 
 架构说明与测试命令见 [开发说明](docs/DEVELOPMENT.md)，打包选项见 [安装包说明](docs/INSTALLER.md)。

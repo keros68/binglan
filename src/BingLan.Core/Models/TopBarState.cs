@@ -115,7 +115,9 @@ public enum TopBarModuleKind
     // 电源按钮追加在末尾以免既有枚举值漂移。
     Power,
     // 正在播放（成员名沿用 Lyrics）追加在末尾以免既有枚举值漂移。
-    Lyrics
+    Lyrics,
+    // 菜单参与顶栏编排，开关和位置由 TopBarState 单独保存在本机。
+    AppMenu
 }
 
 public sealed class TopBarModuleSwitches
@@ -275,8 +277,11 @@ public sealed class TopBarState
     /// <summary>Machine-local menu position. Missing values keep the button first on the left.</summary>
     public TopBarModuleSide? AppMenuSide { get; set; }
 
-    /// <summary>Insertion index in the chosen side's module order, including hidden modules.</summary>
+    /// <summary>Side index including hidden modules, excluding a centered search.</summary>
     public int? AppMenuIndex { get; set; }
+
+    /// <summary>When a centered search shares the menu's side slot, remember which came first.</summary>
+    public bool? AppMenuBeforeCenteredSearch { get; set; }
 
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? ExtensionData { get; set; }
@@ -402,6 +407,20 @@ public static class TopBarRules
             : TopBarSearchPlacement.CenterBar;
     }
 
+    public static void SetSearchPlacement(TopBarState state, TopBarSearchPlacement placement)
+    {
+        if (EffectiveSearchPlacement(state) == placement)
+        {
+            state.SearchPlacement = placement;
+            return;
+        }
+
+        // Retain the side slot so that switching back also restores adjacent menu/search order.
+        var (left, right) = ArrangeOrder(state, includeSearch: true);
+        state.SearchPlacement = placement;
+        StoreArrangedOrder(state, left, right, includeSearch: true);
+    }
+
     public static TopBarLyricAlignment EffectiveLyricAlignment(TopBarState state)
     {
         ArgumentNullException.ThrowIfNull(state);
@@ -473,7 +492,7 @@ public static class TopBarRules
                 state.PerformanceStyle = TopBarPerformanceStyle.CpuOnly;
                 state.ClockStyle = TopBarClockStyle.Compact;
                 state.AttentionStyle = TopBarAttentionStyle.IconOnly;
-                state.SearchPlacement = TopBarSearchPlacement.SideIcon;
+                SetSearchPlacement(state, TopBarSearchPlacement.SideIcon);
                 break;
             case TopBarDensityPreset.Balanced:
                 state.VolumeStyle = TopBarVolumeStyle.IconOnly;
@@ -485,7 +504,7 @@ public static class TopBarRules
                 state.PerformanceStyle = TopBarPerformanceStyle.Compact;
                 state.ClockStyle = TopBarClockStyle.DateAndTime;
                 state.AttentionStyle = TopBarAttentionStyle.IconAndName;
-                state.SearchPlacement = TopBarSearchPlacement.CenterBar;
+                SetSearchPlacement(state, TopBarSearchPlacement.CenterBar);
                 break;
             default:
                 state.VolumeStyle = TopBarVolumeStyle.IconAndPercent;
@@ -497,7 +516,7 @@ public static class TopBarRules
                 state.PerformanceStyle = TopBarPerformanceStyle.Full;
                 state.ClockStyle = TopBarClockStyle.Full;
                 state.AttentionStyle = TopBarAttentionStyle.IconAndName;
-                state.SearchPlacement = TopBarSearchPlacement.CenterBar;
+                SetSearchPlacement(state, TopBarSearchPlacement.CenterBar);
                 break;
         }
     }
@@ -577,6 +596,7 @@ public static class TopBarRules
         TopBarModuleKind.PeripheralBattery => "外设电量",
         TopBarModuleKind.Power => "电源",
         TopBarModuleKind.Lyrics => "正在播放",
+        TopBarModuleKind.AppMenu => "冰蓝菜单",
         _ => kind.ToString()
     };
 
@@ -604,7 +624,7 @@ public static class TopBarRules
         {
             foreach (var kind in left)
             {
-                if (IsOrderable(kind, includeSearch) && seen.Add(kind))
+                if (kind != TopBarModuleKind.AppMenu && IsOrderable(kind, includeSearch) && seen.Add(kind))
                 {
                     normalizedLeft.Add(kind);
                 }
@@ -615,7 +635,7 @@ public static class TopBarRules
         {
             foreach (var kind in right)
             {
-                if (IsOrderable(kind, includeSearch) && seen.Add(kind))
+                if (kind != TopBarModuleKind.AppMenu && IsOrderable(kind, includeSearch) && seen.Add(kind))
                 {
                     normalizedRight.Add(kind);
                 }
@@ -674,24 +694,28 @@ public static class TopBarRules
         return NormalizeOrder(state.LeftOrder, state.RightOrder, includeSearch);
     }
 
-    /// <summary>What one side shows from left to right; null stands for the app menu button.</summary>
-    public static IEnumerable<TopBarModuleKind?> ArrangeSide(TopBarState state, TopBarModuleSide side)
+    /// <summary>Layout shared by the editor and the bar, including hidden items and the local menu.</summary>
+    public static (List<TopBarModuleKind> Left, List<TopBarModuleKind> Right) ArrangeOrder(TopBarState state) =>
+        ArrangeOrder(state, EffectiveSearchPlacement(state) == TopBarSearchPlacement.SideIcon);
+
+    private static (List<TopBarModuleKind> Left, List<TopBarModuleKind> Right) ArrangeOrder(
+        TopBarState state, bool includeSearch)
     {
-        var (left, right) = ResolveOrder(state);
-        var order = side == TopBarModuleSide.Left ? left : right;
+        var (left, right) = NormalizeOrder(state.LeftOrder, state.RightOrder, includeSearch);
         var menu = AppMenuPlacement(state);
-        var menuIndex = ShowsAppMenuButton(state) && menu.Side == side ? menu.Index : -1;
-        for (var index = 0; index <= order.Count; index++)
-        {
-            if (index == menuIndex)
-            {
-                yield return null;
-            }
-            if (index < order.Count)
-            {
-                yield return order[index];
-            }
-        }
+        var order = menu.Side == TopBarModuleSide.Left ? left : right;
+        order.Insert(StoredIndex(state, order, menu.Index, state.AppMenuBeforeCenteredSearch == true),
+            TopBarModuleKind.AppMenu);
+        return (left, right);
+    }
+
+    // A centered search can retain a side slot in storage, but takes no space in the editor.
+    private static int StoredIndex(TopBarState state, List<TopBarModuleKind> order, int index, bool beforeSearch = false)
+    {
+        var searchIndex = order.IndexOf(TopBarModuleKind.Search);
+        return EffectiveSearchPlacement(state) == TopBarSearchPlacement.CenterBar
+            && searchIndex >= 0 && (searchIndex < index || (searchIndex == index && !beforeSearch))
+            && index < int.MaxValue ? index + 1 : index;
     }
 
     public static bool IsDefaultOrder(TopBarState state)
@@ -727,6 +751,7 @@ public static class TopBarRules
 
     private static bool ShouldPreserveSearchInStoredOrder(TopBarState state) =>
         EffectiveSearchPlacement(state) == TopBarSearchPlacement.SideIcon
+        || state.AppMenuBeforeCenteredSearch == true
         || state.LeftOrder?.Contains(TopBarModuleKind.Search) == true
         || state.RightOrder?.Contains(TopBarModuleKind.Search) == true;
 
@@ -744,7 +769,7 @@ public static class TopBarRules
         }
 
         var preserveSearch = ShouldPreserveSearchInStoredOrder(state);
-        var (left, right) = NormalizeOrder(state.LeftOrder, state.RightOrder, preserveSearch);
+        var (left, right) = ArrangeOrder(state, preserveSearch);
         var list = left.Contains(kind) ? left : right;
         var index = list.IndexOf(kind);
         if (index < 0)
@@ -771,7 +796,7 @@ public static class TopBarRules
 
         list.RemoveAt(index);
         list.Insert(target, kind);
-        StoreOrder(state, left, right, preserveSearch);
+        StoreArrangedOrder(state, left, right, preserveSearch);
         return true;
     }
 
@@ -785,7 +810,7 @@ public static class TopBarRules
         }
 
         var preserveSearch = ShouldPreserveSearchInStoredOrder(state);
-        var (left, right) = NormalizeOrder(state.LeftOrder, state.RightOrder, preserveSearch);
+        var (left, right) = ArrangeOrder(state, preserveSearch);
         var source = targetSide == TopBarModuleSide.Left ? right : left;
         var destination = targetSide == TopBarModuleSide.Left ? left : right;
         if (!source.Remove(kind))
@@ -794,7 +819,7 @@ public static class TopBarRules
         }
 
         destination.Add(kind);
-        StoreOrder(state, left, right, preserveSearch);
+        StoreArrangedOrder(state, left, right, preserveSearch);
         return true;
     }
 
@@ -815,36 +840,34 @@ public static class TopBarRules
             return false;
         }
 
-        var placementChanged = false;
-        if (kind == TopBarModuleKind.Search && EffectiveSearchPlacement(state) != TopBarSearchPlacement.SideIcon)
+        var placementChanged = kind == TopBarModuleKind.Search
+            && EffectiveSearchPlacement(state) != TopBarSearchPlacement.SideIcon;
+        var preserveSearch = placementChanged || ShouldPreserveSearchInStoredOrder(state);
+        var (left, right) = ArrangeOrder(state, preserveSearch);
+        if (placementChanged)
         {
             state.SearchPlacement = TopBarSearchPlacement.SideIcon;
-            placementChanged = true;
         }
 
-        var searchVisibleOnSides = EffectiveSearchPlacement(state) == TopBarSearchPlacement.SideIcon;
-        var preserveSearch = ShouldPreserveSearchInStoredOrder(state);
-        var (left, right) = NormalizeOrder(state.LeftOrder, state.RightOrder, preserveSearch);
         var destination = targetSide == TopBarModuleSide.Left ? left : right;
         var currentSide = left.Contains(kind) ? TopBarModuleSide.Left : TopBarModuleSide.Right;
         var currentIndex = destination.IndexOf(kind);
+        if (!placementChanged && currentIndex >= 0)
+        {
+            // Dropping back in the same slot must also preserve the hidden search's neighbours.
+            var hidden = EffectiveSearchPlacement(state) == TopBarSearchPlacement.CenterBar
+                ? destination.IndexOf(TopBarModuleKind.Search) : -1;
+            var visibleIndex = hidden >= 0 && hidden < currentIndex ? currentIndex - 1 : currentIndex;
+            var lastIndex = destination.Count - (hidden >= 0 ? 2 : 1);
+            if (visibleIndex == Math.Clamp(targetIndex, 0, lastIndex)) return false;
+        }
 
         left.Remove(kind);
         right.Remove(kind);
 
-        var resolvedIndex = targetIndex;
-        if (!searchVisibleOnSides && preserveSearch)
-        {
-            var searchIndex = destination.IndexOf(TopBarModuleKind.Search);
-            if (searchIndex >= 0 && resolvedIndex < int.MaxValue && searchIndex <= resolvedIndex)
-            {
-                resolvedIndex++;
-            }
-        }
-
-        var clampedIndex = Math.Clamp(resolvedIndex, 0, destination.Count);
+        var clampedIndex = Math.Clamp(StoredIndex(state, destination, targetIndex), 0, destination.Count);
         destination.Insert(clampedIndex, kind);
-        StoreOrder(state, left, right, preserveSearch);
+        StoreArrangedOrder(state, left, right, preserveSearch);
         return placementChanged || currentSide != targetSide || currentIndex != clampedIndex;
     }
 
@@ -856,7 +879,24 @@ public static class TopBarRules
         state.RightOrder = null;
         state.AppMenuSide = null;
         state.AppMenuIndex = null;
+        state.AppMenuBeforeCenteredSearch = null;
         return changed;
+    }
+
+    private static void StoreArrangedOrder(
+        TopBarState state, List<TopBarModuleKind> left, List<TopBarModuleKind> right, bool includeSearch)
+    {
+        var onLeft = left.Contains(TopBarModuleKind.AppMenu);
+        var order = onLeft ? left : right;
+        var index = order.IndexOf(TopBarModuleKind.AppMenu);
+        order.RemoveAt(index);
+        var searchIndex = EffectiveSearchPlacement(state) == TopBarSearchPlacement.CenterBar
+            ? order.IndexOf(TopBarModuleKind.Search) : -1;
+        state.AppMenuBeforeCenteredSearch = searchIndex == index ? true : null;
+        if (searchIndex >= 0 && searchIndex < index) index--;
+        state.AppMenuSide = onLeft ? TopBarModuleSide.Left : TopBarModuleSide.Right;
+        state.AppMenuIndex = index;
+        StoreOrder(state, left, right, includeSearch);
     }
 
     private static void StoreOrder(
@@ -875,6 +915,21 @@ public static class TopBarRules
 
         state.LeftOrder = left;
         state.RightOrder = right;
+    }
+
+    public static bool IsModuleOn(TopBarState state, TopBarModuleKind kind) =>
+        kind == TopBarModuleKind.AppMenu ? ShowsAppMenuButton(state) : IsModuleOn(state.Modules, kind);
+
+    public static void SetModule(TopBarState state, TopBarModuleKind kind, bool on)
+    {
+        if (kind == TopBarModuleKind.AppMenu)
+        {
+            state.ShowAppMenuButton = on;
+        }
+        else
+        {
+            SetModule(state.Modules, kind, on);
+        }
     }
 
     public static bool IsModuleOn(TopBarModuleSwitches switches, TopBarModuleKind kind) => kind switch

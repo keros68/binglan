@@ -50,6 +50,26 @@ public static class TrayAccessibleFilterRules
         && Math.Abs(a.Right - b.Right) <= SameSlotTolerancePixels
         && Math.Abs(a.Bottom - b.Bottom) <= SameSlotTolerancePixels;
 
+    /// <summary>Match a live shell icon to exactly one button on the classic notification toolbar.</summary>
+    public static int FindClassicButton(TrayIconBounds icon, IReadOnlyList<TrayIconBounds> buttons)
+    {
+        if (!icon.HasArea) return -1;
+        var match = -1;
+        for (var i = 0; i < buttons.Count; i++)
+        {
+            var button = buttons[i];
+            // The shell can report just the artwork inside a padded toolbar button.
+            if (!button.HasArea
+                || Math.Abs((icon.Left + icon.Right - button.Left - button.Right) / 2) > SameSlotTolerancePixels
+                || Math.Abs((icon.Top + icon.Bottom - button.Top - button.Bottom) / 2) > SameSlotTolerancePixels
+                || icon.Width > button.Width + 2 * SameSlotTolerancePixels
+                || icon.Height > button.Height + 2 * SameSlotTolerancePixels) continue;
+            if (match >= 0) return -1;
+            match = i;
+        }
+        return match;
+    }
+
     /// <summary>
     /// Keeps only candidates that occupy an exclusive slot distinct from the overflow chevron.
     /// Every overflow icon reports the chevron's rectangle while the native overflow popup is

@@ -210,7 +210,8 @@ public sealed partial class TopBarWindow
                 var sideIcon = TopBarRules.EffectiveSearchPlacement(_state) == TopBarSearchPlacement.SideIcon;
                 menu.AddItem(sideIcon ? "搜索：切换为居中搜索条" : "搜索：切换为放大镜图标", () =>
                 {
-                    _state.SearchPlacement = sideIcon ? TopBarSearchPlacement.CenterBar : TopBarSearchPlacement.SideIcon;
+                    TopBarRules.SetSearchPlacement(_state,
+                        sideIcon ? TopBarSearchPlacement.CenterBar : TopBarSearchPlacement.SideIcon);
                     ApplyTopBarQuickEdit();
                 });
                 break;
@@ -219,7 +220,7 @@ public sealed partial class TopBarWindow
         var label = TopBarRules.ModuleLabel(kind);
         menu.AddItem($"隐藏「{label}」", () =>
         {
-            TopBarRules.SetModule(_state.Modules, kind, false);
+            TopBarRules.SetModule(_state, kind, false);
             ApplyTopBarQuickEdit();
         });
     }

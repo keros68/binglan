@@ -33,13 +33,13 @@ function Stop-BingLanDesktop($App) {
     if (!$App.WaitForExit(20000)) { throw '冰蓝未能正常退出。' }
 }
 
-$old = Join-Path $env:RUNNER_TEMP 'BingLan-Setup-1.3.0.exe'
-Invoke-WebRequest 'https://github.com/keros68/binglan/releases/download/v1.3.0/BingLan-Setup-1.3.0.exe' -OutFile $old
-if ((Get-FileHash -LiteralPath $old).Hash -ne 'f05882d2b0bec8142e671503972e97192d7bae676c6a6bee11fc31824d822a56') {
+$old = Join-Path $env:RUNNER_TEMP 'BingLan-Setup-1.3.1.exe'
+Invoke-WebRequest 'https://github.com/keros68/binglan/releases/download/v1.3.1/BingLan-Setup-1.3.1.exe' -OutFile $old
+if ((Get-FileHash -LiteralPath $old).Hash -ne '8d77c7810aeeb263ebd21ebe38a4dc4754f1f064c1c1d1f15daa1e06b75d42c7') {
     throw '旧版安装包与正式发布的 SHA-256 不符。'
 }
 $setup = Start-Process -FilePath $old -WindowStyle Hidden -Wait -PassThru -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /TASKS=""'
-if ($setup.ExitCode -ne 0 -or !(Test-Path -LiteralPath $exe)) { throw '无法安装 v1.3.0。' }
+if ($setup.ExitCode -ne 0 -or !(Test-Path -LiteralPath $exe)) { throw '无法安装 v1.3.1。' }
 $document = Join-Path $appDir '个人资料\验收.txt'
 New-Item -ItemType Directory -Path (Split-Path $document) | Out-Null
 Set-Content -LiteralPath $document -Value 'BingLan upgrade check'
@@ -49,6 +49,7 @@ New-Item -ItemType Directory -Force -Path $data | Out-Null
     SchemaVersion = 80
     OnboardingCompleted = $true
     Updates = @{ AutoCheck = $false }
+    TopBar = @{ ShowAppMenuButton = $false; AppMenuIndex = 1 }
     NoteWidgets = @(@{ Content = '保留这条便签' })
     FileBoxes = @(@{ Title = '升级验收'; Items = @(@{ Path = $document }) })
     FocusAssistant = @{ Reminders = @(@{ Name = '起身'; IntervalMinutes = 35; Paused = $true }) }
@@ -83,8 +84,9 @@ Start-Sleep -Seconds 4
 Stop-BingLanDesktop $reopened
 $state = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
 if ($state.SchemaVersion -lt 82 -or !$state.OnboardingCompleted -or $state.Updates.AutoCheck) { throw '升级后设置校验失败。' }
+if ($state.TopBar.ShowAppMenuButton -ne $false -or $state.TopBar.AppMenuIndex -ne 1) { throw '升级后菜单显隐或位置变化。' }
 if ('保留这条便签' -notin $state.NoteWidgets.Content) { throw '升级后便签校验失败。' }
 if ($document -notin $state.FileBoxes.Items.Path) { throw '升级后文件映射校验失败。' }
 if (($state.FocusAssistant.Reminders | Where-Object Name -eq '起身').IntervalMinutes -ne 35) { throw '升级后循环提醒校验失败。' }
 if ((Get-FileHash -LiteralPath $document).Hash -ne $digest) { throw '升级后源文件哈希变化。' }
-Write-Host "PASS v1.3.0 -> $version, startup confirmation, restart, migration and original document"
+Write-Host "PASS v1.3.1 -> $version, startup confirmation, restart, migration and original document"
