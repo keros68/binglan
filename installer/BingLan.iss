@@ -52,6 +52,11 @@ RedirectionGuard=no
 [Languages]
 Name: "zh"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
 
+[Messages]
+SelectDirBrowseLabel=建议使用默认位置。选择其他文件夹时，请确认当前用户可以写入。
+ErrorCreatingDir=无法创建目录“%1”。请检查写入权限，或使用默认安装位置。
+ErrorCreatingTemp=无法在目标目录创建文件。请检查写入权限和剩余空间。
+
 [Tasks]
 Name: "startup"; Description: "登录 Windows 时启动冰蓝桌面"
 Name: "desktopicon"; Description: "创建桌面快捷方式"; Flags: unchecked
@@ -73,7 +78,7 @@ Name: "{autodesktop}\冰蓝桌面"; Filename: "{app}\BingLan.exe"; Tasks: deskto
 ; The app's single startup entry; the app can switch it off. Uninstall removes it in
 ; CurUninstallStepChanged, only while it still starts this installation.
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; \
-    ValueName: "BingLan"; ValueData: """{app}\BingLan.exe"" --startup"; Tasks: startup; Check: KeepsStartupChoice
+    ValueName: "BingLan"; ValueData: """{app}\BingLan.exe"" --startup"; Tasks: startup; Check: KeepsStartupChoice; Flags: noerror
 
 [Run]
 Filename: "{app}\BingLan.exe"; Description: "启动冰蓝桌面"; Flags: nowait postinstall skipifsilent; Check: IsVerifiedInstallation
@@ -95,6 +100,8 @@ var
   InstallStarted: Boolean;
   InstallSucceeded: Boolean;
   UpdateStartupFailed: Boolean;
+  UpdateSaveFailed: Boolean;
+  InstallPreparationChangedFiles: Boolean;
   UpdateAttempted: Boolean;
 
 function CreateEvent(SecurityAttributes: THandle; ManualReset, InitialState: Boolean; Name: String): THandle;
@@ -244,83 +251,28 @@ begin
     '}');
 end;
 
-// Stops only the copy of the app installed here, not other programs with the same name.
-// Signals graceful exit first, waits briefly, then forces and waits out WER on this exact path.
-procedure StopInstalledApp(const ExePath: String; WaitGraceful: Boolean);
-var
-  GraceLoops: Integer;
+// Install and uninstall both respect a refused exit. An elevated helper may
+// outlive its host briefly; an unreadable image path in this session is not proof of exit.
+function WaitForInstallationExit(const ExePath: String): Boolean;
 begin
-  if WaitGraceful then GraceLoops := 24 else GraceLoops := 16;
   SignalProductionExit();
-  RunPowerShell(
+  Result := RunPowerShell(
+    '$ErrorActionPreference = ''Stop''; ' +
     '$p = ' + PowerShellLiteral(ExePath) + '; ' +
     '$helperPath = Join-Path (Split-Path -Parent $p) ''BingLan.ElevatedWindowHelper.exe''; ' +
-    '$graceLoops = ' + IntToStr(GraceLoops) + '; ' +
-    'for ($i = 0; $i -lt $graceLoops; $i++) { ' +
-    '  $r = @(Get-Process -Name BingLan -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $p }); ' +
-    '  if ($r.Count -eq 0) { break } ' +
-    '  Start-Sleep -Milliseconds 250 ' +
-    '} ' +
-    'for ($i = 0; $i -lt 48; $i++) { ' +
-    '  $r = @(Get-Process -Name BingLan -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $p }); ' +
-    '  if ($r.Count -eq 0) { break } ' +
-    '  $r | Stop-Process -Force -ErrorAction SilentlyContinue; ' +
-    '  Start-Sleep -Milliseconds 250 ' +
-    '} ' +
     '$sid = [System.Diagnostics.Process]::GetCurrentProcess().SessionId; ' +
-    'Add-Type -Namespace BingLanSetup -Name ProcQuery -MemberDefinition ''' +
-    '[System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError=true)] public static extern System.IntPtr OpenProcess(uint access, bool inherit, int pid); ' +
-    '[System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet=System.Runtime.InteropServices.CharSet.Unicode, SetLastError=true)] public static extern bool QueryFullProcessImageNameW(System.IntPtr h, uint flags, System.Text.StringBuilder buf, ref uint size); ' +
-    '[System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError=true)] public static extern bool CloseHandle(System.IntPtr h);''; ' +
-    'function Get-ProcImagePath([int]$pid) { ' +
-    '  $h = [BingLanSetup.ProcQuery]::OpenProcess(0x1000, $false, $pid); ' +
-    '  if ($h -eq [System.IntPtr]::Zero) { return $null } ' +
-    '  try { $sb = New-Object System.Text.StringBuilder 1024; [uint32]$sz = $sb.Capacity; ' +
-    '    if ([BingLanSetup.ProcQuery]::QueryFullProcessImageNameW($h, 0, $sb, [ref]$sz)) { return $sb.ToString() } return $null ' +
-    '  } finally { [void][BingLanSetup.ProcQuery]::CloseHandle($h) } ' +
-    '}; ' +
-    'for ($i = 0; $i -lt 20; $i++) { ' +
-    '  $h = @(Get-Process -Name BingLan.ElevatedWindowHelper -ErrorAction SilentlyContinue | Where-Object { ' +
-    '    if ($_.SessionId -ne $sid) { return $false } ' +
-    '    $img = Get-ProcImagePath $_.Id; ' +
-    '    return ([string]::IsNullOrEmpty($img) -or $img -ieq $helperPath) ' +
-    '  }); ' +
-    '  if ($h.Count -eq 0) { exit 0 } ' +
-    '  Start-Sleep -Milliseconds 250 ' +
-    '}; ' +
-    'exit 1');
-end;
-
-// Stops another production BingLan copy running under the current user from a different path
-// only if it still holds the production single-instance mutex after the graceful exit signal.
-// Interactive QA / test copies use a separate mutex and are never terminated.
-procedure StopOtherCopies(const ExePath: String);
-begin
-  SignalProductionExit();
-  RunPowerShell(
-    '$p = ' + PowerShellLiteral(ExePath) + '; ' +
-    '$held = $false; ' +
-    'for ($i = 0; $i -lt 20; $i++) { ' +
+    'for ($i = 0; $i -lt 60; $i++) { ' +
     '  $m = $null; ' +
-    '  if (-not [System.Threading.Mutex]::TryOpenExisting(''Local\BingLan.Desktop.Production'', [ref]$m)) { exit 0 } ' +
-    '  $m.Dispose(); $held = $true; Start-Sleep -Milliseconds 250 ' +
-    '} ' +
-    'if (-not $held) { exit 0 } ' +
-    '$sid = [System.Diagnostics.Process]::GetCurrentProcess().SessionId; ' +
-    '$me = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value; ' +
-    '$others = @(Get-Process -Name BingLan -ErrorAction SilentlyContinue | ' +
-    '  Where-Object { $_.SessionId -eq $sid -and $_.Path -ne $p }); ' +
-    'foreach ($proc in $others) { ' +
-    '  $w = Get-CimInstance Win32_Process -Filter (''ProcessId = '' + $proc.Id) -ErrorAction SilentlyContinue; ' +
-    '  if (-not $w) { continue } ' +
-    '  $cmd = [string]$w.CommandLine; ' +
-    '  if ($cmd -match ''--interactive-qa'' -or ([string]$proc.Path) -match ''\\tests\\'') { continue } ' +
-    '  $o = Invoke-CimMethod -InputObject $w -MethodName GetOwnerSid -ErrorAction SilentlyContinue; ' +
-    '  if (-not $o -or $o.Sid -ne $me) { continue } ' +
-    '  try { $null = $proc.CloseMainWindow(); if ($proc.WaitForExit(3000)) { continue } } catch {} ' +
-    '  Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue; ' +
-    '  try { $null = $proc.WaitForExit(12000) } catch {} ' +
-    '}');
+    '  try { $held = [System.Threading.Mutex]::TryOpenExisting(''Local\BingLan.Desktop.Production'', [ref]$m) } ' +
+    '  catch [System.UnauthorizedAccessException] { $held = $true } ' +
+    '  if ($m) { $m.Dispose() } ' +
+    '  $running = @(Get-Process -Name BingLan,BingLan.ElevatedWindowHelper -ErrorAction SilentlyContinue | Where-Object { ' +
+    '    $image = $_.Path; ' +
+    '    $image -eq $p -or $image -eq $helperPath -or (!$image -and $_.SessionId -eq $sid) ' +
+    '  }); ' +
+    '  if ((-not $held) -and ($running.Count -eq 0)) { exit 0 } ' +
+    '  Start-Sleep -Milliseconds 250 ' +
+    '}; exit 1');
 end;
 
 #include "PackageMaintenance.iss"
@@ -414,7 +366,7 @@ end;
 function ReopenAndConfirmUpdate(): Boolean;
 var
   EventName: String;
-  ReadyEvent: THandle;
+  ReadyEvent, SaveFailedEvent: THandle;
   ResultCode, I: Integer;
   Progress: TOutputProgressWizardPage;
 begin
@@ -424,6 +376,13 @@ begin
   if ReadyEvent = 0 then
   begin
     Log('Could not create update startup event');
+    exit;
+  end;
+  SaveFailedEvent := CreateEvent(0, True, False, EventName + '.SaveFailed');
+  if SaveFailedEvent = 0 then
+  begin
+    CloseHandle(ReadyEvent);
+    Log('Could not create update save result event');
     exit;
   end;
   try
@@ -438,6 +397,12 @@ begin
     try
       for I := 1 to 600 do
       begin
+        if WaitForSingleObject(SaveFailedEvent, 0) = 0 then
+        begin
+          UpdateSaveFailed := True;
+          Log('BingLan started but could not save its initial state');
+          exit;
+        end;
         if WaitForSingleObject(ReadyEvent, 100) = 0 then
         begin
           Result := True;
@@ -450,6 +415,7 @@ begin
     end;
     Log('BingLan startup confirmation timed out after 60 seconds');
   finally
+    CloseHandle(SaveFailedEvent);
     CloseHandle(ReadyEvent);
   end;
 end;
@@ -474,6 +440,8 @@ begin
   InstallStarted := False;
   InstallSucceeded := False;
   UpdateStartupFailed := False;
+  UpdateSaveFailed := False;
+  InstallPreparationChangedFiles := False;
   UpdateAttempted := ExpandConstant('{param:UPDATE|0}') = '1';
   PrepareFailure := '';
   UpdateBackupDir := '';
@@ -528,18 +496,26 @@ begin
       exit;
     end;
     UpdateBackupDir := BackupDir;
-    StopInstalledApp(ExePath, ExpandConstant('{param:UPDATE|0}') = '1');
   end;
-  StopOtherCopies(ExePath);
+  if not WaitForInstallationExit(ExePath) then
+  begin
+    Result := '冰蓝桌面或其助手仍在运行，程序文件尚未替换。请先保存修改并退出冰蓝，再重试安装。';
+    PrepareFailure := Result;
+    RemoveBackupDir(UpdateBackupDir);
+    UpdateBackupDir := '';
+    exit;
+  end;
   if IsUpdate then
   begin
     Exec(ExePath, '--restore-taskbar', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
     if not RestoreFullHide(AppDir) then
     begin
       Result := '未能确认 Windows 任务栏已恢复，安装已停止。';
+      PrepareFailure := Result;
       exit;
     end;
     try
+      InstallPreparationChangedFiles := True;
       if not RetireVerifiedRuntime(AppDir, UpdateBackupDir) then
         Result := '无法安全移除旧运行库，安装已停止。';
     except
@@ -577,7 +553,8 @@ begin
     end;
     if UpdateStartupFailed then
     begin
-      WriteUpdateStatus('startup-unconfirmed');
+      if UpdateSaveFailed then WriteUpdateStatus('startup-save-failed')
+      else WriteUpdateStatus('startup-unconfirmed');
       BackupHint := '';
       if UpdateBackupDir <> '' then
       begin
@@ -585,6 +562,12 @@ begin
         BackupHint := '旧版本程序备份' + #13#10 + UpdateBackupDir + #13#10#13#10;
       end;
       // Show this failure even when update installations suppress routine installer messages.
+      if UpdateSaveFailed then
+      begin
+        MsgBox('新版本已启动，但个人内容和设置尚未保存。请保留当前冰蓝窗口，并在保存成功后再退出。' + #13#10#13#10 +
+          '旧版本程序备份已保留。请勿直接用旧版本覆盖已迁移的数据。' + #13#10#13#10 + BackupHint, mbError, MB_OK);
+        exit;
+      end;
       MsgBox('新版本文件已安装，但未能确认冰蓝桌面启动完成。' + #13#10#13#10 +
         '请从开始菜单重新打开冰蓝桌面。仍无法打开时，可从 binglan.win 下载完整安装包覆盖安装。个人数据保留。' + #13#10#13#10 +
         BackupHint +
@@ -599,8 +582,19 @@ begin
 end;
 
 procedure CurPageChanged(CurPageID: Integer);
+var
+  StartupCommand: String;
 begin
-  if (CurPageID <> wpFinished) or PackageFilesVerified then exit;
+  if CurPageID <> wpFinished then exit;
+  if PackageFilesVerified then
+  begin
+    if not IsUpdate and WizardIsTaskSelected('startup') and
+       (not RegQueryStringValue(HKCU, RunKey, 'BingLan', StartupCommand) or
+        (CompareText(StartupCommand, ExpandConstant('"{app}\BingLan.exe" --startup')) <> 0)) then
+      WizardForm.FinishedLabel.Caption :=
+        '冰蓝桌面已安装。未能确认开机启动设置，可在「通用设置 → 常规」中重试。';
+    exit;
+  end;
   WizardForm.FinishedHeadingLabel.Caption := '安装未完成';
   if IsUpdate then
     WizardForm.FinishedLabel.Caption := '程序文件校验失败。关闭安装程序后将恢复原版本。'
@@ -614,6 +608,17 @@ begin
   else if PackageFilesVerified then Result := 0 else Result := 10;
 end;
 
+// In-app updates use /SILENT /SUPPRESSMSGBOXES. Only /VERYSILENT is unattended.
+function IsUnattendedUpdate(): Boolean;
+var
+  I: Integer;
+begin
+  Result := True;
+  for I := 1 to ParamCount do
+    if CompareText(ParamStr(I), '/VERYSILENT') = 0 then exit;
+  Result := False;
+end;
+
 procedure DeinitializeSetup();
 var
   AppDir, ExePath: String;
@@ -621,11 +626,26 @@ var
   RestoreError: String;
   Restored: Boolean;
 begin
-  if UpdateAttempted and (not InstallStarted) and (UpdateBackupDir = '') then
+  if (not InstallStarted) and (not InstallPreparationChangedFiles) then
   begin
-    WriteUpdateStatus('prepare-failed');
-    if PrepareFailure = '' then PrepareFailure := '更新准备未完成，程序文件尚未替换。';
-    MsgBox(PrepareFailure + #13#10 + '请从开始菜单重新打开冰蓝桌面，或从 binglan.win 下载完整安装包。', mbError, MB_OK);
+    if UpdateAttempted then
+    begin
+      WriteUpdateStatus('prepare-failed');
+      if PrepareFailure = '' then PrepareFailure := '更新准备未完成，程序文件尚未替换。';
+      if not IsUnattendedUpdate() then
+      begin
+        // A retained backup at this point means the old instance has already exited.
+        ExePath := ExpandConstant('{app}\BingLan.exe');
+        if (UpdateBackupDir <> '') and FileExists(ExePath) and
+           Exec(ExePath, '', '', SW_SHOWNORMAL, ewNoWait, ResultCode) then
+          MsgBox(PrepareFailure + #13#10 + '已请求重新打开原版本。', mbError, MB_OK)
+        else
+          MsgBox(PrepareFailure + #13#10 + '如冰蓝桌面已退出，请从开始菜单重新打开。', mbError, MB_OK);
+      end;
+    end;
+    RemoveBackupDir(UpdateBackupDir);
+    UpdateBackupDir := '';
+    exit;
   end;
   if IsUpdate and (not InstallSucceeded) and (UpdateBackupDir <> '') and DirExists(UpdateBackupDir) then
   begin
@@ -676,7 +696,14 @@ var
 begin
   AppDir := ExpandConstant('{app}');
   ExePath := AddBackslash(AppDir) + 'BingLan.exe';
-  StopInstalledApp(ExePath, False);
+  Result := WaitForInstallationExit(ExePath);
+  if not Result then
+  begin
+    Log('BingLan or its helper is still running. Uninstall cancelled.');
+    if not UninstallSilent then
+      MsgBox('冰蓝桌面或其助手仍在运行，卸载已停止。请先保存修改并退出冰蓝，再重试卸载。', mbError, MB_OK);
+    exit;
+  end;
   Result := RestoreFullHide(AppDir);
   if not Result then
   begin

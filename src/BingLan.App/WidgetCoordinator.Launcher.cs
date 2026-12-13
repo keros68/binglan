@@ -29,6 +29,8 @@ public sealed partial class WidgetCoordinator
 
     internal void ToggleLauncherPanelForTab(LauncherMainTab? targetTab)
     {
+        var requestedAt = _interactiveQa ? Stopwatch.GetTimestamp() : 0;
+        if (_interactiveQa) StartupLog.Write($"Launcher.Open {requestedAt} request tab={targetTab?.ToString() ?? "default"}");
         if (_isExiting || _exitRequested || !_state.LauncherEnabled || IsManualGameMode)
         {
             return;
@@ -83,8 +85,12 @@ public sealed partial class WidgetCoordinator
             SendLauncherPathToFileBoxAsync, foreground, monitor, _state.LauncherAppearance, _state.Style,
             PinLauncherEntry, () => _state.LauncherGroups, ScheduleSave, () => _state.LauncherAppCategoryOverrides,
             _state.LauncherPreferences, unpinFromDock: UnpinLauncherEntry, initialTab: targetTab,
-            runAsAdministrator: RunLauncherTargetAsAdministrator);
+            runAsAdministrator: RunLauncherTargetAsAdministrator)
+        {
+            LoadGroupPreviewAsync = ReadLauncherGroupPreviewAsync
+        };
         _launcherPanel = panel;
+        if (_interactiveQa) panel.TraceQaOpening(requestedAt);
         panel.Closed += (_, _) =>
         {
             if (_launcherPanel != panel)
@@ -318,6 +324,63 @@ public sealed partial class WidgetCoordinator
         return "已从 Dock 取消固定";
     }
 
+    // Only the Groups tab needs these saved targets before the full catalog is ready.
+    // Missing paths, remote items and stale keys wait for normal resolution.
+    private Task<LauncherPanelSnapshot?> ReadLauncherGroupPreviewAsync()
+    {
+        var members = _state.LauncherGroups.SelectMany(group => group.Members)
+            .DistinctBy(member => member.Key).ToArray();
+        if (members.Length == 0) return Task.FromResult<LauncherPanelSnapshot?>(null);
+        var pins = _state.Dock.PinnedApps.Select(DockPinRules.Copy).ToArray();
+        return Task.Run<LauncherPanelSnapshot?>(() =>
+        {
+            var entries = new List<LauncherPanelEntry>();
+            foreach (var member in members)
+            {
+                var pin = member.FallbackPin;
+                var path = pin is null ? member.FallbackPath : pin.TargetPath ?? pin.ExecutablePath;
+                if (string.IsNullOrEmpty(path) || !Path.IsPathFullyQualified(path)
+                    || !string.IsNullOrEmpty(pin?.AppUserModelId) || LauncherFileCatalog.IsRemotePath(path)
+                    || !(File.Exists(path) || Directory.Exists(path))) continue;
+                var entry = SavedLauncherEntry(member);
+                if (entry is not null && entry.Key == member.Key) entries.Add(entry);
+            }
+            if (entries.Count == 0) return null;
+            var dockKeys = pins.Select(DockPinRules.IdentityKey).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var favorites = entries.Where(e => e.Pinned is { } pin && dockKeys.Contains(DockPinRules.IdentityKey(pin))).ToArray();
+            return new LauncherPanelSnapshot(entries, favorites, false);
+        });
+    }
+
+    private static LauncherPanelEntry? SavedLauncherEntry(LauncherGroupMember member)
+    {
+        var pin = member.FallbackPin;
+        if (pin is not null) return LauncherPinEntry(pin, "已保存入口", isSavedFallback: true);
+        return member.FallbackPath is { } path && (Path.IsPathFullyQualified(path) || FileMappingService.IsShellEntry(path))
+            ? LauncherEntry(path, member.FallbackName, "已保存入口", ClassifyLauncherPath(path), isSavedFallback: true)
+            : null;
+    }
+
+    private static LauncherPanelEntry? LauncherPinEntry(DockPinnedApp pin, string source,
+        bool isSavedFallback = false, string? startMenuFolder = null, string? iconSource = null)
+    {
+        var path = pin.TargetPath ?? pin.ExecutablePath
+            ?? (pin.AppUserModelId is { } id ? DockAppResolver.AppsFolderPath(id) : null);
+        return path is null ? null : LauncherEntry(path, pin.DisplayName, source,
+            pin.TargetPath is null ? TopBarSearchItemKind.App : ClassifyLauncherPath(path),
+            pin, isSavedFallback, startMenuFolder, iconSource);
+    }
+
+    private static LauncherPanelEntry LauncherEntry(string path, string? name, string source, TopBarSearchItemKind kind,
+        DockPinnedApp? pin = null, bool isSavedFallback = false, string? startMenuFolder = null, string? iconSource = null)
+    {
+        var fullName = Path.GetFileName(Path.TrimEndingDirectorySeparator(path));
+        var displayName = string.IsNullOrWhiteSpace(name) ? FileMappingService.GetDisplayName(path) : name;
+        return new LauncherPanelEntry(
+            new TopBarSearchCandidate(kind, displayName, fullName, path), source, pin, isSavedFallback, startMenuFolder,
+            IconSource: iconSource);
+    }
+
     private async Task<LauncherPanelSnapshot> ReadLauncherSnapshotAsync()
     {
         var pins = _state.Dock.PinnedApps.Select(DockPinRules.Copy).ToArray();
@@ -335,22 +398,14 @@ public sealed partial class WidgetCoordinator
         var useEverything = _state.LauncherPreferences.UseEverything;
         var showRecentFiles = _state.LauncherPreferences.ShowRecentFiles;
         var pinnedFolders = _state.LauncherPreferences.PinnedFolders.ToArray();
-        var appsStarted = System.Diagnostics.Stopwatch.GetTimestamp();
-        var apps = await ReadLauncherAppsAsync();
-        UiDiagnostics.RecordSpan("总览卡 应用列表", System.Diagnostics.Stopwatch.GetElapsedTime(appsStarted).TotalMilliseconds);
-        return await Task.Run(() =>
+        var appsTask = ReadLauncherAppsAsync();
+        return await Task.Run(async () =>
         {
             var stepStarted = System.Diagnostics.Stopwatch.GetTimestamp();
-            var entries = new List<LauncherPanelEntry>();
-            var favorites = new List<LauncherPanelEntry>();
-            foreach (var pin in pins)
-            {
-                AddPin(pin, "Dock", favorites);
-            }
-            foreach (var (app, folder, shortcut) in apps)
-            {
-                AddPin(app, "开始菜单", startMenuFolder: folder, iconSource: shortcut);
-            }
+            var local = new List<LauncherPanelEntry>();
+            // A mapped desktop shortcut can occur twice with different labels. Share only
+            // the resolution in this snapshot and keep each source's launch metadata separate.
+            var resolved = new Dictionary<string, DockPinnedApp?>(StringComparer.OrdinalIgnoreCase);
             foreach (var (path, title, source) in mapped)
             {
                 AddPath(path, title, source);
@@ -366,20 +421,30 @@ public sealed partial class WidgetCoordinator
             {
                 AddPath(path, null, "桌面");
             }
-            var indexed = entries.Select(entry => entry.Key).ToHashSet(StringComparer.Ordinal);
-            foreach (var saved in savedEntries)
-            {
-                if (indexed.Contains(saved.Key)) continue;
-                if (saved.FallbackPin is { } pin)
-                    AddPin(pin, "已保存入口", isSavedFallback: true);
-                else if (saved.FallbackPath is { } path && (Path.IsPathFullyQualified(path) || FileMappingService.IsShellEntry(path)))
-                    Add(path, saved.FallbackName, "已保存入口", ClassifyLauncherPath(path), isSavedFallback: true);
-            }
             stepStarted = RecordLauncherStep("总览卡 收纳盒与桌面入口", stepStarted);
             var places = LauncherFileCatalog.BuildPlaces(fileBoxSummaries, pinnedFolders);
             stepStarted = RecordLauncherStep("总览卡 常用位置", stepStarted);
             var recent = showRecentFiles ? LauncherFileCatalog.ReadRecentFiles() : [];
-            RecordLauncherStep("总览卡 最近使用", stepStarted);
+            stepStarted = RecordLauncherStep("总览卡 最近使用", stepStarted);
+            // Keep the original precedence for merged identities, regardless of which scan finishes first.
+            var apps = await appsTask.ConfigureAwait(false);
+            RecordLauncherStep("总览卡 等待应用列表", stepStarted);
+            var favorites = pins.Select(pin => LauncherPinEntry(pin, "Dock")).OfType<LauncherPanelEntry>().ToList();
+            var entries = new List<LauncherPanelEntry>(favorites);
+            foreach (var (app, folder, shortcut) in apps)
+            {
+                if (LauncherPinEntry(app, "开始菜单", startMenuFolder: folder, iconSource: shortcut) is { } entry)
+                    entries.Add(entry);
+            }
+            entries.AddRange(local);
+            if (savedEntries.Length > 0)
+            {
+                var indexed = entries.Select(entry => entry.Key).ToHashSet(StringComparer.Ordinal);
+                foreach (var saved in savedEntries)
+                {
+                    if (!indexed.Contains(saved.Key) && SavedLauncherEntry(saved) is { } entry) entries.Add(entry);
+                }
+            }
             return new LauncherPanelSnapshot(entries, favorites, useEverything, places, recent);
 
             void AddPath(string path, string? name, string source)
@@ -388,43 +453,20 @@ public sealed partial class WidgetCoordinator
                 {
                     return;
                 }
-                if (Path.IsPathFullyQualified(path) && FileMappingService.IsLauncherName(Path.GetFileName(path))
-                    && DockShortcuts.CreatePin(path) is { } pin)
+                if (Path.IsPathFullyQualified(path) && FileMappingService.IsLauncherName(Path.GetFileName(path)))
                 {
-                    if (!string.IsNullOrWhiteSpace(name))
+                    if (!resolved.TryGetValue(path, out var original))
+                        resolved[path] = original = DockShortcuts.CreatePin(path);
+                    if (original is not null)
                     {
-                        pin.DisplayName = name;
+                        var pin = DockPinRules.Copy(original);
+                        if (!string.IsNullOrWhiteSpace(name)) pin.DisplayName = name;
+                        var iconSource = Path.GetExtension(path).Equals(".lnk", StringComparison.OrdinalIgnoreCase) ? path : null;
+                        if (LauncherPinEntry(pin, source, iconSource: iconSource) is { } entry) local.Add(entry);
+                        return;
                     }
-                    var iconSource = Path.GetExtension(path).Equals(".lnk", StringComparison.OrdinalIgnoreCase) ? path : null;
-                    AddPin(pin, source, iconSource: iconSource);
-                    return;
                 }
-                Add(path, name, source, ClassifyLauncherPath(path));
-            }
-
-            void AddPin(DockPinnedApp pin, string source, List<LauncherPanelEntry>? favoriteList = null,
-                bool isSavedFallback = false, string? startMenuFolder = null, string? iconSource = null)
-            {
-                var path = pin.TargetPath ?? pin.ExecutablePath
-                    ?? (pin.AppUserModelId is { } id ? DockAppResolver.AppsFolderPath(id) : null);
-                if (path is not null)
-                {
-                    var kind = pin.TargetPath is null ? TopBarSearchItemKind.App : ClassifyLauncherPath(path);
-                    Add(path, pin.DisplayName, source, kind, pin, favoriteList, isSavedFallback, startMenuFolder, iconSource);
-                }
-            }
-
-            void Add(string path, string? name, string source, TopBarSearchItemKind kind,
-                DockPinnedApp? pin = null, List<LauncherPanelEntry>? favoriteList = null, bool isSavedFallback = false,
-                string? startMenuFolder = null, string? iconSource = null)
-            {
-                var fullName = Path.GetFileName(Path.TrimEndingDirectorySeparator(path));
-                var displayName = string.IsNullOrWhiteSpace(name) ? FileMappingService.GetDisplayName(path) : name;
-                var entry = new LauncherPanelEntry(
-                    new TopBarSearchCandidate(kind, displayName, fullName, path), source, pin, isSavedFallback, startMenuFolder,
-                    IconSource: iconSource);
-                entries.Add(entry);
-                favoriteList?.Add(entry);
+                local.Add(LauncherEntry(path, name, source, ClassifyLauncherPath(path)));
             }
         });
     }

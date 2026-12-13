@@ -21,7 +21,10 @@ public sealed class FileMappingWatchService : IDisposable
 
     private readonly Dictionary<string, FileSystemWatcher> _watchers = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _pendingImports = new(StringComparer.OrdinalIgnoreCase);
-    private readonly List<(string OldPath, string NewPath)> _pendingRenames = [];
+    private readonly List<(string Directory, FileSystemWatcher Source, string OldPath, string NewPath)> _pendingRenames = [];
+    private readonly Dictionary<FileSystemWatcher, DirectoryIdentity> _identities = [];
+    private readonly Dictionary<string, (object Token, Task Batch)> _registrations = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, DirectoryIdentity> _uncertainIdentities = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, long> _visibilityCandidates = new(StringComparer.OrdinalIgnoreCase);
     private readonly DispatcherTimer _sweepTimer;
     private readonly DispatcherTimer _importTimer;
@@ -31,7 +34,7 @@ public sealed class FileMappingWatchService : IDisposable
     // Watcher threads read the routing table. Directory snapshots are updated on the UI thread.
     private volatile Dictionary<string, DesktopSnapshot> _importDirectories = new(StringComparer.OrdinalIgnoreCase);
     private bool _isImporting;
-    private bool _disposed;
+    private volatile bool _disposed;
     private long _candidateRevision;
 
     private sealed class DesktopSnapshot
@@ -106,15 +109,22 @@ public sealed class FileMappingWatchService : IDisposable
         wanted.UnionWith(_importDirectories.Keys);
         foreach (var stale in _watchers.Keys.Where(directory => !wanted.Contains(directory)).ToList())
         {
-            _watchers[stale].Dispose();
-            _watchers.Remove(stale);
+            RemoveWatcher(stale);
         }
-        foreach (var directory in wanted)
+        foreach (var stale in _uncertainIdentities.Keys.Where(directory => !wanted.Contains(directory)).ToArray())
+            _uncertainIdentities.Remove(stale);
+        foreach (var stale in _registrations.Keys.Where(directory => !wanted.Contains(directory)).ToArray())
         {
-            if (!_watchers.ContainsKey(directory) && CreateWatcher(directory) is { } created)
-            {
-                _watchers[directory] = created;
-            }
+            _registrations.Remove(stale);
+        }
+        var missing = wanted.Where(path => !_watchers.ContainsKey(path) && !_registrations.ContainsKey(path)).ToArray();
+        if (missing.Length > 0)
+        {
+            // Bound each batch of blocking metadata reads without serializing behind one slow folder.
+            var token = new object();
+            var batch = Parallel.ForEachAsync(missing, new ParallelOptions { MaxDegreeOfParallelism = 4 },
+                (path, _) => RegisterWatcherAsync(path, token));
+            foreach (var path in missing) _registrations[path] = (token, batch);
         }
         foreach (var (directory, snapshot) in _importDirectories)
         {
@@ -122,6 +132,104 @@ public sealed class FileMappingWatchService : IDisposable
             {
                 _ = ScanDesktopAsync(directory, snapshot);
             }
+        }
+    }
+
+    /// <summary>Completes the current background watcher registrations. UI caller awaits this task.</summary>
+    public Task WaitForWatchersAsync() => _registrations.Count == 0
+        ? Task.CompletedTask
+        : Task.WhenAll(_registrations.Values.Select(value => value.Batch).Distinct());
+
+    private async ValueTask RegisterWatcherAsync(string directory, object token)
+    {
+        if (_disposed) return;
+        var initial = DirectoryIdentity.Read(directory);
+        var watcher = initial is not null ? CreateWatcher(directory) : null;
+        var adopted = false;
+        try
+        {
+            var verified = watcher is not null && DirectoryIdentity.Read(directory) == initial;
+            await _sweepTimer.Dispatcher.InvokeAsync(() =>
+            {
+                if (_disposed || !ReferenceEquals(_registrations.GetValueOrDefault(directory).Token, token)) return;
+                _registrations.Remove(directory);
+                if (verified && watcher is not null && initial is { } identity)
+                {
+                    _watchers[directory] = watcher;
+                    _identities[watcher] = identity;
+                    adopted = true;
+                    if (_importDirectories.TryGetValue(directory, out var snapshot))
+                        _ = ScanDesktopAsync(directory, snapshot);
+                }
+            });
+        }
+        finally
+        {
+            if (!adopted) watcher?.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// Validates directory identities off the UI thread before consuming filesystem events.
+    /// Uncertain mappings stay visible until the user reviews them or removes their directory.
+    /// </summary>
+    public async Task RefreshWatchersAsync()
+    {
+        if (_disposed || (_mappingDirectories.Count == 0 && _importDirectories.Count == 0)) return;
+        await WaitForWatchersAsync();
+        if (_disposed) return;
+        var current = await _sweepTimer.Dispatcher.InvokeAsync(() => _watchers.Select(pair =>
+            (Directory: pair.Key, Watcher: pair.Value, Identity: _identities[pair.Value])).ToArray());
+        var identities = await Task.Run(() => current.Select(entry => DirectoryIdentity.Read(entry.Directory)).ToArray());
+        await _sweepTimer.Dispatcher.InvokeAsync(() =>
+        {
+            if (_disposed) return;
+            var changed = false;
+            for (var i = 0; i < current.Length; i++)
+            {
+                var entry = current[i];
+                if (!ReferenceEquals(_watchers.GetValueOrDefault(entry.Directory), entry.Watcher)
+                    || identities[i] == entry.Identity) continue;
+                changed = true;
+                _uncertainIdentities.TryAdd(entry.Directory, entry.Identity);
+                RemoveWatcher(entry.Directory);
+                _pendingRenames.RemoveAll(rename => string.Equals(rename.Directory, entry.Directory,
+                    StringComparison.OrdinalIgnoreCase));
+                foreach (var path in _visibilityCandidates.Keys.Where(path => string.Equals(
+                    Path.GetDirectoryName(path), entry.Directory, StringComparison.OrdinalIgnoreCase)).ToArray())
+                    ForgetCandidate(path);
+                if (_importDirectories.TryGetValue(entry.Directory, out var old))
+                    _importDirectories = new Dictionary<string, DesktopSnapshot>(_importDirectories, StringComparer.OrdinalIgnoreCase)
+                    { [entry.Directory] = new DesktopSnapshot { Entries = old.Entries } };
+            }
+            if (changed || _mappingDirectories.Any(path => !_watchers.ContainsKey(path))
+                || _importDirectories.Keys.Any(path => !_watchers.ContainsKey(path)))
+                UpdateWatchers();
+            if (changed) RequestSweep();
+        });
+        var ready = await _sweepTimer.Dispatcher.InvokeAsync(WaitForWatchersAsync);
+        await ready;
+    }
+
+    internal bool IsUncertainMappingPath(string path) =>
+        _uncertainIdentities.ContainsKey(Path.GetDirectoryName(path) ?? string.Empty);
+
+    internal DirectoryIdentity? RegisteredIdentity(string directory) =>
+        _watchers.TryGetValue(directory, out var watcher) ? _identities[watcher] : null;
+
+    internal IReadOnlyDictionary<string, DirectoryIdentity> TakeUncertainDirectories()
+    {
+        var directories = new Dictionary<string, DirectoryIdentity>(_uncertainIdentities, StringComparer.OrdinalIgnoreCase);
+        _uncertainIdentities.Clear();
+        return directories;
+    }
+
+    private void RemoveWatcher(string directory)
+    {
+        if (_watchers.Remove(directory, out var watcher))
+        {
+            _identities.Remove(watcher);
+            watcher.Dispose();
         }
     }
 
@@ -140,15 +248,17 @@ public sealed class FileMappingWatchService : IDisposable
     /// <summary>Returns and clears the renames seen since the last call, oldest first. UI thread.</summary>
     public IReadOnlyList<(string OldPath, string NewPath)> TakeRenames()
     {
-        var renames = _pendingRenames.ToArray();
+        var renames = _pendingRenames.Where(rename => !_disposed
+                && ReferenceEquals(_watchers.GetValueOrDefault(rename.Directory), rename.Source))
+            .Select(rename => (rename.OldPath, rename.NewPath)).ToArray();
         _pendingRenames.Clear();
         return renames;
     }
 
-    private void RecordRename(string oldPath, string newPath) =>
+    private void RecordRename(string directory, object sender, string oldPath, string newPath) =>
         _sweepTimer.Dispatcher.BeginInvoke(() =>
         {
-            if (_disposed)
+            if (_disposed || !ReferenceEquals(_watchers.GetValueOrDefault(directory), sender))
             {
                 return;
             }
@@ -156,7 +266,7 @@ public sealed class FileMappingWatchService : IDisposable
             {
                 _pendingRenames.RemoveAt(0);
             }
-            _pendingRenames.Add((oldPath, newPath));
+            _pendingRenames.Add((directory, (FileSystemWatcher)sender, oldPath, newPath));
         });
 
     private FileSystemWatcher? CreateWatcher(string directory)
@@ -176,7 +286,7 @@ public sealed class FileMappingWatchService : IDisposable
             };
             watcher.Renamed += (sender, e) =>
             {
-                RecordRename(e.OldFullPath, e.FullPath);
+                RecordRename(directory, sender, e.OldFullPath, e.FullPath);
                 RequestSweep();
                 // An in-place rename lands the new name in this folder; a finished download
                 // (.crdownload → final name) arrives exactly this way.
@@ -382,6 +492,8 @@ public sealed class FileMappingWatchService : IDisposable
 
     private async Task ImportPendingPathsAsync()
     {
+        await RefreshWatchersAsync();
+        if (_disposed || _pendingImports.Count == 0 || _isImporting) return;
         var paths = _pendingImports.ToArray();
         var revisions = paths.Select(path => _visibilityCandidates[path]).ToArray();
         _pendingImports.Clear();
@@ -425,5 +537,8 @@ public sealed class FileMappingWatchService : IDisposable
             watcher.Dispose();
         }
         _watchers.Clear();
+        _identities.Clear();
+        _registrations.Clear();
+        _uncertainIdentities.Clear();
     }
 }

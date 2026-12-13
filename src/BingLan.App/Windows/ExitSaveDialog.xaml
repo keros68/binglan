@@ -1,0 +1,19 @@
+<Window x:Class="BingLan.App.Windows.ExitSaveDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="退出冰蓝桌面" Width="460" SizeToContent="Height"
+        WindowStartupLocation="CenterScreen" ResizeMode="NoResize"
+        Background="{DynamicResource IcePageBrush}" Foreground="{DynamicResource IceInkBrush}"
+        FontFamily="{StaticResource UiFont}">
+    <StackPanel Margin="24">
+        <TextBlock Text="本次修改尚未保存" FontSize="19" FontWeight="SemiBold"/>
+        <TextBlock x:Name="Explanation" TextWrapping="Wrap" Margin="0,12,0,18"
+                   Text="请检查数据目录是否可写，再重试保存。也可以把本次修改另存到其他文件夹。"/>
+        <WrapPanel HorizontalAlignment="Right">
+            <Button x:Name="RetryButton" Content="重试保存" Click="Retry_Click" Padding="10,6"/>
+            <Button Content="另存备份…" Click="Backup_Click" Margin="8,0,0,0" Padding="10,6"/>
+            <Button Content="放弃修改…" Click="Discard_Click" Margin="8,0,0,0" Padding="10,6"/>
+            <Button Content="取消退出" IsCancel="True" IsDefault="True" Margin="8,0,0,0" Padding="10,6"/>
+        </WrapPanel>
+    </StackPanel>
+</Window>

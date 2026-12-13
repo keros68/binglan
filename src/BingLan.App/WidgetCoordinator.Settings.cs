@@ -106,7 +106,7 @@ public sealed partial class WidgetCoordinator
                 },
                 CanChangeStartup = _startup.CanModify,
                 IsStartupEnabled = _startup.IsEnabled,
-                SetStartupEnabled = _startup.SetEnabled,
+                TrySetStartupEnabled = _startup.TrySetEnabled,
                 IsHostUnexpectedlyElevated = RefreshHostUnexpectedlyElevated,
                 RestartUnelevatedAsync = RestartUnelevatedAsync,
                 PrimaryTodoId = () => ScreenProfileAccessor.GetPrimaryTodoId(_state, screenKey: null),
@@ -135,6 +135,8 @@ public sealed partial class WidgetCoordinator
                 ListBackups = _store.ListBackups,
                 DeleteBackup = _store.DeleteBackup,
                 RestoreBackup = RestoreBackupAndRestart,
+                PendingRestorePath = _store.PendingRestorePath,
+                KeepCurrentState = _store.KeepCurrentState,
                 ResetWidgetPlacement = ResetWidgetPlacement,
                 ImportRainmeterLook = ApplyRainmeterLook,
                 QuickPlaces = () => _state.QuickPlaces,
@@ -332,12 +334,16 @@ public sealed partial class WidgetCoordinator
                     }
                     // The app then exits normally, saving its state and putting the taskbar
                     // and desktop icons back, instead of being stopped by the uninstaller.
+                    if (!TryPrepareExit(interactive: false))
+                    {
+                        return "当前设置未保存，已取消卸载";
+                    }
                     if (AppUninstaller.Start(uninstaller) is { } error)
                     {
                         return error;
                     }
                     StartupLog.Write("启动卸载程序");
-                    Exit();
+                    _ = ExitAfterSaveAsync();
                     return null;
                 },
                 Updater = _updater,

@@ -389,6 +389,7 @@ internal static class Program
         Run("内存优化回归：动态缓存、图标去重、待办共享菜单与懒加载", () => MemoryOptimizationTests.Run(ShowAndPump, Pump, PumpUntil), failures);
         Run("便签尺寸输入后自动生效", TestAppearancePanelSizeAppliesOnItsOwn, failures);
         Run("首次使用引导完成时应用设置，重开引导只应用改动", TestOnboardingWizard, failures);
+        Run("开机启动受限时引导可完成，设置显示实际状态", TestStartupAccessFailure, failures);
         Run("卡片拖动吸附到相邻卡片且不会被系统吸附成半屏", () => SnapMoveTests.Run(ShowAndPump, Pump), failures);
         Run("显示器排列切换后卡片回到该排列下的位置", () => DisplayLayoutWindowTests.Run(ShowAndPump, Pump), failures);
         Run("多屏独立卡片方案、负Y混合DPI落点、跨屏迁移与热拔插彻底销毁", () => MultiScreenUiTests.Run(ShowAndPump, Pump), failures);
@@ -3808,6 +3809,9 @@ internal static class Program
             _ => Task.FromResult<IReadOnlySet<string>>(System.Collections.Frozen.FrozenSet<string>.Empty));
         watcher.UpdateWatchedDirectories(
             FileMappingService.CollectExistingParentDirectories(state.Items.Select(item => item.Path)));
+        var registered = watcher.WaitForWatchersAsync();
+        PumpUntil(() => registered.IsCompleted, "目录身份和文件监听应完成注册");
+        registered.GetAwaiter().GetResult();
         try
         {
             Assert(list.Items.Count == 1, "测试开始时分组盒应有一项映射");
@@ -4045,6 +4049,9 @@ internal static class Program
             });
         watcher.UpdateWatchedDirectories([otherDir]);
         watcher.UpdateImportDirectories([importDir]);
+        var registered = watcher.WaitForWatchersAsync();
+        PumpUntil(() => registered.IsCompleted, "桌面与其他目录的监听应完成注册");
+        registered.GetAwaiter().GetResult();
         try
         {
             var partialFile = Path.Combine(importDir, "下载中.part");
@@ -6213,6 +6220,92 @@ internal static class Program
             window.CanClose = true;
             window.Close();
             Pump();
+        }
+    }
+
+    private static void TestStartupAccessFailure()
+    {
+        // Use a read-only, unrelated subtree. No access to the user's real Run key.
+        using var root = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion")
+            ?? throw new InvalidOperationException("缺少测试所需的只读注册表项");
+        var startup = new StartupRegistration(root, Environment.ProcessPath!, canModify: true);
+        Assert(startup.ReadStatus() == (false, false) && startup.TrySetEnabled(false),
+            "关闭不存在的启动项无需写入权限");
+        foreach (var initial in new bool?[] { true, false, null })
+        {
+            bool? applied = null;
+            var completed = 0;
+            var guide = new OnboardingWindow(new OnboardingActions
+            {
+                CanChangeStartup = true,
+                InitialStartupEnabled = initial,
+                SetStartupEnabled = value => applied = startup.TrySetEnabled(value),
+                Complete = () => completed++
+            });
+            ShowAndPump(guide);
+            try
+            {
+                var toggle = Require<CheckBox>(guide, "StartupCheckBox");
+                Assert(toggle.IsEnabled == initial.HasValue && toggle.IsChecked == initial,
+                    "读取失败时应禁用启动开关并保留未知状态");
+                var next = Require<Button>(guide, "NextButton");
+                for (var step = 0; step < OnboardingFlowRules.TotalSteps; step++)
+                {
+                    next.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                    Pump();
+                }
+                Assert(completed == 1 && !guide.IsVisible && (initial.HasValue ? applied == !initial.Value : applied is null),
+                    "启动项写入被拒或无法读取时均应完成引导，未知状态不写入");
+            }
+            finally
+            {
+                if (guide.IsVisible)
+                {
+                    Require<Button>(guide, "ConfirmExitAppButton").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                }
+            }
+        }
+
+        bool? startupEnabled = false;
+        var writes = 0;
+        var settings = new SettingsWindow(
+            new CityLookupService(), new InformationWidgetState(), DesktopExperienceRules.CreateDefault(),
+            (_, _) => { }, _ => { }, _ => { }, maintenance: new SettingsMaintenance
+            {
+                CanChangeStartup = true,
+                IsStartupEnabled = () => startupEnabled,
+                TrySetStartupEnabled = enabled =>
+                {
+                    writes++;
+                    return startup.TrySetEnabled(enabled);
+                }
+            });
+        ShowAndPump(settings);
+        try
+        {
+            var toggle = Require<CheckBox>(settings, "StartupCheckBox");
+            toggle.IsChecked = true;
+            Pump();
+            Assert(toggle.IsChecked == false && toggle.IsEnabled &&
+                Require<SettingsRow>(settings, "StartupRow").Description.Contains("未能更改"),
+                "写入被拒后应回读真实状态，说明失败并允许重试");
+            Assert(writes == 1, "回读启动项时不应再次尝试写入");
+            startupEnabled = null;
+            settings.LoadPrivacySettings();
+            Pump();
+            Assert(toggle.IsChecked is null && !toggle.IsEnabled && writes == 1
+                    && Require<SettingsRow>(settings, "StartupRow").Description.Contains("无法读取"),
+                "读取失败时不应误报已关闭或再次写入");
+            startupEnabled = false;
+            settings.LoadPrivacySettings();
+            toggle.IsChecked = true;
+            Pump();
+            Assert(writes == 2 && toggle.IsChecked == false && toggle.IsEnabled,
+                "读取权限恢复后应能重试，写入仍被拒时应显示真实状态");
+        }
+        finally
+        {
+            settings.Close();
         }
     }
 

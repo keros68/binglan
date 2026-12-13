@@ -7,7 +7,7 @@ namespace BingLan.App.Services;
 /// The app's single per-user startup entry under the current user's Run key. No
 /// administrator rights, scheduled task or second resident process are involved.
 /// </summary>
-internal sealed class StartupRegistration(string executablePath, bool canModify)
+internal sealed class StartupRegistration(RegistryKey currentUser, string executablePath, bool canModify)
 {
     internal const string ValueName = "BingLan";
     private const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -17,20 +17,44 @@ internal sealed class StartupRegistration(string executablePath, bool canModify)
 
     internal bool CanModify { get; } = canModify;
 
-    internal bool IsEnabled()
-    {
-        using var key = Registry.CurrentUser.OpenSubKey(RunKeyPath);
-        if (key?.GetValue(ValueName) is not string value
-            || !SingleInstanceActivationRules.MatchesStartupCommand(value, _executablePath))
-        {
-            return false;
-        }
+    // An inaccessible key is different from a disabled entry. Never infer a choice from it.
+    internal bool? IsEnabled() => ReadStatus().Enabled;
 
+    internal (bool? Enabled, bool HasExistingChoice) ReadStatus()
+    {
+        try
+        {
+            var status = ReadStatusCore();
+            return (status.Enabled, status.HasExistingChoice);
+        }
+        catch (Exception exception) when (IsRegistryFailure(exception))
+        {
+            StartupLog.Write($"无法读取开机启动状态（{exception.GetType().Name}）");
+            return (null, true);
+        }
+    }
+
+    private bool ReadEnabled() => ReadStatusCore().Enabled;
+
+    private (bool Enabled, bool HasExistingChoice) ReadStatusCore()
+    {
+        using var key = currentUser.OpenSubKey(RunKeyPath);
+        var value = key?.GetValue(ValueName);
+        using var approvedKey = currentUser.OpenSubKey(StartupApprovedRunKeyPath);
+        var approved = approvedKey?.GetValue(ValueName);
+        var disabled = approved is byte[] { Length: > 0 } status && (status[0] & 1) != 0;
+        return (value is string command
+            && SingleInstanceActivationRules.MatchesStartupCommand(command, _executablePath) && !disabled,
+            value is not null || approved is not null);
+    }
+
+    private bool IsDisabledByWindows()
+    {
         // Task Manager / Windows Settings disable startup entries via StartupApproved\Run
         // (odd low bit such as 0x01/0x03/0x05) without deleting the Run value itself.
-        using var approvedKey = Registry.CurrentUser.OpenSubKey(StartupApprovedRunKeyPath);
-        return approvedKey?.GetValue(ValueName) is not byte[] { Length: > 0 } status
-            || (status[0] & 1) == 0;
+        using var approvedKey = currentUser.OpenSubKey(StartupApprovedRunKeyPath);
+        return approvedKey?.GetValue(ValueName) is byte[] { Length: > 0 } status
+            && (status[0] & 1) != 0;
     }
 
     /// <summary>
@@ -46,41 +70,69 @@ internal sealed class StartupRegistration(string executablePath, bool canModify)
 
         try
         {
-            if (!IsEnabled())
+            using var current = currentUser.OpenSubKey(RunKeyPath);
+            if (!SingleInstanceActivationRules.IsLegacyStartupCommand(current?.GetValue(ValueName) as string, _executablePath)
+                || IsDisabledByWindows())
             {
                 return;
             }
 
-            using var key = Registry.CurrentUser.OpenSubKey(RunKeyPath, writable: true);
+            using var key = currentUser.OpenSubKey(RunKeyPath, writable: true);
             if (key?.GetValue(ValueName) is string value
                 && SingleInstanceActivationRules.IsLegacyStartupCommand(value, _executablePath))
             {
                 key.SetValue(ValueName, _command, RegistryValueKind.String);
             }
         }
-        catch (Exception exception) when (exception is UnauthorizedAccessException or System.Security.SecurityException or System.IO.IOException)
+        catch (Exception exception) when (IsRegistryFailure(exception))
         {
             System.Diagnostics.Debug.WriteLine($"更新旧版开机启动参数失败：{exception}");
         }
     }
 
-    internal void SetEnabled(bool enabled)
+    internal bool TrySetEnabled(bool enabled)
     {
         if (!CanModify)
         {
-            return;
+            return false;
         }
 
-        using var key = Registry.CurrentUser.CreateSubKey(RunKeyPath);
-        if (enabled)
+        try
         {
-            key.SetValue(ValueName, _command, RegistryValueKind.String);
-            using var approvedKey = Registry.CurrentUser.OpenSubKey(StartupApprovedRunKeyPath, writable: true);
-            approvedKey?.DeleteValue(ValueName, throwOnMissingValue: false);
+            if (ReadEnabled() == enabled)
+            {
+                return true;
+            }
+
+            if (enabled)
+            {
+                var disabled = IsDisabledByWindows();
+                using var key = currentUser.CreateSubKey(RunKeyPath);
+                key.SetValue(ValueName, _command, RegistryValueKind.String);
+                if (disabled)
+                {
+                    using var approvedKey = currentUser.OpenSubKey(StartupApprovedRunKeyPath, writable: true);
+                    approvedKey?.DeleteValue(ValueName, throwOnMissingValue: false);
+                }
+            }
+            else
+            {
+                using var key = currentUser.OpenSubKey(RunKeyPath, writable: true);
+                if (key?.GetValue(ValueName) is string value
+                    && SingleInstanceActivationRules.MatchesStartupCommand(value, _executablePath))
+                {
+                    key.DeleteValue(ValueName, throwOnMissingValue: false);
+                }
+            }
+            return ReadEnabled() == enabled;
         }
-        else
+        catch (Exception exception) when (IsRegistryFailure(exception))
         {
-            key.DeleteValue(ValueName, throwOnMissingValue: false);
+            StartupLog.Write($"无法更改开机启动设置（{exception.GetType().Name}）");
+            return false;
         }
     }
+
+    private static bool IsRegistryFailure(Exception exception) =>
+        exception is UnauthorizedAccessException or System.Security.SecurityException or System.IO.IOException;
 }

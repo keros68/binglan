@@ -165,6 +165,12 @@ public partial class LauncherPanelWindow
         }
         EndGroupEditing(focusSearch: false);
         CancelGroupDelete(focusSearch: false);
+        if (_snapshot is null && IsAtGroups && tab != LauncherMainTab.Groups)
+        {
+            CancelSearch();
+            _unfilteredRows = [];
+            _renderedSearchVersion = -1;
+        }
         _activeTab = tab;
         _filter = _browseFilter = FilterForTab(tab);
         _browseSource = null;

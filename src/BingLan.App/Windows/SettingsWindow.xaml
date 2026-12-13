@@ -2860,7 +2860,7 @@
                         </Border>
 
                         <local:SettingsGroup>
-                            <local:SettingsRow Header="登录 Windows 时自动启动" local:SettingsSearch.Keywords="开机启动 自启 开机">
+                            <local:SettingsRow x:Name="StartupRow" Header="登录 Windows 时自动启动" local:SettingsSearch.Keywords="开机启动 自启 开机">
                                 <CheckBox x:Name="StartupCheckBox" AutomationProperties.Name="登录 Windows 时启动冰蓝桌面"
                                           Style="{StaticResource ToggleSwitchStyle}" Checked="StartupCheckBox_Changed" Unchecked="StartupCheckBox_Changed"/>
                             </local:SettingsRow>
@@ -2900,7 +2900,6 @@
                                 <Button x:Name="ReplayOnboardingButton" Content="重新运行引导" Click="ReplayOnboarding_Click"/>
                             </local:SettingsRow>
                         </local:SettingsGroup>
-                        <TextBlock x:Name="StartupNoteText" Margin="4,4,0,0" Style="{StaticResource CaptionStyle}" Visibility="Collapsed"/>
 
                         <TextBlock Style="{StaticResource SectionHeaderStyle}" Text="应用管理与关于"/>
                         <local:SettingsGroup>
@@ -2990,6 +2989,13 @@
                         <TextBlock Style="{StaticResource SectionHeaderStyle}" Margin="2,0,0,10" Text="备份与数据" local:SettingsSearch.Keywords="备份 恢复 还原 数据目录"/>
                         <Border Style="{StaticResource SettingsPanelStyle}">
                             <StackPanel>
+                                <StackPanel x:Name="PendingRestorePanel" Visibility="Collapsed" Margin="0,0,0,12">
+                                    <TextBlock Text="上次恢复未完成。保留当前设置会把待恢复内容存入备份列表。" TextWrapping="Wrap"/>
+                                    <WrapPanel Margin="0,8,0,0">
+                                        <Button Content="重试恢复…" Click="RetryRestore_Click"/>
+                                        <Button Margin="8,0,0,0" Content="保留当前" Click="KeepCurrent_Click"/>
+                                    </WrapPanel>
+                                </StackPanel>
                                 <ListBox x:Name="BackupList" MinHeight="88" MaxHeight="140" AutomationProperties.Name="已有备份" DisplayMemberPath="Label"/>
                                 <TextBlock x:Name="BackupEmptyText" Margin="0,6,0,0" Style="{StaticResource CaptionStyle}" Text="还没有备份。"/>
                                 <WrapPanel Margin="0,10,0,0">

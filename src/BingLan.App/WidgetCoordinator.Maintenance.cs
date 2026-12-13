@@ -179,22 +179,24 @@ public sealed partial class WidgetCoordinator
         return new BindOutcome(true, $"已将 {app.DisplayName} 绑定到“{AppSlotCatalog.GetName(binding.Slot)}”槽位");
     }
 
-    // The backup is queued and applied by the next instance before it loads any state.
     private void RestoreBackupAndRestart(string backupPath)
     {
-        CaptureAll();
-        _store.ScheduleRestore(backupPath, _state);
-        var executable = Environment.ProcessPath;
-        if (executable is not null)
+        if (!TryLaunchBeforeExit(() =>
         {
+            var executable = Environment.ProcessPath ?? throw new IOException("找不到当前程序，未开始恢复。");
             var startInfo = new ProcessStartInfo(executable) { UseShellExecute = false };
             foreach (var argument in _launchArguments.Append(App.WaitForPreviousInstanceSwitch))
             {
                 startInfo.ArgumentList.Add(argument);
             }
-            Process.Start(startInfo)?.Dispose();
+            startInfo.Environment[App.RestoreConfirmationVariable] = _store.ScheduleRestore(backupPath, _state);
+            using var child = Process.Start(startInfo) ?? throw new IOException("未能重新启动，已保留当前设置。");
+        }, restoring: true))
+        {
+            throw new IOException("当前设置未能保存，未开始恢复。请先备份本次修改。");
         }
-        Exit();
+        _exitWithoutSaving = _store.RequiresReloadBeforeSaving;
+        _ = ExitAfterSaveAsync();
     }
 
     private static bool EvaluateHostUnexpectedlyElevated() =>
@@ -254,7 +256,8 @@ public sealed partial class WidgetCoordinator
             var handoffStatus = await WaitForHandoffStatusAsync(handoffPath, timeoutMs: 5000);
             if (string.Equals(handoffStatus, "normal", StringComparison.OrdinalIgnoreCase))
             {
-                Exit();
+                if (!TryPrepareExit(interactive: false)) return ProcessElevationWarningRules.RestartSaveFailedMessage;
+                await ExitAfterSaveAsync();
                 return null;
             }
             if (string.Equals(handoffStatus, "elevated", StringComparison.OrdinalIgnoreCase))

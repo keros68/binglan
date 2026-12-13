@@ -1,5 +1,9 @@
+using System.IO;
+using System.Windows;
 using BingLan.App.Dock;
 using BingLan.App.Services;
+using BingLan.App.Windows;
+using BingLan.Core.Models;
 using Microsoft.Win32;
 using BingLan.Core.Services;
 
@@ -55,7 +59,7 @@ public sealed partial class WidgetCoordinator
             RunTeardownStep("WidgetCoordinator.FinalizeSessionEnd", "Save", SaveNow);
             RunTeardownStep("WidgetCoordinator.FinalizeSessionEnd", "CleanDesktop", () =>
             {
-                if (_cleanDesktop.IsActive && _state.CleanDesktopEnabled && _startup.IsEnabled())
+                if (_cleanDesktop.IsActive && _state.CleanDesktopEnabled && _startup.IsEnabled() == true)
                 {
                     _cleanDesktop.KeepHiddenForReboot();
                 }
@@ -154,36 +158,113 @@ public sealed partial class WidgetCoordinator
         RunTeardownStep("WidgetCoordinator.Dispose", "PerformanceSampler", _performanceSampler.Dispose);
     }
 
-    /// <summary>A newer start asked this instance to make way; same path as the tray's Exit.</summary>
-    internal void RequestExit() => Exit();
+    private bool _checkingExitSave;
+    private bool _exitWithoutSaving;
 
-    private async void Exit() => await ExitAsync();
-
-    private async Task ExitAsync()
+    internal async void RequestExit()
     {
-        if (_isExiting || _exitRequested || _sessionEndedHandled)
+        if (TryPrepareExit(interactive: false)) await ExitAfterSaveAsync();
+    }
+
+    private async void Exit()
+    {
+        if (TryPrepareExit(interactive: true))
         {
-            return;
+            await ExitAfterSaveAsync();
         }
+        else if (!_checkingExitSave && !_isExiting && !_exitRequested && !_sessionEndingPending
+            && OnboardingFlowRules.ShouldBlockInitialDesktopSurfaces(_showOnboarding, _state.OnboardingCompleted))
+        {
+            ShowOnboarding(isMandatory: true);
+        }
+    }
+
+    private bool TrySaveAndLaunch(Action launch) => TryLaunchBeforeExit(launch, restoring: false);
+
+    private bool TryLaunchBeforeExit(Action launch, bool restoring)
+    {
+        if (!TryPrepareExit(interactive: false, restoring: restoring)) return false;
+        _exitRequested = true;
+        try
+        {
+            launch();
+            return true;
+        }
+        catch
+        {
+            _exitRequested = false;
+            ScheduleSave();
+            throw;
+        }
+    }
+
+    private bool TryPrepareExit(bool interactive, bool restoring = false)
+    {
+        if (_checkingExitSave || _isExiting || _exitRequested || _sessionEndingPending || _sessionEndedHandled)
+        {
+            return false;
+        }
+
+        _checkingExitSave = true;
+        try
+        {
+            while (!_isExiting && !_sessionEndingPending)
+            {
+                // Only an explicitly confirmed restore can use the verified session backup
+                // written by ScheduleRestore instead of overwriting a fallback-loaded state.
+                if (restoring && _store.RequiresReloadBeforeSaving)
+                {
+                    CaptureAll();
+                    return true;
+                }
+                // TrySaveNow captures both primary and secondary windows before any are closed.
+                if (TrySaveNow()) return true;
+                if (!interactive) break;
+                var dialog = new ExitSaveDialog(_store.RequiresReloadBeforeSaving);
+                dialog.ShowDialog();
+                if (_isExiting || _sessionEndingPending) return false;
+                if (dialog.Choice == ExitSaveChoice.Retry) continue;
+                if (dialog.Choice == ExitSaveChoice.Cancel) break;
+                if (dialog.Choice == ExitSaveChoice.Backup)
+                {
+                    var folder = new OpenFolderDialog { Title = "选择备份文件夹" };
+                    if (folder.ShowDialog() != true) break;
+                    try
+                    {
+                        CaptureAll();
+                        var path = _store.SaveBackupCopy(_state, folder.FolderName);
+                        if (MessageBox.Show($"已另存到 {path}。下次启动仍会读取原设置。\n如需恢复，请把此文件复制到数据目录的 Backups 文件夹，在「备份与诊断」中选择它。\n\n要现在退出吗？",
+                            "已保存独立备份", MessageBoxButton.YesNo, MessageBoxImage.Information,
+                            MessageBoxResult.No) != MessageBoxResult.Yes) break;
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+                    {
+                        MessageBox.Show($"另存未完成，冰蓝将继续运行。\n{ex.Message}", "备份失败",
+                            MessageBoxButton.OK, MessageBoxImage.Warning);
+                        break;
+                    }
+                }
+                else if (MessageBox.Show("未保存的修改会丢失。仍要放弃修改并退出吗？", "放弃修改",
+                    MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) break;
+                if (_isExiting || _sessionEndingPending) return false;
+                _exitWithoutSaving = true;
+                return true;
+            }
+            if (!_isExiting && !_sessionEndingPending) ScheduleSave();
+            return false;
+        }
+        finally
+        {
+            _checkingExitSave = false;
+        }
+    }
+
+    private async Task ExitAfterSaveAsync()
+    {
         _exitRequested = true;
         _sessionEndingPending = false;
         RunTeardownStep("WidgetCoordinator.ExitAsync", "CancelKeepHiddenForReboot", _cleanDesktop.CancelKeepHiddenForReboot);
-        try
-        {
-            var trayClosed = await CloseTrayOverflowAsync();
-            if (trayClosed != "closed")
-            {
-                StartupLog.Write($"退出时托盘面板状态：{trayClosed}");
-            }
-        }
-        catch (Exception exception) when (exception is not OutOfMemoryException)
-        {
-            StartupLog.WriteCrash("WidgetCoordinator.ExitAsync.CloseTrayOverflow", exception);
-        }
-        if (_sessionEndedHandled)
-        {
-            return;
-        }
+        // Close editing surfaces on this dispatcher turn, before yielding to tray cleanup.
         _isExiting = true;
         try
         {
@@ -204,7 +285,13 @@ public sealed partial class WidgetCoordinator
                     && MonitorIdentityResolver.HasMultipleMonitors();
                 DisposeMultiScreenHost(capturePlacement: canCaptureSecondaryPlacement);
             });
-            RunTeardownStep("WidgetCoordinator.ExitAsync", "Save", SaveNow);
+            if (!_exitWithoutSaving)
+            {
+                RunTeardownStep("WidgetCoordinator.ExitAsync", "Save", () =>
+                {
+                    if (!TrySaveNow()) StartupLog.Write("退出收尾保存失败，保留退出前已保存的版本");
+                });
+            }
             RunTeardownStep("WidgetCoordinator.ExitAsync", "Launcher", () =>
             {
                 if (_launcherPanel is { IsClosingOrClosed: false } panel) panel.Close();
@@ -232,6 +319,15 @@ public sealed partial class WidgetCoordinator
             }
             _windows.Clear();
             RunTeardownStep("WidgetCoordinator.ExitAsync", "TrayIcon", () => _trayIcon.Visible = false);
+            try
+            {
+                var trayClosed = await CloseTrayOverflowAsync();
+                if (trayClosed != "closed") StartupLog.Write($"退出时托盘面板状态：{trayClosed}");
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                StartupLog.WriteCrash("WidgetCoordinator.ExitAsync.CloseTrayOverflow", exception);
+            }
         }
         finally
         {

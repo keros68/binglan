@@ -282,7 +282,7 @@
                                           AutomationProperties.Name="在文件收纳盒中添加下载入口"/>
                             </StackPanel>
                         </local:SettingsRow>
-                        <local:SettingsRow Header="登录 Windows 时自动启动冰蓝桌面">
+                        <local:SettingsRow x:Name="StartupRow" Header="登录 Windows 时自动启动冰蓝桌面">
                             <CheckBox x:Name="StartupCheckBox" Style="{StaticResource ToggleSwitchStyle}"
                                       AutomationProperties.Name="登录 Windows 时启动冰蓝桌面"/>
                         </local:SettingsRow>

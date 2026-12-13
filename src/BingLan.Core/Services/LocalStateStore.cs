@@ -1,4 +1,5 @@
 using System.Runtime.ExceptionServices;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using BingLan.Core.Dock;
@@ -57,13 +58,15 @@ public sealed class LocalStateStore
     public string PendingRestorePath => Path.Combine(DataDirectory, "widgets.restore.json");
     public bool RequiresReloadBeforeSaving => _loadedFromUnavailableState;
 
-    public AppState Load()
+    public AppState Load() => Load(null);
+
+    public AppState Load(string? confirmedRestore)
     {
         WaitForDeferredSave();
         lock (_saveGate)
         {
             Directory.CreateDirectory(DataDirectory);
-            ApplyPendingRestore();
+            ApplyPendingRestore(confirmedRestore);
             _loadedFromUnavailableState = false;
             InvalidateBackupPreload();
 
@@ -467,15 +470,24 @@ public sealed class LocalStateStore
 
     public string CreateBackup(AppState state, bool allowWhenReloadRequired = true)
     {
+        if (allowWhenReloadRequired)
+        {
+            return SaveBackupCopy(state, BackupDirectory);
+        }
+        // Theme changes still require a successful write to the main store first.
         WaitForDeferredSave();
         lock (_saveGate)
         {
-            if (_loadedFromUnavailableState && allowWhenReloadRequired)
-            {
-                return WriteBackup("widgets", SerializeState(state));
-            }
             SaveCore(() => SerializeState(state));
-            return WriteBackup("widgets", _lastSavedState!);
+            return WriteBackup("widgets", _lastSavedState!, verify: true);
+        }
+    }
+
+    public string SaveBackupCopy(AppState state, string directory)
+    {
+        lock (_saveGate)
+        {
+            return WriteBackup("widgets", SerializeState(state), verify: true, directory: directory);
         }
     }
 
@@ -539,7 +551,7 @@ public sealed class LocalStateStore
     /// Validates a backup and queues it for the next <see cref="Load"/>.
     /// If supplied, the current state is backed up before the restore is queued.
     /// </summary>
-    public void ScheduleRestore(string backupPath, AppState? currentState = null)
+    public string ScheduleRestore(string backupPath, AppState? currentState = null)
     {
         WaitForDeferredSave();
         lock (_saveGate)
@@ -552,16 +564,42 @@ public sealed class LocalStateStore
             }
             if (currentState is not null)
             {
-                WriteBackup("widgets", SerializeState(currentState));
+                if (_loadedFromUnavailableState) ThrowIfUnavailable(ReadStateFile(StatePath));
+                SaveBackupCopy(currentState, BackupDirectory);
             }
             Directory.CreateDirectory(DataDirectory);
+            var confirmation = Convert.ToHexString(SHA256.HashData(backup.Bytes!));
+            if (File.Exists(PendingRestorePath))
+            {
+                var previous = File.ReadAllBytes(PendingRestorePath);
+                if (previous.AsSpan().SequenceEqual(backup.Bytes)) return confirmation;
+                WriteBackup("widgets-pending", previous);
+            }
             var temporaryPath = PendingRestorePath + ".tmp";
-            File.WriteAllBytes(temporaryPath, backup.Bytes!);
-            File.Move(temporaryPath, PendingRestorePath, true);
+            try
+            {
+                File.WriteAllBytes(temporaryPath, backup.Bytes!);
+                File.Move(temporaryPath, PendingRestorePath, true);
+                return confirmation;
+            }
+            finally
+            {
+                if (File.Exists(temporaryPath)) File.Delete(temporaryPath);
+            }
         }
     }
 
-    private void ApplyPendingRestore()
+    public void KeepCurrentState()
+    {
+        lock (_saveGate)
+        {
+            Directory.CreateDirectory(BackupDirectory);
+            // Retain even a legacy request whose original backup is no longer available.
+            File.Move(PendingRestorePath, Path.Combine(BackupDirectory, $"widgets-pending-{Guid.NewGuid():N}.json"));
+        }
+    }
+
+    private void ApplyPendingRestore(string? confirmedRestore)
     {
         if (!File.Exists(PendingRestorePath))
         {
@@ -576,7 +614,10 @@ public sealed class LocalStateStore
                 File.Delete(PendingRestorePath);
                 return;
             }
-            if (pending.State is null)
+            // Only the child started by the confirmation dialog receives this fingerprint.
+            // An ordinary launch never retries a previous replacement after further edits.
+            if (pending.State is null || confirmedRestore is null
+                || !string.Equals(confirmedRestore, Convert.ToHexString(SHA256.HashData(pending.Bytes!)), StringComparison.Ordinal))
             {
                 return;
             }
@@ -591,7 +632,7 @@ public sealed class LocalStateStore
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            // The files are busy; the restore stays queued for the next start.
+            // Keep the request for an explicit retry in settings.
         }
     }
 
@@ -616,18 +657,35 @@ public sealed class LocalStateStore
         _stateArchive = (bytes, WriteBackup(prefix, bytes));
     }
 
-    private string WriteBackup(string prefix, byte[] bytes)
+    private string WriteBackup(string prefix, byte[] bytes, bool verify = false, string? directory = null)
     {
-        Directory.CreateDirectory(BackupDirectory);
+        directory ??= BackupDirectory;
+        Directory.CreateDirectory(directory);
         var stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
-        var path = Path.Combine(BackupDirectory, $"{prefix}-{stamp}.json");
+        var path = Path.Combine(directory, $"{prefix}-{stamp}.json");
         for (var suffix = 2; File.Exists(path); suffix++)
         {
-            path = Path.Combine(BackupDirectory, $"{prefix}-{stamp}-{suffix}.json");
+            path = Path.Combine(directory, $"{prefix}-{stamp}-{suffix}.json");
         }
-        var temporaryPath = path + ".tmp";
-        File.WriteAllBytes(temporaryPath, bytes);
-        File.Move(temporaryPath, path);
+        var temporaryPath = path + $".{Guid.NewGuid():N}.tmp";
+        try
+        {
+            File.WriteAllBytes(temporaryPath, bytes);
+            if (verify)
+            {
+                var copy = ReadStateFile(temporaryPath);
+                ThrowIfUnavailable(copy);
+                if (copy.State is null || !bytes.AsSpan().SequenceEqual(copy.Bytes))
+                {
+                    throw new InvalidDataException("备份回读校验失败，请更换文件夹重试。");
+                }
+            }
+            File.Move(temporaryPath, path);
+        }
+        finally
+        {
+            if (File.Exists(temporaryPath)) File.Delete(temporaryPath);
+        }
         if (AutomaticBackupPrefixes.Any(autoPrefix =>
                 string.Equals(prefix + "-", autoPrefix, StringComparison.Ordinal)))
         {

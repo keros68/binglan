@@ -125,17 +125,19 @@ public sealed partial class WidgetCoordinator : IDisposable
     public WidgetCoordinator(
         bool interactiveQa = false,
         string? dataDirectory = null,
-        bool showOnboarding = false)
+        bool showOnboarding = false,
+        string? confirmedRestore = null)
     {
         _showOnboarding = showOnboarding;
         _interactiveQa = interactiveQa;
         _isHostUnexpectedlyElevated = EvaluateHostUnexpectedlyElevated();
         _launchArguments = interactiveQa ? ["--interactive-qa"] : [];
         _startup = new StartupRegistration(
+            Microsoft.Win32.Registry.CurrentUser,
             Environment.ProcessPath ?? string.Empty,
             canModify: dataDirectory is null && Environment.ProcessPath is not null);
         _store = new LocalStateStore(dataDirectory, preloadBackupInBackground: true);
-        _state = _store.Load();
+        _state = _store.Load(confirmedRestore);
         _lastAppliedStyle = _state.Style.Clone();
         _performanceSampler = new WindowsPerformanceSamplingService();
         _weatherService = new WeatherService();
@@ -155,7 +157,8 @@ public sealed partial class WidgetCoordinator : IDisposable
         _edgeDock = new FileBoxEdgeDockController(_peek, _windows, ScheduleSave, GetFileBoxOwnerDeviceName);
         var isInstalled = _startup.CanModify && AppUninstaller.Find(Environment.ProcessPath) is not null;
         _updater = new AppUpdater(
-            _state.Updates, AppVersion, ScheduleSave, ExitAsync, isInstalled, canAutoCheck: dataDirectory is null);
+            _state.Updates, AppVersion, ScheduleSave, TrySaveAndLaunch, ExitAfterSaveAsync,
+            isInstalled, canAutoCheck: dataDirectory is null);
         _updater.ReleaseFound += OnReleaseFound;
         _iconStore = new DockIconStore(Path.Combine(_store.DataDirectory, "icons"));
         DockAppResolver.IconStore = _iconStore;

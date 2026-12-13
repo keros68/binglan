@@ -21,6 +21,19 @@ internal static class OnboardingFlowRulesTests
         Check(!OnboardingFlowRules.ShouldBlockInitialDesktopSurfaces(showOnboarding: false, onboardingCompleted: false),
             "关闭引导的隔离/测试运行不应阻塞桌面启动");
 
+        foreach (var current in new bool?[] { true, false, null })
+        {
+            Check(OnboardingFlowRules.InitialStartupEnabled(true, true, current) == current,
+                "安装版首次引导应保留自启设置，无法读取时不推断");
+            Check(OnboardingFlowRules.InitialStartupEnabled(false, false, current) == current,
+                "重开引导应保留自启设置");
+            Check(OnboardingFlowRules.InitialStartupEnabled(true, false, current, hasExistingChoice: true) == current,
+                "免安装版首次引导应保留已有的自启选择，包括系统禁用状态");
+        }
+        Check(OnboardingFlowRules.InitialStartupEnabled(true, false, false) == true
+                && OnboardingFlowRules.InitialStartupEnabled(true, false, null) is null,
+            "免安装版首次引导仅在可读取时默认勾选自启");
+
         // Mode-to-preset & Dock app step consistency (zero contradiction).
         Check(OnboardingFlowRules.IncludesDockStarterApps(DesktopMode.AppleStyle)
                 && OnboardingFlowRules.IncludesDockStarterApps(DesktopMode.IceBlueHybrid)

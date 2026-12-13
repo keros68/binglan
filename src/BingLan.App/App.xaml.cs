@@ -1,6 +1,7 @@
 using System.IO;
 using System.IO.MemoryMappedFiles;
 using System.Windows;
+using BingLan.App.Windows;
 
 namespace BingLan.App;
 
@@ -13,6 +14,7 @@ public partial class App : System.Windows.Application
     internal const string PreviewMarkerFileName = "BingLan.preview";
     internal static bool CurrentHasPreviewMarker { get; private set; }
     public const string WaitForPreviousInstanceSwitch = "--wait-for-previous";
+    internal const string RestoreConfirmationVariable = "BINGLAN_CONFIRMED_RESTORE";
     public const string UnelevatedHandoffSwitchPrefix = "--unelevated-handoff=";
     public const string WaitForPreviousPidSwitchPrefix = "--wait-pid=";
     /// <summary>
@@ -41,6 +43,8 @@ public partial class App : System.Windows.Application
         RegisterCrashHandlers();
         try
         {
+            var restore = Environment.GetEnvironmentVariable(RestoreConfirmationVariable);
+            Environment.SetEnvironmentVariable(RestoreConfirmationVariable, null);
             base.OnStartup(e);
             UseSoftwareRendering();
             AccessibilityThemeManager.EnsureInitialized();
@@ -52,6 +56,17 @@ public partial class App : System.Windows.Application
             {
                 appIcon.Freeze();
             }
+            var measureFirstRender = false;
+            void FirstDesktopRender(object? sender, EventArgs args)
+            {
+                if (sender is not Window window) return;
+                window.ContentRendered -= FirstDesktopRender;
+                if (!measureFirstRender || !window.IsVisible || window.Opacity <= 0) return;
+                measureFirstRender = false;
+                using var process = System.Diagnostics.Process.GetCurrentProcess();
+                var elapsed = DateTime.UtcNow - process.StartTime.ToUniversalTime();
+                Services.StartupLog.Write($"Desktop.FirstContentRendered window={window.GetType().Name} ms={elapsed.TotalMilliseconds:F1}");
+            }
             EventManager.RegisterClassHandler(
                 typeof(Window),
                 FrameworkElement.LoadedEvent,
@@ -61,6 +76,11 @@ public partial class App : System.Windows.Application
                     {
                         window.Icon = appIcon;
                     }
+                    if (measureFirstRender && sender is WidgetWindowBase or IceBlueDockWindow
+                        or TopBarWindow or OnboardingWindow)
+                    {
+                        ((Window)sender).ContentRendered += FirstDesktopRender;
+                    }
                 }));
             if (AppContext.TryGetSwitch(SuppressCoordinatorStartupSwitch, out var suppress) && suppress)
             {
@@ -68,6 +88,7 @@ public partial class App : System.Windows.Application
             }
             CurrentHasPreviewMarker = HasPreviewMarker(AppContext.BaseDirectory);
             var interactiveQa = UsesInteractiveQa(AppContext.BaseDirectory, e.Args);
+            measureFirstRender = interactiveQa;
             var dataDirectory = interactiveQa
                 ? Path.Combine(Path.GetTempPath(), "BingLanWidgets-InteractiveQa")
                 : null;
@@ -113,7 +134,8 @@ public partial class App : System.Windows.Application
             PublishInstancePid(instanceName);
             ListenForActivateSignal(instanceName);
             // The coordinator recovers the taskbar before applying its saved mode.
-            _coordinator = new WidgetCoordinator(interactiveQa, dataDirectory, showOnboarding: true);
+            _coordinator = new WidgetCoordinator(interactiveQa, dataDirectory, showOnboarding: true,
+                confirmedRestore: e.Args.Contains(WaitForPreviousInstanceSwitch, StringComparer.OrdinalIgnoreCase) ? restore : null);
             _coordinator.Start();
             var openAfterStartup = false;
             lock (_activateGate)
@@ -290,13 +312,12 @@ public partial class App : System.Windows.Application
     private void ListenForExitSignal(string instanceName)
     {
         _exitSignal = new EventWaitHandle(false, EventResetMode.AutoReset, ExitSignalName(instanceName));
-        _exitWait = ThreadPool.RegisterWaitForSingleObject(
-            _exitSignal,
-            (_, _) => Dispatcher.BeginInvoke(() => _coordinator?.RequestExit()),
-            null,
-            Timeout.Infinite,
-            executeOnlyOnce: true);
+        _exitWait = RegisterExitSignal(_exitSignal, () => Dispatcher.BeginInvoke(() => _coordinator?.RequestExit()));
     }
+
+    // Saving can fail. The same instance must still receive a later install or replace request.
+    internal static RegisteredWaitHandle RegisterExitSignal(WaitHandle signal, Action request) =>
+        ThreadPool.RegisterWaitForSingleObject(signal, (_, _) => request(), null, Timeout.Infinite, executeOnlyOnce: false);
 
     private static void SignalRunningInstanceToActivate(string instanceName)
     {

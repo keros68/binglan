@@ -64,6 +64,7 @@ internal static class StateRecoveryTests
         TestIncompatiblePrimaryPreservesBackup();
         TestTemporarilyUnavailableState();
         TestUnavailablePendingRestoreStaysQueued();
+        TestBackupAfterPrimaryBecomesLocked();
         TestRestoreBacksUpCurrentSession();
         TestDeferredSnapshotsStayOrdered();
         TestLatestFutureArchiveSurvivesPruning();
@@ -387,24 +388,55 @@ internal static class StateRecoveryTests
             var store = new LocalStateStore(temp.FullName);
             var state = LocalStateStore.CreateDefault();
             state.NoteWidgets.Add(new NoteWidgetState { Content = "待恢复设置" });
+            store.Save(state);
             var backup = store.CreateBackup(state);
             state.NoteWidgets[0].Content = "当前设置";
             store.Save(state);
-            store.ScheduleRestore(backup);
+            var confirmation = store.ScheduleRestore(backup);
 
             using (File.Open(store.PendingRestorePath, FileMode.Open, FileAccess.ReadWrite, FileShare.Delete))
             {
-                Check(store.Load().NoteWidgets.Single().Content == "当前设置" && File.Exists(store.PendingRestorePath),
+                Check(store.Load(confirmation).NoteWidgets.Single().Content == "当前设置" && File.Exists(store.PendingRestorePath),
                     "恢复文件暂时不可读时应继续加载当前设置并保留恢复计划");
             }
             using (File.Open(store.StatePath, FileMode.Open, FileAccess.ReadWrite, FileShare.Delete))
             {
-                Check(store.Load().NoteWidgets.Single().Content == "待恢复设置" && File.Exists(store.PendingRestorePath),
+                Check(store.Load(confirmation).NoteWidgets.Single().Content == "待恢复设置" && File.Exists(store.PendingRestorePath),
                     "主文件暂时不可读时，应读有效备份并保留恢复计划");
             }
-            Check(store.Load().NoteWidgets.Single().Content == "待恢复设置" && !File.Exists(store.PendingRestorePath)
+            var current = store.Load();
+            current.NoteWidgets.Single().Content = "失败后新增的编辑";
+            store.Save(current);
+            for (var i = 0; i < 2; i++)
+            {
+                Check(new LocalStateStore(temp.FullName).Load().NoteWidgets.Single().Content == "失败后新增的编辑"
+                    && File.Exists(store.PendingRestorePath), "普通重启不得自动重试并覆盖新编辑");
+            }
+            var different = store.CreateBackup(current);
+            store.ScheduleRestore(different);
+            Check(store.ListBackups().Any(path => Path.GetFileName(path).StartsWith("widgets-pending-", StringComparison.Ordinal)
+                && File.ReadAllBytes(path).SequenceEqual(File.ReadAllBytes(backup))), "选择另一份备份时应保留上次的待恢复内容");
+            Check(store.Load(confirmation).NoteWidgets.Single().Content == "失败后新增的编辑"
+                && File.Exists(store.PendingRestorePath), "旧请求不能确认另一份恢复内容");
+            var backupCount = store.ListBackups().Count;
+            store.KeepCurrentState();
+            Check(!File.Exists(store.PendingRestorePath) && store.ListBackups().Count == backupCount + 1,
+                "保留当前设置应将待恢复内容归档");
+            store.ScheduleRestore(backup);
+            var retry = store.ScheduleRestore(store.PendingRestorePath, current);
+            Check(store.Load(retry).NoteWidgets.Single().Content == "待恢复设置" && !File.Exists(store.PendingRestorePath)
                 && store.ListBackups().Any(path => Path.GetFileName(path).StartsWith("widgets-before-restore-", StringComparison.Ordinal)),
-                "文件都可访问时应应用排队恢复并保留被替换的原件");
+                "再次确认后应应用排队恢复并保留被替换的原件");
+
+            var archiveBlocked = new LocalStateStore(Path.Combine(temp.FullName, "blocked"));
+            archiveBlocked.Save(current);
+            var token = archiveBlocked.ScheduleRestore(backup);
+            File.WriteAllText(archiveBlocked.BackupDirectory, "不可归档");
+            Check(archiveBlocked.Load(token).NoteWidgets.Single().Content == "失败后新增的编辑"
+                && File.Exists(archiveBlocked.PendingRestorePath), "无法归档时不能替换主文件");
+            File.Delete(archiveBlocked.BackupDirectory);
+            Check(archiveBlocked.Load().NoteWidgets.Single().Content == "失败后新增的编辑",
+                "归档目录恢复可写也不能静默替换主文件");
         }
         finally
         {
@@ -468,6 +500,49 @@ internal static class StateRecoveryTests
         }
     }
 
+    private static void TestBackupAfterPrimaryBecomesLocked()
+    {
+        var temp = Directory.CreateTempSubdirectory("BingLan-backup-after-lock-");
+        try
+        {
+            var store = new LocalStateStore(temp.FullName);
+            store.Save(new AppState { NoteWidgets = [new NoteWidgetState { Content = "原件" }] });
+            var state = store.Load();
+            state.NoteWidgets.Single().Content = "最后一条修改";
+            var reader = new LocalStateStore(Path.Combine(temp.FullName, "verify"));
+            using (File.Open(store.StatePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                var deferred = store.SaveDeferred(state);
+                CheckSaveRefused(store, state);
+                Check(deferred.GetAwaiter().GetResult() is IOException, "独占主文件时后台保存也应报告失败");
+                var manual = store.CreateBackup(state);
+                var copy = store.SaveBackupCopy(state, reader.DataDirectory);
+                Check(File.ReadAllBytes(manual).SequenceEqual(File.ReadAllBytes(copy)), "独立备份内容应与手动备份一致");
+                File.Copy(copy, reader.StatePath);
+                Check(reader.Load().NoteWidgets.Single().Content == "最后一条修改", "独立备份必须能恢复最新编辑");
+                try
+                {
+                    store.CreateBackup(state, allowWhenReloadRequired: false);
+                    throw new InvalidOperationException("主文件被锁时不得继续导入主题");
+                }
+                catch (IOException) { }
+                try
+                {
+                    store.SaveBackupCopy(state, copy);
+                    throw new InvalidOperationException("另存目标不是目录时必须报告失败");
+                }
+                catch (IOException) { }
+            }
+            Check(store.Load().NoteWidgets.Single().Content == "原件", "独立备份不能修改原件");
+            store.Save(state);
+            Check(store.Load().NoteWidgets.Single().Content == "最后一条修改", "解锁后必须能重试保存");
+        }
+        finally
+        {
+            temp.Delete(true);
+        }
+    }
+
     private static void TestRestoreBacksUpCurrentSession()
     {
         var temp = Directory.CreateTempSubdirectory("BingLan-restore-session-");
@@ -501,12 +576,12 @@ internal static class StateRecoveryTests
                 }
                 File.Delete(store.BackupDirectory);
 
-                store.ScheduleRestore(requested.StatePath, session);
+                var confirmation = store.ScheduleRestore(requested.StatePath, session);
                 Check(File.ReadAllText(automatic) == automaticBytes
                     && (corruptPrimary ? File.ReadAllText(store.StatePath) == "{ broken primary" : !File.Exists(store.StatePath)),
                     "排队恢复只应写独立备份和恢复文件");
                 var manual = store.ListBackups().Single();
-                Check(store.Load().NoteWidgets.Single().Content == "准备恢复", "排队恢复后应加载选中设置");
+                Check(store.Load(confirmation).NoteWidgets.Single().Content == "准备恢复", "排队恢复后应加载选中设置");
                 var backupReader = new LocalStateStore(Path.Combine(store.DataDirectory, "verify"));
                 Directory.CreateDirectory(backupReader.DataDirectory);
                 File.Copy(manual, backupReader.StatePath);

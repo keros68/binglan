@@ -23,12 +23,16 @@
 - **运行环境**：由 [global.json](../global.json) 固定 .NET 10 SDK，目标框架 `net10.0-windows`；不引入 WinForms，当前零第三方 NuGet 依赖，Windows Composition 等现代 WinRT 能力当前通过原生 C++/WinRT DLL 接入（后续演进规则见 `AGENTS.md` §3）。最低支持 Windows 10 2004（Build 19041），Windows 11 原生特性（Mica、Composition 毛玻璃、XAML 任务栏适配）在不支持的系统或高对比度模式下自动回退。
 - **单宿主与共享服务**：桌面模块共用单一进程与托盘图标，天气、性能、窗口追踪与持久化由共享服务集中管理，避免每个窗口独立轮询；仅在启用「完全隐藏原生任务栏」时运行无界面的轻量原生 `BingLan.TaskbarGuard.exe` 守护进程用于在宿主异常退出后调用主程序恢复原生任务栏，以及在用户手动启用「允许 Dock 控制管理员窗口」并确认一次 UAC 后按需运行轻量原生 `BingLan.ElevatedWindowHelper.exe`（仅处理顶层窗口还原/聚焦/最小化白名单，无启动项、随主进程退出）。
 - **持久化与迁移**：当前核心用户状态保存在 `%LOCALAPPDATA%\BingLanWidgets\widgets.json`，`SchemaVersion` 按顺序递增并提供向前迁移，且迁移不得为已有用户自动创建新桌面卡片；纯向后兼容的可选字段（如 `DesktopComponentState.SpectrumOpacity`、`FileBoxState.CompactTitle`、总览卡本机隐藏偏好 `LauncherPreferencesState.HideSystemToolsInOverview` 与 `HiddenAppKeys`、常驻总览卡的图标与名称设置 `LauncherPreferencesState.Resident`，缺省时沿用默认值；其中 `SpectrumOpacity` 同步导出为 `ThemeComponentTokens.SpectrumOpacity`，总览卡支持隐藏单个应用或系统工具并在面板或设置中心恢复，隐藏偏好仅存本机且不进主题包）无需递增版本号；运行缓存（如任务栏 XAML 熔断记录 `taskbar-xaml-guard.json`）独立存放且不进主题包；保存采用临时文件原子替换并保留 `.bak` 与自动备份；主题导出自动剥离称呼、城市、待办、文件路径与本机偏好，并在清单可选字段 ThemeManifest.Source 写入官方出处（导入时清洗并在预览中显示，旧主题包缺省为空）（后续新增独立大模块的分文件规则见 `AGENTS.md` §4）。
+  - 普通退出、更新、卸载入口与恢复重启在关闭窗口或启动接替程序前同步保存各屏状态。普通退出失败可另存、取消或再次确认放弃修改。系统结束会话时不弹窗。手动备份独立写入并回读校验，主题导入前仍要求主文件保存成功。
+  - 恢复请求仅使用数据目录内的 `widgets.restore.json`。确认后启动的接替进程通过专属环境变量取得该文件的 SHA-256，启动时取出并清除，校验一致后先归档原件再恢复。后续普通启动保留现状，设置页提供重试和归档。无配置格式变化。
+  - 文件夹监听通过后台读取卷标识和目录文件 ID 核对来源。清扫、导入和提交改名结果前排除过期事件。目录身份变化或暂时不可读时，重建相应监听，本次运行保留受影响的映射供核对。移除后重新添加的映射按新目录跟随改名。
 - **配置版本 82**　`AutomaticGameModeEnabled` 缺省开启。运行中的免打扰状态不持久化。`DockWidgetRules.ClockDisplayMode` 将日期与时间解析为单一模式，旧配置双开时优先保留托盘和时间。`DockPinRules.Normalize` 统一保存为互斥选项。上述偏好不参与主题导出。
 - **计时卡片**　每条循环提醒用本地日期和周期天数推进进度，间隔多日按经过的天数计算。待打卡时间用于结算漏打卡，早晨的开始提示不计次数。手动开始为默认值，自动开始仍受夜间静默、暂停和「今天不再提醒」限制。使用记录只保存在本地。
 - **模块边界**：可选桌面卡片与系统控制浮层的准入与媒体边界以 `AGENTS.md` §2 与 `docs/MVP-PRODUCT-DESIGN.md` §§6.2–6.4 为准；可选外设电量卡片（`PeripheralBatteryWidgetWindow`）、计时卡片（`FocusWidgetWindow`）、常驻总览卡（`ResidentLauncherWindow`，复用总览卡快照与图标缓存，只读启动应用）及顶栏正在播放模块均默认关闭且以独立窗口/分部文件实现，不向 `InformationWidgetWindow` 追加新卡片代码；当前生产代码仍未内置在线曲库抓取型音乐播放器或剪贴板历史。
 - **设置中心与首次引导**：设置中心采用四项一级导航（`桌面方案`、`桌面模块`、`外观主题`、`通用设置`）+「桌面模块」卡片网格 + 单层模块子页（带顶部返回面包屑）+ 水平分段标签结构，路由与兼容映射集中在 `BingLan.Core/Models/SettingsNavigationRules.cs`、`SettingsTabRules.cs`，界面与标签联动在 `SettingsWindow.ModulesHub.cs`、`SettingsWindow.Tabs.cs`；新安装（`OnboardingCompleted == false`）经 `OnboardingFlowRules` 与 `WidgetCoordinator.StartDesktopRuntime()` 先走完四步强制新人引导（默认「苹果式」，未完成前不提前铺开桌面表面，提前关闭需确认退出且不标记已完成），老用户升级不打断，可在「通用设置 → 常规 → 重新运行引导」重开（重开时只应用改动过的选项，保持默认走完不改现有桌面）；首次引导不提供主题导入，导入在引导完成后从「外观主题」或重开引导进行。
 - **隐私与安全约束**：
   - 核心功能不需要管理员权限；
+  - 开机启动由 `StartupRegistration` 读写。安装版首次引导沿用当前状态，免安装版仅在没有既有启动项或系统选择时默认勾选。读取失败时禁用开关并跳过写入，写入失败时仍可完成引导。设置页回读实际状态。注销时若无法确认开机启动已开启，冰蓝会恢复桌面图标。
   - 分组收纳盒的显示方式（`FileBoxState.GroupLayout`，组内同步）：空或 `Tabs` 为竖排标签，`Sections` 为分区；两个独立盒新合成时默认分区，并入已有分组沿用原方式。分区显示时当前分区仍由 `FileList` 承载全部操作，其余分区只读排在上下（`FileBoxWindow.Sections.cs`），双击打开、右键先切换再弹标准菜单、拖入调用 `AddMappingsToBoxAsync`；收起的分区（`IsSectionCollapsed`）不生成磁贴。
   - 文件夹收纳盒（`FileBoxState.SourceFolder`）只读显示一个文件夹的内容：磁贴来自文件夹列举，不写回 `Items`；跳过、排序与上限规则在 `FolderViewRules`；不参与整理、合并与“发送到文件收纳盒”；文件夹变化由共享的 `FolderViewWatchService`（非递归、统一 0.6 秒去抖）通知，独立于自动刷新开关。
   - Dock 控制中心（`DockControlCenterPanel*.cs`，磁贴布局规则在 `DockControlCenterRules`）借用 Dock 的 `NonActivatingPopupMenu`，系统控制复用顶栏的 `ITopBarEnvironment`，顶栏关闭时也可用。位置由本机偏好 `ControlCenterOnLeft` 决定。面板打开期间通过 `AudioEndpointVolumeInterop` 监听默认音频设备与音量变化，拖动时原位更新数字，写入结束后回读校准。WLAN 与蓝牙开关经 `BingLan.Composition` 的 `RadioBridge.cpp`（`Windows.Devices.Radios`，扁平 C ABI，每次调用在独立 MTA 线程上限时等待），外接屏亮度经 `MonitorBrightnessInterop`（dxva2 DDC/CI，拖动时只写最新值）；
@@ -71,7 +75,7 @@
 
 最近窗口复用 Dock 的窗口快照、预览窗口与激活命令。开启时只在内存中按窗口句柄和进程号保留当前 Dock 的激活顺序，最多展示六个窗口。关闭面板时注销 DWM 缩略图。开关由本机 `DockState.ShowRecentWindowsButton` 保存。
 
-应用内更新使用独立的本地命名事件确认启动，失败恢复见[安装包说明](INSTALLER.md)。诊断摘要包含各屏 Dock 的位置和实际预留范围。开启详细录制后，`Dock.Frames` 记录放大、收起和展开的渲染回调间隔，`Dock.Input` 记录刚展开或全屏下拦截的误触，`Taskbar.Mask` 记录完全隐藏期间的任务栏保护结果。
+应用内更新通过本地命名事件分别报告启动确认和首次保存失败，失败恢复见[安装包说明](INSTALLER.md)。诊断摘要包含各屏 Dock 的位置和实际预留范围。开启详细录制后，`Dock.Frames` 记录放大、收起和展开的渲染回调间隔，`Dock.Input` 记录刚展开或全屏下拦截的误触，`Taskbar.Mask` 记录完全隐藏期间的任务栏保护结果。
 
 ## 构建与运行
 
@@ -123,6 +127,21 @@ GitHub Actions 工作流说明：
 - `.github/workflows/ui-smoke.yml`：手动触发，在 Windows runner 上运行 `UiSmokeTests`、`InformationTests`、`NoteTests`。
 - `.github/workflows/release.yml`：推送 `v*` 标签后运行全部五套测试，打包安装版、免安装版及 `SHA256SUMS.txt` 并创建草稿 Release。
 - `.github/workflows/mirror-r2.yml`：GitHub 正式发布（`published` / `edited`）或手动触发时，校验 `SHA256SUMS.txt` 后同步安装包、小安装包、免安装版与 `latest.json`（其中只列完整安装包） 到 Cloudflare R2（`dl.binglan.win`），供客户端优先直连更新并在异常时回退 GitHub。
+
+### 启动与总览卡性能
+
+总览卡并行读取开始菜单和本地入口。同一份目录中的重复快捷方式只解析一次，合并时保留各来源的名称、启动参数与顺序。直接打开分组页时，先显示路径存在且启动标识匹配的本地成员。切换标签、输入新查询、输入法组合和关闭窗口时，检查迟到的结果不会覆盖当前界面。
+
+隔离预览的 `%TEMP%\BingLanWidgets-InteractiveQa\startup.log` 中，`Desktop.FirstContentRendered` 记录从进程创建到首个桌面窗口触发 WPF 内容呈现事件的时间。`Launcher.Open` 按请求标识记录命令送达、内容呈现、输入焦点、首项可命中和完整列表生成。各项独立计时，缺少记录时不能推断耗时。计时不包含物理按键到命令送达的延迟。
+
+在 PowerShell 7 中启动独立预览并采样 30 分钟。采样器会核对进程路径，原进程退出即停止。
+
+```powershell
+$preview = .\scripts\Start-Preview.ps1 | Where-Object { $_ -is [System.Diagnostics.Process] }
+.\scripts\Measure-Process.ps1 -AttachProcessId $preview.Id -ExpectedExecutable $preview.Path -DurationSeconds 1800
+```
+
+分别测基础桌面、仅 Dock、顶栏与 Dock 同开，长测设为 28800 秒。样本和汇总保存在 `%TEMP%\BingLan-Verify` 下。确认 `Completed` 为真后，比较整机占比 CPU、总工作集、私有工作集、私有提交、句柄与进程 I/O。工作集预算按总工作集判断。
 
 ### 窗口交互实机检查
 

@@ -12,6 +12,7 @@ internal static class UpdateRecoveryTests
         Check(UpdateRecoveryRules.ReadyEventName([UpdateRecoveryRules.ReadyArgumentPrefix + name + "x"]) is null,
             "确认名称只允许指定长度的十六进制后缀");
         Check(UpdateRecoveryRules.ExportStatus("startup-unconfirmed\r\n") == "startup-unconfirmed", "导出安装结果");
+        Check(UpdateRecoveryRules.ExportStatus("startup-save-failed") == "startup-save-failed", "区分新版首次保存失败");
         Check(UpdateRecoveryRules.ExportStatus("prepare-failed") == "prepare-failed", "区分准备失败与新版启动失败");
         Check(UpdateRecoveryRules.ExportStatus("failed C:\\Users\\Private\\app.exe /secret") == "unavailable",
             "导出不包含安装路径或命令行");

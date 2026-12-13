@@ -39,6 +39,11 @@ public static class OnboardingFlowRules
     public static bool ShouldBlockInitialDesktopSurfaces(bool showOnboarding, bool onboardingCompleted) =>
         showOnboarding && !onboardingCompleted;
 
+    // A fresh portable copy can offer startup; an existing Windows choice is retained.
+    public static bool? InitialStartupEnabled(
+        bool isMandatory, bool isInstalled, bool? current, bool hasExistingChoice = false) =>
+        current.HasValue && isMandatory && !isInstalled && !hasExistingChoice ? true : current;
+
     /// <summary>
     /// Dock starter apps are only offered when the chosen desktop mode displays the Dock.
     /// </summary>

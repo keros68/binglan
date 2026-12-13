@@ -369,18 +369,18 @@ public partial class SettingsWindow : Window
         LoadDesktopMode();
     }
 
-    private void LoadPrivacySettings()
+    internal void LoadPrivacySettings(bool startupChangeFailed = false)
     {
         _loadingStartup = true;
         try
         {
-            StartupCheckBox.IsChecked = _maintenance.IsStartupEnabled();
-            StartupCheckBox.IsEnabled = _maintenance.CanChangeStartup;
-            if (!_maintenance.CanChangeStartup)
-            {
-                StartupNoteText.Text = "测试模式不修改开机启动。";
-                StartupNoteText.Visibility = Visibility.Visible;
-            }
+            var enabled = _maintenance.CanChangeStartup ? _maintenance.IsStartupEnabled() : false;
+            StartupCheckBox.IsChecked = enabled;
+            StartupCheckBox.IsEnabled = _maintenance.CanChangeStartup && enabled.HasValue;
+            StartupRow.Description = !_maintenance.CanChangeStartup ? "测试模式不修改开机启动。"
+                : !enabled.HasValue ? "无法读取开机启动状态，请检查 Windows 启动应用设置。"
+                : startupChangeFailed ? "未能更改开机启动设置，请检查 Windows 启动应用设置。"
+                : string.Empty;
             DiagnosticRecordingCheckBox.IsChecked = _maintenance.IsDiagnosticRecordingEnabled();
         }
         finally
@@ -427,13 +427,13 @@ public partial class SettingsWindow : Window
 
     private void StartupCheckBox_Changed(object sender, RoutedEventArgs e)
     {
-        if (_loadingStartup)
+        if (_loadingStartup || !StartupCheckBox.IsEnabled)
         {
             return;
         }
 
-        _maintenance.SetStartupEnabled(StartupCheckBox.IsChecked == true);
-        LoadPrivacySettings();
+        var applied = _maintenance.TrySetStartupEnabled(StartupCheckBox.IsChecked == true);
+        LoadPrivacySettings(startupChangeFailed: !applied);
     }
 
     /// <summary>Re-reads the file box switches after a box changed one of them.</summary>

@@ -127,6 +127,19 @@ public static class OriginalFileRenameTests
             && folderBox.AutoCollectExcludedPaths.SequenceEqual([@"C:\F\B\y.txt"]) && folderLeft.Count == 0,
             $"文件夹与里面文件同批改名后应分别跟到 B 与 B\\y.txt，实际 {string.Join("、", folderBox.AutoCollectExcludedPaths)}");
 
+        var guarded = new FileBoxState
+        {
+            Items = [new() { Path = @"C:\F\A" }, new() { Path = @"C:\F\A\x.txt" },
+                new() { Path = @"C:\F\A\y.txt" }, new() { Path = @"C:\F\B\y.txt" }],
+            AutoCollectExcludedPaths = [@"C:\F\A\x.txt", @"C:\F\A\z.txt"]
+        };
+        var pendingPaths = new HashSet<string>([@"C:\F\A\X.txt", @"C:\F\B\y.txt"], StringComparer.OrdinalIgnoreCase);
+        OriginalFileRenameRules.ApplyExternalRenames([guarded], [(@"C:\F\A", @"C:\F\B")], pendingPaths);
+        Assert(guarded.Items.Select(item => item.Path).SequenceEqual(
+                [@"C:\F\B", @"C:\F\A\x.txt", @"C:\F\A\y.txt", @"C:\F\B\y.txt"])
+            && guarded.AutoCollectExcludedPaths.SequenceEqual([@"C:\F\A\x.txt", @"C:\F\B\z.txt"]),
+            "父目录改名应保留待核对的来源、目标与排除记录，其他路径正常跟随");
+
         // 跨批：里面的文件这批还没到终点，未完成记录的键要随文件夹一起移动，下一批才能接上。
         folderBox.Items[0].Path = @"C:\G\A";
         folderBox.AutoCollectExcludedPaths.Clear();

@@ -5,6 +5,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using BingLan.App;
 using BingLan.App.Dock;
 using BingLan.App.Windows;
 using BingLan.Core.Models;
@@ -39,6 +40,8 @@ internal static class LauncherPanelWindowTests
         {
             BrowseAndSearch(ShowFromUser, pump, until);
             EnterUsesCurrentQuery(ShowFromUser, pump, until);
+            SavedGroupTargets();
+            SavedGroupsBeforeCatalog(ShowFromUser, pump, until);
             GroupsGlobalSearchAndDockPin(ShowFromUser, pump, until);
             SupplementalGroupMembers(ShowFromUser, pump, until);
             PurposeCategoriesAndOverrides(ShowFromUser, pump, until);
@@ -1033,6 +1036,145 @@ internal static class LauncherPanelWindowTests
             valid?.Close();
             File.Delete(path);
         }
+    }
+
+    // Can also be run without showing any windows or initializing Shell adapters.
+    private static void SavedGroupTargets()
+    {
+        var path = Environment.ProcessPath!;
+        var state = new AppState();
+        var group = new LauncherGroupState { Name = "本地分组" };
+        state.LauncherGroups.Add(group);
+        foreach (var args in new[] { "--case Alpha", "--case alpha" })
+        {
+            var pin = new DockPinnedApp { DisplayName = "测试应用", ExecutablePath = path, Arguments = args };
+            group.Members.Add(new LauncherGroupMember(DockShortcuts.LaunchVariantKey(path, args, null), FallbackPin: pin));
+        }
+        group.Members.Add(group.Members[0]);
+        group.Members.Add(new LauncherGroupMember("key-does-not-match", FallbackPath: path));
+        var missing = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        group.Members.Add(new LauncherGroupMember(DockShortcuts.LaunchVariantKey(missing, null, null), FallbackPath: missing));
+        var coordinator = (WidgetCoordinator)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(WidgetCoordinator));
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        typeof(WidgetCoordinator).GetField("_state", flags)!.SetValue(coordinator, state);
+        var load = typeof(WidgetCoordinator).GetMethod("ReadLauncherGroupPreviewAsync", flags)!
+            .CreateDelegate<Func<Task<LauncherPanelSnapshot?>>>(coordinator);
+        var result = load().GetAwaiter().GetResult();
+        Assert(result is not null && result.Entries.Count == 2 && result.Entries.All(e => e.IsSavedFallback)
+            && result.Entries.Select(e => e.Pinned?.Arguments).SequenceEqual(["--case Alpha", "--case alpha"]),
+            "提前显示应保留同程序不同启动参数，跳过重复、缺失和标识不符的入口");
+        group.Members.Clear();
+        Assert(load().GetAwaiter().GetResult() is null, "空分组不需要额外快照");
+    }
+
+    private static void SavedGroupsBeforeCatalog(Action<Window> show, Action pump, Action<Func<bool>, string> until)
+    {
+        var path = Environment.ProcessPath!;
+        LauncherPanelEntry Entry(string name) => new(new TopBarSearchCandidate(
+            TopBarSearchItemKind.App, name, name + ".exe", path), "开始菜单",
+            new DockPinnedApp { DisplayName = name, ExecutablePath = path, Arguments = name });
+        var alpha = Entry("Alpha");
+        var beta = Entry("Beta");
+        var groups = new List<LauncherGroupState> { new() { Name = "应用", Members = [new(alpha.Key)] } };
+        var preview = new LauncherPanelSnapshot([alpha with { IsSavedFallback = true }], [], false);
+        var catalog = new LauncherPanelSnapshot([alpha, beta], [], false);
+        var opened = new List<string>();
+        LauncherPanelWindow CreatePending(Task<LauncherPanelSnapshot> full, Task<LauncherPanelSnapshot?> early) =>
+            new(() => full, (entry, _) => opened.Add(entry.Key), () => [], (_, _) => Task.FromResult("完成"),
+                0, MonitorCatalog.GetAll().First(), readGroups: () => groups, saveOrganizer: () => { },
+                initialTab: LauncherMainTab.Groups) { LoadGroupPreviewAsync = () => early };
+
+        var full = new TaskCompletionSource<LauncherPanelSnapshot>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var panel = CreatePending(full.Task, Task.FromResult<LauncherPanelSnapshot?>(preview));
+        try
+        {
+            show(panel);
+            until(() => panel.VisibleEntries.Count == 1, "分组提前显示不应等完整扫描");
+            SelectResult(panel, alpha);
+            Press(panel, Key.Return);
+            until(() => opened.Count == 1, "提前显示的项目应可用键盘启动");
+            Assert(opened.Single() == alpha.Key && !full.Task.IsCompleted, "不得误开其他启动参数的入口");
+        }
+        finally { panel.Close(); full.TrySetResult(catalog); }
+        pump();
+        Assert(panel.VisibleEntries.Count == 0, "迟到的完整结果不能恢复已关闭的窗口");
+
+        full = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        panel = CreatePending(full.Task, Task.FromResult<LauncherPanelSnapshot?>(preview));
+        try
+        {
+            show(panel);
+            until(() => panel.VisibleEntries.Count == 1, "等待分组首项");
+            var search = Require<TextBox>(panel, "SearchBox");
+            search.Text = "Beta";
+            Assert(panel.VisibleEntries.Count == 0, "输入后不能继续使用旧分组入口");
+            full.SetResult(catalog);
+            until(() => panel.VisibleEntries.Count == 1 && panel.VisibleEntries[0].Key == beta.Key,
+                "完整扫描完成后应使用最新查询");
+            Assert(search.Text == "Beta" && opened.Count == 1, "补齐目录不得覆盖新输入或意外启动");
+        }
+        finally { panel.Close(); }
+
+        full = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        panel = CreatePending(full.Task, Task.FromResult<LauncherPanelSnapshot?>(preview));
+        try
+        {
+            show(panel);
+            until(() => panel.VisibleEntries.Count == 1, "等待分组首项交接");
+            SelectResult(panel, alpha);
+            Press(panel, Key.Return);
+            full.SetResult(catalog);
+            until(() => opened.Count == 2, "补齐同一组的目录不能吞掉刚按下的回车");
+            Assert(opened[1] == alpha.Key, "目录交接应启动原选中项");
+        }
+        finally { panel.Close(); }
+
+        full = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        panel = CreatePending(full.Task, Task.FromResult<LauncherPanelSnapshot?>(preview));
+        try
+        {
+            show(panel);
+            until(() => panel.VisibleEntries.Count == 1, "等待切换标签前的分组");
+            Click(panel, "TabAppsButton");
+            Assert(panel.VisibleEntries.Count == 0, "分组局部结果不能冒充应用目录");
+            full.SetResult(catalog);
+            until(() => panel.VisibleEntries.Any(entry => entry.Key == beta.Key), "切换后应在应用页补齐目录");
+        }
+        finally { panel.Close(); }
+
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var composing = new TaskCompletionSource<LauncherPanelSnapshot?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        full = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        panel = CreatePending(full.Task, composing.Task);
+        try
+        {
+            show(panel);
+            typeof(LauncherPanelWindow).GetMethod("SuspendForComposition", flags)!.Invoke(panel, []);
+            composing.SetResult(preview);
+            full.SetResult(catalog);
+            until(() => typeof(LauncherPanelWindow).GetField("_snapshot", flags)!.GetValue(panel) is not null,
+                "组合输入期间应接收完整目录");
+            Assert(panel.VisibleEntries.Count == 0, "组合输入期间不能刷新分组结果");
+            typeof(LauncherPanelWindow).GetMethod("ResumeAfterComposition", flags)!.Invoke(panel, []);
+            until(() => panel.VisibleEntries.Count == 1 && !panel.VisibleEntries[0].IsSavedFallback,
+                "组合结束后应显示完整目录中的分组成员");
+        }
+        finally { panel.Close(); }
+
+        var late = new TaskCompletionSource<LauncherPanelSnapshot?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        full = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        panel = CreatePending(full.Task, late.Task);
+        try
+        {
+            show(panel);
+            groups.Clear();
+            late.SetResult(preview);
+            full.SetResult(catalog);
+            until(() => SearchRowsCurrent(panel) && typeof(LauncherPanelWindow).GetField("_snapshot", flags)!
+                .GetValue(panel) is not null, "等待完整目录显示");
+            Assert(panel.VisibleEntries.Count == 0, "删除的分组不能被迟到结果重新填入");
+        }
+        finally { panel.Close(); }
     }
 
     private static void ClosedLoadCannotRepopulate(Action<Window> show, Action pump, Action<Func<bool>, string> until)

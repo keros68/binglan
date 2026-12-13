@@ -55,6 +55,7 @@ public partial class LauncherPanelWindow : Window
     private static readonly SemaphoreSlim PathCheckGate = new(2, 2);
     private static readonly SemaphoreSlim IconGate = new(4, 4);
     private readonly Func<Task<LauncherPanelSnapshot>> _loadSnapshot;
+    internal Func<Task<LauncherPanelSnapshot?>>? LoadGroupPreviewAsync { get; init; }
     private readonly Action<LauncherPanelEntry, bool> _openTarget;
     private readonly Action<LauncherPanelEntry>? _runAsAdministrator;
     private readonly Func<IReadOnlyList<(Guid Id, string Title)>> _readFileBoxes;
@@ -412,6 +413,35 @@ public partial class LauncherPanelWindow : Window
     internal bool LaunchedTarget { get; private set; }
     internal IReadOnlyList<LauncherPanelEntry> VisibleEntries => ResultsList.Items.OfType<PanelRow>().Select(row => row.Entry).ToArray();
 
+    // Isolated preview only. Measure the first laid-out, hit-testable item separately
+    // from the catalog task. Never record a query, title, path or group name.
+    private long? _qaRequest;
+    private bool _qaItemReady;
+    private bool _qaCatalogReady;
+
+    internal void TraceQaOpening(long requestedAt)
+    {
+        _qaRequest = requestedAt;
+        ContentRendered += FirstRender;
+        SearchBox.GotKeyboardFocus += FirstFocus;
+        void FirstRender(object? sender, EventArgs args)
+        {
+            ContentRendered -= FirstRender;
+            TraceQaStep("content-rendered");
+        }
+        void FirstFocus(object sender, KeyboardFocusChangedEventArgs args)
+        {
+            SearchBox.GotKeyboardFocus -= FirstFocus;
+            TraceQaStep("input-focus");
+        }
+    }
+
+    private void TraceQaStep(string step)
+    {
+        if (_qaRequest is { } started)
+            StartupLog.Write($"Launcher.Open {started} {step} ms={System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds:F1}");
+    }
+
     internal void Dismiss(bool restoreForeground = false)
     {
         // Focus and visibility changes leave the input message before ending an IME text store.
@@ -504,11 +534,16 @@ public partial class LauncherPanelWindow : Window
         var loadStarted = System.Diagnostics.Stopwatch.GetTimestamp();
         try
         {
-            var snapshot = await _loadSnapshot();
-            if (_closed) return;
+            var full = _loadSnapshot();
+            if (!full.IsCompleted && IsAtGroups && LoadGroupPreviewAsync is { } preview)
+            {
+                _ = ShowSavedGroupsAsync(preview, full, _searchVersion);
+            }
+            var snapshot = await full;
+            if (_closed || _dismissing || _snapshot is not null) return;
             _snapshot = snapshot;
             if (_composing) SetStatusText("");
-            else await SearchAsync();
+            else await SearchAsync(preserveView: IsAtGroups && _renderedSearchVersion == _searchVersion);
             BingLan.App.Services.UiDiagnostics.RecordSpan("总览卡 打开到显示内容",
                 System.Diagnostics.Stopwatch.GetElapsedTime(loadStarted).TotalMilliseconds);
         }
@@ -516,6 +551,24 @@ public partial class LauncherPanelWindow : Window
             or System.Runtime.InteropServices.COMException or ArgumentException)
         {
             if (!_closed) SetStatusText("暂时无法载入项目，请关闭后重试");
+        }
+    }
+
+    private async Task ShowSavedGroupsAsync(Func<Task<LauncherPanelSnapshot?>> load,
+        Task<LauncherPanelSnapshot> full, int version)
+    {
+        try
+        {
+            var preview = await load();
+            if (preview is null || full.IsCompleted || _snapshot is not null || _closed || _dismissing
+                || _composing || !IsAtGroups || _searchVersion != version) return;
+            await SearchAsync(groupPreview: preview);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+            or InvalidOperationException or ArgumentException or System.Runtime.InteropServices.COMException)
+        {
+            // The normal catalog is still loading independently.
+            System.Diagnostics.Debug.WriteLine($"总览卡分组预载失败：{exception.GetType().Name}");
         }
     }
 
@@ -563,6 +616,14 @@ public partial class LauncherPanelWindow : Window
         if (GroupEditor.Visibility == Visibility.Visible) EndGroupEditing(focusSearch: false);
         if (GroupDeleteConfirm.Visibility == Visibility.Visible) CancelGroupDelete(focusSearch: false);
         CancelSearch();
+        if (_snapshot is null && _renderedSearchVersion >= 0)
+        {
+            // Saved group rows must never become stale search matches while the full catalog loads.
+            _renderedSearchVersion = -1;
+            _unfilteredRows = [];
+            _rows = [];
+            ResultsList.ItemsSource = null;
+        }
         _supplemental = [];
         _debounce.Stop();
         if (!_composing) _debounce.Start();
@@ -592,16 +653,24 @@ public partial class LauncherPanelWindow : Window
     private void CancelSearch()
     {
         ++_searchVersion;
+        StopSearchWork();
+    }
+
+    private void StopSearchWork()
+    {
         _searchCancellation?.Cancel();
         _searchCancellation?.Dispose();
         _searchCancellation = null;
     }
 
-    private async Task SearchAsync(bool preserveView = false)
+    private async Task SearchAsync(bool preserveView = false, LauncherPanelSnapshot? groupPreview = null)
     {
-        if (_closed || _dismissing || _composing || _snapshot is not { } snapshot) return;
+        if (_closed || _dismissing || _composing || (groupPreview ?? _snapshot) is not { } snapshot) return;
         snapshot = IncludeGroupEntries(snapshot);
-        CancelSearch();
+        // Completing the same group view must not invalidate an Enter already queued
+        // for a saved target. Text changes and IME composition still advance the version.
+        if (preserveView && IsAtGroups && _renderedSearchVersion == _searchVersion) StopSearchWork();
+        else CancelSearch();
         var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         _searchCancellation = cancellation;
         var token = cancellation.Token;
@@ -623,8 +692,14 @@ public partial class LauncherPanelWindow : Window
             var results = await Task.Run(() => BuildRows(
                 snapshot, supplemental, query, filter, includeRecent, favoriteMode, independentFavorites, canManageGroups, openCounts), token);
             if (!IsCurrent(version, token)) return;
+            if (groupPreview is not null && (_snapshot is not null || !IsAtGroups || _composing || _dismissing)) return;
             Render(results, preserveSelection: preserveView);
             _renderedSearchVersion = version;
+            if (groupPreview is null && _qaRequest is not null && !_qaCatalogReady)
+            {
+                _qaCatalogReady = true;
+                TraceQaStep("catalog-rows");
+            }
             UpdateFilters();
             rowsReady.TrySetResult();
             if (query.Length == 0 || filter is PanelFilter.Apps or PanelFilter.Groups) return;
@@ -875,6 +950,13 @@ public partial class LauncherPanelWindow : Window
         Dispatcher.BeginInvoke(() =>
         {
             if (_closed || !ReferenceEquals(ResultsList.ItemsSource, items)) return;
+            if (_qaRequest is not null && !_qaItemReady && _rows.Count > 0
+                && ResultsList.ItemContainerGenerator.ContainerFromItem(_rows[0]) is ListBoxItem
+                    { IsVisible: true, IsEnabled: true, IsHitTestVisible: true, ActualWidth: > 0, ActualHeight: > 0 })
+            {
+                _qaItemReady = true;
+                TraceQaStep("first-item");
+            }
             ResultViewport?.ScrollToVerticalOffset(offset);
             if (offset > 0 || missingInitial.Count == 0)
             {
@@ -1666,7 +1748,8 @@ public partial class LauncherPanelWindow : Window
 
     private async Task OpenSelectionCoreAsync(bool locate, bool runAsAdministrator)
     {
-        if (_closed || _dismissing || _composing || _snapshot is null) return;
+        if (_closed || _dismissing || _composing) return;
+        if (_snapshot is null && !(IsAtGroups && _renderedSearchVersion == _searchVersion)) return;
         _debounce.Stop();
         var version = _searchVersion;
         if (_renderedSearchVersion != version && _searchCancellation is null)

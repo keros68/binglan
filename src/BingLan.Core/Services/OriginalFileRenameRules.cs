@@ -222,18 +222,31 @@ public static class OriginalFileRenameRules
     /// name. A box that already held the new path (such as a mapping left behind by a deleted
     /// file of that name) keeps only the renamed mapping. Returns how many mappings changed.
     /// </summary>
-    public static int RewritePaths(IEnumerable<FileBoxState> boxes, string oldPath, string newPath)
+    public static int RewritePaths(IEnumerable<FileBoxState> boxes, string oldPath, string newPath) =>
+        RewritePaths(boxes, oldPath, newPath, null);
+
+    private static int RewritePaths(IEnumerable<FileBoxState> boxes, string oldPath, string newPath,
+        IReadOnlySet<string>? protectedPaths)
     {
         ArgumentNullException.ThrowIfNull(boxes);
         var source = Path.TrimEndingDirectorySeparator(oldPath);
         var target = Path.TrimEndingDirectorySeparator(newPath);
+        // A folder rewrite also touches descendants. Neither a pending original
+        // nor a pending destination may be overwritten by an ancestor rename.
+        string? Resolve(string path)
+        {
+            var next = Rebase(path, source, target);
+            if (next is null || protectedPaths is null) return next;
+            return protectedPaths.Contains(SamePathKey(path)) || protectedPaths.Contains(next) ? null : next;
+        }
+
         var changed = 0;
         foreach (var box in boxes)
         {
             var rewritten = new List<FileMappingState>();
             foreach (var item in box.Items)
             {
-                if (Rebase(item.Path, source, target) is { } rebased)
+                if (Resolve(item.Path) is { } rebased)
                 {
                     if (string.Equals(Path.TrimEndingDirectorySeparator(item.Path), source, StringComparison.OrdinalIgnoreCase))
                     {
@@ -254,7 +267,7 @@ public static class OriginalFileRenameRules
             var excludedKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var path in box.AutoCollectExcludedPaths)
             {
-                var next = Rebase(path, source, target) ?? path;
+                var next = Resolve(path) ?? path;
                 if (excludedKeys.Add(SamePathKey(next)))
                 {
                     excluded.Add(next);
@@ -375,14 +388,15 @@ public static class OriginalFileRenameRules
     /// </summary>
     public static void ApplyExternalRenames(
         IEnumerable<FileBoxState> boxes,
-        IReadOnlyList<(string OldPath, string NewPath)> rewrites)
+        IReadOnlyList<(string OldPath, string NewPath)> rewrites,
+        IReadOnlySet<string>? protectedPaths = null)
     {
         ArgumentNullException.ThrowIfNull(boxes);
         ArgumentNullException.ThrowIfNull(rewrites);
         var boxList = boxes as IReadOnlyCollection<FileBoxState> ?? boxes.ToList();
         foreach (var (oldPath, newPath) in DeepestFirst(rewrites))
         {
-            RewritePaths(boxList, oldPath, newPath);
+            RewritePaths(boxList, oldPath, newPath, protectedPaths);
         }
     }
 

@@ -723,7 +723,7 @@ internal static class SettingsWindowTests
         var updateState = new UpdateState();
         var saves = 0;
         using var updater = new BingLan.App.Services.AppUpdater(
-            updateState, new Version(0, 2, 2), () => saves++, static () => Task.CompletedTask,
+            updateState, new Version(0, 2, 2), () => saves++, static launch => { launch(); return true; }, static () => Task.CompletedTask,
             isInstalled, canAutoCheck: false, handler: stub);
         var window = new SettingsWindow(
             CreateCityLookup(),

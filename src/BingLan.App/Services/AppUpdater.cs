@@ -21,6 +21,7 @@ public sealed class AppUpdater : IDisposable
     private readonly UpdateState _state;
     private readonly UpdateService _service;
     private readonly Action _saveState;
+    private readonly Func<Action, bool> _trySaveAndLaunch;
     private readonly Func<Task> _exitApp;
     private readonly Action<string, string>? _launchInstaller;
     private readonly bool _canAutoCheck;
@@ -35,6 +36,7 @@ public sealed class AppUpdater : IDisposable
         UpdateState state,
         Version currentVersion,
         Action saveState,
+        Func<Action, bool> trySaveAndLaunch,
         Func<Task> exitApp,
         bool isInstalled,
         bool canAutoCheck,
@@ -51,6 +53,7 @@ public sealed class AppUpdater : IDisposable
             timeout: null,
             timeProvider: _time);
         _saveState = saveState;
+        _trySaveAndLaunch = trySaveAndLaunch;
         _exitApp = exitApp;
         _launchInstaller = launchInstaller;
         IsInstalled = isInstalled;
@@ -276,16 +279,23 @@ public sealed class AppUpdater : IDisposable
                 var arguments = string.IsNullOrEmpty(logArg)
                     ? "/SILENT /SUPPRESSMSGBOXES /NORESTART /NOCLOSEAPPLICATIONS /UPDATE=1"
                     : $"/SILENT /SUPPRESSMSGBOXES /NORESTART /NOCLOSEAPPLICATIONS /UPDATE=1 {logArg}";
-                if (_launchInstaller is not null)
+                if (!_trySaveAndLaunch(() =>
                 {
-                    _launchInstaller(path, arguments);
-                }
-                else
-                {
-                    Process.Start(new ProcessStartInfo(path, arguments)
+                    if (_launchInstaller is not null)
+                    {
+                        _launchInstaller(path, arguments);
+                        return;
+                    }
+                    using var installerProcess = Process.Start(new ProcessStartInfo(path, arguments)
                     {
                         UseShellExecute = true
-                    });
+                    }) ?? throw new InvalidOperationException("未启动安装程序");
+                }))
+                {
+                    IsBusy = false;
+                    Status = "当前设置未保存，未启动安装。请先另存备份。如果启动时无法读取原设置，请在文件可用后重启冰蓝再更新。";
+                    OnChanged();
+                    return;
                 }
             }
             catch (Exception exception) when (exception is System.ComponentModel.Win32Exception

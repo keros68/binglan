@@ -77,13 +77,18 @@ public sealed partial class WidgetCoordinator
                 _sweepGoneAgain = false;
                 // Renamed originals keep their mappings instead of being cleared as gone.
                 await FollowExternalRenamesAsync();
+                foreach (var window in _windows.OfType<FileBoxWindow>().Where(window => window.Tabs.Any(tab =>
+                    tab.Items.Any(item => IsUncertainFileMappingPath(item.Path)))))
+                {
+                    window.SetOperationStatus("目录已更换或暂时无法读取，请核对文件映射");
+                }
                 var revision = _fileBoxAutomationRevision;
                 var items = _state.FileBoxes.Where(box => !box.IsUnclaimedDesktop)
                     .SelectMany(box => box.Items).Select(item => (item.Id, item.Path)).ToArray();
                 var excluded = _state.FileBoxes.SelectMany(box => box.AutoCollectExcludedPaths).Distinct().ToArray();
                 // Mappings mid-way through a rename chain are not gone yet.
-                var goneCandidates = items.Where(item => !IsRenameInFlight(item.Path)).ToArray();
-                var goneExclusionCandidates = excluded.Where(path => !IsRenameInFlight(path)).ToArray();
+                var goneCandidates = items.Where(item => !IsRenameInFlight(item.Path) && !IsUncertainFileMappingPath(item.Path)).ToArray();
+                var goneExclusionCandidates = excluded.Where(path => !IsRenameInFlight(path) && !IsUncertainFileMappingPath(path)).ToArray();
                 var readDesktop = _state.CleanDesktopEnabled;
                 var (gonePaths, parents, desktop, goneExclusions) = await Task.Run(() =>
                 {
@@ -250,8 +255,12 @@ public sealed partial class WidgetCoordinator
         _isOrganizingDesktop = true;
         try
         {
+            await FollowExternalRenamesAsync();
+            if (_isExiting) return;
+            UpdateUncertainFileMappings();
             CaptureAll();
-            var items = activeTab.Items.Select(item => (item.Id, item.Path)).ToArray();
+            var items = activeTab.Items.Where(item => !IsUncertainFileMappingPath(item.Path))
+                .Select(item => (item.Id, item.Path)).ToArray();
             var gonePaths = await Task.Run(() => FileMappingService.CollectGonePaths(items));
             if (_isExiting)
             {
@@ -319,9 +328,13 @@ public sealed partial class WidgetCoordinator
         _isOrganizingDesktop = true;
         try
         {
+            await FollowExternalRenamesAsync();
+            if (_isExiting) return;
+            UpdateUncertainFileMappings();
             CaptureAll();
             var boxes = ScreenProfileAccessor.FilterPrimaryFileBoxes(_state.FileBoxes);
-            var items = boxes.SelectMany(box => box.Items).Select(item => (item.Id, item.Path)).ToArray();
+            var items = boxes.SelectMany(box => box.Items).Where(item => !IsUncertainFileMappingPath(item.Path))
+                .Select(item => (item.Id, item.Path)).ToArray();
             var gonePaths = await Task.Run(() => FileMappingService.CollectGonePaths(items));
             if (_isExiting)
             {

@@ -43,6 +43,7 @@ internal static class AppUpdaterTests
             state,
             new Version(0, 4, 8),
             () => saves++,
+            static launch => { launch(); return true; },
             static () => Task.CompletedTask,
             isInstalled: true,
             canAutoCheck: true,
@@ -118,6 +119,7 @@ internal static class AppUpdaterTests
             new UpdateState(),
             new Version(0, 4, 8),
             () => { },
+            static launch => { launch(); return true; },
             static () => Task.CompletedTask,
             isInstalled: true,
             canAutoCheck: false,
@@ -186,12 +188,21 @@ internal static class AppUpdaterTests
         };
 
         string? launchedPath = null;
+        var canSave = false;
+        var launchFails = true;
+        var launchCount = 0;
         var throwOnChanged = true;
         var changedStates = new List<(bool IsBusy, string Status)>();
         using var updater = new AppUpdater(
             new UpdateState(),
             new Version(0, 4, 8),
             () => { },
+            launch =>
+            {
+                if (!canSave) return false;
+                launch();
+                return true;
+            },
             async () =>
             {
                 await Task.Yield();
@@ -200,7 +211,12 @@ internal static class AppUpdaterTests
             isInstalled: true,
             canAutoCheck: false,
             handler: stub,
-            launchInstaller: (path, _) => launchedPath = path);
+            launchInstaller: (path, _) =>
+            {
+                launchCount++;
+                if (launchFails) throw new InvalidOperationException("installer unavailable");
+                launchedPath = path;
+            });
 
         updater.Changed += () =>
         {
@@ -249,8 +265,19 @@ internal static class AppUpdaterTests
             }
             Assert(downloadThrew && !updater.IsBusy, "DownloadAndInstallAsync 首次 OnChanged 抛出后必须复位 IsBusy");
 
-            // 3. 安装程序启动后异步 _exitApp 抛出时，IsBusy 必须复位并更新提示且触发 Changed
             throwOnChanged = false;
+            var blocked = updater.DownloadAndInstallAsync();
+            PumpUntil(() => blocked.IsCompleted, TimeSpan.FromSeconds(5), "等待保存检查");
+            blocked.GetAwaiter().GetResult();
+            Assert(!updater.IsBusy && launchCount == 0 && updater.Status.Contains("未保存"),
+                "保存失败时不能启动安装器，并须允许重试");
+            canSave = true;
+            var failedLaunch = updater.DownloadAndInstallAsync();
+            PumpUntil(() => failedLaunch.IsCompleted, TimeSpan.FromSeconds(5), "等待安装器启动失败");
+            failedLaunch.GetAwaiter().GetResult();
+            Assert(!updater.IsBusy && launchCount == 1 && updater.Status.Contains("无法启动"),
+                "安装器启动失败时仍须能重试");
+            launchFails = false;
             changedStates.Clear();
             var exitFailTask = updater.DownloadAndInstallAsync();
             PumpUntil(() => exitFailTask.IsCompleted, TimeSpan.FromSeconds(5), "_exitApp 抛出路径完成");
@@ -330,6 +357,7 @@ internal static class AppUpdaterTests
             state,
             new Version(0, 4, 9),
             () => { },
+            static launch => { launch(); return true; },
             static () => Task.CompletedTask,
             isInstalled: true,
             canAutoCheck: true,

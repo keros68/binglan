@@ -32,6 +32,9 @@ internal static class BugFixRegressionTests
         TestFileMappingWatchServiceSkipsBadDirectoryAndWatchesValidOnes(pump, pumpUntil);
         TestFileMappingWatchServiceRunsDuringAttributeChanges(pumpUntil);
         TestFileMappingWatchServiceRecordsRenamesForSweep(pump, pumpUntil);
+        TestFileMappingWatchServiceRejectsReplacedDirectories(pump, pumpUntil);
+        TestFileMappingWatchServiceFollowsRenamedParent(pump, pumpUntil);
+        TestSaveBeforeHandoff();
         TestMixedDpiAndNegativeOffsetPlacementRules();
         TestBoxMarqueePhysicalPlacement(pump, pumpUntil);
         TestWidgetCoordinatorDisposeStopsTimerAndDisposesServices(pump, pumpUntil);
@@ -326,6 +329,7 @@ internal static class BugFixRegressionTests
             // Place missing directory BEFORE valid directory: missing directory must NOT abort
             // watcher registration for subsequent valid directories.
             watcher.UpdateWatchedDirectories([missingDir, validDir]);
+            WaitForWatchers(watcher, pumpUntil);
             pump();
 
             File.Delete(seedFile);
@@ -361,6 +365,7 @@ internal static class BugFixRegressionTests
         try
         {
             watcher.UpdateWatchedDirectories([root.FullName]);
+            WaitForWatchers(watcher, pumpUntil);
             pump();
             File.Move(first, second);
             File.Move(second, third);
@@ -376,6 +381,320 @@ internal static class BugFixRegressionTests
         {
             watcher.Dispose();
             try { root.Delete(true); } catch (IOException) { }
+        }
+    }
+
+    private static void TestSaveBeforeHandoff()
+    {
+        // Exercise the real coordinator gate without constructing a tray, Shell adapters or windows.
+        var root = Directory.CreateTempSubdirectory("BingLan-save-handoff-");
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
+        var coordinator = (WidgetCoordinator)RuntimeHelpers.GetUninitializedObject(typeof(WidgetCoordinator));
+        const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Instance;
+        void Set(string name, object value) => typeof(WidgetCoordinator).GetField(name, flags)!.SetValue(coordinator, value);
+        bool Read(string name) => (bool)typeof(WidgetCoordinator).GetField(name, flags)!.GetValue(coordinator)!;
+        var start = typeof(WidgetCoordinator).GetMethod("TrySaveAndLaunch", flags)!
+            .CreateDelegate<Func<Action, bool>>(coordinator);
+        try
+        {
+            var store = new LocalStateStore(root.FullName);
+            store.Save(new AppState { NoteWidgets = [new NoteWidgetState { Content = "保存前" }] });
+            var state = store.Load();
+            Set("_state", state);
+            Set("_store", store);
+            Set("_saveTimer", timer);
+            Set("_windows", new List<WidgetWindowBase>());
+            Set("_trayIcon", RuntimeHelpers.GetUninitializedObject(typeof(TrayIconHost)));
+            state.NoteWidgets.Single().Content = "最后的编辑";
+            var launches = 0;
+            using (File.Open(store.StatePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                Check(!start(() => launches++) && launches == 0 && timer.IsEnabled && !Read("_exitRequested"),
+                    "主文件被占用时不允许交接，且必须继续处理自动保存");
+                coordinator.RequestExit();
+                Check(!Read("_isExiting") && !Read("_exitRequested"), "外部请求也必须保留编辑现场");
+            }
+            try
+            {
+                start(() => throw new IOException("launch failed"));
+                throw new InvalidOperationException("启动失败必须通知调用方");
+            }
+            catch (IOException) { }
+            Check(!Read("_exitRequested") && timer.IsEnabled, "启动失败必须恢复自动保存并允许重试");
+            state.NoteWidgets.Single().Content = "重试前的编辑";
+            var deferred = store.SaveDeferred(state);
+            state.NoteWidgets.Single().Content = "等待后台保存时的更新";
+            Check(start(() =>
+            {
+                Check(deferred.IsCompletedSuccessfully && deferred.Result is null, "交接前必须等待后台写入");
+                Check(new LocalStateStore(root.FullName).Load().NoteWidgets.Single().Content == "等待后台保存时的更新",
+                    "必须先保存最后一次编辑再启动安装器");
+                Check(!start(() => launches++), "交接期间不应重复触发");
+                launches++;
+            }) && launches == 1 && !timer.IsEnabled, "解锁后应能重试且只启动一次");
+
+            Set("_exitRequested", false);
+            var fallback = new LocalStateStore(Path.Combine(root.FullName, "fallback"));
+            fallback.Save(new AppState { NoteWidgets = [new NoteWidgetState { Content = "原始备份" }] });
+            var automatic = fallback.StatePath + ".bak";
+            File.Move(fallback.StatePath, automatic, overwrite: true);
+            var original = File.ReadAllBytes(automatic);
+            using (File.Open(automatic, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                var recovered = fallback.Load();
+                recovered.NoteWidgets.Add(new NoteWidgetState { Content = "回退会话中的编辑" });
+                Set("_state", recovered);
+                Set("_store", fallback);
+                Check(fallback.RequiresReloadBeforeSaving && !start(() => launches++),
+                    "唯一自动备份不可读时仍应阻止普通更新");
+                var restore = typeof(WidgetCoordinator).GetMethod("TryLaunchBeforeExit", flags)!
+                    .CreateDelegate<Func<Action, bool, bool>>(coordinator);
+                string? confirmation = null;
+                Check(restore(() => confirmation = fallback.ScheduleRestore(store.StatePath, recovered), true)
+                    && !File.Exists(fallback.StatePath), "确认恢复可以独立备份当前会话，不能先覆盖主文件");
+                var sessionCopy = new LocalStateStore(Path.Combine(root.FullName, "verify"));
+                Directory.CreateDirectory(sessionCopy.DataDirectory);
+                File.Copy(fallback.ListBackups().Single(), sessionCopy.StatePath);
+                Check(sessionCopy.Load().NoteWidgets.Last().Content == "回退会话中的编辑"
+                    && new LocalStateStore(fallback.DataDirectory).Load(confirmation).NoteWidgets.Single().Content
+                        == "等待后台保存时的更新", "恢复应保护未保存的会话并加载指定备份");
+            }
+            Check(original.AsSpan().SequenceEqual(File.ReadAllBytes(automatic)), "恢复不能修改被占用的自动备份");
+        }
+        finally
+        {
+            timer.Stop();
+            root.Delete(true);
+        }
+    }
+
+    private static void WaitForWatchers(FileMappingWatchService watcher, Action<Func<bool>, string> pumpUntil)
+    {
+        var ready = watcher.WaitForWatchersAsync();
+        pumpUntil(() => ready.IsCompleted, "后台目录身份读取和监听注册应完成");
+        ready.GetAwaiter().GetResult();
+    }
+
+    private static void TestFileMappingWatchServiceRejectsReplacedDirectories(
+        Action pump, Action<Func<bool>, string> pumpUntil)
+    {
+        var root = Directory.CreateTempSubdirectory("BingLan-watch-replaced-");
+        var directory = Path.Combine(root.FullName, "A");
+        var moved = Path.Combine(root.FullName, "B");
+        Directory.CreateDirectory(directory);
+        var oldPath = Path.Combine(directory, "x.txt");
+        var targetPath = Path.Combine(directory, "y.txt");
+        using var watcher = new FileMappingWatchService(static () => Task.CompletedTask,
+            static _ => Task.FromResult<IReadOnlySet<string>>(System.Collections.Frozen.FrozenSet<string>.Empty));
+        try
+        {
+            for (var round = 0; round < 20; round++)
+            {
+                File.WriteAllText(oldPath, "original");
+                watcher.UpdateWatchedDirectories([directory]);
+                WaitForWatchers(watcher, pumpUntil);
+                var handles = (Dictionary<string, FileSystemWatcher>)typeof(FileMappingWatchService)
+                    .GetField("_watchers", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(watcher)!;
+                var previous = handles[directory];
+                var observed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                previous.Renamed += (_, _) => observed.TrySetResult();
+                Directory.Move(directory, moved);
+                Directory.CreateDirectory(directory);
+                File.WriteAllText(targetPath, "unrelated");
+                File.Move(Path.Combine(moved, "x.txt"), Path.Combine(moved, "y.txt"));
+                Check(observed.Task.Wait(TimeSpan.FromSeconds(3)), "旧目录中的真实改名事件应已送达");
+                if (round % 2 == 0) watcher.UpdateWatchedDirectories([directory]);
+                var refreshed = watcher.RefreshWatchersAsync();
+                pumpUntil(() => refreshed.IsCompleted, "目录被替换后应完成身份核对和监听重建");
+                refreshed.GetAwaiter().GetResult();
+                Check(watcher.TakeRenames().Count == 0 && watcher.IsUncertainMappingPath(oldPath),
+                    "旧目录的改名不得修改新目录映射，缺失的旧映射须留待核对");
+                Check(!ReferenceEquals(previous, handles[directory]), "相同路径更换目录对象后应重建监听");
+                if (round == 0)
+                {
+                    var coordinator = (WidgetCoordinator)RuntimeHelpers.GetUninitializedObject(typeof(WidgetCoordinator));
+                    var box = new FileBoxState { Items = [new FileMappingState { Path = oldPath }] };
+                    SetField("_mappingWatcher", watcher);
+                    var otherPath = Path.Combine(root.FullName, "unaffected.txt");
+                    var other = new FileBoxState { Items = [new FileMappingState { Id = box.Items[0].Id, Path = otherPath }] };
+                    SetField("_state", new AppState { FileBoxes = [box, other] });
+                    SetField("_uncertainFileMappings", new Dictionary<string, Dictionary<object, DirectoryIdentity>>(StringComparer.OrdinalIgnoreCase));
+                    var update = typeof(WidgetCoordinator).GetMethod("UpdateUncertainFileMappings", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                    var uncertain = typeof(WidgetCoordinator).GetMethod("IsUncertainFileMappingPath", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                    update.Invoke(coordinator, null);
+                    Check((bool)uncertain.Invoke(coordinator, [oldPath])!
+                        && !(bool)uncertain.Invoke(coordinator, [otherPath])!,
+                        "不同收纳盒中相同编号的文件映射应按路径分别核对");
+                    var verified = coordinator.VerifyDirectoryRenamesAsync([(oldPath, targetPath)]);
+                    pumpUntil(() => verified.IsCompleted, "目录替换后的候选改写应完成身份核对");
+                    Check(verified.GetAwaiter().GetResult().Count == 0,
+                        "同名重建目录不能借用旧目录身份允许改写");
+                    box.Items = [new FileMappingState { Path = oldPath }];
+                    update.Invoke(coordinator, null);
+                    Check(!(bool)uncertain.Invoke(coordinator, [oldPath])!, "用户移除并重新添加映射后应恢复自动跟随");
+                    void SetField(string name, object value) => typeof(WidgetCoordinator)
+                        .GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(coordinator, value);
+                }
+                typeof(FileMappingWatchService).GetMethod("RecordRename", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(watcher, [directory, previous, oldPath, targetPath]);
+                pump();
+                Check(watcher.TakeRenames().Count == 0, "重建后排队的旧实例事件应被拒绝");
+                var fresh = Path.Combine(directory, "fresh.txt");
+                var renamed = Path.Combine(directory, "renamed.txt");
+                File.WriteAllText(fresh, "fresh");
+                File.Move(fresh, renamed);
+                var renames = new List<(string OldPath, string NewPath)>();
+                pumpUntil(() => { renames.AddRange(watcher.TakeRenames()); return renames.Count > 0; },
+                    "新目录注册后应继续收到真实改名");
+                Check(renames.SequenceEqual([(fresh, renamed)]), "新目录改名只应出现一次");
+                Check(File.ReadAllText(targetPath) == "unrelated"
+                    && File.ReadAllText(Path.Combine(moved, "y.txt")) == "original", "监听校验不得改动原件");
+                watcher.UpdateWatchedDirectories([]);
+                Check(!watcher.IsUncertainMappingPath(oldPath), "关闭监听后应清理运行期目录状态");
+                Directory.Delete(moved, true);
+                foreach (var path in Directory.GetFiles(directory)) File.Delete(path);
+            }
+            // No file notification in the moved folder. A normal refresh must still rebind.
+            watcher.UpdateWatchedDirectories([directory]);
+            WaitForWatchers(watcher, pumpUntil);
+            Directory.Move(directory, moved);
+            var missing = watcher.RefreshWatchersAsync();
+            pumpUntil(() => missing.IsCompleted, "暂时缺失目录时应完成核对");
+            missing.GetAwaiter().GetResult();
+            Check(watcher.IsUncertainMappingPath(oldPath), "目录暂不可读取时不能清理映射");
+            Directory.CreateDirectory(directory);
+            var restored = watcher.RefreshWatchersAsync();
+            pumpUntil(() => restored.IsCompleted, "目录重新出现后应重建监听");
+            restored.GetAwaiter().GetResult();
+            File.WriteAllText(oldPath, "fresh");
+            File.Move(oldPath, targetPath);
+            var latest = new List<(string OldPath, string NewPath)>();
+            pumpUntil(() => { latest.AddRange(watcher.TakeRenames()); return latest.Count != 0; },
+                "未收到旧目录事件也应恢复监听");
+            Check(latest.SequenceEqual([(oldPath, targetPath)]), "恢复后应只跟随新目录真实改名");
+        }
+        finally
+        {
+            watcher.Dispose();
+            root.Delete(true);
+        }
+    }
+
+    private static void TestFileMappingWatchServiceFollowsRenamedParent(
+        Action pump, Action<Func<bool>, string> pumpUntil)
+    {
+        CheckParentRename(false, pump, pumpUntil);
+        CheckParentRename(true, pump, pumpUntil);
+    }
+
+    private static void CheckParentRename(bool mapParent, Action pump, Action<Func<bool>, string> pumpUntil)
+    {
+        var root = Directory.CreateTempSubdirectory("BingLan-watch-parent-");
+        var before = Path.Combine(root.FullName, "before");
+        var after = Path.Combine(root.FullName, "after");
+        Directory.CreateDirectory(before);
+        var oldPath = Path.Combine(before, "note.txt");
+        var newPath = Path.Combine(after, "note.txt");
+        File.WriteAllText(oldPath, "original");
+        using var watcher = new FileMappingWatchService(static () => Task.CompletedTask,
+            static _ => Task.FromResult<IReadOnlySet<string>>(System.Collections.Frozen.FrozenSet<string>.Empty));
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
+        var coordinator = (WidgetCoordinator)RuntimeHelpers.GetUninitializedObject(typeof(WidgetCoordinator));
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        void Set(string name, object value) => typeof(WidgetCoordinator).GetField(name, flags)!.SetValue(coordinator, value);
+        try
+        {
+            var item = new FileMappingState { Path = oldPath };
+            var box = new FileBoxState { Items = [item] };
+            var other = new FileBoxState();
+            Set("_state", new AppState { FileBoxAutomationEnabled = true, FileBoxes = [box, other] });
+            Set("_mappingWatcher", watcher);
+            Set("_windows", new List<WidgetWindowBase>());
+            Set("_saveTimer", timer);
+            Set("_uncertainFileMappings", new Dictionary<string, Dictionary<object, DirectoryIdentity>>(StringComparer.OrdinalIgnoreCase));
+            Set("_renameEnds", new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase));
+            Set("_renameCarryRounds", new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase));
+            Set("_renamesInFlight", new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+            watcher.UpdateWatchedDirectories([before]);
+            WaitForWatchers(watcher, pumpUntil);
+            void Refresh()
+            {
+                var refresh = watcher.RefreshWatchersAsync();
+                pumpUntil(() => refresh.IsCompleted, "等待目录恢复或替换");
+                refresh.GetAwaiter().GetResult();
+                typeof(WidgetCoordinator).GetMethod("UpdateUncertainFileMappings", flags)!.Invoke(coordinator, null);
+            }
+            bool NeedsReview() => (bool)typeof(WidgetCoordinator)
+                .GetMethod("IsUncertainFileMappingPath", flags)!.Invoke(coordinator, [oldPath])!;
+            Directory.Move(before, after);
+            Refresh();
+            Check(NeedsReview(), "目录暂缺时应保留其映射");
+            Directory.Move(after, before);
+            Refresh();
+            Check(!NeedsReview(), "同一目录回到原路径时应继续跟随改名");
+
+            var previous = Path.Combine(root.FullName, "previous");
+            Directory.Move(before, previous);
+            Directory.CreateDirectory(before);
+            File.WriteAllText(oldPath, "replacement");
+            Refresh();
+            Check(NeedsReview(), "原路径上的替代目录不得继承映射");
+            Directory.Move(before, after);
+            Directory.Move(previous, before);
+            Refresh();
+            Check(!NeedsReview(), "替代目录移走，原目录回到同一路径时应恢复跟随");
+            Directory.Move(before, previous);
+            Directory.Move(after, before);
+            Refresh();
+            Check(NeedsReview(), "再次替换时应重新保护原映射");
+            other.Items.Add(new FileMappingState { Id = item.Id, Path = oldPath });
+            Refresh();
+            Directory.Move(before, after);
+            Directory.Move(previous, before);
+            Refresh();
+            Check(NeedsReview(), "原目录归位后另一收纳盒中针对替代目录的映射仍需核对");
+            other.Items.Clear();
+            Refresh();
+            Check(!NeedsReview(), "移除替代目录的映射后原映射应解除保护");
+            var protectedPath = Path.Combine(before, "keep.txt");
+            File.WriteAllText(protectedPath, "keep original");
+            var retained = new FileMappingState { Path = protectedPath };
+            other.Items.Add(retained);
+            box.AutoCollectExcludedPaths.Add(protectedPath);
+            Directory.Move(before, previous);
+            Directory.Move(after, before);
+            File.WriteAllText(protectedPath, "unrelated");
+            Refresh();
+            item = new FileMappingState { Path = oldPath };
+            box.Items = [item];
+            Refresh();
+            Check(!NeedsReview(), "用户重新添加后应使用新目录身份");
+            if (mapParent) other.Items.Add(new FileMappingState { Path = before });
+            watcher.UpdateImportDirectories([root.FullName]);
+            WaitForWatchers(watcher, pumpUntil);
+            var handles = (Dictionary<string, FileSystemWatcher>)typeof(FileMappingWatchService)
+                .GetField("_watchers", flags)!.GetValue(watcher)!;
+            var observed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            handles[root.FullName].Renamed += (_, _) => observed.TrySetResult();
+            Directory.Move(before, after);
+            Check(observed.Task.Wait(TimeSpan.FromSeconds(3)), "父目录真实改名应送达桌面监听");
+            pump();
+            var follow = (Task)typeof(WidgetCoordinator).GetMethod("FollowPendingRenamesAsync", flags)!.Invoke(coordinator, null)!;
+            pumpUntil(() => follow.IsCompleted, "父目录改名应通过原目录身份跟随子文件映射");
+            follow.GetAwaiter().GetResult();
+            Check(item.Path == newPath && File.ReadAllText(newPath) == "replacement" && !File.Exists(oldPath)
+                && File.ReadAllText(Path.Combine(previous, "note.txt")) == "original",
+                "重新添加的子文件应跟随新父目录改名，保留两份文件内容");
+            Check(!mapParent || other.Items.Any(mapping => mapping.Path == after), "父目录映射应跟随真实改名");
+            Check(retained.Path == protectedPath && box.AutoCollectExcludedPaths.SequenceEqual([protectedPath]),
+                "父目录改名不得连带改写另一目录的子文件映射或排除项");
+            Check(timer.IsEnabled, "跟随后的映射应安排保存");
+        }
+        finally
+        {
+            timer.Stop();
+            watcher.Dispose();
+            root.Delete(true);
         }
     }
 
@@ -414,6 +733,7 @@ internal static class BugFixRegressionTests
         try
         {
             watcher.UpdateImportDirectories([root.FullName]);
+            WaitForWatchers(watcher, pumpUntil);
             File.WriteAllText(added, "");
             File.Delete(removed);
             changes.Start();

@@ -20,6 +20,11 @@ public sealed partial class WidgetCoordinator
     {
         _startup.UpgradeLegacyCommandIfEnabled();
         _trayIcon.Visible = true;
+        if (File.Exists(_store.PendingRestorePath))
+        {
+            _trayIcon.ShowBalloonTip(6000, "上次恢复未完成",
+                "已保留当前设置。可在「通用设置 → 备份与诊断」重试恢复或保留当前版本。", TrayTipKind.Warning);
+        }
         // Leaving high contrast puts the default row surface back; the material's one returns.
         AccessibilityThemeManager.HighContrastChanged += OnHighContrastChanged;
         _lastDisplayTopologyKey = ReadDisplayTopologyKey();
@@ -70,10 +75,6 @@ public sealed partial class WidgetCoordinator
         // Catches offline deletions and populates the desktop view before live watcher updates.
         ApplyFileBoxAutomation();
         var startupTask = StartShellModulesAsync();
-        if (!_interactiveQa)
-        {
-            _ = UpdateStartupConfirmation.ConfirmAsync(Environment.GetCommandLineArgs(), startupTask, () => _isExiting);
-        }
         startupTask.ContinueWith(
             task => StartupLog.Write($"启动未完成：{task.Exception?.GetBaseException().Message}"),
             CancellationToken.None,
@@ -89,7 +90,11 @@ public sealed partial class WidgetCoordinator
         SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
         SystemEvents.SessionSwitch += OnSessionSwitch;
         WindowScreenRecovery.LayoutChanged += OnDisplayLayoutChanged;
-        SaveNow();
+        var saved = TrySaveNow();
+        if (!_interactiveQa)
+        {
+            _ = UpdateStartupConfirmation.ConfirmAsync(Environment.GetCommandLineArgs(), startupTask, () => _isExiting, saved);
+        }
         System.Windows.Application.Current?.Dispatcher.BeginInvoke(
             DispatcherPriority.ContextIdle,
             () => UpdateLegacyRootNotice(allowAutoShow: true));
@@ -505,6 +510,10 @@ public sealed partial class WidgetCoordinator
         var initialMode = isMandatory
             ? OnboardingFlowRules.DefaultDesktopMode
             : DesktopModeRules.Match(_state.Dock, _state.Taskbar, _state.TopBar).Mode;
+        var startupChangeFailed = false;
+        var startupStatus = _startup.CanModify
+            ? _startup.ReadStatus()
+            : (Enabled: (bool?)false, HasExistingChoice: true);
         var guide = new OnboardingWindow(new OnboardingActions
         {
             IsMandatory = isMandatory,
@@ -532,7 +541,8 @@ public sealed partial class WidgetCoordinator
             DownloadsFolder = Interop.KnownFolders.GetDownloadsPath() is { } downloads && Directory.Exists(downloads) ? downloads : null,
             GreetingName = InformationState().GreetingName,
             CanChangeStartup = _startup.CanModify,
-            InitialStartupEnabled = !_startup.CanModify || _startup.IsEnabled() || isMandatory,
+            InitialStartupEnabled = OnboardingFlowRules.InitialStartupEnabled(
+                isMandatory, _updater.IsInstalled, startupStatus.Enabled, startupStatus.HasExistingChoice),
             ApplyPreset = preset =>
             {
                 _state.DesktopExperience.ActivePreset = preset;
@@ -651,7 +661,7 @@ public sealed partial class WidgetCoordinator
                 }
                 SaveNow();
             },
-            SetStartupEnabled = _startup.SetEnabled,
+            SetStartupEnabled = enabled => startupChangeFailed = !_startup.TrySetEnabled(enabled),
             Complete = () =>
             {
                 if (!_desktopRuntimeStarted)
@@ -674,6 +684,12 @@ public sealed partial class WidgetCoordinator
                     _settingsWindow?.RefreshTopBarSettings();
                     _settingsWindow?.RefreshTaskbarSettings();
                     _settingsWindow?.LoadStyle();
+                    _settingsWindow?.LoadPrivacySettings(startupChangeFailed);
+                }
+                if (startupChangeFailed)
+                {
+                    _trayIcon.ShowBalloonTip(5000, "冰蓝桌面",
+                        "未能更改开机启动设置。可在「通用设置 → 常规」重试。", TrayTipKind.Warning);
                 }
             },
             ExitApp = Exit,

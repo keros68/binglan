@@ -97,8 +97,8 @@ public sealed class SettingsMaintenance
     public Func<Task<string?>>? RetryTaskbarTransparentAsync { get; init; }
     public Func<bool>? ForceRefreshPeripheralBattery { get; init; }
     public bool CanChangeStartup { get; init; }
-    public Func<bool> IsStartupEnabled { get; init; } = () => false;
-    public Action<bool> SetStartupEnabled { get; init; } = _ => { };
+    public Func<bool?> IsStartupEnabled { get; init; } = () => false;
+    public Func<bool, bool> TrySetStartupEnabled { get; init; } = _ => false;
     public Func<bool> IsHostUnexpectedlyElevated { get; init; } = () => false;
     public Func<Task<string?>> RestartUnelevatedAsync { get; init; } = () => Task.FromResult<string?>(null);
     public Func<Guid?> PrimaryTodoId { get; init; } = () => null;
@@ -114,6 +114,8 @@ public sealed class SettingsMaintenance
     public Func<IReadOnlyList<string>> ListBackups { get; init; } = () => [];
     public Func<string, bool> DeleteBackup { get; init; } = _ => false;
     public Action<string> RestoreBackup { get; init; } = _ => { };
+    public string? PendingRestorePath { get; init; }
+    public Action KeepCurrentState { get; init; } = () => { };
     public Func<WidgetWindowBase?, BingLan.Core.Models.DesktopComponentKind?, bool> ResetWidgetPlacement { get; init; } =
         (_, _) => false;
 

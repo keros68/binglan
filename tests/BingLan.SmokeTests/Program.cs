@@ -3100,9 +3100,9 @@ static void TestBackupRestore()
 
         state.TodoWidgets[0].Title = "恢复前的标题";
         store.Save(state);
-        store.ScheduleRestore(first);
+        var confirmation = store.ScheduleRestore(first);
         Assert(File.Exists(store.PendingRestorePath), "恢复应先排队，等待下次启动");
-        Assert(store.Load().TodoWidgets[0].Title == "备份时的标题", "下次加载应使用备份内容");
+        Assert(store.Load(confirmation).TodoWidgets[0].Title == "备份时的标题", "确认重启后应使用备份内容");
         Assert(!File.Exists(store.PendingRestorePath), "恢复完成后应删除排队文件");
         Assert(
             store.ListBackups().Any(path => Path.GetFileName(path).StartsWith("widgets-before-restore-", StringComparison.Ordinal)),

@@ -1,4 +1,5 @@
 using System.IO;
+using BingLan.App.Services;
 using BingLan.App.Windows;
 using BingLan.Core.Models;
 using BingLan.Core.Services;
@@ -68,14 +69,92 @@ public sealed partial class WidgetCoordinator
     private HashSet<string> _renamesInFlight = new(StringComparer.OrdinalIgnoreCase);
     private IReadOnlyDictionary<string, int> _renameCarryRounds = new Dictionary<string, int>();
 
+    // A mapping moves between boxes by reference. Copies are distinct even if two
+    // boxes reuse an ID. For an auto-collection exclusion the box itself owns the path.
+    private Dictionary<string, Dictionary<object, DirectoryIdentity>> _uncertainFileMappings =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    private void UpdateUncertainFileMappings()
+    {
+        var directories = _mappingWatcher.TakeUncertainDirectories();
+        if (directories.Count == 0 && _uncertainFileMappings.Count == 0) return;
+        var next = new Dictionary<string, Dictionary<object, DirectoryIdentity>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var box in _state.FileBoxes)
+        {
+            foreach (var item in box.Items) Track(item.Path, item);
+            foreach (var path in box.AutoCollectExcludedPaths) Track(path, box);
+        }
+        _uncertainFileMappings = next;
+
+        void Track(string path, object owner)
+        {
+            _uncertainFileMappings.TryGetValue(path, out var previous);
+            if (previous is null && directories.Count == 0) return;
+            var directory = Path.GetDirectoryName(path) ?? string.Empty;
+            // When A replaces B at the same path, a returning owner of A and a
+            // newly displaced owner of B must be checked against different identities.
+            if ((previous is null || !previous.TryGetValue(owner, out var original))
+                && !directories.TryGetValue(directory, out original)) return;
+            if (_mappingWatcher.RegisteredIdentity(directory) == original) return;
+            if (!next.TryGetValue(path, out var affected))
+                next[path] = affected = new(ReferenceEqualityComparer.Instance);
+            affected[owner] = original;
+        }
+    }
+
+    private bool IsUncertainFileMappingPath(string path) => _uncertainFileMappings.ContainsKey(path);
+
+    // A parent-directory notification can legitimately move mappings whose own watcher
+    // lost its path. Only the original directory object may authorize those rewrites.
+    internal Task<IReadOnlySet<string>> VerifyDirectoryRenamesAsync(
+        IReadOnlyList<(string OldPath, string NewPath)> renames)
+    {
+        if (renames.Count == 0 || _uncertainFileMappings.Count == 0)
+            return Task.FromResult<IReadOnlySet<string>>(System.Collections.Frozen.FrozenSet<string>.Empty);
+        var candidates = new List<(string OldPath, string Directory, DirectoryIdentity Identity)>();
+        foreach (var (oldPath, newPath) in renames)
+        {
+            if (_uncertainFileMappings.TryGetValue(oldPath, out var previous)
+                && Path.GetDirectoryName(newPath) is { } directory)
+            {
+                // The rewrite applies to every box with this path.
+                var identity = previous.Values.First();
+                if (previous.Values.All(value => value == identity))
+                    candidates.Add((oldPath, directory, identity));
+            }
+        }
+        if (candidates.Count == 0)
+            return Task.FromResult<IReadOnlySet<string>>(System.Collections.Frozen.FrozenSet<string>.Empty);
+        return Task.Run<IReadOnlySet<string>>(() =>
+        {
+            var verified = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var group in candidates.GroupBy(entry => entry.Directory, StringComparer.OrdinalIgnoreCase))
+            {
+                var current = DirectoryIdentity.Read(group.Key);
+                foreach (var entry in group)
+                    if (entry.Identity == current) verified.Add(entry.OldPath);
+            }
+            return verified;
+        });
+    }
+
     private bool IsRenameInFlight(string path) =>
         _renamesInFlight.Count > 0 && _renamesInFlight.Contains(Path.TrimEndingDirectorySeparator(path));
 
     private async Task FollowPendingRenamesAsync()
     {
-        var renames = _mappingWatcher.TakeRenames();
-        var inFlight = _renameEnds;
-        if ((renames.Count == 0 && inFlight.Count == 0) || _isExiting)
+        await _mappingWatcher.RefreshWatchersAsync();
+        if (_isExiting || !UnclaimedDesktopRules.IsAutomationEffective(_state)) return;
+        UpdateUncertainFileMappings();
+        var renames = _mappingWatcher.TakeRenames()
+            .Where(rename => !IsUncertainFileMappingPath(rename.OldPath)).ToArray();
+        var inFlight = _renameEnds.Where(pair => !IsUncertainFileMappingPath(pair.Key))
+            .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.OrdinalIgnoreCase);
+        _renameEnds = inFlight;
+        _renameCarryRounds = _renameCarryRounds.Where(pair => inFlight.ContainsKey(pair.Key))
+            .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.OrdinalIgnoreCase);
+        _renamesInFlight = new HashSet<string>(_renameCarryRounds.Keys, StringComparer.OrdinalIgnoreCase);
+        if ((renames.Length == 0 && inFlight.Count == 0) || _isExiting)
         {
             return;
         }
@@ -88,15 +167,24 @@ public sealed partial class WidgetCoordinator
                 renames, mapped, inFlight, path => File.Exists(path) || Directory.Exists(path), out var pending);
             return (resolved, pending);
         });
-        if (_isExiting)
-        {
-            return;
-        }
+        await _mappingWatcher.RefreshWatchersAsync();
+        if (_isExiting || !UnclaimedDesktopRules.IsAutomationEffective(_state)) return;
+        UpdateUncertainFileMappings();
+        var verifiedDirectories = await VerifyDirectoryRenamesAsync(rewrites);
+        if (_isExiting || !UnclaimedDesktopRules.IsAutomationEffective(_state)) return;
+        rewrites = rewrites.Where(rename => !IsUncertainFileMappingPath(rename.OldPath)
+            || verifiedDirectories.Contains(rename.OldPath)).ToArray();
+        unfinished = unfinished.Where(pair => !IsUncertainFileMappingPath(pair.Key))
+            .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.OrdinalIgnoreCase);
 
         if (rewrites.Count > 0)
         {
             CaptureAll();
-            OriginalFileRenameRules.ApplyExternalRenames(_state.FileBoxes, rewrites);
+            var protectedPaths = _uncertainFileMappings.Count == 0 ? null : _uncertainFileMappings.Keys
+                .Select(Path.TrimEndingDirectorySeparator)
+                .Where(path => !verifiedDirectories.Contains(path))
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            OriginalFileRenameRules.ApplyExternalRenames(_state.FileBoxes, rewrites, protectedPaths);
         }
 
         // A second rename can land between taking a batch and checking the disk: a→b is

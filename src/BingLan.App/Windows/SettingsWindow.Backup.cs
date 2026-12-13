@@ -11,6 +11,7 @@ public partial class SettingsWindow
         try
         {
             var version = ++_backupRefreshVersion;
+            PendingRestorePanel.Visibility = File.Exists(_maintenance.PendingRestorePath) ? Visibility.Visible : Visibility.Collapsed;
             var paths = _maintenance.ListBackups();
             var entries = paths.Select(path => new BackupEntry(path)).ToList();
             BackupList.ItemsSource = entries;
@@ -60,9 +61,33 @@ public partial class SettingsWindow
             return;
         }
 
+        ConfirmRestore(entry.Path, entry.Label + " 的备份");
+    }
+
+    private void RetryRestore_Click(object sender, RoutedEventArgs e)
+    {
+        if (_maintenance.PendingRestorePath is { } path) ConfirmRestore(path, "上次待恢复的备份");
+    }
+
+    private void KeepCurrent_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            _maintenance.KeepCurrentState();
+            RefreshBackupList();
+            BackupStatusText.Text = "已保留当前设置，待恢复内容已存入备份列表。";
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            BackupStatusText.Text = $"暂时无法归档待恢复内容：{exception.Message}";
+        }
+    }
+
+    private void ConfirmRestore(string path, string label)
+    {
         var answer = System.Windows.MessageBox.Show(
             this,
-            $"将用 {entry.Label} 的备份替换当前桌面组件、个人内容和设置。当前状态会先另存为备份，随后冰蓝桌面会重新启动。继续吗？",
+            $"将用{label}替换当前桌面组件、个人内容和设置。当前状态会先另存为备份，随后冰蓝桌面会重新启动。继续吗？",
             "从备份恢复",
             MessageBoxButton.YesNo,
             MessageBoxImage.Question);
@@ -73,11 +98,12 @@ public partial class SettingsWindow
 
         try
         {
-            _maintenance.RestoreBackup(entry.Path);
+            _maintenance.RestoreBackup(path);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
-            or System.Text.Json.JsonException or InvalidDataException)
+            or System.Text.Json.JsonException or InvalidDataException or System.ComponentModel.Win32Exception)
         {
+            RefreshBackupList();
             BackupStatusText.Text = $"无法使用这个备份：{exception.Message}";
         }
     }

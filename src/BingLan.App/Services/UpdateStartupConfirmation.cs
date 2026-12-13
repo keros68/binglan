@@ -4,7 +4,7 @@ namespace BingLan.App.Services;
 
 internal static class UpdateStartupConfirmation
 {
-    internal static async Task ConfirmAsync(string[] arguments, Task startupTask, Func<bool> isExiting)
+    internal static async Task ConfirmAsync(string[] arguments, Task startupTask, Func<bool> isExiting, bool saved)
     {
         var name = UpdateRecoveryRules.ReadyEventName(arguments);
         if (name is null)
@@ -13,6 +13,15 @@ internal static class UpdateStartupConfirmation
         }
         try
         {
+            if (!saved)
+            {
+                if (EventWaitHandle.TryOpenExisting(name + ".SaveFailed", out var failed))
+                {
+                    using (failed) failed.Set();
+                }
+                StartupLog.Write("更新后首次保存失败，保留恢复副本");
+                return;
+            }
             await startupTask;
             if (isExiting()) return;
             // The continuation runs on the dispatcher after startup and a short settling period.

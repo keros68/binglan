@@ -18,7 +18,7 @@ public static class UpdateRecoveryRules
     // Install logs can contain file paths and command lines. Export only these fixed outcomes.
     public static string ExportStatus(string? contents)
     {
-        var allowed = new[] { "started", "prepare-failed", "files-verified", "startup-confirmed", "startup-unconfirmed", "files-invalid", "rollback-restored", "rollback-failed" };
+        var allowed = new[] { "started", "prepare-failed", "files-verified", "startup-confirmed", "startup-unconfirmed", "startup-save-failed", "files-invalid", "rollback-restored", "rollback-failed" };
         return allowed.Contains(contents?.Trim(), StringComparer.Ordinal)
             ? contents!.Trim() : "unavailable";
     }

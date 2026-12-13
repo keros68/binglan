@@ -33,6 +33,49 @@ function Stop-BingLanDesktop($App) {
     if (!$App.WaitForExit(20000)) { throw '冰蓝未能正常退出。' }
 }
 
+# Hold the production lock outside the installed process and ignore its exit signal.
+function Test-BingLanInstallWaitsForExit($Installer) {
+    $token = [guid]::NewGuid().ToString('N')
+    $readyName = "Local\BingLan.UpgradeTest.Ready.$token"
+    $releaseName = "Local\BingLan.UpgradeTest.Release.$token"
+    $ready = [Threading.EventWaitHandle]::new($false, 'ManualReset', $readyName)
+    $release = [Threading.EventWaitHandle]::new($false, 'ManualReset', $releaseName)
+    $hashes = @(Get-ChildItem -LiteralPath $appDir -File -Recurse | Get-FileHash)
+    $fixture = Join-Path $env:RUNNER_TEMP "upgrade-holder-$token.ps1"
+    $script = @'
+param($ReadyName, $ReleaseName)
+$mutex = [Threading.Mutex]::new($true, 'Local\BingLan.Desktop.Production')
+$exitEvent = [Threading.EventWaitHandle]::new($false, 'AutoReset', 'Local\BingLan.Desktop.Production.Exit')
+$ready = [Threading.EventWaitHandle]::OpenExisting($ReadyName)
+$release = [Threading.EventWaitHandle]::OpenExisting($ReleaseName)
+try { [void]$ready.Set(); [void]$release.WaitOne(90000) }
+finally { $release.Dispose(); $ready.Dispose(); $exitEvent.Dispose(); $mutex.ReleaseMutex(); $mutex.Dispose() }
+'@
+    Set-Content -LiteralPath $fixture -Value $script -Encoding utf8
+    $holder = Start-Process -FilePath (Join-Path $PSHOME 'pwsh.exe') -WindowStyle Hidden -PassThru -ArgumentList @('-NoProfile', '-File', ('"' + $fixture + '"'), $readyName, $releaseName)
+    try {
+        if (!$ready.WaitOne(15000)) { throw '生产实例退出保护测试未就绪。' }
+        $attempt = Start-Process -FilePath $Installer -WindowStyle Hidden -PassThru -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /NOCLOSEAPPLICATIONS /UPDATE=1'
+        if (!$attempt.WaitForExit(45000) -or $attempt.ExitCode -eq 0) { throw '实例未退出时安装应停止。' }
+        if ($holder.HasExited) { throw '安装器不应强制结束拒绝退出的实例。' }
+        foreach ($before in $hashes) {
+            if ((Get-FileHash -LiteralPath $before.Path).Hash -ne $before.Hash) { throw '准备失败时修改了已有文件。' }
+        }
+        if (Get-ChildItem -LiteralPath $env:LOCALAPPDATA -Directory -Filter 'BingLan-Rollback-*') { throw '未修改安装文件时不应留下回滚目录。' }
+        $status = (Get-Content -LiteralPath (Join-Path $data 'update-status.log') -Raw).Trim()
+        if ($status -ne 'prepare-failed') { throw '准备失败状态错误。' }
+        Write-Host 'PASS live production instance blocks install without termination or replacement'
+    }
+    finally {
+        [void]$release.Set()
+        $exited = $holder.WaitForExit(15000)
+        $ready.Dispose()
+        $release.Dispose()
+        Remove-Item -LiteralPath $fixture
+        if (!$exited) { throw '测试实例未退出。' }
+    }
+}
+
 $old = Join-Path $env:RUNNER_TEMP 'BingLan-Setup-1.3.1.exe'
 Invoke-WebRequest 'https://github.com/keros68/binglan/releases/download/v1.3.1/BingLan-Setup-1.3.1.exe' -OutFile $old
 if ((Get-FileHash -LiteralPath $old).Hash -ne '8d77c7810aeeb263ebd21ebe38a4dc4754f1f064c1c1d1f15daa1e06b75d42c7') {
@@ -40,6 +83,8 @@ if ((Get-FileHash -LiteralPath $old).Hash -ne '8d77c7810aeeb263ebd21ebe38a4dc475
 }
 $setup = Start-Process -FilePath $old -WindowStyle Hidden -Wait -PassThru -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /TASKS=""'
 if ($setup.ExitCode -ne 0 -or !(Test-Path -LiteralPath $exe)) { throw '无法安装 v1.3.1。' }
+$installer = Join-Path $PSScriptRoot "..\bin\BingLan-Setup-$version.exe"
+Test-BingLanInstallWaitsForExit $installer
 $document = Join-Path $appDir '个人资料\验收.txt'
 New-Item -ItemType Directory -Path (Split-Path $document) | Out-Null
 Set-Content -LiteralPath $document -Value 'BingLan upgrade check'
@@ -57,9 +102,13 @@ New-Item -ItemType Directory -Force -Path $data | Out-Null
 Start-Process -FilePath $exe -WindowStyle Hidden
 $previous = Wait-BingLanDesktop
 Start-Sleep -Seconds 4
+$oldSaved = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
+if ($oldSaved.SchemaVersion -lt 82 -or '保留这条便签' -notin $oldSaved.NoteWidgets.Content) {
+    throw '旧版首次启动未把迁移后的用户内容写入主文件。'
+}
+Write-Host 'PASS old version initial save before upgrade'
 
 # Use the same arguments and normal exit as AppUpdater. The new app keeps running after Setup exits.
-$installer = Join-Path $PSScriptRoot "..\bin\BingLan-Setup-$version.exe"
 $log = Join-Path $env:RUNNER_TEMP 'upgrade-install.log'
 $setup = Start-Process -FilePath $installer -WindowStyle Hidden -PassThru -ArgumentList "/SILENT /SUPPRESSMSGBOXES /NORESTART /NOCLOSEAPPLICATIONS /UPDATE=1 /LOG=`"$log`""
 Stop-BingLanDesktop $previous
@@ -73,6 +122,11 @@ if ($status -ne 'startup-confirmed') {
     throw "未收到新版启动确认，安装状态为 $status。"
 }
 $current = Wait-BingLanDesktop
+$firstSaved = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
+if ($firstSaved.SchemaVersion -lt 82 -or '保留这条便签' -notin $firstSaved.NoteWidgets.Content) {
+    throw '新版确认前未完成首次保存。'
+}
+Write-Host 'PASS new version initial save before normal exit'
 if (((Get-Item -LiteralPath $exe).VersionInfo.ProductVersion -split '\+')[0] -ne $version -or
     (Get-ChildItem -LiteralPath $env:LOCALAPPDATA -Directory -Filter 'BingLan-Rollback-*')) {
     throw '版本或升级备份清理异常。'

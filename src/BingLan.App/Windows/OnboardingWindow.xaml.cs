@@ -85,8 +85,12 @@ public partial class OnboardingWindow : Window
         SetDownloadsFolder(actions.DownloadsFolder);
         // A replay adds the downloads entry again only when the user ticks it.
         DownloadsCheckBox.IsChecked &= actions.IsMandatory;
-        StartupCheckBox.IsEnabled = actions.CanChangeStartup;
-        StartupCheckBox.IsChecked = actions.CanChangeStartup && actions.InitialStartupEnabled;
+        StartupCheckBox.IsEnabled = actions.CanChangeStartup && actions.InitialStartupEnabled.HasValue;
+        StartupCheckBox.IsChecked = actions.CanChangeStartup ? actions.InitialStartupEnabled : false;
+        if (actions.CanChangeStartup && !actions.InitialStartupEnabled.HasValue)
+        {
+            StartupRow.Description = "无法读取开机启动状态，可继续完成引导。";
+        }
         CancelReplayButton.Visibility = actions.IsMandatory ? Visibility.Collapsed : Visibility.Visible;
 
         ShowStep(0);
@@ -269,14 +273,14 @@ public partial class OnboardingWindow : Window
             _actions.ApplyCleanDesktop(GuideCleanDesktopCheckBox.IsChecked == true);
         }
         var startupEnabled = StartupCheckBox.IsChecked == true;
-        if (_actions.CanChangeStartup
+        if (_actions.CanChangeStartup && _actions.InitialStartupEnabled.HasValue
             && (_actions.IsMandatory || startupEnabled != _actions.InitialStartupEnabled))
         {
             _actions.SetStartupEnabled(startupEnabled);
         }
 
-        _completed = true;
         _actions.Complete();
+        _completed = true;
         Close();
         if (OpenSettingsCheckBox.IsChecked == true)
         {

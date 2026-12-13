@@ -28,7 +28,7 @@ public sealed class OnboardingActions
     public string? DownloadsFolder { get; init; }
     public string GreetingName { get; init; } = string.Empty;
     public bool CanChangeStartup { get; init; }
-    public bool InitialStartupEnabled { get; init; } = true;
+    public bool? InitialStartupEnabled { get; init; } = true;
     public Action<DesktopLayoutPreset> ApplyPreset { get; init; } = _ => { };
     public Action<GlassMode> ApplyGlassMode { get; init; } = _ => { };
     public Action<bool> ApplyCleanDesktop { get; init; } = _ => { };
