@@ -177,7 +177,7 @@ public sealed partial class TopBarWindow
                 {
                     Text = snapshot.ErrorMessage,
                     Foreground = highContrast ? SystemColors.WindowTextBrush : FreezeColorBrush(Color.FromRgb(0xF5, 0x9E, 0x0B)),
-                    FontSize = 11.5,
+                    FontSize = 12,
                     TextWrapping = TextWrapping.Wrap,
                     Margin = new Thickness(6, 0, 6, 6)
                 });
@@ -279,7 +279,7 @@ public sealed partial class TopBarWindow
         {
             Text = device.Name,
             Foreground = inkBrush,
-            FontSize = 12.5,
+            FontSize = 13,
             TextTrimming = TextTrimming.CharacterEllipsis
         });
         left.Children.Add(new TextBlock
@@ -299,7 +299,7 @@ public sealed partial class TopBarWindow
         {
             Text = TopBarModuleRules.FormatPeripheralPercent(device.Percent),
             Foreground = inkBrush,
-            FontSize = 12.5,
+            FontSize = 13,
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(10, 0, 0, 0)
         };

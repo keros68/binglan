@@ -25,7 +25,7 @@
             <Setter Property="Background" Value="{DynamicResource SettingsCardBrush}"/>
             <Setter Property="BorderBrush" Value="{DynamicResource SettingsCardBorderBrush}"/>
             <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="CornerRadius" Value="11"/>
+            <Setter Property="CornerRadius" Value="12"/>
         </Style>
     </Window.Resources>
 

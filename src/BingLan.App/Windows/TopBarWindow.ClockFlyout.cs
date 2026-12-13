@@ -40,7 +40,7 @@ public sealed partial class TopBarWindow
             Background = highContrast ? SystemColors.WindowBrush : FrozenBrush(flyoutPalette.Background),
             BorderBrush = highContrast ? SystemColors.WindowTextBrush : FrozenBrush(flyoutPalette.Border),
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(14),
+            CornerRadius = new CornerRadius(16),
             Padding = new Thickness(16, 12, 16, 14),
             Child = BuildClockCard(inkBrush)
         };
@@ -178,7 +178,7 @@ public sealed partial class TopBarWindow
                 Text = day.ToString(),
                 Foreground = cellInk,
                 Opacity = isToday ? 1.0 : 0.9,
-                FontSize = 12.5,
+                FontSize = 13,
                 FontWeight = isToday ? FontWeights.SemiBold : FontWeights.Normal,
                 HorizontalAlignment = System.Windows.HorizontalAlignment.Center
             });
@@ -189,7 +189,7 @@ public sealed partial class TopBarWindow
                     Text = lunar,
                     Foreground = cellInk,
                     Opacity = isToday ? 0.92 : (lunar.EndsWith('月') ? 0.8 : 0.62),
-                    FontSize = 9.5,
+                    FontSize = 11,
                     Margin = new Thickness(0, -1, 0, 0),
                     HorizontalAlignment = System.Windows.HorizontalAlignment.Center
                 });
@@ -226,7 +226,7 @@ public sealed partial class TopBarWindow
             {
                 Text = glyph,
                 Foreground = inkBrush,
-                FontSize = 16
+                FontSize = 15
             },
             Style = (Style)Resources["ModuleButton"],
             MinWidth = 28,

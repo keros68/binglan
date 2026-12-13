@@ -45,7 +45,7 @@ public sealed partial class TopBarWindow
         nameText.SetResourceReference(TextBlock.ForegroundProperty, "TopBarInkBrush");
         var badgeBorder = new Border
         {
-            CornerRadius = new CornerRadius(5),
+            CornerRadius = new CornerRadius(6),
             Padding = new Thickness(6, 1, 6, 1),
             VerticalAlignment = VerticalAlignment.Center,
             Child = badgeText
@@ -214,7 +214,7 @@ public sealed partial class TopBarWindow
             Background = highContrast ? SystemColors.WindowBrush : FrozenBrush(flyoutPalette.Background),
             BorderBrush = highContrast ? SystemColors.WindowTextBrush : FrozenBrush(flyoutPalette.Border),
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(14),
+            CornerRadius = new CornerRadius(16),
             Padding = new Thickness(10, 10, 10, 10),
             Child = BuildInputMethodCard(highContrast, flyoutPalette)
         };
@@ -341,7 +341,7 @@ public sealed partial class TopBarWindow
 
         var tagBorder = new Border
         {
-            CornerRadius = new CornerRadius(5),
+            CornerRadius = new CornerRadius(6),
             Background = highContrast
                 ? SystemColors.ControlBrush
                 : FrozenBrush(option.IsActive ? flyoutPalette.ActiveBadgeBackground : flyoutPalette.BadgeBackground),

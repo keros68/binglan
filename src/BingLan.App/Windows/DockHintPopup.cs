@@ -102,7 +102,7 @@ internal sealed class NonActivatingHintPopup
         {
             Text = message,
             Foreground = textBrush,
-            FontSize = 12.5,
+            FontSize = 13,
             LineHeight = 18,
             MaxWidth = 286,
             TextWrapping = TextWrapping.Wrap
@@ -163,7 +163,7 @@ internal sealed class NonActivatingHintPopup
             Background = surfaceBrush,
             BorderBrush = borderBrush,
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(10),
+            CornerRadius = new CornerRadius(12),
             Padding = new Thickness(12, 9, 12, 9),
             SnapsToDevicePixels = true,
             UseLayoutRounding = true,

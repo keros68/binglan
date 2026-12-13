@@ -135,9 +135,9 @@ public sealed partial class PeripheralBatteryWidgetWindow : WidgetWindowBase
         PeripheralBatteryUpdatedText.Foreground = secondaryBrush;
 
         PeripheralBatteryCard.Padding = GetCardPadding(component.Density);
-        PeripheralBatteryTitleText.FontSize = 13.5d * component.FontScale;
+        PeripheralBatteryTitleText.FontSize = 13d * component.FontScale;
         PeripheralBatteryUpdatedText.FontSize = 11d * component.FontScale;
-        PeripheralBatteryStatusText.FontSize = 10.5d * component.FontScale;
+        PeripheralBatteryStatusText.FontSize = 11d * component.FontScale;
         PeripheralBatteryHeaderRow.Visibility = component.ShowPeripheralBatteryHeader
             ? Visibility.Visible
             : Visibility.Collapsed;

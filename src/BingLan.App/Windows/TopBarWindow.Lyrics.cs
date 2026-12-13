@@ -325,7 +325,7 @@ public partial class TopBarWindow
         {
             Foreground = inkBrush,
             Opacity = mutedOpacity,
-            FontSize = 11.5,
+            FontSize = 12,
             VerticalAlignment = VerticalAlignment.Center
         };
         DockPanel.SetDock(_lyricsFlyoutStatusText, System.Windows.Controls.Dock.Right);
@@ -343,7 +343,7 @@ public partial class TopBarWindow
         _lyricsFlyoutTitleText = new TextBlock
         {
             Foreground = inkBrush,
-            FontSize = 13.5,
+            FontSize = 13,
             FontWeight = FontWeights.SemiBold,
             TextTrimming = TextTrimming.CharacterEllipsis,
             Margin = new Thickness(4, 0, 4, 2)

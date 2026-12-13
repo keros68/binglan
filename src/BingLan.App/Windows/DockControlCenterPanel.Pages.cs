@@ -91,7 +91,7 @@ internal sealed partial class DockControlCenterPanel
         header.Children.Add(new TextBlock
         {
             Text = _page == Page.Wifi ? "WLAN" : "声音",
-            FontSize = 14,
+            FontSize = 15,
             FontWeight = FontWeights.SemiBold,
             Foreground = _menu.TextBrush,
             HorizontalAlignment = HorizontalAlignment.Center,
@@ -628,7 +628,7 @@ internal sealed partial class DockControlCenterPanel
         });
         var button = new Border
         {
-            CornerRadius = new CornerRadius(10),
+            CornerRadius = new CornerRadius(8),
             Padding = new Thickness(2, 6, 2, 6),
             Margin = new Thickness(3),
             Background = armed ? _onBrush : System.Windows.Media.Brushes.Transparent,
@@ -743,7 +743,7 @@ internal sealed partial class DockControlCenterPanel
         row.Children.Add(new TextBlock
         {
             Text = label,
-            FontSize = 12.5,
+            FontSize = 13,
             Foreground = _menu.TextBrush,
             TextTrimming = TextTrimming.CharacterEllipsis,
             VerticalAlignment = VerticalAlignment.Center

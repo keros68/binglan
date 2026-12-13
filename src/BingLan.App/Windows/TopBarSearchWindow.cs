@@ -125,7 +125,7 @@ internal sealed class TopBarSearchWindow : Window
             Text = string.Empty,
             BorderThickness = new Thickness(0),
             Background = Brushes.Transparent,
-            FontSize = 14.5,
+            FontSize = 15,
             Padding = new Thickness(0, 2, 0, 2),
             VerticalContentAlignment = VerticalAlignment.Center
         };
@@ -136,7 +136,7 @@ internal sealed class TopBarSearchWindow : Window
         _placeholder = new TextBlock
         {
             Text = "搜索本机应用、文件，或输入网址…",
-            FontSize = 14,
+            FontSize = 15,
             IsHitTestVisible = false,
             VerticalAlignment = VerticalAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis,
@@ -162,13 +162,13 @@ internal sealed class TopBarSearchWindow : Window
         _escHintText = new TextBlock
         {
             Text = "Esc",
-            FontSize = 10.5,
+            FontSize = 11,
             FontWeight = FontWeights.Medium
         };
         _escHint = new Border
         {
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(5),
+            CornerRadius = new CornerRadius(6),
             Padding = new Thickness(6, 2, 6, 2),
             Margin = new Thickness(8, 0, 0, 0),
             VerticalAlignment = VerticalAlignment.Center,
@@ -209,7 +209,7 @@ internal sealed class TopBarSearchWindow : Window
         _status = new TextBlock
         {
             Text = string.Empty,
-            FontSize = 11.5,
+            FontSize = 12,
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(4, 6, 4, 0),
             Visibility = Visibility.Collapsed
@@ -224,7 +224,7 @@ internal sealed class TopBarSearchWindow : Window
         _card = new Border
         {
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(14),
+            CornerRadius = new CornerRadius(16),
             Padding = new Thickness(14, 10, 14, 10),
             Child = stack
         };
@@ -853,7 +853,7 @@ internal sealed class TopBarSearchWindow : Window
         {
             Width = 28,
             Height = 28,
-            CornerRadius = new CornerRadius(7),
+            CornerRadius = new CornerRadius(8),
             Background = _badgeBrush,
             BorderBrush = _badgeBorderBrush,
             BorderThickness = new Thickness(highContrast ? 1 : 0),

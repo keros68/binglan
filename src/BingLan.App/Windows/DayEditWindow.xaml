@@ -16,7 +16,7 @@
     <!-- Standalone popup: every color below is opaque on purpose. The card's
          translucent theme brushes only work over the wallpaper, while this window
          must stay readable over any desktop (K3 review, 2026-10-22). -->
-    <Border CornerRadius="10"
+    <Border CornerRadius="12"
             Background="#FFF4F6FB"
             BorderBrush="#FFC9D2E6"
             BorderThickness="1">

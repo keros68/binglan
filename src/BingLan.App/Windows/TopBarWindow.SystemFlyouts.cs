@@ -320,7 +320,7 @@ public partial class TopBarWindow
             Background = highContrast ? SystemColors.WindowBrush : FrozenBrush(look.Palette.Background),
             BorderBrush = highContrast ? SystemColors.WindowTextBrush : FrozenBrush(look.Palette.Border),
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(14),
+            CornerRadius = new CornerRadius(16),
             Padding = new Thickness(12, 12, 12, 10),
             SnapsToDevicePixels = true
         };

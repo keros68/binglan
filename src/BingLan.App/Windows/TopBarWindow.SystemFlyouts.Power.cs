@@ -118,7 +118,7 @@ public partial class TopBarWindow
                     Text = $"已设定定时关机（{ScheduledShutdownRules.FormatTargetClock(targetUtc.ToLocalTime(), DateTimeOffset.Now)}）",
                     Foreground = inkBrush,
                     Opacity = mutedOpacity,
-                    FontSize = 11.5,
+                    FontSize = 12,
                     TextWrapping = TextWrapping.Wrap,
                     Margin = new Thickness(4, 0, 4, 8)
                 });
@@ -136,7 +136,7 @@ public partial class TopBarWindow
                     Text = PowerActionRules.ExecutingLabel(runningAction),
                     Foreground = inkBrush,
                     Opacity = mutedOpacity,
-                    FontSize = 11.5,
+                    FontSize = 12,
                     Margin = new Thickness(4, 6, 4, 2)
                 });
             }
@@ -146,7 +146,7 @@ public partial class TopBarWindow
                 {
                     Text = feedbackMessage,
                     Foreground = highContrast ? SystemColors.WindowTextBrush : FreezeColorBrush(Color.FromRgb(0xF5, 0x9E, 0x0B)),
-                    FontSize = 11.5,
+                    FontSize = 12,
                     TextWrapping = TextWrapping.Wrap,
                     Margin = new Thickness(4, 6, 4, 2)
                 });
@@ -252,7 +252,7 @@ public partial class TopBarWindow
                     Foreground = isArmed && !highContrast
                         ? FreezeColorBrush(Color.FromRgb(0xF5, 0x9E, 0x0B))
                         : inkBrush,
-                    FontSize = 12.5,
+                    FontSize = 13,
                     FontWeight = isArmed ? FontWeights.SemiBold : FontWeights.Normal,
                     Opacity = supported ? 1.0 : 0.5
                 });
@@ -263,7 +263,7 @@ public partial class TopBarWindow
                         Text = disabledReason,
                         Foreground = inkBrush,
                         Opacity = mutedOpacity * 0.85,
-                        FontSize = 10.5,
+                        FontSize = 11,
                         TextWrapping = TextWrapping.Wrap
                     });
                 }

@@ -382,7 +382,7 @@ internal sealed partial class DockControlCenterPanel
         header.Children.Add(new TextBlock
         {
             Text = "控制中心",
-            FontSize = 14,
+            FontSize = 15,
             FontWeight = FontWeights.SemiBold,
             Foreground = _menu.TextBrush,
             VerticalAlignment = VerticalAlignment.Center
@@ -900,7 +900,7 @@ internal sealed partial class DockControlCenterPanel
         var chip = new Border
         {
             Background = _tileBrush,
-            CornerRadius = new CornerRadius(10),
+            CornerRadius = new CornerRadius(8),
             Padding = new Thickness(10, 4, 10, 4),
             Margin = new Thickness(0, 0, 6, 6),
             Cursor = Cursors.Hand,

@@ -145,7 +145,7 @@ internal sealed class AppPickerDialog : Window
         buttons.Children.Add(confirm);
 
         var layout = new DockPanel { Margin = new Thickness(20) };
-        var heading = new TextBlock { Text = "选择要固定的应用或系统位置", FontSize = 16, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 10) };
+        var heading = new TextBlock { Text = "选择要固定的应用或系统位置", FontSize = 15, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 10) };
         DockPanel.SetDock(heading, System.Windows.Controls.Dock.Top);
         DockPanel.SetDock(_search, System.Windows.Controls.Dock.Top);
         DockPanel.SetDock(buttons, System.Windows.Controls.Dock.Bottom);

@@ -12,7 +12,7 @@
         Background="{DynamicResource IcePageBrush}"
         Foreground="{DynamicResource IceInkBrush}"
         FontFamily="{StaticResource UiFont}"
-        FontSize="13.5"
+        FontSize="13"
         PreviewKeyDown="Window_PreviewKeyDown">
     <Window.Resources>
         <ResourceDictionary>
@@ -24,7 +24,7 @@
                 <Setter Property="MinHeight" Value="28"/>
                 <Setter Property="Padding" Value="10,3"/>
                 <Setter Property="Margin" Value="0,0,6,6"/>
-                <Setter Property="FontSize" Value="12.5"/>
+                <Setter Property="FontSize" Value="13"/>
             </Style>
 
             <Style x:Key="ActivePresetButtonStyle" TargetType="Button" BasedOn="{StaticResource PresetButtonStyle}">
@@ -71,11 +71,11 @@
                           HorizontalScrollBarVisibility="Disabled"
                           Focusable="False">
                 <StackPanel>
-                    <TextBlock FontSize="18"
+                    <TextBlock FontSize="19"
                                FontWeight="SemiBold"
                                Text="导出待办"/>
                     <TextBlock Margin="0,4,0,14"
-                               FontSize="12.5"
+                               FontSize="13"
                                TextWrapping="Wrap"
                                Foreground="{DynamicResource IceMutedInkBrush}"
                                Text="选择时间段，可复制到剪贴板或保存为 Markdown、文本文件。"/>
@@ -158,7 +158,7 @@
                         </Grid.ColumnDefinitions>
                         <TextBlock x:Name="CountSummaryText"
                                    Grid.Column="0"
-                                   FontSize="12.5"
+                                   FontSize="13"
                                    FontWeight="Medium"
                                    VerticalAlignment="Center"/>
                         <TextBlock x:Name="RangeSummaryText"
@@ -172,7 +172,7 @@
                              MinHeight="96"
                              Height="180"
                              Padding="10,8"
-                             FontSize="12.5"
+                             FontSize="13"
                              IsReadOnly="True"
                              AcceptsReturn="True"
                              TextWrapping="Wrap"

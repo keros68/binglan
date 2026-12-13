@@ -73,7 +73,7 @@
         <Style x:Key="CategoryStyle" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
             <Setter Property="Padding" Value="9,5" />
             <Setter Property="Margin" Value="0,0,0,2" />
-            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="FontSize" Value="13" />
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderBrush" Value="Transparent" />
@@ -445,7 +445,7 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ListBoxItem">
-                        <Border x:Name="Tile" CornerRadius="10" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" Padding="5,4">
+                        <Border x:Name="Tile" CornerRadius="8" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" Padding="5,4">
                             <ContentPresenter />
                         </Border>
                         <ControlTemplate.Triggers>
@@ -530,7 +530,7 @@
                     </Grid>
                 </Border>
 
-                <Border Grid.Column="1" Margin="10,0,0,0" Padding="3" CornerRadius="10" Height="40"
+                <Border Grid.Column="1" Margin="10,0,0,0" Padding="3" CornerRadius="8" Height="40"
                         Background="{DynamicResource FloatingGlassNavigationBrush}">
                     <StackPanel Orientation="Horizontal">
                         <Button x:Name="TabAllButton" Style="{StaticResource MainTabButtonStyle}" Click="OnTabAllClick"

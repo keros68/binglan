@@ -45,7 +45,7 @@
 
         <TextBlock x:Name="ThemeNameText"
                     Margin="0,16,0,0"
-                    FontSize="17"
+                    FontSize="19"
                     FontWeight="SemiBold"/>
         <TextBlock x:Name="ThemeSourceText"
                    Margin="0,3,0,0"

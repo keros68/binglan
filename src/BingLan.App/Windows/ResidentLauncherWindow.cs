@@ -346,7 +346,7 @@ public sealed class ResidentLauncherWindow : WidgetWindowBase
                 Padding = new Thickness(11, 0, 11, 0),
                 Margin = new Thickness(0, 0, 6, 0),
                 BorderThickness = new Thickness(0),
-                FontSize = 12.5,
+                FontSize = 13,
                 FontWeight = isSelected ? FontWeights.SemiBold : FontWeights.Normal,
                 Background = new SolidColorBrush(Color.FromArgb(isSelected ? (byte)0x4D : (byte)0x1A, 0xFF, 0xFF, 0xFF)),
                 Template = CreateRoundTemplate(13),
@@ -684,7 +684,7 @@ public sealed class ResidentLauncherWindow : WidgetWindowBase
     {
         var template = new ControlTemplate(typeof(Button));
         var border = new FrameworkElementFactory(typeof(Border), "Frame");
-        border.SetValue(Border.CornerRadiusProperty, new CornerRadius(14));
+        border.SetValue(Border.CornerRadiusProperty, new CornerRadius(12));
         border.SetValue(Border.BackgroundProperty, Brushes.Transparent);
         border.SetBinding(Border.PaddingProperty, new Binding(nameof(Padding)) { RelativeSource = RelativeSource.TemplatedParent });
         border.SetValue(RenderTransformOriginProperty, new Point(0.5, 0.5));

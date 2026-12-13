@@ -71,7 +71,7 @@ public sealed partial class TopBarWindow
             Background = highContrast ? SystemColors.WindowBrush : FrozenBrush(flyoutPalette.Background),
             BorderBrush = highContrast ? SystemColors.WindowTextBrush : FrozenBrush(flyoutPalette.Border),
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(14),
+            CornerRadius = new CornerRadius(16),
             Padding = new Thickness(14, 10, 14, 12),
             Child = panel
         };

@@ -196,7 +196,7 @@ internal sealed partial class TimeTileView : Grid
             {
                 Margin = new Thickness(2, 4, 2, 0),
                 Padding = new Thickness(0, 3, 0, 3),
-                CornerRadius = new CornerRadius(10),
+                CornerRadius = new CornerRadius(8),
                 Child = number
             };
             if (today)

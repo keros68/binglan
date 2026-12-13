@@ -26,7 +26,7 @@
     </Window.Resources>
 
     <StackPanel Margin="24,20">
-        <TextBlock FontSize="18"
+        <TextBlock FontSize="19"
                    FontWeight="SemiBold"
                    Text="原来的桌面卡片暂未显示"/>
         <TextBlock Margin="0,8,0,0"

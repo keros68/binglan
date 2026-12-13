@@ -91,7 +91,7 @@ public partial class TopBarWindow
         var header = new DockPanel { Margin = new Thickness(4, 0, 4, 8) };
         var statusBadge = new Border
         {
-            CornerRadius = new CornerRadius(5),
+            CornerRadius = new CornerRadius(6),
             Padding = new Thickness(6, 2, 6, 2),
             Background = highContrast ? SystemColors.ControlBrush : FrozenBrush(flyoutPalette.BadgeBackground),
             Child = new TextBlock
@@ -447,7 +447,7 @@ public partial class TopBarWindow
 
                 var banner = new Border
                 {
-                    CornerRadius = new CornerRadius(7),
+                    CornerRadius = new CornerRadius(8),
                     Padding = new Thickness(10, 7, 10, 7),
                     Margin = new Thickness(0, 0, 0, 6),
                     Background = highContrast ? SystemColors.ControlBrush : FrozenBrush(flyoutPalette.BadgeBackground),
@@ -515,7 +515,7 @@ public partial class TopBarWindow
                     Text = $"自定义 {ScheduledShutdownRules.FormatDurationMinutes(_customShutdownMinutes)}",
                     Foreground = inkBrush,
                     Opacity = mutedOpacity,
-                    FontSize = 11.5,
+                    FontSize = 12,
                     HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
                     VerticalAlignment = VerticalAlignment.Center
                 };
@@ -667,7 +667,7 @@ public partial class TopBarWindow
             Content = text,
             Background = normalBg,
             Foreground = fg,
-            FontSize = 11.5,
+            FontSize = 12,
             FontWeight = emphasized ? FontWeights.SemiBold : FontWeights.Medium,
             BorderThickness = new Thickness(0),
             Cursor = Cursors.Hand,

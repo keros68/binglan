@@ -42,7 +42,7 @@
             <Setter Property="FontSize" Value="12"/>
         </Style>
     </Window.Resources>
-    <Border x:Name="SurfaceCard" Margin="10" Padding="12,8,12,10" CornerRadius="14" BorderThickness="1" SnapsToDevicePixels="True"
+    <Border x:Name="SurfaceCard" Margin="10" Padding="12,8,12,10" CornerRadius="16" BorderThickness="1" SnapsToDevicePixels="True"
             Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Edge}">
         <Border.Effect><DropShadowEffect ShadowDepth="2" BlurRadius="9" Opacity="0.22"/></Border.Effect>
         <Grid>
@@ -58,7 +58,7 @@
                         Foreground="{DynamicResource SoftInk}" Content="加载隐藏图标" Visibility="Collapsed"
                         ToolTip="加载时可能短暂展开 Windows 托盘" AutomationProperties.HelpText="加载时可能短暂展开 Windows 托盘"
                         AutomationProperties.Name="加载隐藏图标" Click="OnRetryHiddenIcons"/>
-                <TextBlock x:Name="PanelTitle" Text="系统托盘" Margin="5,0" FontSize="14" FontWeight="SemiBold" Background="Transparent"
+                <TextBlock x:Name="PanelTitle" Text="系统托盘" Margin="5,0" FontSize="15" FontWeight="SemiBold" Background="Transparent"
                            Foreground="{DynamicResource Ink}" VerticalAlignment="Stretch" Padding="0,5,0,0" MouseLeftButtonDown="OnHeaderDrag"/>
             </DockPanel>
             <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" MaxHeight="244" HorizontalScrollBarVisibility="Disabled" Focusable="False">

@@ -37,7 +37,7 @@ public sealed partial class TopBarWindow
         heading.Children.Add(date);
         var title = new TextBlock
         {
-            Text = "今日待办", FontSize = 16, FontWeight = FontWeights.SemiBold
+            Text = "今日待办", FontSize = 15, FontWeight = FontWeights.SemiBold
         };
         title.SetResourceReference(TextBlock.ForegroundProperty, "FloatingGlassInkBrush");
         heading.Children.Add(title);

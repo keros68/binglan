@@ -556,7 +556,7 @@ internal sealed class DockWindowPreviewWindow : Window
             Background = palette.CardFill,
             BorderBrush = palette.CardBorder,
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(7),
+            CornerRadius = new CornerRadius(8),
             Cursor = Cursors.Hand,
             Child = stack
         };
@@ -621,7 +621,7 @@ internal sealed class DockWindowPreviewWindow : Window
             {
                 Text = FormatWindowTitle(window),
                 Foreground = palette.Text,
-                FontSize = 12.5,
+                FontSize = 13,
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 VerticalAlignment = VerticalAlignment.Center
             });
@@ -880,7 +880,7 @@ internal sealed class DockWindowPreviewWindow : Window
         {
             Text = label,
             Foreground = palette.MutedText,
-            FontSize = 11.5,
+            FontSize = 12,
             TextAlignment = TextAlignment.Center,
             TextWrapping = TextWrapping.Wrap
         });

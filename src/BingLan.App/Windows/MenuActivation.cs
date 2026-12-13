@@ -132,7 +132,7 @@ internal sealed class NonActivatingPopupMenu
             Background = surfaceBrush,
             BorderBrush = borderBrush,
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(14),
+            CornerRadius = new CornerRadius(12),
             Padding = new Thickness(6),
             MinWidth = 188,
             SnapsToDevicePixels = true,

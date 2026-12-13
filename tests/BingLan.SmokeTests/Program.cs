@@ -194,6 +194,7 @@ Run("继承 RedirectionGuard 时的重新启动判定与命令行拼接", Redire
 Run("单实例再次启动唤醒设置与 Dock 自启动识别", SingleInstanceActivationTests.Run);
 Run("顶栏电源动作文案映射、能力判定与两步确认状态机", PowerActionTests.Run);
 Run("顶栏断网图标对齐、PDH CPU 采样与输入法 CapsLock 徽标修复", TopBarFixesTests.Run);
+Run("界面文字大小与圆角使用统一数值", UiScaleTests.Run);
 Run("文件收纳盒单盒整理范围、未设规则仅清理与启动延迟重探", FileBoxFixesTests.Run);
 Run("文件收纳盒重命名原文件：名称规则、磁盘改名、同名保护与映射跟随", OriginalFileRenameTests.Run);
 Run("本机文件搜索规则（Everything/Windows 索引与提示）与托盘双开/Defender 菜单放置规则", SearchAndTrayFixesTests.Run);
