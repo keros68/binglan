@@ -396,7 +396,7 @@ internal sealed class FullScreenWatcher : IDisposable
 
                 if (DockVacateRules.CoversMonitor(windowBounds, monitor.WorkingArea))
                 {
-                    knownGame ??= DockVacateRules.IsKnownGameExecutable(WindowCatalog.ExecutablePathOf(pid));
+                    knownGame ??= WindowsGameList.IsKnownGame(pid);
                     if (DockVacateRules.IsGameCoveringWorkArea(
                         coversWorkArea: true, isKnownGame: knownGame.Value, isToolOrOverlayWindow: false))
                     {
@@ -477,7 +477,7 @@ internal sealed class FullScreenWatcher : IDisposable
                 new PixelRect(info.WorkArea.Left, info.WorkArea.Top, info.WorkArea.Right, info.WorkArea.Bottom))
             && DockVacateRules.IsGameCoveringWorkArea(
                 coversWorkArea: true,
-                isKnownGame: DockVacateRules.IsKnownGameExecutable(WindowCatalog.ExecutablePathOf(processId)),
+                isKnownGame: WindowsGameList.IsKnownGame(processId),
                 isToolOrOverlayWindow: isToolOrOverlay);
     }
 

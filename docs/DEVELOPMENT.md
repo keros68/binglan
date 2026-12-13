@@ -162,7 +162,7 @@ $preview = .\scripts\Start-Preview.ps1 | Where-Object { $_ -is [System.Diagnosti
 - 在 Windows 10 和 11 上分别切换桌面与 Dock 的「显示秒」。检查 12/24 小时制、数字与指针表盘、顶栏月历和横竖 Dock。双屏混合缩放、全屏返回及 Explorer 重启后，确认时间与系统同步、数字完整，关闭开关后恢复原格式。
 - 在独占全屏和无边框游戏中沿屏幕底边连续点击，切出再切回，确认没有打开 Dock 应用。打开最近窗口后切入游戏，检查面板收起。对比开关前后空闲 CPU、工作集、GPU 和动画回调间隔。
 - 浏览器最大化时从顶边中间唤出顶栏，停留一秒，再快速移向关闭按钮。首次点击应送达浏览器。沿顶边移回后检查日历和音量。顶边空闲的测试机可运行 `dotnet run --project tests/BingLan.UiSmokeTests -c Release -- --topbar-reserved-flyout-tests`，测试会使用真实窗口和鼠标。
-- 运行 `dotnet run --project tests/BingLan.UiSmokeTests -c Release -- --fullscreen-hotkey-tests`，验证普通无边框窗口铺满工作区与真正全屏两种状态的区别，并检查快捷键不会抢走全屏焦点。仅铺满工作区时另行识别《英雄联盟》对局进程，不把同尺寸的普通软件统一视作游戏。
+- 运行 `dotnet run --project tests/BingLan.UiSmokeTests -c Release -- --fullscreen-hotkey-tests`，验证普通无边框窗口铺满工作区与真正全屏两种状态的区别，并检查快捷键不会抢走全屏焦点。仅铺满工作区时另行识别《英雄联盟》对局进程，以及 `HKCU\System\GameConfigStore` 中 Windows 记录的游戏（按完整路径匹配，后台读取，不上传也不保存）。不按商店安装目录判断，其中也有普通软件。
 - 分别测试微信与 QQ 音乐同时驻留、微信多账号、YY 最小化和关闭到托盘。核对目标窗口、歌词状态和进程数量。对旧版配置检查文件收纳盒新建入口及原文件路径。
 - Windows 10 和 11 上分别测试微信、TIM 的常显及折叠图标。关闭主窗口并确认仍在后台后，单击 Dock 应恢复原账号窗口。切换缩放、重启资源管理器后重复测试。
 - 双开微信，分别将两个账号置于前台后关闭到托盘，交换顺序复测。普通点击只恢复最近使用的账号，有消息提醒时只恢复对应账号。检查前台窗口和原有进程，确认没有新登录窗口。两个窗口都隐藏时启动冰蓝，检查无使用记录时可点选账号。覆盖顶栏关闭、Dock 智能隐藏、一个图标常显另一个折叠、两个图标都折叠和账号退出后重新登录。

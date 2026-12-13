@@ -145,10 +145,22 @@ public static class DockVacateRules
         coversWorkArea && isKnownGame && !isToolOrOverlayWindow;
 
     // Riot documents the in-game process separately from LeagueClient and its launcher.
-    // Keep this list limited to verified reports. Unknown games still use true-full-screen
-    // detection and the existing session game-mode control.
-    public static bool IsKnownGameExecutable(string? executablePath) =>
-        string.Equals(Path.GetFileName(executablePath), "League of Legends.exe", StringComparison.OrdinalIgnoreCase);
+    // Keep this name limited to verified reports. Other games come from Windows' own list by
+    // full path. Store folders are no evidence: they also hold ordinary tools. Unknown games
+    // still use true-full-screen detection and the existing session game-mode control.
+    public static bool IsKnownGameExecutable(string? executablePath, IReadOnlySet<string>? windowsGames = null) =>
+        !string.IsNullOrWhiteSpace(executablePath)
+        && (string.Equals(Path.GetFileName(executablePath), "League of Legends.exe", StringComparison.OrdinalIgnoreCase)
+            || windowsGames?.Contains(WindowGrouping.NormalizeExecutablePath(executablePath)) == true);
+
+    /// <summary>Full executable paths usable for an exact match; bare names and other files are dropped.</summary>
+    public static IReadOnlySet<string> GamePaths(IEnumerable<string?> recordedPaths) =>
+        recordedPaths
+            .Select(path => path?.Trim().Trim('"') ?? string.Empty)
+            .Where(Path.IsPathFullyQualified)
+            .Select(WindowGrouping.NormalizeExecutablePath)
+            .Where(path => path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// How long after the Dock appears from hiding its buttons ignore presses. A click aimed at

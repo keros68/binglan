@@ -5594,6 +5594,16 @@ static void TestGameGuards()
     Assert(!DockVacateRules.IsGameCoveringWorkArea(true, true, isToolOrOverlayWindow: true),
         "工具窗口或穿透覆盖层不能启用游戏工作区保护");
     Assert(!DockVacateRules.IsGameCoveringWorkArea(false, true, false), "游戏普通小窗口不启用工作区保护");
+
+    var recorded = DockVacateRules.GamePaths([@"F:\Games\Wow\_retail_\Wow.exe", "\"F:/Games/Dota 2/dota2.exe\"", null, " ", "Wow.exe", @"F:\Games\readme.txt"]);
+    AssertEqual(2, recorded.Count, "只保留可执行文件的记录");
+    Assert(DockVacateRules.IsKnownGameExecutable(@"f:\games\wow\_retail_\WOW.EXE", recorded), "Windows 记录过的游戏按完整路径识别，不分大小写");
+    Assert(DockVacateRules.IsKnownGameExecutable(@"F:\Games\Dota 2\dota2.exe", recorded), "带引号和斜杠的记录也能识别");
+    Assert(!DockVacateRules.IsKnownGameExecutable(@"D:\Tools\Wow.exe", recorded), "其他位置的同名程序不算游戏");
+    Assert(!DockVacateRules.IsKnownGameExecutable(@"F:\Steam\steamapps\common\Blender\blender.exe", recorded), "商店目录里的普通软件不算游戏");
+    Assert(!DockVacateRules.IsKnownGameExecutable(@"F:\Games\Wow\_retail_\Wow.exe"), "没有 Windows 记录时不认未知游戏");
+    Assert(DockVacateRules.IsKnownGameExecutable(game, recorded), "有 Windows 记录时仍识别英雄联盟");
+    Assert(!DockVacateRules.IsKnownGameExecutable(null, recorded), "读不到程序路径时不算游戏");
     Assert(DockVacateRules.IsTrueFullScreen(true, false, false, false),
         "未识别程序仍保留真正全屏保护");
     Assert(DockVacateRules.IgnoresPressAfterReveal(revealedAtTicks: 10_000, nowTicks: 10_150), "Dock 刚弹出时的按键不生效");
