@@ -64,6 +64,13 @@ Run("总览卡应用隐藏与隐藏系统工具偏好、持久化与主题隐私
 Run("启动面板多屏幕尺寸、缩放与竖屏自适应布局", TestLauncherLayoutBounds);
 Run("常驻总览卡：默认关闭、升级不开启、本机设置往返与图标裁边", ResidentLauncherTests.RunAll);
 Run("卡片按显示器排列记住位置", DisplayLayoutTests.TestPositionPerArrangement);
+Run("本机显示器身份、远程会话及工作区投影", DisplayProfileTests.Run);
+Run("同分辨率换屏不误用升级前的位置", DisplayProfileTests.LegacySameGeometry);
+Run("临时分辨率首次启动后恢复旧版高分屏位置", DisplayProfileTests.LegacyTemporaryResolution);
+Run("新屏从最近使用的本地屏幕继承位置", DisplayProfileTests.LastActiveDisplay);
+Run("独立桌面在本屏工作区内避让并保留精确位置", DisplayProfileTests.IndependentGather);
+Run("隐藏卡片调整尺寸使用所属显示器的缩放比例", DisplayProfileTests.HiddenCardSize);
+Run("预留屏幕边缘时调整卡片尺寸保留原位置", DisplayProfileTests.ReservedEdgeSize);
 Run("按排列记住的位置保存与 v21 迁移", DisplayLayoutTests.TestPersistenceAndMigration);
 Run("隐藏卡片重新显示时按工作区收拢越界位置", DisplayLayoutTests.TestResolveShownBounds);
 Run("圆角规则与 v1-v2 状态迁移", TestCornerRadiusMigration);

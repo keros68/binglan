@@ -391,6 +391,9 @@ internal static class Program
         Run("首次使用引导完成时应用设置，重开引导只应用改动", TestOnboardingWizard, failures);
         Run("开机启动受限时引导可完成，设置显示实际状态", TestStartupAccessFailure, failures);
         Run("卡片拖动吸附到相邻卡片且不会被系统吸附成半屏", () => SnapMoveTests.Run(ShowAndPump, Pump), failures);
+        Run("远程桌面与本机控制台的切换事件", DisplaySessionTests.TestConnectionReasons, failures);
+        Run("隐藏切屏后重新显示和信息卡刷新顺序", DisplaySessionTests.TestCardRecovery, failures);
+        Run("切屏期间修改尺寸保留目标屏位置和缩放", DisplaySessionTests.TestResizeDuringDisplayChange, failures);
         Run("显示器排列切换后卡片回到该排列下的位置", () => DisplayLayoutWindowTests.Run(ShowAndPump, Pump), failures);
         Run("多屏独立卡片方案、负Y混合DPI落点、跨屏迁移与热拔插彻底销毁", () => MultiScreenUiTests.Run(ShowAndPump, Pump), failures);
         Run("Dock 隐藏把手的窗口样式、拖动与显隐", () => DockHandleTests.Run(ShowAndPump, Pump), failures);
@@ -6504,6 +6507,20 @@ internal static class Program
             var afterReturn = new WindowPlacement();
             note.CopyPlacementTo(afterReturn);
             Assert(Math.Abs(afterReturn.Top - saved.Top) < 0.5, "回到原位后保存位置应与原位一致");
+
+            var layout = WindowScreenRecovery.CurrentLayout();
+            note.ApplyReservedEdges(rect => rect with { Top = rect.Top - 60, Bottom = rect.Bottom - 60 });
+            Pump();
+            var corner = note.DisplacedFrom(layout) ?? throw new InvalidOperationException("应保留避让前的矩形");
+            Assert(note.DisplacedFrom("另一种显示器排列") is null, "改尺寸不能借用旧排列的角点");
+            var resized = corner with { Right = corner.Right + 40 };
+            note.ApplyReservedEdges(rect => rect with { Top = rect.Top - 60, Bottom = rect.Bottom - 60 }, layout, resized);
+            Pump();
+            note.ApplyReservedEdges(rect => rect);
+            Pump();
+            GetWindowRect(handle, out var afterResize);
+            Assert(afterResize.Top == original.Top && afterResize.Left == original.Left
+                && afterResize.Right == resized.Right, "只改尺寸后解除避让应回到原角点并保持新宽度");
 
             // Another arrangement of monitors: the old pixel spot is dropped instead of
             // pulling the card back to coordinates of the previous arrangement.

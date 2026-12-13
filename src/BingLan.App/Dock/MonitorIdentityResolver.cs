@@ -54,7 +54,7 @@ internal sealed record MonitorHardwareInfo(
 
 /// <summary>
 /// Resolves stable hardware identities for connected monitors on demand.
-/// Never invokes <c>QueryDisplayConfig</c> on single-monitor systems or while multi-screen is disabled.
+/// Single-monitor systems use the device interface path without invoking <c>QueryDisplayConfig</c>.
 /// </summary>
 internal static class MonitorIdentityResolver
 {

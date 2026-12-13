@@ -316,9 +316,11 @@ public sealed class DockAttention
 
         if (item.LaunchTarget is { } target)
         {
-            if (DockPinRules.MatchesExecutablePath(target, candidateExecutablePath)
+            if (TrayAppProfile.SameInstallation(item.RunningTrayPath, candidateExecutablePath)
+                || DockPinRules.MatchesExecutablePath(target, candidateExecutablePath)
                 || (target.ExecutablePath is { } executablePath
-                    && TrayAppRevealRules.MatchesWeChatHelper(executablePath, candidateExecutablePath)))
+                    && (TrayAppProfile.SameInstallation(executablePath, candidateExecutablePath)
+                        || TrayAppProfile.MatchesHelper(executablePath, candidateExecutablePath))))
             {
                 return true;
             }
@@ -350,7 +352,8 @@ public sealed class DockAttention
                 }
 
                 if (DockQuitRules.MatchesExecutableOrVersionSibling(window.ExecutablePath, candidateExecutablePath)
-                    || TrayAppRevealRules.MatchesWeChatHelper(window.ExecutablePath, candidateExecutablePath))
+                    || TrayAppProfile.SameInstallation(window.ExecutablePath, candidateExecutablePath)
+                    || TrayAppProfile.MatchesHelper(window.ExecutablePath, candidateExecutablePath))
                 {
                     return true;
                 }

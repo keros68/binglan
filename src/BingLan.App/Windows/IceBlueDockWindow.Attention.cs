@@ -59,7 +59,7 @@ public partial class IceBlueDockWindow
         var title = new StringBuilder(256);
         DockNativeMethods.GetWindowTextW(window, title, title.Capacity);
         var processId = AttentionFlashRules.EffectiveProcessId(rawProcessId, executablePath);
-        var isNewProfileHelper = processId != 0 && TrayAppRevealRules.IsWeChatProfileHelper(executablePath)
+        var isNewProfileHelper = processId != 0 && TrayAppProfile.IsProfileHelper(executablePath)
             && !_attention.MarkedWindows.Contains(window);
         var changed = _attention.Flashed(
             window,
@@ -76,7 +76,7 @@ public partial class IceBlueDockWindow
     private async Task ResolveProfileHelperAttentionAsync(nint window, uint processId)
     {
         var (_, rootExecutable) = await Task.Run(() => WindowCommandService.ResolveInstanceInfo(processId));
-        if (!_closing && rootExecutable is not null && TrayAppRevealRules.IsWeChatExecutable(rootExecutable)
+        if (!_closing && rootExecutable is not null && TrayAppProfile.ForExecutable(rootExecutable) is not null
             && _attention.UpdateExecutablePath(window, processId, rootExecutable))
         {
             RefreshAttentionBadges();

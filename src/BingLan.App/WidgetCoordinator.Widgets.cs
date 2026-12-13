@@ -83,6 +83,8 @@ public sealed partial class WidgetCoordinator
                 .Select(entry => new DisplayLayoutPlacement
                 {
                     Layout = entry.Layout,
+                    IsAutomatic = entry.IsAutomatic,
+                    Source = entry.Source,
                     Left = entry.Left,
                     Top = entry.Top,
                     Right = entry.Right,
@@ -201,7 +203,7 @@ public sealed partial class WidgetCoordinator
             _desktopSurfaceWatcher.ScheduleCheck();
         };
         window.WidgetChanged += OnWindowStateChanged;
-        window.PlacementCommittedDuringRecovery += RememberUserPlacement;
+        window.PlacementCommitted += RememberUserPlacement;
         window.DragCompleted += OnWindowDragCompleted;
         window.Selected += selected =>
         {
@@ -410,7 +412,7 @@ public sealed partial class WidgetCoordinator
             return;
         }
 
-        var independent = ScreenProfileAccessor.IsMultiScreenEnabled(_state);
+        var independent = UsesPhysicalDesktops;
         var transitioning = independent && WindowScreenRecovery.IsLayoutTransitioning();
         if (transitioning)
         {
@@ -436,7 +438,7 @@ public sealed partial class WidgetCoordinator
             case NoteWidgetWindow note:
                 note.CaptureState();
                 break;
-            case InformationWidgetWindow information:
+            case InformationWidgetWindow information when information.IsVisible:
                 information.CaptureState();
                 if (information.ComponentKind is { } kind)
                 {

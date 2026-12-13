@@ -569,7 +569,8 @@ public static class ScreenProfileAccessor
             AppState state,
             (string? Key, PixelRect WorkArea, uint Dpi) source,
             (string? Key, PixelRect WorkArea, uint Dpi) target,
-            string? layoutKey = null)
+            string? layoutKey = null,
+            string? sourceLayoutKey = null)
     {
         ArgumentNullException.ThrowIfNull(state);
         if (MatchesScreen(source.Key, target.Key))
@@ -623,7 +624,7 @@ public static class ScreenProfileAccessor
             foreach (var component in copiedExperience.Components)
             {
                 var sourcePlacement = sourceExperience.GetComponent(component.Kind).Placement;
-                if (GetSourceCardBounds(sourcePlacement, source.WorkArea, source.Dpi, layoutKey) is not { } sourceBounds)
+                if (GetSourceCardBounds(sourcePlacement, source.WorkArea, source.Dpi, sourceLayoutKey ?? layoutKey) is not { } sourceBounds)
                 {
                     continue;
                 }
@@ -735,7 +736,7 @@ public static class ScreenProfileAccessor
         {
             todo.Placement.MonitorLocal = null;
         }
-        todo.Placement.DisplayLayouts = [];
+        DisplayLayoutRules.ClearLegacyPositions(todo.Placement);
         if (!string.IsNullOrEmpty(currentLayoutKey))
         {
             DisplayLayoutRules.Remember(todo.Placement, currentLayoutKey, targetPx);
@@ -797,7 +798,7 @@ public static class ScreenProfileAccessor
         {
             note.Placement.MonitorLocal = null;
         }
-        note.Placement.DisplayLayouts = [];
+        DisplayLayoutRules.ClearLegacyPositions(note.Placement);
         if (!string.IsNullOrEmpty(currentLayoutKey))
         {
             DisplayLayoutRules.Remember(note.Placement, currentLayoutKey, targetPx);
@@ -864,7 +865,7 @@ public static class ScreenProfileAccessor
         {
             box.Placement.MonitorLocal = null;
         }
-        box.Placement.DisplayLayouts = [];
+        DisplayLayoutRules.ClearLegacyPositions(box.Placement);
         if (!string.IsNullOrEmpty(currentLayoutKey))
         {
             DisplayLayoutRules.Remember(box.Placement, currentLayoutKey, targetPx);
@@ -1363,6 +1364,8 @@ public static class ScreenProfileAccessor
             .Select(entry => new DisplayLayoutPlacement
             {
                 Layout = entry.Layout,
+                IsAutomatic = entry.IsAutomatic,
+                Source = entry.Source,
                 Left = entry.Left,
                 Top = entry.Top,
                 Right = entry.Right,

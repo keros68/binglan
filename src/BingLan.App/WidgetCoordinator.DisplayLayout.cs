@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Threading;
 using BingLan.App.Dock;
+using BingLan.App.Interop;
 using BingLan.App.Services;
 using Microsoft.Win32;
 using BingLan.App.Windows;
@@ -68,29 +69,67 @@ public sealed partial class WidgetCoordinator
         OnDisplayLayoutChanged();
     }
 
+    private bool _displayDisconnected;
+    private bool _checkingDisplayIdentity;
+
+    // Two different monitors can expose identical geometry without a mode change.
+    // Coalesce device broadcasts and leave unrelated USB changes alone.
+    private void CheckDisplayIdentity()
+    {
+        if (_checkingDisplayIdentity || _isExiting || _displayDisconnected
+            || Application.Current?.Dispatcher is not { HasShutdownStarted: false } dispatcher) return;
+        _checkingDisplayIdentity = true;
+        dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, () =>
+        {
+            _checkingDisplayIdentity = false;
+            if (!_isExiting && !_displayDisconnected && _displayLayoutDebounceTimer?.IsEnabled != true
+                && WindowScreenRecovery.HasProfileChanged(ScreenProfileAccessor.IsMultiScreenEnabled(_state)))
+                OnDisplayLayoutChanged();
+        });
+    }
+
     private void OnSessionSwitch(object? sender, SessionSwitchEventArgs e)
     {
         if (_isExiting)
         {
             return;
         }
-        if (e.Reason is not (SessionSwitchReason.SessionLock or SessionSwitchReason.SessionUnlock))
+        var reason = e.Reason;
+        if (reason is not (SessionSwitchReason.SessionLock or SessionSwitchReason.SessionUnlock)
+            && !DisplaySession.IsConnecting(reason) && !DisplaySession.IsDisconnecting(reason))
         {
             return;
         }
 
-        var locked = e.Reason == SessionSwitchReason.SessionLock;
         var dispatcher = System.Windows.Application.Current?.Dispatcher;
         if (dispatcher is null || dispatcher.HasShutdownStarted)
         {
             return;
         }
+        if (reason != SessionSwitchReason.SessionLock)
+            WindowScreenRecovery.BeginLayoutChange();
         if (!dispatcher.CheckAccess())
         {
-            _ = dispatcher.BeginInvoke(() => ApplySessionLockState(locked));
+            _ = dispatcher.BeginInvoke(() => ApplyDisplaySession(reason));
             return;
         }
-        ApplySessionLockState(locked);
+        ApplyDisplaySession(reason);
+    }
+
+    private void ApplyDisplaySession(SessionSwitchReason reason)
+    {
+        if (_isExiting) return;
+        if (reason is SessionSwitchReason.SessionLock or SessionSwitchReason.SessionUnlock)
+            ApplySessionLockState(reason == SessionSwitchReason.SessionLock);
+        if (reason == SessionSwitchReason.SessionLock) return;
+        _displayDisconnected = DisplaySession.IsDisconnecting(reason);
+        if (_displayDisconnected)
+        {
+            _displayLayoutGeneration++;
+            _displayLayoutDebounceTimer?.Stop();
+            return;
+        }
+        OnDisplayLayoutChanged();
     }
 
     private void ApplySessionLockState(bool locked)
@@ -133,7 +172,9 @@ public sealed partial class WidgetCoordinator
         }
 
         _displayLayoutGeneration++;
-        _displayLayoutCandidate = WindowScreenRecovery.CurrentLayout();
+        if (_displayDisconnected) return;
+        _displayLayoutCandidate = WindowScreenRecovery.RefreshProfile(
+            ScreenProfileAccessor.IsMultiScreenEnabled(_state)).LayoutKey;
         _emptyLayoutRetries = 0;
         if (_displayLayoutDebounceTimer is null)
         {
@@ -204,7 +245,8 @@ public sealed partial class WidgetCoordinator
                     return;
                 }
 
-                var layout = WindowScreenRecovery.CurrentLayout();
+                var layout = WindowScreenRecovery.RefreshProfile(
+                    ScreenProfileAccessor.IsMultiScreenEnabled(_state)).LayoutKey;
                 if (layout != _displayLayoutCandidate)
                 {
                     // DPI and resolution can arrive in separate updates.
@@ -224,22 +266,7 @@ public sealed partial class WidgetCoordinator
                 _pendingDisplayLayoutSync = false;
 
                 HandleMultiScreenDisplayLayoutChanged();
-                UpdateLegacyRootNotice(allowAutoShow: true);
-                _topBar.Apply();
-                _dock.Apply();
-                RefreshInformationCardVisibility();
-                UpdateSamplingMode();
-                NotifyMultiScreenUiChanged();
-                if (!ScreenProfileAccessor.IsMultiScreenEnabled(_state))
-                {
-                    ApplyDisplayRecovery();
-                }
-                // A restored spot can sit under the taskbar or dock of this arrangement.
-                foreach (var window in _windows)
-                {
-                    window.ApplyReservedEdges(WindowScreenRecovery.ReservedEdgeTarget);
-                }
-                // Saving captures the cards again, now remembered for this arrangement.
+                ApplyCardReservedEdges(layout);
                 if (generation != _displayLayoutGeneration || !WindowScreenRecovery.SettleLayout(layout))
                 {
                     OnDisplayLayoutChanged();
@@ -253,8 +280,19 @@ public sealed partial class WidgetCoordinator
                 _edgeDock.InvalidateMonitors();
                 _edgeDock.ApplyAll();
                 _settingsWindow?.RefreshTaskbarSettings();
+                // A second hot-plug can arrive before the deferred save. Keep the
+                // source for the next projection in memory as soon as this one settles.
+                CaptureAll();
                 ScheduleSave();
             });
+    }
+
+    private void ApplyCardReservedEdges(string layout)
+    {
+        foreach (var window in _windows)
+        {
+            window.ApplyReservedEdges(WindowScreenRecovery.ReservedEdgeTarget, layout);
+        }
     }
 
     // Cards meet the arrangement of monitors now in use: ones that sat on it before go
@@ -262,21 +300,21 @@ public sealed partial class WidgetCoordinator
     // of the cards that already settled.
     private void ApplyDisplayRecovery()
     {
-        if (ScreenProfileAccessor.IsMultiScreenEnabled(_state))
+        if (UsesPhysicalDesktops)
         {
             foreach (var window in _windows.Where(window => !IsSecondaryWindow(window) && window.IsVisible))
             {
                 PlaceRootWindow(window);
             }
+            GatherIndependentCards();
             return;
         }
 
         var arrivals = new List<(Window Window, WindowPlacement? Placement)>();
         var settled = new List<WidgetWindowBase>();
-        bool TakesPart(WidgetWindowBase window) => window.IsVisible || _windowsHiddenFromTray.Contains(window);
         foreach (var window in _windows)
         {
-            if (IsSecondaryWindow(window))
+            if (!window.IsVisible || IsSecondaryWindow(window))
             {
                 continue;
             }
@@ -285,18 +323,11 @@ public sealed partial class WidgetCoordinator
             {
                 window.RestoreDisplayLayout();
                 WindowScreenRecovery.EnsureOnScreen(window);
-                if (TakesPart(window))
-                {
-                    settled.Add(window);
-                }
-            }
-            else if (TakesPart(window))
-            {
-                arrivals.Add((window, GetWindowPlacement(window)));
+                settled.Add(window);
             }
             else
             {
-                WindowScreenRecovery.EnsureOnScreen(window);
+                arrivals.Add((window, GetWindowPlacement(window)));
             }
         }
         WindowScreenRecovery.GatherOnArrival(arrivals, settled);

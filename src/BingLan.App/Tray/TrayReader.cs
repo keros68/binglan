@@ -421,34 +421,16 @@ internal static class TrayReader
         return new ChildReport($"0x{window:X}", Native.ClassName(window), Native.IsWindowVisible(window), children.ToArray(), accessibleCount, error);
     }
 
-    /// <summary>
-    /// Attempts to directly click the unique tray icon belonging to <paramref name="targetProcessIds"/>
-    /// (for example QQ or a specific flashing account in dual WeChat) using the native overflow when needed on Windows 10.
-    /// Re-verifies live process ownership before invoking, prepares silent taskbar input up-front when
-    /// full-hide is active, confirms a visible window actually appears (retrying once on a silent drop),
-    /// and returns <see langword="false"/> on ambiguity, unconfirmed wake, cancellation, or timeout so
-    /// callers cleanly fall back to the tray panel instead of leaving a dead click.
-    /// </summary>
-    internal static async Task<bool> TryInvokeUniqueByProcessIdsAsync(
-        IReadOnlySet<uint> targetProcessIds,
-        CancellationToken token = default,
-        bool confirmWindowShown = true,
-        WeChatTrayRequest? weChat = null)
+    // Both automatic and manual choices must verify the live button and confirm the window.
+    internal static async Task<bool> TryInvokeAppAsync(
+        TrayAppRequest request, TrayPanelEntry entry, IReadOnlySet<uint> targetProcessIds,
+        CancellationToken token, bool userSelected = false)
     {
-        if (targetProcessIds.Count == 0 || token.IsCancellationRequested)
-        {
-            return false;
-        }
+        if (targetProcessIds.Count == 0 || token.IsCancellationRequested) return false;
 
         try
         {
             var classic = Windows10TrayOverflow.IsSupported;
-            var matched = classic ? null : await ResolveTrayEntryAsync(targetProcessIds, weChat, token);
-            if ((!classic && matched is null) || token.IsCancellationRequested)
-            {
-                return false;
-            }
-
             // Enable hidden taskbar input up-front when full-hide is active so Attempt 1 never
             // fires into a disabled Shell_TrayWnd and silently drops the click while returning S_OK.
             using var hiddenInput = await Services.ShellSurfaceService.PrepareHiddenTaskbarInputAsync();
@@ -457,9 +439,7 @@ internal static class TrayReader
                 return false;
             }
 
-            var maxAttempts = confirmWindowShown
-                ? BingLan.Core.Dock.TrayAppRevealRules.DirectTrayWakeMaxAttempts
-                : 1;
+            const int maxAttempts = BingLan.Core.Dock.TrayAppRevealRules.DirectTrayWakeMaxAttempts;
             for (var attempt = 1; attempt <= maxAttempts; attempt++)
             {
                 if (token.IsCancellationRequested)
@@ -468,19 +448,14 @@ internal static class TrayReader
                 }
 
                 GrantForegroundPermission(targetProcessIds);
-                var entry = matched;
-                var result = entry is null
-                    ? await Windows10TrayOverflow.InvokeTargetAsync(targetProcessIds, token)
-                    : await InvokeAsync(entry.Identity, contextMenu: false, token,
-                        TrayPanelWindow.ActivateTrayAppAsync, entry, verify: (live, buttons) =>
-                            weChat?.Verify(entry, live, buttons, targetProcessIds)
-                                ?? TrayIconArtwork.VerifyEntryBelongsToProcesses(live, targetProcessIds))
-                        .WaitAsync(TimeSpan.FromSeconds(3), token);
+                var result = classic
+                    ? await Windows10TrayOverflow.InvokeTargetAsync(request, entry, targetProcessIds, token, userSelected)
+                    : await InvokeAsync(entry.Identity, cancellation: token, verify: (live, buttons) =>
+                        request.Verify(entry, live, buttons, targetProcessIds, userSelected));
                 if (result == "owner-changed") return false;
 
                 var invoked = result is "invoked" or "already-visible";
-                var needsWindow = confirmWindowShown || result == "already-visible";
-                var shownHandle = invoked && needsWindow
+                var shownHandle = invoked
                     ? await WaitForShownWindowAsync(
                         targetProcessIds,
                         BingLan.Core.Dock.TrayAppRevealRules.DirectTrayWakeConfirmTimeout,
@@ -489,7 +464,7 @@ internal static class TrayReader
 
                 if (BingLan.Core.Dock.TrayAppRevealRules.DidDirectTrayWakeSucceed(
                         invoked,
-                        verificationRequired: needsWindow,
+                        verificationRequired: true,
                         windowAppeared: shownHandle != 0))
                 {
                     if (shownHandle != 0)
@@ -517,19 +492,10 @@ internal static class TrayReader
                     else if (!invoked && result != "element-unavailable") return false;
                 }
                 await Task.Delay(BingLan.Core.Dock.TrayAppRevealRules.DirectTrayWakeRetryDelay, token);
-                if (confirmWindowShown
-                    && Dock.WindowCommandService.FindShownWindow(targetProcessIds) is var lateShown and not 0)
+                if (Dock.WindowCommandService.FindShownWindow(targetProcessIds) is var lateShown and not 0)
                 {
                     await Dock.WindowCommandService.EnsureRevealedWindowFocusedAsync(lateShown, token);
                     return true;
-                }
-                if (!classic && result is ("element-unavailable" or "invoke-unavailable"))
-                {
-                    matched = await ResolveTrayEntryAsync(targetProcessIds, weChat, token);
-                    if (matched is null)
-                    {
-                        return false;
-                    }
                 }
             }
 
@@ -539,32 +505,6 @@ internal static class TrayReader
         {
             return false;
         }
-    }
-
-    private static async Task<TrayPanelEntry?> ResolveTrayEntryAsync(
-        IReadOnlySet<uint> targetProcessIds,
-        WeChatTrayRequest? weChat,
-        CancellationToken token)
-    {
-        var entries = weChat is null
-            ? (await ReadSnapshotAsync().WaitAsync(TimeSpan.FromSeconds(2), token))?.Entries
-            : await weChat.ReadButtonsAsync(token);
-        if (entries is not { Length: > 0 } || token.IsCancellationRequested)
-        {
-            return null;
-        }
-
-        if (weChat?.Selection is { } selected)
-        {
-            return entries.FirstOrDefault(entry => entry.Identity == selected.Identity
-                && entry.OwnerProcessId == selected.OwnerProcessId && entry.Name == selected.Name
-                && entry.Source == selected.Source);
-        }
-        var candidates = entries
-            .Select((entry, index) => new BingLan.Core.TopBar.TrayAttentionCandidate(index, entry.OwnerProcessId, entry.ExecutablePath))
-            .ToArray();
-        var targetIndex = BingLan.Core.TopBar.TrayAttentionMatchRules.FindUniqueTargetIndex(candidates, targetProcessIds);
-        return targetIndex >= 0 ? entries[targetIndex] : null;
     }
 
     private static void GrantForegroundPermission(IReadOnlySet<uint> targetProcessIds)

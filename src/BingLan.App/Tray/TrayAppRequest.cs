@@ -1,0 +1,86 @@
+using BingLan.App.Dock;
+using BingLan.Core.Dock;
+using BingLan.Core.TopBar;
+
+namespace BingLan.App.Tray;
+
+/// <summary>One click, one set of tray candidates for both direct activation and the picker.</summary>
+internal sealed class TrayAppRequest(
+    TrayAppProfile profile, string executablePath, IReadOnlyList<ProcessHierarchyEntry> hierarchy, uint preferredPid)
+{
+    internal TrayAppProfile Profile => profile;
+    internal string ExecutablePath => executablePath;
+    internal IReadOnlyList<ProcessHierarchyEntry> Hierarchy => hierarchy;
+    internal TrayPanelEntry[] Buttons { get; private set; } = [];
+
+    internal async Task FindButtonsAsync(IReadOnlySet<uint>? target, CancellationToken token)
+    {
+        await ReadButtonsAsync(token);
+        // A classic hidden icon may have no rectangle until Explorer shows the overflow.
+        if (Windows10TrayOverflow.IsSupported && target is not null && UniqueButton(target) is null
+            && Buttons.Length < TrayAppRevealRules.CountRootInstances(hierarchy)
+            && await Windows10TrayOverflow.TryOpenAsync(token))
+            await ReadButtonsAsync(token);
+    }
+
+    private async Task ReadButtonsAsync(CancellationToken token)
+    {
+        // A timed-out UI Automation provider can still be running. Publish only a completed read.
+        TrayPanelEntry[] buttons = [];
+        try
+        {
+            var result = await TrayReader.RunActionAsync(cancellation =>
+            {
+                if (Windows10TrayOverflow.IsSupported)
+                    buttons = Windows10TrayOverflow.ReadAppButtons(this, cancellation);
+                else if (TrayReader.SelectSnapshotEntries(TrayReader.Read()) is { } live
+                    && !cancellation.IsCancellationRequested)
+                    buttons = TrayIconArtwork.ReadAppButtons(live, this);
+                return Task.FromResult("read");
+            }, token, TimeSpan.FromSeconds(2));
+            if (result == "read" && !token.IsCancellationRequested) Buttons = buttons;
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception exception) when (TrayAccessibleIcons.IsRecoverableAccessibilityFailure(exception)
+            || exception is System.Windows.Automation.ElementNotAvailableException) { }
+    }
+
+    internal TrayPanelEntry? UniqueButton(IReadOnlySet<uint> target) => Select(Buttons, target);
+
+    private TrayPanelEntry? Select(TrayPanelEntry[] buttons, IReadOnlySet<uint> target)
+    {
+        var candidates = buttons.Select((entry, index) =>
+            new TrayAttentionCandidate(index, entry.OwnerProcessId, entry.ExecutablePath)).ToArray();
+        var index = TrayAppRevealRules.SelectTrayButton(candidates, target, preferredPid);
+        return index >= 0 ? buttons[index] : null;
+    }
+
+    internal HashSet<uint> InstanceFor(TrayPanelEntry icon) =>
+        icon.OwnerProcessId != 0 ? TrayAppRevealRules.InstanceProcessIdsFor(hierarchy, icon.OwnerProcessId)
+            : hierarchy.Where(entry => entry.IsIdentityVerified).Select(entry => entry.ProcessId).ToHashSet();
+
+    internal bool HasSameInstances(uint owner)
+    {
+        var current = WindowCommandService.RunningProcessHierarchy(executablePath);
+        var roots = hierarchy.Where(entry => entry.ParentProcessId == 0).ToHashSet();
+        return roots.SetEquals(current.Where(entry => entry.ParentProcessId == 0))
+            && (owner == 0 || hierarchy.Any(entry => entry.ProcessId == owner && current.Contains(entry)));
+    }
+
+    internal bool Verify(TrayPanelEntry displayed, TrayEntry live, TrayEntry[] buttons,
+        IReadOnlySet<uint> target, bool userSelected)
+    {
+        // Explorer may recycle a button while the menu is open. Never switch to a sibling.
+        if (displayed.Source != live.Source || displayed.Name != live.Name
+            || !HasSameInstances(displayed.OwnerProcessId)) return false;
+        if (displayed.OwnerProcessId == 0 ? !userSelected : !target.Contains(displayed.OwnerProcessId)) return false;
+        var fresh = TrayIconArtwork.ReadAppButtons(buttons, this);
+        return VerifyButtons(displayed, fresh, target, userSelected);
+    }
+
+    internal bool VerifyButtons(TrayPanelEntry displayed, TrayPanelEntry[] fresh, IReadOnlySet<uint> target, bool userSelected)
+    {
+        return (userSelected || Select(fresh, target)?.Identity == displayed.Identity)
+            && fresh.Any(entry => entry.Identity == displayed.Identity && entry.OwnerProcessId == displayed.OwnerProcessId);
+    }
+}

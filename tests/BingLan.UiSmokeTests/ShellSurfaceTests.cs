@@ -481,7 +481,13 @@ internal static class ShellSurfaceTests
             pendingBattery = new TaskCompletionSource<TopBarBatterySnapshot>();
             environment.BatteryReadTask = pendingBattery.Task;
             button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            pumpUntil(() => menuField.GetValue(dock) is not null, "设备响应慢时应限时打开面板");
+            // The Dock refreshes its row on its own schedule, so a click can outlive its button.
+            state.ShowDesktopButton = true;
+            apply.Invoke(dock, [apps]);
+            state.ShowDesktopButton = false;
+            apply.Invoke(dock, [apps]);
+            Assert(!panel.Children.Contains(button), "测试应在等待期间重建按钮");
+            pumpUntil(() => menuField.GetValue(dock) is not null, "等待期间 Dock 重建按钮后仍应限时打开面板");
             var menu = menuField.GetValue(dock)!;
             var items = (StackPanel)menu.GetType().GetField("_itemsPanel", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .GetValue(menu)!;

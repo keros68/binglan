@@ -68,10 +68,13 @@ public sealed partial class WidgetCoordinator
         }
         _desktopRuntimeStarted = true;
         _cardRuntimeStarted = true;
+        WindowScreenRecovery.BeginLayoutChange();
+        var startupLayout = WindowScreenRecovery.RefreshProfile(ScreenProfileAccessor.IsMultiScreenEnabled(_state)).LayoutKey;
         EnsureUnclaimedDesktopBox();
         SyncMultiScreenRuntime();
         ApplyDisplayRecovery();
-        WindowScreenRecovery.SettleLayout();
+        if (!WindowScreenRecovery.SettleLayout(startupLayout))
+            OnDisplayLayoutChanged();
         // Catches offline deletions and populates the desktop view before live watcher updates.
         ApplyFileBoxAutomation();
         var startupTask = StartShellModulesAsync();
@@ -88,6 +91,7 @@ public sealed partial class WidgetCoordinator
         SyncGlobalHotkeys();
         // Display changes re-present the dock and cards, so they are only watched once the desktop runs.
         SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
+        _trayIcon.DeviceNodesChanged += CheckDisplayIdentity;
         SystemEvents.SessionSwitch += OnSessionSwitch;
         WindowScreenRecovery.LayoutChanged += OnDisplayLayoutChanged;
         var saved = TrySaveNow();

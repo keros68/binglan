@@ -89,12 +89,24 @@ public partial class IceBlueDockWindow
 
     private void ReportCommandResult(WindowCommandResult result) => ReportCommandResultWithAnchor(result, anchor: null);
 
-    private void ReportCommandResultWithAnchor(WindowCommandResult result, UIElement? anchor)
+    private void ReportCommandResultWithAnchor(WindowCommandResult result, UIElement? anchor,
+        IReadOnlySet<uint>? attentionPids = null)
     {
-        if (!result.Succeeded && result.OpenTrayRecommended
-            && TryOpenTrayForApplication?.Invoke(_appBar?.Monitor?.MonitorHandle ?? 0) == true)
+        if (!result.Succeeded && result.OpenTrayRecommended)
         {
-            return;
+            var monitorHandle = _appBar?.Monitor?.MonitorHandle ?? 0;
+            var targets = result.DirectTrayProcessIds ?? attentionPids;
+            var opened = targets is { Count: > 0 } && TryOpenTrayWithAttention is { } openForAccount
+                ? openForAccount(monitorHandle, targets)
+                : TryOpenTrayForApplication?.Invoke(monitorHandle) == true;
+            if (opened) return;
+            // The Dock can host its own panel even when the top bar is disabled.
+            if (TopBarWindow.CanShowTrayPanel && anchor is System.Windows.Controls.Button { IsLoaded: true } button
+                && ControlCenterServices is { } services && _appBar?.Monitor is not null)
+            {
+                OpenTraySurface(button, services);
+                if (_trayPanel is { IsVisible: true }) return;
+            }
         }
         ReportWithAnchor(result, anchor);
     }

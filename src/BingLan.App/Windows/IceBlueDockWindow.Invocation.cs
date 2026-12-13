@@ -107,7 +107,7 @@ public partial class IceBlueDockWindow
             var targetPin = launchTarget ?? CreateTransientRevealPin(item, latest.ExecutablePath, displayName);
             if (targetPin is not null)
             {
-                await RevealOrLaunchWithAttentionAsync(item.Key, targetPin, latest, latestInstancePids, anchor, generation, cancellationToken);
+                await RevealFromDockAsync(item, targetPin, anchor, generation, cancellationToken, latest, latestInstancePids);
             }
             else
             {
@@ -194,56 +194,31 @@ public partial class IceBlueDockWindow
             return;
         }
 
-        // A second click while the same invocation is still raising a tray app is ignored;
-        // a newer generation supersedes any previous cancelled wake cleanly.
-        if (_revealPending && _revealPendingGeneration == generation)
-        {
-            return;
-        }
+        await RevealFromDockAsync(item, launchTarget, anchor, generation, cancellationToken);
+    }
 
+    private async Task RevealFromDockAsync(DockItem item, DockPinnedApp app, UIElement? anchor, int generation,
+        CancellationToken token, AttentionEntry? attention = null, IReadOnlySet<uint>? attentionPids = null)
+    {
+        if (_revealPending && _revealPendingGeneration == generation) return;
         _revealPending = true;
         _revealPendingGeneration = generation;
         _revealPendingItemKey = item.Key;
-        _revealPendingKey = launchTarget.ExecutablePath;
-        NoteDockLaunch(launchTarget);
+        _revealPendingKey = app.ExecutablePath;
+        NoteDockLaunch(app);
         try
         {
-            var revealResult = await WindowCommandService.RevealOrLaunchAsync(
-                launchTarget,
-                launchCooldown: _launchCooldown,
-                cancellationToken: cancellationToken,
-                recentWeChat: _runtime.RecentWeChat);
-            if (!IsInvocationCurrent(generation)
-                || await TryShowWeChatChoicesAsync(revealResult, anchor, generation, cancellationToken))
-            {
-                return;
-            }
-            if (!revealResult.Succeeded && revealResult.OpenTrayRecommended
-                && revealResult.DirectTrayProcessIds is { Count: > 0 } directTrayPids)
-            {
-                var targetExe = System.IO.Path.GetFileName(launchTarget.ExecutablePath) ?? "app";
-                var monitorHandle = _appBar?.Monitor?.MonitorHandle ?? 0;
-                if ((TryOpenTrayWithAttention?.Invoke(monitorHandle, directTrayPids)
-                        ?? TryOpenTrayForApplication?.Invoke(monitorHandle)) == true)
-                {
-                    Services.RuntimeDiagnostics.Record(
-                        "Dock.Wake",
-                        $"target={targetExe} path=OpenTrayPanel pids={directTrayPids.Count}");
-                    return;
-                }
-            }
-            else if (!revealResult.Succeeded)
-            {
-                var targetExe = System.IO.Path.GetFileName(launchTarget.ExecutablePath) ?? "app";
-                Services.RuntimeDiagnostics.Record(
-                    "Dock.Wake",
-                    $"target={targetExe} path=RevealOrLaunch result=failed openTray={revealResult.OpenTrayRecommended} elevation={revealResult.BlockedByElevation}");
-            }
-            if (!IsInvocationCurrent(generation))
-            {
-                return;
-            }
-            ReportCommandResultWithAnchor(revealResult, anchor);
+            var result = await WindowCommandService.RevealOrLaunchAsync(app,
+                preferredProcessId: attention?.ProcessId, launchCooldown: _launchCooldown,
+                cancellationToken: token, recentApps: _runtime.RecentApps, runningTrayPath: item.RunningTrayPath);
+            if (!IsInvocationCurrent(generation)) return;
+            if (result.NoLiveWindows && attention is { } expired && _attention.Discard(expired))
+                RefreshAttentionBadges();
+
+            if (result.TrayChoices is { } choices)
+                ShowTrayChoices(choices, anchor);
+            else
+                ReportCommandResultWithAnchor(result, anchor, attentionPids);
         }
         finally
         {
@@ -256,57 +231,37 @@ public partial class IceBlueDockWindow
         }
     }
 
-    private async Task<bool> TryShowWeChatChoicesAsync(
-        WindowCommandResult result, UIElement? anchor, int generation, CancellationToken token)
+    private void ShowTrayChoices(TrayAppRequest request, UIElement? anchor)
     {
-        if (result.WeChatTray is not { } request || !TopBarWindow.CanShowTrayPanel) return false;
-        TrayPanelEntry[] icons;
-        try
-        {
-            icons = await request.ReadButtonsAsync(token);
-        }
-        catch (OperationCanceledException) { return true; }
-        if (!IsInvocationCurrent(generation)) return true;
-
-        if (icons.Length == 0 || icons.Length < TrayAppRevealRules.CountRootInstances(request.Hierarchy))
-        {
-            // A newly started Explorer may not have populated the hidden icons yet.
-            // The Dock's tray panel can request them even when the top bar is off.
-            if (anchor is System.Windows.Controls.Button { IsLoaded: true } button
-                && ControlCenterServices is { } services && _appBar?.Monitor is not null)
-            {
-                OpenTraySurface(button, services);
-                return _trayPanel is { IsVisible: true };
-            }
-            return false;
-        }
-
         _windowPreview.Close();
         var menu = anchor is { IsVisible: true }
             ? CreateMenu(anchor, InwardMenuPlacement(CurrentEdge))
             : CreateMenu();
-        for (var i = 0; i < icons.Length; i++)
+        for (var i = 0; i < request.Buttons.Length; i++)
         {
-            var icon = icons[i];
-            var location = icon.Source == "taskbar" ? "任务栏" : "隐藏图标";
-            menu.AddItem($"微信 {i + 1}（{location}）",
-                () => _ = OpenWeChatChoiceAsync(request, icon, anchor));
+            var icon = request.Buttons[i];
+            var location = icon.Source switch
+            {
+                "taskbar" => "（任务栏）",
+                "existing-overflow" => "（隐藏图标）",
+                _ => string.Empty
+            };
+            menu.AddItem($"{request.Profile.DisplayName} {i + 1}{location}",
+                () => _ = OpenTrayChoiceAsync(request, icon, anchor));
         }
         menu.IsOpen = true;
-        return true;
     }
 
-    private async Task OpenWeChatChoiceAsync(WeChatTrayRequest request, TrayPanelEntry icon, UIElement? anchor)
+    private async Task OpenTrayChoiceAsync(TrayAppRequest request, TrayPanelEntry icon, UIElement? anchor)
     {
         if (_closing) return;
         var (generation, token) = BeginInvocation();
-        var pids = icon.OwnerProcessId != 0
-            ? TrayAppRevealRules.InstanceProcessIdsFor(request.Hierarchy, icon.OwnerProcessId)
-            : request.Hierarchy.Where(entry => entry.IsIdentityVerified).Select(entry => entry.ProcessId).ToHashSet();
-        var woke = await TrayReader.TryInvokeUniqueByProcessIdsAsync(pids, token,
-            weChat: request with { Selection = icon });
-        if (IsInvocationCurrent(generation) && !woke)
-            ReportCommandResultWithAnchor(WindowCommandResult.TrayRevealFailed("微信"), anchor);
+        var pids = request.InstanceFor(icon);
+        var woke = await TrayReader.TryInvokeAppAsync(request, icon, pids, token, userSelected: true);
+        if (!IsInvocationCurrent(generation) || woke) return;
+        if (Windows10TrayOverflow.IsSupported && await Windows10TrayOverflow.TryOpenAsync(token)) return;
+        if (IsInvocationCurrent(generation))
+            ReportCommandResultWithAnchor(WindowCommandResult.TrayRevealFailed(request.Profile.DisplayName, pids), anchor);
     }
 
     private (int Generation, CancellationToken Token) BeginInvocation()
@@ -420,72 +375,6 @@ public partial class IceBlueDockWindow
         }
         NativeMethods.GetWindowThreadProcessId(entry.Window, out var livePid);
         return livePid != 0 && (entry.ProcessId == 0 || entry.ProcessId == livePid);
-    }
-
-    private async Task RevealOrLaunchWithAttentionAsync(
-        string itemKey,
-        DockPinnedApp targetPin,
-        AttentionEntry latest,
-        IReadOnlySet<uint> instanceProcessIds,
-        UIElement? anchor,
-        int generation,
-        CancellationToken cancellationToken)
-    {
-        if (_revealPending && _revealPendingGeneration == generation)
-        {
-            return;
-        }
-
-        _revealPending = true;
-        _revealPendingGeneration = generation;
-        _revealPendingItemKey = itemKey;
-        _revealPendingKey = targetPin.ExecutablePath;
-        NoteDockLaunch(targetPin);
-        try
-        {
-            var result = await WindowCommandService.RevealOrLaunchAsync(
-                targetPin,
-                preferredProcessId: latest.ProcessId != 0 ? latest.ProcessId : null,
-                launchCooldown: _launchCooldown,
-                cancellationToken: cancellationToken);
-            if (result.NoLiveWindows && _attention.Discard(latest))
-            {
-                RefreshAttentionBadges();
-            }
-            if (!IsInvocationCurrent(generation)
-                || await TryShowWeChatChoicesAsync(result, anchor, generation, cancellationToken))
-            {
-                return;
-            }
-            if (!result.Succeeded && result.OpenTrayRecommended)
-            {
-                var targetExe = System.IO.Path.GetFileName(targetPin.ExecutablePath) ?? "app";
-                var attentionPids = new HashSet<uint>(instanceProcessIds);
-                if (latest.ProcessId != 0) attentionPids.Add(latest.ProcessId);
-                var monitorHandle = _appBar?.Monitor?.MonitorHandle ?? 0;
-                if ((TryOpenTrayWithAttention?.Invoke(monitorHandle, attentionPids)
-                        ?? TryOpenTrayForApplication?.Invoke(monitorHandle)) == true)
-                {
-                    Services.RuntimeDiagnostics.Record(
-                        "Dock.Wake",
-                        $"target={targetExe} path=OpenTrayPanel pids={attentionPids.Count}");
-                    return;
-                }
-                Services.RuntimeDiagnostics.Record(
-                    "Dock.Wake",
-                    $"target={targetExe} path=AttentionFallback result=failed");
-            }
-            ReportCommandResultWithAnchor(result, anchor);
-        }
-        finally
-        {
-            if (_revealPendingGeneration == generation)
-            {
-                _revealPending = false;
-                _revealPendingItemKey = null;
-                _revealPendingKey = null;
-            }
-        }
     }
 
     private static DockPinnedApp? CreateTransientRevealPin(

@@ -104,22 +104,42 @@ internal static class DisplayLayoutWindowTests
             {
                 throw new InvalidOperationException("窗口恢复完成后应重新允许保存用户调整");
             }
+            window.HideFromApp();
+            var hidden = new WindowPlacement { Left = -1, Top = -1 };
+            window.CopyPlacementTo(hidden);
+            if (hidden.DisplayLayouts.Count != 0 || hidden.Left != -1 || hidden.Top != -1)
+                throw new InvalidOperationException("隐藏窗口的旧坐标不能成为新屏幕的首个位置");
+            window.Show();
+            pump();
+            var guarded = new WindowPlacement();
+            WindowScreenRecovery.ArrangeCards(() => window.CopyPlacementTo(guarded), () => window.CopyPlacementTo(guarded));
+            if (guarded.DisplayLayouts.Count != 0)
+                throw new InvalidOperationException("恢复显示和统一避让完成前不得保存中间坐标");
+            window.CopyPlacementTo(guarded);
+            if (!DisplayLayoutRules.TryRecall(guarded, layout, out _))
+                throw new InvalidOperationException("恢复显示后应重新允许保存布局");
             SetWindowPos(handle, 0, home.Left + 20, home.Top, 0, 0, SwpNoSize | SwpNoZOrder | SwpNoActivate);
             pump();
             window.CaptureState();
-            if (!DisplayLayoutRules.TryRecall(state.Placement, layout, out remembered) || remembered.Left != home.Left + 20)
+            if (!DisplayLayoutRules.TryRecall(state.Placement, layout, out remembered) || remembered.Left != home.Left)
             {
-                throw new InvalidOperationException("恢复后的新位置应能正常写入当前排列");
+                throw new InvalidOperationException("布局稳定后系统再次移动窗口也不能覆盖用户原位");
             }
 
+            var committed = new List<string>();
+            window.PlacementCommitted += (_, key) => committed.Add(key);
+            if (!window.BeginDrag(500, 400)) throw new InvalidOperationException("稳定后应允许拖动卡片");
+            window.DragTo(542, 412);
+            window.EndDrag(committed: true);
+            if (!committed.SequenceEqual([layout]))
+                throw new InvalidOperationException("用户在稳定桌面上松手后应提交当前卡片的位置");
+            committed.Clear();
             WindowScreenRecovery.BeginLayoutChange();
             WindowScreenRecovery.WaitForMonitors();
             window.CaptureState();
             window.CaptureState();
             if (raised != 2 || !WindowScreenRecovery.IsLayoutTransitioning())
                 throw new InvalidOperationException("显示器重新出现时应仅重新调度一次恢复，恢复前仍保护布局");
-            var committed = new List<string>();
-            window.PlacementCommittedDuringRecovery += (_, key) => committed.Add(key);
             foreach (var commit in new[] { false, true })
             {
                 if (!window.BeginDrag(500, 400)) throw new InvalidOperationException("应允许在恢复延后期间拖动卡片");

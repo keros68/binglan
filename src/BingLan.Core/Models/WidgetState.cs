@@ -70,10 +70,18 @@ public sealed class MonitorLocalPlacement
     public Dictionary<string, JsonElement>? ExtensionData { get; set; }
 }
 
+/// <summary>The work area at the time the card was placed, in physical pixels.</summary>
+public sealed record DisplayLayoutSource(string ScreenId, int Left, int Top, int Right, int Bottom, uint Dpi);
+
 /// <summary>The card's bounds, in physical pixels, on one arrangement of monitors.</summary>
 public sealed class DisplayLayoutPlacement
 {
     public string Layout { get; set; } = string.Empty;
+    // An initial capture may still be followed by a matching pre-upgrade resolution.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IsAutomatic { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DisplayLayoutSource? Source { get; set; }
     public int Left { get; set; }
     public int Top { get; set; }
     public int Right { get; set; }

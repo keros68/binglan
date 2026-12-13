@@ -11,9 +11,15 @@ namespace BingLan.App.Windows;
 
 public partial class WidgetWindowBase
 {
+    // Resizing in settings changes the size at the user's corner, even while a
+    // reserved edge holds the visible window somewhere else.
+    internal BingLan.Core.Dock.PixelRect? DisplacedFrom(string layout) =>
+        IsVisible && WindowState == WindowState.Normal && _displacedLayout == layout ? _displacedFrom : null;
+
     internal void ApplyReservedEdges(
         Func<BingLan.Core.Dock.PixelRect, BingLan.Core.Dock.PixelRect?> targetFor,
-        string? layout = null)
+        string? layout = null,
+        BingLan.Core.Dock.PixelRect? editedBounds = null)
     {
         if (!KeepDragOutOfReservedEdges)
         {
@@ -38,7 +44,7 @@ public partial class WidgetWindowBase
         }
 
         var current = new BingLan.Core.Dock.PixelRect(native.Left, native.Top, native.Right, native.Bottom);
-        var wanted = _displacedFrom ?? current;
+        var wanted = editedBounds ?? _displacedFrom ?? current;
         var resolvedTarget = PreferClampHeightAtBottomEdge
             && targetFor.Target is null
             && targetFor.Method == ReservedEdgeTargetMethod
@@ -75,6 +81,7 @@ public partial class WidgetWindowBase
             }
         }
         _displacedFrom = target == wanted ? null : wanted;
+        _displacedTo = target;
         _displacedLayout = _displacedFrom is null ? null : layout;
     }
 

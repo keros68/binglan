@@ -500,54 +500,28 @@ internal static class TrayIconArtwork
         return (0, null);
     }
 
-    internal static bool VerifyEntryBelongsToProcesses(TrayEntry entry, IReadOnlySet<uint> targetProcessIds)
-    {
-        if (targetProcessIds.Count == 0) return false;
-        if (entry.Registration is { ProcessId: > 0 } registered)
-        {
-            return targetProcessIds.Contains(registered.ProcessId);
-        }
-        try
-        {
-            var snapshots = ReadSnapshots();
-            var running = ReadRunningProcesses(snapshots);
-            var located = LocateRegisteredIcons(snapshots, running);
-            var matches = MatchLocatedForEntry(entry, located);
-            if (matches.Length == 0 && entry.Source == "existing-overflow")
-            {
-                var firstLine = Normalize(FirstLine(entry.Name));
-                matches = ResolveCachedOverflowMatches(entry, firstLine, located, taskbarClaimedRegistrationKeys: null);
-            }
-            var (pid, _) = ResolveUniqueOwnerIdentity(entry, matches, owner: null);
-            return pid != 0 && targetProcessIds.Contains(pid);
-        }
-        catch (Exception exception) when (IsReadFailure(exception))
-        {
-            return false;
-        }
-    }
-
     // A wake needs live buttons and registrations only. Avoid reading unrelated application
     // artwork, shortcuts and aliases on the click path.
-    internal static TrayPanelEntry[] ReadWeChatButtons(IReadOnlyList<TrayEntry> entries, WeChatTrayRequest request)
+    internal static TrayPanelEntry[] ReadAppButtons(IReadOnlyList<TrayEntry> entries, TrayAppRequest request)
     {
         try
         {
-            var snapshots = ReadSnapshots().Where(icon => TrayAppRevealRules.IsWeChatExecutable(icon.Path)).ToArray();
+            var snapshots = ReadSnapshots().Where(icon => TrayAppProfile.ForExecutable(icon.Path) == request.Profile).ToArray();
             var located = LocateRegisteredIcons(snapshots, ReadRunningProcesses(snapshots));
             var sameInstallation = located.Count > 0 && located.All(icon =>
-                DockQuitRules.MatchesExecutableOrVersionSibling(request.ExecutablePath, icon.Icon.Path));
+                TrayAppProfile.SameInstallation(request.ExecutablePath, icon.Icon.Path));
             var buttons = new List<TrayPanelEntry>();
+            var overflowVisible = entries.Count > 0 && TrayReader.IsVisibleOverflowWindow(entries[0].ExplorerProcessId);
             foreach (var button in entries)
             {
-                var matches = button.Source == "existing-overflow" && !TrayReader.IsVisibleOverflowWindow(button.ExplorerProcessId)
+                var matches = button.Source == "existing-overflow" && !overflowVisible
                     ? [] : MatchLocatedForEntry(button, located);
                 if (matches.Length == 0 && button.Source == "existing-overflow")
                     matches = ResolveCachedOverflowMatches(button, Normalize(FirstLine(button.Name)), located, null);
                 var (pid, _) = ResolveUniqueOwnerIdentity(button, matches, owner: null);
                 if (pid != 0
                     ? !request.Hierarchy.Any(entry => entry.IsIdentityVerified && entry.ProcessId == pid)
-                    : !sameInstallation || !TrayAppRevealRules.IsWeChatTrayLabel(button.Name))
+                    : !sameInstallation || !request.Profile.MatchesTrayLabel(button.Name))
                     continue;
                 buttons.Add(new TrayPanelEntry(button.Identity, button.Name, button.Source, null,
                     OwnerProcessId: pid, ExecutablePath: request.ExecutablePath));
@@ -556,7 +530,7 @@ internal static class TrayIconArtwork
             {
                 var owners = located.DistinctBy(icon => icon.RegistrationKey).Select(icon => icon.ProcessId).ToArray();
                 var siblings = buttons.Where(button => button.OwnerProcessId != 0).Select(button => button.OwnerProcessId).ToArray();
-                var remaining = TrayAppRevealRules.RemainingWeChatOwner(request.Hierarchy, owners, siblings);
+                var remaining = TrayAppRevealRules.RemainingOwner(request.Hierarchy, owners, siblings);
                 var index = buttons.FindIndex(button => button.OwnerProcessId == 0);
                 buttons[index] = buttons[index] with { OwnerProcessId = remaining };
             }
@@ -1124,10 +1098,11 @@ internal static class TrayIconArtwork
         try { displayName = FileVersionInfo.GetVersionInfo(icon.Path).ProductName?.Trim(); }
         catch (Exception ex) when (IsReadFailure(ex) || ex is System.ComponentModel.Win32Exception) { }
         if (string.IsNullOrWhiteSpace(displayName)) displayName = icon.Application;
-        if (displayName.Equals("Feishu", StringComparison.OrdinalIgnoreCase)) displayName = "飞书";
+        var app = TrayAppProfile.ForExecutable(icon.Path);
+        if (app?.MatchesTrayLabel(displayName) == true) displayName = app.DisplayName;
         var owner = matchingLocations is [var match] && match.Owner != 0 && match.ProcessId != 0
             && icon.Uid is { } uid && icon.Tooltip.Length == 0
-            && icon.Application.Equals("Feishu", StringComparison.OrdinalIgnoreCase)
+            && app?.MainWindowClass is not null
             ? new TrayActivationOwner(match.Owner, match.ProcessId, uid, icon.Path) : null;
         var resolvedPid = owner?.ProcessId ?? (matchingLocations is [var onlyMatch] ? onlyMatch.ProcessId : 0u);
         var bytes = readPng(icon).Bytes;

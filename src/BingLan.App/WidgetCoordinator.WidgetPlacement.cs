@@ -53,6 +53,7 @@ public sealed partial class WidgetCoordinator
         foreach (var (kind, placement) in PresetPlacements(preset))
         {
             DisplayLayoutRules.ApplyPresetPlacement(_state.DesktopExperience.GetComponent(kind), placement, layout);
+            WindowScreenRecovery.CommitEditedPlacement(placement);
         }
         if (_state.TodoWidgets.FirstOrDefault(item => ScreenProfileAccessor.IsPrimary(item.ScreenKey)) is { } todo)
         {
@@ -83,6 +84,8 @@ public sealed partial class WidgetCoordinator
         {
             DisplayLayoutRules.ApplyPresetPlacement(_state.DesktopExperience.GetComponent(componentKind),
                 preset, layoutKey ?? WindowScreenRecovery.CurrentLayout());
+            if (rootMonitor is null)
+                WindowScreenRecovery.CommitEditedPlacement(preset);
             if (componentKind == DesktopComponentKind.Todo
                 && _state.TodoWidgets.FirstOrDefault(item => ScreenProfileAccessor.IsPrimary(item.ScreenKey)) is { } todo)
             {
@@ -133,12 +136,12 @@ public sealed partial class WidgetCoordinator
                 {
                     using (targetWindow.SuppressPlacementCapture())
                     {
-                        MultiScreenHost.ApplyPhysicalBounds(targetWindow, bounds, target.Dpi, targetPlacement, layoutKey, target.WorkingArea);
+                        MultiScreenHost.ApplyPhysicalBounds(targetWindow, bounds, target.Dpi, targetPlacement, layoutKey, target.WorkingArea, userInitiated: true);
                     }
                 }
                 else
                 {
-                    MultiScreenHost.RecordPlacementFromPhysicalBounds(targetPlacement, bounds, target.Dpi, layoutKey, target.WorkingArea);
+                    MultiScreenHost.RecordPlacementFromPhysicalBounds(targetPlacement, bounds, target.Dpi, layoutKey, target.WorkingArea, userInitiated: true);
                 }
             }
             else
@@ -147,6 +150,7 @@ public sealed partial class WidgetCoordinator
                 targetPlacement.Top = area.Top + defaultTop;
                 targetPlacement.Width = widthDip;
                 targetPlacement.Height = heightDip;
+                WindowScreenRecovery.CommitEditedPlacement(targetPlacement);
                 targetWindow?.ApplyPlacement(targetPlacement, targetWindow.IsWidgetLocked);
             }
             SaveNow();
@@ -172,13 +176,14 @@ public sealed partial class WidgetCoordinator
                 placement.Width, placement.Height, targetOther.WorkingArea, targetOther.Dpi);
             using (window.SuppressPlacementCapture())
             {
-                MultiScreenHost.ApplyPhysicalBounds(window, bounds, targetOther.Dpi, placement, layoutKey, targetOther.WorkingArea);
+                MultiScreenHost.ApplyPhysicalBounds(window, bounds, targetOther.Dpi, placement, layoutKey, targetOther.WorkingArea, userInitiated: true);
             }
         }
         else
         {
             placement.Left = area.Left + defaultLeftOther;
             placement.Top = area.Top + defaultTopOther;
+            WindowScreenRecovery.CommitEditedPlacement(placement);
             window.ApplyPlacement(placement, window.IsWidgetLocked);
         }
         SaveNow();

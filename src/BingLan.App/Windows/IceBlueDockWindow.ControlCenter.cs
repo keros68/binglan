@@ -28,6 +28,7 @@ public partial class IceBlueDockWindow
 
     private long _controlCenterClosedAt;
     private int? _controlCenterOpening;
+    private Button? _controlCenterButton;
     private NonActivatingPopupMenu? _controlCenterMenu;
     private TrayPanelWindow? _trayPanel;
     /// <summary>The app services behind the tiles; the button shows only when this is set.</summary>
@@ -68,6 +69,7 @@ public partial class IceBlueDockWindow
             pressed = null;
             await ToggleControlCenterAsync(button, readings);
         };
+        _controlCenterButton = button;
         return button;
     }
 
@@ -106,7 +108,9 @@ public partial class IceBlueDockWindow
         readings ??= new DockControlCenterPanel.Readings(services);
         await readings.WaitForSlidersAsync(token);
         if (_controlCenterOpening == generation) _controlCenterOpening = null;
-        if (!IsInvocationCurrent(generation) || !anchor.IsLoaded || !IsVisible || _hiddenBySmartHide
+        // The Dock can rebuild its row during the wait; the click then belongs to the new button.
+        if (!ItemPanel.Children.Contains(anchor) && _controlCenterButton is { } rebuilt) anchor = rebuilt;
+        if (!IsInvocationCurrent(generation) || !ItemPanel.Children.Contains(anchor) || !IsVisible || _hiddenBySmartHide
             || !ReferenceEquals(ControlCenterServices, services) || foreground != DockNativeMethods.GetForegroundWindow())
             return;
 

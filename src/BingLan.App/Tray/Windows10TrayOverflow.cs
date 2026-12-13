@@ -3,6 +3,7 @@ using System.Windows.Automation;
 using BingLan.App.Interop;
 using BingLan.App.Services;
 using BingLan.App.Taskbar;
+using BingLan.Core.Dock;
 using BingLan.Core.TopBar;
 using static BingLan.App.Tray.TrayAccessibleIcons;
 
@@ -18,11 +19,31 @@ internal static class Windows10TrayOverflow
 
     // The classic shell has no NotifyItemIcon XAML elements. Verify the app's registration
     // with the shell, then use the matching Explorer toolbar button's own default action.
-    internal static Task<string> InvokeTargetAsync(IReadOnlySet<uint> processIds, CancellationToken cancellationToken) =>
-        TrayReader.RunActionAsync(token => Task.FromResult(InvokeTarget(processIds, token)),
+    internal static TrayPanelEntry[] ReadAppButtons(TrayAppRequest request, CancellationToken token)
+    {
+        var explorer = TrayReader.ReadExplorerProcessId();
+        if (explorer == 0 || !CanOpen(token)) return [];
+        var pids = request.Hierarchy.Where(entry => entry.IsIdentityVerified).Select(entry => entry.ProcessId).ToHashSet();
+        var dpi = TrayIconArtwork.SetThreadDpiAwarenessContext(-4);
+        try
+        {
+            return ToButtons(ReadRegistrations(pids, token), request, explorer);
+        }
+        finally { if (dpi != 0) TrayIconArtwork.SetThreadDpiAwarenessContext(dpi); }
+    }
+
+    private static TrayPanelEntry[] ToButtons(IEnumerable<TrayRegisteredIcon> icons, TrayAppRequest request, uint explorer) =>
+        icons.Select(icon => new TrayPanelEntry(
+            new TrayIdentity(explorer, icon.Key), request.Profile.DisplayName, "classic", null,
+            OwnerProcessId: icon.ProcessId, ExecutablePath: request.ExecutablePath)).ToArray();
+
+    internal static Task<string> InvokeTargetAsync(TrayAppRequest request, TrayPanelEntry entry,
+        IReadOnlySet<uint> processIds, CancellationToken cancellationToken, bool userSelected) =>
+        TrayReader.RunActionAsync(token => Task.FromResult(InvokeTarget(request, entry, processIds, token, userSelected)),
             cancellationToken, TimeSpan.FromSeconds(2));
 
-    private static string InvokeTarget(IReadOnlySet<uint> processIds, CancellationToken token)
+    private static string InvokeTarget(TrayAppRequest request, TrayPanelEntry entry,
+        IReadOnlySet<uint> processIds, CancellationToken token, bool userSelected)
     {
         if (!IsSupported || !CanOpen(token)) return "unavailable";
         var dpi = TrayIconArtwork.SetThreadDpiAwarenessContext(-4);
@@ -30,8 +51,13 @@ internal static class Windows10TrayOverflow
         {
             var pid = TrayReader.ReadExplorerProcessId();
             if (pid == 0 || TaskbarFullHideWindows.ReadExplorerStart(pid) is null) return "unavailable";
-            var icon = FindTargetIcon(processIds, token);
-            if (icon is null) return "unresolved-owner";
+            if (pid != entry.Identity.ExplorerProcessId || !request.HasSameInstances(entry.OwnerProcessId))
+                return "owner-changed";
+            var icons = ReadRegistrations(processIds, token);
+            if (icons.Count == 0) return "unresolved-owner";
+            var icon = icons.FirstOrDefault(candidate => candidate.Key == entry.Identity.RuntimeId);
+            if (icon is null || !request.VerifyButtons(entry, ToButtons(icons, request, pid), processIds, userSelected))
+                return "owner-changed";
 
             var buttons = new List<AutomationElement>();
             var tray = Native.FindWindowW("Shell_TrayWnd", null);
@@ -70,9 +96,9 @@ internal static class Windows10TrayOverflow
         finally { if (dpi != 0) TrayIconArtwork.SetThreadDpiAwarenessContext(dpi); }
     }
 
-    private static TrayRegisteredIcon? FindTargetIcon(IReadOnlySet<uint> processIds, CancellationToken token)
+    private static List<TrayRegisteredIcon> ReadRegistrations(IReadOnlySet<uint> processIds, CancellationToken token)
     {
-        TrayRegisteredIcon? found = null;
+        var found = new List<TrayRegisteredIcon>();
         var checkedWindows = 0;
         var complete = Native.EnumWindows((window, _) =>
         {
@@ -84,12 +110,11 @@ internal static class Windows10TrayOverflow
             for (uint id = 0; id <= 1; id++)
             {
                 if (TrayIconArtwork.ReadRegisteredBounds(window, id, Guid.Empty) is not { } bounds) continue;
-                if (found is not null) return false;
-                found = new TrayRegisteredIcon(window, owner, id, Guid.Empty, bounds);
+                found.Add(new TrayRegisteredIcon(window, owner, id, Guid.Empty, bounds));
             }
             return true;
         }, 0);
-        return complete && !token.IsCancellationRequested ? found : null;
+        return complete && !token.IsCancellationRequested ? found : [];
     }
 
     private static void ReadButtons(nint root, uint pid, List<AutomationElement> buttons, CancellationToken token)
