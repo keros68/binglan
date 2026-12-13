@@ -939,7 +939,11 @@ public sealed partial class TopBarWindow : Window
         _appBar = null;
     }
 
-    private void OnNetworkAddressChanged(object? sender, EventArgs e) => RefreshSystemFacts();
+    private void OnNetworkAddressChanged(object? sender, EventArgs e)
+    {
+        TopBarSystemInfo.ForgetActiveAdapter();
+        RefreshSystemFacts();
+    }
 
     private void OnSystemTimeChanged(object? sender, EventArgs e) =>
         Dispatcher.BeginInvoke(() =>
@@ -1257,6 +1261,7 @@ public sealed partial class TopBarWindow : Window
         var (left, right) = TopBarRules.ArrangeOrder(_state);
         foreach (var kind in left) AddOrderedModule(kind, LeftModules);
         foreach (var kind in right) AddOrderedModule(kind, RightModules);
+        ApplyInkShadow(InkShadow);
 
         RefreshAttention();
     }

@@ -2449,13 +2449,34 @@ internal sealed class TaskbarAdapter : IDisposable
         return taskbars;
     }
 
+    private const long ExplorerProcessMs = 5_000;
+    private static (uint ProcessId, long ReadAt) _explorerProcess;
+    private static readonly Lock ExplorerProcessGate = new();
+
+    // The edge strips ask several times a second; a process name is looked up once per interval.
     private static bool IsExplorerWindow(nint window)
     {
         NativeMethods.GetWindowThreadProcessId(window, out var processId);
+        lock (ExplorerProcessGate)
+        {
+            if (processId != 0 && processId == _explorerProcess.ProcessId
+                && Environment.TickCount64 - _explorerProcess.ReadAt < ExplorerProcessMs)
+            {
+                return true;
+            }
+        }
         try
         {
             using var process = Process.GetProcessById((int)processId);
-            return process.ProcessName.Equals("explorer", StringComparison.OrdinalIgnoreCase);
+            var isExplorer = process.ProcessName.Equals("explorer", StringComparison.OrdinalIgnoreCase);
+            if (isExplorer)
+            {
+                lock (ExplorerProcessGate)
+                {
+                    _explorerProcess = (processId, Environment.TickCount64);
+                }
+            }
+            return isExplorer;
         }
         catch (Exception exception) when (exception is ArgumentException or InvalidOperationException)
         {

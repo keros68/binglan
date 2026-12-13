@@ -104,7 +104,7 @@ public sealed partial class TopBarWindow
         if (IsCapsule)
         {
             _backdropTimer.Stop();
-            ModuleHeader.Effect = CenterHost.Effect = null;
+            ApplyInkShadow(null);
             _hasAppliedAdaptivePalette = false;
             _appliedAdaptivePalette = null;
             _appliedAdaptiveInkShadow = null;
@@ -144,6 +144,27 @@ public sealed partial class TopBarWindow
         _searchPopup?.ApplyLook(ResolveSearchLook());
     }
 
+    /// <summary>
+    /// Shades each module on its own. An effect redraws everything it covers, so one shadow
+    /// across the bar would blur the whole screen width again whenever a single number changes.
+    /// </summary>
+    private void ApplyInkShadow(System.Windows.Media.Effects.Effect? shadow)
+    {
+        InkShadow = shadow;
+        foreach (UIElement module in LeftModules.Children)
+        {
+            module.Effect = shadow;
+        }
+        foreach (UIElement module in RightModules.Children)
+        {
+            module.Effect = shadow;
+        }
+        CenterHost.Effect = shadow;
+    }
+
+    /// <summary>The contrast shadow behind the bar's text, or null when the surface needs none.</summary>
+    internal System.Windows.Media.Effects.Effect? InkShadow { get; private set; }
+
     private void ApplyAdaptivePalette(DockGlass glass, bool acrylic, bool highContrast)
     {
         var palette = BarAdaptiveInkRules.ResolveTopBarPalette(
@@ -169,9 +190,9 @@ public sealed partial class TopBarWindow
         _appliedAdaptiveInkShadow = inkShadowDark;
         _appliedAdaptivePalette = palette;
 
-        ModuleHeader.Effect = CenterHost.Effect = inkShadowDark is { } usesDarkInk
+        ApplyInkShadow(inkShadowDark is { } usesDarkInk
             ? PopupGlassBackdrop.InkShadow(usesDarkInk)
-            : null;
+            : null);
 
         if (highContrast)
         {

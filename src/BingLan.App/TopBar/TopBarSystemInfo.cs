@@ -11,10 +11,14 @@ namespace BingLan.App.TopBar;
 /// <summary>
 /// Reads the read-only system facts the top bar shows: battery, volume, network and the
 /// current keyboard layout. Every call is cheap enough to ride the shared sampling tick
-/// or a background thread; no method keeps state or a timer of its own.
+/// or a background thread; none has a timer of its own.
 /// </summary>
 internal static class TopBarSystemInfo
 {
+    private const long ActiveAdapterMs = 30_000;
+    private sealed record ActiveAdapter(bool Connected, bool IsWireless, long ReadAt);
+    private static ActiveAdapter? _activeAdapter;
+
     internal static (int Percent, TopBarBatteryStatus Status) ReadBattery()
     {
         var status = new TopBarNativeMethods.SystemPowerStatus();
@@ -80,11 +84,31 @@ internal static class TopBarSystemInfo
     internal static bool TriggerWifiScan(Guid interfaceGuid) =>
         TopBarWifiInterop.TriggerScan(interfaceGuid);
 
+    /// <summary>Call when Windows reports an address change, so the next read looks again.</summary>
+    internal static void ForgetActiveAdapter() => Volatile.Write(ref _activeAdapter, null);
+
+    // Listing every adapter with its addresses is the slow part and changes rarely: address
+    // changes clear it, and the interval covers anything Windows does not report.
+    private static (bool Connected, bool IsWireless) ReadActiveAdapter()
+    {
+        var known = Volatile.Read(ref _activeAdapter);
+        if (known is { Connected: true } && Environment.TickCount64 - known.ReadAt < ActiveAdapterMs)
+        {
+            return (true, known.IsWireless);
+        }
+
+        var (connected, isWireless) = TopBarWifiInterop.ReadActiveAdapterKind();
+        // A change reported while this read ran wins over what it found.
+        Interlocked.CompareExchange(ref _activeAdapter,
+            new ActiveAdapter(connected, isWireless, Environment.TickCount64), known);
+        return (connected, isWireless);
+    }
+
     internal static TopBarNetworkStatus ReadNetwork()
     {
         try
         {
-            var (connected, isWireless) = TopBarWifiInterop.ReadActiveAdapterKind();
+            var (connected, isWireless) = ReadActiveAdapter();
             if (!connected)
             {
                 return TopBarModuleRules.DescribeNetwork(false, false);

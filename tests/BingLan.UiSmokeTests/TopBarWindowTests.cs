@@ -996,7 +996,9 @@ internal static class TopBarWindowTests
             previousInk.SetValue(bar, true);
             bar.RefreshAppearance();
             Assert(bar.Surface.Background is SolidColorBrush overlapBrush && overlapBrush.Color == configuredBackground
-                && !bar.IsAcrylicSurface && bar.UsesDarkInk && bar.ModuleHeader.Effect is not null,
+                && !bar.IsAcrylicSurface && bar.UsesDarkInk && bar.InkShadow is not null
+                && bar.LeftModules.Children.Cast<UIElement>().Concat(bar.RightModules.Children.Cast<UIElement>())
+                    .All(module => module.Effect == bar.InkShadow),
                 "智能隐藏覆盖浅色应用时，白色 0% 顶栏应保留清透并使用带阴影的深色文字");
 
             state.SurfaceColor = "#214365";
