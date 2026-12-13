@@ -1590,10 +1590,11 @@ internal static class WindowCommandService
         }
 
         if (TrayAppProfile.ForExecutable(normalizedTarget) is not { } profile) return ids;
-        foreach (var process in profile.ProcessNames().SelectMany(Process.GetProcessesByName))
+        foreach (var (name, process) in profile.ProcessNames().SelectMany(name => Process.GetProcessesByName(name), (name, found) => (name, found)))
         {
             using (process)
             {
+                var ownName = profile.IsOwnProcessName(name);
                 try
                 {
                     if (process.SessionId != currentSessionId)
@@ -1604,13 +1605,13 @@ internal static class WindowCommandService
                 catch (Exception exception) when (exception is Win32Exception or InvalidOperationException)
                 {
                     // Keep unreadable candidates until a fresh process snapshot confirms exit.
-                    ids.Add((uint)process.Id);
+                    if (ownName) ids.Add((uint)process.Id);
                     continue;
                 }
 
                 var candidatePath = WindowCatalog.ExecutablePathOf((uint)process.Id);
                 if (string.IsNullOrWhiteSpace(candidatePath)
-                    || TrayAppProfile.SameInstallation(normalizedTarget, candidatePath))
+                    ? ownName : TrayAppProfile.SameInstallation(normalizedTarget, candidatePath))
                 {
                     ids.Add((uint)process.Id);
                 }

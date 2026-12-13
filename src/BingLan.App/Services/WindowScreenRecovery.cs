@@ -229,7 +229,7 @@ internal static class WindowScreenRecovery
             return false;
         }
 
-        var scale = ResolveTargetScale(target, MonitorCatalog.GetAll(), window);
+        var scale = ResolveTargetScale(target, ConnectedMonitors(), window);
         target = KeepFixedSize(window, target, scale);
         var minWidth = window.MinWidth > 0d ? (int)Math.Ceiling(window.MinWidth * scale) : 1;
         var minHeight = window.MinHeight > 0d ? (int)Math.Ceiling(window.MinHeight * scale) : 1;
@@ -289,7 +289,7 @@ internal static class WindowScreenRecovery
     internal static void GatherOnArrival(
         IEnumerable<(Window Window, WindowPlacement? Placement)> arrivals, IEnumerable<Window> settled)
     {
-        var monitors = MonitorCatalog.GetAll();
+        var monitors = ConnectedMonitors();
         if (monitors.Count == 0)
         {
             return;
@@ -417,7 +417,7 @@ internal static class WindowScreenRecovery
             return false;
         }
 
-        var monitors = MonitorCatalog.GetAll();
+        var monitors = ConnectedMonitors();
         if (monitors.Count == 0)
         {
             return false;
@@ -477,7 +477,7 @@ internal static class WindowScreenRecovery
             return false;
         }
 
-        var monitors = MonitorCatalog.GetAll();
+        var monitors = ConnectedMonitors();
         if (monitors.Count == 0)
         {
             return false;
@@ -611,7 +611,7 @@ internal static class WindowScreenRecovery
     {
         var centerX = (bounds.Left + bounds.Right) / 2;
         var centerY = (bounds.Top + bounds.Bottom) / 2;
-        var monitor = MonitorCatalog.GetAll().FirstOrDefault(candidate =>
+        var monitor = ConnectedMonitors().FirstOrDefault(candidate =>
             candidate.Bounds.ContainsPoint(centerX, centerY));
         return monitor is null || !bounds.HasArea
             ? null
@@ -628,7 +628,7 @@ internal static class WindowScreenRecovery
             return null;
         }
 
-        var monitors = MonitorCatalog.GetAll();
+        var monitors = ConnectedMonitors();
         if (monitors.Count == 0)
         {
             return null;

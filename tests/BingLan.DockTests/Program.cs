@@ -1181,6 +1181,10 @@ static void TestChatAppLaunchers()
     })
     {
         Assert(TrayAppProfile.SameInstallation(launcher, process), launcher + " 与主程序匹配");
+        var ownProfile = TrayAppProfile.ForExecutable(launcher)!;
+        Assert(ownProfile.IsOwnProcessName("QQScLauncher") == false && ownProfile.IsOwnProcessName("GRP") == false
+            && ownProfile.IsOwnProcessName(Path.GetFileNameWithoutExtension(ownProfile.Executables[0])),
+            "读不到路径时，多个产品共用的启动器名不能算作该应用正在运行");
         Assert(TrayAppProfile.ForExecutable(launcher)!.ProcessNames().Contains(Path.GetFileNameWithoutExtension(process),
             StringComparer.OrdinalIgnoreCase), launcher + " 枚举主程序名");
         var pin = DockPinRules.CreateFromExecutable(launcher)!;

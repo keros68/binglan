@@ -68,6 +68,13 @@ public sealed class TrayAppProfile
         if (ScopedLauncher is { } scoped) yield return Path.GetFileNameWithoutExtension(scoped.File);
     }
 
+    /// <summary>
+    /// Whether the process name alone identifies this app. A launcher name shared with other
+    /// products (GRP, QQScLauncher) needs its path as well.
+    /// </summary>
+    public bool IsOwnProcessName(string processName) => Executables.Any(exe =>
+        Path.GetFileNameWithoutExtension(exe).Equals(processName, StringComparison.OrdinalIgnoreCase));
+
     public static TrayAppProfile? ForHelper(string? path) =>
         string.IsNullOrWhiteSpace(path) ? null : Apps.FirstOrDefault(app =>
             app.Helper is not null && app.Helper.Equals(Path.GetFileName(path), StringComparison.OrdinalIgnoreCase));

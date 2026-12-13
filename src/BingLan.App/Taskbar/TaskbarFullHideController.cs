@@ -26,7 +26,7 @@ internal sealed class TaskbarFullHideController : IDisposable
     private Task? _maskChange;
     private TaskbarFullHideJournal? _journal;
     private Process? _guard;
-    private volatile bool _guardExited;
+    private volatile Process? _exitedGuard;
     private Task<bool>? _stopTask;
     private CancellationTokenSource? _switchRevealCts;
     private (uint Pid, long Start) _explorer;
@@ -83,12 +83,11 @@ internal sealed class TaskbarFullHideController : IDisposable
             };
             start.ArgumentList.Add(TaskbarFullHideRecovery.GuardSwitch);
             start.ArgumentList.Add(journal.RunId.ToString("N"));
-            _guardExited = false;
             _guard = Process.Start(start);
             if (_guard is { } guard)
             {
                 // Told once when it ends, instead of asking Windows on every check.
-                guard.Exited += (sender, _) => { if (ReferenceEquals(sender, _guard)) _guardExited = true; };
+                guard.Exited += (_, _) => _exitedGuard = guard;
                 guard.EnableRaisingEvents = true;
             }
             var deadline = Environment.TickCount64 + 2000;
@@ -250,7 +249,7 @@ internal sealed class TaskbarFullHideController : IDisposable
         _hiddenInputReady = false;
         try
         {
-            if (_guard is null || _guardExited)
+            if (_guard is null || ReferenceEquals(_exitedGuard, _guard))
             {
                 Fail("恢复守护进程已退出。");
                 return;

@@ -187,8 +187,10 @@ internal sealed partial class DockControlCenterPanel
             var brightnessVersion = _brightnessWriteVersion;
             if (initial is null)
             {
-                // Explicit refreshes keep the current controls until the new values are ready.
-                await Task.WhenAll(readings.Audio, readings.Battery, readings.Monitors);
+                // Explicit refreshes keep the current controls until the new values are ready. One
+                // device that fails or hangs must not hold back the others; each read reports itself.
+                await Task.WhenAny(Task.WhenAll(readings.Audio, readings.Battery, readings.Monitors),
+                    Task.Delay(TimeSpan.FromSeconds(2)));
                 if (_audioClosed || version != _refreshVersion) return;
             }
             _ = ReadSliderAsync(readings.Audio, audio =>
