@@ -125,7 +125,13 @@ internal static class WindowScreenRecovery
         DisplayLayoutRules.Remember(placement, layout, bounds, profile);
     }
 
-    internal static string CurrentLayout() => LayoutKey(MonitorCatalog.GetAll());
+    internal static string CurrentLayout() => LayoutKey(ConnectedMonitors());
+
+    // Geometry and identity have to describe the same monitors, also when a test supplies them.
+    private static IReadOnlyList<MonitorSnapshot> ConnectedMonitors() =>
+        MonitorIdentityResolver.ResolveOverrideForTests?.Invoke().Select(monitor => new MonitorSnapshot(
+            monitor.MonitorHandle, monitor.DeviceName, monitor.Bounds, monitor.WorkingArea, monitor.IsPrimary, monitor.Dpi)).ToArray()
+        ?? MonitorCatalog.GetAll();
 
     private static string LayoutKey(IReadOnlyList<MonitorSnapshot> monitors) =>
         KeyForGeometry(DisplayLayoutRules.Key(monitors.Select(monitor => (monitor.Bounds, monitor.Dpi))));
@@ -152,7 +158,7 @@ internal static class WindowScreenRecovery
     internal static bool SettleLayout(string? expectedLayout = null)
     {
         var profile = RefreshProfile(_profile?.Independent == true);
-        var monitors = MonitorCatalog.GetAll();
+        var monitors = ConnectedMonitors();
         var key = LayoutKey(monitors);
         if (monitors.Count == 0 || (expectedLayout is not null && key != expectedLayout)
             || profile.LayoutKey != key)

@@ -85,7 +85,8 @@ internal static class TopBarSystemInfo
         TopBarWifiInterop.TriggerScan(interfaceGuid);
 
     /// <summary>Call when Windows reports an address change, so the next read looks again.</summary>
-    internal static void ForgetActiveAdapter() => Volatile.Write(ref _activeAdapter, null);
+    // A fresh entry rather than null, so a read already under way cannot store its older answer.
+    internal static void ForgetActiveAdapter() => Volatile.Write(ref _activeAdapter, new ActiveAdapter(false, false, 0));
 
     // Listing every adapter with its addresses is the slow part and changes rarely: address
     // changes clear it, and the interval covers anything Windows does not report.

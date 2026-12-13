@@ -579,6 +579,7 @@ public partial class SettingsWindow
         var showsTime = DockWidgetRules.ClockDisplayMode(_dockState) == DockClockDisplayMode.TimeAndDate;
         DockClockSecondsRow.IsEnabled = showsTime;
         DockClockDisplayRow.Description = showsTime && _topBarState is { IsEnabled: true, Modules.Clock: true }
+            && _maintenance.IsTopBarHiddenForDesktopIcons?.Invoke() != true
             ? "点击日期或时间打开日历。顶栏已显示时间，可以关闭这里"
             : "点击日期或时间打开日历";
     }

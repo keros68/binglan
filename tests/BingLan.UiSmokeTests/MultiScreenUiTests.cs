@@ -45,27 +45,53 @@ internal static class MultiScreenUiTests
     [DllImport("user32.dll")]
     private static extern bool SetWindowPos(nint window, nint insertAfter, int x, int y, int width, int height, uint flags);
 
+    // The fake monitors never match the machine's own, so a coordinator closed by one test
+    // leaves the shared display state waiting for an arrangement that will not arrive.
+    private static void ForgetDisplayState()
+    {
+        MonitorIdentityResolver.ResolveOverrideForTests = null;
+        WindowScreenRecovery.SettleLayout();
+        foreach (var name in new[] { "_settledLayout", "_profile" })
+            typeof(WindowScreenRecovery).GetField(name, BindingFlags.Static | BindingFlags.NonPublic)!.SetValue(null, null);
+    }
+
     internal static void Run(Action<Window> show, Action pump)
     {
         var previousOverride = MonitorIdentityResolver.ResolveOverrideForTests;
         try
         {
             MonitorIdentityTests.Run();
+            ForgetDisplayState();
             TestMonitorIdentityStability();
+            ForgetDisplayState();
             TestSingleScreenZeroOverheadSettingsUi(show, pump);
+            ForgetDisplayState();
             TestDisabledDualMonitorAndDisconnectedCardsStayOffScreen(show, pump);
+            ForgetDisplayState();
             TestDualMonitorLifecycleSettingsAndHotUnplug(show, pump);
+            ForgetDisplayState();
             TestMultiScreenHostLifecycleAndHotUnplug(show, pump);
+            ForgetDisplayState();
             TestRealCoordinatorToggleAndPrimaryOrganizeIsolation(pump);
+            ForgetDisplayState();
             TestAppearanceAfterDisplayChange(pump, null);
+            ForgetDisplayState();
             TestAppearanceAfterDisplayChange(pump, SecondaryHardwareKey);
+            ForgetDisplayState();
             TestDualScreenWeatherDedupWithRunningSampler(show, pump);
+            ForgetDisplayState();
             TestDisconnectRebootAndReconnectTodoMemory(pump);
+            ForgetDisplayState();
             TestUserDragCompletedCrossScreenOwnership(pump);
+            ForgetDisplayState();
             TestQueuedDisplayLayoutAfterDisposeDoesNotResurrectMultiScreenHost(pump);
+            ForgetDisplayState();
             TestBucket1EdgeCasesIntegration(pump);
+            ForgetDisplayState();
             TestSecondaryGroupedFileBoxLifecycleAndCrossScreenDrag(pump);
+            ForgetDisplayState();
             TestThreePhysicalScreensKeepOwnership(pump);
+            ForgetDisplayState();
             TestLegacyRootRequiresExplicitBinding(pump);
         }
         finally
@@ -1557,8 +1583,8 @@ internal static class MultiScreenUiTests
             var layoutKey = MultiScreenHost.CurrentLayoutKey(activeMonitors);
             var targetA = ScreenProfileAccessor.LocalDipToPhysicalBounds(120, 120, 286, 336, owner.WorkingArea, owner.Dpi);
             var targetB = ScreenProfileAccessor.LocalDipToPhysicalBounds(640, 360, 286, 336, owner.WorkingArea, owner.Dpi);
-            MultiScreenHost.ApplyPhysicalBounds(todoAWin, targetA, owner.Dpi, todoA.Placement, layoutKey, owner.WorkingArea);
-            MultiScreenHost.ApplyPhysicalBounds(todoBWin, targetB, owner.Dpi, todoB.Placement, layoutKey, owner.WorkingArea);
+            MultiScreenHost.ApplyPhysicalBounds(todoAWin, targetA, owner.Dpi, todoA.Placement, layoutKey, owner.WorkingArea, userInitiated: true);
+            MultiScreenHost.ApplyPhysicalBounds(todoBWin, targetB, owner.Dpi, todoB.Placement, layoutKey, owner.WorkingArea, userInitiated: true);
             pump();
 
             Check(coordinator.ActiveMultiScreenHost!.MoveWindowToScreen(todoAWin, SecondaryHardwareKey, activeMonitors).Succeeded, "主待办 A 移去副屏应成功");
@@ -1797,6 +1823,7 @@ internal static class MultiScreenUiTests
                   && BarTargets().Select(target => target.Key).SequenceEqual([thirdKey]),
                 "更换主屏只改变跟随全局的用途，显式关闭持续生效");
             coordinator.HandleMultiScreenDisplayLayoutChanged();
+            Check(WindowScreenRecovery.SettleLayout(), "切屏完成后应恢复记录位置");
             pump();
             Check(bridge.GetScreens().Single(m => m.MonitorKey == SecondaryHardwareKey).ScreenKey == SecondaryHardwareKey
                 && bridge.GetScreens().Single(m => m.MonitorKey == PrimaryHardwareKey).ScreenKey is null,
@@ -1860,6 +1887,7 @@ internal static class MultiScreenUiTests
             var rootNoteId = rootNote.State.Id;
             activeMonitors = activeMonitors.Where(m => m.MonitorKey != PrimaryHardwareKey).ToArray();
             coordinator.HandleMultiScreenDisplayLayoutChanged();
+            Check(WindowScreenRecovery.SettleLayout(), "切屏完成后应恢复记录位置");
             pump();
             Check(coordinator.HasActiveMultiScreenHost && coordinator.GetWindowsForScreen(null).Count == 0
                 && !rootNote.IsLoaded && !rootNote.IsVisible
@@ -1869,6 +1897,7 @@ internal static class MultiScreenUiTests
 
             activeMonitors = activeMonitors.Where(m => m.MonitorKey == SecondaryHardwareKey).ToArray();
             coordinator.HandleMultiScreenDisplayLayoutChanged();
+            Check(WindowScreenRecovery.SettleLayout(), "切屏完成后应恢复记录位置");
             pump();
             Check(coordinator.HasActiveMultiScreenHost
                 && coordinator.GetWindowsForScreen(SecondaryHardwareKey).Contains(secondTodo)
@@ -1878,6 +1907,7 @@ internal static class MultiScreenUiTests
 
             activeMonitors = original;
             coordinator.HandleMultiScreenDisplayLayoutChanged();
+            Check(WindowScreenRecovery.SettleLayout(), "切屏完成后应恢复记录位置");
             pump();
             var restoredRoot = coordinator.GetWindowsForScreen(null).OfType<NoteWidgetWindow>()
                 .Single(w => w.State.Id == rootNoteId);
