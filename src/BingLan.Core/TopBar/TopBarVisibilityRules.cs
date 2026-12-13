@@ -36,23 +36,16 @@ public static class TopBarVisibilityRules
     public const int UnknownFailOpenThreshold = 2;
 
     /// <summary>
-    /// Resolves whether the <see cref="TopBarSuppressionReason.DesktopIconsVisible"/> reason
-    /// should currently suppress the top bar.
+    /// Tracks the user's request while the taskbar may still be restoring. Temporary desktop
+    /// toggles and external Explorer changes use the same observed icon visibility.
     /// </summary>
-    /// <remarks>
-    /// Enforces TASKBAR-13 priority: whenever taskbar full-hide is configured, active, or
-    /// pending restore (<paramref name="fullHideBlocked"/>), desktop-icon suppression is
-    /// unconditionally disabled so the user is never left without both taskbar and top bar.
-    /// </remarks>
-    public static bool ResolveDesktopIconsSuppression(
+    public static bool ShouldHideForDesktopIcons(
         bool hideWhenDesktopIconsVisible,
         DesktopIconsVisibility observedVisibility,
-        bool previousSuppressed,
-        bool fullHideBlocked,
-        bool temporaryNativeDesktopActive,
+        bool previouslyRequested,
         int consecutiveUnknownCount)
     {
-        if (fullHideBlocked || !hideWhenDesktopIconsVisible || temporaryNativeDesktopActive)
+        if (!hideWhenDesktopIconsVisible)
         {
             return false;
         }
@@ -61,9 +54,14 @@ public static class TopBarVisibilityRules
         {
             DesktopIconsVisibility.Visible => true,
             DesktopIconsVisibility.Hidden => false,
-            _ => consecutiveUnknownCount < UnknownFailOpenThreshold && previousSuppressed
+            _ => consecutiveUnknownCount < UnknownFailOpenThreshold && previouslyRequested
         };
     }
+
+    // Keep a tray entry available until Windows has confirmed recovery, including on startup.
+    public static (bool SuppressTopBar, bool PauseFullHide) ResolveDesktopIconsBars(
+        bool hideRequested, bool fullHideEnabled, bool restorePending) =>
+        (hideRequested && !restorePending, hideRequested && fullHideEnabled);
 
     /// <summary>
     /// Updates the consecutive <see cref="DesktopIconsVisibility.Unknown"/> observation counter.

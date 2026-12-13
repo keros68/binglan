@@ -11,15 +11,11 @@ public sealed partial class WidgetCoordinator
     private bool HasEnabledTopBarTarget() =>
         _state.TopBar.IsEnabled || _topBar.HasConfiguredTargets();
 
-    private bool IsTaskbarFullHideBlockingDesktopIconsHide() =>
-        _state.Taskbar.FullHide
-        || _taskbarFullHide.IsActive
-        || _taskbarFullHide.NeedsRestore
-        || (!_interactiveQa && _fullHideRecoveryPending);
+    private bool _hideTopBarForDesktopIcons;
 
-    private bool IsTopBarSuppressedOnlyByDesktopIcons() =>
-        !_state.Taskbar.FullHide
-        && _topBar.SuppressionReasons == TopBarSuppressionReason.DesktopIconsVisible;
+    private (bool SuppressTopBar, bool PauseFullHide) DesktopIconsBarPlan =>
+        TopBarVisibilityRules.ResolveDesktopIconsBars(
+            _hideTopBarForDesktopIcons, _state.Taskbar.FullHide, HasPendingTaskbarFullHideRestore());
 
     private void SyncTopBarDesktopIconsWatcher()
     {
@@ -40,9 +36,33 @@ public sealed partial class WidgetCoordinator
     {
         _desktopIconsSyncVersion++;
         _desktopIconsConsecutiveUnknowns = 0;
-        if (_topBar.IsSuppressedBy(TopBarSuppressionReason.DesktopIconsVisible))
+        SetDesktopIconsHideRequest(false);
+    }
+
+    private void SetDesktopIconsHideRequest(bool requested)
+    {
+        if (_hideTopBarForDesktopIcons == requested) return;
+        _hideTopBarForDesktopIcons = requested;
+        if (DesktopIconsBarPlan.PauseFullHide)
         {
-            _topBar.SetSuppressed(TopBarSuppressionReason.DesktopIconsVisible, false);
+            // Restore through the same gate as a mode change. Keep the top bar until recovery succeeds.
+            _fullHideAvailable = false;
+            _fullHideRequest++;
+            _ = ApplyTaskbarModeAsync();
+            return;
+        }
+
+        ReconcileDesktopIconsSuppression();
+        // A quick toggle can cancel a pending restore before the top bar ever closed.
+        SyncTaskbarWithTopBar();
+    }
+
+    private void ReconcileDesktopIconsSuppression()
+    {
+        var wasSuppressed = _topBar.IsSuppressed;
+        _topBar.SetSuppressed(TopBarSuppressionReason.DesktopIconsVisible, DesktopIconsBarPlan.SuppressTopBar);
+        if (_topBar.IsSuppressed != wasSuppressed)
+        {
             _dock.Apply();
             RefreshInformationCardVisibility();
             UpdateSamplingMode();
@@ -58,10 +78,7 @@ public sealed partial class WidgetCoordinator
 
         SyncTopBarDesktopIconsWatcher();
 
-        if (!HasEnabledTopBarTarget()
-            || !_state.TopBar.HideWhenDesktopIconsVisible
-            || IsTaskbarFullHideBlockingDesktopIconsHide()
-            || _temporaryNativeDesktopActive)
+        if (!HasEnabledTopBarTarget() || !_state.TopBar.HideWhenDesktopIconsVisible)
         {
             ClearTopBarDesktopIconsSuppression();
             return;
@@ -109,24 +126,15 @@ public sealed partial class WidgetCoordinator
         _desktopIconsConsecutiveUnknowns = TopBarVisibilityRules.NextConsecutiveUnknownCount(
             observed,
             _desktopIconsConsecutiveUnknowns);
-        var shouldSuppress = TopBarVisibilityRules.ResolveDesktopIconsSuppression(
+        var requested = TopBarVisibilityRules.ShouldHideForDesktopIcons(
             hideWhenDesktopIconsVisible: HasEnabledTopBarTarget() && _state.TopBar.HideWhenDesktopIconsVisible,
             observedVisibility: observed,
-            previousSuppressed: _topBar.IsSuppressedBy(TopBarSuppressionReason.DesktopIconsVisible),
-            fullHideBlocked: IsTaskbarFullHideBlockingDesktopIconsHide(),
-            temporaryNativeDesktopActive: _temporaryNativeDesktopActive,
+            previouslyRequested: _hideTopBarForDesktopIcons,
             consecutiveUnknownCount: _desktopIconsConsecutiveUnknowns);
 
-        var wasSuppressed = _topBar.IsSuppressed;
-        _topBar.SetSuppressed(TopBarSuppressionReason.DesktopIconsVisible, shouldSuppress);
-        if (_topBar.IsSuppressed != wasSuppressed)
-        {
-            _dock.Apply();
-            RefreshInformationCardVisibility();
-            UpdateSamplingMode();
-        }
+        SetDesktopIconsHideRequest(requested);
 
-        if (observed == DesktopIconsVisibility.Unknown && shouldSuppress)
+        if (observed == DesktopIconsVisibility.Unknown && requested)
         {
             _ = RetryUnknownDesktopIconsVisibilityAsync(version);
         }

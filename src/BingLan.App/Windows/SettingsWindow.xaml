@@ -2047,7 +2047,7 @@
                                     <local:SettingsRow Header="显示桌面图标时隐藏顶栏" local:SettingsSearch.Keywords="桌面图标 隐藏顶栏 清爽桌面">
                                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                             <TextBlock x:Name="TopBarHideDesktopIconsHintText" Margin="0,0,10,0" VerticalAlignment="Center" FontSize="12"
-                                                       Foreground="{DynamicResource SettingsFaintInkBrush}" Text="全隐藏任务栏期间不生效" Visibility="Collapsed"/>
+                                                       Foreground="{DynamicResource SettingsFaintInkBrush}" Text="隐藏顶栏时恢复任务栏" Visibility="Collapsed"/>
                                             <CheckBox x:Name="TopBarHideWhenDesktopIconsVisibleCheckBox" AutomationProperties.Name="显示桌面图标时隐藏顶栏"
                                                       Style="{StaticResource ToggleSwitchStyle}" Checked="TopBarSetting_Changed" Unchecked="TopBarSetting_Changed"/>
                                         </StackPanel>

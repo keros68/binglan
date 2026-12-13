@@ -47,7 +47,7 @@
   - 默认无遥测；待办、文件路径、应用列表、窗口标题，以及剪贴板内容、正在播放的媒体元数据等本机敏感用户内容默认不上传（涉及联网的可选功能须由用户主动启用并在启用前说明发送范围），其中窗口标题、剪贴板内容、正在播放的媒体元数据等运行期敏感内容默认不明文保存到本地；若未来涉及剪贴板功能，须遵守密码管理器的排除标记（如 `ExcludeClipboardContentFromMonitorProcessing`、`CanIncludeInClipboardHistory`）；
   - 桌面组件默认停留在桌面层，不无条件 `Topmost` 压盖其他程序；待办仅做临期行底淡染，计时卡片的提示音（`-6 dBFS` 内存音频，不写磁盘）与短时非抢焦置顶提醒均默认关闭，且在全屏应用、免打扰（游戏模式）及 Windows 专注助手/勿扰（经 `SHQueryUserNotificationState` 检查 `QUNS_BUSY` / `QUNS_RUNNING_D3D_FULL_SCREEN` / `QUNS_PRESENTATION_MODE` / `QUNS_QUIET_TIME`）期间自动抑制（详见 `AGENTS.md` §5 与 `HOST-04`）；
   - 任务栏与桌面图标适配支持禁用、正常退出与异常崩溃恢复：Windows 11 在任务栏恢复常显后仍可能保留注册表 `StuckRects3` 中的自动隐藏位，清除失败时留下待清理标记（`taskbar-autohide-cleanup.flag`，规则在 `TaskbarStoredAutoHideCleanup`），在之后启动或切换模式时补清，用户自己重新开启自动隐藏则不改动，且不阻止切换其他模式；Windows 11 原生 XAML 透明不设 Build/UBR 白名单，由跨 Build 运行时节点结构校验、已知坏版本小黑名单与六项持久化崩溃熔断保护兜底；发版前须完成 `AGENTS.md` §7 (f) 故障注入真机验收（运行缓存 `taskbar-xaml-guard.json`：注入前原子写入尝试记录、15 秒稳定窗口内 Explorer 退出即熔断、按 `Build + UBR + Explorer/任务栏模块版本 + 自有 DLL 哈希` 命中 1 次即回退模糊直至键变化或设置页手动「重试透明」、单 Explorer PID 最多调用一次 `InitializeXamlDiagnosticsEx`；组件加载后在该 Explorer 进程内常驻并只订阅一次可视树变化，宿主重启或模式切走再切回时经命名共享内存 `Local\BingLan.Taskbar.Xaml.Resident.<explorerPid>` 握手重连而不再次加载，重连前同样写入尝试记录；Explorer 内已有无法重连的组件（如旧版本留下的映像）时回退模糊直至 Explorer 重启）；自动隐藏关闭与异常恢复时同步清理 Windows 11 `StuckRects3` 持久化位，并持续检测用户在 Windows 设置中的手动接管；
-  - 顶栏可选能力约束：电源模块默认关闭，重启/关机走两步确认与非强制 Win32 链路（共用 `SeShutdownPrivilege` 作用域），睡眠调用 `SetSuspendState` 并在不支持时提供原生电源对话框回退；“显示桌面图标时隐藏顶栏”使用 Explorer 范围 WinEvent 事件驱动，在完全隐藏原生任务栏配置/运行/恢复期间自动让位；外设电量只用 Windows 原生 CfgMgr32 只读读取（`WindowsPeripheralBatteryReader`，按外设枚举器过滤，与独立外设电量卡片共用刷新计时与 `WM_DEVICECHANGE` 防抖监听）；不接第三方程序或缓存文件，旧配置里的来源与程序路径字段按未知字段原样保留、不再读取；顶栏正在播放模块默认关闭，仅在启用后通过 `BingLan.Composition` 原生事件驱动桥监听本地 SMTC 播放状态（不读封面流），只显示曲目信息与基础播控，不联网。
+  - 顶栏可选能力约束：电源模块默认关闭，重启/关机走两步确认与非强制 Win32 链路（共用 `SeShutdownPrivilege` 作用域），睡眠调用 `SetSuspendState` 并在不支持时提供原生电源对话框回退；“显示桌面图标时隐藏顶栏”通过 Explorer 的 WinEvent 和冰蓝的图标切换操作触发，按实际图标状态决定是否收起顶栏。启用完全隐藏时，先恢复 Windows 任务栏及原有触边行为，再收起顶栏。图标隐藏后先打开顶栏，再按当前设置启用完全隐藏；外设电量只用 Windows 原生 CfgMgr32 只读读取（`WindowsPeripheralBatteryReader`，按外设枚举器过滤，与独立外设电量卡片共用刷新计时与 `WM_DEVICECHANGE` 防抖监听）；不接第三方程序或缓存文件，旧配置里的来源与程序路径字段按未知字段原样保留、不再读取；顶栏正在播放模块默认关闭，仅在启用后通过 `BingLan.Composition` 原生事件驱动桥监听本地 SMTC 播放状态（不读封面流），只显示曲目信息与基础播控，不联网。
 
 ### 代码组织
 
@@ -156,6 +156,7 @@ $preview = .\scripts\Start-Preview.ps1 | Where-Object { $_ -is [System.Diagnosti
 记录 Windows 内部版本、各屏分辨率和缩放、Dock 模式与任务栏模式。测试异常时保留同一时段的详细诊断日志。手动运行 `ui-smoke.yml` 时，顶栏避让和全屏快捷键分别报告结果。两项都需要可交互的桌面。
 - Windows 11 x64 上，分别在原生任务栏可见和完全隐藏时重启资源管理器。首次从顶栏、Dock 或控制中心打开托盘，核对常显和折叠图标是否齐全、无重复，补齐后面板仍可操作。再次打开和刷新时检查原生折叠区不会反复弹出。切换到其他应用时检查焦点未被抢回。
 
+- Windows 11 上从完全隐藏的苹果式分别切到冰蓝混合和 Windows 原生，检查任务栏可见性、点击、托盘和原有自动隐藏状态。启用「显示桌面图标时隐藏顶栏」，通过桌面右键菜单、双击和设置切换图标，检查顶栏与任务栏的恢复顺序。覆盖快速反向切换、Explorer 重启和恢复失败重试，确认恢复期间保留顶栏入口。
 - 在单屏及不同缩放的双屏上切换最大化、还原和最小化。核对工作区与底部预留条，切换智能隐藏后预留释放。分别检查原生任务栏自动隐藏和完全隐藏，确认最小化不会意外唤出。Explorer 重启及退出后核对恢复情况。
 - 在 Windows 10 和 11 上分别切换桌面与 Dock 的「显示秒」。检查 12/24 小时制、数字与指针表盘、顶栏月历和横竖 Dock。双屏混合缩放、全屏返回及 Explorer 重启后，确认时间与系统同步、数字完整，关闭开关后恢复原格式。
 - 在独占全屏和无边框游戏中沿屏幕底边连续点击，切出再切回，确认没有打开 Dock 应用。打开最近窗口后切入游戏，检查面板收起。对比开关前后空闲 CPU、工作集、GPU 和动画回调间隔。

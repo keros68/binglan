@@ -54,6 +54,9 @@ internal sealed class TopBarHost : IDisposable
 
     internal Func<IReadOnlyDictionary<string, ScreenSurfacePreferences>?>? ReadScreenPreferences { get; set; }
 
+    internal Func<bool>? IsTaskbarRestorePending { get; set; }
+    internal bool IsCloseDeferred { get; private set; }
+
     internal Func<MonitorSnapshot, int?>? ResolveBottomDockTop { get; set; }
 
     internal void RefreshPeripheralBattery()
@@ -177,6 +180,7 @@ internal sealed class TopBarHost : IDisposable
     internal void Apply()
     {
         if (_disposed || _applying) return;
+        IsCloseDeferred = false;
         if (IsSuppressed)
         {
             Close();
@@ -190,6 +194,12 @@ internal sealed class TopBarHost : IDisposable
             var targets = SurfaceMonitorTargetResolver.ResolveTargets(
                 _state.MonitorKey, _state.IsEnabled,
                 ReadScreenPreferences?.Invoke(), preferences => preferences.TopBarEnableMode);
+            // A preset can disable the last tray entry before Explorer has restored its own.
+            if (targets.Count == 0 && HasWindow && IsTaskbarRestorePending?.Invoke() == true)
+            {
+                IsCloseDeferred = true;
+                return;
+            }
             var desired = targets.Select(target => target.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
             foreach (var key in _windows.Keys.Where(key => !desired.Contains(key)).ToArray())
             {

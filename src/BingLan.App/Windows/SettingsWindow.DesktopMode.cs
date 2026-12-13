@@ -72,12 +72,10 @@ public partial class SettingsWindow
                 SchemeTopBarStateText,
                 SchemeTopBarCustomTag,
                 topBar.IsEnabled,
-                !topBar.IsEnabled
-                    ? "已关闭"
-                    : $"{(topBar.VisibilityMode == TopBarVisibilityMode.SmartHide ? "智能隐藏" : "始终显示")} · {CountTopBarModules(topBar)} 个模块",
+                !topBar.IsEnabled ? "已关闭" : TopBarSummary(topBar, includePosition: false),
                 match.TopBarChanged);
         }
-        var activeName = _taskbarState.FullHide && _topBarState is { IsEnabled: true } && TopBarWindow.CanShowTrayPanel
+        var activeName = IsTaskbarFullyHidden
             ? "完全隐藏"
             : DesktopModeRules.GetTaskbarName(activeMode);
         SetSummary(
@@ -94,6 +92,15 @@ public partial class SettingsWindow
             text.Text = state;
             tag.Visibility = changed ? Visibility.Visible : Visibility.Collapsed;
         }
+    }
+
+    private string TopBarSummary(TopBarState state, bool includePosition)
+    {
+        if (_maintenance.IsTopBarHiddenForDesktopIcons?.Invoke() == true)
+            return "桌面图标可见，顶栏已隐藏";
+        var position = includePosition ? (state.ShowAtBottom ? "底部 · " : "顶部 · ") : string.Empty;
+        var mode = state.VisibilityMode == TopBarVisibilityMode.SmartHide ? "智能隐藏" : "始终显示";
+        return $"{position}{mode} · {CountTopBarModules(state)} 个模块";
     }
 
     private static int CountTopBarModules(TopBarState state)

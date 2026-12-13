@@ -209,6 +209,7 @@ public sealed partial class WidgetCoordinator : IDisposable
         _taskbar.AutoHideTakenOver += () =>
         {
             _state.Taskbar.Mode = TaskbarMode.SystemDefault;
+            UpdateTaskbarHelpers();
             ScheduleSave();
             _settingsWindow?.RefreshTaskbarSettings();
         };
@@ -230,6 +231,7 @@ public sealed partial class WidgetCoordinator : IDisposable
         _dock.ResolvePanelForeground = current => ResolveLauncherForeground(_topBar.ResolveTrayPanelForeground(current));
         _topBar.ExplorerNotified += _cornerReveal.ScheduleZOrderCheck;
         _topBar.ReadScreenPreferences = ReadScreenSurfacePreferences;
+        _topBar.IsTaskbarRestorePending = HasPendingTaskbarFullHideRestore;
         _scheduledShutdown.Changed += () =>
             System.Windows.Application.Current?.Dispatcher.BeginInvoke(() =>
             {

@@ -92,6 +92,7 @@ public sealed partial class WidgetCoordinator
                 SetTaskbarFullHide = SetTaskbarFullHide,
                 TaskbarFullHideStatus = ReadTaskbarFullHideStatus,
                 IsTaskbarFullHideActiveOrRestoring = () => _taskbarFullHide.IsActive || _taskbarFullHide.NeedsRestore,
+                IsTopBarHiddenForDesktopIcons = () => _topBar.IsSuppressedBy(Core.TopBar.TopBarSuppressionReason.DesktopIconsVisible),
                 IsTaskbarTransparentTripped = () => _taskbar.CanRetryXamlTransparent,
                 RetryTaskbarTransparent = () => _ = RetryTaskbarTransparentAsync(),
                 RetryTaskbarTransparentAsync = RetryTaskbarTransparentAsync,
@@ -579,9 +580,7 @@ public sealed partial class WidgetCoordinator
 
     private void ApplyTopBar()
     {
-        if (!HasEnabledTopBarTarget()
-            || !_state.TopBar.HideWhenDesktopIconsVisible
-            || IsTaskbarFullHideBlockingDesktopIconsHide())
+        if (!HasEnabledTopBarTarget() || !_state.TopBar.HideWhenDesktopIconsVisible)
         {
             ClearTopBarDesktopIconsSuppression();
         }

@@ -10,6 +10,10 @@ namespace BingLan.App.Windows;
 
 public partial class SettingsWindow
 {
+    private bool IsTaskbarFullyHidden =>
+        _taskbarState.FullHide && (_maintenance.IsTaskbarFullHideActiveOrRestoring?.Invoke()
+            ?? (_topBarState is { IsEnabled: true } && TopBarWindow.CanShowTrayPanel));
+
     private void LoadTaskbarSettings()
     {
         _loadingTaskbar = true;

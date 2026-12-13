@@ -192,9 +192,7 @@ public partial class SettingsWindow
 
         if (_topBarState is { } topBar)
         {
-            var topBarSummary = !topBar.IsEnabled
-                ? "未开启"
-                : $"{(topBar.ShowAtBottom ? "底部" : "顶部")} · {(topBar.VisibilityMode == TopBarVisibilityMode.SmartHide ? "智能隐藏" : "始终显示")} · {CountTopBarModules(topBar)} 个模块";
+            var topBarSummary = !topBar.IsEnabled ? "未开启" : TopBarSummary(topBar, includePosition: true);
             ModulesBarTilesGrid.Children.Add(CreateModuleTile(
                 title: "顶部信息条",
                 summary: topBarSummary,
@@ -236,7 +234,7 @@ public partial class SettingsWindow
             heroKey: "Dock"));
 
         var (activeTaskbarMode, _) = _taskbarStatus();
-        var taskbarSummary = _taskbarState.FullHide && _topBarState is { IsEnabled: true } && TopBarWindow.CanShowTrayPanel
+        var taskbarSummary = IsTaskbarFullyHidden
             ? "完全隐藏 · 按 Win 键唤出"
             : DesktopModeRules.GetTaskbarName(activeTaskbarMode);
         ModulesBarTilesGrid.Children.Add(CreateModuleTile(

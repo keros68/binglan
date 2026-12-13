@@ -92,6 +92,7 @@ public sealed class SettingsMaintenance
     public Action<bool>? SetTaskbarFullHide { get; init; }
     public Func<(bool CanChange, string Status)>? TaskbarFullHideStatus { get; init; }
     public Func<bool>? IsTaskbarFullHideActiveOrRestoring { get; init; }
+    public Func<bool>? IsTopBarHiddenForDesktopIcons { get; init; }
     public Func<bool>? IsTaskbarTransparentTripped { get; init; }
     public Action? RetryTaskbarTransparent { get; init; }
     public Func<Task<string?>>? RetryTaskbarTransparentAsync { get; init; }

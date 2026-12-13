@@ -204,6 +204,10 @@ public static class TaskbarCornerRules
     public const int StripPixels = 2;
     public const int ExpandedTaskbarThresholdPixels = 8;
 
+    // Windows can have its own auto-hide setting even when the app only styles the taskbar.
+    public static TaskbarEdgeRevealMode ResolveEdgeRevealMode(TaskbarMode mode, TaskbarEdgeRevealMode preference) =>
+        mode == TaskbarMode.SmartHide ? preference : TaskbarEdgeRevealMode.AnyEdge;
+
     /// <summary>
     /// Computes the blocker strip thickness needed to cover a collapsed auto-hidden taskbar.
     /// Defaults to <see cref="StripPixels"/> (2 px) and expands up to
@@ -276,8 +280,11 @@ public static class TaskbarCornerRules
     public static bool NeedsModeReapply(
         TaskbarMode activeMode,
         TaskbarMode requestedMode,
-        string? activeProblem) =>
-        activeMode != requestedMode || !string.IsNullOrEmpty(activeProblem);
+        string? activeProblem,
+        bool restorePending = false,
+        bool applying = false) =>
+        // Full hide owns the native windows even though the appearance adapter reports SystemDefault.
+        restorePending || applying || activeMode != requestedMode || !string.IsNullOrEmpty(activeProblem);
 
     /// <summary>
     /// Whether a taskbar window rect belongs to the same monitor bottom edge as

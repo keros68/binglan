@@ -481,6 +481,7 @@ internal static class TopBarWindowTests
             PowerDialogAvailableWithoutBattery(ShowForInteraction, pump);
             SurfacePaintsGlass(ShowForInteraction, pump);
             ReservedModeClearsSmartHideAppearance();
+            KeepTrayUntilTaskbarRestored(pump);
             ForegroundTickClosesBarOnLostMonitor(pump);
             TodoFlyoutShowsItemsAndCloses(ShowForInteraction, pump);
             CapsuleExpandsWithinItsSurface(ShowForInteraction, pump);
@@ -524,6 +525,35 @@ internal static class TopBarWindowTests
                 throw;
             }
         }
+    }
+
+    private static void KeepTrayUntilTaskbarRestored(Action pump)
+    {
+        var state = BarState();
+        state.VisibilityMode = TopBarVisibilityMode.SmartHide;
+        var pending = true;
+        using var sampler = new WindowsPerformanceSamplingService();
+        using var host = new TopBarHost(state, new DesktopStyleState(), new FakeEnvironment(), sampler,
+            message => throw new InvalidOperationException(message))
+        {
+            IsTaskbarRestorePending = () => pending
+        };
+        host.Apply();
+        pump();
+        Assert(host.HasWindow, "测试开始时应有顶栏窗口");
+
+        state.IsEnabled = false;
+        host.Apply();
+        host.Apply();
+        Assert(host.HasWindow && host.IsCloseDeferred, "恢复任务栏期间重复应用设置也应保留顶栏");
+        state.IsEnabled = true;
+        host.Apply();
+        Assert(host.HasWindow && !host.IsCloseDeferred, "切回苹果式应取消关闭顶栏");
+        state.IsEnabled = false;
+        host.Apply();
+        pending = false;
+        host.Apply();
+        Assert(!host.HasWindow && !host.IsCloseDeferred, "任务栏恢复成功后按新方案关闭顶栏");
     }
 
     internal static void SearchPopupIgnoresStaleDeactivation(Action pump)

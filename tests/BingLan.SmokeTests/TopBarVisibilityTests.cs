@@ -18,8 +18,7 @@ public static class TopBarVisibilityTests
     public static void Run()
     {
         TestSuppressionReasonStacking();
-        TestFullHidePriorityBlocksSuppression();
-        TestTemporaryNativeDesktopOverride();
+        TestDesktopIconsAndTaskbarRecovery();
         TestUnknownTriStateHoldAndFailOpen();
     }
 
@@ -102,133 +101,69 @@ public static class TopBarVisibilityTests
             "重复写入同一原因不应触发切换");
     }
 
-    private static void TestFullHidePriorityBlocksSuppression()
+    private static void TestDesktopIconsAndTaskbarRecovery()
     {
-        // TASKBAR-13 优先级：任务栏完全隐藏配置开启/运行中/待恢复期间，始终禁止隐藏顶栏。
-        Assert(!TopBarVisibilityRules.ResolveDesktopIconsSuppression(
-                hideWhenDesktopIconsVisible: true,
-                observedVisibility: DesktopIconsVisibility.Visible,
-                previousSuppressed: false,
-                fullHideBlocked: true,
-                temporaryNativeDesktopActive: false,
-                consecutiveUnknownCount: 0),
-            "任务栏完全隐藏受阻期间即使桌面图标可见也不得隐藏顶栏");
+        var requested = TopBarVisibilityRules.ShouldHideForDesktopIcons(
+            true, DesktopIconsVisibility.Visible, previouslyRequested: false, consecutiveUnknownCount: 0);
+        Assert(requested, "显示桌面图标时应请求隐藏顶栏，双击临时查看也按实际图标状态处理");
+        Assert(TopBarVisibilityRules.ResolveDesktopIconsBars(requested, fullHideEnabled: false, restorePending: false)
+                == (true, false),
+            "普通模式下只收起顶栏");
+        Assert(TopBarVisibilityRules.ResolveDesktopIconsBars(requested, fullHideEnabled: true, restorePending: true)
+                == (false, true),
+            "任务栏完全隐藏时先暂停完全隐藏，恢复完成前保留顶栏");
+        Assert(TopBarVisibilityRules.ResolveDesktopIconsBars(requested, fullHideEnabled: false, restorePending: true)
+                == (false, false),
+            "即使已关闭完全隐藏，恢复失败或仍在重试时也要保留顶栏");
+        Assert(TopBarVisibilityRules.ResolveDesktopIconsBars(requested, fullHideEnabled: true, restorePending: false)
+                == (true, true),
+            "确认恢复后隐藏顶栏，桌面图标可见期间保持暂停完全隐藏");
 
-        Assert(!TopBarVisibilityRules.ResolveDesktopIconsSuppression(
-                hideWhenDesktopIconsVisible: true,
-                observedVisibility: DesktopIconsVisibility.Visible,
-                previousSuppressed: true,
-                fullHideBlocked: true,
-                temporaryNativeDesktopActive: false,
-                consecutiveUnknownCount: 0),
-            "开启任务栏完全隐藏时应立即解除已有的桌面图标顶栏抑制");
-
-        Assert(!TopBarVisibilityRules.ResolveDesktopIconsSuppression(
-                hideWhenDesktopIconsVisible: true,
-                observedVisibility: DesktopIconsVisibility.Unknown,
-                previousSuppressed: true,
-                fullHideBlocked: true,
-                temporaryNativeDesktopActive: false,
-                consecutiveUnknownCount: 0),
-            "任务栏完全隐藏受阻期间遇到 Unknown 也必须立即解除抑制");
-
-        // 未受阻且开关打开时正常生效；开关关闭时始终不抑制。
-        Assert(TopBarVisibilityRules.ResolveDesktopIconsSuppression(
-                hideWhenDesktopIconsVisible: true,
-                observedVisibility: DesktopIconsVisibility.Visible,
-                previousSuppressed: false,
-                fullHideBlocked: false,
-                temporaryNativeDesktopActive: false,
-                consecutiveUnknownCount: 0),
-            "未受任务栏完全隐藏阻塞且图标可见时应抑制顶栏");
-
-        Assert(!TopBarVisibilityRules.ResolveDesktopIconsSuppression(
-                hideWhenDesktopIconsVisible: false,
-                observedVisibility: DesktopIconsVisibility.Visible,
-                previousSuppressed: true,
-                fullHideBlocked: false,
-                temporaryNativeDesktopActive: false,
-                consecutiveUnknownCount: 0),
-            "关闭联动开关后应立即解除顶栏抑制");
-    }
-
-    private static void TestTemporaryNativeDesktopOverride()
-    {
-        // 清爽桌面临时查看原生桌面图标期间，不得触发顶栏隐藏导致工作区抖动。
-        Assert(!TopBarVisibilityRules.ResolveDesktopIconsSuppression(
-                hideWhenDesktopIconsVisible: true,
-                observedVisibility: DesktopIconsVisibility.Visible,
-                previousSuppressed: false,
-                fullHideBlocked: false,
-                temporaryNativeDesktopActive: true,
-                consecutiveUnknownCount: 0),
-            "临时查看原生桌面期间即使图标可见也不应隐藏顶栏");
-
-        Assert(!TopBarVisibilityRules.ResolveDesktopIconsSuppression(
-                hideWhenDesktopIconsVisible: true,
-                observedVisibility: DesktopIconsVisibility.Visible,
-                previousSuppressed: true,
-                fullHideBlocked: false,
-                temporaryNativeDesktopActive: true,
-                consecutiveUnknownCount: 0),
-            "临时查看原生桌面激活时应覆写解除抑制");
-
-        Assert(!TopBarVisibilityRules.ResolveDesktopIconsSuppression(
-                hideWhenDesktopIconsVisible: true,
-                observedVisibility: DesktopIconsVisibility.Hidden,
-                previousSuppressed: false,
-                fullHideBlocked: false,
-                temporaryNativeDesktopActive: false,
-                consecutiveUnknownCount: 0),
-            "退出临时查看且图标恢复隐藏后应保持显示顶栏");
+        var cancelled = TopBarVisibilityRules.ShouldHideForDesktopIcons(
+            true, DesktopIconsVisibility.Hidden, requested, 0);
+        Assert(!cancelled && TopBarVisibilityRules.ResolveDesktopIconsBars(cancelled, true, true) == (false, false)
+            && TopBarVisibilityRules.ResolveDesktopIconsBars(cancelled, true, false) == (false, false),
+            "恢复期间再次隐藏图标，恢复完成后也不能收起顶栏或暂停完全隐藏");
+        Assert(!TopBarVisibilityRules.ShouldHideForDesktopIcons(false, DesktopIconsVisibility.Visible, requested, 0),
+            "关闭联动后立即解除隐藏请求");
     }
 
     private static void TestUnknownTriStateHoldAndFailOpen()
     {
         // 之前已抑制时，短暂 Unknown（consecutiveUnknownCount < 2）保持原状态；达到阈值后 fail-open 恢复顶栏。
-        Assert(TopBarVisibilityRules.ResolveDesktopIconsSuppression(
+        Assert(TopBarVisibilityRules.ShouldHideForDesktopIcons(
                 hideWhenDesktopIconsVisible: true,
                 observedVisibility: DesktopIconsVisibility.Unknown,
-                previousSuppressed: true,
-                fullHideBlocked: false,
-                temporaryNativeDesktopActive: false,
+                previouslyRequested: true,
                 consecutiveUnknownCount: 0),
             "第 0 次 Unknown 计数下应保持先前抑制状态");
 
-        Assert(TopBarVisibilityRules.ResolveDesktopIconsSuppression(
+        Assert(TopBarVisibilityRules.ShouldHideForDesktopIcons(
                 hideWhenDesktopIconsVisible: true,
                 observedVisibility: DesktopIconsVisibility.Unknown,
-                previousSuppressed: true,
-                fullHideBlocked: false,
-                temporaryNativeDesktopActive: false,
+                previouslyRequested: true,
                 consecutiveUnknownCount: 1),
             "单次瞬态 Unknown（< 2）应保持先前抑制状态避免闪烁");
 
-        Assert(!TopBarVisibilityRules.ResolveDesktopIconsSuppression(
+        Assert(!TopBarVisibilityRules.ShouldHideForDesktopIcons(
                 hideWhenDesktopIconsVisible: true,
                 observedVisibility: DesktopIconsVisibility.Unknown,
-                previousSuppressed: true,
-                fullHideBlocked: false,
-                temporaryNativeDesktopActive: false,
+                previouslyRequested: true,
                 consecutiveUnknownCount: TopBarVisibilityRules.UnknownFailOpenThreshold),
             "连续 Unknown 达到阈值（2）后应 fail-open 解除抑制，防止 Explorer 重启后顶栏永久消失");
 
-        Assert(!TopBarVisibilityRules.ResolveDesktopIconsSuppression(
+        Assert(!TopBarVisibilityRules.ShouldHideForDesktopIcons(
                 hideWhenDesktopIconsVisible: true,
                 observedVisibility: DesktopIconsVisibility.Unknown,
-                previousSuppressed: true,
-                fullHideBlocked: false,
-                temporaryNativeDesktopActive: false,
+                previouslyRequested: true,
                 consecutiveUnknownCount: 10),
             "连续 Unknown 超过阈值应继续保持 fail-open");
 
         // 之前未抑制时，Unknown 永不误隐藏顶栏。
-        Assert(!TopBarVisibilityRules.ResolveDesktopIconsSuppression(
+        Assert(!TopBarVisibilityRules.ShouldHideForDesktopIcons(
                 hideWhenDesktopIconsVisible: true,
                 observedVisibility: DesktopIconsVisibility.Unknown,
-                previousSuppressed: false,
-                fullHideBlocked: false,
-                temporaryNativeDesktopActive: false,
+                previouslyRequested: false,
                 consecutiveUnknownCount: 1),
             "先前未抑制时遇到 Unknown 不得隐藏顶栏");
 
@@ -237,28 +172,28 @@ public static class TopBarVisibilityTests
         var unknownCount = 0;
 
         unknownCount = TopBarVisibilityRules.NextConsecutiveUnknownCount(DesktopIconsVisibility.Visible, unknownCount);
-        suppressed = TopBarVisibilityRules.ResolveDesktopIconsSuppression(
-            true, DesktopIconsVisibility.Visible, suppressed, false, false, unknownCount);
+        suppressed = TopBarVisibilityRules.ShouldHideForDesktopIcons(
+            true, DesktopIconsVisibility.Visible, suppressed, unknownCount);
         Assert(unknownCount == 0 && suppressed, "首次观测 Visible 应抑制顶栏");
 
         unknownCount = TopBarVisibilityRules.NextConsecutiveUnknownCount(DesktopIconsVisibility.Unknown, unknownCount);
-        suppressed = TopBarVisibilityRules.ResolveDesktopIconsSuppression(
-            true, DesktopIconsVisibility.Unknown, suppressed, false, false, unknownCount);
+        suppressed = TopBarVisibilityRules.ShouldHideForDesktopIcons(
+            true, DesktopIconsVisibility.Unknown, suppressed, unknownCount);
         Assert(unknownCount == 1 && suppressed, "首次 Unknown 应保持抑制状态");
 
         unknownCount = TopBarVisibilityRules.NextConsecutiveUnknownCount(DesktopIconsVisibility.Unknown, unknownCount);
-        suppressed = TopBarVisibilityRules.ResolveDesktopIconsSuppression(
-            true, DesktopIconsVisibility.Unknown, suppressed, false, false, unknownCount);
+        suppressed = TopBarVisibilityRules.ShouldHideForDesktopIcons(
+            true, DesktopIconsVisibility.Unknown, suppressed, unknownCount);
         Assert(unknownCount == 2 && !suppressed, "第二次连续 Unknown 应 fail-open 恢复顶栏");
 
         unknownCount = TopBarVisibilityRules.NextConsecutiveUnknownCount(DesktopIconsVisibility.Visible, unknownCount);
-        suppressed = TopBarVisibilityRules.ResolveDesktopIconsSuppression(
-            true, DesktopIconsVisibility.Visible, suppressed, false, false, unknownCount);
+        suppressed = TopBarVisibilityRules.ShouldHideForDesktopIcons(
+            true, DesktopIconsVisibility.Visible, suppressed, unknownCount);
         Assert(unknownCount == 0 && suppressed, "Explorer 恢复并观测到 Visible 后应重置计数并恢复联动");
 
         unknownCount = TopBarVisibilityRules.NextConsecutiveUnknownCount(DesktopIconsVisibility.Hidden, unknownCount);
-        suppressed = TopBarVisibilityRules.ResolveDesktopIconsSuppression(
-            true, DesktopIconsVisibility.Hidden, suppressed, false, false, unknownCount);
+        suppressed = TopBarVisibilityRules.ShouldHideForDesktopIcons(
+            true, DesktopIconsVisibility.Hidden, suppressed, unknownCount);
         Assert(unknownCount == 0 && !suppressed, "观测到 Hidden 后应解除抑制");
     }
 }

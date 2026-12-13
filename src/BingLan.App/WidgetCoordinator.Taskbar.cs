@@ -3,15 +3,25 @@ using BingLan.App.Services;
 using BingLan.App.Taskbar;
 using BingLan.App.Windows;
 using BingLan.Core.Models;
+using BingLan.Core.TopBar;
 
 namespace BingLan.App;
 
 public sealed partial class WidgetCoordinator
 {
+    // A temporary desktop-icon reveal must not re-enable the Apple preset's smart hide.
+    private TaskbarMode RequestedTaskbarMode =>
+        DesktopIconsBarPlan.PauseFullHide ? TaskbarMode.SystemDefault : _state.Taskbar.Mode;
+
     private void ApplyTaskbar()
     {
-        if (!WantsTaskbarFullHide() && !_taskbarFullHide.NeedsRestore
-            && Core.Taskbar.TaskbarCornerRules.NeedsModeReapply(_taskbar.ActiveMode, _state.Taskbar.Mode, _taskbar.Problem))
+        // A restore in progress reads the latest requested mode after StopAsync completes.
+        var restoring = _isApplyingTaskbar && _taskbarFullHide.IsRestoring;
+        var needsApply = WantsTaskbarFullHide()
+            ? !_taskbarFullHide.IsActive
+            : Core.Taskbar.TaskbarCornerRules.NeedsModeReapply(_taskbar.ActiveMode, RequestedTaskbarMode,
+                _taskbar.Problem, HasPendingTaskbarFullHideRestore(), _isApplyingTaskbar);
+        if (!restoring && needsApply)
             _ = ApplyTaskbarModeAsync();
         UpdateTaskbarHelpers();
         RefreshInformationCardVisibility();
@@ -74,7 +84,7 @@ public sealed partial class WidgetCoordinator
                 }
             }
             if (!_taskbarFullHide.NeedsRestore && !_isExiting && !_exitRequested && !_sessionEndedHandled)
-                await _taskbar.ApplyAsync(_state.Taskbar.Mode);
+                await _taskbar.ApplyAsync(RequestedTaskbarMode);
         }
         finally
         {
@@ -84,13 +94,13 @@ public sealed partial class WidgetCoordinator
             {
                 UpdateTaskbarHelpers();
                 ReconcileGameModeTopBarSuppression();
-                if (IsTaskbarFullHideBlockingDesktopIconsHide())
+                ReconcileDesktopIconsSuppression();
+                if (_topBar.IsCloseDeferred && !HasPendingTaskbarFullHideRestore())
                 {
-                    ClearTopBarDesktopIconsSuppression();
-                }
-                else
-                {
-                    _ = SyncTopBarDesktopIconsSuppressionAsync();
+                    _topBar.Apply();
+                    _dock.Apply();
+                    RefreshInformationCardVisibility();
+                    UpdateSamplingMode();
                 }
                 _settingsWindow?.RefreshTaskbarSettings();
                 _settingsWindow?.RefreshTopBarDesktopIconsHint();
@@ -106,9 +116,11 @@ public sealed partial class WidgetCoordinator
         : Core.Taskbar.TaskbarFullHideRules.UnavailableReason(
             _state.TopBar.IsEnabled, TopBarRules.IsModuleOn(_state.TopBar.Modules, TopBarModuleKind.TrayOverflow),
             TopBarWindow.CanShowTrayPanel && TaskbarNativeMethods.GetSystemMetrics(TaskbarNativeMethods.SmRemoteSession) == 0,
-            _topBar.HasWindow || IsManualGameMode || IsTopBarSuppressedOnlyByDesktopIcons());
+            (_topBar.HasWindow && !_topBar.IsCloseDeferred) || IsManualGameMode
+                || _topBar.SuppressionReasons == TopBarSuppressionReason.DesktopIconsVisible);
 
-    private bool CanRunTaskbarFullHide() => !IsManualGameMode && TaskbarFullHideUnavailable() is null;
+    private bool CanRunTaskbarFullHide() =>
+        !IsManualGameMode && !_hideTopBarForDesktopIcons && TaskbarFullHideUnavailable() is null;
 
     private bool WantsTaskbarFullHide() =>
         !_isExiting && !_exitRequested && !_sessionEndedHandled
@@ -126,6 +138,7 @@ public sealed partial class WidgetCoordinator
             return (_state.Taskbar.FullHide, recoveryProblem);
         if (TaskbarFullHideUnavailable() is { } reason) return (!_interactiveQa && _state.Taskbar.FullHide, reason);
         if (IsManualGameMode) return (_state.Taskbar.FullHide, "免打扰模式期间暂停完全隐藏。");
+        if (DesktopIconsBarPlan.PauseFullHide) return (true, "桌面图标显示期间暂停完全隐藏。");
         if (_taskbarFullHide.IsActive)
             return (true, $"已开启。关闭后恢复「{DesktopModeRules.GetTaskbarName(_state.Taskbar.Mode)}」。");
         if (_state.Taskbar.FullHide) return (true, _fullHideProblem ?? "正在启用完全隐藏。");
@@ -140,7 +153,7 @@ public sealed partial class WidgetCoordinator
             _settingsWindow?.RefreshTaskbarSettings();
             return BingLan.Core.Taskbar.TaskbarXamlGuardRules.FutureSchemaGuardFileUserMessage;
         }
-        if (_state.Taskbar.Mode == TaskbarMode.Transparent && !WantsTaskbarFullHide() && !_taskbarFullHide.NeedsRestore)
+        if (RequestedTaskbarMode == TaskbarMode.Transparent && !WantsTaskbarFullHide() && !_taskbarFullHide.NeedsRestore)
         {
             await ApplyTaskbarModeAsync();
         }
@@ -161,10 +174,6 @@ public sealed partial class WidgetCoordinator
         _fullHideFailed = false;
         _fullHideProblem = null;
         _state.Taskbar.FullHide = enabled;
-        if (enabled)
-        {
-            ClearTopBarDesktopIconsSuppression();
-        }
         if (!enabled && _taskbarFullHide.NeedsRestore) _ = _taskbarFullHide.StopAsync();
         ScheduleSave();
         _settingsWindow?.RefreshTopBarDesktopIconsHint();
@@ -180,16 +189,17 @@ public sealed partial class WidgetCoordinator
             return;
         }
         var available = CanRunTaskbarFullHide();
-        if (_fullHideAvailable != available)
+        // A preset can turn full hide off while a full-screen game is deferring recovery.
+        var release = _taskbarFullHide.IsActive && (!_state.Taskbar.FullHide || !available);
+        if (_fullHideAvailable != available || release)
         {
             _fullHideAvailable = available;
             _fullHideRequest++;
-            if (_state.Taskbar.FullHide)
+            if (_state.Taskbar.FullHide || release)
             {
                 _fullHideTransientFailures = 0;
                 _fullHideFailed = false;
                 _fullHideProblem = null;
-                if (!available && _taskbarFullHide.NeedsRestore) _ = _taskbarFullHide.StopAsync();
                 _ = ApplyTaskbarModeAsync();
             }
         }
@@ -236,7 +246,8 @@ public sealed partial class WidgetCoordinator
         // does not leave passive foreground focus stranded on the hidden taskbar.
         _taskbarMinimizeFocusGuard.SetSuspended(suspend);
         suspend |= _taskbarFullHide.IsActive || _taskbarFullHide.NeedsRestore;
-        _cornerReveal.SetMode(suspend ? TaskbarEdgeRevealMode.AnyEdge : _state.Taskbar.EdgeRevealMode);
+        _cornerReveal.SetMode(suspend ? TaskbarEdgeRevealMode.AnyEdge
+            : Core.Taskbar.TaskbarCornerRules.ResolveEdgeRevealMode(RequestedTaskbarMode, _state.Taskbar.EdgeRevealMode));
         TaskbarEdgeGuard.InvalidateNativeTaskbarLayouts();
     }
 

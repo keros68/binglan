@@ -133,6 +133,28 @@ internal static class TaskbarEdgeGuardTests
             "模式变化时必须重新应用任务栏模式");
         Assert(TaskbarCornerRules.NeedsModeReapply(TaskbarMode.SmartHide, TaskbarMode.SmartHide, "Windows 没有接受"),
             "当前模式带有异常提示时应允许重新应用");
+
+        foreach (var target in new[] { DesktopMode.IceBlueHybrid, DesktopMode.WindowsNative })
+        {
+            var dock = new DockState();
+            var taskbar = new TaskbarState { EdgeRevealMode = TaskbarEdgeRevealMode.Disabled };
+            DesktopModeRules.Apply(DesktopMode.AppleStyle, dock, taskbar);
+            var restorePending = taskbar.FullHide;
+            Assert(TaskbarCornerRules.ResolveEdgeRevealMode(taskbar.Mode, taskbar.EdgeRevealMode)
+                    == TaskbarEdgeRevealMode.Disabled, "冰蓝自动隐藏模式应遵循用户的触边设置");
+            DesktopModeRules.Apply(target, dock, taskbar);
+            Assert(!taskbar.FullHide && TaskbarCornerRules.NeedsModeReapply(
+                    TaskbarMode.SystemDefault, taskbar.Mode, string.Empty, restorePending),
+                $"从苹果式切到 {target} 时，即使外观已是系统默认也要恢复任务栏窗口");
+            Assert(TaskbarCornerRules.ResolveEdgeRevealMode(taskbar.Mode, taskbar.EdgeRevealMode)
+                    == TaskbarEdgeRevealMode.AnyEdge && taskbar.EdgeRevealMode == TaskbarEdgeRevealMode.Disabled,
+                $"切到 {target} 后不拦截系统任务栏触边，也不改写自动隐藏偏好");
+        }
+        Assert(TaskbarCornerRules.NeedsModeReapply(
+                TaskbarMode.SystemDefault, TaskbarMode.SystemDefault, string.Empty, applying: true),
+            "透明效果尚在应用时切回 Windows 原生，应排队应用最终选择");
+        Assert(!TaskbarCornerRules.NeedsModeReapply(TaskbarMode.SystemDefault, TaskbarMode.SystemDefault, string.Empty),
+            "Windows 原生已恢复时无需重复应用");
     }
 
     private static void TestExpandedTaskbarDetection()
