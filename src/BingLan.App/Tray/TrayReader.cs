@@ -26,12 +26,17 @@ internal sealed record SurfaceReport(string Source, int ProcessId, string Class,
 internal sealed record TrayReport(string Windows, int SessionId, bool Interactive, SurfaceReport[] Surfaces, int Actionable, string Limitation);
 internal sealed record TrayRead(TrayReport Report, TrayEntry[] Entries, uint ExplorerProcessId);
 internal sealed record TraySnapshot(uint ExplorerProcessId, TrayPanelEntry[] Entries, bool HasReadableOverflow = false,
-    bool HasOverflowReadError = false, string[]? UnmatchedRegisteredKeys = null, bool HasUnresolvedOverflowArtwork = false)
+    bool HasOverflowReadError = false, string[]? PendingRegistrationKeys = null, bool HasUnresolvedOverflowArtwork = false,
+    int RegisteredIconCount = 0)
 {
+    internal bool HasRegistrationShortfall => RegisteredIconCount > Entries.Length;
+    internal bool NeedsHiddenIcons => !HasReadableOverflow || HasRegistrationShortfall;
+    internal bool ShouldCheckHiddenIcons => NeedsHiddenIcons || PendingRegistrationKeys is { Length: > 0 };
+
     // A persistent missing thumbnail should not prompt on every open after a manual load.
-    internal string[] HiddenIconKeys() => HasUnresolvedOverflowArtwork
-        ? (UnmatchedRegisteredKeys ?? []).Concat(MissingArtworkKeys()).ToArray()
-        : UnmatchedRegisteredKeys ?? [];
+    internal string[] HiddenIconKeys() => !ShouldCheckHiddenIcons && HasUnresolvedOverflowArtwork
+        ? MissingArtworkKeys().ToArray()
+        : PendingRegistrationKeys ?? [];
 
     internal IEnumerable<string> MissingArtworkKeys() => Entries
         .Where(entry => entry.Source == "existing-overflow" && entry.Thumbnail is null)
@@ -140,12 +145,13 @@ internal static class TrayReader
                     ownerPid,
                     artwork?.ExecutablePath);
             }
-            var overflow = read.Report.Surfaces.Where(surface => surface.Source == "existing-overflow"
-                && surface.ProcessId == read.ExplorerProcessId).ToArray();
-            var hasReadError = overflow.Any(surface => surface.Error is not null);
-            var isReadable = BingLan.Core.TopBar.TrayOverflowBootstrapRules.IsOverflowReadable(overflow.Length > 0, hasReadError);
+            var hasReadError = read.Report.Surfaces.Any(surface => surface.Source == "existing-overflow"
+                && surface.ProcessId == read.ExplorerProcessId && surface.Error is not null);
+            // Explorer can create the overflow HWND before publishing any actionable buttons.
+            var isReadable = BingLan.Core.TopBar.TrayOverflowBootstrapRules.IsOverflowReadable(
+                entries.Any(entry => entry.Source == "existing-overflow"), hasReadError);
             return new TraySnapshot(read.ExplorerProcessId, snapshot, isReadable, hasReadError,
-                artworkLoad.UnmatchedRegisteredKeys, artworkLoad.HasUnresolvedOverflowArtwork);
+                artworkLoad.PendingRegistrationKeys, artworkLoad.HasUnresolvedOverflowArtwork, artworkLoad.RegisteredIconCount);
         }
         catch (Exception exception) when (exception is ElementNotAvailableException or InvalidOperationException
             or COMException or ArgumentException or NotSupportedException or System.IO.IOException)

@@ -165,7 +165,7 @@ internal interface ITopBarEnvironment
     bool ActivateInputMethod(TopBarInputMethodOption option, nint foregroundWindow);
 
     Task<(Tray.TrayPanelEntry[]? Entries, bool NeedsRetry)> LoadHiddenTrayIconsAsync(
-        nint panel, Tray.TraySnapshot snapshot, bool manualRetry, CancellationToken cancellationToken) =>
+        nint panel, Tray.TraySnapshot snapshot, bool manualRetry, Func<bool> beginLoading, CancellationToken cancellationToken) =>
         Task.FromResult<(Tray.TrayPanelEntry[]?, bool)>((null, false));
 
     void OpenTrayOverflow();

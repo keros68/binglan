@@ -137,13 +137,14 @@ internal sealed class TrayOverflowController : IDisposable
     internal Task<string> OpenAnchoredAsync(TrayOverflowAnchor anchor, CancellationToken cancellationToken = default) =>
         OpenAsync(invokeButton: true, panel: 0, explorerProcessId: 0, onAttempt: null, cancellationToken, anchor: anchor);
 
-    internal async Task<(bool Closed, bool NoChevron)> BootstrapAsync(
+    internal async Task<(bool Closed, string Result)> BootstrapAsync(
         nint panel, uint explorerProcessId, Action onAttempt, CancellationToken cancellationToken)
     {
-        if (_disposed || _stopping || _opening != 0 || IsBootstrapping || IsInvoking) return (false, false);
+        if (_disposed || _stopping || _opening != 0 || IsBootstrapping || IsInvoking || HasPendingClaim)
+            return (false, "busy");
         var result = await OpenAsync(true, panel, explorerProcessId, onAttempt, cancellationToken, anchor: null);
         if (_lateBootstrapCleanup is { } cleanup) await cleanup.WaitAsync(cancellationToken);
-        return (!IsVisible, result == "no-chevron");
+        return (!IsVisible, result);
     }
 
     private async Task<string> OpenAsync(bool invokeButton, nint panel, uint explorerProcessId, Action? onAttempt,

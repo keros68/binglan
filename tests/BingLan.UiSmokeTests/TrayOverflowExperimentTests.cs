@@ -15,18 +15,22 @@ internal static class TrayOverflowExperimentTests
 {
     internal static int ReadLiveSnapshot()
     {
-        var snapshot = TrayReader.RefreshSnapshotAsync().WaitAsync(TrayReader.OperationTimeout).GetAwaiter().GetResult();
-        if (snapshot is null)
+        var read = TrayReader.ReadSnapshotAsync().WaitAsync(TrayReader.OperationTimeout).GetAwaiter().GetResult();
+        if (read is null)
         {
             Console.Error.WriteLine("Tray snapshot unavailable.");
             return 1;
         }
+        var snapshot = read.Entries;
         var taskbar = snapshot.Where(entry => entry.Source == "taskbar").ToArray();
         var msaa = taskbar.Count(entry => entry.Identity.RuntimeId.StartsWith("msaa.", StringComparison.Ordinal));
         var clash = taskbar.FirstOrDefault(entry => TrayIconArtwork.IsClashVergeTooltip(entry.Name));
         var weixin = taskbar.Any(entry => entry.Name.Trim().StartsWith("微信", StringComparison.Ordinal));
         Console.WriteLine($"Taskbar={taskbar.Length}; Overflow={snapshot.Length - taskbar.Length}; "
-            + $"MSAA={msaa}; Clash={clash is not null}; ClashDirect={clash?.ActivationOwner is not null}; Weixin={weixin}");
+            + $"MSAA={msaa}; Clash={clash is not null}; ClashDirect={clash?.ActivationOwner is not null}; Weixin={weixin}; "
+            + $"Registered={read.RegisteredIconCount}; Unmatched={read.PendingRegistrationKeys?.Length ?? 0}; "
+            + $"ReadError={read.HasOverflowReadError}; NeedsHiddenIcons={read.NeedsHiddenIcons}; "
+            + $"Distinct={snapshot.Select(entry => entry.Identity).Distinct().Count()}");
         return 0;
     }
 
@@ -138,12 +142,12 @@ internal static class TrayOverflowExperimentTests
             using var owner = new WidgetCoordinator(interactiveQa: true, dataDirectory: directory);
             var environment = (BingLan.App.Windows.ITopBarEnvironment)typeof(WidgetCoordinator)
                 .GetField("_topBarEnvironment", flags)!.GetValue(owner)!;
-            PassiveTrayPanelRefresh(owner, environment, pump);
-            var partial = new TraySnapshot(1, [], HasReadableOverflow: true, UnmatchedRegisteredKeys: ["new"]);
+            TrayPanelRefresh(owner, environment, pump);
+            var partial = new TraySnapshot(1, [], HasReadableOverflow: true, PendingRegistrationKeys: ["new"]);
             var probe = new TaskCompletionSource<(uint, bool?, long?)>(TaskCreationOptions.RunContinuationsAsynchronously);
             typeof(WidgetCoordinator).GetField("_hiddenTrayProbePid", flags)!.SetValue(owner, partial.ExplorerProcessId);
             typeof(WidgetCoordinator).GetField("_hiddenTrayProbe", flags)!.SetValue(owner, probe.Task);
-            var passive = environment.LoadHiddenTrayIconsAsync(0, partial, manualRetry: false, CancellationToken.None);
+            var passive = environment.LoadHiddenTrayIconsAsync(0, partial, manualRetry: false, () => true, CancellationToken.None);
             probe.SetException(new TimeoutException());
             var readDeadline = DateTime.UtcNow.AddSeconds(3);
             while (!passive.IsCompleted && DateTime.UtcNow < readDeadline) pump();
@@ -155,7 +159,7 @@ internal static class TrayOverflowExperimentTests
             typeof(WidgetCoordinator).GetField("_trayOverflow", flags)!.SetValue(owner, controller);
             var first = owner.CloseTrayOverflowAsync();
             Assert(ReferenceEquals(first, owner.CloseTrayOverflowAsync()), "模块关闭与退出应复用同一次清理");
-            var retry = environment.LoadHiddenTrayIconsAsync(0, partial, manualRetry: true, CancellationToken.None);
+            var retry = environment.LoadHiddenTrayIconsAsync(0, partial, manualRetry: true, () => true, CancellationToken.None);
             Assert(retry.IsCompletedSuccessfully && retry.Result.NeedsRetry, "控制器清理中应保留手动加载入口");
             pump();
             Assert(controller.IsStopping, "宿主清理应先取消唤出");
@@ -173,20 +177,33 @@ internal static class TrayOverflowExperimentTests
         }
     }
 
-    private static void PassiveTrayPanelRefresh(WidgetCoordinator owner, BingLan.App.Windows.ITopBarEnvironment environment, Action pump)
+    private static void TrayPanelRefresh(WidgetCoordinator owner, BingLan.App.Windows.ITopBarEnvironment environment, Action pump)
     {
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
         var controller = typeof(WidgetCoordinator).GetField("_trayOverflow", flags)!;
         var version = typeof(TrayPanelWindow).GetField("_refreshVersion", flags)!;
         var refreshing = typeof(TrayPanelWindow).GetField("_refreshing", flags)!;
+        var previousController = controller.GetValue(owner);
         var nativeRequested = false;
-        var panel = new TrayPanelWindow(anchored: true)
+        var missingButtons = false;
+        var protectedFromDismissal = true;
+        TrayPanelWindow? panel = null;
+        panel = new TrayPanelWindow(anchored: true)
         {
             OpenWindowsTray = () => nativeRequested = true,
-            LoadHiddenIconsAsync = (handle, snapshot, manual, token) =>
+            LoadHiddenIconsAsync = (handle, snapshot, manual, beginLoading, token) =>
             {
                 nativeRequested |= manual;
-                return environment.LoadHiddenTrayIconsAsync(handle, snapshot, manual, token);
+                missingButtons |= snapshot.ShouldCheckHiddenIcons;
+                protectedFromDismissal &= panel is { IsLoadingHiddenIcons: false }
+                    && panel.Entries.IsEnabled && panel.Refresh.IsEnabled;
+                return environment.LoadHiddenTrayIconsAsync(handle, snapshot, manual, () =>
+                {
+                    if (!beginLoading()) return false;
+                    protectedFromDismissal &= panel is { IsLoadingHiddenIcons: true }
+                        && !panel.Entries.IsEnabled && !panel.Refresh.IsEnabled && panel.Status.Text.Contains("正在加载");
+                    return true;
+                }, token);
             }
         };
         panel.ReturnFocusOnClose(DockNativeMethods.GetForegroundWindow());
@@ -195,10 +212,19 @@ internal static class TrayOverflowExperimentTests
             panel.Show();
             panel.Activate();
             CheckRead(1);
+            previousController = controller.GetValue(owner);
+            missingButtons = false;
             panel.Refresh.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             CheckRead(2);
         }
-        finally { panel.Close(); }
+        finally
+        {
+            panel.Close();
+            var cleanup = owner.CloseTrayOverflowAsync();
+            var deadline = DateTime.UtcNow.AddSeconds(12);
+            while (!cleanup.IsCompleted && DateTime.UtcNow < deadline) pump();
+            Assert(cleanup.IsCompletedSuccessfully && cleanup.Result == "closed", "自动补齐完成后应能释放托盘会话");
+        }
 
         void CheckRead(int expected)
         {
@@ -211,8 +237,12 @@ internal static class TrayOverflowExperimentTests
             }
             Assert((int)version.GetValue(panel)! == expected && !(bool)refreshing.GetValue(panel)!,
                 "首次打开和普通刷新均应完成读取");
-            Assert(!nativeRequested && controller.GetValue(owner) is null,
-                "首次打开和普通刷新不得调用 Windows 托盘");
+            Assert(!nativeRequested && (missingButtons || ReferenceEquals(previousController, controller.GetValue(owner))),
+                "打开和刷新使用自动补齐，图标齐全时不展开原生托盘");
+            Assert(protectedFromDismissal && !panel.IsLoadingHiddenIcons && panel.Entries.IsEnabled && panel.Refresh.IsEnabled,
+                "自动补齐期间应允许 Explorer 临时接收焦点，完成后恢复正常关闭");
+            if (TrayReader.CachedSnapshot is { } entries)
+                Assert(panel.Entries.Children.Count == entries.Length, "面板应显示最近一次读取的常显和折叠图标");
             panel.UpdateLayout();
             Assert(panel.PanelTitle.ActualWidth >= 56, "标题栏应保留完整的系统托盘标题");
             Console.WriteLine($"托盘读取 {expected}，图标 {panel.Entries.Children.Count}，手动加载入口 {panel.RetryHiddenIconsLink.IsVisible}，面板活动 {panel.IsActive}");
@@ -399,7 +429,7 @@ internal static class TrayOverflowExperimentTests
         var panel = new TrayPanelWindow(anchored: true)
         {
             OpenWindowsTray = () => nativeOpens++,
-            LoadHiddenIconsAsync = (_, _, _, _) => throw new InvalidOperationException("显示现有图标不应请求展开系统托盘")
+            LoadHiddenIconsAsync = (_, _, _, _, _) => throw new InvalidOperationException("显示现有图标不应请求展开系统托盘")
         };
         try
         {
@@ -407,9 +437,13 @@ internal static class TrayOverflowExperimentTests
                 new TrayIdentity(1, i.ToString()), $"应用 {i}", i <= 5 ? "taskbar" : "existing-overflow", null)).ToArray();
             var snapshot = new TraySnapshot(1, entries, HasReadableOverflow: true, HasUnresolvedOverflowArtwork: true);
             var loaded = snapshot.HiddenIconKeys().ToHashSet(StringComparer.Ordinal);
-            Assert(loaded.Count == 3 && !BingLan.Core.TopBar.TrayOverflowBootstrapRules
-                .HasNewUnmatchedRegisteredIcons(snapshot.HiddenIconKeys(), loaded),
-                "已尝试加载的折叠区图像缺失时不应反复提示");
+            Assert(!snapshot.NeedsHiddenIcons && loaded.Count == 3,
+                "折叠区按钮已齐时，缩略图缺失只能手动加载");
+            var uncertain = snapshot with { PendingRegistrationKeys = ["new"], RegisteredIconCount = entries.Length };
+            Assert(uncertain.ShouldCheckHiddenIcons && !uncertain.NeedsHiddenIcons,
+                "注册身份不明时应核对一次，不能据此断言缺少按钮");
+            Assert((uncertain with { RegisteredIconCount = entries.Length + 1 }).NeedsHiddenIcons,
+                "折叠区可读但实时按钮未齐时仍需自动补齐");
             panel.ShowEntries(null);
             Assert(panel.NativeTrayLink.Visibility == Visibility.Visible && panel.Status.Text.Contains("无法读取")
                 && nativeOpens == 0, "首次读取失败时应显示恢复入口，等待用户操作");

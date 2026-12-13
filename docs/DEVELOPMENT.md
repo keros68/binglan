@@ -39,7 +39,7 @@
   - 顶栏「模块编排」中的「冰蓝菜单」与其他模块共用拖放、隐藏、恢复和移动操作，独立开关与位置下拉框同步更新。预览与顶栏按 `TopBarRules.ArrangeOrder` 排列。菜单默认在左侧最前，位置按所选一侧的完整模块顺序计算，包含隐藏项。菜单开关和位置保存在本机的 `ShowAppMenuButton`、`AppMenuSide` 和 `AppMenuIndex` 中。位置不计居中的搜索条。可选字段 `AppMenuBeforeCenteredSearch` 记录搜索图标与菜单相邻时菜单是否在前。这些偏好不随主题导出。
   - 总览卡和 Dock 的应用列表通过 `DockShortcuts` 收录系统目录中的 `calc.exe`，即使没有开始菜单快捷方式也能搜索「计算器」。
   - Dock 和顶栏消息共用 `WindowCommandService.RevealOrLaunchAsync`。Windows 10 上，`Windows10TrayOverflow` 按已确认的目标进程查询最多 64 个顶层窗口的托盘图标（编号 0、1），用 `Shell_NotifyIconGetRect` 与资源管理器传统工具栏的按钮位置交叉核对。折叠区可按需展开再匹配一次。仅调用唯一匹配的按钮，由 `TrayReader` 确认目标窗口出现。其他编号、仅用 GUID 注册或归属不明的图标保留手动选择入口。
-  - Windows 11 x64 顶栏、Dock 和控制中心共用 `TrayPanelWindow` 与 `TrayReader`。打开和普通刷新只读取已有图标。折叠区不可读或有未匹配的图标时，面板按需提供「加载隐藏图标」。仅手动加载可通过 `TrayOverflowController.BootstrapAsync` 展开原生折叠区。完全隐藏时，`TaskbarVisibilityMask` 仅对未分层且未穿透的 Windows 11 任务栏增加透明穿透。写入前在对应窗口上标记原本未设置的两个样式位。临时显示、正常退出及守护进程触发的恢复只撤销冰蓝添加的样式位。预设分层、穿透或不支持时沿用窗口隐藏。
+  - Windows 11 x64 顶栏、Dock 和控制中心共用 `TrayPanelWindow` 与 `TrayReader`。打开或刷新时合并两个区域的实时按钮。折叠区尚无可用按钮、读取出错、实时注册图标数多于按钮数或有注册图标未匹配时，前台面板按需调用 `TrayOverflowController.BootstrapAsync`，收起原生折叠区后重新读取。同名按钮与注册项按一对一核对数量，不改变点击目标。重读后按钮已齐、仅个别身份未确认时，不重复展开或提示加载失败。仅缺缩略图时不自动展开。自动补齐失败后，同一批图标可用「加载隐藏图标」重试。完全隐藏时，`TaskbarVisibilityMask` 仅对未分层且未穿透的 Windows 11 任务栏增加透明穿透。写入前在对应窗口上标记原本未设置的两个样式位。临时显示、正常退出及守护进程触发的恢复只撤销冰蓝添加的样式位。预设分层、穿透或不支持时沿用窗口隐藏。
   - Dock 小组件（`IceBlueDockWindow.Widgets.cs`、`IceBlueDockWindow.InfoWidgets.cs`，占格与文字规则在 `DockWidgetRules`）按格计入 Dock 长度；音乐跟随共享 SMTC 服务事件，天气与日期跟随小组件自己的整分钟计时，CPU 与网速监听共享性能采样（`WidgetCoordinator.UpdateSamplingMode` 在它们开启时运行采样）；
   - 卡片格子（尺寸、样式、每屏卡片大小）的规则在 `CardTileRules`，卡片右键菜单与设置中心共用 `SetTile` / `SetStyle`，格子视图在 `Windows/TileCards/`；
   - 文件收纳盒默认只记录路径，添加、排序和移除映射不修改磁盘原文件；重命名原文件是单独的菜单操作（规则在 `OriginalFileRenameRules`），改名后所有收纳盒的对应映射随之更新；Dock 固定的文件夹点击后以只读文件夹栈列出内容（`IceBlueDockWindow.FolderStack.cs`，规则在 `DockFolderStackRules`），后台读取、两级浏览、不修改原文件；
@@ -146,6 +146,7 @@ $preview = .\scripts\Start-Preview.ps1 | Where-Object { $_ -is [System.Diagnosti
 ### 窗口交互实机检查
 
 记录 Windows 内部版本、各屏分辨率和缩放、Dock 模式与任务栏模式。测试异常时保留同一时段的详细诊断日志。手动运行 `ui-smoke.yml` 时，顶栏避让和全屏快捷键分别报告结果。两项都需要可交互的桌面。
+- Windows 11 x64 上，分别在原生任务栏可见和完全隐藏时重启资源管理器。首次从顶栏、Dock 或控制中心打开托盘，核对常显和折叠图标是否齐全、无重复，补齐后面板仍可操作。再次打开和刷新时检查原生折叠区不会反复弹出。切换到其他应用时检查焦点未被抢回。
 
 - 在单屏及不同缩放的双屏上切换最大化、还原和最小化。核对工作区与底部预留条，切换智能隐藏后预留释放。分别检查原生任务栏自动隐藏和完全隐藏，确认最小化不会意外唤出。Explorer 重启及退出后核对恢复情况。
 - 在独占全屏和无边框游戏中沿屏幕底边连续点击，切出再切回，确认没有打开 Dock 应用。打开最近窗口后切入游戏，检查面板收起。对比开关前后空闲 CPU、工作集、GPU 和动画回调间隔。

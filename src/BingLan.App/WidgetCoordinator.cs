@@ -35,8 +35,7 @@ public sealed partial class WidgetCoordinator : IDisposable
     private readonly TopBarHost _topBar;
     private TrayOverflowController? _trayOverflow;
     private Task<string>? _closingTrayOverflow;
-    private TrayExplorerInstance? _syncedTrayExplorer;
-    private readonly HashSet<string> _syncedTrayRegisteredKeys = new(StringComparer.Ordinal);
+    private TrayOverflowAttempt? _trayOverflowAttempt;
     private Task<(uint Pid, bool? HasChevron, long? Start)>? _hiddenTrayProbe;
     private uint _hiddenTrayProbePid;
     private readonly TaskbarAdapter _taskbar;

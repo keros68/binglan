@@ -29,7 +29,7 @@ public sealed partial class WidgetCoordinator
     }
 
     private async Task<(TrayPanelEntry[]? Entries, bool NeedsRetry)> LoadHiddenTrayIconsAsync(
-        nint panel, TraySnapshot snapshot, bool manualRetry, CancellationToken cancellationToken)
+        nint panel, TraySnapshot snapshot, bool manualRetry, Func<bool> beginLoading, CancellationToken cancellationToken)
     {
         if (_exitRequested || _isExiting || _closingTrayOverflow is not null) return (null, true);
         var pid = snapshot.ExplorerProcessId;
@@ -48,37 +48,47 @@ public sealed partial class WidgetCoordinator
             if (_exitRequested || _isExiting || _closingTrayOverflow is not null
                 || DockNativeMethods.GetForegroundWindow() != panel) return (null, true);
             var explorer = new TrayExplorerInstance(pid, observed.Start);
-            if (_syncedTrayExplorer is { } syncedExplorer && (syncedExplorer.ProcessId != explorer.ProcessId
-                || (syncedExplorer.StartedUtcTicks.HasValue && explorer.StartedUtcTicks.HasValue
-                    && syncedExplorer.StartedUtcTicks != explorer.StartedUtcTicks)))
-            {
-                _syncedTrayRegisteredKeys.Clear();
-            }
-            var hasNewUnmatched = TrayOverflowBootstrapRules.HasNewUnmatchedRegisteredIcons(unmatched, _syncedTrayRegisteredKeys)
-                || (manualRetry && unmatched.Length > 0);
+            var missingButtons = snapshot.HasRegistrationShortfall || snapshot.HasOverflowReadError
+                || (!snapshot.HasReadableOverflow && observed.HasChevron == true);
+            var previous = _trayOverflowAttempt;
+            if (previous?.Covers(explorer, unmatched, missingButtons) != true) previous = null;
+            if (!snapshot.ShouldCheckHiddenIcons && !manualRetry) return (null, previous?.NeedsRetry ?? true);
             var decision = TrayOverflowBootstrapRules.Decide(explorer, snapshot.HasReadableOverflow,
                 observed.HasChevron, manualRetry, snapshot.HasOverflowReadError,
-                taskbarHidden: _taskbarFullHide.IsActive, hasNewUnmatchedRegisteredIcons: hasNewUnmatched);
+                taskbarHidden: _taskbarFullHide.IsActive, hasMissingRegisteredIcons: snapshot.HasRegistrationShortfall || unmatched.Length > 0,
+                previousAttemptNeedsRetry: previous?.NeedsRetry);
             if (decision == TrayOverflowBootstrapDecision.Skip) return default;
             if (decision == TrayOverflowBootstrapDecision.OfferRetry) return (null, true);
             var controller = _trayOverflow ??= new TrayOverflowController();
-            if (controller.IsStopping || controller.IsBootstrapping || controller.IsInvoking) return (null, true);
-            void MarkSynced()
+            if (controller.IsStopping || controller.IsBootstrapping || controller.IsInvoking || controller.HasPendingClaim)
+                return (null, true);
+            if (!beginLoading()) return (null, true);
+            var attempt = new TrayOverflowAttempt(explorer, unmatched.ToHashSet(StringComparer.Ordinal), NeedsRetry: true);
+            void RememberAttempt() => _trayOverflowAttempt = attempt;
+            var (nativeOverflowClosed, result) =
+                await controller.BootstrapAsync(panel, pid, RememberAttempt, cancellationToken);
+            if (TrayOverflowBootstrapRules.WasInterrupted(result))
             {
-                _syncedTrayExplorer = explorer;
-                _syncedTrayRegisteredKeys.UnionWith(unmatched);
+                if (ReferenceEquals(_trayOverflowAttempt, attempt)) _trayOverflowAttempt = null;
+                return (null, true);
             }
-            var (nativeOverflowClosed, noChevron) =
-                await controller.BootstrapAsync(panel, pid, MarkSynced, cancellationToken);
             if (cancellationToken.IsCancellationRequested) return default;
-            MarkSynced();
-
+            // A failed search or unavailable taskbar can return before the toggle callback.
+            RememberAttempt();
             var fresh = await TrayReader.ReadSnapshotAsync().WaitAsync(TrayReader.OperationTimeout, cancellationToken);
             var sameExplorer = fresh?.ExplorerProcessId == pid;
-            var overflowReady = fresh?.HasReadableOverflow == true || noChevron;
-            var needsRetry = TrayOverflowBootstrapRules.NeedsRetry(nativeOverflowClosed, sameExplorer, overflowReady);
-            if (!needsRetry && fresh is { HasUnresolvedOverflowArtwork: true })
-                _syncedTrayRegisteredKeys.UnionWith(fresh.MissingArtworkKeys());
+            var overflowReady = fresh is { HasOverflowReadError: false, HasRegistrationShortfall: false }
+                && (fresh.HasReadableOverflow || result == "no-chevron");
+            var needsRetry = TrayOverflowBootstrapRules.NeedsRetry(nativeOverflowClosed, sameExplorer, overflowReady,
+                result, fresh?.PendingRegistrationKeys is { Length: > 0 }, fresh?.HasUnresolvedOverflowArtwork == true);
+            // A complete read can still leave ambiguous identities (e.g. multiple accounts).
+            // Remember that smaller set so it does not trigger another automatic expansion.
+            if (sameExplorer && fresh is not null && ReferenceEquals(_trayOverflowAttempt, attempt))
+            {
+                _trayOverflowAttempt = fresh.ShouldCheckHiddenIcons || fresh.HasUnresolvedOverflowArtwork
+                    ? new TrayOverflowAttempt(explorer, fresh.HiddenIconKeys().ToHashSet(StringComparer.Ordinal), needsRetry)
+                    : null;
+            }
             return (fresh?.Entries, needsRetry);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { return default; }

@@ -346,8 +346,8 @@ public sealed partial class WidgetCoordinator
         }
 
         public Task<(TrayPanelEntry[]? Entries, bool NeedsRetry)> LoadHiddenTrayIconsAsync(
-            nint panel, TraySnapshot snapshot, bool manualRetry, CancellationToken cancellationToken) =>
-            owner.LoadHiddenTrayIconsAsync(panel, snapshot, manualRetry, cancellationToken);
+            nint panel, TraySnapshot snapshot, bool manualRetry, Func<bool> beginLoading, CancellationToken cancellationToken) =>
+            owner.LoadHiddenTrayIconsAsync(panel, snapshot, manualRetry, beginLoading, cancellationToken);
 
         public bool IsTaskbarFullHideActive => owner._taskbarFullHide.IsActive;
 
