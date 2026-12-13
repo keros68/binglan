@@ -78,6 +78,7 @@ public partial class SettingsWindow
                 : Visibility.Collapsed;
             var isTimeDate = kind == DesktopComponentKind.TimeDate;
             ShowTimeOfDayGreetingRow.Visibility = kind == DesktopComponentKind.Greeting ? Visibility.Visible : Visibility.Collapsed;
+            ShowClockSecondsRow.Visibility = isTimeDate ? Visibility.Visible : Visibility.Collapsed;
             ShowClockDateRow.Visibility = isTimeDate ? Visibility.Visible : Visibility.Collapsed;
             ShowClockLunarDateRow.Visibility = isTimeDate ? Visibility.Visible : Visibility.Collapsed;
             ClockLayoutRow.Visibility = isTimeDate ? Visibility.Visible : Visibility.Collapsed;
@@ -85,6 +86,7 @@ public partial class SettingsWindow
             ClockDividerRow.Visibility = isTimeDate ? Visibility.Visible : Visibility.Collapsed;
             LoadCardTileSettings(kind);
             _loadingDisplaySettings = true;
+            ShowClockSecondsCheckBox.IsChecked = _informationState.ShowSeconds;
             ShowClockDateCheckBox.IsChecked = _informationState.ShowDate;
             ShowClockLunarDateCheckBox.IsChecked = _informationState.ShowLunarDate;
             ShowClockLunarDateCheckBox.IsEnabled = _informationState.ShowDate;
@@ -604,6 +606,7 @@ public partial class SettingsWindow
         _informationState.GreetingName = greetingName;
         _informationState.ShowTimeOfDayGreeting = ShowTimeOfDayGreetingCheckBox.IsChecked == true;
         _informationState.Use24HourClock = use24HourClock;
+        _informationState.ShowSeconds = ShowClockSecondsCheckBox.IsChecked == true;
         _informationState.ShowDate = ShowClockDateCheckBox.IsChecked == true;
         _informationState.ShowLunarDate = ShowClockLunarDateCheckBox.IsChecked == true;
         ShowClockLunarDateCheckBox.IsEnabled = _informationState.ShowDate;

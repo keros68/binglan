@@ -1384,6 +1384,10 @@ public static class TopBarTests
 
         // 11. Top bar clock formatting: weekday carries "周", follows ShowDate and ShowLunarDate.
         var sampleDay = new DateTime(2026, 11, 24, 20, 24, 0); // Tuesday
+        Assert(TopBarModuleRules.FormatClock(sampleDay.AddSeconds(9), true, true, true, TopBarClockStyle.Compact, true)
+            == "周二 20:24:09", "紧凑顶栏应显示两位秒数");
+        Assert(TopBarModuleRules.FormatClock(sampleDay, false, showDate: false, showSeconds: true)
+            == sampleDay.ToString("hh:mm:ss tt"), "顶栏仅显示时间时应保留 12 小时制和秒数");
         var withLunar = TopBarModuleRules.FormatClock(sampleDay, use24HourClock: true, showDate: true, showLunarDate: true);
         var shortLunar = LunarDayText.ShortMonthDay(sampleDay);
         Assert(!string.IsNullOrEmpty(shortLunar) && !shortLunar.StartsWith("农历", StringComparison.Ordinal),

@@ -127,7 +127,8 @@ public partial class InformationWidgetWindow
                         component.FontFamily,
                         State.Use24HourClock,
                         State.ShowDate,
-                        State.ShowDate && State.ShowLunarDate);
+                        State.ShowDate && State.ShowLunarDate,
+                        State.ShowSeconds);
                     view = _timeTile;
                     break;
             }

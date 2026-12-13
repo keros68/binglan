@@ -5,6 +5,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
 using BingLan.App.Windows;
+using BingLan.App.Windows.TileCards;
 using BingLan.Core.Dock;
 using BingLan.Core.Models;
 using BingLan.Core.Services;
@@ -19,9 +20,10 @@ internal static class WidgetWindowTests
           "latitude": 39.9,
           "longitude": 116.4,
           "current": {
-            "time": "2026-08-04T12:00",
+            "time": "2026-08-04T22:00",
             "temperature_2m": 31.5,
             "relative_humidity_2m": 62,
+            "is_day": 0,
             "weather_code": 2
           },
           "daily": {
@@ -136,6 +138,7 @@ internal static class WidgetWindowTests
 
             AssertEqual("北京", Require<TextBlock>(window, "WeatherCityText").Text, "天气城市");
             AssertEqual("局部多云", Require<TextBlock>(window, "WeatherConditionText").Text, "天气现象");
+            AssertEqual(WeatherIconKind.PartlyCloudyNight, Require<WeatherGlyph>(window, "WeatherIcon").Kind, "夜间局部多云图标");
             Assert(
                 Require<TextBlock>(window, "WeatherHumidityText").Text.Contains("湿度 62%"),
                 "湿度显示");
@@ -375,6 +378,7 @@ internal static class WidgetWindowTests
             Assert(!OpenMenuItem("尺寸").IsEnabled, "锁定位置和大小后不能从菜单换档");
             window.ApplyPlacement(clock.Placement, false);
 
+            state.ShowSeconds = true;
             foreach (var tile in Enum.GetValues<CardTile>())
             {
                 for (var style = 0; style < CardTileRules.StyleCount(DesktopComponentKind.TimeDate, tile); style++)
@@ -387,6 +391,17 @@ internal static class WidgetWindowTests
                     Assert(tileHost.IsVisible == widget && clockPanel.IsVisible == !widget,
                         $"{tile} 档样式 {style} 应由{(widget ? "格子排版" : "时钟卡原有排版")}显示");
                     Assert(clock.TileStyle == style || !widget, $"{tile} 档样式 {style} 不应被时钟排版改写");
+                    if (widget)
+                    {
+                        var view = (TimeTileView)tileHost.Content;
+                        Assert(view.ShowsSeconds == !(tile == CardTile.Small && style == 3),
+                            $"{tile} 档样式 {style} 只有纯日历页不显示秒");
+                        var sample = new DateTime(2026, 12, 13, 23, 59, 58);
+                        view.Update(sample);
+                        var face = view.Children[0];
+                        view.Update(sample.AddSeconds(1));
+                        Assert(ReferenceEquals(face, view.Children[0]), "同一分钟内不应重建格子");
+                    }
                 }
             }
             clock.Tile = CardTile.Standard;
@@ -1273,6 +1288,7 @@ internal static class WidgetWindowTests
             var selector = Require<ComboBox>(settings, "ClockLayoutSelector");
             var alignmentSelector = Require<ComboBox>(settings, "ClockAlignmentSelector");
             var showDateBox = Require<CheckBox>(settings, "ShowClockDateCheckBox");
+            var showSecondsBox = Require<CheckBox>(settings, "ShowClockSecondsCheckBox");
             var showLunarBox = Require<CheckBox>(settings, "ShowClockLunarDateCheckBox");
             var use24Box = Require<CheckBox>(settings, "Use24HourClockCheckBox");
             var timeText = Require<TextBlock>(window, "TimeText");
@@ -1301,6 +1317,17 @@ internal static class WidgetWindowTests
             var timeRect = timeText.TransformToAncestor(window).TransformBounds(new Rect(0, 0, timeText.ActualWidth, timeText.ActualHeight));
             var dateRect = dateText.TransformToAncestor(window).TransformBounds(new Rect(0, 0, dateText.ActualWidth, dateText.ActualHeight));
             Assert(timeRect.Top < dateRect.Top, "经典版式时间应位于日期上方");
+            Assert(!state.ShowSeconds && timeText.Text.Count(c => c == ':') == 1, "默认显示时分");
+            showSecondsBox.IsChecked = true;
+            Pump();
+            var firstTime = timeText.Text;
+            Assert(state.ShowSeconds && firstTime.Count(c => c == ':') == 2, "打开显示秒后应立即显示时分秒");
+            PumpUntil(() => timeText.Text != firstTime, TimeSpan.FromSeconds(3), "独立时钟应在未启用性能采样时逐秒刷新");
+            SelectLayout(ClockLayoutPreset.VerticalDigits);
+            Assert(timeText.Text.Split('\n').Length == 3, "纵向数字应按时分秒分三行显示");
+            showSecondsBox.IsChecked = false;
+            Pump();
+            Assert(!state.ShowSeconds && timeText.Text.Split('\n').Length == 2, "关闭显示秒后应立即恢复两行");
 
             // MinimalDigits with default glass card backing keeps ExtraLight and secondary-ink date.
             SelectLayout(ClockLayoutPreset.MinimalDigits);

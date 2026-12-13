@@ -115,9 +115,20 @@ public static class DockWidgetRules
         return by.Length == 0 ? name : $"{name} · {by}";
     }
 
-    /// <summary>The time on the tray and time widget, in Windows' short time format.</summary>
-    public static string ClockTime(DateTime now, CultureInfo culture) =>
-        now.ToString(culture.DateTimeFormat.ShortTimePattern, culture);
+    /// <summary>Use the Windows time format, including the local AM/PM position.</summary>
+    public static string ClockTime(DateTime now, CultureInfo culture, bool showSeconds = false)
+    {
+        if (!showSeconds) return now.ToString("t", culture);
+
+        // A customized Windows long time pattern may omit seconds as well.
+        var pattern = culture.DateTimeFormat.LongTimePattern;
+        if (!pattern.Contains('s'))
+        {
+            var minute = pattern.LastIndexOf('m');
+            pattern = minute >= 0 ? pattern.Insert(minute + 1, ":ss") : "HH:mm:ss";
+        }
+        return now.ToString(pattern, culture);
+    }
 
     /// <summary>The date under the time, such as "12/11 周四".</summary>
     public static string ClockDate(DateTime now) =>

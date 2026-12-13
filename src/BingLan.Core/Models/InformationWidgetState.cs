@@ -14,6 +14,7 @@ public sealed class InformationWidgetState
     public string GreetingName { get; set; } = "";
     public bool ShowTimeOfDayGreeting { get; set; } = true;
     public bool Use24HourClock { get; set; } = true;
+    public bool ShowSeconds { get; set; }
     public bool ShowDate { get; set; } = true;
     public bool ShowLunarDate { get; set; } = true;
     public ClockLayoutPreset ClockLayout

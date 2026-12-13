@@ -103,6 +103,8 @@ public partial class SettingsWindow
             DockMusicWidgetCheckBox.IsChecked = _dockState.ShowMusicWidget;
             DockWeatherWidgetCheckBox.IsChecked = _dockState.ShowWeatherWidget;
             SelectByTag(DockClockDisplayComboBox, DockWidgetRules.ClockDisplayMode(_dockState).ToString());
+            DockClockSecondsCheckBox.IsChecked = _dockState.ShowClockSeconds;
+            DockClockSecondsRow.IsEnabled = _dockState.ShowClockWidget || _dockState.ShowTrayClockWidget;
             DockCpuWidgetCheckBox.IsChecked = _dockState.ShowCpuWidget;
             DockNetSpeedWidgetCheckBox.IsChecked = _dockState.ShowNetSpeedWidget;
             DockShowRunningPinsSeparatelyCheckBox.IsChecked = _dockState.ShowRunningPinsSeparately;
@@ -296,6 +298,8 @@ public partial class SettingsWindow
         {
             DockWidgetRules.SetClockDisplayMode(_dockState, clockMode);
         }
+        _dockState.ShowClockSeconds = DockClockSecondsCheckBox.IsChecked == true;
+        DockClockSecondsRow.IsEnabled = _dockState.ShowClockWidget || _dockState.ShowTrayClockWidget;
         _dockState.ShowCpuWidget = DockCpuWidgetCheckBox.IsChecked == true;
         _dockState.ShowNetSpeedWidget = DockNetSpeedWidgetCheckBox.IsChecked == true;
         _dockState.ShowRunningPinsSeparately = DockShowRunningPinsSeparatelyCheckBox.IsChecked == true;

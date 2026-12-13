@@ -5605,6 +5605,8 @@ static void TestGameGuards()
 static void TestDockWidgets()
 {
     var clockState = new DockState { ShowDateWidget = true, ShowTrayClockWidget = true };
+    Assert(!clockState.ShowClockSeconds, "Dock 时钟默认沿用短时间格式");
+    clockState.ShowClockSeconds = true;
     AssertEqual(DockClockDisplayMode.TrayTimeAndDate, DockWidgetRules.ClockDisplayMode(clockState),
         "旧配置同时开启两种日期时保留托盘、时间和日期");
     AssertEqual(0, DockWidgetRules.InfoWidgetCount(clockState), "托盘时间模式不重复占用日历图标格");
@@ -5617,6 +5619,7 @@ static void TestDockWidgets()
         var loadedClock = System.Text.Json.JsonSerializer.Deserialize<DockState>(
             System.Text.Json.JsonSerializer.Serialize(clockState))!;
         AssertEqual(mode, DockWidgetRules.ClockDisplayMode(loadedClock), "日期与时间四档应保存并恢复");
+        Assert(loadedClock.ShowClockSeconds, "切换日期与时间模式后保留显示秒偏好");
         AssertEqual(mode == DockClockDisplayMode.DateOnly ? 1 : 0, DockWidgetRules.InfoWidgetCount(loadedClock),
             "只有仅日期模式显示红白日期图标");
         AssertEqual(mode == DockClockDisplayMode.Off ? 0 : 1,
@@ -5663,6 +5666,13 @@ static void TestDockWidgets()
     shortTime.DateTimeFormat.ShortTimePattern = "HH:mm";
     AssertEqual("09:05", DockWidgetRules.ClockTime(new DateTime(2026, 12, 11, 9, 5, 0), shortTime),
         "系统设为两位小时时跟随");
+    shortTime.DateTimeFormat.LongTimePattern = "tt h:mm:ss";
+    shortTime.DateTimeFormat.PMDesignator = "下午";
+    AssertEqual("下午 9:05:03", DockWidgetRules.ClockTime(new DateTime(2026, 12, 11, 21, 5, 3), shortTime, true),
+        "显示秒时跟随系统时段标记和小时制");
+    shortTime.DateTimeFormat.LongTimePattern = "h:mm tt";
+    AssertEqual("9:05:00 下午", DockWidgetRules.ClockTime(new DateTime(2026, 12, 11, 21, 5, 0), shortTime, true),
+        "系统长时间未包含秒时应在分钟后补齐秒数");
 }
 
 static void TestDockControlCenterTiles()

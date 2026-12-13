@@ -1009,6 +1009,11 @@
                                         <CheckBox x:Name="Use24HourClockCheckBox" Style="{StaticResource ToggleSwitchStyle}"
                                                   Checked="DisplaySettings_Changed" Unchecked="DisplaySettings_Changed"/>
                                     </local:SettingsRow>
+                                    <local:SettingsRow x:Name="ShowClockSecondsRow" Header="显示秒" Description="同时用于顶部信息条" local:SettingsSearch.Keywords="时钟 时间 秒数 秒针 顶栏">
+                                        <CheckBox x:Name="ShowClockSecondsCheckBox" AutomationProperties.Name="显示秒"
+                                                  Style="{StaticResource ToggleSwitchStyle}"
+                                                  Checked="DisplaySettings_Changed" Unchecked="DisplaySettings_Changed"/>
+                                    </local:SettingsRow>
                                     <local:SettingsRow x:Name="ShowClockDateRow" Header="显示日期" local:SettingsSearch.Keywords="日期 星期">
                                         <CheckBox x:Name="ShowClockDateCheckBox" AutomationProperties.Name="显示日期"
                                                   Style="{StaticResource ToggleSwitchStyle}"
@@ -1920,6 +1925,9 @@
                                             <ComboBoxItem Content="时间和日期" Tag="TimeAndDate"/>
                                             <ComboBoxItem Content="托盘、时间和日期" Tag="TrayTimeAndDate"/>
                                         </ComboBox>
+                                    </local:SettingsRow>
+                                    <local:SettingsRow x:Name="DockClockSecondsRow" Header="显示秒" Description="在 Dock 显示时间时生效" local:SettingsSearch.Keywords="Dock 时钟 时间 秒数 小组件">
+                                        <CheckBox x:Name="DockClockSecondsCheckBox" AutomationProperties.Name="Dock 时钟显示秒" Style="{StaticResource ToggleSwitchStyle}" Checked="DockSetting_Changed" Unchecked="DockSetting_Changed"/>
                                     </local:SettingsRow>
                                     <local:SettingsRow x:Name="DockCpuWidgetRow" Header="CPU 小组件" Description="在 Dock 右端显示 CPU 占用，点开看 CPU、内存和网速" local:SettingsSearch.Keywords="CPU 处理器 占用 性能 小组件">
                                         <CheckBox x:Name="DockCpuWidgetCheckBox" AutomationProperties.Name="显示 CPU 小组件" Style="{StaticResource ToggleSwitchStyle}" Checked="DockSetting_Changed" Unchecked="DockSetting_Changed"/>

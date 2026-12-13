@@ -210,12 +210,12 @@ public sealed partial class TopBarWindow
             _backdropTimer.Stop();
             _foregroundTimer.Stop();
             _ambientTimer.Stop();
-            _minuteTimer.Stop();
+            _clockTimer.Stop();
             return;
         }
         _foregroundTimer.Start();
         _ambientTimer.Start();
-        ArmMinuteTimer();
+        RefreshClock();
         UpdateBackdropSampling(immediate: true);
         RefreshSystemFacts();
         UpdateForForeground();

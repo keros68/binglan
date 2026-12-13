@@ -13,6 +13,7 @@ namespace BingLan.App.Windows;
 public sealed partial class TopBarWindow
 {
     // ---------------------------------------------------------------- 日历信息栏
+    private TextBlock? _clockFlyoutTime;
 
     /// <summary>
     /// The calendar flyout under the clock module: the current time, today's date and a
@@ -62,6 +63,7 @@ public sealed partial class TopBarWindow
             if (ReferenceEquals(_clockFlyout, flyout))
             {
                 _clockFlyout = null;
+                _clockFlyoutTime = null;
             }
             if (flyout.Parent is Panel parent)
             {
@@ -79,12 +81,13 @@ public sealed partial class TopBarWindow
     {
         var panel = new StackPanel { Width = 268 };
         var now = DateTime.Now;
-        panel.Children.Add(new TextBlock
+        _clockFlyoutTime = new TextBlock
         {
-            Text = now.ToString(_environment.Use24HourClock ? "HH:mm" : "hh:mm tt"),
+            Text = TimeOnlyText(now),
             Foreground = inkBrush,
             FontSize = 30
-        });
+        };
+        panel.Children.Add(_clockFlyoutTime);
         var lunarToday = LunarDayText.FullDate(now);
         var dateLine = $"{now.Year}年{now.Month}月{now.Day}日 星期{"日一二三四五六"[(int)now.DayOfWeek]}";
         if (!string.IsNullOrEmpty(lunarToday))
@@ -250,6 +253,7 @@ public sealed partial class TopBarWindow
     {
         _clockFlyout?.SetCurrentValue(Popup.IsOpenProperty, false);
         _clockFlyout = null;
+        _clockFlyoutTime = null;
         UpdateForegroundTimerInterval();
     }
 

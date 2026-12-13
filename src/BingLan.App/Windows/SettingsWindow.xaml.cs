@@ -164,6 +164,7 @@ public partial class SettingsWindow : Window
         GreetingNameEditor.Text = state.GreetingName;
         ShowTimeOfDayGreetingCheckBox.IsChecked = state.ShowTimeOfDayGreeting;
         Use24HourClockCheckBox.IsChecked = state.Use24HourClock;
+        ShowClockSecondsCheckBox.IsChecked = state.ShowSeconds;
         ShowClockDateCheckBox.IsChecked = state.ShowDate;
         ShowClockLunarDateCheckBox.IsChecked = state.ShowLunarDate;
         ShowClockLunarDateCheckBox.IsEnabled = state.ShowDate;

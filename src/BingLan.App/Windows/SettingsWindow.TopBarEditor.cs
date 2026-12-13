@@ -702,7 +702,7 @@ public partial class SettingsWindow
             case TopBarModuleKind.Clock:
                 PopulateStyleCombo(
                     "时钟显示方式",
-                    "12/24 小时制与日期/农历开关跟随桌面时间卡片（关闭桌面“显示日期”时仅显示时间）；点击顶栏时钟可打开月历",
+                    "在「桌面模块 → 时间日期」设置小时制、秒数、日期和农历。关闭「显示日期」后仅显示时间。点击顶栏时钟可打开月历。",
                     [
                         ("极简（周几 + 时间，Mac 风格）", "Compact"),
                         ("标准（日期 + 周几 + 时间）", "DateAndTime"),

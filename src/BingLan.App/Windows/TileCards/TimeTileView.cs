@@ -28,7 +28,13 @@ internal sealed partial class TimeTileView : Grid
     private bool _use24HourClock = true;
     private bool _showDate = true;
     private bool _showLunar;
+    private bool _showSeconds;
+    private TextBlock? _secondDigits;
+    private string _timePrefix = "";
+    private RotateTransform? _secondHand;
     private DateTime _shown = DateTime.MinValue;
+
+    public bool ShowsSeconds => _secondDigits is not null || _secondHand is not null;
 
     public void Configure(
         CardTile tile,
@@ -41,7 +47,8 @@ internal sealed partial class TimeTileView : Grid
         string? userFont,
         bool use24HourClock,
         bool showDate,
-        bool showLunar)
+        bool showLunar,
+        bool showSeconds = false)
     {
         _tile = tile;
         _style = style;
@@ -54,6 +61,7 @@ internal sealed partial class TimeTileView : Grid
         _use24HourClock = use24HourClock;
         _showDate = showDate;
         _showLunar = showLunar;
+        _showSeconds = showSeconds;
         var (width, height) = CardTileRules.Size(tile, 1d);
         Width = width;
         Height = height;
@@ -66,18 +74,26 @@ internal sealed partial class TimeTileView : Grid
     /// <summary>Redraws now, for example after a to-do changed.</summary>
     public void Redraw() => Render(DateTime.Now);
 
-    /// <summary>Redraws when the minute changed; the window calls it from its clock tick.</summary>
+    /// <summary>Keep the calendar, to-do marks and dial face intact between minute changes.</summary>
     public void Update(DateTime now)
     {
         if (now.Ticks / TimeSpan.TicksPerMinute != _shown.Ticks / TimeSpan.TicksPerMinute)
         {
             Render(now);
         }
+        else if (ShowsSeconds && now.Second != _shown.Second)
+        {
+            _shown = now;
+            if (_secondDigits is not null) _secondDigits.Text = $"{_timePrefix}{now.Second:D2}";
+            if (_secondHand is not null) _secondHand.Angle = now.Second * 6d;
+        }
     }
 
     private void Render(DateTime now)
     {
         _shown = now;
+        _secondDigits = null;
+        _secondHand = null;
         Children.Clear();
         RowDefinitions.Clear();
         ColumnDefinitions.Clear();
@@ -114,7 +130,8 @@ internal sealed partial class TimeTileView : Grid
     private UIElement SmallCentered(string hh, string mm, string date, DateTime now, string? period)
     {
         var panel = Stack(HorizontalAlignment.Center, VerticalAlignment.Center);
-        panel.Children.Add(Digits($"{hh}:{mm}", 46d, "Jost 细", TextAlignment.Center));
+        if (_showSeconds) panel.Margin = new Thickness(10, 0, 10, 0);
+        panel.Children.Add(ClockDigits($"{hh}:{mm}", 46d, "Jost 细", TextAlignment.Center));
         panel.Children.Add(Text(Join(period, _showDate ? $"{date} 周{ShortWeekdays[(int)now.DayOfWeek]}" : ""), 13d, secondary: true, TextAlignment.Center, new Thickness(0, 6, 0, 0)));
         return panel;
     }
@@ -124,12 +141,14 @@ internal sealed partial class TimeTileView : Grid
     {
         var panel = Stack(HorizontalAlignment.Left, VerticalAlignment.Center);
         panel.Margin = new Thickness(22, 0, 0, 0);
-        var hours = Digits(hh, 62d, "Jost 中粗", TextAlignment.Left);
+        var scale = _showSeconds ? 2d / 3d : 1d;
+        var hours = Digits(hh, 62d * scale, "Jost 中粗", TextAlignment.Left);
         hours.LineStackingStrategy = LineStackingStrategy.BlockLineHeight;
-        hours.LineHeight = 60d;
-        var minutes = Digits(mm, 62d, "Jost 极细", TextAlignment.Left);
+        hours.LineHeight = 60d * scale;
+        var minutes = Digits(mm, 62d * scale, "Jost 极细", TextAlignment.Left);
         minutes.LineStackingStrategy = LineStackingStrategy.BlockLineHeight;
-        minutes.LineHeight = 60d;
+        minutes.LineHeight = 60d * scale;
+        if (_showSeconds) AppendSeconds(minutes, "\n");
         panel.Children.Add(hours);
         panel.Children.Add(minutes);
         if (period is not null)
@@ -156,7 +175,7 @@ internal sealed partial class TimeTileView : Grid
         DockPanel.SetDock(head, System.Windows.Controls.Dock.Top);
         root.Children.Add(head);
 
-        var time = Digits($"{hh}:{mm}", 92d, "Jost 细", TextAlignment.Left);
+        var time = ClockDigits($"{hh}:{mm}", 92d, "Jost 细", TextAlignment.Left);
         time.Margin = new Thickness(-3, 18, 0, 0);
         DockPanel.SetDock(time, System.Windows.Controls.Dock.Top);
         root.Children.Add(time);
@@ -201,9 +220,11 @@ internal sealed partial class TimeTileView : Grid
         var day = Text(weekday, 15d, secondary: true, TextAlignment.Center, default);
         day.Text = string.Join(" ", weekday.ToCharArray());
         panel.Children.Add(day);
-        var time = Digits($"{hh}\n{mm}", 112d, "Jost 极细", TextAlignment.Center);
+        var scale = _showSeconds ? 2d / 3d : 1d;
+        var time = Digits($"{hh}\n{mm}", 112d * scale, "Jost 极细", TextAlignment.Center);
         time.LineStackingStrategy = LineStackingStrategy.BlockLineHeight;
-        time.LineHeight = 104d;
+        time.LineHeight = 104d * scale;
+        if (_showSeconds) AppendSeconds(time, "\n");
         time.Margin = new Thickness(0, 8, 0, 8);
         panel.Children.Add(time);
         panel.Children.Add(Text(Join(period, lunar.Length > 0 ? $"{date} · {lunar}" : date), 14d, secondary: true, TextAlignment.Center, default));
@@ -215,6 +236,31 @@ internal sealed partial class TimeTileView : Grid
 
     private static StackPanel Stack(HorizontalAlignment horizontal, VerticalAlignment vertical) =>
         new() { HorizontalAlignment = horizontal, VerticalAlignment = vertical };
+
+    private FrameworkElement ClockDigits(string text, double size, string defaultFont, TextAlignment alignment)
+    {
+        var digits = Digits(text, size, defaultFont, alignment);
+        if (!_showSeconds) return digits;
+        AppendSeconds(digits, ":");
+        return new Viewbox
+        {
+            Child = digits,
+            StretchDirection = StretchDirection.DownOnly,
+            HorizontalAlignment = alignment switch
+            {
+                TextAlignment.Right => HorizontalAlignment.Right,
+                TextAlignment.Center => HorizontalAlignment.Center,
+                _ => HorizontalAlignment.Left
+            }
+        };
+    }
+
+    private void AppendSeconds(TextBlock digits, string separator)
+    {
+        _secondDigits = digits;
+        _timePrefix = digits.Text + separator;
+        digits.Text = $"{_timePrefix}{_shown.Second:D2}";
+    }
 
     private TextBlock Digits(string text, double size, string defaultFont, TextAlignment alignment)
     {

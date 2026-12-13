@@ -67,7 +67,7 @@ public partial class IceBlueDockWindow : Window
     /// <summary>Which one-cell information widgets the row shows; a change rebuilds the row.</summary>
     private string InfoWidgetKey => ControlCenterServices is null
         ? string.Empty
-        : $"{_state.ShowWeatherWidget}|{DockWidgetRules.ClockDisplayMode(_state)}|{_state.ShowCpuWidget}{_state.ShowNetSpeedWidget}";
+        : $"{_state.ShowWeatherWidget}|{DockWidgetRules.ClockDisplayMode(_state)}|{_state.ShowClockSeconds}|{_state.ShowCpuWidget}{_state.ShowNetSpeedWidget}";
     private nint _handle;
     private bool _closing;
     private CancellationTokenSource? _quickLinkWatchCts;
@@ -306,6 +306,11 @@ public partial class IceBlueDockWindow : Window
         IsVisibleChanged += (_, _) =>
         {
             UpdateBackdropSampling(immediate: IsVisible);
+            if (!_closing && _clockTime is not null && _state.ShowClockSeconds)
+            {
+                if (IsVisible) UpdateClockTexts(DateTime.Now);
+                ArmClockTimer();
+            }
             if (!IsVisible)
             {
                 _windowPreview.Close();

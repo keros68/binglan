@@ -9,7 +9,7 @@ using BingLan.Core.Services;
 namespace BingLan.App.Windows.TileCards;
 
 /// <summary>
-/// Weather tiles: a line icon with the temperature, or today's range as a thin ruler with the
+/// Weather tiles: a sky symbol with the temperature, or today's range as a thin ruler with the
 /// current temperature marked on it. The standard tile's first style is the card's own panel
 /// and is drawn by the window. Data comes from the window's existing weather refresh.
 /// </summary>
@@ -76,7 +76,7 @@ internal sealed class WeatherTileView : Grid
     {
         var root = new DockPanel { Margin = new Thickness(Padding, 16, Padding, 16) };
         var top = new DockPanel();
-        var icon = Icon(34d);
+        var icon = CurrentIcon(34d);
         DockPanel.SetDock(icon, System.Windows.Controls.Dock.Left);
         top.Children.Add(icon);
         var place = new StackPanel { Margin = new Thickness(8, 0, 0, 0) };
@@ -96,11 +96,16 @@ internal sealed class WeatherTileView : Grid
     private UIElement RangeSmall()
     {
         var root = new DockPanel { Margin = new Thickness(Padding, 16, Padding, 16) };
+        var header = new DockPanel();
+        var icon = CurrentIcon(29d);
+        DockPanel.SetDock(icon, System.Windows.Controls.Dock.Right);
+        header.Children.Add(icon);
         var place = new StackPanel();
         place.Children.Add(Title(City, 13d, TextAlignment.Left));
         place.Children.Add(Text(Condition, 12d, secondary: true, TextAlignment.Left));
-        DockPanel.SetDock(place, System.Windows.Controls.Dock.Top);
-        root.Children.Add(place);
+        header.Children.Add(place);
+        DockPanel.SetDock(header, System.Windows.Controls.Dock.Top);
+        root.Children.Add(header);
         var ruler = Ruler(CardTileRules.CellSize - 2 * Padding);
         DockPanel.SetDock(ruler, System.Windows.Controls.Dock.Bottom);
         root.Children.Add(ruler);
@@ -119,6 +124,10 @@ internal sealed class WeatherTileView : Grid
         var temperature = Digits(Temperature, 50d);
         DockPanel.SetDock(temperature, System.Windows.Controls.Dock.Left);
         top.Children.Add(temperature);
+        var icon = CurrentIcon(34d);
+        icon.VerticalAlignment = VerticalAlignment.Center;
+        DockPanel.SetDock(icon, System.Windows.Controls.Dock.Right);
+        top.Children.Add(icon);
         var place = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
         place.Children.Add(Title(City, 14d, TextAlignment.Left));
         var detail = _last?.HumidityPercent is { } humidity ? $"{Condition} · 湿度 {humidity}%" : Condition;
@@ -170,7 +179,7 @@ internal sealed class WeatherTileView : Grid
     {
         var root = new DockPanel { Margin = new Thickness(20) };
         var header = new DockPanel();
-        var icon = Icon(34d);
+        var icon = CurrentIcon(34d);
         DockPanel.SetDock(icon, System.Windows.Controls.Dock.Right);
         header.Children.Add(icon);
         var place = new StackPanel();
@@ -200,7 +209,7 @@ internal sealed class WeatherTileView : Grid
     private DockPanel TopRow(double temperatureSize)
     {
         var top = new DockPanel();
-        var icon = Icon(34d);
+        var icon = CurrentIcon(34d);
         icon.VerticalAlignment = VerticalAlignment.Center;
         DockPanel.SetDock(icon, System.Windows.Controls.Dock.Left);
         top.Children.Add(icon);
@@ -233,7 +242,7 @@ internal sealed class WeatherTileView : Grid
             var hour = hours[index];
             var cell = new StackPanel();
             cell.Children.Add(Text(index == 0 ? "现在" : $"{hour.Time.Hour}时", 12d, secondary: true, TextAlignment.Center));
-            var glyph = Icon(18d, hour.Condition);
+            var glyph = Icon(18d, hour.Condition, hour.IsDay);
             glyph.HorizontalAlignment = HorizontalAlignment.Center;
             glyph.Margin = new Thickness(0, 4, 0, 4);
             cell.Children.Add(glyph);
@@ -361,18 +370,15 @@ internal sealed class WeatherTileView : Grid
         return stack;
     }
 
-    private Path Icon(double size, string? condition = null) => new()
+    private WeatherGlyph CurrentIcon(double size) => Icon(size, _last?.Condition, _last?.IsDay);
+
+    private WeatherGlyph Icon(double size, string? condition, bool? isDay = null) => new()
     {
         Width = size,
         Height = size,
-        Stretch = Stretch.Uniform,
-        Stroke = _primary,
-        StrokeThickness = 1.75d,
-        StrokeStartLineCap = PenLineCap.Round,
-        StrokeEndLineCap = PenLineCap.Round,
-        StrokeLineJoin = PenLineJoin.Round,
+        Ink = _primary,
         VerticalAlignment = VerticalAlignment.Top,
-        Data = Geometry.Parse(WeatherIconRules.GetPathData(condition ?? _last?.Condition ?? "")),
+        Kind = WeatherIconRules.FromCondition(condition, isDay),
         Effect = _shadow
     };
 

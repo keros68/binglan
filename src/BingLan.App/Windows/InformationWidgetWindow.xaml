@@ -34,14 +34,14 @@
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
-                    <TextBlock x:Name="TimeText"
-                               Grid.Row="0"
-                               Grid.Column="0"
-                               Grid.ColumnSpan="2"
-                               FontSize="{StaticResource CardFont.DisplayClock}"
-                               FontWeight="Bold"
-                               Effect="{StaticResource NakedTextContrastShadow}"
-                               Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"/>
+                    <Viewbox x:Name="TimeFitBox" Grid.ColumnSpan="2" StretchDirection="DownOnly">
+                        <TextBlock x:Name="TimeText"
+                                   FontSize="{StaticResource CardFont.DisplayClock}"
+                                   FontWeight="Bold"
+                                   Typography.NumeralAlignment="Tabular"
+                                   Effect="{StaticResource NakedTextContrastShadow}"
+                                   Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"/>
+                    </Viewbox>
                     <DockPanel x:Name="DateMetaPanel"
                                Grid.Row="1"
                                Grid.Column="0"
@@ -219,17 +219,10 @@
                                 <ColumnDefinition Width="Auto"/>
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
-                            <Path x:Name="WeatherIconPath"
-                                  Width="24"
-                                  Height="24"
-                                  Margin="0,0,8,0"
-                                  VerticalAlignment="Center"
-                                  Stretch="Uniform"
-                                  StrokeThickness="1.75"
-                                  StrokeStartLineCap="Round"
-                                  StrokeEndLineCap="Round"
-                                  StrokeLineJoin="Round"
-                                  Stroke="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"/>
+                            <local:WeatherGlyph x:Name="WeatherIcon"
+                                                Width="24" Height="24" Margin="0,0,8,0"
+                                                VerticalAlignment="Center"
+                                                Ink="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"/>
                             <TextBlock x:Name="WeatherConditionText"
                                        Grid.Column="1"
                                        VerticalAlignment="Center"

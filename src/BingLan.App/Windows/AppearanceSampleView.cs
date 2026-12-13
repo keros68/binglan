@@ -9,7 +9,6 @@ using Brush = System.Windows.Media.Brush;
 using Color = System.Windows.Media.Color;
 using ColorConverter = System.Windows.Media.ColorConverter;
 using Orientation = System.Windows.Controls.Orientation;
-using Path = System.Windows.Shapes.Path;
 using UserControl = System.Windows.Controls.UserControl;
 
 namespace BingLan.App.Windows;
@@ -45,17 +44,12 @@ public sealed class AppearanceSampleView : UserControl
         var textShadow = style.Glass == GlassMode.Clear && style.CardShadow == CardShadow.None
             ? CardShadow.Soft : style.CardShadow;
         var weatherHeadline = new StackPanel { Orientation = Orientation.Horizontal };
-        weatherHeadline.Children.Add(new Path
+        weatherHeadline.Children.Add(new WeatherGlyph
         {
-            Data = Geometry.Parse(WeatherIconRules.GetPathData(WeatherIconKind.Clear)),
-            Stroke = Brush(look.TextColor),
-            StrokeThickness = 1.8,
-            StrokeStartLineCap = PenLineCap.Round,
-            StrokeEndLineCap = PenLineCap.Round,
-            StrokeLineJoin = PenLineJoin.Round,
+            Kind = WeatherIconKind.Clear,
+            Ink = Brush(look.TextColor),
             Width = 22,
             Height = 22,
-            Stretch = Stretch.Uniform,
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(0, 0, 8, 0)
         });

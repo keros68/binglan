@@ -36,6 +36,8 @@ public sealed partial class WidgetCoordinator
 
         public bool Use24HourClock => owner.InformationState().Use24HourClock;
 
+        public bool ShowSeconds => owner.InformationState().ShowSeconds;
+
         public bool ShowDate => owner.InformationState().ShowDate;
 
         public bool ShowLunarDate => owner.InformationState().ShowLunarDate;

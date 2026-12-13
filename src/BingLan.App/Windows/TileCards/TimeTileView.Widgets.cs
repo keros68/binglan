@@ -10,7 +10,6 @@ namespace BingLan.App.Windows.TileCards;
 /// <summary>
 /// Widget-style time layouts: one large element per tile (a dial, the day number or the time),
 /// small secondary text around it, and the ice-blue accent only on the weekday and today.
-/// Everything redraws once a minute; the dial has no second hand.
 /// </summary>
 internal sealed partial class TimeTileView
 {
@@ -38,7 +37,7 @@ internal sealed partial class TimeTileView
         var root = Frame();
         root.Children.Add(Top(Text(Join(period, _showDate ? $"{now.Month}月{now.Day}日 周{ShortWeekdays[(int)now.DayOfWeek]}" : ""), 12d, secondary: true, TextAlignment.Left, default)));
         root.Children.Add(Bottom(DayProgress(now, compact: true)));
-        var time = Digits($"{hh}:{mm}", 50d, "Jost 中粗", TextAlignment.Left);
+        var time = ClockDigits($"{hh}:{mm}", 50d, "Jost 中粗", TextAlignment.Left);
         time.VerticalAlignment = VerticalAlignment.Center;
         root.Children.Add(time);
         return root;
@@ -52,7 +51,7 @@ internal sealed partial class TimeTileView
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition());
 
-        var left = Frame(margin: default);
+        var left = Frame(margin: new Thickness(0));
         left.Children.Add(Top(Accent(weekday)));
         var day = Digits(now.Day.ToString(), 58d, "Jost 细", TextAlignment.Left);
         day.Margin = new Thickness(-2, 0, 0, 0);
@@ -61,7 +60,8 @@ internal sealed partial class TimeTileView
         {
             left.Children.Add(Bottom(Text(lunar, 11.5d, secondary: true, TextAlignment.Left, default)));
         }
-        var time = Digits(Join(period, $"{hh}:{mm}"), 20d, "Jost", TextAlignment.Left);
+        var time = ClockDigits(Join(period, $"{hh}:{mm}"), 20d, "Jost", TextAlignment.Left);
+        if (_showSeconds) time.Margin = new Thickness(0, 0, 8, 0);
         time.VerticalAlignment = VerticalAlignment.Bottom;
         left.Children.Add(Bottom(time));
         grid.Children.Add(left);
@@ -102,7 +102,8 @@ internal sealed partial class TimeTileView
         row.Children.Add(Dial(now, 140d, numbers: false));
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(18, 0, 0, 0) };
         text.Children.Add(Accent(weekday));
-        var time = Digits($"{hh}:{mm}", 40d, "Jost 中粗", TextAlignment.Left);
+        var time = ClockDigits($"{hh}:{mm}", 40d, "Jost 中粗", TextAlignment.Left);
+        if (_showSeconds) time.MaxWidth = Width - 2 * 14d - 140d - 18d;
         time.Margin = new Thickness(0, 4, 0, 0);
         text.Children.Add(time);
         text.Children.Add(Text(Join(period, date), 13d, secondary: true, TextAlignment.Left, new Thickness(0, 6, 0, 0)));
@@ -125,7 +126,7 @@ internal sealed partial class TimeTileView
         head.Children.Add(meta);
         root.Children.Add(Top(head));
         root.Children.Add(Bottom(DayProgress(now, compact: false)));
-        var time = Digits($"{hh}:{mm}", 78d, "Jost 极细", TextAlignment.Left);
+        var time = ClockDigits($"{hh}:{mm}", 78d, "Jost 极细", TextAlignment.Left);
         time.VerticalAlignment = VerticalAlignment.Bottom;
         time.Margin = new Thickness(-3, 0, 0, 6);
         root.Children.Add(time);
@@ -146,7 +147,8 @@ internal sealed partial class TimeTileView
         {
             names.Children.Add(Text(lunar, 11.5d, secondary: true, TextAlignment.Left, default));
         }
-        var time = Digits(Join(period, $"{hh}:{mm}"), 24d, "Jost 细", TextAlignment.Right);
+        var time = ClockDigits(Join(period, $"{hh}:{mm}"), 24d, "Jost 细", TextAlignment.Right);
+        if (_showSeconds) time.MaxWidth = 156d;
         time.VerticalAlignment = VerticalAlignment.Center;
         DockPanel.SetDock(time, System.Windows.Controls.Dock.Right);
         head.Children.Add(time);
@@ -238,6 +240,14 @@ internal sealed partial class TimeTileView
         var minuteAngle = now.Minute * Math.PI / 30d;
         canvas.Children.Add(Hand(c, hourAngle, r * 0.5d, 5d * k));
         canvas.Children.Add(Hand(c, minuteAngle, r * 0.78d, 3.4d * k));
+        if (_showSeconds)
+        {
+            _secondHand = new RotateTransform(now.Second * 6d, c, c);
+            var hand = Hand(c, 0, r * 0.88d, 1.4d * k);
+            hand.Stroke = _accent;
+            hand.RenderTransform = _secondHand;
+            canvas.Children.Add(hand);
+        }
         canvas.Children.Add(Place(new Ellipse { Width = 9d * k, Height = 9d * k, Fill = _accent }, c - 4.5d * k, c - 4.5d * k));
         return canvas;
     }

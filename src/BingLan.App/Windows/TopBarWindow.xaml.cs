@@ -44,6 +44,8 @@ internal interface ITopBarEnvironment
 {
     bool Use24HourClock { get; }
 
+    bool ShowSeconds => false;
+
     bool ShowDate => true;
 
     bool ShowLunarDate => true;
@@ -267,7 +269,9 @@ public sealed partial class TopBarWindow : Window
     private readonly MaximizeStateWatcher _maximizeWatcher;
     private readonly DispatcherTimer _foregroundTimer;
     private readonly DispatcherTimer _ambientTimer;
-    private readonly DispatcherTimer _minuteTimer;
+    private readonly DispatcherTimer _clockTimer;
+    private long _lastModuleMinute = -1;
+    private bool _capsuleShowsTime;
     private readonly DispatcherTimer _backdropTimer;
     private int _backdropSampleInFlight;
     private int _backdropUnchangedStreak;
@@ -420,8 +424,8 @@ public sealed partial class TopBarWindow : Window
             DispatcherPriority.Background,
             (_, _) => OnAmbientTick(),
             Dispatcher);
-        _minuteTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher);
-        _minuteTimer.Tick += (_, _) => OnMinuteTick();
+        _clockTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher);
+        _clockTimer.Tick += (_, _) => OnClockTick();
         _backdropTimer = new DispatcherTimer(
             BackdropSampleInterval,
             DispatcherPriority.Background,
@@ -431,6 +435,8 @@ public sealed partial class TopBarWindow : Window
         IsVisibleChanged += (_, _) =>
         {
             if (!IsVisible) CloseTrayPanel();
+            if (IsVisible && !_closing) RefreshClock();
+            else _clockTimer.Stop();
             OnLyricsWindowVisibilityChanged(IsVisible);
             UpdateBackdropSampling(immediate: IsVisible);
         };
@@ -563,7 +569,7 @@ public sealed partial class TopBarWindow : Window
         UpdateForegroundTimerInterval();
         _foregroundTimer.Start();
         _ambientTimer.Start();
-        ArmMinuteTimer();
+        ArmClockTimer();
         SyncSearchHotkey();
         RenderModules();
         RefreshSystemFacts();
@@ -923,7 +929,7 @@ public sealed partial class TopBarWindow : Window
         _foregroundTimer.Stop();
         CleanupLyricsModule();
         _ambientTimer.Stop();
-        _minuteTimer.Stop();
+        _clockTimer.Stop();
         _backdropTimer.Stop();
         _nudgeRecheckTimer.Stop();
         _maximizeWatcher.Dispose();
@@ -939,7 +945,7 @@ public sealed partial class TopBarWindow : Window
         Dispatcher.BeginInvoke(() =>
         {
             if (_closing) return;
-            ArmMinuteTimer();
+            ArmClockTimer();
             if (IsLoaded && IsVisible) RenderModules();
         });
 
@@ -949,7 +955,7 @@ public sealed partial class TopBarWindow : Window
         Dispatcher.BeginInvoke(() =>
         {
             if (_closing) return;
-            ArmMinuteTimer();
+            ArmClockTimer();
             RefreshSystemFacts();
             _environment.RefreshWeatherIfDue();
             if (IsVisible && _peripheralRoot is not null)
@@ -960,22 +966,29 @@ public sealed partial class TopBarWindow : Window
         });
     }
 
-    private void ArmMinuteTimer()
+    private bool ShowsSeconds => _environment.ShowSeconds
+        && (_capsuleShowsTime || _modules.ContainsKey(TopBarModuleKind.Clock));
+
+    private void ArmClockTimer()
     {
-        var now = DateTime.Now;
-        var msToNextMinute = Math.Clamp(60_000 - ((now.Second * 1000) + now.Millisecond) + 50, 250, 60_050);
-        _minuteTimer.Interval = TimeSpan.FromMilliseconds(msToNextMinute);
-        _minuteTimer.Start();
+        if (_closing || _sessionLocked || !IsVisible) return;
+        _clockTimer.Interval = ClockLayoutRules.NextTickDelay(DateTime.Now, ShowsSeconds);
+        _clockTimer.Start();
     }
 
-    private void OnMinuteTick()
+    private void OnClockTick()
     {
-        if (_closing) return;
-        ArmMinuteTimer();
-        if (!_sampler.IsRunning && IsLoaded && IsVisible)
+        if (_closing || _sessionLocked || !IsVisible) return;
+        var now = DateTime.Now;
+        if (!_sampler.IsRunning && now.Ticks / TimeSpan.TicksPerMinute != _lastModuleMinute)
         {
             RenderModules();
         }
+        else if (ShowsSeconds)
+        {
+            RenderClock(now);
+        }
+        ArmClockTimer();
     }
 
     private void OnAmbientTick()
@@ -1171,6 +1184,7 @@ public sealed partial class TopBarWindow : Window
         CapsuleHeader.Visibility = IsCapsule ? Visibility.Visible : Visibility.Collapsed;
         ModuleHeader.Visibility = IsCapsule ? Visibility.Collapsed : Visibility.Visible;
         _capsuleSummary = null;
+        _capsuleShowsTime = false;
         _capsuleStatus = null;
         _capsuleChevron = null;
 
@@ -1761,7 +1775,9 @@ public sealed partial class TopBarWindow : Window
         }
 
         _tick++;
-        var minute = DateTime.Now.Ticks / TimeSpan.TicksPerMinute;
+        var now = DateTime.Now;
+        var minute = now.Ticks / TimeSpan.TicksPerMinute;
+        _lastModuleMinute = minute;
         if ((_todoFlyout?.IsOpen == true || _capsuleExpanded) && minute != _lastCountdownMinute)
         {
             _lastCountdownMinute = minute;
@@ -1771,27 +1787,24 @@ public sealed partial class TopBarWindow : Window
                 if (item.DeadlineDate is not null) item.RefreshCountdownLabel();
             }
         }
-        if (ModuleText(TopBarModuleKind.Clock) is { } clock)
-        {
-            clock.Text = FormatClock(
-                _environment.Use24HourClock,
-                _environment.ShowDate,
-                _environment.ShowLunarDate,
-                TopBarRules.EffectiveClockStyle(_state));
-        }
         if (ModuleText(TopBarModuleKind.TodoSummary) is { } todo)
         {
             if (IsCapsule)
             {
-                var now = DateTime.Now;
                 var todoList = _environment.ReadTodoList();
                 var carryOver = todoList?.CarryOverIncomplete == true;
                 var items = todoList?.Items ?? [];
                 var next = TopBarModuleRules.NextTimedTodoToday(items, now);
                 var count = items.Count(item => item.Kind == TodoItemKind.Todo && !item.IsCompleted
                     && !string.IsNullOrWhiteSpace(item.Text) && TodoService.BelongsToTodayList(item, now, carryOver));
-                todo.Text = next is not null ? $"{next.DeadlineTime:HH:mm}  {next.Text}"
-                    : count > 0 ? $"今日待办  {count}" : now.ToString(_environment.Use24HourClock ? "HH:mm" : "hh:mm tt");
+                var showTime = next is null && count == 0;
+                if (_capsuleShowsTime != showTime)
+                {
+                    _capsuleShowsTime = showTime;
+                    ArmClockTimer();
+                }
+                if (!showTime)
+                    todo.Text = next is not null ? $"{next.DeadlineTime:HH:mm}  {next.Text}" : $"今日待办  {count}";
                 if (_capsuleStatus is { } status)
                     status.Text = count > 0 ? $"还有 {count} 项待办" : "待办已完成";
                 var compactWidth = next is not null ? 225d : CapsuleWidth;
@@ -1810,6 +1823,7 @@ public sealed partial class TopBarWindow : Window
                 todo.Text = _environment.CountIncompleteTodos().ToString();
             }
         }
+        RenderClock(now);
         if (ModuleText(TopBarModuleKind.Weather) is { } weather)
         {
             RenderWeather(weather);
@@ -1985,18 +1999,27 @@ public sealed partial class TopBarWindow : Window
 
     internal void RefreshClock()
     {
-        if (!_closing && IsLoaded && IsVisible)
+        if (!_closing && IsVisible)
         {
-            RenderModules();
+            if (IsLoaded) RenderClock(DateTime.Now);
+            ArmClockTimer();
         }
     }
 
-    private static string FormatClock(
-        bool use24HourClock,
-        bool showDate,
-        bool showLunarDate,
-        TopBarClockStyle style = TopBarClockStyle.Full) =>
-        TopBarModuleRules.FormatClock(DateTime.Now, use24HourClock, showDate, showLunarDate, style);
+    private string TimeOnlyText(DateTime now) => TopBarModuleRules.FormatClock(
+        now, _environment.Use24HourClock, showDate: false, showSeconds: _environment.ShowSeconds);
+
+    private void RenderClock(DateTime now)
+    {
+        if (ModuleText(TopBarModuleKind.Clock) is { } clock)
+        {
+            clock.Text = TopBarModuleRules.FormatClock(now, _environment.Use24HourClock,
+                _environment.ShowDate, _environment.ShowLunarDate, TopBarRules.EffectiveClockStyle(_state),
+                _environment.ShowSeconds);
+        }
+        if (_capsuleShowsTime && _capsuleSummary is { } summary) summary.Text = TimeOnlyText(now);
+        if (_clockFlyoutTime is { } time) time.Text = TimeOnlyText(now);
+    }
 
     // ---------------------------------------------------------------- appearance
 

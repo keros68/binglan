@@ -174,14 +174,23 @@ public static class ClockLayoutRules
         };
     }
 
+    // Align every tick to the wall clock so a delayed UI thread never accumulates drift.
+    public static TimeSpan NextTickDelay(DateTime now, bool showSeconds) =>
+        TimeSpan.FromMilliseconds(showSeconds
+            ? 1_000 - now.Millisecond + 15
+            : 60_000 - (now.Second * 1_000 + now.Millisecond) + 50);
+
     public static ClockFormattedParts FormatClockParts(
         DateTime localTime,
         ClockLayoutPreset preset,
         bool use24HourClock,
         bool showDate,
-        bool showLunarDate = false)
+        bool showLunarDate = false,
+        bool showSeconds = false)
     {
         var safePreset = CoercePreset(preset);
+        var separator = safePreset == ClockLayoutPreset.VerticalDigits ? "\n" : ":";
+        var seconds = showSeconds ? $"{separator}{localTime.Second:D2}" : string.Empty;
         var lunar = showDate && showLunarDate ? LunarDayText.FullDate(localTime) : string.Empty;
         if (safePreset == ClockLayoutPreset.Classic)
         {
@@ -191,7 +200,7 @@ public static class ClockLayoutRules
                     : $"{GreetingService.FormatDate(localTime)} · {lunar}"
                 : string.Empty;
             return new ClockFormattedParts(
-                GreetingService.FormatTime(localTime, use24HourClock),
+                GreetingService.FormatTime(localTime, use24HourClock) + seconds,
                 null,
                 classicDate);
         }
@@ -203,11 +212,12 @@ public static class ClockLayoutRules
             ? null
             : localTime.Hour < 12 ? "上午" : "下午";
         var weekday = WeekdayNames[(int)localTime.DayOfWeek];
+        var time = $"{hour:D2}{separator}{localTime.Minute:D2}{seconds}";
 
         return safePreset switch
         {
             ClockLayoutPreset.MinimalDigits => new ClockFormattedParts(
-                $"{hour:D2}:{localTime.Minute:D2}",
+                time,
                 period,
                 showDate
                     ? string.IsNullOrEmpty(lunar)
@@ -215,7 +225,7 @@ public static class ClockLayoutRules
                         : $"{localTime.Year}.{localTime.Month:D2}.{localTime.Day:D2}  {weekday}  {lunar}"
                     : string.Empty),
             ClockLayoutPreset.DatePoster => new ClockFormattedParts(
-                $"{hour:D2}:{localTime.Minute:D2}",
+                time,
                 period,
                 showDate
                     ? string.IsNullOrEmpty(lunar)
@@ -223,7 +233,7 @@ public static class ClockLayoutRules
                         : $"{localTime.Month}月{localTime.Day}日 · {weekday} · {lunar}"
                     : string.Empty),
             ClockLayoutPreset.VerticalDigits => new ClockFormattedParts(
-                $"{hour:D2}\n{localTime.Minute:D2}",
+                time,
                 period,
                 showDate
                     ? string.IsNullOrEmpty(lunar)
@@ -231,7 +241,7 @@ public static class ClockLayoutRules
                         : $"{localTime.Month}月{localTime.Day}日\n{weekday}\n{lunar}"
                     : string.Empty),
             _ => new ClockFormattedParts(
-                GreetingService.FormatTime(localTime, use24HourClock),
+                GreetingService.FormatTime(localTime, use24HourClock) + seconds,
                 null,
                 showDate
                     ? string.IsNullOrEmpty(lunar)

@@ -1201,6 +1201,8 @@ internal static class TopBarWindowTests
         try
         {
             var clock = ButtonByName(bar, "时间日期模块");
+            environment.ShowSeconds = true;
+            bar.RefreshClock();
             Invoke(clock);
             pump();
             var calendar = bar.ClockFlyout;
@@ -1211,6 +1213,9 @@ internal static class TopBarWindowTests
             var calendarTexts = DescendantTextBlocks(calendar.Child)
                 .Select(text => text.Text)
                 .ToList();
+            Assert(clock.Content is TextBlock clockText && clockText.Text.Count(c => c == ':') == 2
+                && calendarTexts.Any(text => text.Count(c => c == ':') == 2),
+                "顶栏与月历浮层应同时显示秒");
             var today = DateTime.Now;
             Assert(calendarTexts.Any(text =>
                     text.Contains(today.Year + "年") && text.Contains(today.Month + "月")
@@ -2147,6 +2152,7 @@ internal static class TopBarWindowTests
         public void ForceRefreshPeripheralBattery() => PeripheralRefreshes++;
 
         public bool Use24HourClock => true;
+        public bool ShowSeconds { get; set; }
 
         public WeatherSnapshot? ReadWeather() => Weather;
 

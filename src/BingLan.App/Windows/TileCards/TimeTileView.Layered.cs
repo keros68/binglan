@@ -17,7 +17,7 @@ internal sealed partial class TimeTileView
         var root = Clipped();
         AddGhost(root, $"周{ShortWeekdays[(int)now.DayOfWeek]}", 96d, new Thickness(0, -8, -14, 0));
         var panel = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(18, 16, 18, 16) };
-        panel.Children.Add(Digits($"{hh}:{mm}", 44d, "Jost 细", TextAlignment.Left));
+        panel.Children.Add(ClockDigits($"{hh}:{mm}", 44d, "Jost 细", TextAlignment.Left));
         panel.Children.Add(Text(Join(period, ShortDate(now)), 12.5d, secondary: true, TextAlignment.Left, new Thickness(0, 6, 0, 0)));
         root.Children.Add(panel);
         return root;
@@ -29,7 +29,7 @@ internal sealed partial class TimeTileView
         var root = Clipped();
         AddGhost(root, $"周{ShortWeekdays[(int)now.DayOfWeek]}", 132d, new Thickness(0, 12, -16, 0));
         var panel = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(18, 0, 18, 0) };
-        panel.Children.Add(Digits($"{hh}:{mm}", 62d, "Jost 细", TextAlignment.Left));
+        panel.Children.Add(ClockDigits($"{hh}:{mm}", 62d, "Jost 细", TextAlignment.Left));
         panel.Children.Add(DateLine(now, lunar, period, 14d, new Thickness(0, 8, 0, 0)));
         root.Children.Add(panel);
         return root;
@@ -46,7 +46,7 @@ internal sealed partial class TimeTileView
             ghost.LineHeight = 190d;
         }
         var panel = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(20) };
-        panel.Children.Add(Digits($"{hh}:{mm}", 88d, "Jost 细", TextAlignment.Left));
+        panel.Children.Add(ClockDigits($"{hh}:{mm}", 88d, "Jost 细", TextAlignment.Left));
         panel.Children.Add(DateLine(now, lunar, period, 15d, new Thickness(0, 10, 0, 0)));
         root.Children.Add(panel);
         return root;
@@ -62,7 +62,7 @@ internal sealed partial class TimeTileView
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
         var left = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        left.Children.Add(Digits($"{hh}:{mm}", 60d, "Jost 细", TextAlignment.Left));
+        left.Children.Add(ClockDigits($"{hh}:{mm}", 60d, "Jost 细", TextAlignment.Left));
         left.Children.Add(Text(Join(period, date), 13d, secondary: true, TextAlignment.Left, new Thickness(0, 8, 0, 0)));
         grid.Children.Add(left);
 

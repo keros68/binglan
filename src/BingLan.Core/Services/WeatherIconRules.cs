@@ -10,16 +10,17 @@ public enum WeatherIconKind
     Snow,
     Thunderstorm,
     Unknown,
-    Unset
+    Unset,
+    ClearNight,
+    PartlyCloudyNight
 }
 
 /// <summary>
-/// Maps WMO weather descriptions to minimalist 24x24 single-weight SVG stroke paths
-/// so icons inherit card ink cleanly without emoji font color variance.
+/// Maps WMO descriptions and local daylight to a symbol, with a monochrome outline for high contrast.
 /// </summary>
 public static class WeatherIconRules
 {
-    public static WeatherIconKind FromCondition(string? condition)
+    public static WeatherIconKind FromCondition(string? condition, bool? isDay = null)
     {
         if (string.IsNullOrWhiteSpace(condition) || condition.Contains("未设置", StringComparison.Ordinal))
         {
@@ -48,7 +49,7 @@ public static class WeatherIconRules
 
         if (condition.Contains("多云", StringComparison.Ordinal))
         {
-            return WeatherIconKind.PartlyCloudy;
+            return isDay == false ? WeatherIconKind.PartlyCloudyNight : WeatherIconKind.PartlyCloudy;
         }
 
         if (condition.Contains('阴'))
@@ -58,7 +59,7 @@ public static class WeatherIconRules
 
         if (condition.Contains('晴'))
         {
-            return WeatherIconKind.Clear;
+            return isDay == false ? WeatherIconKind.ClearNight : WeatherIconKind.Clear;
         }
 
         return WeatherIconKind.Unknown;
@@ -69,6 +70,10 @@ public static class WeatherIconRules
     public static string GetPathData(WeatherIconKind kind) =>
         kind switch
         {
+            WeatherIconKind.ClearNight =>
+                "M11,2.8 A9.4,9.4 0 1 0 21.2,14 A8.3,8.3 0 0 1 11,2.8 Z M17,3.5 V8 M14.75,5.75 H19.25",
+            WeatherIconKind.PartlyCloudyNight =>
+                "M6.4,14.8 A6.8,6.8 0 0 1 9.2,2.5 A6,6 0 0 0 14,9 M8,20 L17.5,20 A3.5,3.5 0 0 0 18.2,13.1 A4.5,4.5 0 0 0 9.6,12.6 A3.7,3.7 0 0 0 8,20 Z",
             WeatherIconKind.Clear =>
                 "M12,7.5 A4.5,4.5 0 1 1 11.99,7.5 Z M12,2.5 L12,4.5 M12,19.5 L12,21.5 M2.5,12 L4.5,12 M19.5,12 L21.5,12 M5.3,5.3 L6.7,6.7 M17.3,17.3 L18.7,18.7 M18.7,5.3 L17.3,6.7 M6.7,17.3 L5.3,18.7",
             WeatherIconKind.PartlyCloudy =>

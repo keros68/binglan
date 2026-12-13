@@ -97,6 +97,7 @@ public sealed class DockState
     public bool ShowTrayClockWidget { get; set; }
     /// <summary>Show time and date without a tray entry. Machine-local, off by default.</summary>
     public bool ShowClockWidget { get; set; }
+    public bool ShowClockSeconds { get; set; }
     /// <summary>Whether the weather widget (condition and temperature) shows. Machine-local, off by default.</summary>
     public bool ShowWeatherWidget { get; set; }
     /// <summary>Whether the date widget (a calendar page) shows. Machine-local, off by default.</summary>

@@ -844,11 +844,12 @@ public static class TopBarModuleRules
         bool use24HourClock,
         bool showDate = true,
         bool showLunarDate = false,
-        TopBarClockStyle style = TopBarClockStyle.Full)
+        TopBarClockStyle style = TopBarClockStyle.Full,
+        bool showSeconds = false)
     {
         var time = use24HourClock
-            ? now.ToString("HH:mm", CultureInfo.InvariantCulture)
-            : now.ToString("hh:mm tt", CultureInfo.CurrentCulture);
+            ? now.ToString(showSeconds ? "HH:mm:ss" : "HH:mm", CultureInfo.InvariantCulture)
+            : now.ToString(showSeconds ? "hh:mm:ss tt" : "hh:mm tt", CultureInfo.CurrentCulture);
         if (!showDate)
         {
             return time;

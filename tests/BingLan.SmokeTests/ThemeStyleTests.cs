@@ -1200,6 +1200,12 @@ internal static class ThemeStyleTests
         Check(WeatherIconRules.FromCondition("晴") == WeatherIconKind.Clear, "晴天映射");
         Check(WeatherIconRules.FromCondition("大致晴") == WeatherIconKind.Clear, "大致晴映射");
         Check(WeatherIconRules.FromCondition("局部多云") == WeatherIconKind.PartlyCloudy, "局部多云映射");
+        Check(WeatherIconRules.FromCondition("晴", true) == WeatherIconKind.Clear
+            && WeatherIconRules.FromCondition("晴", false) == WeatherIconKind.ClearNight
+            && WeatherIconRules.FromCondition("大致晴", false) == WeatherIconKind.ClearNight
+            && WeatherIconRules.FromCondition("局部多云", false) == WeatherIconKind.PartlyCloudyNight, "晴和局部多云按昼夜切换图标");
+        Check(WeatherIconRules.FromCondition("小雨", false) == WeatherIconKind.Rain
+            && WeatherIconRules.FromCondition("雷暴", false) == WeatherIconKind.Thunderstorm, "夜间保留雨和雷暴图标");
         Check(WeatherIconRules.FromCondition("阴") == WeatherIconKind.Cloudy, "阴天映射");
         Check(WeatherIconRules.FromCondition("雾") == WeatherIconKind.Fog, "雾天映射");
         Check(WeatherIconRules.FromCondition("毛毛雨") == WeatherIconKind.Rain, "毛毛雨映射");
@@ -1384,6 +1390,7 @@ internal static class ThemeStyleTests
     public static void TestClockLayoutPresetsAndMigration()
     {
         var defaults = new InformationWidgetState();
+        Check(!defaults.ShowSeconds, "桌面时钟默认只显示到分钟");
         Check(defaults.ClockLayout == ClockLayoutPreset.Classic && defaults.ShowDate,
             "新建信息状态默认应为经典时钟版式且显示日期");
         Check(ClockLayoutRules.CoercePreset((ClockLayoutPreset)999) == ClockLayoutPreset.Classic,
@@ -1396,6 +1403,10 @@ internal static class ThemeStyleTests
         // All four presets provide bundled/known typography specs, honor custom font/scale/color, and react to 12/24h & ShowDate.
         var morning = new DateTime(2026, 11, 16, 9, 5, 0);
         var afternoon = new DateTime(2026, 11, 16, 15, 40, 0);
+        var delayed = afternoon.AddSeconds(7).AddMilliseconds(680);
+        Check((delayed + ClockLayoutRules.NextTickDelay(delayed, true) - afternoon.AddSeconds(8)).TotalMilliseconds is >= 0 and < 100
+            && (delayed + ClockLayoutRules.NextTickDelay(delayed, false) - afternoon.AddMinutes(1)).TotalMilliseconds is >= 0 and < 100,
+            "时钟应从当前系统时间对齐到下一秒或下一分钟");
         foreach (var preset in ClockLayoutRules.AllPresets)
         {
             var presetSpec = ClockLayoutRules.ResolveTypography(preset, userFontFamily: null, 1.2d, "#AABBCC");
@@ -1421,6 +1432,14 @@ internal static class ThemeStyleTests
             var shown12 = ClockLayoutRules.FormatClockParts(afternoon, preset, use24HourClock: false, showDate: true);
             var shownLunar = ClockLayoutRules.FormatClockParts(afternoon, preset, use24HourClock: true, showDate: true, showLunarDate: true);
             var hiddenDate = ClockLayoutRules.FormatClockParts(morning, preset, use24HourClock: true, showDate: false, showLunarDate: true);
+            var seconds24 = ClockLayoutRules.FormatClockParts(delayed, preset, true, true, true, showSeconds: true);
+            var seconds12 = ClockLayoutRules.FormatClockParts(afternoon, preset, false, false, showSeconds: true);
+            var separator = preset == ClockLayoutPreset.VerticalDigits ? "\n" : ":";
+            Check(shown24.TimeText == $"15{separator}40"
+                && seconds24.TimeText == $"15{separator}40{separator}07" && seconds24.DateText == shownLunar.DateText
+                && seconds12.TimeText == shown12.TimeText + separator + "00"
+                && seconds12.PeriodText == shown12.PeriodText && seconds12.DateText == "",
+                $"{preset} 秒数应补零并保留小时制、日期和农历设置");
             Check(!string.IsNullOrWhiteSpace(shown24.TimeText)
                 && !string.IsNullOrWhiteSpace(shown24.DateText)
                 && shown24.TimeText != shown12.TimeText
@@ -1557,17 +1576,21 @@ internal static class ThemeStyleTests
             // 4) Simulate downgrade to 0.2.66 (SchemaVersion 45) saving state back without v47 ClockLayout/ShowDate properties.
             info.ClockLayout = ClockLayoutPreset.DatePoster;
             info.ShowDate = false;
+            info.ShowSeconds = true;
             store.Save(migrated);
+            Check(store.Load().InformationWidgets.Single().ShowSeconds, "重新加载后应保留显示秒设置");
 
             var root = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(store.StatePath))!.AsObject();
             root["SchemaVersion"] = 45;
             var firstInfo = root["InformationWidgets"]!.AsArray()[0]!.AsObject();
             firstInfo.Remove("ClockLayout");
             firstInfo.Remove("ShowDate");
+            firstInfo.Remove("ShowSeconds");
             File.WriteAllText(store.StatePath, root.ToJsonString());
 
             var roundTrippedFrom0266 = store.Load().InformationWidgets.Single();
             Check(roundTrippedFrom0266.ClockLayout == ClockLayoutPreset.Classic
+                && !roundTrippedFrom0266.ShowSeconds
                 && roundTrippedFrom0266.ShowDate
                 && roundTrippedFrom0266.GreetingName == "林汐",
                 "0.2.66 按旧格式存回并丢失 ClockLayout/ShowDate 后，新版本加载应回到经典默认且正常显示日期");

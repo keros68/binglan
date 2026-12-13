@@ -24,7 +24,7 @@ public partial class IceBlueDockWindow
     private IPerformanceSamplingService? _performanceSampler;
     private PerformanceSnapshot? _lastPerformance;
 
-    private Path? _weatherIcon;
+    private WeatherGlyph? _weatherIcon;
     private TextBlock? _weatherTemperature;
     private FrameworkElement? _weatherWidget;
     private TextBlock? _dateMonth;
@@ -141,18 +141,13 @@ public partial class IceBlueDockWindow
     private FrameworkElement BuildWeatherWidget()
     {
         var size = _effectiveIconSize;
-        _weatherIcon = new Path
+        _weatherIcon = new WeatherGlyph
         {
             Width = size * 0.46,
             Height = size * 0.46,
-            Stretch = Stretch.Uniform,
-            StrokeThickness = 1.6,
-            StrokeStartLineCap = PenLineCap.Round,
-            StrokeEndLineCap = PenLineCap.Round,
-            StrokeLineJoin = PenLineJoin.Round,
             HorizontalAlignment = HorizontalAlignment.Center
         };
-        _weatherIcon.SetResourceReference(Shape.StrokeProperty, "DockRunningDotBrush");
+        _weatherIcon.SetResourceReference(WeatherGlyph.InkProperty, "DockRunningDotBrush");
         _weatherTemperature = InkText(Math.Clamp(size * 0.3, 10, 15), FontWeights.SemiBold);
         var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         stack.Children.Add(_weatherIcon);
@@ -176,7 +171,7 @@ public partial class IceBlueDockWindow
             environment.RefreshWeatherIfDue();
         }
         var weather = environment.ReadWeather();
-        _weatherIcon.Data = Geometry.Parse(WeatherIconRules.GetPathData(weather?.Condition ?? string.Empty));
+        _weatherIcon.Kind = WeatherIconRules.FromCondition(weather?.Condition, weather?.IsDay);
         _weatherTemperature.Text = DockWidgetRules.Temperature(weather?.TemperatureCelsius);
         var name = weather is null
             ? "天气：还没有数据，请在天气设置里选择城市"
