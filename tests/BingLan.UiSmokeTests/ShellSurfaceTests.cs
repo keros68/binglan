@@ -370,7 +370,7 @@ internal static class ShellSurfaceTests
                             Assert(panel.Children[leading ? 0 : panel.Children.Count - 1] is Button command
                                 && AutomationProperties.GetName(command) == "打开冰蓝控制中心",
                                 "控制中心应在更新后的 Dock 中保持指定位置");
-                            if (!leading && mode == DockClockDisplayMode.DateOnly)
+                            if (mode == DockClockDisplayMode.DateOnly)
                             {
                                 panel.UpdateLayout();
                                 double CrossCenter(FrameworkElement element)
@@ -380,9 +380,25 @@ internal static class ShellSurfaceTests
                                 }
                                 var date = Descendants(panel).OfType<Button>()
                                     .Single(button => AutomationProperties.GetName(button).StartsWith("日期：", StringComparison.Ordinal));
-                                var centerGlyph = Descendants(panel.Children[^1]).OfType<Viewbox>().Single();
-                                Assert(Math.Abs(CrossCenter(centerGlyph) - CrossCenter((FrameworkElement)date.Content)) <= 0.5d,
-                                    $"控制中心与日期应在同一条中线上：{edge}，{CrossCenter(centerGlyph):0.##} 与 {CrossCenter((FrameworkElement)date.Content):0.##}");
+                                var appIcon = Descendants(panel).OfType<IceBlueDockWindow.DockItemButton>()
+                                    .SelectMany(button => Descendants(button).OfType<Image>()).First();
+                                var line = CrossCenter(appIcon);
+                                void OnLine(string name, FrameworkElement element) => Assert(Math.Abs(CrossCenter(element) - line) <= 0.5d,
+                                    $"{name}应与程序图标在同一条中线上：{edge}，{CrossCenter(element):0.##} 与 {line:0.##}");
+                                var page = (FrameworkElement)date.Content;
+                                OnLine("日期", page);
+                                OnLine("控制中心", Descendants(panel.Children[leading ? 0 : panel.Children.Count - 1]).OfType<Viewbox>().Single());
+                                foreach (var prefix in new[] { "天气", "CPU", "网速" })
+                                {
+                                    OnLine(prefix, (FrameworkElement)Descendants(panel).OfType<Button>()
+                                        .Single(button => AutomationProperties.GetName(button).StartsWith(prefix, StringComparison.Ordinal)).Content);
+                                }
+                                if (edge == DockEdge.Bottom)
+                                {
+                                    OnLine("音乐", panel.Children.OfType<Grid>()
+                                        .Single(tile => AutomationProperties.GetName(tile).StartsWith("正在播放", StringComparison.Ordinal)));
+                                }
+                                Assert(Math.Abs(page.ActualHeight - appIcon.Height) <= 0.5d, $"日历应与程序图标一样大：{page.ActualHeight:0.##} 与 {appIcon.Height:0.##}");
                             }
                         }
                     }

@@ -110,7 +110,7 @@ public partial class IceBlueDockWindow
         FrameworkElement widget;
         if (vertical)
         {
-            var button = BuildDockCommandButton(WidgetGlyph("", 16), "正在播放", "正在播放", besideApps: false);
+            var button = BuildDockCommandButton(WidgetGlyph("", 16), "正在播放", "正在播放");
             button.Click += (_, _) => SendMedia(SmtcCommand.TogglePlayPause);
             _musicLine = new TextBlock();
             widget = button;
@@ -201,7 +201,7 @@ public partial class IceBlueDockWindow
         // when it does not fit; a single cell without seconds is sized like the command icons.
         var button = !vertical || _state.ShowClockSeconds
             ? InfoButton(new Viewbox { Child = clock, StretchDirection = StretchDirection.DownOnly }, "时间和日期", "日历")
-            : BuildDockCommandButton(clock, "时间和日期", "日历", besideApps: false);
+            : BuildDockCommandButton(clock, "时间和日期", "日历");
         button.Click += (_, _) => OpenCalendar(button);
         if (vertical)
         {
@@ -210,6 +210,8 @@ public partial class IceBlueDockWindow
         button.Width = double.NaN;
         button.Height = double.NaN;
         button.Margin = new Thickness(0);
+        // Centred in its own tile.
+        button.Padding = new Thickness(0);
         var frame = WidgetFrame(button, DockWidgetRules.ClockCells(vertical: false));
         AutomationProperties.SetName(frame, "时间和日期");
         return frame;
@@ -364,8 +366,9 @@ public partial class IceBlueDockWindow
         var frame = new Grid
         {
             Width = cells * WidgetCellLength - 8,
-            Height = _effectiveIconSize + 16,
-            Margin = new Thickness(4, 0, 4, 0),
+            // Shorter by the running dot's room, so the tile shares the app icons' centre line.
+            Height = _effectiveIconSize + 9,
+            Margin = new Thickness(4, 0, 4, 7),
             VerticalAlignment = VerticalAlignment.Center
         };
         frame.Children.Add(tile);

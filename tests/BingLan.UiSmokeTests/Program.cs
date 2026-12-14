@@ -175,6 +175,12 @@ internal static class Program
             failures.ForEach(Console.Error.WriteLine);
             return failures.Count == 0 ? 0 : 1;
         }
+        if (Environment.GetCommandLineArgs().Contains("--shell-surface-tests"))
+        {
+            Run("系统入口选择与 Dock 开始菜单开关", () => ShellSurfaceTests.Run(ShowAndPump, Pump, PumpUntil), failures);
+            failures.ForEach(Console.Error.WriteLine);
+            return failures.Count == 0 ? 0 : 1;
+        }
         if (Environment.GetCommandLineArgs().Contains("--first-run-tests"))
         {
             Run("首次引导完成后每种卡片只有一张", FirstRunCardsTests.Run, failures);
@@ -8909,7 +8915,7 @@ internal static class Program
             var buildCommand = typeof(IceBlueDockWindow).GetMethod("BuildDockCommandButton", privateInstance)!;
 
             var commandIcon = new Border { Width = 48, Height = 48 };
-            var command = (Button)buildCommand.Invoke(dock, [commandIcon, "控制中心", "控制中心", true])!;
+            var command = (Button)buildCommand.Invoke(dock, [commandIcon, "控制中心", "控制中心"])!;
             command.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, Environment.TickCount)
             {
                 RoutedEvent = UIElement.MouseEnterEvent

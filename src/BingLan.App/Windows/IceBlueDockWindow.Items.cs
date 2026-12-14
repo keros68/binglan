@@ -172,6 +172,7 @@ public partial class IceBlueDockWindow
         var button = new Button
         {
             Content = glyph,
+            Padding = RunningDotPadding(),
             Width = _effectiveIconSize + 16,
             Height = _effectiveIconSize + 16,
             Margin = IsVertical ? new Thickness(0, 4, 0, 4) : new Thickness(4, 0, 4, 0),
@@ -336,9 +337,16 @@ public partial class IceBlueDockWindow
         return frame;
     }
 
-    /// <param name="besideApps">Lines the glyph up with app icons, which sit off centre to leave
-    /// room for their running dot. Buttons among the widgets are centred in the Dock like them.</param>
-    private Button BuildDockCommandButton(FrameworkElement glyph, string name, string toolTip, bool besideApps = true)
+    /// <summary>App icons sit off centre to leave 7 DIP for their running dot on the screen-edge side.
+    /// Entries without a dot take this padding to share the icons' centre line.</summary>
+    private Thickness RunningDotPadding() => CurrentEdge switch
+    {
+        DockEdge.Left => new Thickness(7, 0, 0, 0),
+        DockEdge.Right => new Thickness(0, 0, 7, 0),
+        _ => new Thickness(0, 0, 0, 7)
+    };
+
+    private Button BuildDockCommandButton(FrameworkElement glyph, string name, string toolTip)
     {
         var size = _effectiveIconSize * 0.72;
         var icon = new Viewbox
@@ -352,38 +360,13 @@ public partial class IceBlueDockWindow
         };
         var iconSlot = new Grid { Width = _effectiveIconSize, Height = _effectiveIconSize };
         iconSlot.Children.Add(icon);
-        // Reserve the running-indicator slot on the screen-edge side to align with app icons.
-        var edge = CurrentEdge;
-        var vertical = DockEdgeRules.IsVertical(edge);
-        var content = new StackPanel
-        {
-            Orientation = vertical ? Orientation.Horizontal : Orientation.Vertical
-        };
-        if (!besideApps)
-        {
-            content.Children.Add(iconSlot);
-        }
-        else if (edge == DockEdge.Left)
-        {
-            content.Children.Add(new Border { Width = 7, Visibility = Visibility.Hidden });
-            content.Children.Add(iconSlot);
-        }
-        else if (edge == DockEdge.Right)
-        {
-            content.Children.Add(iconSlot);
-            content.Children.Add(new Border { Width = 7, Visibility = Visibility.Hidden });
-        }
-        else
-        {
-            content.Children.Add(iconSlot);
-            content.Children.Add(new Border { Height = 7, Visibility = Visibility.Hidden });
-        }
         var button = new Button
         {
-            Content = content,
+            Content = iconSlot,
+            Padding = RunningDotPadding(),
             Width = _effectiveIconSize + 16,
             Height = _effectiveIconSize + 16,
-            Margin = vertical ? new Thickness(0, 4, 0, 4) : new Thickness(4, 0, 4, 0),
+            Margin = IsVertical ? new Thickness(0, 4, 0, 4) : new Thickness(4, 0, 4, 0),
             Style = (Style)Resources["DockCommandButtonStyle"],
             ToolTip = toolTip,
             Focusable = true

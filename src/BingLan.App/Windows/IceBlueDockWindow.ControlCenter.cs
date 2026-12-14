@@ -40,21 +40,20 @@ public partial class IceBlueDockWindow
         // "on" knob filled in the same colour.
         var glyph = new Grid { Width = CommandGlyphCanvasSize, Height = CommandGlyphCanvasSize };
         glyph.Children.Add(CreateDockCommandOutline(
-            "M6.25,4.5 H17.75 A3.25,3.25 0 0 1 17.75,11 H6.25 A3.25,3.25 0 0 1 6.25,4.5 Z "
-            + "M6.25,13 H17.75 A3.25,3.25 0 0 1 17.75,19.5 H6.25 A3.25,3.25 0 0 1 6.25,13 Z "
-            + "M5.15,16.25 A1.6,1.6 0 1 1 8.35,16.25 A1.6,1.6 0 1 1 5.15,16.25 Z"));
+            "M5.5,4 H18.5 A3.5,3.5 0 0 1 18.5,11 H5.5 A3.5,3.5 0 0 1 5.5,4 Z "
+            + "M5.5,13 H18.5 A3.5,3.5 0 0 1 18.5,20 H5.5 A3.5,3.5 0 0 1 5.5,13 Z "
+            + "M4.1,16.5 A1.6,1.6 0 1 1 7.3,16.5 A1.6,1.6 0 1 1 4.1,16.5 Z"));
         var knob = new System.Windows.Shapes.Ellipse
         {
             Width = 3.6,
             Height = 3.6,
-            Margin = new System.Windows.Thickness(15.45, 5.95, 0, 0),
+            Margin = new System.Windows.Thickness(16.7, 5.7, 0, 0),
             HorizontalAlignment = System.Windows.HorizontalAlignment.Left,
             VerticalAlignment = System.Windows.VerticalAlignment.Top
         };
         knob.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "DockRunningDotBrush");
         glyph.Children.Add(knob);
-        var button = BuildDockCommandButton(glyph, "打开冰蓝控制中心", "控制中心",
-            besideApps: _state.ControlCenterOnLeft);
+        var button = BuildDockCommandButton(glyph, "打开冰蓝控制中心", "控制中心");
         AutomationProperties.SetHelpText(button, "WLAN、蓝牙、音量、定时关机等常用开关和系统托盘");
         DockControlCenterPanel.Readings? pressed = null;
         button.PreviewMouseLeftButtonDown += (_, _) =>

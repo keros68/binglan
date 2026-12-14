@@ -111,6 +111,7 @@ public partial class IceBlueDockWindow
         var button = new Button
         {
             Content = content,
+            Padding = RunningDotPadding(),
             Width = _effectiveIconSize + 16,
             Height = _effectiveIconSize + 16,
             Margin = IsVertical ? new Thickness(0, 4, 0, 4) : new Thickness(4, 0, 4, 0),
@@ -200,7 +201,7 @@ public partial class IceBlueDockWindow
         var size = _effectiveIconSize;
         _dateMonth = new TextBlock
         {
-            FontSize = Math.Clamp(size * 0.2, 8, 11),
+            FontSize = Math.Clamp(size * 0.23, 8, 14),
             FontWeight = FontWeights.Bold,
             Foreground = Brushes.White,
             HorizontalAlignment = HorizontalAlignment.Center,
@@ -208,21 +209,21 @@ public partial class IceBlueDockWindow
         };
         _dateDay = new TextBlock
         {
-            FontSize = Math.Clamp(size * 0.44, 13, 22),
+            FontSize = Math.Clamp(size * 0.51, 13, 30),
             FontWeight = FontWeights.SemiBold,
             Foreground = new SolidColorBrush(Color.FromRgb(0x10, 0x28, 0x3C)),
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center
         };
-        // A small calendar page: a coloured strip with the month over the day.
-        var page = new Grid { Width = size * 0.86, Height = size * 0.86, ClipToBounds = true };
-        page.RowDefinitions.Add(new RowDefinition { Height = new GridLength(size * 0.26) });
+        // A calendar page as large as an app icon: a coloured strip with the month over the day.
+        var page = new Grid { Width = size, Height = size, ClipToBounds = true };
+        page.RowDefinitions.Add(new RowDefinition { Height = new GridLength(size * 0.3) });
         page.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        var paper = new Border { CornerRadius = new CornerRadius(size * 0.18), Background = Brushes.White };
+        var paper = new Border { CornerRadius = new CornerRadius(size * 0.21), Background = Brushes.White };
         Grid.SetRowSpan(paper, 2);
         var strip = new Border
         {
-            CornerRadius = new CornerRadius(size * 0.18, size * 0.18, 0, 0),
+            CornerRadius = new CornerRadius(size * 0.21, size * 0.21, 0, 0),
             Background = new SolidColorBrush(Color.FromRgb(0xE0, 0x45, 0x6A)),
             Child = _dateMonth
         };
