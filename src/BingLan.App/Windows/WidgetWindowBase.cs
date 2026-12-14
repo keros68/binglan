@@ -366,6 +366,7 @@ public partial class WidgetWindowBase : Window
         SnapsToDevicePixels = true;
 
         SourceInitialized += OnSourceInitialized;
+        HookFrost();
         IsVisibleChanged += (_, e) =>
         {
             if (e.NewValue is true && _source is { IsDisposed: false })
@@ -1324,6 +1325,11 @@ public partial class WidgetWindowBase : Window
         if (message == NativeMethods.WmWindowPosChanging)
         {
             KeepOnDesktopLayer(lParam);
+        }
+        else if (message == NativeMethods.WmWindowPosChanged)
+        {
+            // Also covers moves WPF does not report, such as a scaling change that keeps the card's DIP position.
+            RefreshFrost(force: false);
         }
 
         if (!_isClosing && !_isChangingVisibilityByApp)

@@ -268,7 +268,7 @@ public partial class InformationWidgetWindow : WidgetWindowBase
             isolatedRender = DesktopStyleRules.ResolveRenderedCard(isolatedComponent, CurrentStyle);
             BodySurface.Background = AccessibilityThemeManager.IsHighContrastEnabled
                 ? SystemColors.WindowBrush
-                : CreateBrush(isolatedRender.BackgroundColor, isolatedRender.BackgroundOpacity);
+                : CardBackingBrush(isolatedRender.BackgroundColor, isolatedRender.BackgroundOpacity, isolatedComponent.Appearance.TextColor);
             ApplyRenderedSurfaceOverrides(isolatedRender);
             ApplyEffectiveCardShadow(isolatedRender.EffectiveShadow);
             WidgetCornerRadius = isolatedComponent.CornerRadius;

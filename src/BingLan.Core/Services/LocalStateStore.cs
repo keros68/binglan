@@ -743,6 +743,7 @@ public sealed class LocalStateStore
         return new AppState
         {
             TopBar = topBar,
+            Style = new DesktopStyleState { CardBacking = CardBacking.Frosted },
             InformationWidgets = [new InformationWidgetState()],
             TodoWidgets = [TodoService.CreateDefaultWidget()],
             FileBoxes = [new FileBoxState()]

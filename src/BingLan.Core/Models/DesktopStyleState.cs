@@ -11,6 +11,13 @@ public enum CardShadow
     Strong
 }
 
+/// <summary>What fills a card behind its content: its translucent colour, or the blurred wallpaper under that colour.</summary>
+public enum CardBacking
+{
+    Translucent,
+    Frosted
+}
+
 public enum MotionLevel
 {
     Standard,
@@ -111,6 +118,9 @@ public sealed class DesktopStyleState
     /// </summary>
     public bool LitRim { get; set; }
 
+    /// <summary>Configurations saved before the frosted backing existed stay translucent; new installs start frosted.</summary>
+    public CardBacking CardBacking { get; set; } = CardBacking.Translucent;
+
     public MotionLevel Motion { get; set; } = MotionLevel.Standard;
 
     public GlassMode Glass { get; set; } = GlassMode.Light;
@@ -168,6 +178,7 @@ public sealed class DesktopStyleState
         CardSpacing = CardSpacing,
         GridSnap = GridSnap,
         LitRim = LitRim,
+        CardBacking = CardBacking,
         Motion = Motion,
         Glass = Glass,
         Palette = Palette,
@@ -774,6 +785,10 @@ public static class DesktopStyleRules
         if (!Enum.IsDefined(style.CardShadow))
         {
             style.CardShadow = CardShadow.None;
+        }
+        if (!Enum.IsDefined(style.CardBacking))
+        {
+            style.CardBacking = CardBacking.Translucent;
         }
         if (!Enum.IsDefined(style.Motion))
         {

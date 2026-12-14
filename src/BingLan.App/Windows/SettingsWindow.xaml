@@ -2655,6 +2655,14 @@
                                     </StackPanel>
                                 </Border>
                             </local:SettingsRow>
+                            <local:SettingsRow x:Name="CardBackingRow" Header="卡片背景" Description="磨砂用模糊后的壁纸衬底，杂乱壁纸上更清楚；使用动态壁纸时显示为半透明" local:SettingsSearch.Keywords="磨砂 毛玻璃 模糊 半透明 高斯">
+                                <Border Style="{StaticResource SegmentHostStyle}">
+                                    <StackPanel Orientation="Horizontal">
+                                        <RadioButton x:Name="CardBackingFrostedRadio" GroupName="CardBacking" Style="{StaticResource SegmentRadioStyle}" Content="磨砂" AutomationProperties.Name="磨砂卡片背景" Checked="CardBacking_Changed"/>
+                                        <RadioButton x:Name="CardBackingTranslucentRadio" GroupName="CardBacking" Style="{StaticResource SegmentRadioStyle}" Content="半透明" AutomationProperties.Name="半透明卡片背景" Checked="CardBacking_Changed"/>
+                                    </StackPanel>
+                                </Border>
+                            </local:SettingsRow>
                             <local:SettingsRow x:Name="RecommendedClearLookRow" Header="纯透明推荐效果"
                                                Description="切为纯透明、开启柔和文字阴影并适配白色文字"
                                                local:SettingsSearch.Keywords="无底板推荐效果 纯透明推荐 裸文字">

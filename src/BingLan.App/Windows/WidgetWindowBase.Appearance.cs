@@ -80,9 +80,10 @@ public partial class WidgetWindowBase
         SetValue(WidgetBorderThicknessPropertyKey, borderThickness);
         SetValue(
             WidgetBackgroundBrushPropertyKey,
-            CreateAppearanceBrush(
+            CardBackingBrush(
                 rendered.BackgroundColor,
-                rendered.BackgroundOpacity));
+                rendered.BackgroundOpacity,
+                WidgetAppearance.TextColor));
         SetValue(
             WidgetHeaderBrushPropertyKey,
             CreateAppearanceBrush(

@@ -115,7 +115,7 @@ public sealed partial class PeripheralBatteryWidgetWindow : WidgetWindowBase
         var rendered = DesktopStyleRules.ResolveRenderedCard(component, CurrentStyle);
         BodySurface.Background = AccessibilityThemeManager.IsHighContrastEnabled
             ? SystemColors.WindowBrush
-            : CreateFrozenBrush(rendered.BackgroundColor, rendered.BackgroundOpacity);
+            : CardBackingBrush(rendered.BackgroundColor, rendered.BackgroundOpacity, component.Appearance.TextColor);
         ApplyRenderedSurfaceOverrides(rendered);
         ApplyEffectiveCardShadow(rendered.EffectiveShadow);
 

@@ -293,6 +293,7 @@ public sealed partial class WidgetCoordinator
         _edgeDock.CollapseAllExpanded();
         if (_desktopSurfaceWatcher.IsDesktopShown)
         {
+            WallpaperFrostService.RecheckLiveWallpaper();
             SyncUnclaimedDesktopWindow();
             var slot = RaiseCardsAboveDesktop();
             _topBar.SetDesktopShown(true, slot, _desktopSurfaceWatcher.IsTopmostLayerRequired);

@@ -24,6 +24,9 @@ public partial class SettingsWindow
             var style = _maintenance.Style;
             GridSnapCheckBox.IsChecked = style.GridSnap;
             LitRimCheckBox.IsChecked = style.LitRim;
+            CardBackingFrostedRadio.IsChecked = style.CardBacking == CardBacking.Frosted;
+            CardBackingTranslucentRadio.IsChecked = style.CardBacking == CardBacking.Translucent;
+            CardBackingRow.IsEnabled = style.Glass != GlassMode.Clear;
             GlassLightRadio.IsChecked = style.Glass == GlassMode.Light;
             GlassDarkRadio.IsChecked = style.Glass == GlassMode.Dark;
             GlassClearRadio.IsChecked = style.Glass == GlassMode.Clear;
@@ -236,6 +239,19 @@ public partial class SettingsWindow
         }
 
         _maintenance.Style.GridSnap = GridSnapCheckBox.IsChecked == true;
+        _maintenance.ApplyStyle();
+    }
+
+    private void CardBacking_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loadingStyle || CardBackingFrostedRadio is null)
+        {
+            return;
+        }
+
+        _maintenance.Style.CardBacking = CardBackingFrostedRadio.IsChecked == true
+            ? CardBacking.Frosted
+            : CardBacking.Translucent;
         _maintenance.ApplyStyle();
     }
 

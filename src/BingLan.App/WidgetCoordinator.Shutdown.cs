@@ -136,6 +136,7 @@ public sealed partial class WidgetCoordinator
             AccessibilityThemeManager.HighContrastChanged -= OnHighContrastChanged;
             _fullScreenWatcher.Changed -= OnFullScreenWatcherChanged;
         });
+        RunTeardownStep("WidgetCoordinator.Dispose", "WallpaperFrost", () => Services.WallpaperFrostService.SetEnabled(false));
         RunTeardownStep("WidgetCoordinator.Dispose", "Peek", _peek.Dispose);
         RunTeardownStep("WidgetCoordinator.Dispose", "FullScreenWatcher", _fullScreenWatcher.Dispose);
         RunTeardownStep("WidgetCoordinator.Dispose", "DesktopSurfaceWatcher", _desktopSurfaceWatcher.Dispose);

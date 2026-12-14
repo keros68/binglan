@@ -66,6 +66,7 @@ public sealed partial class WidgetCoordinator
     {
         RuntimeDiagnostics.RecordDetail("Display", $"DisplaySettingsChanged monitors={MonitorCatalog.GetAll().Count}");
         _desktopIconsWatcher.Rebind();
+        Services.WallpaperFrostService.OnDisplayChanged();
         OnDisplayLayoutChanged();
     }
 

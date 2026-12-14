@@ -55,6 +55,9 @@ public sealed class ThemeStyleTokens
     /// <summary>Whether cards draw the lit rim; null in older packages leaves the importer's choice intact.</summary>
     public bool? LitRim { get; set; }
 
+    /// <summary>Translucent or frosted cards; null in older packages leaves the importer's choice intact.</summary>
+    public CardBacking? CardBacking { get; set; }
+
     public MotionLevel Motion { get; set; } = MotionLevel.Standard;
     public TaskbarMaterial TaskbarMaterial { get; set; } = TaskbarMaterial.SystemDefault;
 
