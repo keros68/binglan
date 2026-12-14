@@ -60,6 +60,8 @@ public sealed partial class WidgetCoordinator
         action();
     }
 
+    private Task _shellModules = Task.CompletedTask;
+
     private void StartDesktopRuntime()
     {
         if (_desktopRuntimeStarted)
@@ -77,7 +79,7 @@ public sealed partial class WidgetCoordinator
             OnDisplayLayoutChanged();
         // Catches offline deletions and populates the desktop view before live watcher updates.
         ApplyFileBoxAutomation();
-        var startupTask = StartShellModulesAsync();
+        var startupTask = _shellModules = StartShellModulesAsync();
         startupTask.ContinueWith(
             task => StartupLog.Write($"启动未完成：{task.Exception?.GetBaseException().Message}"),
             CancellationToken.None,
@@ -684,11 +686,7 @@ public sealed partial class WidgetCoordinator
                     ApplyLayoutPreset(_state.DesktopExperience);
                     _state.OnboardingCompleted = true;
                     SaveNow();
-                    if (useAuthorLook)
-                    {
-                        // Over the standard layout, so undoing leaves a tidy desktop.
-                        _ = ApplyAuthorLookAsync(hideTaskbar: true, hideDesktopIcons: _state.CleanDesktopEnabled);
-                    }
+                    _ = FinishFirstLayoutAsync(useAuthorLook);
                 }
                 else
                 {

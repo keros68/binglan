@@ -29,7 +29,7 @@ internal static class AuthorLookWindowTests
                 "选作者同款后应默认勾选隐藏桌面图标，并可取消");
             icons.IsChecked = false;
             typeof(OnboardingWindow).GetMethod("CommitAndFinish", Hidden)!.Invoke(guide, []);
-            Wait(2500);
+            Wait(6000);
 
             var state = (AppState)typeof(WidgetCoordinator).GetField("_state", Hidden)!.GetValue(coordinator)!;
             Check(state.BeforeAuthorLook is not null && !state.CleanDesktopEnabled, "应记住应用前的桌面，且不隐藏未勾选的桌面图标");
@@ -43,6 +43,10 @@ internal static class AuthorLookWindowTests
                 Check(Math.Abs(cards[0].Left - want.Left) < 3 && Math.Abs(cards[0].Top - want.Top) < 3,
                     $"{kind} 应在 {want.Left:0},{want.Top:0}，实际 {cards[0].Left:0},{cards[0].Top:0}");
             }
+            var dock = Application.Current.Windows.OfType<IceBlueDockWindow>().SingleOrDefault();
+            var commands = dock is null ? [] : Descendants(dock).OfType<Button>().Select(System.Windows.Automation.AutomationProperties.GetName).ToList();
+            Check(dock is null || (commands.Contains("打开冰蓝控制中心") && commands.Any(name => name.StartsWith("日期", StringComparison.Ordinal))),
+                $"Dock 应立即显示日期和控制中心，实际 {string.Join("、", commands)}");
             var todo = Visible().OfType<TodoWidgetWindow>().Single();
             Check(todo.ActualHeight < 60 && Math.Abs(todo.Top - plan[DesktopComponentKind.Todo].Placement.Top) < 3, "待办应收成标题条");
             Check(Visible().OfType<FileBoxWindow>().Count(box => box.State.DesktopCategory != DesktopGroupCategory.None
@@ -78,6 +82,16 @@ internal static class AuthorLookWindowTests
 
     private static IEnumerable<WidgetWindowBase> Visible() =>
         Application.Current.Windows.OfType<WidgetWindowBase>().Where(card => card.IsVisible);
+
+    private static IEnumerable<DependencyObject> Descendants(DependencyObject root)
+    {
+        for (var i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = System.Windows.Media.VisualTreeHelper.GetChild(root, i);
+            yield return child;
+            foreach (var nested in Descendants(child)) yield return nested;
+        }
+    }
 
     private static void Wait(int milliseconds)
     {

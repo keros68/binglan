@@ -20,6 +20,16 @@ public sealed partial class WidgetCoordinator
         CaptureAll();
         _store.CreateBackup(_state, allowWhenReloadRequired: false);
         var hadBoxes = _state.FileBoxes.Select(box => box.Id).ToHashSet();
+        await ApplyUntilWorkAreaSettlesAsync(applyNow: true, () => ApplyAuthorLook(hideTaskbar, hadBoxes));
+        if (hideDesktopIcons && !_state.CleanDesktopEnabled)
+        {
+            await SetCleanDesktopAsync(true);
+        }
+        return "已应用作者同款，原设置已备份";
+    }
+
+    private void ApplyAuthorLook(bool hideTaskbar, HashSet<Guid> hadBoxes)
+    {
         var area = System.Windows.SystemParameters.WorkArea;
         AuthorLookRules.Apply(_state, (area.Left, area.Top, area.Right, area.Bottom), hideTaskbar, WindowScreenRecovery.CurrentLayout());
         foreach (var kind in AuthorLookRules.Kinds)
@@ -37,14 +47,63 @@ public sealed partial class WidgetCoordinator
         foreach (var box in _state.FileBoxes.Where(box => !hadBoxes.Contains(box.Id)).ToList())
         {
             WindowScreenRecovery.CommitEditedPlacement(box.Placement);
-            ShowFileBox(box);
+            if (_windows.OfType<FileBoxWindow>().All(window => window.State.Id != box.Id))
+            {
+                ShowFileBox(box);
+            }
         }
         RefreshAfterLookChange();
-        if (hideDesktopIcons && !_state.CleanDesktopEnabled)
+    }
+
+    /// <summary>
+    /// The guide places the cards before the top bar, the Dock and the taskbar have taken or freed
+    /// their space; once they have, the cards are placed again for the area that is really left.
+    /// </summary>
+    private async Task FinishFirstLayoutAsync(bool useAuthorLook)
+    {
+        var placedFor = System.Windows.SystemParameters.WorkArea;
+        await _shellModules;
+        if (_isExiting)
         {
-            await SetCleanDesktopAsync(true);
+            return;
         }
-        return "已应用作者同款，原设置已备份";
+        if (useAuthorLook)
+        {
+            // Over the standard layout, so undoing leaves a tidy desktop.
+            await ApplyAuthorLookAsync(hideTaskbar: true, hideDesktopIcons: _state.CleanDesktopEnabled);
+            return;
+        }
+        await ApplyUntilWorkAreaSettlesAsync(
+            applyNow: System.Windows.SystemParameters.WorkArea != placedFor,
+            () => ApplyLayoutPreset(_state.DesktopExperience));
+    }
+
+    // Reserving an edge or hiding the taskbar changes the work area a moment later, so the layout is
+    // applied again when that happens. Stops as soon as the user moves a card.
+    private async Task ApplyUntilWorkAreaSettlesAsync(bool applyNow, Action apply)
+    {
+        var area = System.Windows.SystemParameters.WorkArea;
+        if (applyNow)
+        {
+            apply();
+        }
+        for (var quiet = 0; quiet < 3;)
+        {
+            await Task.Delay(500);
+            if (_isExiting || _windows.Any(window => window.IsDraggingOrResizing))
+            {
+                return;
+            }
+            var now = System.Windows.SystemParameters.WorkArea;
+            if (now == area)
+            {
+                quiet++;
+                continue;
+            }
+            quiet = 0;
+            area = now;
+            apply();
+        }
     }
 
     private async Task<string> UndoAuthorLookAsync()

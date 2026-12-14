@@ -83,6 +83,9 @@ internal static class AuthorLookTests
 
         AuthorLookRules.Apply(state, (0, 28, 1366, 680), hideTaskbar: true);
         Check(state.FileBoxes.Count == 3, "重复应用不应再添加收纳盒");
+        AuthorLookRules.Apply(state, (0, 60, 1707, 987), hideTaskbar: true);
+        Check(state.FileBoxes[0].Placement.Top == 60 + 208 + 168 + 16 && state.FileBoxes[1].Placement.Top == 76 && state.FileBoxes[2].Placement.Top == 140,
+            "可用区域变化后重新应用，收纳盒应跟着卡片移动");
         var saved = JsonSerializer.Deserialize<AppState>(JsonSerializer.Serialize(state))!;
         Check(AuthorLookRules.Undo(saved) == false, "撤销应返回应用前是否隐藏桌面图标");
         var after = Snapshot(saved);

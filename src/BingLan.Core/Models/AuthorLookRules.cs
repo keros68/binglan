@@ -32,6 +32,9 @@ public sealed class DesktopLookBackup
     /// <summary>The colours and places of the user's own file boxes.</summary>
     public List<FileBoxLook> Boxes { get; set; } = [];
 
+    /// <summary>The user's box that was moved out of a card's way; placed again with the cards.</summary>
+    public Guid? MovedBox { get; set; }
+
     /// <summary>File boxes the look added; undoing removes these and leaves the user's own.</summary>
     public List<Guid> AddedBoxes { get; set; } = [];
 }
@@ -211,7 +214,7 @@ public static class AuthorLookRules
             todo.Placement = experience.GetComponent(DesktopComponentKind.Todo).Placement;
         }
         ArrangeOwnBoxes(state, look, plan, area, layoutKey);
-        AddBoxes(state, look, area);
+        AddBoxes(state, look, area, layoutKey);
         DesktopExperienceRules.Normalize(experience);
     }
 
@@ -311,11 +314,15 @@ public static class AuthorLookRules
         {
             Write(box.Appearance, JsonSerializer.SerializeToNode(todo.Appearance)!.AsObject());
             box.CornerRadius = todo.CornerRadius;
-            if (!slotFree || box.IsHidden || !plan.Values.Any(card => card.IsShown && Overlaps(card.Placement, box.Placement)))
+            var moved = state.BeforeAuthorLook!.MovedBox;
+            if (!slotFree || box.IsHidden || (moved is { } id
+                ? id != box.Id
+                : !plan.Values.Any(card => card.IsShown && Overlaps(card.Placement, box.Placement))))
             {
                 continue;
             }
             slotFree = false;
+            state.BeforeAuthorLook!.MovedBox = box.Id;
             var component = new DesktopComponentState { Placement = box.Placement };
             BingLan.Core.Dock.DisplayLayoutRules.ApplyPresetPlacement(component, new WindowPlacement
             {
@@ -332,7 +339,8 @@ public static class AuthorLookRules
         a.Left < b.Left + b.Width && b.Left < a.Left + a.Width && a.Top < b.Top + b.Height && b.Top < a.Top + a.Height;
 
     // Two folded boxes for programs and files, unless the user already sorts them into boxes.
-    private static void AddBoxes(AppState state, DesktopLook look, (double Left, double Top, double Right, double Bottom) area)
+    private static void AddBoxes(
+        AppState state, DesktopLook look, (double Left, double Top, double Right, double Bottom) area, string? layoutKey)
     {
         var width = Plan(area.Left, area.Top, area.Right, area.Bottom)[DesktopComponentKind.Todo].Placement.Width;
         var appearance = look.Components.First(component => component.Kind == DesktopComponentKind.Todo).Appearance;
@@ -340,23 +348,33 @@ public static class AuthorLookRules
         for (var index = 0; index < wanted.Length; index++)
         {
             var (category, title) = wanted[index];
-            if (state.FileBoxes.Any(box => box.DesktopCategory == category))
+            var placement = new WindowPlacement
             {
+                Left = area.Left,
+                Top = area.Top + BoxTop(index),
+                Width = width,
+                Height = 48d
+            };
+            if (state.FileBoxes.FirstOrDefault(item => item.DesktopCategory == category) is { } existing)
+            {
+                if (state.BeforeAuthorLook!.AddedBoxes.Contains(existing.Id))
+                {
+                    // One the user has opened since keeps its height.
+                    placement.Height = existing.IsCollapsed ? 48d : existing.Placement.Height;
+                    var component = new DesktopComponentState { Placement = existing.Placement };
+                    BingLan.Core.Dock.DisplayLayoutRules.ApplyPresetPlacement(component, placement, layoutKey);
+                    existing.Placement = component.Placement;
+                }
                 continue;
             }
+            placement.Height = 306d;
             var box = new FileBoxState
             {
                 Title = title,
                 DesktopCategory = category,
                 IsCollapsed = true,
                 Appearance = Copy(appearance),
-                Placement = new WindowPlacement
-                {
-                    Left = area.Left,
-                    Top = area.Top + BoxTop(index),
-                    Width = width,
-                    Height = 306d
-                }
+                Placement = placement
             };
             state.FileBoxes.Add(box);
             state.BeforeAuthorLook!.AddedBoxes.Add(box.Id);
