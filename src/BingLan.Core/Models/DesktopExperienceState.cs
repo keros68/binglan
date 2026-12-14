@@ -8,7 +8,10 @@ public enum DesktopLayoutPreset
     QuietInformation,
     GlacierWorkbench,
     TransparentApple,
-    CenterClock
+    CenterClock,
+
+    /// <summary>"晴雪"：右侧一列卡片，见 <see cref="SnowLayoutRules"/>。保存为数字，新预设只能追加在末尾。</summary>
+    Snow
 }
 
 public enum DesktopComponentKind
@@ -159,6 +162,9 @@ public sealed class DesktopExperienceState
         get => _cardScale;
         set => _cardScale = CardTileRules.CoerceCardScale(value);
     }
+
+    /// <summary>The cards as they were before the snow layout; null while another layout is in use.</summary>
+    public List<SnowRestoreEntry>? BeforeSnow { get; set; }
 
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? ExtensionData { get; set; }
@@ -714,6 +720,7 @@ public static class DesktopExperienceRules
         DesktopLayoutPreset.GlacierWorkbench => "冰川工作台",
         DesktopLayoutPreset.TransparentApple => "通透苹果桌面",
         DesktopLayoutPreset.CenterClock => "居中时钟",
+        DesktopLayoutPreset.Snow => "晴雪",
         _ => "静谧信息层"
     };
 
@@ -742,8 +749,14 @@ public static class DesktopExperienceRules
         double top,
         double right,
         double bottom,
-        bool audioSpectrumVisible = false)
+        bool audioSpectrumVisible = false,
+        double cardScale = CardTileRules.DefaultCardScale)
     {
+        if (preset == DesktopLayoutPreset.Snow)
+        {
+            return SnowLayoutRules.Plan(left, top, right, bottom, cardScale)
+                .ToDictionary(card => card.Kind, card => card.Placement);
+        }
         var area = (Left: left, Top: top, Right: right, Bottom: bottom);
         if (bottom - top > right - left)
         {

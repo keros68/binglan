@@ -227,6 +227,7 @@ public sealed partial class WidgetCoordinator
     {
         if (!ScreenProfileAccessor.IsMultiScreenEnabled(_state) || IsManualGameMode
             || DesktopModeRules.Detect(_state.Dock, _state.Taskbar) != DesktopMode.AppleStyle
+            || ScreenProfileAccessor.GetExperience(_state, screenKey).ActivePreset == DesktopLayoutPreset.Snow
             || (screenKey ?? _state.MultiScreen?.RootMonitorKey) is not { } monitorKey
             || !_topBar.IsRunningOnMonitor(monitorKey))
         {

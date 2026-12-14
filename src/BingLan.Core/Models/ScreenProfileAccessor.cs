@@ -352,13 +352,14 @@ public static class ScreenProfileAccessor
             PixelRect targetWorkAreaPx,
             uint targetDpi,
             string? currentLayoutKey = null,
-            bool audioSpectrumVisible = false)
+            bool audioSpectrumVisible = false,
+            double cardScale = CardTileRules.DefaultCardScale)
     {
         var scale = ResolveScale(targetDpi);
         var localWidthDip = targetWorkAreaPx.HasArea ? Math.Max(1d, targetWorkAreaPx.Width / scale) : 1920d;
         var localHeightDip = targetWorkAreaPx.HasArea ? Math.Max(1d, targetWorkAreaPx.Height / scale) : 1040d;
         var localPresets = DesktopExperienceRules.PresetPlacements(
-            preset, 0d, 0d, localWidthDip, localHeightDip, audioSpectrumVisible);
+            preset, 0d, 0d, localWidthDip, localHeightDip, audioSpectrumVisible, cardScale);
 
         var result = new Dictionary<DesktopComponentKind, (WindowPlacement Placement, PixelRect PixelBounds)>(localPresets.Count);
         foreach (var (kind, local) in localPresets)
@@ -493,7 +494,14 @@ public static class ScreenProfileAccessor
         }
 
         var computed = ComputePresetPlacementsForMonitor(preset, targetWorkAreaPx, targetDpi, currentLayoutKey,
-            experience.GetComponent(DesktopComponentKind.AudioVisualizer).IsVisible);
+            experience.GetComponent(DesktopComponentKind.AudioVisualizer).IsVisible, experience.CardScale);
+        var localScale = ResolveScale(targetDpi);
+        SnowLayoutRules.ApplyCards(
+            experience,
+            preset,
+            SnowLayoutRules.Plan(0d, 0d, targetWorkAreaPx.HasArea ? targetWorkAreaPx.Width / localScale : 1920d,
+                targetWorkAreaPx.HasArea ? targetWorkAreaPx.Height / localScale : 1040d, experience.CardScale),
+            state.InformationWidgets.FirstOrDefault()?.ClockLayout ?? ClockLayoutPreset.Classic);
         var pixelMap = new Dictionary<DesktopComponentKind, PixelRect>(computed.Count);
         foreach (var (kind, entry) in computed)
         {

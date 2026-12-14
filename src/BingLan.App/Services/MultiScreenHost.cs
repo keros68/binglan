@@ -535,7 +535,8 @@ internal sealed class MultiScreenHost : IDisposable
                 monitor.WorkingArea,
                 monitor.Dpi,
                 layoutKey,
-                profile.Experience.GetComponent(DesktopComponentKind.AudioVisualizer).IsVisible);
+                profile.Experience.GetComponent(DesktopComponentKind.AudioVisualizer).IsVisible,
+                profile.Experience.CardScale);
             if (presets.TryGetValue(componentKind, out var preset))
             {
                 DisplayLayoutRules.ApplyPresetPlacement(

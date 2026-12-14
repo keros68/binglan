@@ -45,6 +45,7 @@ public partial class SettingsWindow
         var experience = ActiveDesktopExperience;
         var area = GetActiveScreenPreviewWorkAreaDip();
         PresetPreviewImage.Source = ThemePreviewRenderer.RenderPreset(preset, experience, area);
+        SnowPresetThumb.Source = ThemePreviewRenderer.RenderPreset(DesktopLayoutPreset.Snow, experience, area);
         QuietPresetThumb.Source = ThemePreviewRenderer.RenderPreset(DesktopLayoutPreset.QuietInformation, experience, area);
         GlacierPresetThumb.Source = ThemePreviewRenderer.RenderPreset(DesktopLayoutPreset.GlacierWorkbench, experience, area);
         ApplePresetThumb.Source = ThemePreviewRenderer.RenderPreset(DesktopLayoutPreset.TransparentApple, experience, area);
@@ -83,6 +84,10 @@ public partial class SettingsWindow
 
     private DesktopLayoutPreset GetSelectedPreset()
     {
+        if (SnowPresetRadio.IsChecked == true)
+        {
+            return DesktopLayoutPreset.Snow;
+        }
         if (GlacierWorkbenchPresetRadio.IsChecked == true)
         {
             return DesktopLayoutPreset.GlacierWorkbench;

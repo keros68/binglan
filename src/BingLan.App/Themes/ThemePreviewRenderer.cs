@@ -90,9 +90,15 @@ internal static class ThemePreviewRenderer
         state.DesktopExperience = System.Text.Json.JsonSerializer.Deserialize<DesktopExperienceState>(
             System.Text.Json.JsonSerializer.Serialize(current))!;
         state.DesktopExperience.ActivePreset = preset;
+        SnowLayoutRules.ApplyCards(
+            state.DesktopExperience,
+            preset,
+            SnowLayoutRules.Plan(area.Left, area.Top, area.Right, area.Bottom, state.DesktopExperience.CardScale),
+            ClockLayoutPreset.Classic);
         foreach (var (kind, placement) in DesktopExperienceRules.PresetPlacements(
                      preset, area.Left, area.Top, area.Right, area.Bottom,
-                     state.DesktopExperience.GetComponent(DesktopComponentKind.AudioVisualizer).IsVisible))
+                     state.DesktopExperience.GetComponent(DesktopComponentKind.AudioVisualizer).IsVisible,
+                     state.DesktopExperience.CardScale))
         {
             state.DesktopExperience.GetComponent(kind).Placement = placement;
         }

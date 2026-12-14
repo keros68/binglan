@@ -12,11 +12,15 @@ internal static class ThemeStyleTests
     private static readonly Version AppVersion = new(0, 1, 0);
     private static readonly ThemeArea Area = new(0, 0, 1920, 1040);
 
+    // “晴雪”按格子排列并自带开关，见 SnowLayoutTests。
+    private static IEnumerable<DesktopLayoutPreset> FreeLayouts =>
+        Enum.GetValues<DesktopLayoutPreset>().Where(preset => preset != DesktopLayoutPreset.Snow);
+
     internal static void TestPortraitPresets()
     {
         foreach (var (width, height) in new[] { (800d, 450d), (960d, 500d), (1024d, 600d),
             (1280d, 672d), (1366d, 728d), (1536d, 824d), (1707d, 910d) })
-        foreach (var preset in Enum.GetValues<DesktopLayoutPreset>())
+        foreach (var preset in FreeLayouts)
         foreach (var spectrum in new[] { false, true })
         {
             var cards = DesktopExperienceRules.PresetPlacements(preset, -width, 40, 0, 40 + height, spectrum)
@@ -40,7 +44,7 @@ internal static class ThemeStyleTests
             }
         }
 
-        foreach (var preset in Enum.GetValues<DesktopLayoutPreset>())
+        foreach (var preset in FreeLayouts)
         foreach (var (width, height) in new[] { (720d, 1280d), (864d, 1536d), (1080d, 1920d) })
         foreach (var (left, top) in new[] { (0d, 0d), (-1080d, -240d) })
         {
@@ -69,7 +73,7 @@ internal static class ThemeStyleTests
             }
         }
 
-        foreach (var preset in Enum.GetValues<DesktopLayoutPreset>())
+        foreach (var preset in FreeLayouts)
         {
             var cards = DesktopExperienceRules.PresetPlacements(preset, 0d, 0d, 720d, 1280d);
             var todo = cards[DesktopComponentKind.Todo];
@@ -102,7 +106,7 @@ internal static class ThemeStyleTests
 
         foreach (var (workWidth, workHeight) in new[] { (1920d, 1040d), (2560d, 1440d) })
         {
-            foreach (var preset in Enum.GetValues<DesktopLayoutPreset>())
+            foreach (var preset in FreeLayouts)
             {
                 var placements = DesktopExperienceRules.PresetPlacements(preset, 0, 0, workWidth, workHeight);
                 var column = preset == DesktopLayoutPreset.CenterClock

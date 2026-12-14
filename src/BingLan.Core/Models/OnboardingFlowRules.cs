@@ -50,16 +50,8 @@ public static class OnboardingFlowRules
     public static bool IncludesDockStarterApps(DesktopMode mode) =>
         mode != DesktopMode.WindowsNative;
 
-    /// <summary>
-    /// Aligns the initial layout preset with the chosen desktop mode so step 1 and step 4
-    /// never contradict each other.
-    /// </summary>
-    public static DesktopLayoutPreset RecommendedPresetForMode(DesktopMode mode) => mode switch
-    {
-        DesktopMode.AppleStyle => DesktopLayoutPreset.TransparentApple,
-        DesktopMode.IceBlueHybrid => DesktopLayoutPreset.QuietInformation,
-        _ => DesktopLayoutPreset.QuietInformation
-    };
+    /// <summary>The card layout the guide starts every desktop mode with.</summary>
+    public const DesktopLayoutPreset DefaultPreset = DesktopLayoutPreset.Snow;
 
     public static string GetStepTitle(OnboardingStep step, DesktopMode mode) => step switch
     {

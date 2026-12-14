@@ -39,12 +39,7 @@ internal static class OnboardingFlowRulesTests
                 && OnboardingFlowRules.IncludesDockStarterApps(DesktopMode.IceBlueHybrid)
                 && !OnboardingFlowRules.IncludesDockStarterApps(DesktopMode.WindowsNative),
             "仅在启用 Dock 的桌面风格下展示常用应用固定列表");
-        Check(OnboardingFlowRules.RecommendedPresetForMode(DesktopMode.AppleStyle) == DesktopLayoutPreset.TransparentApple,
-            "苹果式风格应自动对齐通透苹果桌面布局");
-        Check(OnboardingFlowRules.RecommendedPresetForMode(DesktopMode.IceBlueHybrid) == DesktopLayoutPreset.QuietInformation,
-            "冰蓝混合风格应自动对齐静谧信息层布局");
-        Check(OnboardingFlowRules.RecommendedPresetForMode(DesktopMode.WindowsNative) == DesktopLayoutPreset.QuietInformation,
-            "Windows 原生风格应自动对齐静谧信息层布局");
+        Check(OnboardingFlowRules.DefaultPreset == DesktopLayoutPreset.Snow, "首次引导默认使用晴雪布局");
 
         // Ready step tip mentions Win key for Apple mode.
         Check(OnboardingFlowRules.GetModeTipForReadyStep(DesktopMode.AppleStyle).Contains("Win"),

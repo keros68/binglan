@@ -2766,8 +2766,14 @@
                                             BorderBrush="{DynamicResource SettingsSurfaceBorderBrush}" BorderThickness="1" CornerRadius="10" ClipToBounds="True">
                                         <Image x:Name="PresetPreviewImage" Stretch="Uniform"/>
                                     </Border>
-                                    <UniformGrid Columns="4">
-                                        <RadioButton x:Name="QuietInformationPresetRadio" AutomationProperties.Name="静谧信息层布局" Margin="0,0,6,0" GroupName="LayoutPreset" Style="{StaticResource ChoiceCardStyle}" Tag="QuietInformation" Checked="PresetRadio_Checked">
+                                    <UniformGrid Columns="5">
+                                        <RadioButton x:Name="SnowPresetRadio" AutomationProperties.Name="晴雪布局" ToolTip="时间、天气、性能和待办在右侧排成一列" Margin="0,0,6,0" GroupName="LayoutPreset" Style="{StaticResource ChoiceCardStyle}" Tag="Snow" Checked="PresetRadio_Checked">
+                                            <StackPanel>
+                                                <Border Height="72" CornerRadius="6" ClipToBounds="True"><Image x:Name="SnowPresetThumb" Stretch="Uniform"/></Border>
+                                                <TextBlock Margin="0,6,0,0" HorizontalAlignment="Center" FontSize="12" Text="晴雪"/>
+                                            </StackPanel>
+                                        </RadioButton>
+                                        <RadioButton x:Name="QuietInformationPresetRadio" AutomationProperties.Name="静谧信息层布局" Margin="3,0" GroupName="LayoutPreset" Style="{StaticResource ChoiceCardStyle}" Tag="QuietInformation" Checked="PresetRadio_Checked">
                                             <StackPanel>
                                                 <Border Height="72" CornerRadius="6" ClipToBounds="True"><Image x:Name="QuietPresetThumb" Stretch="Uniform"/></Border>
                                                 <TextBlock Margin="0,6,0,0" HorizontalAlignment="Center" FontSize="12" Text="静谧信息层"/>

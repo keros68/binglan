@@ -242,7 +242,7 @@ public partial class OnboardingWindow : Window
         {
             if (modeChanged)
             {
-                _actions.ApplyPreset(OnboardingFlowRules.RecommendedPresetForMode(mode));
+                _actions.ApplyPreset(OnboardingFlowRules.DefaultPreset);
             }
             if (glassChanged)
             {

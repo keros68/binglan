@@ -400,6 +400,10 @@ public partial class SettingsWindow
         _loadingExperience = true;
         try
         {
+            if (SnowPresetRadio is not null)
+            {
+                SnowPresetRadio.IsChecked = experience.ActivePreset == DesktopLayoutPreset.Snow;
+            }
             if (QuietInformationPresetRadio is not null)
             {
                 QuietInformationPresetRadio.IsChecked =

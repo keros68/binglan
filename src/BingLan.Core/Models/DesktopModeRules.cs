@@ -92,7 +92,8 @@ public static class DesktopModeRules
         {
             TopBarRules.ApplyDensityPreset(topBar, TopBarDensityPreset.MacMinimal);
         }
-        if (updateInformationCards)
+        // The snow layout shows these cards on purpose, next to the top bar.
+        if (updateInformationCards && experience.ActivePreset != DesktopLayoutPreset.Snow)
         {
             foreach (var kind in TopBarInfoCardKinds)
             {

@@ -50,6 +50,12 @@ public sealed partial class WidgetCoordinator
     {
         _state.DesktopExperience.GetComponent(DesktopComponentKind.Greeting).Appearance.TextColor = "#FFFFFF";
         var layout = WindowScreenRecovery.CurrentLayout();
+        var area = SystemParameters.WorkArea;
+        SnowLayoutRules.ApplyCards(
+            _state.DesktopExperience,
+            preset,
+            SnowLayoutRules.Plan(area.Left, area.Top, area.Right, area.Bottom, _state.DesktopExperience.CardScale),
+            InformationState().ClockLayout);
         foreach (var (kind, placement) in PresetPlacements(preset))
         {
             DisplayLayoutRules.ApplyPresetPlacement(_state.DesktopExperience.GetComponent(kind), placement, layout);
@@ -65,7 +71,8 @@ public sealed partial class WidgetCoordinator
     {
         var area = SystemParameters.WorkArea;
         return DesktopExperienceRules.PresetPlacements(preset, area.Left, area.Top, area.Right, area.Bottom,
-            _state.DesktopExperience.GetComponent(DesktopComponentKind.AudioVisualizer).IsVisible);
+            _state.DesktopExperience.GetComponent(DesktopComponentKind.AudioVisualizer).IsVisible,
+            _state.DesktopExperience.CardScale);
     }
 
     /// <summary>Moves one card back to where the current layout preset puts it.</summary>
@@ -77,7 +84,8 @@ public sealed partial class WidgetCoordinator
         var layoutKey = _multiScreen is { } host ? MultiScreenHost.CurrentLayoutKey(host.ConnectedMonitors) : null;
         var presets = rootMonitor is { } monitor
             ? ScreenProfileAccessor.ComputePresetPlacementsForMonitor(activePreset, monitor.WorkingArea, monitor.Dpi, layoutKey,
-                    _state.DesktopExperience.GetComponent(DesktopComponentKind.AudioVisualizer).IsVisible)
+                    _state.DesktopExperience.GetComponent(DesktopComponentKind.AudioVisualizer).IsVisible,
+                    _state.DesktopExperience.CardScale)
                 .ToDictionary(entry => entry.Key, entry => entry.Value.Placement)
             : PresetPlacements(activePreset);
         if (kind is { } componentKind && presets.TryGetValue(componentKind, out var preset))

@@ -550,6 +550,7 @@ public static class ThemeRules
         DesktopExperienceRules.Normalize(experience);
 
         experience.ActivePreset = package.Layout.Preset;
+        experience.BeforeSnow = null;
         foreach (var tokens in package.Tokens.Components)
         {
             var component = experience.GetComponent(tokens.Kind);

@@ -263,6 +263,7 @@ public partial class SettingsWindow : Window
         _loadingExperience = true;
         try
         {
+            SnowPresetRadio.IsChecked = ActiveDesktopExperience.ActivePreset == DesktopLayoutPreset.Snow;
             QuietInformationPresetRadio.IsChecked =
                 ActiveDesktopExperience.ActivePreset == DesktopLayoutPreset.QuietInformation;
             GlacierWorkbenchPresetRadio.IsChecked =
