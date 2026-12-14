@@ -93,8 +93,7 @@ internal static class ThemePreviewRenderer
         SnowLayoutRules.ApplyCards(
             state.DesktopExperience,
             preset,
-            SnowLayoutRules.Plan(area.Left, area.Top, area.Right, area.Bottom, state.DesktopExperience.CardScale),
-            ClockLayoutPreset.Classic);
+            SnowLayoutRules.Plan(area.Left, area.Top, area.Right, area.Bottom, state.DesktopExperience.CardScale));
         foreach (var (kind, placement) in DesktopExperienceRules.PresetPlacements(
                      preset, area.Left, area.Top, area.Right, area.Bottom,
                      state.DesktopExperience.GetComponent(DesktopComponentKind.AudioVisualizer).IsVisible,

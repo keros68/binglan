@@ -54,8 +54,7 @@ public sealed partial class WidgetCoordinator
         SnowLayoutRules.ApplyCards(
             _state.DesktopExperience,
             preset,
-            SnowLayoutRules.Plan(area.Left, area.Top, area.Right, area.Bottom, _state.DesktopExperience.CardScale),
-            InformationState().ClockLayout);
+            SnowLayoutRules.Plan(area.Left, area.Top, area.Right, area.Bottom, _state.DesktopExperience.CardScale));
         foreach (var (kind, placement) in PresetPlacements(preset))
         {
             DisplayLayoutRules.ApplyPresetPlacement(_state.DesktopExperience.GetComponent(kind), placement, layout);

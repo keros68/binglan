@@ -500,8 +500,7 @@ public static class ScreenProfileAccessor
             experience,
             preset,
             SnowLayoutRules.Plan(0d, 0d, targetWorkAreaPx.HasArea ? targetWorkAreaPx.Width / localScale : 1920d,
-                targetWorkAreaPx.HasArea ? targetWorkAreaPx.Height / localScale : 1040d, experience.CardScale),
-            state.InformationWidgets.FirstOrDefault()?.ClockLayout ?? ClockLayoutPreset.Classic);
+                targetWorkAreaPx.HasArea ? targetWorkAreaPx.Height / localScale : 1040d, experience.CardScale));
         var pixelMap = new Dictionary<DesktopComponentKind, PixelRect>(computed.Count);
         foreach (var (kind, entry) in computed)
         {

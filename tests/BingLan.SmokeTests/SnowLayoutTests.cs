@@ -101,7 +101,7 @@ internal static class SnowLayoutTests
         Check(performance.Tile == CardTile.Small, "没用过晴雪时换布局不应改动卡片尺寸");
 
         void Apply(DesktopLayoutPreset preset) => SnowLayoutRules.ApplyCards(
-            experience, preset, SnowLayoutRules.Plan(0, 0, 1920, 1040), ClockLayoutPreset.Classic);
+            experience, preset, SnowLayoutRules.Plan(0, 0, 1920, 1040));
     }
 
     private static void TestModesAndScreens()

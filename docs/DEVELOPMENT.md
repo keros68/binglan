@@ -43,6 +43,8 @@
   - Windows 11 x64 顶栏、Dock 和控制中心共用 `TrayPanelWindow` 与 `TrayReader`。打开或刷新时合并两个区域的实时按钮。折叠区尚无可用按钮、读取出错、实时注册图标数多于按钮数或有注册图标未匹配时，前台面板按需调用 `TrayOverflowController.BootstrapAsync`，收起原生折叠区后重新读取。同名按钮与注册项按一对一核对数量，不改变点击目标。重读后按钮已齐、仅个别身份未确认时，不重复展开或提示加载失败。仅缺缩略图时不自动展开。自动补齐失败后，同一批图标可用「加载隐藏图标」重试。完全隐藏时，`TaskbarVisibilityMask` 仅对未分层且未穿透的 Windows 11 任务栏增加透明穿透。写入前在对应窗口上标记原本未设置的两个样式位。临时显示、正常退出及守护进程触发的恢复只撤销冰蓝添加的样式位。预设分层、穿透或不支持时沿用窗口隐藏。
   - Dock 小组件（`IceBlueDockWindow.Widgets.cs`、`IceBlueDockWindow.InfoWidgets.cs`，占格与文字规则在 `DockWidgetRules`）按格计入 Dock 长度；音乐跟随共享 SMTC 服务事件，天气与日期跟随小组件自己的整分钟计时，CPU 与网速监听共享性能采样（`WidgetCoordinator.UpdateSamplingMode` 在它们开启时运行采样）；
   - 卡片格子（尺寸、样式、每屏卡片大小）的规则在 `CardTileRules`，卡片右键菜单与设置中心共用 `SetTile` / `SetStyle`，格子视图在 `Windows/TileCards/`；
+  - “晴雪”布局（`SnowLayoutRules`）除位置外还设置卡片开关、格子尺寸和样式，应用前的状态存入 `DesktopExperienceState.BeforeSnow`，换布局时恢复。顶栏显示同类信息时，晴雪的卡片仍显示。布局编号按数字保存，`DesktopLayoutPreset` 只在末尾追加；
+  - 磨砂卡片（`DesktopStyleState.CardBacking`，缺省为半透明，新安装为磨砂）：`WallpaperFrostService` 为每块屏幕保存一张四分之一大小的模糊壁纸，只在壁纸、注册表 `Control Panel\Desktop` 或显示器变化时于后台重算，显示桌面时检查动态壁纸。`WidgetWindowBase.Frost.cs` 按窗口像素位置裁取底图，`WallpaperFrost` 负责摆放、模糊和可读性；
   - 文件收纳盒默认只记录路径，添加、排序和移除映射不修改磁盘原文件；重命名原文件是单独的菜单操作（规则在 `OriginalFileRenameRules`），改名后所有收纳盒的对应映射随之更新；Dock 固定的文件夹点击后以只读文件夹栈列出内容（`IceBlueDockWindow.FolderStack.cs`，规则在 `DockFolderStackRules`），后台读取、两级浏览、不修改原文件；
   - 文件收纳盒的“全部文档”勾选 `FileMappingService.DocumentTypes` 中的所有类型。各盒只保存选中的扩展名和自定义扩展名（`FileBoxState.CollectExtensions`）。自动整理和新文件自动入盒按盒子顺序匹配，已有映射保持原位。
   - 天气城市由用户手动搜索选择（离线城市库优先，见 [城市数据来源与许可](CITY-DATA.md)），不使用 IP 或设备定位；

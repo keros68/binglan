@@ -105,8 +105,7 @@ public static class SnowLayoutRules
     public static void ApplyCards(
         DesktopExperienceState experience,
         DesktopLayoutPreset preset,
-        IReadOnlyList<SnowCard> plan,
-        ClockLayoutPreset clockLayout)
+        IReadOnlyList<SnowCard> plan)
     {
         ArgumentNullException.ThrowIfNull(experience);
         ArgumentNullException.ThrowIfNull(plan);
@@ -139,7 +138,7 @@ public static class SnowLayoutRules
             component.KeepHorizontallyCentered = false;
             if (card.Tile is { } tile && component.Tile != tile)
             {
-                CardTileRules.SetTile(component, tile, clockLayout);
+                component.Tile = tile;
                 component.TileStyle = CardTileRules.CoerceStyle(component.Kind, tile, card.TileStyle);
             }
             if (experience.BeforeSnow!.FirstOrDefault(entry => entry.Kind == card.Kind) is { } saved)
