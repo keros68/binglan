@@ -94,6 +94,17 @@ public sealed class AppBarReservationState
             || previousBounds != currentBounds
             || previousDpi != currentDpi);
 
+    /// <summary>
+    /// The failure count after one more failed reservation, or null once the retries are used
+    /// up. Explorer updates the work area some time after a scale change and sends a burst of
+    /// notices meanwhile, each of which places the bar again. Failures while a retry is already
+    /// pending therefore count once, so the retries span their full waiting time.
+    /// </summary>
+    public static int? CountReserveFailure(int failures, bool retryPending, int limit) =>
+        retryPending ? failures
+        : failures < limit ? failures + 1
+        : null;
+
     public IReadOnlyList<AppBarMessage> Release()
     {
         if (!IsRegistered)

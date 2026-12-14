@@ -259,18 +259,12 @@ internal sealed class DockAppBarController : AppBarController
             }
             else if (_reserveWorkArea
                 && AppBarReservationState.IsValidStrip(_reservedStrip, _monitor.Bounds, thicknessPixels, _edge)
-                && _consecutiveReserveFailures < MaxTransientReserveFailures)
+                && TryScheduleReserveRetry())
             {
                 // Transient Explorer hiccups can make ABM_QUERYPOS/ABM_SETPOS fail briefly;
                 // retain the active reservation and previous strip while retrying so windows
                 // do not expand and the dock does not fall back to smart-hide.
-                _consecutiveReserveFailures++;
-                _transientRecovering = true;
                 strip = _reservedStrip;
-                if (!_reserveRetryTimer.IsEnabled)
-                {
-                    _reserveRetryTimer.Start();
-                }
             }
             else
             {

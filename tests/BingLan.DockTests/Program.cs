@@ -1980,6 +1980,19 @@ static void TestAppBarReservation()
         AppBarReservationState.IsSnapshotStale(@"\\.\DISPLAY2", builtInBounds, 144, laptopOnly),
         "记下的显示器已不存在时快照应判定过时");
 
+    int? failures = 0;
+    for (var notice = 0; notice < 10; notice++)
+    {
+        failures = AppBarReservationState.CountReserveFailure(failures!.Value, retryPending: notice > 0, limit: 3);
+    }
+    Assert(failures == 1, "切换缩放时连续到达的通知只应计为一次预留失败，不得提前用完重试次数");
+    failures = AppBarReservationState.CountReserveFailure(failures!.Value, retryPending: false, limit: 3);
+    failures = AppBarReservationState.CountReserveFailure(failures!.Value, retryPending: false, limit: 3);
+    Assert(failures == 3
+        && AppBarReservationState.CountReserveFailure(3, retryPending: true, limit: 3) == 3
+        && AppBarReservationState.CountReserveFailure(3, retryPending: false, limit: 3) is null,
+        "每次到时重试仍失败才消耗一次机会，用完后应放弃预留");
+
     Assert(
         AppBarPositionGuard.ShouldNotifyWindowPosChanged(isRegistered: true, isPositioning: false, isUpdatingLayer: false),
         "已注册 AppBar 收到外部窗口位置变化时应通知 Explorer");
