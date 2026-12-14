@@ -59,13 +59,15 @@ internal static class AuthorLookWindowTests
             Check((own.Left + own.ActualWidth <= clock.Left || own.Left >= clock.Left + clock.Width || own.Top >= clock.Top + clock.Height) && own.WidgetAppearance.BackgroundOpacity <= 0.06,
                 $"默认收纳盒不应压住时间，实际 {own.Left:0},{own.Top:0} {own.ActualWidth:0}x{own.ActualHeight:0}");
 
+            var ownBefore = state.BeforeAuthorLook!.Boxes.Single(box => box.Id == own.State.Id).Placement.Left;
             var undo = (Task<string>)typeof(WidgetCoordinator).GetMethod("UndoAuthorLookAsync", Hidden)!.Invoke(coordinator, [])!;
             while (!undo.IsCompleted) Wait(50);
             Wait(800);
             Check(state.BeforeAuthorLook is null && state.DesktopExperience.ActivePreset == DesktopLayoutPreset.Snow, "撤销后应回到晴雪");
             Check(Visible().OfType<FileBoxWindow>().All(box => box.State.DesktopCategory == DesktopGroupCategory.None), "撤销后应移除添加的收纳盒");
             Check(Visible().OfType<TodoWidgetWindow>().Single().ActualHeight > 100, "撤销后待办应重新展开");
-            Check(own.Left > 300 && own.WidgetAppearance.BackgroundOpacity > 0.5, "撤销后默认收纳盒应回到原来的位置和颜色");
+            Check(Math.Abs(own.Left - ownBefore) < 3 && own.WidgetAppearance.BackgroundOpacity > 0.5,
+                $"撤销后默认收纳盒应回到原来的位置和颜色，应在 {ownBefore:0}，实际 {own.Left:0}，浓度 {own.WidgetAppearance.BackgroundOpacity:0.##}");
             Check(Visible().OfType<InformationWidgetWindow>().Count() == 3, "撤销后应只剩晴雪的三张信息卡");
             Check(Visible().OfType<InformationWidgetWindow>().All(card => card.Left > area.Right - 400), "撤销后卡片应回到右侧一列");
         }
