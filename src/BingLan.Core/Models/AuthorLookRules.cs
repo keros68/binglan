@@ -335,6 +335,7 @@ public static class AuthorLookRules
         // The spectrum is the first to go when there is too little room.
         var dropsSpectrum = slot is null;
         slot ??= Under(clock, besidesSpectrum: true);
+        var newBoxes = WantedBoxes(state, plan[DesktopComponentKind.Todo].Placement).Where(wanted => wanted.Existing is null).ToList();
         foreach (var box in RootBoxes(state).Where(box => !state.BeforeAuthorLook!.AddedBoxes.Contains(box.Id)).ToList())
         {
             Write(box.Appearance, JsonSerializer.SerializeToNode(todo.Appearance)!.AsObject());
@@ -342,7 +343,8 @@ public static class AuthorLookRules
             var moved = state.BeforeAuthorLook!.MovedBox;
             if (slot is null || box.IsHidden || (moved is { } id
                 ? id != box.Id
-                : !plan.Values.Any(card => card.IsShown && Overlaps(card.Placement, box.Placement))))
+                : !plan.Values.Any(card => card.IsShown && Overlaps(card.Placement, box.Placement))
+                    && !newBoxes.Any(wanted => Covers(box, wanted.Place))))
             {
                 continue;
             }
@@ -377,23 +379,39 @@ public static class AuthorLookRules
     private static bool Overlaps(WindowPlacement a, WindowPlacement b) =>
         a.Left < b.Left + b.Width && b.Left < a.Left + a.Width && a.Top < b.Top + b.Height && b.Top < a.Top + a.Height;
 
-    // Two folded boxes for programs and files, unless the user already sorts them into boxes.
+    // A folded box may still store the height it has when open.
+    private static bool Covers(FileBoxState box, WindowPlacement place) => !box.IsHidden && Overlaps(new WindowPlacement
+    {
+        Left = box.Placement.Left,
+        Top = box.Placement.Top,
+        Width = box.Placement.Width,
+        Height = box.IsCollapsed ? Math.Min(48d, box.Placement.Height) : box.Placement.Height
+    }, place);
+
+    // The boxes for files and programs above the to-do card, with the one the user already has: sorted
+    // by category, or made by hand under the same name.
+    private static List<(DesktopGroupCategory Category, string Title, WindowPlacement Place, FileBoxState? Existing)> WantedBoxes(
+        AppState state, WindowPlacement todo)
+    {
+        var wanted = new[] { (DesktopGroupCategory.Files, "桌面文件"), (DesktopGroupCategory.Applications, "软件") };
+        return wanted.Select((item, index) => (item.Item1, item.Item2, new WindowPlacement
+        {
+            Left = todo.Left,
+            Top = todo.Top - (wanted.Length - index) * (48d + CardGap),
+            Width = todo.Width,
+            Height = 48d
+        }, state.FileBoxes.FirstOrDefault(box => box.DesktopCategory == item.Item1)
+            ?? RootBoxes(state).FirstOrDefault(box => !box.IsHidden && box.Title == item.Item2))).ToList();
+    }
+
+    // Two folded boxes for programs and files, unless the user already has them or keeps another box there.
     private static void AddBoxes(
         AppState state, DesktopLook look, WindowPlacement todo, string? layoutKey)
     {
         var appearance = look.Components.First(component => component.Kind == DesktopComponentKind.Todo).Appearance;
-        var wanted = new[] { (DesktopGroupCategory.Files, "桌面文件"), (DesktopGroupCategory.Applications, "软件") };
-        for (var index = 0; index < wanted.Length; index++)
+        foreach (var (category, title, placement, own) in WantedBoxes(state, todo))
         {
-            var (category, title) = wanted[index];
-            var placement = new WindowPlacement
-            {
-                Left = todo.Left,
-                Top = todo.Top - (wanted.Length - index) * (48d + CardGap),
-                Width = todo.Width,
-                Height = 48d
-            };
-            if (state.FileBoxes.FirstOrDefault(item => item.DesktopCategory == category) is { } existing)
+            if (own is { } existing)
             {
                 if (state.BeforeAuthorLook!.AddedBoxes.Contains(existing.Id))
                 {
@@ -403,6 +421,10 @@ public static class AuthorLookRules
                     BingLan.Core.Dock.DisplayLayoutRules.ApplyPresetPlacement(component, placement, layoutKey);
                     existing.Placement = component.Placement;
                 }
+                continue;
+            }
+            if (RootBoxes(state).Any(box => Covers(box, placement)))
+            {
                 continue;
             }
             placement.Height = 306d;

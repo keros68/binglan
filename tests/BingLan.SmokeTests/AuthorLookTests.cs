@@ -10,6 +10,7 @@ internal static class AuthorLookTests
         TestPlan();
         TestBundle();
         TestApplyAndUndo();
+        TestBoxesAlreadyThere();
     }
 
     private static void TestPlan()
@@ -122,6 +123,41 @@ internal static class AuthorLookTests
     private static string Near(string text, int at) => text.Substring(Math.Max(0, at - 60), Math.Min(120, text.Length - Math.Max(0, at - 60)));
 
     private static string Snapshot(AppState state) => JsonSerializer.Serialize(state);
+
+    private static void TestBoxesAlreadyThere()
+    {
+        var area = (0d, 28d, 1706d, 1066d);
+        // A box the user named and filled by hand, where the look keeps its own.
+        var state = LocalStateStore.CreateDefault();
+        state.FileBoxes.Clear();
+        state.FileBoxes.Add(new FileBoxState { Title = "桌面文件", IsCollapsed = true, Placement = new() { Left = 0, Top = 43, Width = 330, Height = 48 } });
+        state.FileBoxes.Add(new FileBoxState { Title = "软件", DesktopCategory = DesktopGroupCategory.Applications, IsCollapsed = true, Placement = new() { Left = 0, Top = 107, Width = 330, Height = 48 } });
+        AuthorLookRules.Apply(state, area, hideTaskbar: true);
+        Check(state.FileBoxes.Count == 2, "已有同名收纳盒时不另加一个");
+        Check(state.FileBoxes[0].Placement is { Left: 0d, Top: 43d }, "已有的同名收纳盒留在原处");
+
+        // Boxes with other names in the same places: one moves, and nothing is put on top of the rest.
+        state = LocalStateStore.CreateDefault();
+        state.FileBoxes.Clear();
+        state.FileBoxes.Add(new FileBoxState { Title = "资料", IsCollapsed = true, Placement = new() { Left = 0, Top = 43, Width = 330, Height = 48 } });
+        state.FileBoxes.Add(new FileBoxState { Title = "课件", IsCollapsed = true, Placement = new() { Left = 0, Top = 107, Width = 330, Height = 48 } });
+        for (var round = 0; round < 2; round++)
+        {
+            AuthorLookRules.Apply(state, area, hideTaskbar: true);
+            Check(state.FileBoxes.Count == 3, "只在空着的位置加收纳盒");
+            for (var a = 0; a < state.FileBoxes.Count; a++)
+            {
+                for (var b = a + 1; b < state.FileBoxes.Count; b++)
+                {
+                    var (x, y) = (state.FileBoxes[a].Placement, state.FileBoxes[b].Placement);
+                    Check(x.Left >= y.Left + y.Width || y.Left >= x.Left + x.Width || x.Top >= y.Top + 48d || y.Top >= x.Top + 48d,
+                        $"应用作者同款后收纳盒不重叠：{state.FileBoxes[a].Title} 与 {state.FileBoxes[b].Title}");
+                }
+            }
+        }
+        AuthorLookRules.Undo(state);
+        Check(state.FileBoxes.Count == 2 && state.FileBoxes[0].Placement is { Left: 0d, Top: 43d }, "撤销后收纳盒回到原处");
+    }
 
     private static void Check(bool condition, string message)
     {
