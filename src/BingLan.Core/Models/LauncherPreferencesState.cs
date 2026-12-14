@@ -116,6 +116,7 @@ public sealed class LauncherPreferencesState
     /// "全部应用" overview and left-side category list while still keeping them searchable by name.
     /// </summary>
     public bool HideSystemToolsInOverview { get; set; }
+    public LauncherCategoryLayout Categories { get; set; } = new();
     public LauncherFavoriteMode FavoriteMode { get; set; } = LauncherFavoriteMode.FollowDock;
     public LauncherBackdropMode BackdropMode { get; set; } = LauncherBackdropMode.LiveWindow;
     public LauncherResidentPreferences Resident { get; set; } = new();
@@ -148,6 +149,8 @@ public sealed class LauncherPreferencesState
         }
         Resident ??= new LauncherResidentPreferences();
         Resident.Normalize();
+        Categories ??= new LauncherCategoryLayout();
+        Categories.Normalize();
         FavoriteKeys = (FavoriteKeys ?? [])
             .Where(key => !string.IsNullOrWhiteSpace(key))
             .Select(key => key.Trim())

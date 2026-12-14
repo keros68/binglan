@@ -42,6 +42,7 @@ public sealed class ResidentLauncherWindow : WidgetWindowBase
     private readonly StackPanel _chips = new() { Orientation = Orientation.Horizontal };
     private readonly ScrollViewer _chipScroller;
     private readonly WrapPanel _tiles = new() { HorizontalAlignment = HorizontalAlignment.Center };
+    private readonly ContextMenu _tileMenu = new();
     private readonly ScrollViewer _tileScroller;
     private readonly TextBlock _empty = new()
     {
@@ -70,10 +71,9 @@ public sealed class ResidentLauncherWindow : WidgetWindowBase
     internal event Action? OpenFullCardRequested;
     internal event Action<string?>? SelectedChipChanged;
     /// <summary>The user moved an app to a category, or back to automatic sorting (null).</summary>
-    internal event Action<ResidentApp, LauncherAppCategory?>? CategoryChangeRequested;
+    internal event Action<ResidentApp, LauncherCategory?>? CategoryChangeRequested;
 
     private const string DragFormat = "BingLan.ResidentApp";
-    private const string CategoryChipPrefix = "cat:";
     private Point? _tilePress;
 
     public ResidentLauncherWindow()
@@ -316,15 +316,10 @@ public sealed class ResidentLauncherWindow : WidgetWindowBase
         return button;
     }
 
-    private static LauncherAppCategory? CategoryOfChip(string key) =>
-        key.StartsWith(CategoryChipPrefix, StringComparison.Ordinal)
-        && Enum.TryParse<LauncherAppCategory>(key[CategoryChipPrefix.Length..], out var category)
-            ? category
-            : null;
-
     private void RenderChips()
     {
         _chips.Children.Clear();
+        var categories = _catalog.Categories.ToDictionary(category => category.Key, StringComparer.Ordinal);
         var selected = _preferences.SelectedGroup ?? ResidentCatalog.AllKey;
         foreach (var chip in _catalog.Chips)
         {
@@ -355,7 +350,7 @@ public sealed class ResidentLauncherWindow : WidgetWindowBase
             button.SetBinding(ForegroundProperty, new Binding(nameof(WidgetTextBrush)) { Source = this });
             AutomationProperties.SetName(button, chip.Name);
             AutomationProperties.SetItemStatus(button, isSelected ? "已选择" : string.Empty);
-            if (CategoryOfChip(chip.Key) is { } chipCategory)
+            if (categories.TryGetValue(chip.Key, out var chipCategory))
             {
                 // Dropping an app on a category chip moves it there.
                 button.AllowDrop = true;
@@ -398,9 +393,8 @@ public sealed class ResidentLauncherWindow : WidgetWindowBase
             ? _catalog.Search(query, _openCounts)
             : _catalog.AppsFor(_preferences.SelectedGroup, _groups);
 
-        _iconLoad?.Cancel();
+        ReleaseIcons();
         _iconLoad = new CancellationTokenSource();
-        _tiles.Children.Clear();
         foreach (var app in apps)
         {
             _tiles.Children.Add(CreateTile(app));
@@ -496,7 +490,9 @@ public sealed class ResidentLauncherWindow : WidgetWindowBase
         };
         AutomationProperties.SetName(tile, app.Name);
         tile.Click += (_, _) => LaunchRequested?.Invoke(app.Entry);
-        tile.ContextMenu = CreateTileMenu(app);
+        // Provide a menu for the first mouse or keyboard invocation, but only populate it on demand.
+        tile.ContextMenu = _tileMenu;
+        tile.ContextMenuOpening += OnTileMenuOpening;
         tile.PreviewMouseLeftButtonDown += (_, e) => _tilePress = e.GetPosition(this);
         tile.PreviewMouseMove += (_, e) =>
         {
@@ -541,9 +537,12 @@ public sealed class ResidentLauncherWindow : WidgetWindowBase
         info.Image.Source = icon;
     }
 
-    private ContextMenu CreateTileMenu(ResidentApp app)
+    private void OnTileMenuOpening(object sender, ContextMenuEventArgs args)
     {
-        var menu = new ContextMenu();
+        if (sender is not Button { Tag: TileInfo tile }) return;
+        var app = tile.App;
+        var menu = _tileMenu;
+        menu.Items.Clear();
         var open = new MenuItem { Header = "打开" };
         open.Click += (_, _) => LaunchRequested?.Invoke(app.Entry);
         var admin = new MenuItem { Header = "以管理员身份运行" };
@@ -555,9 +554,9 @@ public sealed class ResidentLauncherWindow : WidgetWindowBase
         menu.Items.Add(locate);
         menu.Items.Add(new Separator());
         var category = new MenuItem { Header = "更改类别" };
-        foreach (var purpose in LauncherAppCategoryRules.OrderedCategories)
+        foreach (var purpose in _catalog.Categories)
         {
-            var choice = new MenuItem { Header = LauncherAppCategoryRules.DisplayName(purpose), IsChecked = purpose == app.Category };
+            var choice = LauncherPanelWindow.CategoryMenuItem(purpose, purpose.Key == app.Category.Key);
             choice.Click += (_, _) => CategoryChangeRequested?.Invoke(app, purpose);
             category.Items.Add(choice);
         }
@@ -566,7 +565,6 @@ public sealed class ResidentLauncherWindow : WidgetWindowBase
         reset.Click += (_, _) => CategoryChangeRequested?.Invoke(app, null);
         category.Items.Add(reset);
         menu.Items.Add(category);
-        return menu;
     }
 
     private void OnSearchKeyDown(object sender, KeyEventArgs e)
@@ -636,6 +634,8 @@ public sealed class ResidentLauncherWindow : WidgetWindowBase
     {
         _iconLoad?.Cancel();
         _iconLoad = null;
+        _tileMenu.IsOpen = false;
+        _tileMenu.Items.Clear();
         _tiles.Children.Clear();
     }
 

@@ -608,8 +608,17 @@
                                         <TextBlock Grid.Column="2" Text="{Binding CountText}" FontSize="11" Margin="6,0,0,0" Foreground="{DynamicResource FloatingGlassMutedBrush}" VerticalAlignment="Center" />
                                     </Grid>
                                 </Button>
-                                <TextBlock Text="用途分类" FontSize="11" Margin="9,8,0,3" Foreground="{DynamicResource FloatingGlassMutedBrush}" />
-                                <ItemsControl x:Name="PurposeList" ItemTemplate="{StaticResource NavigationItem}" AutomationProperties.Name="用途分类" />
+                                <DockPanel Margin="9,4,0,3">
+                                    <Button x:Name="ManageCategoriesButton" DockPanel.Dock="Right" Click="OnManageCategoriesClick"
+                                            Content="管理" FontSize="11" Padding="6,3" Background="Transparent" BorderThickness="0"
+                                            AutomationProperties.Name="管理用途分类" ToolTip="新建、重命名、排序或删除分类" />
+                                    <TextBlock Text="用途分类" FontSize="11" VerticalAlignment="Center" Foreground="{DynamicResource FloatingGlassMutedBrush}" />
+                                </DockPanel>
+                                <ItemsControl x:Name="PurposeList" ItemTemplate="{StaticResource NavigationItem}" AutomationProperties.Name="用途分类"
+                                              PreviewMouseRightButtonDown="OnPurposeRightClick" PreviewMouseLeftButtonDown="OnPurposePointerDown"
+                                              PreviewMouseLeftButtonUp="OnPurposePointerEnd" MouseLeave="OnPurposePointerEnd"
+                                              LostMouseCapture="OnPurposePointerEnd" PreviewMouseMove="OnPurposePointerMove"
+                                              AllowDrop="True" DragOver="OnPurposeDragOver" Drop="OnPurposeDrop" />
                                 <Border x:Name="HiddenAppsDivider" Visibility="Collapsed" Margin="8,6,8,6" Height="1"
                                         Background="{DynamicResource FloatingGlassControlBorderBrush}" />
                                 <Button x:Name="HiddenAppsButton" Visibility="Collapsed" Style="{StaticResource CategoryStyle}" Click="OnHiddenAppsClick"
@@ -828,8 +837,10 @@
                 </Border>
                 <Border x:Name="SearchScope" Grid.Column="1" Visibility="Collapsed" Margin="0,0,8,0" Padding="6,3"
                         VerticalAlignment="Center" CornerRadius="6" Background="{DynamicResource FloatingGlassControlBrush}">
-                    <CheckBox x:Name="SearchCurrentCategory" Content="仅搜当前分组" Click="OnSearchScopeClick"
-                              Foreground="{DynamicResource FloatingGlassInkBrush}" VerticalAlignment="Center" />
+                    <CheckBox x:Name="SearchCurrentCategory" Click="OnSearchScopeClick"
+                              Foreground="{DynamicResource FloatingGlassInkBrush}" VerticalAlignment="Center">
+                        <TextBlock x:Name="SearchScopeLabel" Text="仅搜当前分组" />
+                    </CheckBox>
                 </Border>
                 <ComboBox x:Name="SourceFilter" Grid.Column="2" Style="{StaticResource SourceFilterStyle}"
                           Height="28" MinWidth="70" MaxWidth="188" Tag="筛选"

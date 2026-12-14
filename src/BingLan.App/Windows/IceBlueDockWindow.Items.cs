@@ -260,7 +260,7 @@ public partial class IceBlueDockWindow
         AutomationProperties.SetHelpText(button, "最小化所有窗口显示桌面，再次点击恢复；全屏时可按 Win+D");
         button.Click += async (_, _) =>
         {
-            if (!await ShellSurfaceService.ToggleDesktopAsync())
+            if (!await ShellSurfaceService.ToggleDesktopAsync(DesktopToggleSource.DockButton))
             {
                 CommandFailed?.Invoke("无法显示桌面，请按 Win+D。");
                 return;

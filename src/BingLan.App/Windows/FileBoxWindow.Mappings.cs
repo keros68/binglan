@@ -372,7 +372,7 @@ public partial class FileBoxWindow
     {
         if (await ShellLauncher.StartAsync(start) is { } failure)
         {
-            StatusText.Text = $"无法打开：{failure.Message}";
+            StatusText.Text = ShellLauncher.OpenFailureMessage(failure);
         }
     }
 

@@ -7,12 +7,46 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using BingLan.App;
 using BingLan.App.Dock;
+using BingLan.App.Services;
 using BingLan.App.Windows;
 using BingLan.Core.Models;
 using BingLan.Core.TopBar;
 
 internal static class LauncherPanelWindowTests
 {
+    internal static void CategoryCatalog()
+    {
+        var prefs = new LauncherPreferencesState();
+        var overrides = new Dictionary<string, LauncherAppCategory>(StringComparer.Ordinal);
+        var layout = prefs.Categories;
+        var office = layout.Active.Single(category => category.BuiltIn == LauncherAppCategory.Office);
+        var app = new LauncherPanelEntry(new TopBarSearchCandidate(TopBarSearchItemKind.App,
+            "Word", "WINWORD.EXE", @"C:\Office\WINWORD.EXE"), "开始菜单");
+        var snapshot = new LauncherPanelSnapshot([app], [], false);
+        ResidentCatalog Catalog() => ResidentLauncherCatalog.Build(snapshot, overrides, prefs, []);
+        overrides[app.Key] = LauncherAppCategory.Office;
+        var renamed = layout.SaveName(office, "文字工作")!;
+        var custom = layout.SaveName(null, "临时工作")!;
+        layout.Move(custom, renamed);
+        var catalog = Catalog();
+        Assert(catalog.Chips[1].Key == custom.Key && catalog.Chips[2].Name == renamed.Name
+            && catalog.AppsFor("cat:Office", []).Single().Entry.Key == app.Key,
+            "常驻卡应保留内置标识，显示改名结果和可拖入的空分类");
+        layout.Remove(renamed, overrides);
+        catalog = Catalog();
+        Assert(catalog.Categories.All(item => item.Key != renamed.Key)
+            && catalog.AppsFor("cat:Unclassified", []).Count == 1 && catalog.Search("Word", null).Count == 1,
+            "删除的类别不能出现在常驻卡的菜单，应用仍可浏览和搜索");
+        layout.Assign(app.Key, [app.Key], custom, overrides);
+        layout.RestoreDefaults();
+        catalog = Catalog();
+        Assert(catalog.AppsFor(custom.Key, []).Count == 1
+            && catalog.Categories.Single(item => item.Key == office.Key).Name == office.Name,
+            "恢复内置分类时自建分类和归属应保留");
+        prefs.HiddenAppKeys.Add(app.Key);
+        Assert(Catalog().Apps.Count == 0, "自建分类不能让已隐藏应用重新出现");
+    }
+
     internal static void Run(Action<Window> show, Action pump, Action<Func<bool>, string> until)
     {
         _ = VerifyVirtualizedLayout();
@@ -45,6 +79,7 @@ internal static class LauncherPanelWindowTests
             GroupsGlobalSearchAndDockPin(ShowFromUser, pump, until);
             SupplementalGroupMembers(ShowFromUser, pump, until);
             PurposeCategoriesAndOverrides(ShowFromUser, pump, until);
+            ResidentTileMenus();
             ContinuousGridAndIcons(ShowFromUser, pump, until);
             SendToFileBox(ShowFromUser, pump, until);
             RunAsAdministratorMenuAndShortcut(ShowFromUser, pump, until);
@@ -663,8 +698,119 @@ internal static class LauncherPanelWindowTests
             search = Require<TextBox>(panel, "SearchBox");
             search.Text = auxiliary.Candidate.DisplayName;
             until(() => panel.VisibleEntries.Any(entry => entry.Key == auxiliary.Key), "辅助入口应参与全局搜索");
+            search.Text = "";
+            until(() => Require<ItemsControl>(panel, "PurposeList").IsVisible, "清空搜索后应能管理分类");
+            void Manage(string? name, string action)
+            {
+                Click(panel, "ManageCategoriesButton");
+                pump();
+                var management = OpenMenu(panel);
+                ItemsControl owner = name is null ? management
+                    : management.Items.OfType<MenuItem>().Single(item => Equals(item.Header, name));
+                owner.Items.OfType<MenuItem>().Single(item => Equals(item.Header, action))
+                    .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                management.IsOpen = false;
+                pump();
+            }
+            Manage("办公学习", "重命名分类");
+            Require<TextBox>(panel, "GroupNameEditor").Text = "办公软件";
+            Click(panel, "SaveGroupButton");
+            SelectPurpose(panel, "办公软件");
+            until(() => panel.VisibleEntries.Count == 3, "重命名后原应用应保留");
+            Manage("办公软件", "删除分类…");
+            Click(panel, "CancelDeleteGroupButton");
+            Assert(panel.VisibleEntries.Count == 3, "取消删除分类不能影响应用");
+            Manage("办公软件", "删除分类…");
+            Click(panel, "ConfirmDeleteGroupButton");
+            SelectPurpose(panel, "其他应用");
+            until(() => panel.VisibleEntries.Any(entry => entry.Key == office.Key), "删除后应归入其他应用");
+            Manage(null, "新建分类…");
+            Require<TextBox>(panel, "GroupNameEditor").Text = "项目_常用";
+            Click(panel, "SaveGroupButton");
+            SelectPurpose(panel, "项目_常用");
+            Assert(panel.VisibleEntries.Count == 0 && groups.Count == 1, "自建用途分类应从空分类开始，不影响我的分组");
+            Manage(null, "恢复默认分类…");
+            Click(panel, "ConfirmDeleteGroupButton");
+            SelectPurpose(panel, "办公学习");
+            until(() => panel.VisibleEntries.Count == 3, "恢复分类应重新显示内置分类");
+            SelectPurpose(panel, "项目_常用");
+
+            search.Text = unknown.Candidate.DisplayName;
+            until(() => Require<Border>(panel, "SearchScope").IsVisible
+                && Require<CheckBox>(panel, "SearchCurrentCategory").Content is TextBlock { Text: "仅搜「项目_常用」" },
+                "搜索范围应按原文显示包含下划线的分类名");
+            search.Clear();
+            until(() => Require<ItemsControl>(panel, "PurposeList").IsVisible, "清空搜索后恢复分类导航");
+            var custom = preferences.Categories.Active.Single(item => item.Name == "项目_常用");
+            preferences.Categories.Assign(unknown.Key, [unknown.Key], custom, overrides);
+            preferences.HideApp(unknown.Key);
+            panel.RefreshAppVisibilityPreferences();
+            Click(panel, "OverviewButton");
+            Manage(null, "恢复默认分类…");
+            Click(panel, "HiddenAppsButton");
+            Assert(!Require<Border>(panel, "GroupDeleteConfirm").IsVisible, "切到已隐藏页应取消分类确认");
+            void CheckHiddenCategory(string expected, string? moveTo = null)
+            {
+                SelectResult(panel, unknown);
+                Press(panel, Key.Apps);
+                pump();
+                var context = OpenMenu(panel);
+                var choices = context.Items.OfType<MenuItem>().Single(item => Equals(item.Header, "更改类别"))
+                    .Items.OfType<MenuItem>().ToArray();
+                Assert(Equals(choices.Single(item => item.IsChecked).Header, expected), "已隐藏项目应勾选其实际分类");
+                if (moveTo is not null)
+                    choices.Single(item => Equals(item.Header, moveTo)).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                context.IsOpen = false;
+                pump();
+            }
+            CheckHiddenCategory("项目__常用", "办公学习");
+            CheckHiddenCategory("办公学习");
+            panel.Close();
+            panel = NewPanel();
+            show(panel);
+            until(() => Require<Button>(panel, "HiddenAppsButton").IsVisible, "重新打开后应保留已隐藏入口");
+            Click(panel, "HiddenAppsButton");
+            CheckHiddenCategory("办公学习");
         }
         finally { panel.Close(); }
+    }
+
+    private static void ResidentTileMenus()
+    {
+        var card = new ResidentLauncherWindow { CanClose = true };
+        try
+        {
+            var prefs = new LauncherPreferencesState();
+            var custom = prefs.Categories.SaveName(null, "AI_Tools")!;
+            var entries = new[] { "First", "Second" }.Select(name => new LauncherPanelEntry(
+                new TopBarSearchCandidate(TopBarSearchItemKind.App, name, name + ".exe", $@"C:\Demo\{name}.exe"), "桌面")).ToArray();
+            var overrides = new Dictionary<string, LauncherAppCategory> { [entries[1].Key] = LauncherAppCategory.Office };
+            prefs.Categories.Assign(entries[0].Key, [entries[0].Key], custom, overrides);
+            var catalog = ResidentLauncherCatalog.Build(new LauncherPanelSnapshot(entries, [], false), overrides, prefs, []);
+            card.SetCatalog(catalog, [], null);
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            var create = typeof(ResidentLauncherWindow).GetMethod("CreateTile", flags)!;
+            var tiles = catalog.Apps.Select(app => (Button)create.Invoke(card, [app])!).ToArray();
+            var menu = tiles[0].ContextMenu!;
+            Assert(ReferenceEquals(menu, tiles[1].ContextMenu) && menu.Items.Count == 0,
+                "常驻卡渲染图标时不能预建各应用的分类菜单");
+            LauncherPanelEntry? opened = null;
+            card.LaunchRequested += entry => opened = entry;
+            foreach (var tile in tiles)
+            {
+                var args = (ContextMenuEventArgs)Activator.CreateInstance(typeof(ContextMenuEventArgs), flags,
+                    null, [tile, true], null)!;
+                tile.RaiseEvent(args);
+                var choices = menu.Items.OfType<MenuItem>().Single(item => Equals(item.Header, "更改类别"));
+                var current = choices.Items.OfType<MenuItem>().Single(item => item.IsChecked);
+                var first = ReferenceEquals(tile, tiles[0]);
+                Assert(Equals(current.Header, first ? "AI__Tools" : "办公学习"), "菜单应更新当前应用归类并按原样显示下划线");
+                menu.Items.OfType<MenuItem>().Single(item => Equals(item.Header, "打开"))
+                    .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                Assert(opened?.Key == entries[first ? 0 : 1].Key, "复用菜单不能打开上一个应用");
+            }
+        }
+        finally { card.Close(); }
     }
 
     private static void ContinuousGridAndIcons(Action<Window> show, Action pump, Action<Func<bool>, string> until)

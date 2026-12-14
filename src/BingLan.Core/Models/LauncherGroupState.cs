@@ -133,7 +133,7 @@ public static class LauncherGroupRules
         return groups;
     }
 
-    private static string? NormalizeName(string? name)
+    internal static string? NormalizeName(string? name)
     {
         var value = name?.Trim();
         return string.IsNullOrEmpty(value) || value.Length > MaximumNameLength

@@ -326,6 +326,8 @@ internal static class Program
         Run("开始菜单应用列表可直接固定到 Dock", TestStartMenuApps, failures);
         Run("添加到 Dock 的快捷方式图标与程序图标回退", DockFileSystemTests.PickerPrefersShortcutIcon, failures);
         Run("固定项保留快捷方式的启动参数与工作目录", TestPinKeepsShortcutArguments, failures);
+        Run("快捷方式默认 Shell 操作请求", ShortcutDefaultActionTests.Run, failures);
+        Run("常驻总览卡分类、归属与搜索", LauncherPanelWindowTests.CategoryCatalog, failures);
         Run("Dock 拖入路径在后台解析且保留真实类型与快捷方式参数", DockFileSystemTests.PrepareDroppedPaths, failures);
         Run("总览卡补充索引结果归一快捷方式并过滤卸载与开始菜单目录", DockFileSystemTests.NormalizeSupplementalEntries, failures);
         Run("Dock 后台检查保留缺失文件与程序的失败提示", () => DockFileSystemTests.LaunchMissingTargets(PumpUntil), failures);
@@ -1733,6 +1735,15 @@ internal static class Program
             Assert(
                 string.Equals(content.Trim(), directory, StringComparison.OrdinalIgnoreCase),
                 $"程序没有在快捷方式的工作目录中启动，实际：{content.Trim()}");
+
+            // Exercise the fallback directly, without changing Windows file associations.
+            File.Delete(marker);
+            var action = ShortcutDefaultAction.OpenAsync(shortcutPath, string.Empty, System.Diagnostics.ProcessWindowStyle.Normal);
+            PumpUntil(() => action.IsCompleted, "快捷方式的默认操作应在后台完成");
+            Assert(action.Result is null, $"系统默认操作打开快捷方式失败：{action.Result?.Message}");
+            Assert(WaitForFileContent(marker, out var viaShortcut)
+                && string.Equals(viaShortcut.Trim(), directory, StringComparison.OrdinalIgnoreCase),
+                "原快捷方式的系统默认操作应保留启动参数和工作目录");
         }
         finally
         {

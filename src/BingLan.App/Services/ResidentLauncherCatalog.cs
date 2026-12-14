@@ -8,17 +8,18 @@ internal sealed record ResidentApp(
     LauncherPanelEntry Entry,
     string Name,
     IReadOnlyList<string> Keys,
-    LauncherAppCategory Category,
+    LauncherCategory Category,
     bool InOverview);
 
 /// <summary>A chip above the grid: all apps, one category, or one of the user's groups.</summary>
 internal sealed record ResidentChip(string Key, string Name, int Count);
 
-internal sealed record ResidentCatalog(IReadOnlyList<ResidentApp> Apps, IReadOnlyList<ResidentChip> Chips)
+internal sealed record ResidentCatalog(IReadOnlyList<ResidentApp> Apps, IReadOnlyList<ResidentChip> Chips,
+    IReadOnlyList<LauncherCategory> Categories)
 {
     internal const string AllKey = "all";
 
-    internal static ResidentCatalog Empty { get; } = new([], [new ResidentChip(AllKey, "全部", 0)]);
+    internal static ResidentCatalog Empty { get; } = new([], [new ResidentChip(AllKey, "全部", 0)], []);
 
     /// <summary>The apps a chip shows, in grid order.</summary>
     internal IReadOnlyList<ResidentApp> AppsFor(string? chipKey, IReadOnlyList<LauncherGroupState> groups)
@@ -27,10 +28,9 @@ internal sealed record ResidentCatalog(IReadOnlyList<ResidentApp> Apps, IReadOnl
         {
             return Apps.Where(app => app.InOverview).ToArray();
         }
-        if (chipKey.StartsWith("cat:", StringComparison.Ordinal)
-            && Enum.TryParse<LauncherAppCategory>(chipKey[4..], out var category))
+        if (Categories.Any(category => category.Key == chipKey))
         {
-            return Apps.Where(app => app.Category == category).ToArray();
+            return Apps.Where(app => app.Category.Key == chipKey).ToArray();
         }
         if (chipKey.StartsWith("group:", StringComparison.Ordinal)
             && Guid.TryParse(chipKey[6..], out var id)
@@ -60,7 +60,7 @@ internal static class ResidentLauncherCatalog
 {
     internal static ResidentCatalog Build(
         LauncherPanelSnapshot snapshot,
-        IReadOnlyDictionary<string, LauncherAppCategory> overrides,
+        IDictionary<string, LauncherAppCategory> overrides,
         LauncherPreferencesState preferences,
         IReadOnlyList<LauncherGroupState> groups)
     {
@@ -76,42 +76,35 @@ internal static class ResidentLauncherCatalog
             LauncherIdentityRules.TargetKey(LauncherPanelWindow.IdentityOf(item.Entry)),
             item.Folder,
             LauncherIdentityRules.StripBenignArguments(item.Entry.Pinned?.Arguments).Length > 0)));
-        var raw = merged.Select(item =>
-        {
-            var manual = item.Keys.Select(key => overrides.TryGetValue(key, out var category) ? category : (LauncherAppCategory?)null)
-                .FirstOrDefault(category => category is not null);
-            var category = manual ?? LauncherAppCategoryRules.Classify(
-                item.Entry.Candidate.DisplayName, item.Entry.Candidate.Path, item.Entry.Pinned?.Arguments, item.Folder);
-            if (manual is null && category == LauncherAppCategory.Unclassified && families.Contains(item.Entry.Key))
-            {
-                category = LauncherAppCategory.Auxiliary;
-            }
-            return (item.Entry.Key, Category: category, IsManual: manual is not null);
-        }).ToList();
-        var effective = LauncherAppCategoryRules.ResolveEffectiveCategories(raw, StringComparer.Ordinal);
+        var effective = preferences.Categories.Resolve(merged.Select(item => (
+            item.Entry.Key, item.Keys, LauncherAppCategoryRules.Classify(item.Entry.Candidate.DisplayName,
+                item.Entry.Candidate.Path, item.Entry.Pinned?.Arguments, item.Folder))),
+            overrides, families, preferences.HideSystemToolsInOverview);
 
         var apps = merged.Select(item =>
             {
-                var category = effective.TryGetValue(item.Entry.Key, out var resolved) ? resolved : LauncherAppCategory.Unclassified;
-                var inOverview = category != LauncherAppCategory.Auxiliary
-                    && !(preferences.HideSystemToolsInOverview && category == LauncherAppCategory.SystemTools);
+                var category = effective[item.Entry.Key];
+                var inOverview = category.BuiltIn != LauncherAppCategory.Auxiliary
+                    && !(preferences.HideSystemToolsInOverview && category.BuiltIn == LauncherAppCategory.SystemTools);
                 return new ResidentApp(item.Entry, item.Entry.Candidate.DisplayName, item.Keys, category, inOverview);
             })
             .OrderBy(app => app.Name, StringComparer.CurrentCultureIgnoreCase)
             .ToArray();
 
         var chips = new List<ResidentChip> { new(ResidentCatalog.AllKey, "全部", apps.Count(app => app.InOverview)) };
-        foreach (var category in LauncherAppCategoryRules.OrderedCategories)
+        var categories = preferences.Categories.Active.ToArray();
+        var counts = apps.ToLookup(app => app.Category);
+        foreach (var category in categories)
         {
-            if (category == LauncherAppCategory.Auxiliary
-                || (preferences.HideSystemToolsInOverview && category == LauncherAppCategory.SystemTools))
+            if (category.BuiltIn == LauncherAppCategory.Auxiliary
+                || (preferences.HideSystemToolsInOverview && category.BuiltIn == LauncherAppCategory.SystemTools))
             {
                 continue;
             }
-            var count = apps.Count(app => app.Category == category);
-            if (count > 0)
+            var count = counts[category].Count();
+            if (count > 0 || category.BuiltIn is null)
             {
-                chips.Add(new ResidentChip("cat:" + category, LauncherAppCategoryRules.DisplayName(category), count));
+                chips.Add(new ResidentChip(category.Key, category.Name, count));
             }
         }
         foreach (var group in groups)
@@ -123,7 +116,7 @@ internal static class ResidentLauncherCatalog
                 chips.Add(new ResidentChip("group:" + group.Id.ToString("N"), group.Name, count));
             }
         }
-        return new ResidentCatalog(apps, chips);
+        return new ResidentCatalog(apps, chips, categories);
     }
 
     private static (LauncherPanelEntry Entry, IReadOnlyList<string> Keys, string? Folder) Merge(IReadOnlyList<LauncherPanelEntry> group)

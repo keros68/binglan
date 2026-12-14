@@ -1332,7 +1332,18 @@ public sealed class LocalStateStore
             state.SchemaVersion = 56;
         }
         GlobalHotkeyRules.Normalize(state.Hotkeys);
+        // v84: Normalize fills missing categories. Older versions can round-trip a newer
+        // layout through extension data while writing their own schema version.
         state.LauncherPreferences.Normalize();
+        if (state.SchemaVersion < 84)
+        {
+            // The older app can update only the built-in assignment, leaving the custom key behind.
+            foreach (var key in state.LauncherAppCategoryOverrides.Keys)
+            {
+                state.LauncherPreferences.Categories.CustomAssignments.Remove(key);
+                state.LauncherPreferences.Categories.OtherFallbackKeys.Remove(key);
+            }
+        }
         state.Updates ??= new UpdateState();
         state.QuickPlaces = QuickPlaceRules.Normalize(state.QuickPlaces);
         state.DismissedDesktopCategories = (state.DismissedDesktopCategories ?? [])

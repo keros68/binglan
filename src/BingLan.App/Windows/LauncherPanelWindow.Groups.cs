@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
@@ -43,7 +44,7 @@ public partial class LauncherPanelWindow
                 _showingHiddenApps = false;
                 _browseSource = null;
             }
-            if (_preferences.HideSystemToolsInOverview && _purpose == LauncherAppCategory.SystemTools)
+            if (_preferences.HideSystemToolsInOverview && _purpose?.BuiltIn == LauncherAppCategory.SystemTools)
             {
                 _purpose = null;
             }
@@ -119,7 +120,7 @@ public partial class LauncherPanelWindow
         if (activeDirName is not null)
         {
             SearchScope.Visibility = Visibility.Visible;
-            SearchCurrentCategory.Content = $"仅搜「{activeDirName}」";
+            SearchScopeLabel.Text = $"仅搜「{activeDirName}」";
             if (SearchCurrentCategory.IsChecked == true)
             {
                 var dirQuery = SearchBox.Text.Trim();
@@ -133,11 +134,11 @@ public partial class LauncherPanelWindow
             return null;
         }
 
-        var selectedName = activeGroup?.Name ?? (_purpose is { } category ? LauncherAppCategoryRules.DisplayName(category) : null);
+        var selectedName = activeGroup?.Name ?? _purpose?.Name;
         var showScope = !_queryWasEmpty && (activeGroup is not null
             || (_purpose is not null && _filter is PanelFilter.All or PanelFilter.Apps));
         SearchScope.Visibility = showScope ? Visibility.Visible : Visibility.Collapsed;
-        SearchCurrentCategory.Content = selectedName is null ? "仅搜当前分组" : $"仅搜「{selectedName}」";
+        SearchScopeLabel.Text = selectedName is null ? "仅搜当前分组" : $"仅搜「{selectedName}」";
         if (selectedName is null)
         {
             _rows = _queryWasEmpty && _activeTab == LauncherMainTab.Groups
@@ -151,7 +152,7 @@ public partial class LauncherPanelWindow
         var memberKeys = activeGroup?.Members.Select(member => member.Key).ToHashSet(StringComparer.Ordinal);
         bool InCategory(PanelRow row) => memberKeys is not null
             ? row.Keys.Any(memberKeys.Contains)
-            : (row.Entry.Candidate.Kind == TopBarSearchItemKind.App && PurposeOf(row) == _purpose);
+            : (row.Entry.Candidate.Kind == TopBarSearchItemKind.App && row.EffectiveCategory == _purpose);
         var restrict = _queryWasEmpty || (showScope && SearchCurrentCategory.IsChecked == true);
         _rows = restrict ? typed.Where(InCategory).ToList() : typed.OrderByDescending(InCategory).ToList();
         return restrict ? selectedName : null;
@@ -225,7 +226,6 @@ public partial class LauncherPanelWindow
         var group = _readGroups().FirstOrDefault(candidate => candidate.Id.ToString("N") == key);
         if (group is null) return;
 
-        _menu?.SetCurrentValue(ContextMenu.IsOpenProperty, false);
         var menu = new ContextMenu();
         var rename = new MenuItem { Header = "重命名分组" };
         rename.Click += (_, _) => Dispatcher.BeginInvoke(() => BeginGroupEditing(null, group));
@@ -233,6 +233,13 @@ public partial class LauncherPanelWindow
         delete.Click += (_, _) => Dispatcher.BeginInvoke(() => BeginGroupDelete(group));
         menu.Items.Add(rename);
         menu.Items.Add(delete);
+        ShowNavigationMenu(menu, sender as UIElement ?? CategoriesList);
+        args.Handled = true;
+    }
+
+    private void ShowNavigationMenu(ContextMenu menu, UIElement target)
+    {
+        _menu?.SetCurrentValue(ContextMenu.IsOpenProperty, false);
         menu.PreviewKeyDown += (_, keyArgs) =>
         {
             if (keyArgs.Key != Key.Escape) return;
@@ -248,23 +255,28 @@ public partial class LauncherPanelWindow
                 if (IsActive || DockNativeMethods.GetForegroundWindow() == _handle)
                 {
                     if (GroupEditor.Visibility == Visibility.Visible) GroupNameEditor.Focus();
-                    else if (GroupDeleteConfirm.Visibility == Visibility.Visible) ConfirmDeleteGroupButton.Focus();
+                    else if (GroupDeleteConfirm.Visibility == Visibility.Visible)
+                    {
+                        if (_deletingGroupId is not null) ConfirmDeleteGroupButton.Focus();
+                        else CancelDeleteGroupButton.Focus();
+                    }
                     else SearchBox.Focus();
                 }
                 else CloseOnDeactivation();
             }, DispatcherPriority.ContextIdle);
         };
-        menu.PlacementTarget = sender as UIElement ?? CategoriesList;
+        menu.PlacementTarget = target;
         menu.Placement = PlacementMode.Bottom;
         _menu = menu;
         menu.IsOpen = true;
-        args.Handled = true;
     }
 
     private void BeginGroupEditing(LauncherPanelEntry? entry, LauncherGroupState? existingGroup = null)
     {
         if (_closed || _dismissing || _saveOrganizer is null) return;
         CancelGroupDelete(focusSearch: false);
+        _editingCategory = false;
+        _categoryToEdit = null;
         _pendingGroupMember = existingGroup is null ? entry : null;
         _editingGroupId = existingGroup?.Id;
         SaveGroupButton.Content = existingGroup is null ? "创建" : "保存";
@@ -277,12 +289,15 @@ public partial class LauncherPanelWindow
             GroupNameEditor.Text = existingGroup.Name;
             GroupNameEditor.SelectAll();
         }
+        AutomationProperties.SetName(GroupNameEditor, "分组名称");
         GroupEditor.Visibility = Visibility.Visible;
         GroupNameEditor.Focus();
     }
 
     private void EndGroupEditing(bool focusSearch = true)
     {
+        _editingCategory = false;
+        _categoryToEdit = null;
         _pendingGroupMember = null;
         _editingGroupId = null;
         GroupEditor.Visibility = Visibility.Collapsed;
@@ -292,6 +307,7 @@ public partial class LauncherPanelWindow
     private void SaveGroupEdit()
     {
         if (_saveOrganizer is null) return;
+        if (_editingCategory) { SaveCategoryEdit(); return; }
         if (_editingGroupId is { } groupId)
         {
             if (!LauncherGroupRules.TryRename(_readGroups(), groupId, GroupNameEditor.Text, out var renamed) || renamed is null)
@@ -330,7 +346,10 @@ public partial class LauncherPanelWindow
     {
         if (_closed || _dismissing || _saveOrganizer is null) return;
         EndGroupEditing(focusSearch: false);
+        _categoryToRemove = null;
+        _restoreCategories = false;
         _deletingGroupId = group.Id;
+        ConfirmDeleteGroupButton.Content = "确认删除";
         GroupDeletePrompt.Text = $"删除分组「{group.Name}」？（仅移除分组，不影响原文件和应用）";
         GroupDeleteConfirm.Visibility = Visibility.Visible;
         ConfirmDeleteGroupButton.Focus();
@@ -338,6 +357,8 @@ public partial class LauncherPanelWindow
 
     private void CancelGroupDelete(bool focusSearch = true)
     {
+        _categoryToRemove = null;
+        _restoreCategories = false;
         _deletingGroupId = null;
         GroupDeleteConfirm.Visibility = Visibility.Collapsed;
         if (focusSearch) SearchBox.Focus();
@@ -345,6 +366,7 @@ public partial class LauncherPanelWindow
 
     private void ConfirmGroupDelete()
     {
+        if (_categoryToRemove is not null || _restoreCategories) { ConfirmCategoryChange(); return; }
         if (_saveOrganizer is null || _deletingGroupId is not { } groupId)
         {
             CancelGroupDelete();

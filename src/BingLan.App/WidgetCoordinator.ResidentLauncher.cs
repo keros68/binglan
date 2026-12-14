@@ -2,12 +2,14 @@ using System.IO;
 using BingLan.App.Services;
 using BingLan.App.Windows;
 using BingLan.Core.Models;
+using BingLan.Core.TopBar;
 
 namespace BingLan.App;
 
 public sealed partial class WidgetCoordinator
 {
     private int _residentCatalogVersion;
+    private Task<LauncherPanelSnapshot>? _residentAppSnapshot;
 
     /// <summary>
     /// Creates, updates or closes the primary screen's resident overview card. When the
@@ -66,6 +68,12 @@ public sealed partial class WidgetCoordinator
         window.OpenFullCardRequested += ToggleLauncherPanel;
         window.SelectedChipChanged += _ => ScheduleSave();
         window.CategoryChangeRequested += ChangeResidentAppCategory;
+        window.Closed += (_, _) =>
+        {
+            if (_windows.OfType<ResidentLauncherWindow>().Any(other => other != window && !other.IsClosingOrClosed)) return;
+            _residentAppSnapshot = null;
+            _residentCatalogVersion++;
+        };
         _windows.Add(window);
         // A secondary screen's card is created by the multi-screen host; give it data as well.
         System.Windows.Application.Current?.Dispatcher.BeginInvoke(() => _ = RefreshResidentLaunchersAsync());
@@ -83,12 +91,20 @@ public sealed partial class WidgetCoordinator
         OpenLauncherTarget(entry, locate: false);
     }
 
+    private async Task<LauncherPanelSnapshot> ReadResidentAppSnapshotAsync()
+    {
+        var snapshot = await ReadLauncherSnapshotAsync().ConfigureAwait(false);
+        return new LauncherPanelSnapshot(
+            snapshot.Entries.Where(entry => entry.Candidate.Kind == TopBarSearchItemKind.App).ToArray(),
+            snapshot.Favorites.Where(entry => entry.Candidate.Kind == TopBarSearchItemKind.App).ToArray(), false);
+    }
+
     /// <summary>
     /// Rebuilds every resident card's app list from the overview card's snapshot. Runs when a
     /// card appears, when the pop-up card closes (groups, hidden apps and categories may have
     /// changed there), when launcher settings change, and on the card's own "刷新" command.
     /// </summary>
-    private async Task RefreshResidentLaunchersAsync(bool rescanApps = false)
+    private async Task RefreshResidentLaunchersAsync(bool rescanApps = false, bool categoriesOnly = false)
     {
         if (_isExiting || _exitRequested || !_windows.OfType<ResidentLauncherWindow>().Any())
         {
@@ -101,11 +117,29 @@ public sealed partial class WidgetCoordinator
         }
         try
         {
-            var snapshot = await ReadLauncherSnapshotAsync();
+            // Category edits reuse the resident card's latest scan, including any scan still in flight.
+            if (!categoriesOnly || rescanApps || _residentAppSnapshot is null or { IsFaulted: true } or { IsCanceled: true })
+                _residentAppSnapshot = ReadResidentAppSnapshotAsync();
+            var snapshot = await _residentAppSnapshot;
+            if (version != _residentCatalogVersion || _isExiting || _exitRequested) return;
             var overrides = new Dictionary<string, LauncherAppCategory>(_state.LauncherAppCategoryOverrides, StringComparer.Ordinal);
             var preferences = _state.LauncherPreferences;
-            var groups = _state.LauncherGroups.ToArray();
-            var catalog = await Task.Run(() => ResidentLauncherCatalog.Build(snapshot, overrides, preferences, groups));
+            var groups = _state.LauncherGroups.Select(group => new LauncherGroupState
+            {
+                Id = group.Id, Name = group.Name, Members = [.. group.Members]
+            }).ToArray();
+            var catalogPreferences = new LauncherPreferencesState
+            {
+                HideSystemToolsInOverview = preferences.HideSystemToolsInOverview,
+                HiddenAppKeys = [.. preferences.HiddenAppKeys],
+                Categories = new LauncherCategoryLayout
+                {
+                    Items = [.. preferences.Categories.Items],
+                    CustomAssignments = new(preferences.Categories.CustomAssignments, StringComparer.Ordinal),
+                    OtherFallbackKeys = new(preferences.Categories.OtherFallbackKeys, StringComparer.Ordinal)
+                }
+            };
+            var catalog = await Task.Run(() => ResidentLauncherCatalog.Build(snapshot, overrides, catalogPreferences, groups));
             if (version != _residentCatalogVersion || _isExiting || _exitRequested)
             {
                 return;
@@ -127,19 +161,13 @@ public sealed partial class WidgetCoordinator
     /// Moves an app to a category from a resident card, or back to automatic sorting. The same
     /// overrides drive the pop-up overview card, so both show the change.
     /// </summary>
-    private void ChangeResidentAppCategory(ResidentApp app, LauncherAppCategory? category)
+    private void ChangeResidentAppCategory(ResidentApp app, LauncherCategory? category)
     {
-        var overrides = _state.LauncherAppCategoryOverrides;
-        foreach (var key in app.Keys)
-        {
-            overrides.Remove(key);
-        }
-        if (category is { } chosen)
-        {
-            overrides[app.Entry.Key] = chosen;
-        }
+        if (!_state.LauncherPreferences.Categories.Assign(app.Entry.Key, app.Keys, category, _state.LauncherAppCategoryOverrides))
+            return;
+        _launcherPanel?.RefreshCategories();
         ScheduleSave();
-        _ = RefreshResidentLaunchersAsync();
+        _ = RefreshResidentLaunchersAsync(categoriesOnly: true);
     }
 
     /// <summary>Pushes changed grid settings or the overview card switch to every resident card; the app list is kept.</summary>

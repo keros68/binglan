@@ -87,7 +87,8 @@ public sealed partial class WidgetCoordinator
             _state.LauncherPreferences, unpinFromDock: UnpinLauncherEntry, initialTab: targetTab,
             runAsAdministrator: RunLauncherTargetAsAdministrator)
         {
-            LoadGroupPreviewAsync = ReadLauncherGroupPreviewAsync
+            LoadGroupPreviewAsync = ReadLauncherGroupPreviewAsync,
+            CategoriesChanged = () => _ = RefreshResidentLaunchersAsync(categoriesOnly: true)
         };
         _launcherPanel = panel;
         if (_interactiveQa) panel.TraceQaOpening(requestedAt);
@@ -256,9 +257,7 @@ public sealed partial class WidgetCoordinator
                 ? await Task.Run(() => WindowCommandService.OpenFileLocation(candidate.Path))
                 : entry.Pinned is { } pin
                     ? await WindowCommandService.LaunchAsync(pin)
-                    : new WindowCommandResult(
-                        await ShellLauncher.StartAsync(new ProcessStartInfo(candidate.Path) { UseShellExecute = true }) is null,
-                        $"无法打开 {candidate.DisplayName}。");
+                    : await OpenLauncherFileAsync(candidate.Path, candidate.DisplayName);
             if (!failure.Succeeded && !_isExiting)
             {
                 _trayIcon.ShowBalloonTip(3000, "冰蓝总览卡", failure.Message, TrayTipKind.Info);
@@ -272,6 +271,14 @@ public sealed partial class WidgetCoordinator
                 _trayIcon.ShowBalloonTip(3000, "冰蓝总览卡", "打开目标时发生异常。", TrayTipKind.Warning);
             }
         }
+    }
+
+    private static async Task<WindowCommandResult> OpenLauncherFileAsync(string path, string displayName)
+    {
+        var failure = await ShellLauncher.StartAsync(new ProcessStartInfo(path) { UseShellExecute = true });
+        return failure is null
+            ? new WindowCommandResult(true, string.Empty)
+            : new WindowCommandResult(false, ShellLauncher.OpenFailureMessage(failure, displayName));
     }
 
     private async void RunLauncherTargetAsAdministrator(LauncherPanelEntry entry)

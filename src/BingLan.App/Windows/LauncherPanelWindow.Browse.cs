@@ -10,9 +10,8 @@ namespace BingLan.App.Windows;
 
 public partial class LauncherPanelWindow
 {
-    private static readonly LauncherAppCategory[] Purposes = LauncherAppCategoryRules.OrderedCategories;
-    private Dictionary<string, LauncherAppCategory> _effectiveCategories = new(StringComparer.Ordinal);
-    private LauncherAppCategory? _purpose;
+    private LauncherCategoryLayout CategoryLayout => _preferences.Categories;
+    private LauncherCategory? _purpose;
     private bool _showingHiddenApps;
     private double _browseOffset;
     private bool _restoreBrowseOffset;
@@ -28,62 +27,29 @@ public partial class LauncherPanelWindow
 
     private bool IsExcludedFromOverview(PanelRow row)
     {
-        var purpose = PurposeOf(row);
-        return purpose == LauncherAppCategory.Auxiliary
-            || (_preferences.HideSystemToolsInOverview && purpose == LauncherAppCategory.SystemTools);
+        var kind = row.EffectiveCategory?.BuiltIn;
+        return kind == LauncherAppCategory.Auxiliary
+            || (_preferences.HideSystemToolsInOverview && kind == LauncherAppCategory.SystemTools);
     }
-
-    private LauncherAppCategory RawPurposeOf(PanelRow row, out bool isManual)
-    {
-        if (_readCategoryOverrides?.Invoke() is { } overrides)
-        {
-            foreach (var key in row.Keys)
-            {
-                if (overrides.TryGetValue(key, out var category))
-                {
-                    isManual = true;
-                    return category;
-                }
-            }
-        }
-        isManual = false;
-        return row.AutomaticCategory;
-    }
-
-    private LauncherAppCategory PurposeOf(PanelRow row) =>
-        _effectiveCategories.TryGetValue(row.Entry.Key, out var effective)
-            ? effective : RawPurposeOf(row, out _);
 
     private void ComputeEffectiveAppCategories(List<PanelRow> rows)
     {
-        var visibleApps = rows
-            .Where(row => row.Entry.Candidate.Kind == TopBarSearchItemKind.App && !IsHiddenApp(row))
-            .ToList();
-        var families = LauncherIdentityRules.FindLaunchVariantFamilies(visibleApps
+        var apps = rows.Where(row => row.Entry.Candidate.Kind == TopBarSearchItemKind.App).ToList();
+        var hidden = _preferences.HiddenAppKeys.Count == 0 ? null
+            : apps.Where(IsHiddenApp).Select(row => row.Entry.Key).ToHashSet(StringComparer.Ordinal);
+        var families = LauncherIdentityRules.FindLaunchVariantFamilies(apps
+            .Where(row => hidden?.Contains(row.Entry.Key) != true)
             .Select(row => (
                 row.Entry.Key,
                 LauncherIdentityRules.TargetKey(IdentityOf(row.Entry)),
                 row.StartMenuFolder,
                 LauncherIdentityRules.StripBenignArguments(row.Entry.Pinned?.Arguments).Length > 0)));
-        var apps = visibleApps
-            .Select(row =>
-            {
-                var raw = RawPurposeOf(row, out var isManual);
-                if (!isManual && raw == LauncherAppCategory.Unclassified && families.Contains(row.Entry.Key))
-                {
-                    raw = LauncherAppCategory.Auxiliary;
-                }
-                return (row.Entry.Key, raw, isManual);
-            });
-        _effectiveCategories = new Dictionary<string, LauncherAppCategory>(
-            LauncherAppCategoryRules.ResolveEffectiveCategories(apps, StringComparer.Ordinal),
-            StringComparer.Ordinal);
-        foreach (var row in rows)
+        var effective = CategoryLayout.Resolve(
+            apps.Select(row => (row.Entry.Key, row.Keys, row.AutomaticCategory)),
+            _readCategoryOverrides?.Invoke(), families, _preferences.HideSystemToolsInOverview, hidden);
+        foreach (var row in apps)
         {
-            if (row.Entry.Candidate.Kind == TopBarSearchItemKind.App)
-            {
-                row.EffectiveCategory = PurposeOf(row);
-            }
+            row.EffectiveCategory = effective[row.Entry.Key];
         }
     }
 
@@ -335,10 +301,11 @@ public partial class LauncherPanelWindow
         SelectBrowse(PanelFilter.All, group: category.Key);
     }
 
-    private void SelectBrowse(PanelFilter filter, LauncherAppCategory? purpose = null, string? group = null,
+    private void SelectBrowse(PanelFilter filter, LauncherCategory? purpose = null, string? group = null,
         bool showHiddenApps = false)
     {
-        if (group != _category)
+        var changingPurpose = purpose != _purpose || showHiddenApps != _showingHiddenApps;
+        if (group != _category || (changingPurpose && (_editingCategory || _categoryToRemove is not null || _restoreCategories)))
         {
             EndGroupEditing(focusSearch: false);
             CancelGroupDelete(focusSearch: false);
@@ -378,20 +345,20 @@ public partial class LauncherPanelWindow
             ? allAppRows.Where(row => !_preferences.IsAppHidden(row.Keys)).ToList()
             : allAppRows;
         var normalAppCount = appRows.Count(row => !IsExcludedFromOverview(row));
-        var byPurpose = appRows.ToLookup(PurposeOf);
+        var byPurpose = appRows.ToLookup(row => row.EffectiveCategory);
 
         OverviewButton.DataContext = new CategoryChip(null, "全部应用", IsOverview, null, "\uE80A",
             normalAppCount > 0 ? normalAppCount.ToString() : "");
-        var purposeItems = Purposes
+        var purposeItems = CategoryLayout.Active
             .Where(purpose =>
-                !(_preferences.HideSystemToolsInOverview && purpose == LauncherAppCategory.SystemTools && _purpose != purpose)
-                && (byPurpose[purpose].Any() || purpose == _purpose))
+                !(_preferences.HideSystemToolsInOverview && purpose.BuiltIn == LauncherAppCategory.SystemTools && _purpose != purpose)
+                && (purpose.BuiltIn is null || byPurpose[purpose].Any() || purpose == _purpose))
             .Select(purpose => new CategoryChip(
                 null,
-                LauncherAppCategoryRules.DisplayName(purpose),
+                purpose.Name,
                 _activeTab == LauncherMainTab.Apps && !_showingHiddenApps && purpose == _purpose,
                 purpose,
-                LauncherAppCategoryRules.Glyph(purpose),
+                purpose.BuiltIn is { } kind ? LauncherAppCategoryRules.Glyph(kind) : "\uE734",
                 byPurpose[purpose].Count().ToString()));
         RefreshNavigation(PurposeList, purposeItems);
 
@@ -468,12 +435,12 @@ public partial class LauncherPanelWindow
             return items;
         }
 
-        var categorized = _rows.Where(row => !pinned.Contains(row)).ToLookup(PurposeOf);
-        foreach (var purpose in Purposes)
+        var categorized = _rows.Where(row => !pinned.Contains(row)).ToLookup(row => row.EffectiveCategory);
+        foreach (var purpose in CategoryLayout.Active)
         {
-            if (purpose == LauncherAppCategory.Auxiliary) continue;
-            if (_preferences.HideSystemToolsInOverview && purpose == LauncherAppCategory.SystemTools) continue;
-            AddSection(items, LauncherAppCategoryRules.DisplayName(purpose), categorized[purpose]);
+            if (purpose.BuiltIn == LauncherAppCategory.Auxiliary) continue;
+            if (_preferences.HideSystemToolsInOverview && purpose.BuiltIn == LauncherAppCategory.SystemTools) continue;
+            AddSection(items, purpose.Name, categorized[purpose]);
         }
         return items;
     }
@@ -591,10 +558,10 @@ public partial class LauncherPanelWindow
             }
             if (_purpose is { } p)
             {
-                var hint = p == LauncherAppCategory.Unclassified
+                var hint = p.BuiltIn == LauncherAppCategory.Unclassified
                     ? $"未识别及不足 {LauncherAppCategoryRules.MinimumCategoryItemCount} 项的小类自动归此"
                     : string.Empty;
-                return (LauncherAppCategoryRules.DisplayName(p), hint);
+                return (p.Name, hint);
             }
             return ("全部应用", _preferences.AppsSortByName ? "按名称排列" : "按用途分段");
         }
@@ -615,6 +582,8 @@ public partial class LauncherPanelWindow
             {
                 return _browseSource is not null ? "当前来源下没有已隐藏应用" : "暂无已隐藏应用";
             }
+            if (_purpose is { BuiltIn: null } && _browseSource is null)
+                return "在「全部应用」中右键应用，选择「更改类别」即可加入";
             if (IsOverview && _browseSource is null
                 && (_preferences.HiddenAppKeys.Count > 0 || _preferences.HideSystemToolsInOverview))
             {
@@ -651,15 +620,15 @@ public partial class LauncherPanelWindow
         if (row.Entry.Candidate.Kind != TopBarSearchItemKind.App || _readCategoryOverrides is null || _saveOrganizer is null) return;
         var key = row.Entry.Key;
         var categoryMenu = new MenuItem { Header = "更改类别" };
-        var current = PurposeOf(row);
-        foreach (var purpose in Purposes)
+        var current = row.EffectiveCategory;
+        foreach (var purpose in CategoryLayout.Active)
         {
-            var name = LauncherAppCategoryRules.DisplayName(purpose);
-            var choice = new MenuItem { Header = name, IsChecked = purpose == current };
+            var name = purpose.Name;
+            var choice = CategoryMenuItem(purpose, purpose == current);
             choice.Click += (_, _) =>
             {
-                _readCategoryOverrides()[key] = purpose;
-                _saveOrganizer();
+                if (!CategoryLayout.Assign(key, row.Keys, purpose, _readCategoryOverrides())) return;
+                SaveCategoryChanges();
                 Render(_unfilteredRows, preserveSelection: true);
                 SetStatusText($"已归入「{name}」");
             };
@@ -667,16 +636,16 @@ public partial class LauncherPanelWindow
         }
         categoryMenu.Items.Add(new Separator());
         var overrides = _readCategoryOverrides();
-        var reset = new MenuItem { Header = "恢复自动分类", IsEnabled = row.Keys.Any(overrides.ContainsKey) };
+        var reset = new MenuItem
+        {
+            Header = "恢复自动分类",
+            IsEnabled = row.Keys.Any(alias => overrides.ContainsKey(alias)
+                || CategoryLayout.CustomAssignments.ContainsKey(alias) || CategoryLayout.OtherFallbackKeys.Contains(alias))
+        };
         reset.Click += (_, _) =>
         {
-            var removed = false;
-            foreach (var candidateKey in row.Keys)
-            {
-                removed |= overrides.Remove(candidateKey);
-            }
-            if (!removed) return;
-            _saveOrganizer();
+            CategoryLayout.Assign(key, row.Keys, null, overrides);
+            SaveCategoryChanges();
             Render(_unfilteredRows, preserveSelection: true);
             SetStatusText("已恢复自动分类");
         };

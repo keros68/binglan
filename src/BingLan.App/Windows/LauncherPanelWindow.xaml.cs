@@ -150,6 +150,8 @@ public partial class LauncherPanelWindow : Window
         _filter = _browseFilter = FilterForTab(_activeTab);
         _style = style ?? new DesktopStyleState();
         InitializeComponent();
+        ManageCategoriesButton.Visibility = _saveOrganizer is not null && _readCategoryOverrides is not null
+            ? Visibility.Visible : Visibility.Collapsed;
         Resources["LauncherIconSize"] = IconSizeRules.LauncherIcon(IconSizeLevel);
         _glass = new DockGlassSurface(this, PanelSurface, "FloatingGlassSurfaceBrush",
             "FloatingGlassBorderBrush", "FloatingGlassPanelBrush", fullTintOpacity: true);
@@ -1276,7 +1278,8 @@ public partial class LauncherPanelWindow : Window
                 break;
             case Key.Apps:
             case Key.F10 when Keyboard.Modifiers == ModifierKeys.Shift:
-                if (ResultsList.SelectedItem is PanelRow row) OpenMenu(row);
+                if (PurposeList.IsKeyboardFocusWithin) ShowCategoryMenu(args.OriginalSource);
+                else if (ResultsList.SelectedItem is PanelRow row) OpenMenu(row);
                 args.Handled = true;
                 break;
         }
@@ -1945,7 +1948,7 @@ public partial class LauncherPanelWindow : Window
         string? Key,
         string Name,
         bool IsSelected,
-        LauncherAppCategory? Purpose = null,
+        LauncherCategory? Purpose = null,
         string Glyph = "\uE71D",
         string CountText = "",
         LauncherFileCategory? FileKind = null,
@@ -1977,7 +1980,6 @@ public partial class LauncherPanelWindow : Window
                 ? LauncherAppCategoryRules.Classify(entry.Candidate.DisplayName, entry.Candidate.Path,
                     entry.Pinned?.Arguments, startMenuFolder)
                 : LauncherAppCategory.Unclassified;
-            EffectiveCategory = AutomaticCategory;
             FileCategory = entry.Candidate.Kind == TopBarSearchItemKind.App
                 ? LauncherFileCategory.Other
                 : LauncherFileCategoryRules.Classify(entry.Candidate.Path, entry.Candidate.Kind == TopBarSearchItemKind.Folder);
@@ -2011,7 +2013,7 @@ public partial class LauncherPanelWindow : Window
         public string? StartMenuFolder { get; }
         public IReadOnlyList<string> Keys { get; }
         public LauncherAppCategory AutomaticCategory { get; }
-        public LauncherAppCategory EffectiveCategory { get; set; }
+        public LauncherCategory? EffectiveCategory { get; set; }
         public LauncherFileCategory FileCategory { get; }
         public string Name => Entry.Candidate.DisplayName;
         public string Glyph => Entry.Candidate.Kind == TopBarSearchItemKind.App
@@ -2051,7 +2053,7 @@ public partial class LauncherPanelWindow : Window
 
         public string KindLabel => Entry.Candidate.Kind switch
         {
-            TopBarSearchItemKind.App => LauncherAppCategoryRules.DisplayName(EffectiveCategory),
+            TopBarSearchItemKind.App => EffectiveCategory?.Name ?? LauncherAppCategoryRules.DisplayName(AutomaticCategory),
             TopBarSearchItemKind.Folder when CanDrillDown(Entry) => "展开目录 ›",
             _ => LauncherFileCategoryRules.DisplayName(FileCategory)
         };

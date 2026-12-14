@@ -26,10 +26,12 @@ internal static class RuntimeDiagnostics
     private static string? _diagLogPath;
     private static string? _diagPrevPath;
     private static volatile bool _detailedRecording;
+    private static int _detailedSession;
     private static Channel<string>? _writerChannel;
     private static Task? _writerTask;
 
     internal static bool IsDetailedRecordingEnabled => _detailedRecording;
+    internal static int DetailedSession => Volatile.Read(ref _detailedSession);
 
     internal static void Open(string dataDirectory)
     {
@@ -45,6 +47,7 @@ internal static class RuntimeDiagnostics
             return;
         }
 
+        if (enabled) Interlocked.Increment(ref _detailedSession);
         _detailedRecording = enabled;
         var now = DateTimeOffset.Now;
         if (enabled)

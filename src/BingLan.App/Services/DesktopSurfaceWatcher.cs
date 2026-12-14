@@ -33,6 +33,10 @@ internal sealed class DesktopSurfaceWatcher : IDisposable
     private long _burstStartedTick;
     private nint _restoringWindow;
     private long _restoreDeadline;
+    private bool _lastDiagnosticCovered;
+    private int _lastDiagnosticSession;
+    private long _lastDiagnosticTick;
+    private nint _lastDiagnosticSurface;
     private int _reorderQueued;
     private bool _started;
     private bool _trailingForExit;
@@ -671,6 +675,10 @@ internal sealed class DesktopSurfaceWatcher : IDisposable
             {
                 _restoringWindow = window;
                 _restoreDeadline = Environment.TickCount64 + (long)SettleDelay.TotalMilliseconds;
+                if (RuntimeDiagnostics.IsDetailedRecordingEnabled)
+                {
+                    RuntimeDiagnostics.RecordDetail("Desktop.State", "reason=application-restoring shown=False");
+                }
                 UpdateDesktopState(shown: false, anySurfaceCovered: false);
                 ScheduleCheck();
             }
@@ -818,8 +826,33 @@ internal sealed class DesktopSurfaceWatcher : IDisposable
             }, 0);
         }
         var shown = DesktopSurfaceRules.IsDesktopShown(found, blockers, hasActiveApplication);
-        UpdateDesktopState(shown, anySurfaceCovered: surfacesAbove < surfaces.Count,
-            topmostLayerRequired: shown && NativeMethods.IsTopmostWindow(desktopSurface));
+        var covered = surfacesAbove < surfaces.Count;
+        var topmost = shown && NativeMethods.IsTopmostWindow(desktopSurface);
+        if (RuntimeDiagnostics.IsDetailedRecordingEnabled)
+        {
+            var session = RuntimeDiagnostics.DetailedSession;
+            var changed = shown != IsDesktopShown || topmost != IsTopmostLayerRequired
+                || (shown && covered != _lastDiagnosticCovered);
+            // Repeated shell reorder events can arrive in bursts. Keep detailed traces
+            // to four per second, while always retaining state and surface changes.
+            if (session != _lastDiagnosticSession || changed || desktopSurface != _lastDiagnosticSurface
+                || (shown && covered && _lastEvaluateTick - _lastDiagnosticTick >= 250))
+            {
+                _lastDiagnosticCovered = covered;
+                _lastDiagnosticSession = session;
+                _lastDiagnosticTick = _lastEvaluateTick;
+                _lastDiagnosticSurface = desktopSurface;
+                var surface = desktopSurface == 0 ? "none" : ClassNameOf(desktopSurface) switch
+                {
+                    "Progman" => "Progman",
+                    "WorkerW" => "WorkerW",
+                    _ => "other"
+                };
+                RuntimeDiagnostics.RecordDetail("Desktop.State",
+                    $"surface={surface} shown={shown} topmost={topmost} activeApplication={hasActiveApplication} blockers={blockers} protectedAbove={surfacesAbove}/{surfaces.Count} action={DesktopSurfaceRules.ActionFor(IsDesktopShown, shown, covered || IsTopmostLayerRequired != topmost)}");
+            }
+        }
+        UpdateDesktopState(shown, anySurfaceCovered: covered, topmostLayerRequired: topmost);
     }
 
     private void UpdateDesktopState(bool shown, bool anySurfaceCovered, bool topmostLayerRequired = false)

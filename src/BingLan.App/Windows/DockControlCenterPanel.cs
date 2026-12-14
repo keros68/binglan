@@ -745,7 +745,7 @@ internal sealed partial class DockControlCenterPanel
 
     private async Task ShowDesktopAsync()
     {
-        if (!await ShellSurfaceService.ToggleDesktopAsync())
+        if (!await ShellSurfaceService.ToggleDesktopAsync(DesktopToggleSource.ControlCenter))
         {
             _report("无法显示桌面，请按 Win+D。");
         }

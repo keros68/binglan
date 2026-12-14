@@ -15,6 +15,12 @@ internal enum ShellSurfaceResult
     ElevatedForeground
 }
 
+internal enum DesktopToggleSource
+{
+    DockButton,
+    ControlCenter
+}
+
 /// <summary>Opens Windows-owned surfaces without hosting or moving their controls.</summary>
 internal static class ShellSurfaceService
 {
@@ -84,8 +90,14 @@ internal static class ShellSurfaceService
     /// taskbar's corner and Win+D. The shell's own command needs no key injection, so it
     /// also works while an elevated window is in front; Win+D is the fallback.
     /// </summary>
-    internal static async Task<bool> ToggleDesktopAsync()
+    internal static async Task<bool> ToggleDesktopAsync(DesktopToggleSource source)
     {
+        var recording = RuntimeDiagnostics.IsDetailedRecordingEnabled;
+        var started = recording ? Stopwatch.GetTimestamp() : 0;
+        if (recording)
+        {
+            RuntimeDiagnostics.RecordDetail("Desktop.Toggle", $"source={source} command=Shell.ToggleDesktop phase=request");
+        }
         try
         {
             var type = Type.GetTypeFromProgID("Shell.Application");
@@ -94,6 +106,11 @@ internal static class ShellSurfaceService
                 try
                 {
                     type.InvokeMember("ToggleDesktop", System.Reflection.BindingFlags.InvokeMethod, null, shell, null);
+                    if (recording)
+                    {
+                        RuntimeDiagnostics.RecordDetail("Desktop.Toggle",
+                            $"source={source} command=Shell.ToggleDesktop phase=returned elapsedMs={Stopwatch.GetElapsedTime(started).TotalMilliseconds:F0}");
+                    }
                     return true;
                 }
                 finally
@@ -106,8 +123,24 @@ internal static class ShellSurfaceService
             or System.Reflection.TargetInvocationException or InvalidCastException)
         {
             Debug.WriteLine($"Shell.Application 显示桌面失败，改用 Win+D：{exception.Message}");
+            if (recording)
+            {
+                var failure = exception.InnerException ?? exception;
+                RuntimeDiagnostics.RecordDetail("Desktop.Toggle",
+                    $"source={source} command=Shell.ToggleDesktop phase=failed error={failure.GetType().Name} hresult=0x{failure.HResult:X8}");
+            }
         }
-        return await RunWhenModifiersReleasedAsync(ShellSurfaceNativeMethods.ShowDesktop);
+        if (recording)
+        {
+            RuntimeDiagnostics.RecordDetail("Desktop.Toggle", $"source={source} command=Win+D phase=request");
+        }
+        var sent = await RunWhenModifiersReleasedAsync(ShellSurfaceNativeMethods.ShowDesktop);
+        if (recording)
+        {
+            RuntimeDiagnostics.RecordDetail("Desktop.Toggle",
+                $"source={source} command=Win+D phase=returned sent={sent} elapsedMs={Stopwatch.GetElapsedTime(started).TotalMilliseconds:F0}");
+        }
+        return sent;
     }
 
     internal static Task<ShellSurfaceResult> OpenStartMenuAsync() =>
