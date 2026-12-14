@@ -112,10 +112,11 @@ public static class AuthorLookRules
     /// <summary>
     /// Where the cards go in a work area, in DIPs. The left and right columns keep their distance from
     /// the top, the spectrum its distance from the bottom; what does not fit is left out, the spectrum
-    /// first and then the weather.
+    /// first and then the weather. While the desktop icons show, which fill the screen from the left, the
+    /// left column goes under the right one instead.
     /// </summary>
     public static IReadOnlyDictionary<DesktopComponentKind, (WindowPlacement Placement, bool IsShown)> Plan(
-        double left, double top, double right, double bottom)
+        double left, double top, double right, double bottom, bool iconsVisible = false)
     {
         var width = right - left;
         var height = bottom - top;
@@ -130,11 +131,14 @@ public static class AuthorLookRules
         var clockWidth = Math.Min(520d, clockInMiddle ? centreRoom : besideLeft);
         var clockLeft = clockInMiddle
             ? (left + right - clockWidth) / 2d
+            : iconsVisible ? Math.Max(left, rightLeft - CardGap - clockWidth)
             : left + side + CardGap + (besideLeft - clockWidth) / 2d;
-        var weatherTop = top + BoxTop(2) + 48d + CardGap;
+        var (stackLeft, stackWidth) = iconsVisible ? (rightLeft, rightWidth) : (left, side);
+        var todoTop = top + BoxTop(2, iconsVisible);
+        var weatherTop = todoTop + 48d + CardGap;
         var weatherShown = weatherTop + 168d <= bottom;
         var leftBottom = weatherShown ? weatherTop + 168d : weatherTop - CardGap;
-        var clockTop = top + (clockInMiddle ? 33d : 70d + 86d + CardGap);
+        var clockTop = top + (clockInMiddle || iconsVisible ? 33d : 70d + 86d + CardGap);
         var clockHeight = Math.Min(178d, Math.Max(72d, height - (clockTop - top)));
         var clockShown = clockTop + 120d <= bottom;
         // Kept between the columns while that leaves a useful width, so a box under the weather fits beside it.
@@ -147,8 +151,8 @@ public static class AuthorLookRules
 
         return new Dictionary<DesktopComponentKind, (WindowPlacement, bool)>
         {
-            [DesktopComponentKind.Todo] = (At(left, top + BoxTop(2), side, 48d), true),
-            [DesktopComponentKind.Weather] = (At(left, weatherTop, side, 168d), weatherShown),
+            [DesktopComponentKind.Todo] = (At(stackLeft, todoTop, stackWidth, 48d), true),
+            [DesktopComponentKind.Weather] = (At(stackLeft, weatherTop, stackWidth, 168d), weatherShown),
             [DesktopComponentKind.QuickLaunch] = (At(rightLeft, top + 18d, rightWidth, 48.7d), true),
             [DesktopComponentKind.Performance] = (At(rightLeft, top + 70d, rightWidth, 86d), true),
             [DesktopComponentKind.TimeDate] = (At(clockLeft, clockTop, clockWidth, clockHeight), clockShown),
@@ -165,21 +169,31 @@ public static class AuthorLookRules
         };
     }
 
-    /// <summary>The top of one of the folded bars stacked at the upper left: two file boxes, then the to-dos.</summary>
-    public static double BoxTop(int index) => 16d + index * (48d + CardGap);
+    /// <summary>The top of one of the folded bars in the stack: two file boxes, then the to-dos.</summary>
+    public static double BoxTop(int index, bool iconsVisible = false) =>
+        (iconsVisible ? 70d + 86d : 0d) + 16d + index * (48d + CardGap);
 
     /// <summary>
     /// Applies the look to the root desktop and remembers what was there. Applying it again keeps the
     /// first memory, so undoing always returns to the user's own desktop. Hiding the desktop icons is
-    /// left to the caller, which has to change Explorer for it.
+    /// left to the caller, which has to change Explorer for it and says how they were before.
     /// </summary>
     public static void Apply(
-        AppState state, (double Left, double Top, double Right, double Bottom) area, bool hideTaskbar, string? layoutKey = null)
+        AppState state,
+        (double Left, double Top, double Right, double Bottom) area,
+        bool hideTaskbar,
+        string? layoutKey = null,
+        bool iconsVisible = false,
+        bool? iconsHiddenBefore = null)
     {
         ArgumentNullException.ThrowIfNull(state);
         DesktopExperienceRules.Normalize(state.DesktopExperience);
         var todo = state.TodoWidgets.FirstOrDefault(item => ScreenProfileAccessor.IsPrimary(item.ScreenKey));
-        state.BeforeAuthorLook ??= Capture(state, todo);
+        if (state.BeforeAuthorLook is null)
+        {
+            state.BeforeAuthorLook = Capture(state, todo);
+            state.BeforeAuthorLook.CleanDesktop = iconsHiddenBefore ?? state.CleanDesktopEnabled;
+        }
 
         var look = Load();
         Write(state.Dock, look.Dock);
@@ -202,7 +216,7 @@ public static class AuthorLookRules
         experience.ActivePreset = DesktopLayoutPreset.CenterClock;
         experience.BeforeSnow = null;
         experience.GetComponent(DesktopComponentKind.Greeting).IsVisible = false;
-        var plan = Plan(area.Left, area.Top, area.Right, area.Bottom);
+        var plan = Plan(area.Left, area.Top, area.Right, area.Bottom, iconsVisible);
         foreach (var source in look.Components)
         {
             var target = experience.GetComponent(source.Kind);
@@ -222,7 +236,7 @@ public static class AuthorLookRules
             todo.Placement = experience.GetComponent(DesktopComponentKind.Todo).Placement;
         }
         ArrangeOwnBoxes(state, look, plan, area, layoutKey);
-        AddBoxes(state, look, area, layoutKey);
+        AddBoxes(state, look, plan[DesktopComponentKind.Todo].Placement, layoutKey);
         DesktopExperienceRules.Normalize(experience);
     }
 
@@ -305,7 +319,7 @@ public static class AuthorLookRules
         ScreenProfileAccessor.FilterPrimaryFileBoxes(state.FileBoxes).Where(box => !box.IsUnclaimedDesktop);
 
     // The user's own boxes take the look's colours. The first one in the way of a card moves under the
-    // weather, where the author keeps an open box; the others stay where the user put them.
+    // weather, where the author keeps an open box, or else under the clock; the others stay where the user put them.
     private static void ArrangeOwnBoxes(
         AppState state,
         DesktopLook look,
@@ -314,37 +328,40 @@ public static class AuthorLookRules
         string? layoutKey)
     {
         var todo = look.Components.First(component => component.Kind == DesktopComponentKind.Todo);
-        var weather = plan[DesktopComponentKind.Weather].Placement;
-        var slotTop = weather.Top + weather.Height + CardGap;
-        var slotHeight = Math.Min(306d, area.Bottom - slotTop - CardGap);
-        // On a narrow screen the spectrum reaches under the left column; the box ends above it.
-        if (plan[DesktopComponentKind.AudioVisualizer] is { IsShown: true } spectrum && spectrum.Placement.Left < weather.Left + weather.Width)
-        {
-            slotHeight = Math.Min(slotHeight, spectrum.Placement.Top - slotTop - CardGap);
-        }
-        var slotFree = plan[DesktopComponentKind.Weather].IsShown && slotHeight >= 166d;
+        var weather = plan[DesktopComponentKind.Weather];
+        var clock = plan[DesktopComponentKind.TimeDate].Placement;
+        // On a short screen nothing fits under the weather; the next best place is under the clock.
+        var slot = (weather.IsShown ? Under(weather.Placement) : null) ?? Under(clock);
         foreach (var box in RootBoxes(state).Where(box => !state.BeforeAuthorLook!.AddedBoxes.Contains(box.Id)).ToList())
         {
             Write(box.Appearance, JsonSerializer.SerializeToNode(todo.Appearance)!.AsObject());
             box.CornerRadius = todo.CornerRadius;
             var moved = state.BeforeAuthorLook!.MovedBox;
-            if (!slotFree || box.IsHidden || (moved is { } id
+            if (slot is null || box.IsHidden || (moved is { } id
                 ? id != box.Id
                 : !plan.Values.Any(card => card.IsShown && Overlaps(card.Placement, box.Placement))))
             {
                 continue;
             }
-            slotFree = false;
             state.BeforeAuthorLook!.MovedBox = box.Id;
             var component = new DesktopComponentState { Placement = box.Placement };
-            BingLan.Core.Dock.DisplayLayoutRules.ApplyPresetPlacement(component, new WindowPlacement
-            {
-                Left = weather.Left,
-                Top = slotTop,
-                Width = weather.Width,
-                Height = slotHeight
-            }, layoutKey);
+            BingLan.Core.Dock.DisplayLayoutRules.ApplyPresetPlacement(component, slot, layoutKey);
             box.Placement = component.Placement;
+            slot = null;
+        }
+
+        // The room below a card, down to the next one; null when too low for a box.
+        WindowPlacement? Under(WindowPlacement card)
+        {
+            var place = new WindowPlacement { Left = card.Left, Top = card.Top + card.Height + CardGap, Width = Math.Min(card.Width, 366d) };
+            var end = plan.Values
+                .Where(other => other.IsShown && other.Placement.Top + other.Placement.Height > place.Top
+                    && other.Placement.Left < place.Left + place.Width && place.Left < other.Placement.Left + other.Placement.Width)
+                .Select(other => other.Placement.Top)
+                .Append(area.Bottom)
+                .Min();
+            place.Height = Math.Min(306d, end - CardGap - place.Top);
+            return place.Height >= 166d ? place : null;
         }
     }
 
@@ -353,9 +370,8 @@ public static class AuthorLookRules
 
     // Two folded boxes for programs and files, unless the user already sorts them into boxes.
     private static void AddBoxes(
-        AppState state, DesktopLook look, (double Left, double Top, double Right, double Bottom) area, string? layoutKey)
+        AppState state, DesktopLook look, WindowPlacement todo, string? layoutKey)
     {
-        var width = Plan(area.Left, area.Top, area.Right, area.Bottom)[DesktopComponentKind.Todo].Placement.Width;
         var appearance = look.Components.First(component => component.Kind == DesktopComponentKind.Todo).Appearance;
         var wanted = new[] { (DesktopGroupCategory.Files, "桌面文件"), (DesktopGroupCategory.Applications, "软件") };
         for (var index = 0; index < wanted.Length; index++)
@@ -363,9 +379,9 @@ public static class AuthorLookRules
             var (category, title) = wanted[index];
             var placement = new WindowPlacement
             {
-                Left = area.Left,
-                Top = area.Top + BoxTop(index),
-                Width = width,
+                Left = todo.Left,
+                Top = todo.Top - (wanted.Length - index) * (48d + CardGap),
+                Width = todo.Width,
                 Height = 48d
             };
             if (state.FileBoxes.FirstOrDefault(item => item.DesktopCategory == category) is { } existing)

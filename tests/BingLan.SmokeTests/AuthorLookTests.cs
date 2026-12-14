@@ -16,15 +16,18 @@ internal static class AuthorLookTests
     {
         foreach (var (width, height) in new[] { (1024d, 768d), (1280d, 720d), (1366d, 768d), (1536d, 864d), (1707d, 1067d), (2194d, 1234d), (1080d, 1920d), (2560d, 1440d) })
         foreach (var dock in new[] { 0d, 88d })
+        foreach (var icons in new[] { false, true })
         {
             var (left, top, right, bottom) = (-width, 28d, 0d, height - dock);
-            var plan = AuthorLookRules.Plan(left, top, right, bottom);
-            var name = $"{width}×{height} Dock {dock}";
+            var plan = AuthorLookRules.Plan(left, top, right, bottom, icons);
+            var name = $"{width}×{height} Dock {dock} 图标{(icons ? "显示" : "隐藏")}";
             var shown = plan.Where(card => card.Value.IsShown).Select(card => (Kind: card.Key.ToString(), card.Value.Placement)).ToList();
-            var todoWidth = plan[DesktopComponentKind.Todo].Placement.Width;
+            var todo = plan[DesktopComponentKind.Todo].Placement;
+            if (icons) Check(todo.Left > left + width / 2 && plan[DesktopComponentKind.Weather].Placement.Left > left + width / 2,
+                $"{name} 桌面图标显示时，左列应移到右侧");
             for (var box = 0; box < 2; box++)
             {
-                shown.Add(($"收纳盒{box}", new WindowPlacement { Left = left, Top = top + AuthorLookRules.BoxTop(box), Width = todoWidth, Height = 48 }));
+                shown.Add(($"收纳盒{box}", new WindowPlacement { Left = todo.Left, Top = top + AuthorLookRules.BoxTop(box, icons), Width = todo.Width, Height = 48 }));
             }
             Check(plan[DesktopComponentKind.TimeDate].IsShown && plan[DesktopComponentKind.Weather].IsShown, $"{name} 应显示时间和天气");
             foreach (var (kind, card) in shown)
@@ -41,16 +44,17 @@ internal static class AuthorLookTests
         }
         // 默认收纳盒换到天气下面后，也不应压住任何卡片。
         foreach (var (width, height) in new[] { (1024d, 768d), (1280d, 800d), (1366d, 768d), (1707d, 1067d), (1080d, 1920d) })
+        foreach (var icons in new[] { false, true })
         {
             var state = LocalStateStore.CreateDefault();
-            AuthorLookRules.Apply(state, (0, 28, width, height - 88), hideTaskbar: false);
+            AuthorLookRules.Apply(state, (0, 28, width, height - 88), hideTaskbar: false, iconsVisible: icons);
             var box = state.FileBoxes[0].Placement;
             foreach (var kind in AuthorLookRules.Kinds.Where(kind => state.DesktopExperience.GetComponent(kind).IsVisible))
             {
                 var card = state.DesktopExperience.GetComponent(kind).Placement;
                 Check(card.Left + card.Width <= box.Left + 0.01 || box.Left + box.Width <= card.Left + 0.01
                     || card.Top + card.Height <= box.Top + 0.01 || box.Top + box.Height <= card.Top + 0.01,
-                    $"{width}×{height} 的默认收纳盒不应压住 {kind}：{box.Left:0},{box.Top:0} {box.Width:0}×{box.Height:0}");
+                    $"{width}×{height} 图标{icons} 的默认收纳盒不应压住 {kind}：{box.Left:0},{box.Top:0} {box.Width:0}×{box.Height:0}");
             }
         }
         var author = AuthorLookRules.Plan(0, 27.33, 1706.67, 986.67);

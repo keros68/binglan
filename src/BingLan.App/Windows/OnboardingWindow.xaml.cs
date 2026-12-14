@@ -132,6 +132,11 @@ public partial class OnboardingWindow : Window
         {
             GuideCleanDesktopCheckBox.IsChecked = AuthorLookRadio.IsChecked == true || _actions.InitialCleanDesktop;
         }
+        if (GuideGlassGroup is not null && AuthorLookRadio is not null)
+        {
+            // The author's look brings its own card material.
+            GuideGlassGroup.Visibility = AuthorLookRadio.IsChecked == true ? Visibility.Collapsed : Visibility.Visible;
+        }
         if (IsLoaded && _step == (int)OnboardingStep.Style)
         {
             UpdateReadyTipText();

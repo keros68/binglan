@@ -20,33 +20,21 @@ public sealed partial class WidgetCoordinator
         CaptureAll();
         _store.CreateBackup(_state, allowWhenReloadRequired: false);
         var hadBoxes = _state.FileBoxes.Select(box => box.Id).ToHashSet();
-        await ApplyUntilWorkAreaSettlesAsync(applyNow: true, () => ApplyAuthorLook(hideTaskbar, hadBoxes));
-        if (hideDesktopIcons && !_state.CleanDesktopEnabled)
+        // First the icons: where the cards go depends on whether they are really gone.
+        var iconsHiddenBefore = _state.CleanDesktopEnabled;
+        if (hideDesktopIcons && !iconsHiddenBefore)
         {
             await SetCleanDesktopAsync(true);
         }
+        await ApplyUntilWorkAreaSettlesAsync(applyNow: true, () => ApplyAuthorLook(hideTaskbar, hadBoxes, iconsHiddenBefore));
         return "已应用作者同款，原设置已备份";
     }
 
-    private void ApplyAuthorLook(bool hideTaskbar, HashSet<Guid> hadBoxes)
+    private void ApplyAuthorLook(bool hideTaskbar, HashSet<Guid> hadBoxes, bool iconsHiddenBefore)
     {
-        var area = System.Windows.SystemParameters.WorkArea;
-        AuthorLookRules.Apply(_state, (area.Left, area.Top, area.Right, area.Bottom), hideTaskbar, WindowScreenRecovery.CurrentLayout());
-        foreach (var kind in AuthorLookRules.Kinds)
-        {
-            WindowScreenRecovery.CommitEditedPlacement(_state.DesktopExperience.GetComponent(kind).Placement);
-        }
-        foreach (var box in _state.FileBoxes.Where(box => !box.IsUnclaimedDesktop && hadBoxes.Contains(box.Id)))
-        {
-            WindowScreenRecovery.CommitEditedPlacement(box.Placement);
-        }
-        if (hideTaskbar && !TopBarWindow.CanShowTrayPanel)
-        {
-            _state.Taskbar.FullHide = false;
-        }
+        WriteAuthorLook(hideTaskbar, iconsHiddenBefore);
         foreach (var box in _state.FileBoxes.Where(box => !hadBoxes.Contains(box.Id)).ToList())
         {
-            WindowScreenRecovery.CommitEditedPlacement(box.Placement);
             if (_windows.OfType<FileBoxWindow>().All(window => window.State.Id != box.Id))
             {
                 ShowFileBox(box);
@@ -55,12 +43,61 @@ public sealed partial class WidgetCoordinator
         RefreshAfterLookChange();
     }
 
+    /// <summary>Changes the settings only; open windows follow in <see cref="RefreshAfterLookChange"/>.</summary>
+    private void WriteAuthorLook(bool hideTaskbar, bool iconsHiddenBefore)
+    {
+        var area = System.Windows.SystemParameters.WorkArea;
+        AuthorLookRules.Apply(_state, (area.Left, area.Top, area.Right, area.Bottom), hideTaskbar, WindowScreenRecovery.CurrentLayout(),
+            iconsVisible: !_state.CleanDesktopEnabled, iconsHiddenBefore);
+        foreach (var kind in AuthorLookRules.Kinds)
+        {
+            WindowScreenRecovery.CommitEditedPlacement(_state.DesktopExperience.GetComponent(kind).Placement);
+        }
+        foreach (var box in _state.FileBoxes.Where(box => !box.IsUnclaimedDesktop))
+        {
+            WindowScreenRecovery.CommitEditedPlacement(box.Placement);
+        }
+        if (hideTaskbar && !TopBarWindow.CanShowTrayPanel)
+        {
+            _state.Taskbar.FullHide = false;
+        }
+    }
+
+    /// <summary>
+    /// Sets the first desktop up before any card opens, so cards do not flash at their default places.
+    /// </summary>
+    private void PrepareFirstLayout(bool useAuthorLook)
+    {
+        ApplyLayoutPreset(_state.DesktopExperience);
+        if (_state.FileBoxes.FirstOrDefault(box => !box.IsUnclaimedDesktop) is { } box)
+        {
+            // Beside the column on the right; the desktop icons start from the left.
+            var column = _state.DesktopExperience.GetComponent(DesktopComponentKind.TimeDate).Placement;
+            box.Placement.Left = Math.Max(System.Windows.SystemParameters.WorkArea.Left, column.Left - CardTileRules.CellGap - box.Placement.Width);
+            box.Placement.Top = column.Top;
+        }
+        if (useAuthorLook)
+        {
+            // Over the standard layout, so undoing leaves a tidy desktop.
+            WriteAuthorLook(hideTaskbar: true, iconsHiddenBefore: false);
+            ApplyStyleSettings();
+            _lastAppliedStyle = _state.Style.Clone();
+        }
+    }
+
     /// <summary>
     /// The guide places the cards before the top bar, the Dock and the taskbar have taken or freed
     /// their space; once they have, the cards are placed again for the area that is really left.
     /// </summary>
     private async Task FinishFirstLayoutAsync(bool useAuthorLook)
     {
+        Action apply = useAuthorLook
+            ? () => ApplyAuthorLook(hideTaskbar: true, _state.FileBoxes.Select(box => box.Id).ToHashSet(), iconsHiddenBefore: false)
+            : () => ApplyLayoutPreset(_state.DesktopExperience);
+        if (!useAuthorLook)
+        {
+            apply();
+        }
         var placedFor = System.Windows.SystemParameters.WorkArea;
         // The whole start also ends this wait, in case it stopped before the bars.
         await Task.WhenAny(_barsApplied.Task, _shellModules);
@@ -68,15 +105,9 @@ public sealed partial class WidgetCoordinator
         {
             return;
         }
-        if (useAuthorLook)
-        {
-            // Over the standard layout, so undoing leaves a tidy desktop.
-            await ApplyAuthorLookAsync(hideTaskbar: true, hideDesktopIcons: _state.CleanDesktopEnabled);
-            return;
-        }
+        // The Dock and the top bar are new since the first time and take the look over as well.
         await ApplyUntilWorkAreaSettlesAsync(
-            applyNow: System.Windows.SystemParameters.WorkArea != placedFor,
-            () => ApplyLayoutPreset(_state.DesktopExperience));
+            applyNow: useAuthorLook || System.Windows.SystemParameters.WorkArea != placedFor, apply);
     }
 
     // Reserving an edge or hiding the taskbar changes the work area a moment later, so the layout is

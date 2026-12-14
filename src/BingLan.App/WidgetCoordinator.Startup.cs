@@ -683,14 +683,13 @@ public sealed partial class WidgetCoordinator
                 if (!_desktopRuntimeStarted)
                 {
                     ApplyGlass();
+                    PrepareFirstLayout(useAuthorLook);
                     StartDesktopRuntime();
-                    // The guide only records the chosen preset; its card positions need the
-                    // monitors the runtime has just resolved. The guide counts as finished
-                    // only once they are in place, so an interrupted start shows it again.
-                    ApplyLayoutPreset(_state.DesktopExperience);
+                    // Placed again now that the runtime has resolved the monitors. The guide counts as
+                    // finished only once that is done, so an interrupted start shows it again.
+                    _ = FinishFirstLayoutAsync(useAuthorLook);
                     _state.OnboardingCompleted = true;
                     SaveNow();
-                    _ = FinishFirstLayoutAsync(useAuthorLook);
                 }
                 else
                 {

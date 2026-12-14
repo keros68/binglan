@@ -226,7 +226,7 @@
                         </RadioButton>
                     </UniformGrid>
 
-                    <local:SettingsGroup Margin="0,16,0,0">
+                    <local:SettingsGroup x:Name="GuideGlassGroup" Margin="0,16,0,0">
                         <local:SettingsRow Header="卡片材质">
                             <Border Style="{StaticResource SegmentHostStyle}">
                                 <StackPanel Orientation="Horizontal">
@@ -329,7 +329,7 @@
                             <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                 <TextBlock FontSize="14.5" FontWeight="SemiBold" Text="随时打开设置"/>
                                 <TextBlock Margin="0,3,0,0" Style="{StaticResource CaptionStyle}"
-                                           Text="点击顶部信息条最左侧的冰蓝图标即可打开设置；隐藏顶栏时，在系统托盘里找冰蓝图标。在「桌面模块」可开关任意组件。"/>
+                                           Text="点击顶部信息条最左侧的冰蓝图标，选择「打开冰蓝设置」；隐藏顶栏时，在系统托盘里找冰蓝图标。在「桌面模块」可开关任意组件。"/>
                             </StackPanel>
                         </Grid>
                     </Border>

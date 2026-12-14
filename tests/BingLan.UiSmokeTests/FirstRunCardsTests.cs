@@ -22,6 +22,10 @@ internal static class FirstRunCardsTests
             var guide = Application.Current.Windows.OfType<OnboardingWindow>().Single();
             Check(!Cards().Any(), "引导完成前不应出现桌面卡片");
             typeof(OnboardingWindow).GetMethod("CommitAndFinish", hidden)!.Invoke(guide, []);
+            // Every card opens in place: none may show at the old default position first.
+            Check(Cards().Where(card => card.IsVisible && card is InformationWidgetWindow or TodoWidgetWindow)
+                .All(card => card.Left >= SystemParameters.WorkArea.Right - 420 && card is not InformationWidgetWindow { ComponentKind: DesktopComponentKind.Greeting }),
+                "卡片应直接出现在晴雪的位置，不应先闪现旧位置");
             Wait(1500);
 
             var cards = Cards().Where(card => card.IsVisible).ToList();
