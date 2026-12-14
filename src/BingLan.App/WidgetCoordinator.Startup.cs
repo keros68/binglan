@@ -101,7 +101,11 @@ public sealed partial class WidgetCoordinator
         }
         System.Windows.Application.Current?.Dispatcher.BeginInvoke(
             DispatcherPriority.ContextIdle,
-            () => UpdateLegacyRootNotice(allowAutoShow: true));
+            () =>
+            {
+                UpdateLegacyRootNotice(allowAutoShow: true);
+                ShowWindows10NoticeIfNeeded(Environment.OSVersion.Version.Build);
+            });
     }
 
     private void RestoreRootWindows()
