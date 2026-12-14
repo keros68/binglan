@@ -169,6 +169,12 @@ internal static class Program
             failures.ForEach(Console.Error.WriteLine);
             return failures.Count == 0 ? 0 : 1;
         }
+        if (Environment.GetCommandLineArgs().Contains("--file-box-selection-tests"))
+        {
+            Run("分组盒 Ctrl/Shift 多选与选中保持", TestFileBoxMultiSelect, failures);
+            failures.ForEach(Console.Error.WriteLine);
+            return failures.Count == 0 ? 0 : 1;
+        }
         if (Environment.GetCommandLineArgs().Contains("--frosted-card-tests"))
         {
             Run("磨砂卡片底图跟随位置并可退回半透明", FrostedCardTests.Run, failures);
@@ -4396,6 +4402,15 @@ internal static class Program
             });
             Pump();
             Assert(window.SelectedTiles().Count == 0, "点击空白处应清空选中");
+
+            // 按在可拖动的空白处（如标题栏）时，基类先开始拖动并把事件标为已处理，选中仍应清空。
+            window.HandleTilePointerSelect(Tile(paths[1]), ModifierKeys.None);
+            window.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left)
+            {
+                RoutedEvent = UIElement.PreviewMouseLeftButtonDownEvent,
+                Handled = true
+            });
+            Assert(window.SelectedTiles().Count == 0, "点击可拖动的空白处应清空选中");
 
             // 右键多选项换批量菜单，右键未选中项保持单项菜单。
             window.HandleTilePointerSelect(Tile(paths[0]), ModifierKeys.None);

@@ -198,7 +198,8 @@ public partial class FileBoxWindow : WidgetWindowBase
             }
         };
         PreviewKeyDown += FileBoxWindow_PreviewKeyDown;
-        PreviewMouseLeftButtonDown += FileBoxWindow_BackgroundPointerDown;
+        // The base window marks a press it starts a drag from as handled; that press still clears the selection.
+        AddHandler(PreviewMouseLeftButtonDownEvent, new MouseButtonEventHandler(FileBoxWindow_BackgroundPointerDown), handledEventsToo: true);
         PreviewMouseLeftButtonDown += FileBoxWindow_TitleBarPointerDown;
         PreviewMouseLeftButtonUp += FileBoxWindow_TitleBarPointerUp;
         PreviewMouseRightButtonDown += (_, _) =>
