@@ -767,6 +767,9 @@ internal static class ShellSurfaceTests
     private static void TestTaskbarLayoutRefresh(IceBlueDockWindow dock, Action pump)
     {
         const BindingFlags privateInstance = BindingFlags.Instance | BindingFlags.NonPublic;
+        // The Dock also widens when another program opens a window meanwhile; only its place counts here.
+        static bool SamePlace(PixelRect a, PixelRect b) =>
+            Math.Abs(a.Left + a.Right - b.Left - b.Right) <= 4 && a.Top == b.Top && a.Bottom == b.Bottom;
         var appBar = (DockAppBarController)typeof(IceBlueDockWindow)
             .GetField("_appBar", privateInstance)!.GetValue(dock)!;
         var monitor = appBar.Monitor!;
@@ -792,7 +795,7 @@ internal static class ShellSurfaceTests
             {
                 cache[monitor.Bounds] = (Environment.TickCount64, stale);
                 dock.ApplyState();
-                Assert(appBar.Bounds != expectedBounds,
+                Assert(!SamePlace(appBar.Bounds, expectedBounds),
                     "缓存中的旧侧边应复现 Dock 水平位置错误，普通内容重排仍复用缓存");
                 hook.Invoke(appBar, [(nint)0, message,
                     message == NativeMethods.WmSettingChange ? (nint)NativeMethods.SpiSetWorkArea : (nint)0,
@@ -800,7 +803,7 @@ internal static class ShellSurfaceTests
                 // Another consumer may read the old layout before the queued work runs.
                 cache[monitor.Bounds] = (Environment.TickCount64, stale);
                 pump();
-                Assert(appBar.Bounds == expectedBounds
+                Assert(SamePlace(appBar.Bounds, expectedBounds)
                     && TaskbarEdgeGuard.GetNativeTaskbarLayout(monitor.Bounds) == nativeLayout,
                     "工作区、显示器或缩放变化应在重排前刷新当前显示器的任务栏位置");
                 Assert(cache[otherMonitor] == unrelated,
@@ -812,7 +815,7 @@ internal static class ShellSurfaceTests
                 .GetField("_taskbarCreatedMessage", privateInstance)!.GetValue(appBar)!;
             hook.Invoke(appBar, [(nint)0, (int)taskbarCreated, (nint)0, (nint)0, false]);
             pump();
-            Assert(appBar.Bounds == expectedBounds
+            Assert(SamePlace(appBar.Bounds, expectedBounds)
                 && TaskbarEdgeGuard.GetNativeTaskbarLayout(monitor.Bounds) == nativeLayout,
                 "Explorer 重建后智能隐藏 Dock 应使用新读取的原生任务栏位置");
 
