@@ -54,7 +54,7 @@ internal static class AuthorLookWindowTests
 
             var own = Visible().OfType<FileBoxWindow>().Single(box => box.State.DesktopCategory == DesktopGroupCategory.None && !box.IsUnclaimedDesktop);
             var clock = plan[DesktopComponentKind.TimeDate].Placement;
-            Check(own.Left + own.ActualWidth <= clock.Left && own.WidgetAppearance.BackgroundOpacity <= 0.06,
+            Check((own.Left + own.ActualWidth <= clock.Left || own.Top >= clock.Top + clock.Height) && own.WidgetAppearance.BackgroundOpacity <= 0.06,
                 $"默认收纳盒不应压住时间，实际 {own.Left:0},{own.Top:0} {own.ActualWidth:0}x{own.ActualHeight:0}");
 
             var undo = (Task<string>)typeof(WidgetCoordinator).GetMethod("UndoAuthorLookAsync", Hidden)!.Invoke(coordinator, [])!;

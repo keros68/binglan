@@ -14,7 +14,7 @@ internal static class AuthorLookTests
 
     private static void TestPlan()
     {
-        foreach (var (width, height) in new[] { (1366d, 768d), (1536d, 864d), (1707d, 1067d), (2194d, 1234d), (1080d, 1920d), (2560d, 1440d) })
+        foreach (var (width, height) in new[] { (1024d, 768d), (1280d, 720d), (1366d, 768d), (1536d, 864d), (1707d, 1067d), (2194d, 1234d), (1080d, 1920d), (2560d, 1440d) })
         foreach (var dock in new[] { 0d, 88d })
         {
             var (left, top, right, bottom) = (-width, 28d, 0d, height - dock);
@@ -37,6 +37,20 @@ internal static class AuthorLookTests
                         || card.Top + card.Height <= place.Top + 0.01 || place.Top + place.Height <= card.Top + 0.01,
                         $"{name} 的 {kind} 与 {other} 不应重叠");
                 }
+            }
+        }
+        // 默认收纳盒换到天气下面后，也不应压住任何卡片。
+        foreach (var (width, height) in new[] { (1024d, 768d), (1280d, 800d), (1366d, 768d), (1707d, 1067d), (1080d, 1920d) })
+        {
+            var state = LocalStateStore.CreateDefault();
+            AuthorLookRules.Apply(state, (0, 28, width, height - 88), hideTaskbar: false);
+            var box = state.FileBoxes[0].Placement;
+            foreach (var kind in AuthorLookRules.Kinds.Where(kind => state.DesktopExperience.GetComponent(kind).IsVisible))
+            {
+                var card = state.DesktopExperience.GetComponent(kind).Placement;
+                Check(card.Left + card.Width <= box.Left + 0.01 || box.Left + box.Width <= card.Left + 0.01
+                    || card.Top + card.Height <= box.Top + 0.01 || box.Top + box.Height <= card.Top + 0.01,
+                    $"{width}×{height} 的默认收纳盒不应压住 {kind}：{box.Left:0},{box.Top:0} {box.Width:0}×{box.Height:0}");
             }
         }
         var author = AuthorLookRules.Plan(0, 27.33, 1706.67, 986.67);

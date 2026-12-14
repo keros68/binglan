@@ -123,16 +123,23 @@ public static class AuthorLookRules
         var rightWidth = Math.Min(348d, side + 17d);
         var rightLeft = right - rightWidth - 6d;
         var centreRoom = width - 2d * (rightWidth + 6d + CardGap);
-        // On a narrow screen the clock has no room between the columns and goes below them.
+        // On a narrow screen the clock has no room between the columns and goes below the right one,
+        // beside the left column.
         var clockInMiddle = centreRoom >= MinimumCentreWidth;
-        var clockWidth = Math.Min(520d, clockInMiddle ? centreRoom : width - 2d * CardGap);
+        var besideLeft = width - side - CardGap - 6d;
+        var clockWidth = Math.Min(520d, clockInMiddle ? centreRoom : besideLeft);
+        var clockLeft = clockInMiddle
+            ? (left + right - clockWidth) / 2d
+            : left + side + CardGap + (besideLeft - clockWidth) / 2d;
         var weatherTop = top + BoxTop(2) + 48d + CardGap;
         var weatherShown = weatherTop + 168d <= bottom;
         var leftBottom = weatherShown ? weatherTop + 168d : weatherTop - CardGap;
-        var clockTop = clockInMiddle ? top + 33d : leftBottom + CardGap;
+        var clockTop = top + (clockInMiddle ? 33d : 70d + 86d + CardGap);
         var clockHeight = Math.Min(178d, Math.Max(72d, height - (clockTop - top)));
         var clockShown = clockTop + 120d <= bottom;
-        var spectrumWidth = Math.Min(716d, width - 2d * CardGap);
+        // Kept between the columns while that leaves a useful width, so a box under the weather fits beside it.
+        var betweenColumns = width - 2d * (Math.Max(side, rightWidth + 6d) + CardGap);
+        var spectrumWidth = Math.Min(716d, betweenColumns >= MinimumCentreWidth ? betweenColumns : width - 2d * CardGap);
         var spectrumTop = bottom - 173d - 220d;
         var overlapsSides = (width - spectrumWidth) / 2d < Math.Max(side, rightWidth + 6d);
         var spectrumShown = spectrumTop >= clockTop + clockHeight + CardGap
@@ -144,7 +151,7 @@ public static class AuthorLookRules
             [DesktopComponentKind.Weather] = (At(left, weatherTop, side, 168d), weatherShown),
             [DesktopComponentKind.QuickLaunch] = (At(rightLeft, top + 18d, rightWidth, 48.7d), true),
             [DesktopComponentKind.Performance] = (At(rightLeft, top + 70d, rightWidth, 86d), true),
-            [DesktopComponentKind.TimeDate] = (At((left + right - clockWidth) / 2d, clockTop, clockWidth, clockHeight), clockShown),
+            [DesktopComponentKind.TimeDate] = (At(clockLeft, clockTop, clockWidth, clockHeight), clockShown),
             [DesktopComponentKind.AudioVisualizer] =
                 (At((left + right - spectrumWidth) / 2d, spectrumTop, spectrumWidth, 220d), spectrumShown)
         };
@@ -202,6 +209,7 @@ public static class AuthorLookRules
             var (placement, shown) = plan[source.Kind];
             CopyLook(source, target);
             target.IsVisible = shown;
+            target.KeepHorizontallyCentered &= Math.Abs(placement.Left + placement.Width / 2d - (area.Left + area.Right) / 2d) < 1d;
             BingLan.Core.Dock.DisplayLayoutRules.ApplyPresetPlacement(target, placement, layoutKey);
         }
         if (todo is not null)
@@ -309,6 +317,11 @@ public static class AuthorLookRules
         var weather = plan[DesktopComponentKind.Weather].Placement;
         var slotTop = weather.Top + weather.Height + CardGap;
         var slotHeight = Math.Min(306d, area.Bottom - slotTop - CardGap);
+        // On a narrow screen the spectrum reaches under the left column; the box ends above it.
+        if (plan[DesktopComponentKind.AudioVisualizer] is { IsShown: true } spectrum && spectrum.Placement.Left < weather.Left + weather.Width)
+        {
+            slotHeight = Math.Min(slotHeight, spectrum.Placement.Top - slotTop - CardGap);
+        }
         var slotFree = plan[DesktopComponentKind.Weather].IsShown && slotHeight >= 166d;
         foreach (var box in RootBoxes(state).Where(box => !state.BeforeAuthorLook!.AddedBoxes.Contains(box.Id)).ToList())
         {
