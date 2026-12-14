@@ -8874,7 +8874,7 @@ internal static class Program
             var buildCommand = typeof(IceBlueDockWindow).GetMethod("BuildDockCommandButton", privateInstance)!;
 
             var commandIcon = new Border { Width = 48, Height = 48 };
-            var command = (Button)buildCommand.Invoke(dock, [commandIcon, "控制中心", "控制中心"])!;
+            var command = (Button)buildCommand.Invoke(dock, [commandIcon, "控制中心", "控制中心", true])!;
             command.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, Environment.TickCount)
             {
                 RoutedEvent = UIElement.MouseEnterEvent

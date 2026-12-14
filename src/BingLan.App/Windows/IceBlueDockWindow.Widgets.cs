@@ -110,7 +110,7 @@ public partial class IceBlueDockWindow
         FrameworkElement widget;
         if (vertical)
         {
-            var button = BuildDockCommandButton(WidgetGlyph("", 16), "正在播放", "正在播放");
+            var button = BuildDockCommandButton(WidgetGlyph("", 16), "正在播放", "正在播放", besideApps: false);
             button.Click += (_, _) => SendMedia(SmtcCommand.TogglePlayPause);
             _musicLine = new TextBlock();
             widget = button;
@@ -201,7 +201,7 @@ public partial class IceBlueDockWindow
         // when it does not fit; a single cell without seconds is sized like the command icons.
         var button = !vertical || _state.ShowClockSeconds
             ? InfoButton(new Viewbox { Child = clock, StretchDirection = StretchDirection.DownOnly }, "时间和日期", "日历")
-            : BuildDockCommandButton(clock, "时间和日期", "日历");
+            : BuildDockCommandButton(clock, "时间和日期", "日历", besideApps: false);
         button.Click += (_, _) => OpenCalendar(button);
         if (vertical)
         {

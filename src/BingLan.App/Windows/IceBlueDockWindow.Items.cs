@@ -336,7 +336,9 @@ public partial class IceBlueDockWindow
         return frame;
     }
 
-    private Button BuildDockCommandButton(FrameworkElement glyph, string name, string toolTip)
+    /// <param name="besideApps">Lines the glyph up with app icons, which sit off centre to leave
+    /// room for their running dot. Buttons among the widgets are centred in the Dock like them.</param>
+    private Button BuildDockCommandButton(FrameworkElement glyph, string name, string toolTip, bool besideApps = true)
     {
         var size = _effectiveIconSize * 0.72;
         var icon = new Viewbox
@@ -357,7 +359,11 @@ public partial class IceBlueDockWindow
         {
             Orientation = vertical ? Orientation.Horizontal : Orientation.Vertical
         };
-        if (edge == DockEdge.Left)
+        if (!besideApps)
+        {
+            content.Children.Add(iconSlot);
+        }
+        else if (edge == DockEdge.Left)
         {
             content.Children.Add(new Border { Width = 7, Visibility = Visibility.Hidden });
             content.Children.Add(iconSlot);
