@@ -169,6 +169,12 @@ internal static class Program
             failures.ForEach(Console.Error.WriteLine);
             return failures.Count == 0 ? 0 : 1;
         }
+        if (Environment.GetCommandLineArgs().Contains("--frosted-card-tests"))
+        {
+            Run("磨砂卡片底图跟随位置并可退回半透明", FrostedCardTests.Run, failures);
+            failures.ForEach(Console.Error.WriteLine);
+            return failures.Count == 0 ? 0 : 1;
+        }
         if (Environment.GetCommandLineArgs().Contains("--multi-screen-tests"))
         {
             Run("多屏档案、旧档迁移、混合缩放和拓扑恢复", () => MultiScreenUiTests.Run(ShowAndPump, Pump), failures);
@@ -278,6 +284,7 @@ internal static class Program
         Run("今日待办字体覆盖列表、周历、当日浮层与编辑窗", TestTodoFontFamily, failures);
         Run("今日待办字号缩放与字体跟随设置页", TestTodoFontScaleFollowsSetting, failures);
         Run("周历与底部统计跟随文字颜色，当日浮层保持固定配色", TestTodoTextColorFollowsAppearance, failures);
+        Run("磨砂卡片底图跟随位置并可退回半透明", FrostedCardTests.Run, failures);
         Run("新建与启动时待办卡立即使用组件外观", TestTodoTakesComponentLookOnCreate, failures);
         Run("组件设置隐藏不生效的信息密度与字体选项", TestComponentEditorHidesUnusedOptions, failures);
         Run("逐像素透明 HWND 与单一可调圆角", TestUnifiedCornerAndSettings, failures);
@@ -5314,6 +5321,8 @@ internal static class Program
             {
                 appState.DesktopExperience.GetComponent(kind).IsVisible = false;
             }
+            // The colour is read from the backing brush, which the frosted backing replaces with a picture.
+            appState.Style.CardBacking = CardBacking.Translucent;
             var todoComponent = appState.DesktopExperience.GetComponent(DesktopComponentKind.Todo);
             todoComponent.IsVisible = true;
             todoComponent.Appearance.TextColor = "#FFFFFF";
@@ -6376,7 +6385,7 @@ internal static class Program
             Require<CheckBox>(window, "OpenSettingsCheckBox").IsChecked = true;
             next.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
             Pump();
-            Assert(preset == DesktopLayoutPreset.TransparentApple && glass == GlassMode.Light && mode == DesktopMode.AppleStyle,
+            Assert(preset == DesktopLayoutPreset.Snow && glass == GlassMode.Light && mode == DesktopMode.AppleStyle,
                 "完成首次引导应应用默认方案、对应布局与材质");
             Assert(greeting == "新称呼", "完成时应保存去除空白后的称呼");
             Assert(pinned is { Count: 1 } && pinned[0] == app && downloads == Path.GetTempPath(),
