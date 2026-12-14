@@ -412,7 +412,7 @@
 
                     <!-- 作者同款：一键换成演示视频里的桌面，可撤销 -->
                     <local:SettingsGroup Margin="0,12,0,0">
-                        <local:SettingsRow x:Name="AuthorLookRow" Header="作者同款" Description="换成演示视频里的通透桌面。保留你的应用、待办和文件，可随时撤销"
+                        <local:SettingsRow x:Name="AuthorLookRow" Header="作者同款" Description="换成演示视频里的通透桌面，并把桌面文件归进收纳盒。不移动原文件，可随时撤销"
                                            local:SettingsSearch.Keywords="作者 同款 视频 一键 通透 小雨">
                             <StackPanel Orientation="Horizontal">
                                 <CheckBox x:Name="AuthorLookTaskbarCheckBox" VerticalAlignment="Center" IsChecked="True" Content="隐藏任务栏"/>

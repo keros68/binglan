@@ -410,6 +410,8 @@ public static class AuthorLookRules
             {
                 Title = title,
                 DesktopCategory = category,
+                // Folders have no box of their own in this look.
+                CollectFolders = category == DesktopGroupCategory.Files,
                 IsCollapsed = true,
                 Appearance = Copy(appearance),
                 Placement = placement

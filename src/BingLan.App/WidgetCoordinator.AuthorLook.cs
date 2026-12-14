@@ -1,6 +1,7 @@
 using BingLan.App.Services;
 using BingLan.App.Windows;
 using BingLan.Core.Models;
+using BingLan.Core.Services;
 
 namespace BingLan.App;
 
@@ -27,7 +28,49 @@ public sealed partial class WidgetCoordinator
             await SetCleanDesktopAsync(true);
         }
         await ApplyUntilWorkAreaSettlesAsync(applyNow: true, () => ApplyAuthorLook(hideTaskbar, hadBoxes, iconsHiddenBefore));
-        return "已应用作者同款，原设置已备份";
+        var filed = await FillAddedBoxesAsync();
+        return filed > 0
+            ? $"已应用作者同款，{filed} 个桌面项目已归类，原文件没有移动；原设置已备份"
+            : "已应用作者同款，原设置已备份";
+    }
+
+    /// <summary>
+    /// Files what is on the desktop into the two boxes the look added. Only paths are recorded, the
+    /// user's own boxes get nothing, and undoing takes the boxes away with what they list.
+    /// </summary>
+    private async Task<int> FillAddedBoxesAsync()
+    {
+        if (_isExiting || _isOrganizingDesktop || _state.BeforeAuthorLook is not { AddedBoxes.Count: > 0 } look)
+        {
+            return 0;
+        }
+        _isOrganizingDesktop = true;
+        try
+        {
+            var boxes = ScreenProfileAccessor.FilterPrimaryFileBoxes(_state.FileBoxes);
+            var claimed = FileMappingService.ClaimedPaths(_state.FileBoxes);
+            var distribution = await Task.Run(() =>
+                FileMappingService.Distribute(CollectImportableDesktopEntries(), boxes, claimed));
+            var filed = 0;
+            foreach (var (boxId, paths) in distribution.ByBox.Where(entry => look.AddedBoxes.Contains(entry.Key)))
+            {
+                if (!_isExiting && FindPrimaryFileBoxWindow(boxId) is { } window)
+                {
+                    filed += await window.AddMappingsToBoxAsync(boxId, paths);
+                }
+            }
+            SaveNow();
+            return filed;
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            StartupLog.Write($"作者同款归类桌面项目失败：{ex.GetType().Name}: {ex.Message}");
+            return 0;
+        }
+        finally
+        {
+            _isOrganizingDesktop = false;
+        }
     }
 
     private void ApplyAuthorLook(bool hideTaskbar, HashSet<Guid> hadBoxes, bool iconsHiddenBefore)
@@ -108,6 +151,10 @@ public sealed partial class WidgetCoordinator
         // The Dock and the top bar are new since the first time and take the look over as well.
         await ApplyUntilWorkAreaSettlesAsync(
             applyNow: useAuthorLook || System.Windows.SystemParameters.WorkArea != placedFor, apply);
+        if (useAuthorLook)
+        {
+            await FillAddedBoxesAsync();
+        }
     }
 
     // Reserving an edge or hiding the taskbar changes the work area a moment later, so the layout is

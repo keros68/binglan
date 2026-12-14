@@ -59,6 +59,14 @@ internal static class AuthorLookWindowTests
             Check((own.Left + own.ActualWidth <= clock.Left || own.Left >= clock.Left + clock.Width || own.Top >= clock.Top + clock.Height) && own.WidgetAppearance.BackgroundOpacity <= 0.06,
                 $"默认收纳盒不应压住时间，实际 {own.Left:0},{own.Top:0} {own.ActualWidth:0}x{own.ActualHeight:0}");
 
+            // 桌面项目只归进新加的两个盒子，不动用户自己的收纳盒。
+            var desktop = ((IReadOnlyList<string>)typeof(WidgetCoordinator)
+                .GetMethod("CollectImportableDesktopEntries", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, [])!).Count;
+            var added = state.FileBoxes.Where(box => state.BeforeAuthorLook!.AddedBoxes.Contains(box.Id)).ToList();
+            int Filed() => added.Sum(box => box.Items.Count);
+            for (var i = 0; i < 100 && Filed() < desktop; i++) Wait(100);
+            Check(Filed() == desktop, $"桌面项目应全部归类，桌面 {desktop} 项，归类 {Filed()} 项");
+
             var ownBefore = state.BeforeAuthorLook!.Boxes.Single(box => box.Id == own.State.Id).Placement.Left;
             var undo = (Task<string>)typeof(WidgetCoordinator).GetMethod("UndoAuthorLookAsync", Hidden)!.Invoke(coordinator, [])!;
             while (!undo.IsCompleted) Wait(50);
