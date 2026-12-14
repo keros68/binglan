@@ -179,6 +179,7 @@ internal static class Program
         {
             Run("首次引导完成后每种卡片只有一张", FirstRunCardsTests.Run, failures);
             Run("作者同款应用与撤销", AuthorLookWindowTests.Run, failures);
+            Run("展开待办时隐藏被盖住的卡片", TodoUnfoldTests.Run, failures);
             failures.ForEach(Console.Error.WriteLine);
             return failures.Count == 0 ? 0 : 1;
         }
@@ -300,6 +301,7 @@ internal static class Program
         Run("磨砂卡片底图跟随位置并可退回半透明", FrostedCardTests.Run, failures);
         Run("首次引导完成后每种卡片只有一张", FirstRunCardsTests.Run, failures);
         Run("作者同款应用与撤销", AuthorLookWindowTests.Run, failures);
+        Run("展开待办时隐藏被盖住的卡片", TodoUnfoldTests.Run, failures);
         Run("新建与启动时待办卡立即使用组件外观", TestTodoTakesComponentLookOnCreate, failures);
         Run("组件设置隐藏不生效的信息密度与字体选项", TestComponentEditorHidesUnusedOptions, failures);
         Run("逐像素透明 HWND 与单一可调圆角", TestUnifiedCornerAndSettings, failures);

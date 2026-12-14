@@ -406,8 +406,15 @@ public partial class TodoWidgetWindow : WidgetWindowBase
     private void CollapseButton_Click(object sender, RoutedEventArgs e)
     {
         SetCollapsed(!State.IsCollapsed, animate: true);
+        UnfoldedAt = State.IsCollapsed ? null : System.Diagnostics.Stopwatch.GetTimestamp();
         NotifyStateChanged();
     }
+
+    /// <summary>
+    /// When the user last unfolded the card, or null. Only then does it hide the cards it opens over:
+    /// a to-do card that simply stays open may share its place with another card on purpose.
+    /// </summary>
+    internal long? UnfoldedAt { get; private set; }
 
     private UIElement[] FoldBodyElements() =>
         TodoLayout.Children.OfType<FrameworkElement>()

@@ -102,7 +102,12 @@ public sealed partial class WidgetCoordinator
     }
 
     private bool AnyFoldInFlight() =>
-        _windows.OfType<FileBoxWindow>().Any(box => box.IsFoldAnimating && box.IsLoaded);
+        _windows.Any(window => window.IsLoaded && window switch
+        {
+            FileBoxWindow box => box.IsFoldAnimating,
+            TodoWidgetWindow todo => todo.IsFoldAnimating,
+            _ => false
+        });
 
     // 用户在收纳盒里点“删除到回收站”并同意开启后调用；与设置页的开关是同一项。
     private void EnableFileBoxDeleteOriginals()
@@ -237,13 +242,6 @@ public sealed partial class WidgetCoordinator
         try
         {
             var boxes = _windows.OfType<FileBoxWindow>().ToList();
-            if (boxes.Count == 0)
-            {
-                // The last box is gone; ensure no card remains occluded.
-                ApplyCardOcclusion(boxes);
-                return;
-            }
-
             var entries = new List<FileBoxOverlapEntry>(boxes.Count);
             foreach (var box in boxes)
             {
@@ -253,13 +251,15 @@ public sealed partial class WidgetCoordinator
                 }
             }
 
+            var todos = UnfoldedTodos(entries);
+            entries.AddRange(todos.Select(todo => todo.Entry));
             var occludedIds = FileBoxOverlapRules.ResolveOccludedBoxIds(entries);
             foreach (var box in boxes)
             {
                 box.SetOccludedByExpandedBox(occludedIds.Contains(box.State.Id));
             }
 
-            ApplyCardOcclusion(boxes);
+            ApplyCardOcclusion(boxes, todos);
         }
         finally
         {
@@ -268,16 +268,49 @@ public sealed partial class WidgetCoordinator
     }
 
     /// <summary>
+    /// The to-do cards the user has unfolded over their neighbours. One that a more recently opened
+    /// file box covers is left out: that box hides it, so it must not hide the box in turn.
+    /// </summary>
+    private List<(TodoWidgetWindow Window, FileBoxOverlapEntry Entry)> UnfoldedTodos(List<FileBoxOverlapEntry> boxes)
+    {
+        var result = new List<(TodoWidgetWindow, FileBoxOverlapEntry)>();
+        foreach (var todo in _windows.OfType<TodoWidgetWindow>())
+        {
+            if (todo.UnfoldedAt is not { } unfolded
+                || todo.State.IsCollapsed
+                || !todo.IsVisible
+                || !todo.IsLoaded
+                || todo.IsDraggingOrResizing
+                || todo.WindowHandle == 0
+                || !BingLan.App.Interop.DockNativeMethods.GetWindowRect(todo.WindowHandle, out var rect))
+            {
+                continue;
+            }
+            var bounds = new BingLan.Core.Dock.PixelRect(rect.Left, rect.Top, rect.Right, rect.Bottom);
+            var dpi = System.Windows.Media.VisualTreeHelper.GetDpi(todo);
+            if (!bounds.HasArea || boxes.Any(box => box.IsEligibleOccluder && box.RecencyOrder > unfolded
+                && WidgetOcclusionRules.IsCoveredByExpandedBox(box.Bounds, bounds, dpi.DpiScaleX, dpi.DpiScaleY)))
+            {
+                continue;
+            }
+            result.Add((todo, new FileBoxOverlapEntry(todo.State.Id, todo.State.ScreenKey, bounds, dpi.DpiScaleX, dpi.DpiScaleY,
+                IsCollapsed: false, IsEligibleOccluder: true, IsEligibleTarget: false, RecencyOrder: unfolded)));
+        }
+        return result;
+    }
+
+    /// <summary>
     /// Temporarily hides non-file-box desktop cards (weather, quick entry, notes, todos) that an
-    /// expanded, visible file box covers by at least half their area, while keeping actively
+    /// expanded, visible file box or a to-do card the user has unfolded covers by at least half their area, while keeping actively
     /// dragged, focused, or selected cards visible.
     /// Desktop cards are pinned via KeepOnDesktopLayer (HWND_BOTTOM), so clicking or dragging a
     /// file box sinks it behind static sibling cards in Win32 z-order; match FileBoxOverlapRules
     /// by using geometric coverage plus interaction state rather than raw z-order.
     /// </summary>
-    private void ApplyCardOcclusion(IReadOnlyList<FileBoxWindow> boxes)
+    private void ApplyCardOcclusion(
+        IReadOnlyList<FileBoxWindow> boxes, IReadOnlyList<(TodoWidgetWindow Window, FileBoxOverlapEntry Entry)> todos)
     {
-        var occluders = new List<(BingLan.Core.Dock.PixelRect Bounds, FileBoxWindow Box)>(boxes.Count);
+        var occluders = new List<(BingLan.Core.Dock.PixelRect Bounds, WidgetWindowBase Card)>(boxes.Count + todos.Count);
         foreach (var box in boxes)
         {
             if (box.State.IsCollapsed
@@ -306,6 +339,7 @@ public sealed partial class WidgetCoordinator
         {
             box.ApplyIconOcclusion(occluderBounds);
         }
+        occluders.AddRange(todos.Select(todo => (todo.Entry.Bounds, (WidgetWindowBase)todo.Window)));
 
         foreach (var window in _windows)
         {
@@ -329,7 +363,7 @@ public sealed partial class WidgetCoordinator
             var target = new BingLan.Core.Dock.PixelRect(targetRect.Left, targetRect.Top, targetRect.Right, targetRect.Bottom);
             var dpi = System.Windows.Media.VisualTreeHelper.GetDpi(window);
             var covered = occluders.Any(occluder =>
-                WidgetOcclusionRules.IsCoveredByExpandedBox(
+                !ReferenceEquals(occluder.Card, window) && WidgetOcclusionRules.IsCoveredByExpandedBox(
                     occluder.Bounds,
                     target,
                     dpi.DpiScaleX,

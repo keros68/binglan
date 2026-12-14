@@ -3,8 +3,8 @@ using BingLan.Core.Dock;
 namespace BingLan.Core.Models;
 
 /// <summary>
-/// Pure rules for hiding a card that an expanded file box visually covers.
-/// Only the expanded box is an occluder: a weather card or a note never hides a neighbour.
+/// Pure rules for hiding a card that an expanded file box, or a to-do card the user has just
+/// unfolded, visually covers. A weather card or a note never hides a neighbour.
 /// </summary>
 public static class WidgetOcclusionRules
 {
