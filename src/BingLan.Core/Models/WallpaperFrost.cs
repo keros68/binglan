@@ -27,6 +27,9 @@ public sealed class WallpaperFrost
     private const double Saturation = 1.2d;
     private const double MaximumTintOpacity = 0.85d;
 
+    // Above the 4.5 normal text needs, so the dimmer secondary text on the same card stays readable too.
+    private const double TargetTextContrast = 6.5d;
+
     /// <summary>The blur already hides clutter, so frosted cards need less of their colour than translucent ones.</summary>
     private const double TintShare = 0.65d;
 
@@ -175,7 +178,7 @@ public sealed class WallpaperFrost
         var start = Math.Clamp(opacity, 0d, 1d);
         var best = start;
         var bestContrast = Contrast(start);
-        for (var value = start; bestContrast < ColorContrastRules.MinimumNormalTextContrast && value < MaximumTintOpacity;)
+        for (var value = start; bestContrast < TargetTextContrast && value < MaximumTintOpacity;)
         {
             value = Math.Min(MaximumTintOpacity, value + 0.03d);
             var contrast = Contrast(value);

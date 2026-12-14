@@ -2940,7 +2940,11 @@
                             </local:SettingsRow>
                             <TextBlock x:Name="UninstallStatusText" Margin="18,4,18,8" Style="{StaticResource CaptionStyle}"
                                        AutomationProperties.LiveSetting="Polite" Visibility="Collapsed"/>
-                            <local:SettingsRow Header="官网与开源仓库" Description="binglan.win&#10;github.com/keros68/binglan"
+                            <local:SettingsRow x:Name="AuthorRow" Header="作者" Description="小雨的 AI 小灶（全网同名）。觉得好用，欢迎在 GitHub 点个星"
+                                               local:SettingsSearch.Keywords="抖音 小雨 关注 点星 Star 支持">
+                                <Button Content="去 GitHub 点星" AutomationProperties.Name="打开 GitHub 仓库点星" Click="OpenRepository_Click"/>
+                            </local:SettingsRow>
+                            <local:SettingsRow Header="官网与源代码" Description="binglan.win&#10;github.com/keros68/binglan"
                                                local:SettingsSearch.Keywords="官网 主页 仓库 GitHub 关于 keros68">
                                 <StackPanel Orientation="Horizontal">
                                     <Button Content="打开官网" AutomationProperties.Name="打开冰蓝桌面官方网站" Click="OpenWebsite_Click"/>
