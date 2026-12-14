@@ -332,6 +332,9 @@ public static class AuthorLookRules
         var clock = plan[DesktopComponentKind.TimeDate].Placement;
         // On a short screen nothing fits under the weather; the next best place is under the clock.
         var slot = (weather.IsShown ? Under(weather.Placement) : null) ?? Under(clock);
+        // The spectrum is the first to go when there is too little room.
+        var dropsSpectrum = slot is null;
+        slot ??= Under(clock, besidesSpectrum: true);
         foreach (var box in RootBoxes(state).Where(box => !state.BeforeAuthorLook!.AddedBoxes.Contains(box.Id)).ToList())
         {
             Write(box.Appearance, JsonSerializer.SerializeToNode(todo.Appearance)!.AsObject());
@@ -344,6 +347,10 @@ public static class AuthorLookRules
                 continue;
             }
             state.BeforeAuthorLook!.MovedBox = box.Id;
+            if (dropsSpectrum)
+            {
+                state.DesktopExperience.GetComponent(DesktopComponentKind.AudioVisualizer).IsVisible = false;
+            }
             var component = new DesktopComponentState { Placement = box.Placement };
             BingLan.Core.Dock.DisplayLayoutRules.ApplyPresetPlacement(component, slot, layoutKey);
             box.Placement = component.Placement;
@@ -351,10 +358,12 @@ public static class AuthorLookRules
         }
 
         // The room below a card, down to the next one; null when too low for a box.
-        WindowPlacement? Under(WindowPlacement card)
+        WindowPlacement? Under(WindowPlacement card, bool besidesSpectrum = false)
         {
             var place = new WindowPlacement { Left = card.Left, Top = card.Top + card.Height + CardGap, Width = Math.Min(card.Width, 366d) };
-            var end = plan.Values
+            var end = plan
+                .Where(entry => !besidesSpectrum || entry.Key != DesktopComponentKind.AudioVisualizer)
+                .Select(entry => entry.Value)
                 .Where(other => other.IsShown && other.Placement.Top + other.Placement.Height > place.Top
                     && other.Placement.Left < place.Left + place.Width && place.Left < other.Placement.Left + other.Placement.Width)
                 .Select(other => other.Placement.Top)
