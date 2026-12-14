@@ -434,7 +434,9 @@ public sealed partial class WidgetCoordinator
     {
         DesktopExperienceRules.Normalize(experience);
         _state.DesktopExperience = experience;
-        if (!CanPresentRootWidgets)
+        // Until the cards have been restored at startup, only the settings change: a card opened
+        // here would be opened a second time by the restore.
+        if (!CanPresentRootWidgets || !_cardRuntimeStarted)
         {
             return;
         }
