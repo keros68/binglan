@@ -78,6 +78,9 @@ internal static class SnowLayoutTests
         Check(weather.IsVisible && weather.Tile == CardTile.Standard && performance.Tile == CardTile.Standard
             && !time.KeepHorizontallyCentered && !experience.GetComponent(DesktopComponentKind.Greeting).IsVisible,
             "晴雪应打开卡片、设为格子尺寸并收起问候语");
+        Check(CardTileRules.StyleName(time.Kind, CardTile.Standard, time.TileStyle) == "大数字与今日进度"
+            && CardTileRules.StyleName(weather.Kind, CardTile.Standard, weather.TileStyle) == "逐小时"
+            && CardTileRules.StyleName(performance.Kind, CardTile.Standard, performance.TileStyle) == "细条", "晴雪应使用选定的样式");
         performance.TileStyle = 2;
         Apply(DesktopLayoutPreset.Snow);
         Check(performance.TileStyle == 2, "重新应用晴雪应保留用户选的样式");

@@ -1,7 +1,8 @@
 namespace BingLan.Core.Models;
 
-/// <summary>One card of the snow layout: where it goes, its grid size, and whether it fits this screen.</summary>
-public sealed record SnowCard(DesktopComponentKind Kind, WindowPlacement Placement, CardTile? Tile, bool IsShown);
+/// <summary>One card of the snow layout: where it goes, its grid size and style, and whether it fits this screen.</summary>
+public sealed record SnowCard(
+    DesktopComponentKind Kind, WindowPlacement Placement, CardTile? Tile, bool IsShown, int TileStyle = 0);
 
 /// <summary>A card's switch and tile from before the snow layout, so another layout can bring them back.</summary>
 public sealed class SnowRestoreEntry
@@ -22,6 +23,11 @@ public sealed class SnowRestoreEntry
 public static class SnowLayoutRules
 {
     public const double EdgeMargin = 24d;
+
+    // Styles of the two-cell cards: large digits with the day's progress, hourly weather, thin bars.
+    private const int WideTimeStyle = 6;
+    private const int WideWeatherStyle = 2;
+    private const int WidePerformanceStyle = 1;
 
     private static readonly DesktopComponentKind[] ManagedKinds =
     [
@@ -57,14 +63,14 @@ public static class SnowLayoutRules
 
         var cards = new List<SnowCard>
         {
-            new(DesktopComponentKind.TimeDate, At(x, y, columnWidth, cell), CardTile.Standard, true)
+            new(DesktopComponentKind.TimeDate, At(x, y, columnWidth, cell), CardTile.Standard, true, WideTimeStyle)
         };
         y += cell + gap;
         if (full)
         {
-            cards.Add(new(DesktopComponentKind.Weather, At(x, y, columnWidth, cell), CardTile.Standard, true));
+            cards.Add(new(DesktopComponentKind.Weather, At(x, y, columnWidth, cell), CardTile.Standard, true, WideWeatherStyle));
             y += cell + gap;
-            cards.Add(new(DesktopComponentKind.Performance, At(x, y, columnWidth, cell), CardTile.Standard, true));
+            cards.Add(new(DesktopComponentKind.Performance, At(x, y, columnWidth, cell), CardTile.Standard, true, WidePerformanceStyle));
         }
         else
         {
@@ -134,6 +140,7 @@ public static class SnowLayoutRules
             if (card.Tile is { } tile && component.Tile != tile)
             {
                 CardTileRules.SetTile(component, tile, clockLayout);
+                component.TileStyle = CardTileRules.CoerceStyle(component.Kind, tile, card.TileStyle);
             }
             if (experience.BeforeSnow!.FirstOrDefault(entry => entry.Kind == card.Kind) is { } saved)
             {
