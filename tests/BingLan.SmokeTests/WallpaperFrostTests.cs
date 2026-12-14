@@ -34,7 +34,7 @@ internal static class WallpaperFrostTests
         Check(Pixel(off).B > 150, "卡片超出屏幕的部分应沿用边缘颜色");
 
         var solid = WallpaperFrost.Create(null, 0, 0, 1d, WallpaperFit.Fill, 800, 400, (0, 0, 800, 400), (10, 120, 30));
-        var plain = Pixel(solid.Crop(0, 0, 200, 100, "#FFFFFF", 0d, "#000000"));
+        var plain = Pixel(solid.Crop(0, 0, 200, 100, "#FFFFFF", 0d, "#FFFFFF"));
         Check(Math.Abs(plain.G - 120) < 30 && plain.G > plain.R && plain.G > plain.B, "纯色桌面应使用背景色");
 
         // 白底深字落在黑壁纸上：提高底色浓度直到看得清；白底白字无法靠白色补救，保持用户的浓度。
