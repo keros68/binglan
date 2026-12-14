@@ -62,6 +62,9 @@ public sealed partial class WidgetCoordinator
 
     private Task _shellModules = Task.CompletedTask;
 
+    // Completes once the top bar and the Dock are up; the taskbar can take several seconds longer.
+    private readonly TaskCompletionSource _barsApplied = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
     private void StartDesktopRuntime()
     {
         if (_desktopRuntimeStarted)
@@ -237,6 +240,7 @@ public sealed partial class WidgetCoordinator
         RunShellStep("顶端信息条", _topBar.Apply);
         RunShellStep("Dock ", _dock.Apply);
         RefreshInformationCardVisibility();
+        _barsApplied.TrySetResult();
         // A bar-only desktop has no information card whose load would start the shared
         // sampler, so the bar brings it up itself here.
         RunShellStep("共享采样", UpdateSamplingMode);

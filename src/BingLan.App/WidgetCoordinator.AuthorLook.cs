@@ -62,7 +62,8 @@ public sealed partial class WidgetCoordinator
     private async Task FinishFirstLayoutAsync(bool useAuthorLook)
     {
         var placedFor = System.Windows.SystemParameters.WorkArea;
-        await _shellModules;
+        // The whole start also ends this wait, in case it stopped before the bars.
+        await Task.WhenAny(_barsApplied.Task, _shellModules);
         if (_isExiting)
         {
             return;
@@ -87,7 +88,8 @@ public sealed partial class WidgetCoordinator
         {
             apply();
         }
-        for (var quiet = 0; quiet < 3;)
+        // The taskbar may still be on its way out at startup; wait for it, but not for ever.
+        for (int quiet = 0, round = 0; round < 60 && (quiet < 3 || !_shellModules.IsCompleted); round++)
         {
             await Task.Delay(500);
             if (_isExiting || _windows.Any(window => window.IsDraggingOrResizing))
