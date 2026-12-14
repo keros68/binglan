@@ -21,6 +21,8 @@ internal static class OnboardingFlowRulesTests
         Check(!OnboardingFlowRules.ShouldBlockInitialDesktopSurfaces(showOnboarding: false, onboardingCompleted: false),
             "关闭引导的隔离/测试运行不应阻塞桌面启动");
 
+        TestWindows10Notice();
+
         foreach (var current in new bool?[] { true, false, null })
         {
             Check(OnboardingFlowRules.InitialStartupEnabled(true, true, current) == current,
@@ -70,6 +72,31 @@ internal static class OnboardingFlowRulesTests
             "重新运行引导时未改动的方案与材质不应覆盖现有配置");
         Check(OnboardingFlowRules.ShouldApplyChoice(isMandatory: false, DesktopMode.WindowsNative, DesktopMode.AppleStyle),
             "重新运行引导时改选的方案应被应用");
+    }
+
+    private static void TestWindows10Notice()
+    {
+        const int windows10 = 19045;
+        var state = new AppState { OnboardingCompleted = false };
+        Check(!Windows10NoticeRules.ShouldShow(state, windows10), "首次引导完成前不应弹出 Windows 10 提示");
+        state.OnboardingCompleted = true;
+        Check(Windows10NoticeRules.ShouldShow(state, windows10), "Windows 10 用户完成引导或升级后应看到一次提示");
+        Check(!Windows10NoticeRules.ShouldShow(state, 22000) && !Windows10NoticeRules.ShouldShow(state, 26100),
+            "Windows 11 不应弹出 Windows 10 提示");
+
+        var directory = Path.Combine(Path.GetTempPath(), "binglan-win10-notice-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            state.Windows10NoticeAcknowledged = true;
+            new BingLan.Core.Services.LocalStateStore(directory).Save(state);
+            var reloaded = new BingLan.Core.Services.LocalStateStore(directory).Load();
+            Check(reloaded.OnboardingCompleted && !Windows10NoticeRules.ShouldShow(reloaded, windows10),
+                "确认过的 Windows 10 提示重启后不应再出现");
+        }
+        finally
+        {
+            if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        }
     }
 
     private static void Check(bool condition, string message)

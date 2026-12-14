@@ -50,7 +50,7 @@ pwsh -NoProfile -File .\installer\build.ps1 -Version 1.4.1 -FrameworkDependentPo
 
 ## 安装程序行为
 
-- 安装到 `%LOCALAPPDATA%\Programs\BingLan`，不需要管理员权限，不写入 `Program Files` 或 `HKLM`；要求 Windows 11 x64，Windows 10 版本 2004（Build 19041）及以上也可安装，任务栏样式已接入但尚未经 Windows 10 真机验证。
+- 安装到 `%LOCALAPPDATA%\Programs\BingLan`，不需要管理员权限，不写入 `Program Files` 或 `HKLM`；要求 Windows 11 x64，Windows 10 版本 2004（Build 19041）及以上也可安装，但未经完整测试，不再专门适配。
 - 在开始菜单添加“冰蓝桌面”；桌面快捷方式为可选项，默认不勾选。
 - “登录 Windows 时启动冰蓝桌面”默认勾选。启动项写入受限时，安装继续，首次安装完成页提示在「通用设置 → 常规」重试。程序目录仍需当前用户有写入权限。卸载时仅删除指向本安装位置的启动项。
 - 安装目录附带面向用户的 `使用说明.md`，开始菜单提供“冰蓝桌面使用说明”入口。

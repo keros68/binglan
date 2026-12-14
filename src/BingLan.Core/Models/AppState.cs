@@ -88,6 +88,12 @@ public sealed class AppState
     public bool FileBoxAutoCollectHintShown { get; set; }
 
     /// <summary>
+    /// Set once the user has closed the note that Windows 10 is not specifically supported.
+    /// Machine-local, never exported into themes.
+    /// </summary>
+    public bool Windows10NoticeAcknowledged { get; set; }
+
+    /// <summary>
     /// Whether file boxes offer moving an item's original to the Recycle Bin. Off by
     /// default; while off a box only ever removes its mappings and never touches files.
     /// </summary>

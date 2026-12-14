@@ -93,6 +93,8 @@ internal static class MultiScreenUiTests
             TestThreePhysicalScreensKeepOwnership(pump);
             ForgetDisplayState();
             TestLegacyRootRequiresExplicitBinding(pump);
+            ForgetDisplayState();
+            TestWindows10NoticeShowsOnce(pump);
         }
         finally
         {
@@ -1927,6 +1929,64 @@ internal static class MultiScreenUiTests
             coordinator.Dispose();
             pump();
             try { Directory.Delete(temp, recursive: true); } catch { }
+        }
+    }
+
+    private static void TestWindows10NoticeShowsOnce(Action pump)
+    {
+        const int windows10 = 19045;
+        var temp = Path.Combine(Path.GetTempPath(), "binglan-win10-notice-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(temp);
+        var seed = LocalStateStore.CreateDefault();
+        seed.OnboardingCompleted = true;
+        new LocalStateStore(temp).Save(seed);
+        try
+        {
+            RunCoordinator(coordinator =>
+            {
+                coordinator.ShowWindows10NoticeIfNeeded(26100);
+                Check(coordinator.OpenWindows10NoticeWindow is null, "Windows 11 不应弹出 Windows 10 提示");
+                coordinator.ShowWindows10NoticeIfNeeded(windows10);
+                pump();
+                Check(coordinator.OpenWindows10NoticeWindow is { IsVisible: true, Topmost: false, ActualHeight: > 100 },
+                    "Windows 10 应弹出不置顶的提示窗口");
+            });
+            Check(!new LocalStateStore(temp).Load().Windows10NoticeAcknowledged, "未点击就退出时不应记为已确认");
+
+            RunCoordinator(coordinator =>
+            {
+                coordinator.ShowWindows10NoticeIfNeeded(windows10);
+                pump();
+                var window = coordinator.OpenWindows10NoticeWindow;
+                Check(window is not null, "未确认的提示下次启动应再次出现");
+                ((System.Windows.Controls.Button)window!.FindName("AcknowledgeButton"))
+                    .RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                pump();
+                coordinator.ShowWindows10NoticeIfNeeded(windows10);
+                Check(!window.IsVisible && coordinator.OpenWindows10NoticeWindow is null, "点击“知道了”后不应再次弹出");
+            });
+            Check(new LocalStateStore(temp).Load().Windows10NoticeAcknowledged, "点击“知道了”后应保存确认状态");
+        }
+        finally
+        {
+            try { Directory.Delete(temp, recursive: true); } catch { }
+        }
+
+        void RunCoordinator(Action<WidgetCoordinator> test)
+        {
+            var coordinator = new WidgetCoordinator(interactiveQa: true, dataDirectory: temp);
+            try
+            {
+                coordinator.Start();
+                pump();
+                test(coordinator);
+            }
+            finally
+            {
+                DisposeCoordinatorWindows(coordinator);
+                coordinator.Dispose();
+                pump();
+            }
         }
     }
 

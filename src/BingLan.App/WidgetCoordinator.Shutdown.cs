@@ -122,6 +122,7 @@ public sealed partial class WidgetCoordinator
             if (_launcherPanel is { IsClosingOrClosed: false } panel) panel.Close();
         });
         RunTeardownStep("WidgetCoordinator.Dispose", "LegacyRootNotice", CloseLegacyRootNoticeWindow);
+        RunTeardownStep("WidgetCoordinator.Dispose", "Windows10Notice", CloseWindows10NoticeWindow);
         RunTeardownStep("WidgetCoordinator.Dispose", "SettingsWindow", () =>
         {
             _settingsWindow?.Close();
@@ -276,6 +277,7 @@ public sealed partial class WidgetCoordinator
                 _saveTimer.Stop();
             });
             RunTeardownStep("WidgetCoordinator.ExitAsync", "LegacyRootNotice", CloseLegacyRootNoticeWindow);
+            RunTeardownStep("WidgetCoordinator.ExitAsync", "Windows10Notice", CloseWindows10NoticeWindow);
             RunTeardownStep("WidgetCoordinator.ExitAsync", "SettingsWindow", () =>
             {
                 _settingsWindow?.Close();
