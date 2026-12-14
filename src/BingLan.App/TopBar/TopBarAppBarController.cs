@@ -175,17 +175,11 @@ internal sealed class TopBarAppBarController : AppBarController
             else if (_reserveWorkArea
                 && !nativeTopTaskbar
                 && !_reserveFallbackLatched
-                && _consecutiveReserveFailures < MaxTransientReserveFailures)
+                && TryScheduleReserveRetry())
             {
-                _consecutiveReserveFailures++;
-                _transientRecovering = true;
                 strip = AppBarReservationState.IsValidStrip(_reservedStrip, _monitor.Bounds, reservePixels, _edge)
                     ? _reservedStrip
                     : DockGeometry.Calculate(hostArea, _edge, Math.Min(reservePixels, hostArea.Height));
-                if (!_reserveRetryTimer.IsEnabled)
-                {
-                    _reserveRetryTimer.Start();
-                }
             }
             else
             {

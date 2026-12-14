@@ -16,7 +16,7 @@ namespace BingLan.App.Dock;
 internal abstract class AppBarController : IDisposable
 {
     private const int ExplorerRecoveryAttemptCount = 5;
-    private protected const int MaxTransientReserveFailures = 3;
+    private const int MaxTransientReserveFailures = 3;
     private static readonly TimeSpan ExplorerRecoveryDelay = TimeSpan.FromMilliseconds(400);
     private static readonly TimeSpan TransientReserveRetryDelay = TimeSpan.FromMilliseconds(400);
     private protected readonly Window _window;
@@ -209,6 +209,23 @@ internal abstract class AppBarController : IDisposable
 
         data = CreateStripData(requested);
         return DockNativeMethods.SHAppBarMessage(DockNativeMethods.AbmQueryPos, ref data) != 0;
+    }
+
+    /// <summary>Keeps the reservation for another attempt; false when the retries are used up.</summary>
+    private protected bool TryScheduleReserveRetry()
+    {
+        if (AppBarReservationState.CountReserveFailure(
+                _consecutiveReserveFailures, _reserveRetryTimer.IsEnabled, MaxTransientReserveFailures) is not { } failures)
+        {
+            return false;
+        }
+        _consecutiveReserveFailures = failures;
+        _transientRecovering = true;
+        if (!_reserveRetryTimer.IsEnabled)
+        {
+            _reserveRetryTimer.Start();
+        }
+        return true;
     }
 
     private protected nint WindowProc(nint hwnd, int message, nint wParam, nint lParam, ref bool handled)

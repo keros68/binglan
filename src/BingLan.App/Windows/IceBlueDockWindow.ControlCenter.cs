@@ -53,7 +53,8 @@ public partial class IceBlueDockWindow
         };
         knob.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "DockRunningDotBrush");
         glyph.Children.Add(knob);
-        var button = BuildDockCommandButton(glyph, "打开冰蓝控制中心", "控制中心");
+        var button = BuildDockCommandButton(glyph, "打开冰蓝控制中心", "控制中心",
+            besideApps: _state.ControlCenterOnLeft);
         AutomationProperties.SetHelpText(button, "WLAN、蓝牙、音量、定时关机等常用开关和系统托盘");
         DockControlCenterPanel.Readings? pressed = null;
         button.PreviewMouseLeftButtonDown += (_, _) =>

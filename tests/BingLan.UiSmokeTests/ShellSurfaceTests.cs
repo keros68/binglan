@@ -370,6 +370,20 @@ internal static class ShellSurfaceTests
                             Assert(panel.Children[leading ? 0 : panel.Children.Count - 1] is Button command
                                 && AutomationProperties.GetName(command) == "打开冰蓝控制中心",
                                 "控制中心应在更新后的 Dock 中保持指定位置");
+                            if (!leading && mode == DockClockDisplayMode.DateOnly)
+                            {
+                                panel.UpdateLayout();
+                                double CrossCenter(FrameworkElement element)
+                                {
+                                    var center = element.TranslatePoint(new Point(element.ActualWidth / 2, element.ActualHeight / 2), panel);
+                                    return DockEdgeRules.IsVertical(edge) ? center.X : center.Y;
+                                }
+                                var date = Descendants(panel).OfType<Button>()
+                                    .Single(button => AutomationProperties.GetName(button).StartsWith("日期：", StringComparison.Ordinal));
+                                var centerGlyph = Descendants(panel.Children[^1]).OfType<Viewbox>().Single();
+                                Assert(Math.Abs(CrossCenter(centerGlyph) - CrossCenter((FrameworkElement)date.Content)) <= 0.5d,
+                                    $"控制中心与日期应在同一条中线上：{edge}，{CrossCenter(centerGlyph):0.##} 与 {CrossCenter((FrameworkElement)date.Content):0.##}");
+                            }
                         }
                     }
                 }
