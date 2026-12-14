@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
 using BingLan.App;
+using BingLan.App.Interop;
 using BingLan.App.Windows;
 using BingLan.Core.Models;
 
@@ -14,6 +15,7 @@ internal static class AuthorLookWindowTests
 
     internal static void Run()
     {
+        var taskbar = ReadTaskbar();
         var directory = Path.Combine(Path.GetTempPath(), $"BingLan-author-look-{Guid.NewGuid():N}");
         Directory.CreateDirectory(directory);
         var coordinator = new WidgetCoordinator(interactiveQa: true, dataDirectory: directory, showOnboarding: true);
@@ -78,6 +80,17 @@ internal static class AuthorLookWindowTests
             Wait(50);
             Directory.Delete(directory, true);
         }
+        // The look hides the taskbar; leaving must give it back exactly as it was.
+        for (var i = 0; i < 60 && ReadTaskbar() != taskbar; i++) Wait(100);
+        Check(ReadTaskbar() == taskbar, $"退出后任务栏和可用区域应恢复原状：{taskbar} → {ReadTaskbar()}");
+    }
+
+    private static string ReadTaskbar()
+    {
+        var data = new TaskbarNativeMethods.AppBarData { Size = (uint)System.Runtime.InteropServices.Marshal.SizeOf<TaskbarNativeMethods.AppBarData>() };
+        var state = TaskbarNativeMethods.SHAppBarMessage(TaskbarNativeMethods.AbmGetState, ref data);
+        var monitor = BingLan.App.Dock.MonitorCatalog.GetAll().First(screen => screen.IsPrimary);
+        return $"状态 {state}，布局 {TaskbarEdgeGuard.GetNativeTaskbarLayout(monitor.Bounds)}，可用区域 {monitor.WorkingArea}";
     }
 
     private static IEnumerable<WidgetWindowBase> Visible() =>
