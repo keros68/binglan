@@ -259,6 +259,8 @@ internal static class Program
             var formatBar = Require<Border>(window, "FormatBar");
             Assert(formatBar.Visibility == Visibility.Collapsed, "正文样式栏默认不应展开");
             var formatToggle = Require<Button>(window, "FormatToggle");
+            // A new window may take the keyboard focus on its own, which selects the note.
+            window.ApplySelection(false);
             Assert(formatToggle.Visibility == Visibility.Collapsed, "未选中便签时不应显示正文样式入口");
             window.ApplySelection(true);
             Pump();
