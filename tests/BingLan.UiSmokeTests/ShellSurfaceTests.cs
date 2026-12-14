@@ -94,6 +94,7 @@ internal static class ShellSurfaceTests
         try
         {
             TestTaskbarLayoutRefresh(dock, pump);
+            TestDockInstanceMenu(dock);
             var flags = BindingFlags.Instance | BindingFlags.NonPublic;
             var reportResult = typeof(IceBlueDockWindow).GetMethod("ReportCommandResult", flags)!;
             var trayResult = WindowCommandResult.TrayRevealFailed("微信");
@@ -711,6 +712,42 @@ internal static class ShellSurfaceTests
             if (kind == RadioNativeInterop.BluetoothKind) Bluetooth = on ? DockRadioState.On : DockRadioState.Off;
             return Task.FromResult(RadioSwitchResult.Done);
         }
+    }
+
+    private static void TestDockInstanceMenu(IceBlueDockWindow dock)
+    {
+        string[] Commands(DockItem item)
+        {
+            var menu = dock.BuildItemMenu(item, item.DisplayName);
+            var rows = (List<Border>)typeof(NonActivatingPopupMenu)
+                .GetField("_itemRows", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(menu)!;
+            return rows.Select(row => AutomationProperties.GetName(row)).ToArray();
+        }
+
+        const string path = @"D:\Apps\Weixin\Weixin.exe";
+        var pin = DockPinRules.CreateFromExecutable(path)!;
+        var pinnedTray = DockItemComposer.Compose([pin], [], runningTrayExecutables: [path]).Single();
+        var unpinnedTray = DockItemComposer.Compose([], [], runningTrayExecutables: [path]).Single();
+        Assert(pinnedTray.IsRunningInBackground && unpinnedTray.TrayApp is not null, "应覆盖固定和未固定的托盘应用");
+        var packaged = new DockPinnedApp { AppUserModelId = "Example_123!App", DisplayName = "示例" };
+        foreach (var item in new[] { pinnedTray, unpinnedTray }.Concat(DockItemComposer.Compose([pin, packaged], [])))
+        {
+            var commands = Commands(item);
+            Assert(commands.Count(command => command == "启动新实例") == 1 && !commands.Contains("关闭窗口"),
+                "应用没有窗口时应可启动新实例，且不显示关闭窗口");
+        }
+
+        var window = new TrackedWindow(1, 100, "微信", null, path, false, false);
+        var single = Commands(DockItemComposer.Compose([pin], WindowGrouping.Group([window])).Single());
+        Assert(single.Count(command => command == "启动新实例") == 1 && single.Contains("关闭窗口"),
+            "单窗口应用应可启动新实例和关闭窗口");
+        var group = WindowGrouping.Group([window, window with { Handle = 2, ProcessId = 101 }]);
+        var multiple = Commands(DockItemComposer.Compose([], group).Single());
+        Assert(multiple.Count(command => command == "启动新实例") == 1 && multiple.Contains("关闭全部 2 个窗口"),
+            "多窗口应用应只有一个启动新实例入口，并保留关闭全部窗口");
+        var file = DockPinRules.CreateFromPath(@"D:\Notes.txt")!;
+        Assert(!Commands(DockItemComposer.Compose([file], []).Single()).Contains("启动新实例"),
+            "固定文件不应显示启动新实例");
     }
 
     private static void TestTaskbarLayoutRefresh(IceBlueDockWindow dock, Action pump)

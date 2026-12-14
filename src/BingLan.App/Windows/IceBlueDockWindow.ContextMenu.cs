@@ -9,31 +9,36 @@ namespace BingLan.App.Windows;
 
 public partial class IceBlueDockWindow
 {
-    private void OpenItemMenu(DockItem item, string name, UIElement? anchor = null)
+    private void OpenItemMenu(DockItem item, string name, UIElement? anchor = null) =>
+        BuildItemMenu(item, name, anchor).IsOpen = true;
+
+    internal NonActivatingPopupMenu BuildItemMenu(DockItem item, string name, UIElement? anchor = null)
     {
         _windowPreview.Close();
         var menu = anchor is null
             ? CreateMenu()
             : CreateMenu(anchor, InwardMenuPlacement(CurrentEdge));
+        if (item.Group is { Windows.Count: > 1 } windowGroup)
+        {
+            foreach (var window in windowGroup.Windows)
+            {
+                var captured = window;
+                menu.AddItem(
+                    string.IsNullOrWhiteSpace(captured.Title) ? name : captured.Title,
+                    () => _ = FocusWindowFromMenuAsync(captured, name));
+            }
+            menu.AddSeparator();
+        }
+
+        var launchPin = item.Pinned ?? DockAppResolver.CreatePin(item, name);
+        if (launchPin is not null
+            && (!string.IsNullOrWhiteSpace(launchPin.ExecutablePath) || !string.IsNullOrWhiteSpace(launchPin.AppUserModelId))
+            && !IsCurrentAppLaunchTarget(launchPin))
+        {
+            menu.AddItem("启动新实例", async () => Report(await WindowCommandService.LaunchAsync(launchPin)));
+        }
         if (item.Group is { } group)
         {
-            if (item.HasMultipleWindows)
-            {
-                foreach (var window in group.Windows)
-                {
-                    var captured = window;
-                    menu.AddItem(
-                        string.IsNullOrWhiteSpace(captured.Title) ? name : captured.Title,
-                        () => _ = FocusWindowFromMenuAsync(captured, name));
-                }
-                menu.AddSeparator();
-            }
-
-            var launchPin = item.Pinned ?? DockAppResolver.CreatePin(item, name);
-            if (launchPin is not null)
-            {
-                menu.AddItem("启动新实例", async () => Report(await WindowCommandService.LaunchAsync(launchPin)));
-            }
             menu.AddItem(
                 item.HasMultipleWindows ? $"关闭全部 {item.WindowCount} 个窗口" : "关闭窗口",
                 () => Report(WindowCommandService.Close(group.Windows.Where(window => IsOnDockMonitor(window.Handle)))));
@@ -104,7 +109,7 @@ public partial class IceBlueDockWindow
                 }
             });
         }
-        else if (DockAppResolver.CreatePin(item, name) is { } pin)
+        else if (launchPin is { } pin)
         {
             menu.AddItem("固定到 Dock", () =>
             {
@@ -122,7 +127,7 @@ public partial class IceBlueDockWindow
             });
         }
         menu.AddItem("Dock 设置…", () => SettingsRequested?.Invoke());
-        menu.IsOpen = true;
+        return menu;
     }
 
     private void OpenSendToFileBoxMenu(string path, UIElement? anchor)
