@@ -4,15 +4,21 @@
 
 # BingLan Desktop
 
-**Manage desktop info cards, to-dos, file groups, a dock, and the taskbar on Windows 11 from one lightweight app.**
+**A messy desktop, tidy and good-looking in one click.** For Windows 11, free for personal use.
 
 [Website & Demo](https://binglan.win) · [Download v1.4.1](https://github.com/keros68/binglan/releases/tag/v1.4.1) · [User Guide (ZH)](docs/USER-GUIDE.md) · [Development (ZH)](docs/DEVELOPMENT.md) · [简体中文](README.md)
 
 </div>
 
 <p align="center">
-  <img src="docs/images/desktop.jpg" alt="BingLan Desktop 1.0: top bar, folded file groups and to-dos, clock, performance and weather cards, peripheral battery strip, and dock">
+  <img src="docs/images/before-after.webp" width="860" alt="The same desktop before and after: scattered icons filed into boxes, with the clock, weather, performance, spectrum and dock in place">
 </p>
+
+- **One click**: apply the author's look under "桌面方案". Desktop files and apps are filed into boxes, and the cards, top bar and dock fall into place.
+- **Originals stay put**: boxes only record paths. Settings are backed up first, and one click undoes the change.
+- **Restored on exit**: no administrator rights needed; the taskbar and desktop icons come back when the app exits.
+
+The picture shows the real interface with sample files.
 
 BingLan Desktop (冰蓝桌面) is a .NET 10 / WPF app that provides desktop cards, file groups, a dock, and taskbar styling in one process with one settings window. Core features need no administrator rights, and the taskbar and desktop icons are restored on exit. Demo and mirror downloads: **[binglan.win](https://binglan.win)**.
 

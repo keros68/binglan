@@ -399,13 +399,114 @@ code {
   object-fit: contain;
 }
 
+/* 整理前后：两张图叠放，滑块决定“整理后”从左边铺开多少 */
+.compare {
+  --cut: 50%;
+  position: relative;
+  aspect-ratio: 16 / 10;
+  align-self: start;
+  cursor: ew-resize;
+  touch-action: pan-y;
+  user-select: none;
+}
+
+.compare:hover {
+  transform: none;
+  box-shadow: var(--shadow);
+}
+
+.compare.showcase-frame img {
+  object-fit: cover;
+}
+
+.compare-after {
+  position: absolute;
+  inset: 8px;
+  border-radius: 13px;
+  overflow: hidden;
+  clip-path: inset(0 calc(100% - var(--cut)) 0 0);
+}
+
+.compare-handle {
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  left: calc(8px + (100% - 16px) * var(--cut-ratio, 0.5));
+  width: 2px;
+  margin-left: -1px;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgba(20, 45, 70, 0.14);
+  pointer-events: none;
+}
+
+.compare-handle::after {
+  content: "‹ ›";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: #fff;
+  color: var(--accent);
+  font-size: 1.1rem;
+  font-weight: 600;
+  line-height: 1;
+  box-shadow: 0 4px 14px rgba(20, 45, 70, 0.28);
+}
+
+.compare-tag {
+  position: absolute;
+  bottom: 13%;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(12, 28, 48, 0.74);
+  color: #fff;
+  font-size: 0.8rem;
+  font-weight: 600;
+  pointer-events: none;
+  transition: opacity 0.16s ease;
+}
+
+.compare-tag-after {
+  left: 24px;
+}
+
+.compare-tag-before {
+  right: 24px;
+}
+
+.compare-range {
+  position: absolute;
+  inset: 8px;
+  width: calc(100% - 16px);
+  height: calc(100% - 16px);
+  margin: 0;
+  opacity: 0;
+  cursor: ew-resize;
+}
+
+.compare:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.compare-note {
+  font-size: 0.8rem;
+  color: var(--ink-muted);
+}
+
 .showcase-bar {
   grid-column: 2;
   grid-row: 2;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 8px 12px;
 }
 
 .study-controls {
@@ -417,6 +518,7 @@ code {
 }
 
 .study-tab {
+  white-space: nowrap;
   border: 0;
   background: transparent;
   color: var(--ink-muted);

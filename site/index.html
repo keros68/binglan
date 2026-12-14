@@ -3,17 +3,17 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>冰蓝桌面 — Windows 11 轻量桌面伴侣</title>
-  <meta name="description" content="冰蓝桌面基于 .NET 10 与 WPF，在一个轻量应用里统一管理 Windows 11 桌面信息、待办周历、文件收纳盒、Dock、顶部信息条与任务栏外观。">
+  <title>冰蓝桌面 — 乱桌面，一键变整洁好看</title>
+  <meta name="description" content="冰蓝桌面是 Windows 11 免费桌面整理与美化软件：桌面文件归进收纳盒，时间、天气、待办和 Dock 排列整齐。只记录路径，不移动原文件，可随时撤销。">
   <meta name="theme-color" content="#9CC6E4">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="冰蓝桌面 — Windows 11 轻量桌面伴侣">
-  <meta property="og:description" content="在一个轻量应用里统一管理 Windows 11 桌面信息、待办周历、文件收纳盒、冰蓝 Dock、顶部信息条与任务栏外观。">
+  <meta property="og:title" content="冰蓝桌面 — 乱桌面，一键变整洁好看">
+  <meta property="og:description" content="桌面文件归进收纳盒，时间、天气、待办和 Dock 排列整齐。不移动原文件，可随时撤销。个人使用免费。">
   <meta property="og:url" content="https://binglan.win/">
-  <meta property="og:image" content="https://binglan.win/assets/desktop-poster.jpg">
+  <meta property="og:image" content="https://binglan.win/assets/og-desktop.jpg">
   <link rel="icon" href="assets/favicon.ico?v=20261209" sizes="any">
   <link rel="apple-touch-icon" href="assets/icon.png?v=20261209">
-  <link rel="stylesheet" href="styles.css?v=20261209b">
+  <link rel="stylesheet" href="styles.css?v=20261214">
 </head>
 <body>
   <header class="nav-bar" id="nav-bar">
@@ -53,11 +53,11 @@
             <p class="hero-kicker">
               <span>Windows 11 x64</span>
               <span>·</span>
-              <span>.NET 10 原生</span>
+              <span>个人使用免费</span>
             </p>
-            <h1 class="hero-title">把 Windows 11 桌面<br>收进一个轻量应用</h1>
+            <h1 class="hero-title">乱桌面，<br>一键变整洁好看</h1>
             <p class="hero-desc">
-              桌面信息、待办与农历周历、文件收纳盒、冰蓝 Dock、顶部信息条与任务栏外观，共用一个主进程与设置中心。无需管理员权限，退出恢复系统原状。
+              桌面文件归进收纳盒，时间、天气、待办和 Dock 排列整齐。只记录文件路径，不移动原文件，不满意可以撤销。无需管理员权限，退出后任务栏和桌面图标恢复原状。
             </p>
             <div class="hero-cta">
               <a class="btn btn-primary" data-download-installer href="https://github.com/keros68/binglan/releases/latest">
@@ -90,10 +90,22 @@
           </div>
         </div>
 
+        <div class="showcase-frame compare" id="study-compare">
+          <img src="assets/desktop-before.webp" width="1920" height="1200" alt="整理前：桌面上散落着几十个文件和图标" draggable="false">
+          <div class="compare-after">
+            <img src="assets/desktop-after.webp" width="1920" height="1200" alt="整理后：桌面文件收进收纳盒，时间、天气、性能、频谱和 Dock 排列整齐" draggable="false">
+          </div>
+          <span class="compare-tag compare-tag-before" aria-hidden="true">整理前</span>
+          <span class="compare-tag compare-tag-after" aria-hidden="true">整理后</span>
+          <span class="compare-handle" aria-hidden="true"></span>
+          <input class="compare-range" id="compare-range" type="range" min="0" max="100" value="50" step="1" aria-label="左右拖动，对比整理前和整理后的桌面">
+        </div>
+
         <button
           type="button"
           class="showcase-frame"
           id="study-trigger"
+          hidden
           data-lightbox-type="video"
           data-lightbox-src="assets/desktop-demo.mp4"
           data-lightbox-poster="assets/desktop-poster.jpg"
@@ -104,11 +116,10 @@
             id="study-video"
             src="assets/desktop-demo.mp4"
             poster="assets/desktop-poster.jpg"
-            autoplay
             muted
             loop
             playsinline
-            preload="metadata"
+            preload="none"
             aria-label="冰蓝桌面实时实拍演示：顶部信息条、半透明文件分组与待办、时钟天气监控、桌面实时音频频谱与冰蓝 Dock"
           ></video>
           <img id="study-img" src="assets/desktop-poster.jpg" alt="冰蓝桌面完整实拍：顶部信息条、半透明文件分组与待办、时钟天气监控、桌面实时音频频谱与冰蓝 Dock" hidden>
@@ -116,11 +127,13 @@
 
         <div class="showcase-bar">
           <div class="study-controls" role="tablist" aria-label="切换产品实拍">
-            <button type="button" class="study-tab is-active" role="tab" aria-selected="true" data-study="desktop">完整桌面</button>
+            <button type="button" class="study-tab is-active" role="tab" aria-selected="true" data-study="compare">整理前后</button>
+            <button type="button" class="study-tab" role="tab" aria-selected="false" data-study="desktop">实拍演示</button>
             <button type="button" class="study-tab" role="tab" aria-selected="false" data-study="materials">三种材质</button>
             <button type="button" class="study-tab" role="tab" aria-selected="false" data-study="settings">设置中心</button>
           </div>
-          <button type="button" class="showcase-zoom" id="showcase-zoom-btn">查看大图 ↗</button>
+          <span class="compare-note" id="compare-note">软件实际界面，文件为示例 · 左右拖动对比</span>
+          <button type="button" class="showcase-zoom" id="showcase-zoom-btn" hidden>查看大图 ↗</button>
         </div>
       </div>
     </section>
@@ -230,6 +243,6 @@
     </div>
   </div>
 
-  <script src="app.js?v=20261209" defer></script>
+  <script src="app.js?v=20261214" defer></script>
 </body>
 </html>

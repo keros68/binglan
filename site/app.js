@@ -166,13 +166,16 @@
         contain: true
       }
     };
+    const compare = document.getElementById("study-compare");
+    const compareNote = document.getElementById("compare-note");
+    const zoomBtn = document.getElementById("showcase-zoom-btn");
     const video = document.getElementById("study-video");
     const img = document.getElementById("study-img");
     const trigger = document.getElementById("study-trigger");
     const tabs = document.querySelectorAll("[data-study]");
     if (!img || !trigger || tabs.length === 0) return;
 
-    let activeKey = "desktop";
+    let activeKey = "compare";
     let videoFailed = false;
 
     function showStaticFallback(item) {
@@ -189,9 +192,18 @@
     }
 
     function applyStudy(key) {
+      const comparing = key === "compare";
       const item = studies[key];
-      if (!item) return;
+      if (!item && !comparing) return;
       activeKey = key;
+      if (compare) compare.hidden = !comparing;
+      if (compareNote) compareNote.hidden = !comparing;
+      if (zoomBtn) zoomBtn.hidden = comparing;
+      trigger.hidden = comparing;
+      if (comparing) {
+        if (video) video.pause();
+        return;
+      }
       trigger.classList.toggle("is-contain", Boolean(item.contain));
 
       if (item.type === "video" && video && !RM && !videoFailed) {
@@ -230,12 +242,12 @@
       });
     }
 
-    applyStudy("desktop");
+    applyStudy("compare");
 
     tabs.forEach((btn) => {
       btn.addEventListener("click", () => {
         const key = btn.getAttribute("data-study");
-        if (!studies[key]) return;
+        if (!studies[key] && key !== "compare") return;
         applyStudy(key);
         tabs.forEach((o) => {
           const on = o === btn;
@@ -244,6 +256,55 @@
         });
       });
     });
+  }
+
+  // 整理前后对比：原生滑块负责拖动、触屏和键盘，这里只同步画面。
+  function setupCompare() {
+    const box = document.getElementById("study-compare");
+    const range = document.getElementById("compare-range");
+    if (!box || !range) return;
+    const tagBefore = box.querySelector(".compare-tag-before");
+    const tagAfter = box.querySelector(".compare-tag-after");
+
+    function show(value) {
+      box.style.setProperty("--cut", `${value}%`);
+      box.style.setProperty("--cut-ratio", String(value / 100));
+      range.setAttribute("aria-valuetext", `整理后占 ${Math.round(value)}%`);
+      tagAfter.style.opacity = value > 18 ? "1" : "0";
+      tagBefore.style.opacity = value < 82 ? "1" : "0";
+    }
+
+    let touched = false;
+    range.addEventListener("input", () => {
+      touched = true;
+      show(Number(range.value));
+    });
+    range.addEventListener("pointerdown", () => {
+      touched = true;
+    });
+
+    if (RM) {
+      show(50);
+      return;
+    }
+    // 打开时从“整理前”划到“整理后”一次，用户一动手就停。
+    show(0);
+    const after = box.querySelector("img");
+    const start = () => {
+      const from = performance.now() + 700;
+      const step = (now) => {
+        if (touched) return;
+        const t = Math.min(1, Math.max(0, (now - from) / 1500));
+        const eased = t * t * (3 - 2 * t);
+        const value = 66 * eased;
+        range.value = String(value);
+        show(value);
+        if (t < 1) requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    };
+    if (after.complete) start();
+    else after.addEventListener("load", start, { once: true });
   }
 
   function setupSpectrumCanvas() {
@@ -468,6 +529,7 @@
 
   setupNavScroll();
   setupStudyTabs();
+  setupCompare();
   setupSpectrumCanvas();
   setupModals();
   applyStaticFallback();
