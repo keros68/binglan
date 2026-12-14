@@ -535,7 +535,9 @@ public sealed partial class WidgetCoordinator
             InitialDesktopMode = initialMode,
             InitialGlassMode = _state.Style.Glass,
             InitialCleanDesktop = _state.CleanDesktopEnabled,
-            CanCleanDesktop = IsCleanDesktopAvailable(),
+            // Before the first start nothing has looked at the icons yet; the choice is only recorded,
+            // and the start hides them or takes the choice back when it cannot.
+            CanCleanDesktop = _desktopRuntimeStarted ? IsCleanDesktopAvailable() : !_cleanDesktop.IsShellMutationDisabled,
             CurrentWeatherCity = InformationState().WeatherCity,
             CitySearch = _citySearchService,
             Monitors = MonitorIdentityResolver.ResolveConnected()
