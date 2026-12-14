@@ -918,9 +918,9 @@ internal static class MultiScreenUiTests
         {
             var state = (AppState)typeof(WidgetCoordinator).GetField("_state", flags)!.GetValue(coordinator)!;
             state.MultiScreen = new MultiScreenState { IsEnabled = false, RootMonitorKey = PrimaryHardwareKey };
-            coordinator.SetMultiScreenEnabled(true);
-            // Cards only open once the desktop runs; this test applies the look without a full start.
+            // Cards only open once the desktop runs; as in a full start, the first sync then restores them.
             typeof(WidgetCoordinator).GetField("_cardRuntimeStarted", flags)!.SetValue(coordinator, true);
+            coordinator.SetMultiScreenEnabled(true);
             var host = coordinator.ActiveMultiScreenHost!;
             var experience = screenKey is null ? state.DesktopExperience
                 : ScreenProfileAccessor.EnsureScreenProfile(state, screenKey).Experience;
