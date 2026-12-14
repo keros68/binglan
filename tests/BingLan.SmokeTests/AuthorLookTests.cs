@@ -1,0 +1,109 @@
+using System.Text.Json;
+using BingLan.Core.Models;
+using BingLan.Core.Services;
+
+/// <summary>“作者同款”：各种屏幕不重叠不出屏、不带作者的内容、可完整撤销。</summary>
+internal static class AuthorLookTests
+{
+    internal static void Run()
+    {
+        TestPlan();
+        TestBundle();
+        TestApplyAndUndo();
+    }
+
+    private static void TestPlan()
+    {
+        foreach (var (width, height) in new[] { (1366d, 768d), (1536d, 864d), (1707d, 1067d), (2194d, 1234d), (1080d, 1920d), (2560d, 1440d) })
+        foreach (var dock in new[] { 0d, 88d })
+        {
+            var (left, top, right, bottom) = (-width, 28d, 0d, height - dock);
+            var plan = AuthorLookRules.Plan(left, top, right, bottom);
+            var name = $"{width}×{height} Dock {dock}";
+            var shown = plan.Where(card => card.Value.IsShown).Select(card => (Kind: card.Key.ToString(), card.Value.Placement)).ToList();
+            var todoWidth = plan[DesktopComponentKind.Todo].Placement.Width;
+            for (var box = 0; box < 2; box++)
+            {
+                shown.Add(($"收纳盒{box}", new WindowPlacement { Left = left, Top = top + AuthorLookRules.BoxTop(box), Width = todoWidth, Height = 48 }));
+            }
+            Check(plan[DesktopComponentKind.TimeDate].IsShown && plan[DesktopComponentKind.Weather].IsShown, $"{name} 应显示时间和天气");
+            foreach (var (kind, card) in shown)
+            {
+                Check(card.Left >= left - 0.01 && card.Top >= top - 0.01 && card.Left + card.Width <= right + 0.01
+                    && card.Top + card.Height <= bottom + 0.01, $"{name} 的 {kind} 应在工作区内");
+                foreach (var (other, place) in shown.Where(item => item.Kind != kind))
+                {
+                    Check(card.Left + card.Width <= place.Left + 0.01 || place.Left + place.Width <= card.Left + 0.01
+                        || card.Top + card.Height <= place.Top + 0.01 || place.Top + place.Height <= card.Top + 0.01,
+                        $"{name} 的 {kind} 与 {other} 不应重叠");
+                }
+            }
+        }
+        var author = AuthorLookRules.Plan(0, 27.33, 1706.67, 986.67);
+        var time = author[DesktopComponentKind.TimeDate].Placement;
+        var weather = author[DesktopComponentKind.Weather].Placement;
+        Check(Math.Abs(time.Left - 593.3) < 2 && Math.Abs(time.Top - 60) < 2 && Math.Abs(weather.Top - 235.3) < 2
+            && author[DesktopComponentKind.AudioVisualizer].IsShown && Math.Abs(author[DesktopComponentKind.AudioVisualizer].Placement.Top - 593.3) < 2,
+            "作者的屏幕上应还原原来的位置");
+    }
+
+    private static void TestBundle()
+    {
+        var text = JsonSerializer.Serialize(AuthorLookRules.Load());
+        foreach (var word in new[] { "Swis", ":\\\\", "Pinned", "WeatherCity", "Monitor", "DisplayLayouts\":[{", "Path" })
+        {
+            Check(!text.Contains(word, StringComparison.OrdinalIgnoreCase), $"内置外观不应包含 {word}");
+        }
+        Check(AuthorLookRules.Load().Components.Count == 6, "内置外观应有六张卡片");
+    }
+
+    private static void TestApplyAndUndo()
+    {
+        var state = LocalStateStore.CreateDefault();
+        state.Dock.PinnedApps.Add(new() { DisplayName = "浏览器", ExecutablePath = @"C:\Apps\browser.exe" });
+        state.Style.Palette = "matcha";
+        state.TopBar.Height = 36;
+        state.TodoWidgets[0].Items.Add(new TodoItemState { Text = "我的待办" });
+        state.DesktopExperience.GetComponent(DesktopComponentKind.Weather).Tile = CardTile.Large;
+        state.Taskbar.Mode = TaskbarMode.Blur;
+        var before = Snapshot(state);
+        var dock = state.Dock;
+
+        AuthorLookRules.Apply(state, (0, 28, 1707, 987), hideTaskbar: true);
+        Check(ReferenceEquals(dock, state.Dock) && state.Dock.PinnedApps.Count == 1 && state.TodoWidgets[0].Items.Count == 1,
+            "应用后应保留用户自己的应用和待办");
+        Check(state.Style.TextInk == TextInk.White && state.Dock.SurfaceOpacity < 0.1 && state.TopBar.SurfaceOpacity == 0
+            && state.Taskbar.FullHide && state.TodoWidgets[0].IsCollapsed
+            && state.DesktopExperience.GetComponent(DesktopComponentKind.Weather).Tile is null, "应换成作者的外观");
+        Check(state.FileBoxes.Count(box => box.DesktopCategory is DesktopGroupCategory.Files or DesktopGroupCategory.Applications) == 2
+            && state.FileBoxes.All(box => box.Items.Count == 0), "应添加两个空收纳盒");
+        var own = state.FileBoxes[0];
+        Check(own.DesktopCategory == DesktopGroupCategory.None && own.Placement.Left == 0 && own.Placement.Top > 400
+            && own.Appearance.BackgroundOpacity <= 0.06, "挡住时间的收纳盒应换上同款颜色并移到天气下面");
+
+        AuthorLookRules.Apply(state, (0, 28, 1366, 680), hideTaskbar: true);
+        Check(state.FileBoxes.Count == 3, "重复应用不应再添加收纳盒");
+        var saved = JsonSerializer.Deserialize<AppState>(JsonSerializer.Serialize(state))!;
+        Check(AuthorLookRules.Undo(saved) == false, "撤销应返回应用前是否隐藏桌面图标");
+        var after = Snapshot(saved);
+        var at = before.Zip(after).TakeWhile(pair => pair.First == pair.Second).Count();
+        Check(after == before, $"重启后撤销应完全恢复应用前的桌面，差异处：{Near(before, at)} → {Near(after, at)}");
+        Check(AuthorLookRules.Undo(saved) is null, "没有可撤销的内容时不应改动");
+
+        var keep = LocalStateStore.CreateDefault();
+        keep.Taskbar.Mode = TaskbarMode.Transparent;
+        keep.FileBoxes.Add(new FileBoxState { Title = "我的软件", DesktopCategory = DesktopGroupCategory.Applications });
+        AuthorLookRules.Apply(keep, (0, 28, 1707, 987), hideTaskbar: false);
+        Check(keep.Taskbar is { Mode: TaskbarMode.Transparent, FullHide: false }, "不勾选隐藏任务栏时应保留原设置");
+        Check(keep.FileBoxes.Count(box => box.DesktopCategory == DesktopGroupCategory.Applications) == 1, "已有分类盒时不应重复添加");
+    }
+
+    private static string Near(string text, int at) => text.Substring(Math.Max(0, at - 60), Math.Min(120, text.Length - Math.Max(0, at - 60)));
+
+    private static string Snapshot(AppState state) => JsonSerializer.Serialize(state);
+
+    private static void Check(bool condition, string message)
+    {
+        if (!condition) throw new InvalidOperationException(message);
+    }
+}

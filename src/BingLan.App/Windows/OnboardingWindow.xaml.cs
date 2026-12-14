@@ -127,6 +127,11 @@ public partial class OnboardingWindow : Window
 
     private void ModeChoice_Changed(object sender, RoutedEventArgs e)
     {
+        // The author's desktop hides the icons; the next step shows the switch, so it can be turned off there.
+        if (IsLoaded && _actions.CanCleanDesktop && GuideCleanDesktopCheckBox is not null)
+        {
+            GuideCleanDesktopCheckBox.IsChecked = AuthorLookRadio.IsChecked == true || _actions.InitialCleanDesktop;
+        }
         if (IsLoaded && _step == (int)OnboardingStep.Style)
         {
             UpdateReadyTipText();
@@ -247,6 +252,10 @@ public partial class OnboardingWindow : Window
             if (glassChanged)
             {
                 _actions.ApplyGlassMode(SelectedGlassMode);
+            }
+            if (AuthorLookRadio.IsChecked == true)
+            {
+                _actions.UseAuthorLook();
             }
         }
 

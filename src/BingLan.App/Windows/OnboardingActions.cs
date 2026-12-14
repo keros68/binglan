@@ -30,6 +30,8 @@ public sealed class OnboardingActions
     public bool CanChangeStartup { get; init; }
     public bool? InitialStartupEnabled { get; init; } = true;
     public Action<DesktopLayoutPreset> ApplyPreset { get; init; } = _ => { };
+    /// <summary>Puts the bundled "作者同款" desktop on once the guide finishes.</summary>
+    public Action UseAuthorLook { get; init; } = () => { };
     public Action<GlassMode> ApplyGlassMode { get; init; } = _ => { };
     public Action<bool> ApplyCleanDesktop { get; init; } = _ => { };
     public Func<string, ThemeReadResult> ReadTheme { get; init; } =

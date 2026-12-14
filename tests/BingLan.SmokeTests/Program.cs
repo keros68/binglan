@@ -147,6 +147,7 @@ Run("主状态文件缺失时从备份恢复", () => CleanDesktopTests.TestState
 Run("整体风格迁移与取值范围", ThemeStyleTests.TestStyleMigrationAndLimits);
 Run("晴雪布局", SnowLayoutTests.Run);
 Run("磨砂卡片底图", WallpaperFrostTests.Run);
+Run("作者同款外观", AuthorLookTests.Run);
 Run("卡片外观配色与居中时钟布局", ThemeStyleTests.TestGlassAndCenterClockPreset);
 Run("内置卡片是否跟随全局外观", ThemeStyleTests.TestComponentLookFollowsSharedMaterial);
 Run("主题包写入并清洗官方出处", ThemeStyleTests.TestThemeSourceProvenance);

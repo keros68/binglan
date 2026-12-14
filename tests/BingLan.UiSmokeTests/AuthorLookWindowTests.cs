@@ -1,0 +1,99 @@
+using System.IO;
+using System.Reflection;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Threading;
+using BingLan.App;
+using BingLan.App.Windows;
+using BingLan.Core.Models;
+
+/// <summary>从首次引导选“作者同款”，卡片按作者的排法出现；撤销后回到晴雪，且不留下多余的卡片。</summary>
+internal static class AuthorLookWindowTests
+{
+    private const BindingFlags Hidden = BindingFlags.Instance | BindingFlags.NonPublic;
+
+    internal static void Run()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), $"BingLan-author-look-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(directory);
+        var coordinator = new WidgetCoordinator(interactiveQa: true, dataDirectory: directory, showOnboarding: true);
+        try
+        {
+            coordinator.Start();
+            Wait(300);
+            var guide = Application.Current.Windows.OfType<OnboardingWindow>().Single();
+            ((RadioButton)guide.FindName("AuthorLookRadio")).IsChecked = true;
+            var icons = (CheckBox)guide.FindName("GuideCleanDesktopCheckBox");
+            // An isolated run may not change the real desktop icons and hides this switch.
+            Check(icons.IsChecked == true || ((FrameworkElement)guide.FindName("GuideCleanDesktopRow")).Visibility == Visibility.Collapsed,
+                "选作者同款后应默认勾选隐藏桌面图标，并可取消");
+            icons.IsChecked = false;
+            typeof(OnboardingWindow).GetMethod("CommitAndFinish", Hidden)!.Invoke(guide, []);
+            Wait(2500);
+
+            var state = (AppState)typeof(WidgetCoordinator).GetField("_state", Hidden)!.GetValue(coordinator)!;
+            Check(state.BeforeAuthorLook is not null && !state.CleanDesktopEnabled, "应记住应用前的桌面，且不隐藏未勾选的桌面图标");
+            var area = SystemParameters.WorkArea;
+            var plan = AuthorLookRules.Plan(area.Left, area.Top, area.Right, area.Bottom);
+            foreach (var kind in new[] { DesktopComponentKind.TimeDate, DesktopComponentKind.Weather, DesktopComponentKind.Performance })
+            {
+                var cards = Visible().OfType<InformationWidgetWindow>().Where(card => card.ComponentKind == kind).ToList();
+                Check(cards.Count == 1, $"{kind} 应只有一张，实际 {cards.Count}");
+                var want = plan[kind].Placement;
+                Check(Math.Abs(cards[0].Left - want.Left) < 3 && Math.Abs(cards[0].Top - want.Top) < 3,
+                    $"{kind} 应在 {want.Left:0},{want.Top:0}，实际 {cards[0].Left:0},{cards[0].Top:0}");
+            }
+            var todo = Visible().OfType<TodoWidgetWindow>().Single();
+            Check(todo.ActualHeight < 60 && Math.Abs(todo.Top - plan[DesktopComponentKind.Todo].Placement.Top) < 3, "待办应收成标题条");
+            Check(Visible().OfType<FileBoxWindow>().Count(box => box.State.DesktopCategory != DesktopGroupCategory.None
+                && box.ActualHeight < 60) == 2, "应有两个收起的分类收纳盒");
+
+            var own = Visible().OfType<FileBoxWindow>().Single(box => box.State.DesktopCategory == DesktopGroupCategory.None && !box.IsUnclaimedDesktop);
+            var clock = plan[DesktopComponentKind.TimeDate].Placement;
+            Check(own.Left + own.ActualWidth <= clock.Left && own.WidgetAppearance.BackgroundOpacity <= 0.06,
+                $"默认收纳盒不应压住时间，实际 {own.Left:0},{own.Top:0} {own.ActualWidth:0}x{own.ActualHeight:0}");
+
+            var undo = (Task<string>)typeof(WidgetCoordinator).GetMethod("UndoAuthorLookAsync", Hidden)!.Invoke(coordinator, [])!;
+            while (!undo.IsCompleted) Wait(50);
+            Wait(800);
+            Check(state.BeforeAuthorLook is null && state.DesktopExperience.ActivePreset == DesktopLayoutPreset.Snow, "撤销后应回到晴雪");
+            Check(Visible().OfType<FileBoxWindow>().All(box => box.State.DesktopCategory == DesktopGroupCategory.None), "撤销后应移除添加的收纳盒");
+            Check(Visible().OfType<TodoWidgetWindow>().Single().ActualHeight > 100, "撤销后待办应重新展开");
+            Check(own.Left > 300 && own.WidgetAppearance.BackgroundOpacity > 0.5, "撤销后默认收纳盒应回到原来的位置和颜色");
+            Check(Visible().OfType<InformationWidgetWindow>().Count() == 3, "撤销后应只剩晴雪的三张信息卡");
+            Check(Visible().OfType<InformationWidgetWindow>().All(card => card.Left > area.Right - 400), "撤销后卡片应回到右侧一列");
+        }
+        finally
+        {
+            coordinator.Dispose();
+            foreach (var card in Application.Current.Windows.OfType<WidgetWindowBase>().ToList())
+            {
+                card.CanClose = true;
+                card.Close();
+            }
+            Wait(50);
+            Directory.Delete(directory, true);
+        }
+    }
+
+    private static IEnumerable<WidgetWindowBase> Visible() =>
+        Application.Current.Windows.OfType<WidgetWindowBase>().Where(card => card.IsVisible);
+
+    private static void Wait(int milliseconds)
+    {
+        var frame = new DispatcherFrame();
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(milliseconds) };
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            frame.Continue = false;
+        };
+        timer.Start();
+        Dispatcher.PushFrame(frame);
+    }
+
+    private static void Check(bool condition, string message)
+    {
+        if (!condition) throw new InvalidOperationException(message);
+    }
+}

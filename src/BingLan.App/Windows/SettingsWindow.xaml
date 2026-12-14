@@ -410,6 +410,21 @@
                         </Grid>
                     </Border>
 
+                    <!-- 作者同款：一键换成演示视频里的桌面，可撤销 -->
+                    <local:SettingsGroup Margin="0,12,0,0">
+                        <local:SettingsRow x:Name="AuthorLookRow" Header="作者同款" Description="换成演示视频里的通透桌面。保留你的应用、待办和文件，可随时撤销"
+                                           local:SettingsSearch.Keywords="作者 同款 视频 一键 通透 小雨">
+                            <StackPanel Orientation="Horizontal">
+                                <CheckBox x:Name="AuthorLookTaskbarCheckBox" VerticalAlignment="Center" IsChecked="True" Content="隐藏任务栏"/>
+                                <CheckBox x:Name="AuthorLookIconsCheckBox" Margin="12,0,0,0" VerticalAlignment="Center" IsChecked="True" Content="隐藏桌面图标"/>
+                                <Button x:Name="UndoAuthorLookButton" Margin="14,0,0,0" Content="撤销" AutomationProperties.Name="撤销作者同款" Visibility="Collapsed" Click="UndoAuthorLook_Click"/>
+                                <Button x:Name="ApplyAuthorLookButton" Margin="8,0,0,0" Content="一键应用" AutomationProperties.Name="应用作者同款" Click="ApplyAuthorLook_Click"/>
+                            </StackPanel>
+                        </local:SettingsRow>
+                        <TextBlock x:Name="AuthorLookStatusText" Margin="18,0,18,10" Style="{StaticResource CaptionStyle}" TextWrapping="Wrap"
+                                   AutomationProperties.LiveSetting="Polite" Visibility="Collapsed"/>
+                    </local:SettingsGroup>
+
                     <!-- 紧凑当前状态胶囊条（点击直达对应模块子页） -->
                     <TextBlock Style="{StaticResource SectionHeaderStyle}" Text="当前模块状态"/>
                     <UniformGrid x:Name="SchemeSummaryGroup" Columns="3" local:SettingsSearch.Exclude="True">

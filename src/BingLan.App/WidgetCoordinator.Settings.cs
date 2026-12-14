@@ -160,6 +160,9 @@ public sealed partial class WidgetCoordinator
                     DeleteWidget(window);
                     return !_windows.Contains(window) || (wasVisible && !window.IsVisible);
                 },
+                ApplyAuthorLook = ApplyAuthorLookAsync,
+                UndoAuthorLook = UndoAuthorLookAsync,
+                CanUndoAuthorLook = () => _state.BeforeAuthorLook is not null,
                 ExportTheme = ExportTheme,
                 ReadTheme = ReadTheme,
                 ImportTheme = ImportThemeAsync,

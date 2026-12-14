@@ -7,5 +7,6 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Assets\city-library.cn.json" />
+    <EmbeddedResource Include="Assets\author-look.json" />
   </ItemGroup>
 </Project>

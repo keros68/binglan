@@ -51,8 +51,37 @@ public partial class SettingsWindow
             ? Visibility.Visible
             : Visibility.Collapsed;
 
+        UndoAuthorLookButton.Visibility = _maintenance.CanUndoAuthorLook() ? Visibility.Visible : Visibility.Collapsed;
         RefreshSchemeSummary(match, activeMode, problem);
         RefreshModulesHub();
+    }
+
+    private async void ApplyAuthorLook_Click(object sender, RoutedEventArgs e) =>
+        await RunAuthorLookAsync(() => _maintenance.ApplyAuthorLook(
+            AuthorLookTaskbarCheckBox.IsChecked == true, AuthorLookIconsCheckBox.IsChecked == true),
+            "。右键卡片可改样式和大小，右键 Dock 空白处可调整 Dock");
+
+    private async void UndoAuthorLook_Click(object sender, RoutedEventArgs e) =>
+        await RunAuthorLookAsync(_maintenance.UndoAuthorLook, string.Empty);
+
+    private async Task RunAuthorLookAsync(Func<Task<string>> change, string hint)
+    {
+        ApplyAuthorLookButton.IsEnabled = UndoAuthorLookButton.IsEnabled = false;
+        try
+        {
+            var message = await change();
+            AuthorLookStatusText.Text = message.Length > 0 && _maintenance.CanUndoAuthorLook() ? message + hint : message;
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            AuthorLookStatusText.Text = $"未能完成：{ex.Message}";
+        }
+        finally
+        {
+            AuthorLookStatusText.Visibility = AuthorLookStatusText.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+            ApplyAuthorLookButton.IsEnabled = UndoAuthorLookButton.IsEnabled = true;
+            LoadDesktopMode();
+        }
     }
 
     // “当前状态”: what each bar really does now, marked where it left the mode's defaults.

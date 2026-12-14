@@ -112,4 +112,8 @@ public sealed class AppState
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public MultiScreenState? MultiScreen { get; set; }
+
+    /// <summary>The desktop from before "作者同款" was applied; null while it is not in use. Never part of a theme.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DesktopLookBackup? BeforeAuthorLook { get; set; }
 }

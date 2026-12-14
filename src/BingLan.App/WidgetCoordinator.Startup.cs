@@ -515,6 +515,7 @@ public sealed partial class WidgetCoordinator
             ? OnboardingFlowRules.DefaultDesktopMode
             : DesktopModeRules.Match(_state.Dock, _state.Taskbar, _state.TopBar).Mode;
         var startupChangeFailed = false;
+        var useAuthorLook = false;
         var startupStatus = _startup.CanModify
             ? _startup.ReadStatus()
             : (Enabled: (bool?)false, HasExistingChoice: true);
@@ -547,6 +548,7 @@ public sealed partial class WidgetCoordinator
             CanChangeStartup = _startup.CanModify,
             InitialStartupEnabled = OnboardingFlowRules.InitialStartupEnabled(
                 isMandatory, _updater.IsInstalled, startupStatus.Enabled, startupStatus.HasExistingChoice),
+            UseAuthorLook = () => useAuthorLook = true,
             ApplyPreset = preset =>
             {
                 _state.DesktopExperience.ActivePreset = preset;
@@ -678,9 +680,18 @@ public sealed partial class WidgetCoordinator
                     ApplyLayoutPreset(_state.DesktopExperience);
                     _state.OnboardingCompleted = true;
                     SaveNow();
+                    if (useAuthorLook)
+                    {
+                        // Over the standard layout, so undoing leaves a tidy desktop.
+                        _ = ApplyAuthorLookAsync(hideTaskbar: true, hideDesktopIcons: _state.CleanDesktopEnabled);
+                    }
                 }
                 else
                 {
+                    if (useAuthorLook)
+                    {
+                        _ = ApplyAuthorLookAsync(hideTaskbar: true, hideDesktopIcons: _state.CleanDesktopEnabled);
+                    }
                     _state.OnboardingCompleted = true;
                     SaveNow();
                     _settingsWindow?.RefreshDesktopExperience();

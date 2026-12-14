@@ -27,7 +27,7 @@ BingLan Desktop (冰蓝桌面) is a .NET 10 / WPF app that provides desktop card
 - **Top bar & taskbar**: the top bar shows volume, battery, network, IME, peripheral battery, and optional now-playing information. The layout editor lets you show or hide the BingLan menu button on the left. The taskbar can be transparent, blurred, smart-hidden, or fully hidden. You can hide the top bar when desktop icons are visible. BingLan pauses full taskbar hiding during that time to keep the Windows tray accessible. On Windows 11 x64, the top bar, Dock, and Control Center share a tray panel that shows both pinned and hidden icons.
 - **Window switching** lets each Dock show windows from its own monitor. An optional Recent Windows button previews up to six windows. The Dock restores WeChat, QQ, TIM, Feishu, WeCom and DingTalk from the tray. It opens the account with an alert, then falls back to the last account you used. If neither is clear, you can choose a tray icon. To start another instance, right-click the app icon and select **启动新实例** (Start new instance).
 - **Timer reminders** support check-ins and independent cycles of up to 30 days per reminder. Automatic starts are optional and respect quiet hours.
-- **Appearance & settings**: light glass, dark glass, and clear materials, frosted or translucent cards, the one-column Snow layout, per-monitor layouts, theme export without personal data, and settings search (`Ctrl+F`).
+- **Appearance & settings**: light glass, dark glass, and clear materials, frosted or translucent cards, the one-column Snow layout, a one-click author's look that can be undone, per-monitor layouts, theme export without personal data, and settings search (`Ctrl+F`).
 
 See the [User Guide (Chinese)](docs/USER-GUIDE.md) for full details.
 

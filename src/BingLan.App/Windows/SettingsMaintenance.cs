@@ -111,6 +111,10 @@ public sealed class SettingsMaintenance
     public Func<Task<string>>? BuildDiagnosticSummaryAsync { get; init; }
     public Action<string> ExportDiagnosticBundle { get; init; } = _ => { };
     public Func<string, Task>? ExportDiagnosticBundleAsync { get; init; }
+    /// <summary>The bundled "作者同款" desktop: apply it (hide the taskbar, hide the desktop icons), undo it, and whether undo is offered.</summary>
+    public Func<bool, bool, Task<string>> ApplyAuthorLook { get; init; } = (_, _) => Task.FromResult(string.Empty);
+    public Func<Task<string>> UndoAuthorLook { get; init; } = () => Task.FromResult(string.Empty);
+    public Func<bool> CanUndoAuthorLook { get; init; } = () => false;
     public Func<string> CreateBackup { get; init; } = () => string.Empty;
     public Func<IReadOnlyList<string>> ListBackups { get; init; } = () => [];
     public Func<string, bool> DeleteBackup { get; init; } = _ => false;
