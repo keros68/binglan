@@ -269,7 +269,7 @@ public sealed partial class TopBarWindow
                 }
                 var button = new Button
                 {
-                    Style = (Style)Resources["ModuleButton"],
+                    Style = (Style)Resources["BarModuleButton"],
                     Padding = iconOnly ? new Thickness(6, 0, 6, 0) : new Thickness(8, 0, 8, 0),
                     MinWidth = 32,
                     Content = buttonContent,

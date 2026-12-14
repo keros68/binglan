@@ -87,7 +87,7 @@ public sealed partial class TopBarWindow
         searchIcon.SetResourceReference(TextBlock.ForegroundProperty, "TopBarInkBrush");
         var button = new Button
         {
-            Style = (Style)Resources["ModuleButton"],
+            Style = (Style)Resources["BarModuleButton"],
             Padding = new Thickness(6, 0, 6, 0),
             MinWidth = 32,
             Focusable = true,

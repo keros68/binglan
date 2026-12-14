@@ -1045,6 +1045,47 @@ internal static class TopBarWindowTests
         }
     }
 
+    /// <summary>Lays the bar out without showing it: every module's content must sit on one centre line.</summary>
+    internal static void ModulesShareOneCenterLine()
+    {
+        var state = BarState();
+        using var sampler = new WindowsPerformanceSamplingService();
+        var bar = new TopBarWindow(state, new DesktopStyleState(), new FakeEnvironment(), sampler, ownsGlobalEvents: false);
+        try
+        {
+            // One window for all heights: changing the height does not rebuild the modules.
+            foreach (var height in new[] { 28d, 32d, 24d, 48d })
+            {
+                state.Height = height;
+                bar.ApplyState();
+                bar.Surface.Measure(new Size(2400, height));
+                bar.Surface.Arrange(new Rect(0, 0, 2400, height));
+                bar.Surface.UpdateLayout();
+                var centers = bar.LeftModules.Children.Cast<UIElement>().Concat(bar.RightModules.Children.Cast<UIElement>())
+                    .Select(module => module switch
+                    {
+                        Button button => (Name: AutomationProperties.GetName(button), Content: button.Content as FrameworkElement),
+                        Border border => (Name: AutomationProperties.GetName(border), Content: border.Child as FrameworkElement),
+                        _ => (Name: string.Empty, Content: null)
+                    })
+                    .Where(module => module.Content is { ActualHeight: > 0 })
+                    .Select(module => (module.Name, Center: module.Content!.TranslatePoint(
+                        new Point(0, module.Content.ActualHeight / 2), bar.Surface).Y))
+                    .ToList();
+                Assert(centers.Any(module => module.Name == "天气模块") && centers.Any(module => module.Name == "性能模块"),
+                    "对齐检查应同时包含天气与性能模块");
+                Assert(centers.All(module => Math.Abs(module.Center - height / 2) <= 1d)
+                    && centers.Max(module => module.Center) - centers.Min(module => module.Center) <= 0.75d,
+                    $"顶栏高 {height} 时各模块应在同一条中线上："
+                    + string.Join("，", centers.Select(module => $"{module.Name} {module.Center:0.##}")));
+            }
+        }
+        finally
+        {
+            bar.Close();
+        }
+    }
+
     private static void ShowModulesAndStyles(Action<Window> show, Action pump)
     {
         var state = BarState();

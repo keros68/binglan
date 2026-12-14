@@ -34,7 +34,7 @@ public partial class TopBarWindow
 
         var button = new Button
         {
-            Style = (Style)Resources["ModuleButton"],
+            Style = (Style)Resources["BarModuleButton"],
             Content = icon,
             Focusable = true
         };

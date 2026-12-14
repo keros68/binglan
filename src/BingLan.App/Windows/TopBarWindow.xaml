@@ -1,6 +1,7 @@
 <Window x:Class="BingLan.App.Windows.TopBarWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:sys="clr-namespace:System;assembly=System.Runtime"
         Title="顶部信息条"
         Width="800"
         Height="32"
@@ -13,6 +14,7 @@
         FontFamily="{StaticResource UiFont}"
         FontSize="13">
     <Window.Resources>
+        <sys:Double x:Key="TopBarModuleHeight">32</sys:Double>
         <SolidColorBrush x:Key="TopBarInkBrush" Color="#FFFFFF"/>
         <SolidColorBrush x:Key="TopBarMutedInkBrush" Color="#B8FFFFFF"/>
         <SolidColorBrush x:Key="TopBarHoverBrush" Color="#22FFFFFF"/>
@@ -52,6 +54,11 @@
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
+        </Style>
+        <!--Modules on the bar follow its configured height. A taller minimum would overflow a
+            thin bar downwards and push the content below the bar's centre line.-->
+        <Style x:Key="BarModuleButton" TargetType="Button" BasedOn="{StaticResource ModuleButton}">
+            <Setter Property="MinHeight" Value="{DynamicResource TopBarModuleHeight}"/>
         </Style>
         <Style x:Key="SearchEntryButton" TargetType="Button">
             <Setter Property="Background" Value="{DynamicResource TopBarSearchBackgroundBrush}"/>

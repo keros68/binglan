@@ -509,6 +509,7 @@ public sealed partial class TopBarWindow : Window
                     : TopBarRules.IsModuleOn(_state, kind);
                 return mask | (enabled ? 1 << (int)kind : 0);
             });
+        Resources["TopBarModuleHeight"] = BarHeight;
         var layoutSignature = TopBarRules.LayoutSignature(_state);
         if (_moduleMask != moduleMask || _appliedDisplayMode != DisplayMode || _orderSignature != layoutSignature)
         {
@@ -1407,7 +1408,7 @@ public sealed partial class TopBarWindow : Window
         icon.SetResourceReference(TextBlock.ForegroundProperty, "TopBarInkBrush");
         var button = new Button
         {
-            Style = (Style)Resources["ModuleButton"],
+            Style = (Style)Resources["BarModuleButton"],
             Content = icon,
             Focusable = true
         };
@@ -1465,9 +1466,9 @@ public sealed partial class TopBarWindow : Window
             var block = new Border
             {
                 Padding = new Thickness(8, 0, 8, 0),
-                MinHeight = BarHeight,
                 Child = content
             };
+            block.SetResourceReference(MinHeightProperty, "TopBarModuleHeight");
             System.Windows.Automation.AutomationProperties.SetName(block, $"{label}模块");
             if (kind == TopBarModuleKind.Weather)
             {
@@ -1486,7 +1487,7 @@ public sealed partial class TopBarWindow : Window
 
         var button = new Button
         {
-            Style = (Style)Resources["ModuleButton"],
+            Style = (Style)Resources["BarModuleButton"],
             Content = content,
             Focusable = true
         };
@@ -1647,7 +1648,7 @@ public sealed partial class TopBarWindow : Window
         var text = CreateValueText();
         var button = new Button
         {
-            Style = (Style)Resources["ModuleButton"],
+            Style = (Style)Resources["BarModuleButton"],
             Content = CreateIconContent(GlyphCheckMark, text),
             Focusable = true
         };
@@ -1667,7 +1668,7 @@ public sealed partial class TopBarWindow : Window
         var text = CreateValueText();
         var button = new Button
         {
-            Style = (Style)Resources["ModuleButton"],
+            Style = (Style)Resources["BarModuleButton"],
             Content = text,
             Focusable = true
         };
