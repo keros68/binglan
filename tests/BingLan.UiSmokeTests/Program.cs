@@ -1925,6 +1925,11 @@ internal static class Program
             var sourceHandle = new WindowInteropHelper(source).Handle;
             var targetHandle = new WindowInteropHelper(target).Handle;
             NativeMethods.GetWindowThreadProcessId(targetHandle, out var processId);
+            var owners = new HashSet<uint> { processId };
+            Assert(!WindowCommandService.EnsureRevealedWindowFocusedAsync(0, owners).GetAwaiter().GetResult()
+                && !WindowCommandService.EnsureRevealedWindowFocusedAsync(targetHandle, new HashSet<uint> { 0 }).GetAwaiter().GetResult()
+                && !WindowCommandService.EnsureRevealedWindowFocusedAsync(targetHandle, owners, new CancellationToken(true)).GetAwaiter().GetResult(),
+                "托盘唤回不能把无效窗口、非目标进程或已取消的请求算作成功");
             foreach (var minimized in new[] { false, true })
             {
                 if (minimized)
@@ -1943,6 +1948,18 @@ internal static class Program
                     && DockNativeMethods.GetForegroundWindow() == targetHandle
                     && !NativeMethods.IsIconic(targetHandle), "Dock 报告成功时目标窗口应已经可见且取得前台");
             }
+            target.WindowState = WindowState.Minimized;
+            source.Activate();
+            PumpUntil(() => DockNativeMethods.GetForegroundWindow() == sourceHandle && NativeMethods.IsIconic(targetHandle),
+                "托盘唤回测试窗口未就绪");
+            var wake = WindowCommandService.EnsureRevealedWindowFocusedAsync(targetHandle, owners);
+            PumpUntil(() => wake.IsCompleted, "未完成托盘唤回确认");
+            Assert(wake.GetAwaiter().GetResult() && DockNativeMethods.GetForegroundWindow() == targetHandle
+                && !NativeMethods.IsIconic(targetHandle), "托盘唤回应确认窗口已还原并取得前台");
+            target.Hide();
+            var hidden = WindowCommandService.EnsureRevealedWindowFocusedAsync(targetHandle, owners);
+            PumpUntil(() => hidden.IsCompleted, "未完成隐藏窗口检查");
+            Assert(!hidden.GetAwaiter().GetResult(), "仍然隐藏的窗口不能算作已唤回");
         }
         finally
         {

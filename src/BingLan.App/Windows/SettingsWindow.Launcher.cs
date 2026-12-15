@@ -77,6 +77,8 @@ public partial class SettingsWindow
                 LauncherHideSystemToolsCheckBox.IsChecked = _maintenance.IsLauncherHideSystemTools();
                 LauncherHideSystemToolsCheckBox.IsEnabled = enabled;
             }
+            LauncherHiddenSidebarCheckBox.IsChecked = _maintenance.ShowLauncherHiddenAppsInSidebar();
+            LauncherHiddenSidebarCheckBox.IsEnabled = enabled;
             RefreshLauncherHiddenAppsUi(enabled);
             if (LauncherFavoriteModeComboBox is not null)
             {
@@ -165,6 +167,13 @@ public partial class SettingsWindow
         LoadLauncherEnabled();
     }
 
+    private void LauncherHiddenSidebar_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loadingLauncherEnabled) return;
+        _maintenance.SetLauncherHiddenAppsInSidebar(LauncherHiddenSidebarCheckBox.IsChecked == true);
+        RefreshLauncherHiddenAppsUi();
+    }
+
     private void LauncherRestoreHiddenApps_Click(object sender, RoutedEventArgs e)
     {
         if (_loadingLauncherEnabled) return;
@@ -184,8 +193,8 @@ public partial class SettingsWindow
         if (LauncherHiddenAppsRow is not null)
         {
             LauncherHiddenAppsRow.Description = hiddenCount > 0
-                ? $"已隐藏 {hiddenCount} 个应用，可在总览卡左侧「已隐藏」逐个恢复"
-                : "当前未隐藏应用；在总览卡中右键应用可单独隐藏";
+                ? $"已隐藏 {hiddenCount} 个应用"
+                : "在总览卡中右键应用可隐藏，支持多选";
         }
         if (LauncherRestoreHiddenAppsButton is not null)
         {

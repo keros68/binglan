@@ -53,6 +53,8 @@ public partial class IceBlueDockWindow
         }
         if (attentionEntries.Count > 0)
         {
+            if (Services.RuntimeDiagnostics.IsDetailedRecordingEnabled)
+                Services.RuntimeDiagnostics.RecordDetail("Dock.Attention", $"event=click taskbarOverDock={TaskbarCoversDock()}");
             var latest = attentionEntries[0];
             bool MatchesAttentionWindow(TrackedWindow window) => window.Handle == latest.Window
                 && (latest.ProcessId == 0 || window.ProcessId == latest.ProcessId);
@@ -259,7 +261,7 @@ public partial class IceBlueDockWindow
         var pids = request.InstanceFor(icon);
         var woke = await TrayReader.TryInvokeAppAsync(request, icon, pids, token, userSelected: true);
         if (!IsInvocationCurrent(generation) || woke) return;
-        if (Windows10TrayOverflow.IsSupported && await Windows10TrayOverflow.TryOpenAsync(token)) return;
+        if (ClassicTrayOverflow.IsSupported && await ClassicTrayOverflow.TryOpenAsync(token)) return;
         if (IsInvocationCurrent(generation))
             ReportCommandResultWithAnchor(WindowCommandResult.TrayRevealFailed(request.Profile.DisplayName, pids), anchor);
     }

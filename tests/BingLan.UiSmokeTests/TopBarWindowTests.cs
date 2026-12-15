@@ -1410,7 +1410,7 @@ internal static class TopBarWindowTests
                 Assert(tray.ActualWidth >= 32 && tray.ActualHeight >= 32, "托盘入口应有可点击的热区");
                 Invoke(tray);
                 pump();
-                if (System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture == System.Runtime.InteropServices.Architecture.X64)
+                if (TopBarWindow.LeftClickOpensTrayPanel)
                 {
                     var trayPanel = Application.Current.Windows.OfType<BingLan.App.Tray.TrayPanelWindow>()
                         .Single(window => window.Owner == bar && window.IsVisible);
@@ -1444,7 +1444,9 @@ internal static class TopBarWindowTests
                 }
                 else
                 {
-                    Assert(environment.TrayOverflowRequested == 1, "使用系统托盘的架构应打开原生面板");
+                    Assert(environment.TrayOverflowRequested == 1
+                        && !Application.Current.Windows.OfType<BingLan.App.Tray.TrayPanelWindow>().Any(window => window.Owner == bar),
+                        "原生托盘入口只应发起一次系统请求，不应打开空的冰蓝托盘面板");
                 }
                 var nativeRequests = environment.TrayOverflowRequested;
                 state.Modules.TrayOverflow = false;
@@ -1656,8 +1658,7 @@ internal static class TopBarWindowTests
                     $"按 Esc 应关闭当前搜索浮层（搜索引用已清除：{bar.SearchPopup is null}，原搜索可见：{reopenedSearch.IsVisible}）");
                 pump();
             }
-            if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000)
-                && System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture == System.Runtime.InteropServices.Architecture.X64)
+            if (TopBarWindow.LeftClickOpensTrayPanel)
             {
                 Invoke(ButtonByName(bar, "托盘模块"));
                 pump();
@@ -1721,8 +1722,7 @@ internal static class TopBarWindowTests
             Assert(volumeBackground == SystemColors.WindowColor && volumeBorder == SystemColors.WindowTextColor,
                 $"高对比度音量浮层应使用系统背景和边框颜色（实际：{volumeBackground}、{volumeBorder}，" +
                 $"预期：{SystemColors.WindowColor}、{SystemColors.WindowTextColor}）");
-            if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000)
-                && System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture == System.Runtime.InteropServices.Architecture.X64)
+            if (TopBarWindow.LeftClickOpensTrayPanel)
             {
                 Invoke(ButtonByName(bar, "托盘模块"));
                 pump();

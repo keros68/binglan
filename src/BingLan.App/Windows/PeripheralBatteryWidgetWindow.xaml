@@ -31,27 +31,11 @@
                     <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
 
-                <Grid x:Name="PeripheralBatteryHeaderRow" Grid.Row="0">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
-                    <TextBlock x:Name="PeripheralBatteryTitleText"
-                               Text="外设电量"
-                               VerticalAlignment="Center"
-                               TextTrimming="CharacterEllipsis"
-                               FontSize="{StaticResource CardFont.Subhead}"
-                               Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"/>
-                    <TextBlock x:Name="PeripheralBatteryUpdatedText"
-                               Tag="Secondary"
-                               Grid.Column="1"
-                               Margin="8,0,2,0"
-                               VerticalAlignment="Center"
-                               FontSize="{StaticResource CardFont.Meta}"
-                               Foreground="{Binding WidgetSecondaryTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"/>
+                <!-- Selection shows the 30 DIP menu on mouse-down. Keep the refresh target stationary. -->
+                <DockPanel x:Name="PeripheralBatteryHeaderRow" Grid.Row="0" Margin="0,0,34,0"
+                           SizeChanged="PeripheralBatteryHeaderRow_SizeChanged">
                     <Button x:Name="PeripheralBatteryRefreshButton"
-                            Grid.Column="2"
+                            DockPanel.Dock="Right"
                             Width="22"
                             Height="20"
                             Padding="0"
@@ -64,7 +48,20 @@
                             AutomationProperties.Name="刷新外设电量"
                             Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
                             Click="PeripheralBatteryRefresh_Click"/>
-                </Grid>
+                    <TextBlock x:Name="PeripheralBatteryUpdatedText"
+                               Tag="Secondary"
+                               DockPanel.Dock="Right"
+                               Margin="8,0,2,0"
+                               VerticalAlignment="Center"
+                               FontSize="{StaticResource CardFont.Meta}"
+                               Foreground="{Binding WidgetSecondaryTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"/>
+                    <TextBlock x:Name="PeripheralBatteryTitleText"
+                               Text="外设电量"
+                               VerticalAlignment="Center"
+                               TextTrimming="CharacterEllipsis"
+                               FontSize="{StaticResource CardFont.Subhead}"
+                               Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"/>
+                </DockPanel>
 
                 <Grid x:Name="PeripheralBatteryPager"
                       Grid.Row="1"

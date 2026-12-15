@@ -337,6 +337,17 @@ public static class TopBarTests
         var topBar = new TopBarState();
         var experience = DesktopExperienceRules.CreateDefault();
 
+        topBar.Modules.TrayOverflow = false;
+        topBar.Modules.Weather = false;
+        DesktopModeRules.Apply(DesktopMode.AppleStyle, dock, taskbar, topBar, experience);
+        Assert(taskbar.FullHide && topBar.Modules.TrayOverflow && !topBar.Modules.Weather,
+            "主动选择苹果式时，完全隐藏所需的托盘入口应一起开启，保留其他模块偏好");
+        topBar.Modules.TrayOverflow = false;
+        _ = DesktopModeRules.Match(dock, taskbar, topBar);
+        Assert(!topBar.Modules.TrayOverflow, "读取当前方案不能重新开启用户隐藏的托盘");
+        DesktopModeRules.Apply(DesktopMode.AppleStyle, dock, taskbar, topBar, experience, supportsFullHide: false);
+        Assert(!taskbar.FullHide && !topBar.Modules.TrayOverflow,
+            "不支持完全隐藏时保留自动隐藏和用户的托盘偏好");
         DesktopModeRules.Apply(DesktopMode.AppleStyle, dock, taskbar, topBar, experience);
         Assert(topBar.IsEnabled, "苹果式开顶栏");
         Assert(taskbar.Mode == TaskbarMode.SmartHide, "苹果式任务栏智能隐藏（既有语义）");

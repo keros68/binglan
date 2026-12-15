@@ -20,8 +20,9 @@ public static class TaskbarFullHideRules
     }
 
     public static string? UnavailableReason(bool topBarOn, bool trayOn, bool supported, bool hasTopBar) =>
-        !topBarOn ? "开启顶部信息条后可用。"
-        : !trayOn ? "开启顶部信息条的托盘模块后可用。"
+        !topBarOn && !trayOn ? "请开启顶部信息条，并在「模块编排」中启用「托盘」。"
+        : !topBarOn ? "开启顶部信息条后可用。"
+        : !trayOn ? "请在「顶部信息条 → 模块编排」的「未启用模块」中点击「托盘」。"
         : !supported ? "此系统不支持冰蓝托盘面板。"
         : !hasTopBar ? "当前没有可用的顶部信息条。"
         : null;

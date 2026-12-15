@@ -10,6 +10,28 @@ namespace BingLan.App;
 
 public sealed partial class WidgetCoordinator
 {
+    private CancellationTokenSource? _classicTrayOpening;
+
+    private async Task<bool> SetClassicTrayVisibleAsync(bool visible)
+    {
+        if (_classicTrayOpening is not null || !ClassicTrayOverflow.CanOpen(CancellationToken.None)) return false;
+        using var opening = _classicTrayOpening = new CancellationTokenSource();
+        try
+        {
+            if (!visible) return await ClassicTrayOverflow.TryCloseAsync(opening.Token);
+            // Pinned icons stay on the primary taskbar, outside the native overflow.
+            var revealed = _taskbarFullHide.IsActive && await _taskbarFullHide.RevealTemporarilyForSwitchAsync();
+            if (_exitRequested || _isExiting || opening.IsCancellationRequested) return false;
+            var opened = await ClassicTrayOverflow.TryOpenAsync(opening.Token);
+            RuntimeDiagnostics.RecordDetail("Tray", $"classic=true taskbarRevealed={revealed} overflowOpened={opened}");
+            if (!opened && !revealed && !_exitRequested && !_isExiting && !opening.IsCancellationRequested)
+                _trayIcon.ShowBalloonTip(4000, "未展开隐藏图标",
+                    "可从 Windows 任务栏右侧打开托盘图标。", TrayTipKind.Info);
+            return opened || revealed;
+        }
+        finally { _classicTrayOpening = null; }
+    }
+
     private bool TryOpenTrayForApplication(nint monitorHandle, IReadOnlySet<uint>? focusedAttentionProcessIds = null)
     {
         if (_exitRequested || _isExiting)
@@ -101,6 +123,7 @@ public sealed partial class WidgetCoordinator
 
     internal Task<string> CloseTrayOverflowAsync()
     {
+        _classicTrayOpening?.Cancel();
         if (_closingTrayOverflow is { } pending) return pending;
         if (_trayOverflow is not { } controller) return Task.FromResult("closed");
         return _closingTrayOverflow = CloseControllerAsync(controller);

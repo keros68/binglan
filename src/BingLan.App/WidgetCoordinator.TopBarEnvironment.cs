@@ -425,9 +425,11 @@ public sealed partial class WidgetCoordinator
         public async Task<bool> CloseNativeTrayOverflowIfOpenAsync()
         {
             if (owner._exitRequested || owner._isExiting || owner._closingTrayOverflow is not null) return false;
-            if (!TrayOverflowController.IsVisible) return true;
             try
             {
+                if (ClassicTrayOverflow.IsVisible)
+                    return await owner.SetClassicTrayVisibleAsync(false);
+                if (!TrayOverflowController.IsVisible) return true;
                 var controller = owner._trayOverflow ??= new TrayOverflowController();
                 if (controller.IsStopping || controller.IsOpening || controller.IsBootstrapping || controller.HasPendingClaim) return false;
                 return controller.OwnsPanel
@@ -446,6 +448,11 @@ public sealed partial class WidgetCoordinator
             if (owner._exitRequested || owner._isExiting || owner._closingTrayOverflow is not null) return;
             try
             {
+                if (ClassicTrayOverflow.IsSupported)
+                {
+                    await owner.SetClassicTrayVisibleAsync(true);
+                    return;
+                }
                 if (owner._trayOverflow is { IsStopping: true }
                     && await owner.CloseTrayOverflowAsync() != "closed")
                 {
@@ -829,7 +836,7 @@ public sealed partial class WidgetCoordinator
             var restore = NativeMethods.IsIconic(handle);
             var result = await WindowCommandService.FocusAsync(
                 new TrackedWindow(handle, processId, "窗口", null, null, false, restore),
-                restore);
+                restore, flashOnFailure: false);
             if (result.Succeeded)
             {
                 return;
@@ -916,6 +923,11 @@ public sealed partial class WidgetCoordinator
             {
                 if (result.OpenTrayRecommended)
                 {
+                    if (result.TrayChoices is not null && ClassicTrayOverflow.IsSupported)
+                    {
+                        OpenTrayOverflow();
+                        return;
+                    }
                     var attentionPids = new HashSet<uint>(instancePids);
                     if (processId != 0) attentionPids.Add(processId);
                     if (!owner._isExiting && owner.TryOpenTrayForApplication(monitorHandle, attentionPids))

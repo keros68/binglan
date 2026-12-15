@@ -12,6 +12,7 @@ internal static class LauncherHideTests
     {
         TestHiddenAppKeysNormalize();
         TestHideIsHiddenUnhideAndClear();
+        TestBatchHide();
         TestDefaultsAndLegacyJsonCompatibility();
         TestLocalStateStoreRoundTrip();
         TestThemeExportExcludesLauncherHidePreferences();
@@ -113,6 +114,23 @@ internal static class LauncherHideTests
             "达到上限时应保持已有隐藏项不被挤出且不超过上限");
     }
 
+    private static void TestBatchHide()
+    {
+        var prefs = new LauncherPreferencesState();
+        Check(prefs.HideApps([" alpha ", "ALPHA", "beta", ""]) && prefs.HiddenAppKeys.SequenceEqual(["alpha", "beta"]),
+            "批量隐藏按应用标识去重，忽略空项");
+        prefs.ShowHiddenAppsInSidebar = false;
+        Check(prefs.IsAppHidden(["alpha"]) && prefs.IsAppHidden(["beta"]), "关闭侧栏入口不能改变隐藏状态");
+        Check(prefs.UnhideApp(["ALPHA", "beta"]) && prefs.HiddenAppKeys.Count == 0,
+            "批量恢复应匹配应用的全部别名");
+        prefs.HiddenAppKeys = Enumerable.Range(1, LauncherPreferencesState.MaxHiddenAppKeys - 1)
+            .Select(i => $"app-{i}").ToList();
+        Check(!prefs.HideApps(["a", "b"]) && !prefs.IsAppHidden(["a", "b"]),
+            "批量隐藏超过容量时不得只修改部分应用");
+        Check(prefs.HideApps(["APP-1", "a"]) && prefs.HiddenAppKeys.Count == LauncherPreferencesState.MaxHiddenAppKeys,
+            "批量隐藏只计算新增项");
+    }
+
     private static void TestDefaultsAndLegacyJsonCompatibility()
     {
         var fresh = new LauncherPreferencesState();
@@ -129,9 +147,9 @@ internal static class LauncherHideTests
         {
             var store = new LocalStateStore(tempDir);
             Directory.CreateDirectory(tempDir);
-            var legacyJson = $$"""
+            var legacyJson = """
                 {
-                  "SchemaVersion": {{AppState.CurrentSchemaVersion}},
+                  "SchemaVersion": 84,
                   "LauncherPreferences": {
                     "LastTab": 0,
                     "ShowRecentFiles": true,
@@ -142,6 +160,7 @@ internal static class LauncherHideTests
             File.WriteAllText(store.StatePath, legacyJson);
 
             var loaded = store.Load();
+            Check(loaded.LauncherPreferences.ShowHiddenAppsInSidebar, "升级时默认保留已隐藏入口");
             Check(loaded.SchemaVersion == AppState.CurrentSchemaVersion,
                 $"SchemaVersion 应保持 {AppState.CurrentSchemaVersion}");
             Check(!loaded.LauncherPreferences.HideSystemToolsInOverview,
@@ -167,6 +186,7 @@ internal static class LauncherHideTests
             var store = new LocalStateStore(tempDir);
             var state = LocalStateStore.CreateDefault();
             state.LauncherPreferences.HideSystemToolsInOverview = true;
+            state.LauncherPreferences.ShowHiddenAppsInSidebar = false;
             state.LauncherPreferences.HiddenAppKeys =
             [
                 "  exe:C:\\Windows\\System32\\notepad.exe  ",
@@ -178,6 +198,7 @@ internal static class LauncherHideTests
             store.Save(state);
 
             var reloaded = new LocalStateStore(tempDir).Load();
+            Check(!reloaded.LauncherPreferences.ShowHiddenAppsInSidebar, "重新读取后侧栏入口应保持关闭");
             Check(reloaded.LauncherPreferences.HideSystemToolsInOverview,
                 "LocalStateStore 往返后应保留 HideSystemToolsInOverview=true");
             Check(reloaded.LauncherPreferences.HiddenAppKeys.SequenceEqual(
@@ -200,6 +221,7 @@ internal static class LauncherHideTests
     {
         var state = LocalStateStore.CreateDefault();
         state.LauncherPreferences.HideSystemToolsInOverview = true;
+        state.LauncherPreferences.ShowHiddenAppsInSidebar = false;
         state.LauncherPreferences.HideApp(@"exe:C:\PrivateApps\SecretUtility.exe");
         state.LauncherPreferences.HideApp("aumid:PrivateVendor.HiddenApp_12345!App");
 
@@ -226,6 +248,7 @@ internal static class LauncherHideTests
         [
             "HiddenAppKeys",
             "HideSystemToolsInOverview",
+            "ShowHiddenAppsInSidebar",
             "SecretUtility",
             "PrivateApps",
             "PrivateVendor.HiddenApp"

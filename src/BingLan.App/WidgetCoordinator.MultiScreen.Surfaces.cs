@@ -234,7 +234,8 @@ public sealed partial class WidgetCoordinator
             return false;
         }
 
-        return DesktopModeRules.TopBarDuplicatesCard(_state.TopBar.Modules, kind);
+        return DesktopModeRules.ShouldSuppressCard(_state.TopBar.Modules,
+            ScreenProfileAccessor.GetExperience(_state, screenKey).GetComponent(kind));
     }
 
     private void RefreshInformationCardVisibility() => RefreshCardLayout(RefreshInformationCardVisibilityCore);

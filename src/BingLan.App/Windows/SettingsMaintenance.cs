@@ -71,6 +71,7 @@ public sealed class MultiScreenSettingsBridge
     public Func<string, string, bool> BindOfflineProfile { get; init; } = (_, _) => false;
     public Func<string?, BingLan.Core.Models.DesktopExperienceState> GetExperience { get; init; } =
         _ => BingLan.Core.Models.DesktopExperienceRules.CreateDefault();
+    public Func<string?, BingLan.Core.Models.DesktopComponentKind, bool> IsInformationCardSuppressed { get; init; } = (_, _) => false;
     public Action<string?, BingLan.Core.Models.DesktopExperienceState> ApplyExperience { get; init; } = (_, _) => { };
     public Action<string?, BingLan.Core.Models.DesktopExperienceState> ApplyLayoutPreset { get; init; } = (_, _) => { };
     public Func<string?, IReadOnlyList<BingLan.Core.Models.QuickPlaceState>> GetQuickPlaces { get; init; } = _ => [];
@@ -180,6 +181,8 @@ public sealed class SettingsMaintenance
     public Action<bool> SetLauncherAutoFrequentApps { get; init; } = _ => { };
     public Func<bool> IsLauncherHideSystemTools { get; init; } = () => false;
     public Action<bool> SetLauncherHideSystemTools { get; init; } = _ => { };
+    public Func<bool> ShowLauncherHiddenAppsInSidebar { get; init; } = () => true;
+    public Action<bool> SetLauncherHiddenAppsInSidebar { get; init; } = _ => { };
     public Func<int> GetLauncherHiddenAppCount { get; init; } = () => 0;
     public Func<int> ClearLauncherHiddenApps { get; init; } = () => 0;
     public Func<BingLan.Core.Models.LauncherFavoriteMode> GetLauncherFavoriteMode { get; init; } =

@@ -897,6 +897,48 @@ internal static class WidgetWindowTests
         }
     }
 
+    public static void PeripheralBatteryHeaderActions()
+    {
+        var card = DesktopExperienceRules.CreateDefault().GetComponent(DesktopComponentKind.PeripheralBattery);
+        var snapshot = PeripheralBatterySnapshot.Empty with { UpdatedAt = DateTimeOffset.Now };
+        var window = new PeripheralBatteryWidgetWindow(() => snapshot, () => { }, () => true);
+        try
+        {
+            window.ApplyComponent(card);
+            ShowAndPump(window);
+            var body = Require<Grid>(window, "BodySurface");
+            var refresh = Require<Button>(window, "PeripheralBatteryRefreshButton");
+            var menu = Require<Button>(window, "SettingsButton");
+            var time = Require<TextBlock>(window, "PeripheralBatteryUpdatedText");
+            Rect Bounds(Button button) => button.TransformToAncestor(body).TransformBounds(new Rect(button.RenderSize));
+            foreach (var width in new[] { 328d, DesktopExperienceRules.PeripheralBatteryMinWidth, 328d })
+            {
+                window.ApplySelection(false);
+                window.Width = width;
+                Pump();
+                var before = Bounds(refresh);
+                window.ApplySelection(true);
+                Pump();
+                var after = Bounds(refresh);
+                var menuBounds = Bounds(menu);
+                Assert(refresh.IsVisible && menu.IsVisible && before == after && after.Width > 0
+                    && after.Left >= 0 && after.Right < menuBounds.Left && menuBounds.Right <= body.ActualWidth,
+                    $"外设电量卡宽 {width} 时选中不能移动刷新按钮或让菜单覆盖它");
+                Assert(time.IsVisible == (width == 328d), "窄卡片不截断显示刷新时间，拉宽后恢复");
+            }
+            card.ShowPeripheralBatteryHeader = false;
+            window.ApplyComponent(card);
+            Pump();
+            Assert(!refresh.IsVisible && menu.IsVisible, "隐藏标题栏后选中卡片仍能打开设置");
+        }
+        finally
+        {
+            window.CanClose = true;
+            window.Close();
+            Pump();
+        }
+    }
+
     public static void CardDisplayOptionsApply()
     {
         var experience = DesktopExperienceRules.CreateDefault();

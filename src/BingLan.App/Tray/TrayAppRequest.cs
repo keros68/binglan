@@ -11,15 +11,16 @@ internal sealed class TrayAppRequest(
     internal TrayAppProfile Profile => profile;
     internal string ExecutablePath => executablePath;
     internal IReadOnlyList<ProcessHierarchyEntry> Hierarchy => hierarchy;
+    internal bool UsesClassicTray { get; } = ClassicTrayOverflow.IsSupported;
     internal TrayPanelEntry[] Buttons { get; private set; } = [];
 
     internal async Task FindButtonsAsync(IReadOnlySet<uint>? target, CancellationToken token)
     {
         await ReadButtonsAsync(token);
         // A classic hidden icon may have no rectangle until Explorer shows the overflow.
-        if (Windows10TrayOverflow.IsSupported && target is not null && UniqueButton(target) is null
+        if (UsesClassicTray && target is not null && UniqueButton(target) is null
             && Buttons.Length < TrayAppRevealRules.CountRootInstances(hierarchy)
-            && await Windows10TrayOverflow.TryOpenAsync(token))
+            && await ClassicTrayOverflow.TryOpenAsync(token))
             await ReadButtonsAsync(token);
     }
 
@@ -31,8 +32,8 @@ internal sealed class TrayAppRequest(
         {
             var result = await TrayReader.RunActionAsync(cancellation =>
             {
-                if (Windows10TrayOverflow.IsSupported)
-                    buttons = Windows10TrayOverflow.ReadAppButtons(this, cancellation);
+                if (UsesClassicTray)
+                    buttons = ClassicTrayOverflow.ReadAppButtons(this, cancellation);
                 else if (TrayReader.SelectSnapshotEntries(TrayReader.Read()) is { } live
                     && !cancellation.IsCancellationRequested)
                     buttons = TrayIconArtwork.ReadAppButtons(live, this);

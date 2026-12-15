@@ -430,11 +430,13 @@ internal static class TrayReader
 
         try
         {
-            var classic = Windows10TrayOverflow.IsSupported;
-            // Enable hidden taskbar input up-front when full-hide is active so Attempt 1 never
-            // fires into a disabled Shell_TrayWnd and silently drops the click while returning S_OK.
-            using var hiddenInput = await Services.ShellSurfaceService.PrepareHiddenTaskbarInputAsync();
-            if (token.IsCancellationRequested || hiddenInput is { Ready: false })
+            var classic = request.UsesClassicTray;
+            if (classic != ClassicTrayOverflow.IsSupported || (classic && !ClassicTrayOverflow.CanOpen(token))) return false;
+            // Classic toolbar buttons need visible bounds. XAML buttons only need input enabled.
+            using var taskbar = classic
+                ? await Services.ShellSurfaceService.RevealTaskbarAsync()
+                : await Services.ShellSurfaceService.PrepareHiddenTaskbarInputAsync();
+            if (token.IsCancellationRequested || taskbar is { Ready: false })
             {
                 return false;
             }
@@ -449,9 +451,10 @@ internal static class TrayReader
 
                 GrantForegroundPermission(targetProcessIds);
                 var result = classic
-                    ? await Windows10TrayOverflow.InvokeTargetAsync(request, entry, targetProcessIds, token, userSelected)
+                    ? await ClassicTrayOverflow.InvokeTargetAsync(request, entry, targetProcessIds, token, userSelected)
                     : await InvokeAsync(entry.Identity, cancellation: token, verify: (live, buttons) =>
                         request.Verify(entry, live, buttons, targetProcessIds, userSelected));
+                Services.RuntimeDiagnostics.RecordDetail("Dock.Wake", $"classic={classic} attempt={attempt} result={result}");
                 if (result == "owner-changed") return false;
 
                 var invoked = result is "invoked" or "already-visible";
@@ -467,11 +470,8 @@ internal static class TrayReader
                         verificationRequired: true,
                         windowAppeared: shownHandle != 0))
                 {
-                    if (shownHandle != 0)
-                    {
-                        await Dock.WindowCommandService.EnsureRevealedWindowFocusedAsync(shownHandle, token);
-                    }
-                    return true;
+                    return await Dock.WindowCommandService.EnsureRevealedWindowFocusedAsync(
+                        shownHandle, targetProcessIds, token);
                 }
 
                 if (attempt >= maxAttempts || !BingLan.Core.Dock.TrayAppRevealRules.ShouldRetryDirectTrayWake(
@@ -487,15 +487,15 @@ internal static class TrayReader
                     // A collapsed icon may have no rectangle until Explorer shows the overflow.
                     if (result is "no-visible-button" or "unresolved-owner")
                     {
-                        if (!await Windows10TrayOverflow.TryOpenAsync(token)) return false;
+                        if (!await ClassicTrayOverflow.TryOpenAsync(token)) return false;
                     }
                     else if (!invoked && result != "element-unavailable") return false;
                 }
                 await Task.Delay(BingLan.Core.Dock.TrayAppRevealRules.DirectTrayWakeRetryDelay, token);
                 if (Dock.WindowCommandService.FindShownWindow(targetProcessIds) is var lateShown and not 0)
                 {
-                    await Dock.WindowCommandService.EnsureRevealedWindowFocusedAsync(lateShown, token);
-                    return true;
+                    return await Dock.WindowCommandService.EnsureRevealedWindowFocusedAsync(
+                        lateShown, targetProcessIds, token);
                 }
             }
 

@@ -31,6 +31,7 @@ public sealed partial class WidgetCoordinator
         GetOfflineProfiles = GetOfflineScreenProfiles,
         BindOfflineProfile = BindOfflineScreenProfile,
         GetExperience = screenKey => ScreenProfileAccessor.GetExperience(_state, screenKey),
+        IsInformationCardSuppressed = IsInformationCardSuppressed,
         ApplyExperience = (screenKey, experience) =>
         {
             var normalized = MultiScreenRules.NormalizeScreenKey(screenKey);

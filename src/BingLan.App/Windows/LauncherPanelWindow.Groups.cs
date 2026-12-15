@@ -39,7 +39,7 @@ public partial class LauncherPanelWindow
 
         if (_queryWasEmpty && _activeTab == LauncherMainTab.Apps)
         {
-            if (_showingHiddenApps && !available.Any(IsHiddenApp))
+            if (_showingHiddenApps && (!_preferences.ShowHiddenAppsInSidebar || !available.Any(IsHiddenApp)))
             {
                 _showingHiddenApps = false;
                 _browseSource = null;

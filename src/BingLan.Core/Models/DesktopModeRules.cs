@@ -34,6 +34,16 @@ public static class DesktopModeRules
         _ => false
     };
 
+    public static void SetCardVisibility(DesktopComponentState component, bool visible)
+    {
+        component.IsVisible = visible;
+        if (component.Kind == DesktopComponentKind.PeripheralBattery || TopBarInfoCardKinds.Contains(component.Kind))
+            component.ShowAlongsideTopBar = visible;
+    }
+
+    public static bool ShouldSuppressCard(TopBarModuleSwitches modules, DesktopComponentState component) =>
+        !component.ShowAlongsideTopBar && TopBarDuplicatesCard(modules, component.Kind);
+
     public static void Apply(DesktopMode mode, DockState dock, TaskbarState taskbar)
     {
         ArgumentNullException.ThrowIfNull(dock);
@@ -81,13 +91,19 @@ public static class DesktopModeRules
         TaskbarState taskbar,
         TopBarState topBar,
         DesktopExperienceState experience,
-        bool updateInformationCards = true)
+        bool updateInformationCards = true,
+        bool supportsFullHide = true)
     {
         ArgumentNullException.ThrowIfNull(topBar);
         ArgumentNullException.ThrowIfNull(experience);
 
         Apply(mode, dock, taskbar);
         topBar.IsEnabled = mode == DesktopMode.AppleStyle;
+        taskbar.FullHide &= supportsFullHide;
+        if (taskbar.FullHide)
+        {
+            TopBarRules.SetModule(topBar, TopBarModuleKind.TrayOverflow, true);
+        }
         if (mode == DesktopMode.AppleStyle && !TopBarRules.HasExplicitDisplayStyles(topBar))
         {
             TopBarRules.ApplyDensityPreset(topBar, TopBarDensityPreset.MacMinimal);
@@ -97,7 +113,9 @@ public static class DesktopModeRules
         {
             foreach (var kind in TopBarInfoCardKinds)
             {
-                experience.GetComponent(kind).IsVisible = mode != DesktopMode.AppleStyle;
+                var component = experience.GetComponent(kind);
+                component.IsVisible = mode != DesktopMode.AppleStyle;
+                component.ShowAlongsideTopBar = false;
             }
         }
     }

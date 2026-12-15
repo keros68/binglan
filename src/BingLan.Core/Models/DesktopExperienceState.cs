@@ -59,6 +59,8 @@ public sealed class DesktopComponentState
 
     public DesktopComponentKind Kind { get; set; }
     public bool IsVisible { get; set; } = true;
+    /// <summary>Personal choice to show this card together with the same information in the top bar.</summary>
+    public bool ShowAlongsideTopBar { get; set; }
     public bool IsLocked { get; set; }
 
     /// <summary>For the time card: a thin line under the date that fades out at both ends.</summary>

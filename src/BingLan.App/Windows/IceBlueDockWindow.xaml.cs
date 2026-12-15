@@ -748,6 +748,8 @@ public partial class IceBlueDockWindow : Window
         }
         if (changed)
         {
+            if ((int)wParam == HshellFlash && RuntimeDiagnostics.IsDetailedRecordingEnabled)
+                RuntimeDiagnostics.RecordDetail("Dock.Attention", $"event=flash taskbarOverDock={TaskbarCoversDock()}");
             if ((int)wParam == HshellFlash
                 && DockVacateRules.ShouldRevealOnAttention(
                     UsesSmartHide,

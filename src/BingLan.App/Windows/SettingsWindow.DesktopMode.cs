@@ -169,6 +169,7 @@ public partial class SettingsWindow
         if (_topBarState is null)
         {
             DesktopModeRules.Apply(mode, _dockState, _taskbarState);
+            _taskbarState.FullHide = false;
         }
         else
         {
@@ -176,15 +177,10 @@ public partial class SettingsWindow
             // cards it replaces, so the same facts do not show twice.
             var perScreenCards = _maintenance.MultiScreen?.IsEnabled() == true;
             DesktopModeRules.Apply(mode, _dockState, _taskbarState, _topBarState, _desktopExperience,
-                updateInformationCards: !perScreenCards);
+                updateInformationCards: !perScreenCards, supportsFullHide: TopBarWindow.CanShowTrayPanel);
             _applyDesktopExperience(_desktopExperience);
             _applyTopBar?.Invoke();
             LoadTopBarSettings();
-        }
-        // Without the tray panel the switch cannot work and would only lock the mode cards.
-        if (_topBarState is null || !TopBarWindow.CanShowTrayPanel)
-        {
-            _taskbarState.FullHide = false;
         }
         _applyDock();
         _applyTaskbar();

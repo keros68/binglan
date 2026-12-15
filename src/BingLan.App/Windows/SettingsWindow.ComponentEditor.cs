@@ -212,7 +212,7 @@ public partial class SettingsWindow
             var cornerRadius = isSecondaryTodo ? secondaryTodo!.State.CornerRadius : component.CornerRadius;
             var placement = isSecondaryTodo ? secondaryTodo!.State.Placement : component.Placement;
 
-            SelectedComponentVisibleCheckBox.IsChecked = component.IsVisible;
+            SelectedComponentVisibleCheckBox.IsChecked = IsComponentShown(kind);
             SelectedComponentLockedCheckBox.IsChecked =
                 targetWindow?.IsWidgetLocked ?? component.IsLocked;
             SelectedComponentFontScaleSlider.Value = fontScale;
@@ -457,6 +457,12 @@ public partial class SettingsWindow
     {
         if (!_loadingComponentEditor && _selectedComponentEntry?.Kind is not null)
         {
+            if (sender == SelectedComponentVisibleCheckBox
+                && !IsSecondaryTodoWindow(_selectedComponentEntry.Window, out _))
+            {
+                DesktopModeRules.SetCardVisibility(ActiveDesktopExperience.GetComponent(_selectedComponentEntry.Kind.Value),
+                    SelectedComponentVisibleCheckBox.IsChecked == true);
+            }
             _componentApplyTimer.Stop();
             ApplySelectedComponent(refreshList: true);
         }
@@ -777,7 +783,6 @@ public partial class SettingsWindow
         }
         else
         {
-            component.IsVisible = SelectedComponentVisibleCheckBox.IsChecked == true;
             component.FontScale = SelectedComponentFontScaleSlider.Value;
             if (kind == DesktopComponentKind.AudioVisualizer)
             {

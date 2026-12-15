@@ -84,6 +84,7 @@ internal static class AuthorLookTests
         state.TopBar.Height = 36;
         state.TodoWidgets[0].Items.Add(new TodoItemState { Text = "我的待办" });
         state.DesktopExperience.GetComponent(DesktopComponentKind.Weather).Tile = CardTile.Large;
+        state.DesktopExperience.GetComponent(DesktopComponentKind.TimeDate).ShowAlongsideTopBar = true;
         state.Taskbar.Mode = TaskbarMode.Blur;
         var before = Snapshot(state);
         var dock = state.Dock;

@@ -74,14 +74,18 @@ internal static class TrayOverflowExperimentTests
         using (var canceledTrayFallback = new CancellationTokenSource())
         {
             canceledTrayFallback.Cancel();
-            Assert(!Windows10TrayOverflow.TryOpenAsync(canceledTrayFallback.Token).GetAwaiter().GetResult(),
-                "取消的 Win10 托盘回退不能展开系统面板");
+            Assert(!ClassicTrayOverflow.TryOpenAsync(canceledTrayFallback.Token).GetAwaiter().GetResult(),
+                "取消的传统托盘回退不能展开系统面板");
+            Assert(!ClassicTrayOverflow.TryCloseAsync(canceledTrayFallback.Token).GetAwaiter().GetResult(),
+                "取消的收起请求不得触发传统托盘按钮");
         }
-        if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000))
+        if (!ClassicTrayOverflow.IsVisible && !ClassicTrayOverflow.IsSupported)
+            Assert(ClassicTrayOverflow.TryCloseAsync(CancellationToken.None).GetAwaiter().GetResult(),
+                "未展开的传统托盘应保持关闭");
+        if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000) && !ClassicTrayOverflow.IsSupported)
         {
-            Assert(!Windows10TrayOverflow.IsSupported
-                && !Windows10TrayOverflow.TryOpenAsync(CancellationToken.None).GetAwaiter().GetResult(),
-                "Win11 必须继续使用现有托盘路径");
+            Assert(!ClassicTrayOverflow.TryOpenAsync(CancellationToken.None).GetAwaiter().GetResult(),
+                "Win11 未识别出传统工具栏时不能调用传统托盘按钮");
         }
         var feishu = BingLan.Core.Dock.TrayAppProfile.ForExecutable("Feishu.exe")!;
         Assert(feishu.MatchesMainWindow("飞书", "Chrome_WidgetWin_1"), "飞书主窗口应匹配实测标题和窗口类");

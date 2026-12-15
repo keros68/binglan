@@ -141,6 +141,7 @@ public sealed partial class PeripheralBatteryWidgetWindow : WidgetWindowBase
         PeripheralBatteryHeaderRow.Visibility = component.ShowPeripheralBatteryHeader
             ? Visibility.Visible
             : Visibility.Collapsed;
+        FitHeaderLabels();
 
         if (!TryApplyFitScale())
         {
@@ -174,6 +175,7 @@ public sealed partial class PeripheralBatteryWidgetWindow : WidgetWindowBase
         PeripheralBatteryUpdatedText.Text = snapshot.UpdatedAt is { } updatedAt
             ? updatedAt.ToLocalTime().ToString("HH:mm", CultureInfo.CurrentCulture)
             : string.Empty;
+        FitHeaderLabels();
 
         var hasDevices = snapshot.Devices.Count > 0;
         PeripheralBatteryPager.Visibility = hasDevices
@@ -435,6 +437,28 @@ public sealed partial class PeripheralBatteryWidgetWindow : WidgetWindowBase
     {
         var radians = degrees * Math.PI / 180d;
         return new Point(center + (radius * Math.Cos(radians)), center + (radius * Math.Sin(radians)));
+    }
+
+    private void PeripheralBatteryHeaderRow_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (e.WidthChanged) FitHeaderLabels();
+    }
+
+    private void FitHeaderLabels()
+    {
+        if (PeripheralBatteryHeaderRow.Visibility != Visibility.Visible || PeripheralBatteryHeaderRow.ActualWidth <= 0) return;
+        var room = PeripheralBatteryHeaderRow.ActualWidth - PeripheralBatteryRefreshButton.Width;
+        var unconstrained = new Size(double.PositiveInfinity, double.PositiveInfinity);
+        PeripheralBatteryTitleText.Visibility = Visibility.Visible;
+        PeripheralBatteryUpdatedText.Visibility = Visibility.Visible;
+        PeripheralBatteryTitleText.Measure(unconstrained);
+        PeripheralBatteryUpdatedText.Measure(unconstrained);
+        var titleWidth = PeripheralBatteryTitleText.DesiredSize.Width;
+        if (room < titleWidth + PeripheralBatteryUpdatedText.DesiredSize.Width)
+            PeripheralBatteryUpdatedText.Visibility = Visibility.Collapsed;
+        // The single-device card derives its width from the space below this row.
+        if (room < titleWidth)
+            PeripheralBatteryTitleText.Visibility = Visibility.Hidden;
     }
 
     private void PeripheralBatteryCard_SizeChanged(object sender, SizeChangedEventArgs e) =>

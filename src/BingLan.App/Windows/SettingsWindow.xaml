@@ -2485,6 +2485,10 @@
                                 <CheckBox x:Name="LauncherHideSystemToolsCheckBox" AutomationProperties.Name="总览卡隐藏系统工具"
                                           Style="{StaticResource ToggleSwitchStyle}" Checked="LauncherHideSystemTools_Changed" Unchecked="LauncherHideSystemTools_Changed"/>
                             </local:SettingsRow>
+                            <local:SettingsRow Header="在侧栏显示「已隐藏」" Description="关闭后，已隐藏的应用仍保持隐藏" local:SettingsSearch.Keywords="总览卡 已隐藏 应用 侧栏">
+                                <CheckBox x:Name="LauncherHiddenSidebarCheckBox" AutomationProperties.Name="在总览卡侧栏显示已隐藏"
+                                          Style="{StaticResource ToggleSwitchStyle}" Checked="LauncherHiddenSidebar_Changed" Unchecked="LauncherHiddenSidebar_Changed"/>
+                            </local:SettingsRow>
                             <local:SettingsRow x:Name="LauncherHiddenAppsRow" Header="已隐藏应用" Description="当前未隐藏应用" local:SettingsSearch.Keywords="已隐藏 应用 恢复">
                                 <Button x:Name="LauncherRestoreHiddenAppsButton" Content="全部恢复" IsEnabled="False"
                                         AutomationProperties.Name="恢复全部总览卡已隐藏应用" Click="LauncherRestoreHiddenApps_Click"/>

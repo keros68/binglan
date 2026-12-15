@@ -116,6 +116,7 @@ public sealed class LauncherPreferencesState
     /// "全部应用" overview and left-side category list while still keeping them searchable by name.
     /// </summary>
     public bool HideSystemToolsInOverview { get; set; }
+    public bool ShowHiddenAppsInSidebar { get; set; } = true;
     public LauncherCategoryLayout Categories { get; set; } = new();
     public LauncherFavoriteMode FavoriteMode { get; set; } = LauncherFavoriteMode.FollowDock;
     public LauncherBackdropMode BackdropMode { get; set; } = LauncherBackdropMode.LiveWindow;
@@ -369,25 +370,16 @@ public sealed class LauncherPreferencesState
         return false;
     }
 
-    public bool HideApp(string key)
+    public bool HideApp(string key) => HideApps([key]);
+
+    public bool HideApps(IEnumerable<string> keys)
     {
-        if (string.IsNullOrWhiteSpace(key))
-        {
-            return false;
-        }
-        var trimmed = key.Trim();
         HiddenAppKeys ??= [];
-        if (HiddenAppKeys.Any(existing =>
-            !string.IsNullOrWhiteSpace(existing)
-            && string.Equals(existing.Trim(), trimmed, StringComparison.OrdinalIgnoreCase)))
-        {
-            return false;
-        }
-        if (HiddenAppKeys.Count >= MaxHiddenAppKeys)
-        {
-            return false;
-        }
-        HiddenAppKeys.Add(trimmed);
+        var additions = keys.Where(key => !string.IsNullOrWhiteSpace(key)).Select(key => key.Trim())
+            .Except(HiddenAppKeys.Select(key => key?.Trim() ?? ""), StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        if (additions.Length == 0 || additions.Length > MaxHiddenAppKeys - HiddenAppKeys.Count) return false;
+        HiddenAppKeys.AddRange(additions);
         return true;
     }
 

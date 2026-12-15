@@ -167,7 +167,7 @@ public partial class IceBlueDockWindow
         {
             return;
         }
-        if (!TopBarWindow.CanShowTrayPanel)
+        if (!TopBarWindow.LeftClickOpensTrayPanel)
         {
             services.Environment.OpenTrayOverflow();
             return;

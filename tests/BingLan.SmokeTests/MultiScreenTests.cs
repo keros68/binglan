@@ -21,6 +21,7 @@ internal static class MultiScreenTests
         TestLegacySchemaMigrationAndNullZeroOverhead();
         TestLegacyRootBindingAndPreservation();
         TestSurfacePreferencesAndOfflineAssociation();
+        TestExplicitInformationCardVisibility();
         TestFollowGlobalSurfaceSwitches();
         TestMonitorKeyNormalizationAndBlankProfile();
         TestLocalDipToPhysicalBoundsNegativeYAndMixedDpi();
@@ -33,6 +34,42 @@ internal static class MultiScreenTests
         TestGroupedFileBoxMultiScreenSync();
         TestCodexReviewEdgeCases();
         TestLegacyRootNotice();
+    }
+
+    private static void TestExplicitInformationCardVisibility()
+    {
+        var state = LocalStateStore.CreateDefault();
+        state.MultiScreen = new MultiScreenState { IsEnabled = true };
+        var experience = ScreenProfileAccessor.EnsureScreenProfile(state, SecondaryKey).Experience;
+        var modules = new TopBarModuleSwitches { Clock = true, Weather = true, Performance = true, PeripheralBattery = true };
+        foreach (var kind in new[] { DesktopComponentKind.TimeDate, DesktopComponentKind.Weather,
+                     DesktopComponentKind.Performance, DesktopComponentKind.PeripheralBattery })
+        {
+            var component = experience.GetComponent(kind);
+            component.IsVisible = true;
+            Check(DesktopModeRules.ShouldSuppressCard(modules, component), "已有信息卡默认保留同屏顶栏去重");
+            DesktopModeRules.SetCardVisibility(component, true);
+            Check(component.IsVisible && !DesktopModeRules.ShouldSuppressCard(modules, component),
+                "明确开启信息卡后须与顶栏共同显示");
+        }
+        var directory = Path.Combine(Path.GetTempPath(), "BingLan-Verify", "card-visibility-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var store = new LocalStateStore(directory);
+            store.Save(state);
+            var reloaded = store.Load();
+            var clock = reloaded.MultiScreen!.Screens[SecondaryKey].Experience.GetComponent(DesktopComponentKind.TimeDate);
+            Check(clock.IsVisible && !DesktopModeRules.ShouldSuppressCard(modules, clock), "重启后保留每屏卡片显示偏好");
+            var legacy = JsonSerializer.Deserialize<DesktopComponentState>("{\"Kind\":0,\"IsVisible\":true}")!;
+            Check(!legacy.ShowAlongsideTopBar, "旧配置不自动开启额外卡片");
+            DesktopModeRules.Apply(DesktopMode.AppleStyle, reloaded.Dock, reloaded.Taskbar, reloaded.TopBar,
+                reloaded.MultiScreen.Screens[SecondaryKey].Experience);
+            Check(!clock.IsVisible && !clock.ShowAlongsideTopBar, "重新选择苹果式时恢复方案默认去重");
+        }
+        finally
+        {
+            if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        }
     }
 
     private static void TestLegacySchemaMigrationAndNullZeroOverhead()
@@ -461,6 +498,7 @@ internal static class MultiScreenTests
         var weather = primary.Experience.GetComponent(DesktopComponentKind.Weather);
         weather.IsVisible = true;
         weather.IsLocked = true;
+        weather.ShowAlongsideTopBar = true;
         weather.FontScale = 1.4;
         var sourcePixels = new PixelRect(2150, 30, 2490, 210);
         ScreenProfileAccessor.RecordMonitorLocalPlacement(weather.Placement, sourcePixels, SecondaryWorkPx, SecondaryDpi);
@@ -479,7 +517,7 @@ internal static class MultiScreenTests
         var copiedBounds = bounds[DesktopComponentKind.Weather];
         Check(ReferenceEquals(state.DesktopExperience, rootExperience)
             && rootExperience.ActivePreset == DesktopLayoutPreset.CenterClock && copied.IsVisible
-            && copied.IsLocked && copied.FontScale == 1.4 && copiedBounds.Width == 425 && copiedBounds.Height == 225
+            && copied.IsLocked && copied.ShowAlongsideTopBar && copied.FontScale == 1.4 && copiedBounds.Width == 425 && copiedBounds.Height == 225
             && copiedBounds.Left >= PrimaryWorkPx.Left && copiedBounds.Right <= PrimaryWorkPx.Right,
             "主屏角色互换后应从当前主屏复制自定义样式、位置和尺寸，按目标缩放并保留设置引用");
         Check(state.NoteWidgets.Single() == targetNote && targetNote.Content == "保留正文"
@@ -604,15 +642,19 @@ internal static class MultiScreenTests
         state.MultiScreen.SurfacePreferences[SecondaryKey] = new ScreenSurfacePreferences { DockEnabled = true };
 
         var area = new ThemeArea(0, 0, 1920, 1040);
+        state.DesktopExperience.GetComponent(DesktopComponentKind.TimeDate).ShowAlongsideTopBar = true;
         var package = ThemeRules.Export(state, "测试主题", area, new Version(0, 4, 8));
         var exportedJson = JsonSerializer.Serialize(package);
         Check(!exportedJson.Contains("MultiScreen", StringComparison.OrdinalIgnoreCase)
-            && !exportedJson.Contains(SecondaryKey, StringComparison.OrdinalIgnoreCase),
+            && !exportedJson.Contains(SecondaryKey, StringComparison.OrdinalIgnoreCase)
+            && !exportedJson.Contains("ShowAlongsideTopBar", StringComparison.OrdinalIgnoreCase),
             ".binglan 主题导出不得包含本机 MultiScreen 配置");
 
         // Importing a theme only mutates root DesktopExperience/Style, never touching MultiScreen.
         ThemeRules.ApplyVisuals(package, state.DesktopExperience, area);
         ThemeRules.ApplyStyle(package, state.Style, state.Taskbar);
+        Check(state.DesktopExperience.GetComponent(DesktopComponentKind.TimeDate).ShowAlongsideTopBar,
+            "主题导入保留本机卡片与顶栏共同显示偏好");
         Check(state.MultiScreen is { IsEnabled: true }
             && state.MultiScreen.Screens.TryGetValue(SecondaryKey, out var kept)
             && kept.Experience.ActivePreset == DesktopLayoutPreset.CenterClock

@@ -196,7 +196,7 @@ public sealed partial class TopBarWindow
                     _state.TrayIconOnly = !trayIconOnly;
                     ApplyTopBarQuickEdit();
                 });
-                if (CanShowTrayPanel)
+                if (LeftClickOpensTrayPanel)
                 {
                     menu.AddItem("打开 Windows 原生托盘", OpenNativeTrayOverflow);
                 }

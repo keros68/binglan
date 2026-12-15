@@ -362,7 +362,7 @@ public partial class LauncherPanelWindow
                 byPurpose[purpose].Count().ToString()));
         RefreshNavigation(PurposeList, purposeItems);
 
-        var showHiddenNav = hiddenAppCount > 0;
+        var showHiddenNav = hiddenAppCount > 0 && _preferences.ShowHiddenAppsInSidebar;
         HiddenAppsDivider.Visibility = showHiddenNav ? Visibility.Visible : Visibility.Collapsed;
         HiddenAppsButton.Visibility = showHiddenNav ? Visibility.Visible : Visibility.Collapsed;
         HiddenAppsButton.DataContext = new CategoryChip(null, "已隐藏", IsHiddenAppsView, null, "\uED1A",
@@ -554,7 +554,7 @@ public partial class LauncherPanelWindow
         {
             if (_showingHiddenApps)
             {
-                return ("已隐藏", "右键应用可恢复显示");
+                return ("已隐藏", "按住 Ctrl 或 Shift 多选，右键恢复显示");
             }
             if (_purpose is { } p)
             {
@@ -563,7 +563,7 @@ public partial class LauncherPanelWindow
                     : string.Empty;
                 return (p.Name, hint);
             }
-            return ("全部应用", _preferences.AppsSortByName ? "按名称排列" : "按用途分段");
+            return ("全部应用", "右键更改类别或隐藏，按住 Ctrl 或 Shift 多选");
         }
         if (_activeTab == LauncherMainTab.Groups)
         {
@@ -587,7 +587,7 @@ public partial class LauncherPanelWindow
             if (IsOverview && _browseSource is null
                 && (_preferences.HiddenAppKeys.Count > 0 || _preferences.HideSystemToolsInOverview))
             {
-                return "当前没有可显示应用，可在左侧「已隐藏」或设置中恢复显示";
+                return "当前没有可显示应用，可在「设置 → 冰蓝总览卡」中恢复显示";
             }
         }
         if (_activeTab == LauncherMainTab.Groups)
@@ -615,56 +615,52 @@ public partial class LauncherPanelWindow
         return "";
     }
 
-    private void AddPurposeMenu(ContextMenu menu, PanelRow row)
+    private void AddPurposeMenu(ContextMenu menu, IReadOnlyList<PanelRow> apps)
     {
-        if (row.Entry.Candidate.Kind != TopBarSearchItemKind.App || _readCategoryOverrides is null || _saveOrganizer is null) return;
-        var key = row.Entry.Key;
+        if (_readCategoryOverrides is null || _saveOrganizer is null) return;
         var categoryMenu = new MenuItem { Header = "更改类别" };
-        var current = row.EffectiveCategory;
+        var overrides = _readCategoryOverrides();
+        void Assign(LauncherCategory? category)
+        {
+            foreach (var app in apps)
+            {
+                if (!CategoryLayout.Assign(app.Entry.Key, app.Keys, category, overrides)) return;
+            }
+            SaveCategoryChanges();
+            Render(_unfilteredRows, preserveSelection: apps.Count == 1);
+            SetStatusText(category is null ? "已恢复自动分类" : $"已归入「{category.Name}」");
+        }
         foreach (var purpose in CategoryLayout.Active)
         {
-            var name = purpose.Name;
-            var choice = CategoryMenuItem(purpose, purpose == current);
-            choice.Click += (_, _) =>
-            {
-                if (!CategoryLayout.Assign(key, row.Keys, purpose, _readCategoryOverrides())) return;
-                SaveCategoryChanges();
-                Render(_unfilteredRows, preserveSelection: true);
-                SetStatusText($"已归入「{name}」");
-            };
+            var choice = CategoryMenuItem(purpose, apps.All(app => app.EffectiveCategory == purpose));
+            choice.Click += (_, _) => Assign(purpose);
             categoryMenu.Items.Add(choice);
         }
         categoryMenu.Items.Add(new Separator());
-        var overrides = _readCategoryOverrides();
         var reset = new MenuItem
         {
             Header = "恢复自动分类",
-            IsEnabled = row.Keys.Any(alias => overrides.ContainsKey(alias)
+            IsEnabled = apps.SelectMany(app => app.Keys).Any(alias => overrides.ContainsKey(alias)
                 || CategoryLayout.CustomAssignments.ContainsKey(alias) || CategoryLayout.OtherFallbackKeys.Contains(alias))
         };
-        reset.Click += (_, _) =>
-        {
-            CategoryLayout.Assign(key, row.Keys, null, overrides);
-            SaveCategoryChanges();
-            Render(_unfilteredRows, preserveSelection: true);
-            SetStatusText("已恢复自动分类");
-        };
+        reset.Click += (_, _) => Assign(null);
         categoryMenu.Items.Add(reset);
         menu.Items.Add(categoryMenu);
     }
 
-    private void AddHideAppMenu(ContextMenu menu, PanelRow row)
+    private void AddHideAppMenu(ContextMenu menu, IReadOnlyList<PanelRow> apps)
     {
-        if (row.Entry.Candidate.Kind != TopBarSearchItemKind.App || _saveOrganizer is null) return;
-        if (_preferences.IsAppHidden(row.Keys))
+        if (_saveOrganizer is null) return;
+        var subject = apps.Count == 1 ? $"「{apps[0].Name}」" : $"{apps.Count} 个应用";
+        if (IsHiddenApp(apps[0]))
         {
             var restore = new MenuItem { Header = "在总览卡中恢复显示" };
             restore.Click += (_, _) =>
             {
-                if (!_preferences.UnhideApp(row.Keys)) return;
+                if (!_preferences.UnhideApp(apps.SelectMany(app => app.Keys))) return;
                 _saveOrganizer();
                 Render(_unfilteredRows, preserveSelection: false);
-                SetStatusText($"已恢复显示「{row.Name}」");
+                SetStatusText($"已恢复显示{subject}");
             };
             menu.Items.Add(restore);
         }
@@ -673,17 +669,15 @@ public partial class LauncherPanelWindow
             var hide = new MenuItem { Header = "从总览卡隐藏" };
             hide.Click += (_, _) =>
             {
-                if (!_preferences.HideApp(row.Entry.Key))
+                if (!_preferences.HideApps(apps.Select(app => app.Entry.Key)))
                 {
-                    if (_preferences.HiddenAppKeys.Count >= LauncherPreferencesState.MaxHiddenAppKeys)
-                    {
-                        SetStatusText($"最多可隐藏 {LauncherPreferencesState.MaxHiddenAppKeys} 个应用");
-                    }
+                    SetStatusText($"最多可隐藏 {LauncherPreferencesState.MaxHiddenAppKeys} 个应用，本次未隐藏");
                     return;
                 }
                 _saveOrganizer();
                 Render(_unfilteredRows, preserveSelection: false);
-                SetStatusText($"已从总览卡隐藏「{row.Name}」，可在左侧「已隐藏」恢复");
+                var location = _preferences.ShowHiddenAppsInSidebar ? "左侧「已隐藏」" : "「设置 → 冰蓝总览卡」";
+                SetStatusText($"已隐藏{subject}，可在{location}恢复");
             };
             menu.Items.Add(hide);
         }
@@ -763,6 +757,7 @@ public partial class LauncherPanelWindow
 
     private void SelectAndReveal(PanelRow row)
     {
+        _suggestedSearchResult = null;
         ResultsList.Tag = true;
         ResultsList.SelectedItem = row;
         ResultsList.ScrollIntoView(row);

@@ -333,6 +333,11 @@ internal static class MultiScreenUiTests
         var state = LocalStateStore.CreateDefault();
         state.DesktopExperience.GetComponent(DesktopComponentKind.TimeDate).IsVisible = true;
         state.DesktopExperience.GetComponent(DesktopComponentKind.Todo).IsVisible = true;
+        var suppressClock = false;
+        bool SuppressCard(string? key, DesktopComponentKind kind) => suppressClock && key == SecondaryHardwareKey
+            && kind == DesktopComponentKind.TimeDate
+            && DesktopModeRules.ShouldSuppressCard(new TopBarModuleSwitches { Clock = true },
+                ScreenProfileAccessor.GetExperience(state, key).GetComponent(kind));
 
         var windows = new List<WidgetWindowBase>();
         var hiddenFromTray = new List<WidgetWindowBase>();
@@ -346,6 +351,7 @@ internal static class MultiScreenUiTests
             new MultiScreenCoordinatorCallbacks
             {
                 GetInformationState = () => state.InformationWidgets[0],
+                IsInformationCardSuppressed = SuppressCard,
                 CreateInformationWindow = (infoState, experience, kind) =>
                 {
                     var win = new InformationWidgetWindow(infoState, sampler, weather, experience, kind)
@@ -439,6 +445,7 @@ internal static class MultiScreenUiTests
                     m.ResolutionSummary, m.DisplayIndex, m.IsPrimary, true, m.Bounds, m.WorkingArea, m.Dpi,
                     m.IsPrimary ? 2 : host.GetWindowsForSecondaryScreen(m.MonitorKey).Count)).ToList(),
                 GetExperience = key => ScreenProfileAccessor.GetExperience(state, key),
+                IsInformationCardSuppressed = SuppressCard,
                 ApplyExperience = (key, exp) =>
                 {
                     if (key is not null)
@@ -495,6 +502,36 @@ internal static class MultiScreenUiTests
             pump();
             Check(copyMsg.Contains("副屏", StringComparison.Ordinal), $"复制方案提示异常：{copyMsg}");
             Check(host.SecondaryWindowCount >= 2, $"复制主屏方案后副屏应创建至少 2 个窗口，实际 {host.SecondaryWindowCount}");
+
+            suppressClock = true;
+            host.RefreshInformationCardVisibility();
+            settings.RefreshMultiScreenUi(refreshComponentList: true);
+            pump();
+            var componentList = (ListBox)settings.FindName("DesktopComponentList")!;
+            componentList.SelectedItem = componentList.Items.OfType<SettingsWindow.DesktopComponentSettingsEntry>()
+                .Single(entry => entry.Kind == DesktopComponentKind.TimeDate);
+            pump();
+            var showCard = (CheckBox)settings.FindName("SelectedComponentVisibleCheckBox")!;
+            Check(showCard.IsChecked == false && !host.GetWindowsForSecondaryScreen(SecondaryHardwareKey)
+                .OfType<InformationWidgetWindow>().Any(window => window.ComponentKind == DesktopComponentKind.TimeDate),
+                "顶栏去重的副屏时间卡应显示为关闭");
+            ((CheckBox)settings.FindName("SelectedComponentLockedCheckBox")!).IsChecked = true;
+            pump();
+            Check(ScreenProfileAccessor.GetExperience(state, SecondaryHardwareKey).GetComponent(DesktopComponentKind.TimeDate).IsVisible
+                && showCard.IsChecked == false, "修改锁定选项不能改写卡片的显示偏好");
+            showCard.IsChecked = true;
+            pump();
+            Check(ScreenProfileAccessor.GetExperience(state, SecondaryHardwareKey).GetComponent(DesktopComponentKind.TimeDate).ShowAlongsideTopBar
+                && host.GetWindowsForSecondaryScreen(SecondaryHardwareKey).OfType<InformationWidgetWindow>()
+                    .Any(window => window.ComponentKind == DesktopComponentKind.TimeDate && window.IsVisible),
+                "明确打开副屏时间卡应立即出现并覆盖顶栏去重");
+            showCard.IsChecked = false;
+            showCard.IsChecked = true;
+            pump();
+            Check(host.GetWindowsForSecondaryScreen(SecondaryHardwareKey).OfType<InformationWidgetWindow>()
+                .Any(window => window.ComponentKind == DesktopComponentKind.TimeDate && window.IsVisible),
+                "副屏时间开关应可反复关闭和开启");
+            suppressClock = false;
 
             // Verify secondary window physical bounds sit on DISPLAY1 (X >= 2048, Y >= -50).
             var secondaryLive = host.GetWindowsForSecondaryScreen(SecondaryHardwareKey).ToList();

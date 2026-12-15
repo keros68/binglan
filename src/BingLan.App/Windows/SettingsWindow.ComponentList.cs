@@ -91,7 +91,7 @@ public partial class SettingsWindow
         return new DesktopComponentSettingsEntry(
             window is null ? DesktopExperienceRules.GetComponentName(kind) : GetWidgetName(window),
             kind == DesktopComponentKind.Todo ? "待办卡片" : "桌面信息",
-            !component.IsVisible ? "未显示" : locked ? "已锁定" : "可拖动",
+            !IsComponentShown(kind) ? "未显示" : locked ? "已锁定" : "可拖动",
             kind,
             window);
     }

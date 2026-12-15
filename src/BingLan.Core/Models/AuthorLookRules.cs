@@ -445,6 +445,7 @@ public static class AuthorLookRules
 
     private static void CopyLook(DesktopComponentState source, DesktopComponentState target)
     {
+        target.ShowAlongsideTopBar = source.ShowAlongsideTopBar;
         target.ShowDivider = source.ShowDivider;
         target.DividerThickness = source.DividerThickness;
         target.ShowWeatherTopLine = source.ShowWeatherTopLine;

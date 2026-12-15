@@ -42,6 +42,10 @@ public partial class SettingsWindow
             ? bridge.GetExperience(_activeScreenKey)
             : _desktopExperience;
 
+    private bool IsComponentShown(DesktopComponentKind kind) =>
+        ActiveDesktopExperience.GetComponent(kind).IsVisible
+        && _maintenance.MultiScreen?.IsInformationCardSuppressed(_activeScreenKey, kind) != true;
+
     private DesktopExperienceState GetExperienceForInformationWindow(InformationWidgetWindow window)
     {
         if (_maintenance.MultiScreen is { } bridge && bridge.IsEnabled())

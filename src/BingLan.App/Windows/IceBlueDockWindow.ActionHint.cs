@@ -101,7 +101,11 @@ public partial class IceBlueDockWindow
                 : TryOpenTrayForApplication?.Invoke(monitorHandle) == true;
             if (opened) return;
             // The Dock can host its own panel even when the top bar is disabled.
-            if (TopBarWindow.CanShowTrayPanel && anchor is System.Windows.Controls.Button { IsLoaded: true } button
+            if (!TopBarWindow.LeftClickOpensTrayPanel)
+            {
+                result = result with { OfferTaskbarReveal = true };
+            }
+            else if (anchor is System.Windows.Controls.Button { IsLoaded: true } button
                 && ControlCenterServices is { } services && _appBar?.Monitor is not null)
             {
                 OpenTraySurface(button, services);

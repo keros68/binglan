@@ -9,13 +9,31 @@ using static BingLan.App.Tray.TrayAccessibleIcons;
 
 namespace BingLan.App.Tray;
 
-/// <summary>Windows 10 notification-area buttons and the native overflow picker.</summary>
-internal static class Windows10TrayOverflow
+/// <summary>Explorer's classic notification toolbar and native overflow picker.</summary>
+internal static class ClassicTrayOverflow
 {
     private static int _opening;
 
-    internal static bool IsSupported => OperatingSystem.IsWindowsVersionAtLeast(10)
-        && !TrayOverflowController.IsSupported;
+    internal static bool IsSupported
+    {
+        get
+        {
+            if (!OperatingSystem.IsWindowsVersionAtLeast(10)) return false;
+            // Probe on demand. Full-hide can make a valid toolbar invisible, and Explorer
+            // can recreate the entire hierarchy without restarting BingLan.
+            var tray = Native.FindWindowW("Shell_TrayWnd", null);
+            var pid = TaskbarFullHideWindows.PidOf(tray);
+            nint Child(nint parent, string name) => pid != 0 && BelongsToExplorer(parent, pid)
+                ? NativeMethods.FindWindowExW(parent, 0, name, null) : 0;
+            var notify = Child(tray, "TrayNotifyWnd");
+            var pinned = Child(Child(notify, "SysPager"), "ToolbarWindow32");
+            var overflow = Child(Native.FindWindowW("NotifyIconOverflowWindow", null), "ToolbarWindow32");
+            return TrayButtonRules.UseClassicTray(Environment.OSVersion.Version.Build,
+                TaskbarFullHideWindows.PidOf(DockNativeMethods.GetShellWindow()), pid,
+                TaskbarFullHideWindows.PidOf(pinned), TaskbarFullHideWindows.PidOf(overflow),
+                TaskbarFullHideWindows.PidOf(Native.FindWindowW("TopLevelWindowForOverflowXamlIsland", null)));
+        }
+    }
 
     // The classic shell has no NotifyItemIcon XAML elements. Verify the app's registration
     // with the shell, then use the matching Explorer toolbar button's own default action.
@@ -141,9 +159,23 @@ internal static class Windows10TrayOverflow
         }
     }
 
-    internal static async Task<bool> TryOpenAsync(CancellationToken cancellationToken)
+    internal static bool IsVisible => IsOpen(TrayReader.ReadExplorerProcessId()) && IsSupported;
+
+    internal static Task<bool> TryOpenAsync(CancellationToken cancellationToken) =>
+        SetVisibleAsync(true, cancellationToken);
+
+    internal static Task<bool> TryCloseAsync(CancellationToken cancellationToken) =>
+        SetVisibleAsync(false, cancellationToken);
+
+    private static async Task<bool> SetVisibleAsync(bool visible, CancellationToken cancellationToken)
     {
-        if (!IsSupported || cancellationToken.IsCancellationRequested
+        if (cancellationToken.IsCancellationRequested) return false;
+        var requestedExplorer = TrayReader.ReadExplorerProcessId();
+        if (!visible && !IsOpen(requestedExplorer)) return true;
+        if (!IsSupported) return !visible;
+        if (!CanOpen(cancellationToken)) return false;
+        using var reveal = visible ? await ShellSurfaceService.RevealTaskbarAsync() : null;
+        if (reveal is { Ready: false } || cancellationToken.IsCancellationRequested
             || Interlocked.CompareExchange(ref _opening, 1, 0) != 0) return false;
 
         var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -153,12 +185,13 @@ internal static class Windows10TrayOverflow
         {
             try
             {
-                if (!CanOpen(token)) return false;
+                if (!CanOpen(token) || !IsSupported) return false;
                 var tray = Native.FindWindowW("Shell_TrayWnd", null);
                 var explorerPid = TrayReader.ReadExplorerProcessId();
-                if (tray == 0 || explorerPid == 0 || TaskbarFullHideWindows.ReadExplorerStart(explorerPid) is null)
+                if (tray == 0 || explorerPid == 0 || explorerPid != requestedExplorer
+                    || TaskbarFullHideWindows.ReadExplorerStart(explorerPid) is null)
                     return false;
-                if (IsOpen(explorerPid)) return true;
+                if (IsOpen(explorerPid) == visible) return true;
 
                 var notify = NativeMethods.FindWindowExW(tray, 0, "TrayNotifyWnd", null);
                 if (!BelongsToExplorer(notify, explorerPid)) return false;
@@ -177,13 +210,15 @@ internal static class Windows10TrayOverflow
 
                 if (!CanOpen(token) || !BelongsToExplorer(chevron, explorerPid)
                     || TrayReader.ReadExplorerProcessId() != explorerPid) return false;
-                if (IsOpen(explorerPid)) return true;
-                _ = DockNativeMethods.AllowSetForegroundWindow(explorerPid);
+                // The chevron toggles. Explorer can dismiss the picker while UIA resolves it.
+                if (IsOpen(explorerPid) == visible) return true;
+                if (visible) _ = DockNativeMethods.AllowSetForegroundWindow(explorerPid);
+                RuntimeDiagnostics.RecordDetail("Tray", visible ? "action=open-classic-overflow" : "action=close-classic-overflow");
                 invoke.Invoke();
                 for (var attempt = 0; attempt < 10; attempt++)
                 {
                     if (token.IsCancellationRequested) return false;
-                    if (IsOpen(explorerPid)) return true;
+                    if (IsOpen(explorerPid) == visible) return true;
                     await Task.Delay(40, token).ConfigureAwait(false);
                 }
                 return false;
@@ -201,7 +236,7 @@ internal static class Windows10TrayOverflow
         });
         // A stalled accessibility provider retains the gate until it returns. Cancellation
         // is checked after discovery so it cannot dispatch a late toggle after the caller leaves.
-        try { return await work.WaitAsync(token).ConfigureAwait(false); }
+        try { return await work.WaitAsync(token); }
         catch (OperationCanceledException) { return false; }
         finally
         {
@@ -211,7 +246,7 @@ internal static class Windows10TrayOverflow
         }
     }
 
-    private static bool CanOpen(CancellationToken token) =>
+    internal static bool CanOpen(CancellationToken token) =>
         !token.IsCancellationRequested
         && !ShellSurfaceNativeMethods.HasHeldModifier()
         && !FullScreenWatcher.IsTrueFullScreenContext(DockNativeMethods.GetForegroundWindow());
@@ -222,6 +257,6 @@ internal static class Windows10TrayOverflow
     private static bool IsOpen(uint explorerPid)
     {
         var overflow = Native.FindWindowW("NotifyIconOverflowWindow", null);
-        return BelongsToExplorer(overflow, explorerPid) && Native.IsWindowVisible(overflow);
+        return explorerPid != 0 && BelongsToExplorer(overflow, explorerPid) && Native.IsWindowVisible(overflow);
     }
 }

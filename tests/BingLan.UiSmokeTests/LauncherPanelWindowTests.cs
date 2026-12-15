@@ -771,6 +771,45 @@ internal static class LauncherPanelWindowTests
             until(() => Require<Button>(panel, "HiddenAppsButton").IsVisible, "重新打开后应保留已隐藏入口");
             Click(panel, "HiddenAppsButton");
             CheckHiddenCategory("办公学习");
+            preferences.ShowHiddenAppsInSidebar = false;
+            panel.RefreshAppVisibilityPreferences();
+            Assert(!Require<Button>(panel, "HiddenAppsButton").IsVisible && preferences.IsAppHidden([unknown.Key])
+                && panel.VisibleEntries.All(entry => entry.Key != unknown.Key),
+                "关闭侧栏入口应退出已隐藏页，并保留隐藏记录");
+            preferences.ShowHiddenAppsInSidebar = true;
+            panel.RefreshAppVisibilityPreferences();
+            var results = Require<ListBox>(panel, "ResultsList");
+            void Batch(string action, string? category = null)
+            {
+                SelectResult(panel, office2);
+                results.SelectedItems.Add(results.Items.Cast<object>().Single(item => EntryOf(item)?.Key == office3.Key));
+                var before = saves;
+                Press(panel, Key.Apps);
+                pump();
+                var context = OpenMenu(panel);
+                var commands = context.Items.OfType<MenuItem>().ToList();
+                Assert(commands.All(item => !Equals(item.Header, "打开") && !Equals(item.Header, "以管理员身份运行")),
+                    "多选操作不可启动应用");
+                var command = commands.Single(item => Equals(item.Header, action));
+                if (category is not null)
+                    command = command.Items.OfType<MenuItem>().Single(item => Equals(item.Header, category));
+                command.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                context.IsOpen = false;
+                pump();
+                Assert(saves == before + 1, "批量整理应只保存一次");
+            }
+            Batch("更改类别", "项目__常用");
+            Assert(preferences.Categories.CustomAssignments[office2.Key] == custom.Id
+                && preferences.Categories.CustomAssignments[office3.Key] == custom.Id,
+                "多选应用应一起归入指定分类");
+            Batch("更改类别", "恢复自动分类");
+            Assert(!preferences.Categories.CustomAssignments.ContainsKey(office2.Key)
+                && !preferences.Categories.CustomAssignments.ContainsKey(office3.Key), "多选可恢复自动分类");
+            Batch("从总览卡隐藏");
+            Assert(preferences.HiddenAppKeys.Count == 3, "批量隐藏不影响其他已隐藏应用");
+            Click(panel, "HiddenAppsButton");
+            Batch("在总览卡中恢复显示");
+            Assert(preferences.HiddenAppKeys.SequenceEqual([unknown.Key]), "批量恢复仅处理选中的应用");
         }
         finally { panel.Close(); }
     }

@@ -100,6 +100,8 @@ public partial class LauncherPanelWindow : Window
     private bool _modalDialogOpen;
     private bool _draggingOut;
     private bool _suppressNextClick;
+    private bool _selectingApps;
+    private PanelRow? _suggestedSearchResult;
     private System.Windows.Point? _dragStartPoint;
     private PanelRow? _dragRow;
     private PixelRect? _panelPixelBounds;
@@ -932,11 +934,13 @@ public partial class LauncherPanelWindow : Window
         }
 
         UpdateResultsLayoutMode();
+        ResultsList.SelectionMode = _saveOrganizer is not null && _filter == PanelFilter.Apps
+            ? SelectionMode.Extended : SelectionMode.Single;
         ResultsList.ItemsSource = items;
-        var nextSelection = _queryWasEmpty
-            ? (previous is null ? null : _rows.FirstOrDefault(row => row.Entry.Key == previous.Key))
-            : ((previous is null ? null : _rows.FirstOrDefault(row => row.Entry.Key == previous.Key))
-                ?? _rows.FirstOrDefault());
+        var retained = previous is null ? null : _rows.FirstOrDefault(row => row.Entry.Key == previous.Key);
+        var nextSelection = retained ?? (_queryWasEmpty ? null : _rows.FirstOrDefault());
+        _suggestedSearchResult = !_queryWasEmpty && (retained is null || previous == _suggestedSearchResult?.Entry)
+            ? nextSelection : null;
         ResultsList.Tag = nextSelection is not null;
         ResultsList.SelectedItem = nextSelection;
         UpdateContextHeader(scope);
@@ -1170,6 +1174,22 @@ public partial class LauncherPanelWindow : Window
             if (args.Key == Key.Escape) { _menu.IsOpen = false; SearchBox.Focus(); args.Handled = true; }
             return;
         }
+        if (ResultsList.SelectionMode == SelectionMode.Extended && ResultsList.SelectedItems.Count > 1
+            && (ResultsList.IsKeyboardFocusWithin || SearchBox.IsKeyboardFocusWithin))
+        {
+            if (args.Key == Key.Escape)
+            {
+                ResultsList.UnselectAll();
+                args.Handled = true;
+                return;
+            }
+            if (args.Key is Key.Return or Key.Apps || (args.Key == Key.F10 && Keyboard.Modifiers == ModifierKeys.Shift))
+            {
+                if (ResultsList.SelectedItems.OfType<PanelRow>().FirstOrDefault() is { } selected) OpenMenu(selected);
+                args.Handled = true;
+                return;
+            }
+        }
         if (Keyboard.Modifiers == ModifierKeys.Alt && args.SystemKey == Key.Left && _queryWasEmpty
             && _activeTab == LauncherMainTab.Files && _folderStack.Count > 0)
         {
@@ -1401,9 +1421,30 @@ public partial class LauncherPanelWindow : Window
         _dragStartPoint = null;
         _dragRow = null;
         _suppressNextClick = false;
+        _selectingApps = false;
         var source = args.OriginalSource as DependencyObject;
         if (IsInsideButton(source) || IsInsideScrollBar(source)) return;
-        if (FindItem(source)?.DataContext is PanelRow row && LocalPath(row.Entry) is not null)
+        if (FindItem(source)?.DataContext is not PanelRow row) return;
+        if (row.Entry.Candidate.Kind == TopBarSearchItemKind.App && _saveOrganizer is not null
+            && (Keyboard.Modifiers & (ModifierKeys.Control | ModifierKeys.Shift)) != 0)
+        {
+            // Let ListBox handle toggling and ranges. Releasing the modifier before
+            // mouse-up must not launch or drag the selected application.
+            _selectingApps = true;
+            if (ResultsList.SelectionMode != SelectionMode.Extended)
+            {
+                SetStatusText("切换到「应用」后可多选");
+                args.Handled = true;
+                return;
+            }
+            if (Keyboard.Modifiers == ModifierKeys.Control && ResultsList.SelectedItems.Count == 1
+                && ResultsList.SelectedItem == _suggestedSearchResult)
+                ResultsList.UnselectAll();
+            _suggestedSearchResult = null;
+            ResultsList.Tag = true;
+            return;
+        }
+        if (LocalPath(row.Entry) is not null)
         {
             _dragStartPoint = args.GetPosition(ResultsList);
             _dragRow = row;
@@ -1469,6 +1510,11 @@ public partial class LauncherPanelWindow : Window
     {
         _dragRow = null;
         _dragStartPoint = null;
+        if (_selectingApps)
+        {
+            _selectingApps = false;
+            return;
+        }
         if (_suppressNextClick)
         {
             _suppressNextClick = false;
@@ -1564,7 +1610,8 @@ public partial class LauncherPanelWindow : Window
             return;
         }
         ResultsList.Tag = true;
-        ResultsList.SelectedItem = row;
+        _suggestedSearchResult = null;
+        if (!ResultsList.SelectedItems.Contains(row)) ResultsList.SelectedItem = row;
         OpenMenu(row);
         args.Handled = true;
     }
@@ -1574,6 +1621,19 @@ public partial class LauncherPanelWindow : Window
         if (_closed || _dismissing) return;
         _menu?.SetCurrentValue(ContextMenu.IsOpenProperty, false);
         var menu = new ContextMenu();
+        if (ResultsList.SelectionMode == SelectionMode.Extended && ResultsList.SelectedItems.Count > 1)
+        {
+            var apps = ResultsList.SelectedItems.OfType<PanelRow>()
+                .Where(app => app.Entry.Candidate.Kind == TopBarSearchItemKind.App).ToArray();
+            if (apps.Length > 1)
+            {
+                menu.Items.Add(new MenuItem { Header = $"已选 {apps.Length} 个应用", IsEnabled = false });
+                AddPurposeMenu(menu, apps);
+                AddHideAppMenu(menu, apps);
+                ShowResultMenu(menu, row);
+                return;
+            }
+        }
         if (CanDrillDown(row.Entry))
         {
             var expand = new MenuItem { Header = "在面板内展开" };
@@ -1649,8 +1709,11 @@ public partial class LauncherPanelWindow : Window
             }
         }
         AddOrganizerMenu(menu, row);
-        AddPurposeMenu(menu, row);
-        AddHideAppMenu(menu, row);
+        if (row.Entry.Candidate.Kind == TopBarSearchItemKind.App)
+        {
+            AddPurposeMenu(menu, [row]);
+            AddHideAppMenu(menu, [row]);
+        }
         if (SendPath(row.Entry) is { } path)
         {
             var send = new MenuItem { Header = "发送到文件收纳盒" };
@@ -1676,6 +1739,11 @@ public partial class LauncherPanelWindow : Window
             }
             menu.Items.Add(send);
         }
+        ShowResultMenu(menu, row);
+    }
+
+    private void ShowResultMenu(ContextMenu menu, PanelRow row)
+    {
         menu.PreviewKeyDown += (_, args) =>
         {
             if (args.Key != Key.Escape) return;

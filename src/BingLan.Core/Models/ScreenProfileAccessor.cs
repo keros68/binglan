@@ -1400,6 +1400,7 @@ public static class ScreenProfileAccessor
         {
             Kind = source.Kind,
             IsVisible = source.IsVisible,
+            ShowAlongsideTopBar = source.ShowAlongsideTopBar,
             IsLocked = source.IsLocked,
             ShowDivider = source.ShowDivider,
             DividerThickness = source.DividerThickness,

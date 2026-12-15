@@ -13,6 +13,9 @@ public sealed partial class TopBarWindow
 {
     // ---------------------------------------------------------------- visibility
 
+    private (int Session, nint Window, int Top, int BarBottom, bool Reserved, bool Visible, bool Maximized)? _lastTopGap;
+    private long _nextTopGapTrace;
+
     private void UpdateForForeground()
     {
         CloseFlyoutOnOutsideClick();
@@ -127,6 +130,22 @@ public sealed partial class TopBarWindow
             directTrueFullScreen,
             backingFullScreen || unobstructedMonitorFullScreen);
         _trueFullScreenForeground = trueFullScreen;
+
+        if (RuntimeDiagnostics.IsDetailedRecordingEnabled && !_state.ShowAtBottom
+            && foreground && !foregroundOwnProcess && foregroundMonitor == monitor.MonitorHandle
+            && Environment.TickCount64 >= _nextTopGapTrace)
+        {
+            var layout = (RuntimeDiagnostics.DetailedSession, foregroundWindow, foregroundBounds.Top,
+                bounds.Bottom, _appBar.IsReserved, IsVisible, zoomed);
+            if (layout != _lastTopGap)
+            {
+                _lastTopGap = layout;
+                _nextTopGapTrace = Environment.TickCount64 + 250;
+                var workArea = MonitorCatalog.TryGetWorkingArea(monitor.MonitorHandle) ?? monitor.WorkingArea;
+                RuntimeDiagnostics.RecordDetail("TopBar.Layout",
+                    $"screenTop={monitor.Bounds.Top} workTop={workArea.Top} windowTop={foregroundBounds.Top} barBottom={bounds.Bottom} maximized={zoomed} reserved={_appBar.IsReserved} visible={IsVisible}");
+            }
+        }
 
         if (_appBar.IsReserved)
         {
@@ -448,6 +467,7 @@ public sealed partial class TopBarWindow
             return false;
         }
 
+        RuntimeDiagnostics.RecordDetail("TopBar.Layout", $"action=nudge from={windowRect.Top} to={target.Top}");
         // Re-verify once after the target thread applies the async move; if it ignored or
         // clamped the move back into the bar, Layer 2 yields the bar beneath it.
         _nudgeRecheckTimer.Stop();

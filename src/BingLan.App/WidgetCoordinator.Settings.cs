@@ -268,6 +268,13 @@ public sealed partial class WidgetCoordinator
                     _launcherPanel?.RefreshAppVisibilityPreferences();
                     _ = RefreshResidentLaunchersAsync();
                 },
+                ShowLauncherHiddenAppsInSidebar = () => _state.LauncherPreferences.ShowHiddenAppsInSidebar,
+                SetLauncherHiddenAppsInSidebar = visible =>
+                {
+                    _state.LauncherPreferences.ShowHiddenAppsInSidebar = visible;
+                    ScheduleSave();
+                    _launcherPanel?.RefreshAppVisibilityPreferences();
+                },
                 GetLauncherHiddenAppCount = () => _state.LauncherPreferences.HiddenAppKeys.Count,
                 ClearLauncherHiddenApps = () =>
                 {

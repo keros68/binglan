@@ -119,8 +119,7 @@ public partial class SettingsWindow
             return;
         }
 
-        var experience = ActiveDesktopExperience;
-        bool Shown(DesktopComponentKind kind) => experience.GetComponent(kind).IsVisible;
+        bool Shown(DesktopComponentKind kind) => IsComponentShown(kind);
         var topBarOn = _topBarState?.IsEnabled == true;
         var fileBoxOn = _widgetProvider().OfType<FileBoxWindow>().Any(box => !box.IsUnclaimedDesktop && IsWidgetShown(box));
         HeroMiniTopBar.Visibility = topBarOn ? Visibility.Visible : Visibility.Collapsed;
@@ -303,7 +302,7 @@ public partial class SettingsWindow
                 var isSecondaryTodo = IsSecondaryTodoWindow(captured.Window, out var secondaryTodo);
                 toggleValue = isSecondaryTodo
                     ? IsWidgetShown(secondaryTodo!)
-                    : ActiveDesktopExperience.GetComponent(kind).IsVisible;
+                    : IsComponentShown(kind);
                 onToggle = value => ToggleBuiltInComponentFromTile(captured, value);
             }
             else if (captured.Window is { } widgetWindow)
@@ -411,9 +410,9 @@ public partial class SettingsWindow
         {
             var experience = ActiveDesktopExperience;
             var component = experience.GetComponent(kind);
-            if (component.IsVisible != visible)
+            if (IsComponentShown(kind) != visible)
             {
-                component.IsVisible = visible;
+                DesktopModeRules.SetCardVisibility(component, visible);
                 ApplyActiveDesktopExperience(experience);
             }
         }
