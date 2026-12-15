@@ -459,7 +459,6 @@
                                     <Condition Property="Tag"><Condition.Value><sys:Boolean>True</sys:Boolean></Condition.Value></Condition>
                                 </MultiTrigger.Conditions>
                                 <Setter TargetName="Tile" Property="BorderBrush" Value="{DynamicResource FloatingGlassFocusBrush}" />
-                                <Setter TargetName="Tile" Property="Background" Value="{DynamicResource FloatingGlassSelectedBrush}" />
                             </MultiTrigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
