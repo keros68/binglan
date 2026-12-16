@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using System.Windows.Automation;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using BingLan.Core.TopBar;
 using Microsoft.Win32.SafeHandles;
 
 namespace BingLan.App.Tray;
@@ -19,7 +20,8 @@ internal sealed record TrayPanelEntry(
     BitmapSource? Thumbnail,
     TrayActivationOwner? ActivationOwner = null,
     uint OwnerProcessId = 0,
-    string? ExecutablePath = null);
+    string? ExecutablePath = null,
+    string? DisplayHint = null);
 internal sealed record ProbeNode(string Name, string Id, string Class, string Type, bool Offscreen, bool Enabled, string[] Patterns);
 internal sealed record ChildReport(string Handle, string Class, bool Visible, string[] RawFirstChildren, int? AccessibleChildren, string? Error);
 internal sealed record SurfaceReport(string Source, int ProcessId, string Class, ProbeNode[] Nodes, ChildReport[] Windows, string? Error);
@@ -136,14 +138,16 @@ internal static class TrayReader
                 {
                     ownerPid = reg.ProcessId;
                 }
+                var name = artwork?.Name ?? entry.Name;
                 snapshot[i] = new TrayPanelEntry(
                     entry.Identity,
-                    artwork?.Name ?? entry.Name,
+                    name,
                     entry.Source,
                     thumbnail,
                     artwork?.ActivationOwner,
                     ownerPid,
-                    artwork?.ExecutablePath);
+                    artwork?.ExecutablePath,
+                    TrayArtworkMatchRules.IsMissingName(name) ? ReadDisplayHint(entry) : null);
             }
             var hasReadError = read.Report.Surfaces.Any(surface => surface.Source == "existing-overflow"
                 && surface.ProcessId == read.ExplorerProcessId && surface.Error is not null);
@@ -172,6 +176,19 @@ internal static class TrayReader
         // sources were read successfully. A failed MSAA fallback cannot prove empty.
         return surfaces.Any(surface => surface.Class == "Shell_TrayWnd" && surface.Error is null)
             && surfaces.All(surface => surface.Error is null) ? [] : null;
+    }
+
+    // A hidden overflow button can have no usable rectangle. Its own help text is
+    // for presentation only, never for matching an owner, account or click target.
+    private static string? ReadDisplayHint(TrayEntry entry)
+    {
+        try
+        {
+            var hint = entry.Element?.Current.HelpText;
+            return hint is { Length: > 0 and <= 4096 } && !TrayArtworkMatchRules.IsMissingName(hint)
+                ? hint.Trim() : null;
+        }
+        catch (Exception exception) when (IsAccessibilityFailure(exception)) { return null; }
     }
 
     private static BitmapSource CreateThumbnail(BitmapSource image, BitmapSource? previous)

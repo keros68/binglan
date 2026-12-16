@@ -229,7 +229,6 @@ internal sealed class DockAppBarController : AppBarController
 
     private protected override void NotifyAppBar(uint message, nint parameter)
     {
-        // A synchronous call into Explorer; a stall right after this mark waited on it.
         UiDiagnostics.Hit(UiActivity.AppBarNotifyExplorer);
         base.NotifyAppBar(message, parameter);
     }
@@ -247,7 +246,8 @@ internal sealed class DockAppBarController : AppBarController
             var scale = _monitor.Dpi / 96d;
             var thicknessPixels = Math.Max(1, (int)Math.Round(_thicknessDip * scale));
             var edgeGapPixels = Math.Max(0, (int)Math.Round(_edgeGapDip * scale));
-            var stripThickness = thicknessPixels + edgeGapPixels;
+            var stripThickness = Math.Min(thicknessPixels + edgeGapPixels,
+                DockEdgeRules.IsVertical(_edge) ? _monitor.Bounds.Width : _monitor.Bounds.Height);
 
             PixelRect strip;
             if (_reservation.IsRegistered && TryReserveStrip(_monitor, thicknessPixels, stripThickness) is { } reserved)
@@ -258,13 +258,15 @@ internal sealed class DockAppBarController : AppBarController
                 strip = reserved;
             }
             else if (_reserveWorkArea
-                && AppBarReservationState.IsValidStrip(_reservedStrip, _monitor.Bounds, thicknessPixels, _edge)
+                && (ShellCallDelayed || AppBarReservationState.IsValidStrip(_reservedStrip, _monitor.Bounds, thicknessPixels, _edge))
                 && TryScheduleReserveRetry())
             {
                 // Transient Explorer hiccups can make ABM_QUERYPOS/ABM_SETPOS fail briefly;
                 // retain the active reservation and previous strip while retrying so windows
                 // do not expand and the dock does not fall back to smart-hide.
-                strip = _reservedStrip;
+                strip = AppBarReservationState.IsValidStrip(_reservedStrip, _monitor.Bounds, thicknessPixels, _edge)
+                    ? _reservedStrip
+                    : DockGeometry.Calculate(_monitor.Bounds, _edge, stripThickness);
             }
             else
             {
@@ -344,12 +346,8 @@ internal sealed class DockAppBarController : AppBarController
         }
     }
 
-    private PixelRect? TryReserveStrip(MonitorSnapshot monitor, int thicknessPixels, int stripThickness)
+    private PixelRect? TryReserveStrip(MonitorSnapshot monitor, int thicknessPixels, int requestedThickness)
     {
-        var maxThickness = DockEdgeRules.IsVertical(_edge)
-            ? monitor.Bounds.Width
-            : monitor.Bounds.Height;
-        var requestedThickness = Math.Min(stripThickness, maxThickness);
         var requestBase = monitor.Bounds;
         if (DockEdgeRules.IsVertical(_edge)
             && _topBarReservedBottomPx is { } topLimit
@@ -386,14 +384,9 @@ internal sealed class DockAppBarController : AppBarController
                 StartupLog.Write($"Dock 预留与工作区不一致，重新提交：{monitor.DeviceName} 工作区边 {workAreaEdge}，预留内边 {stripInnerEdge}");
             }
             data.Rectangle = ToNative(adjusted);
-            nuint submitted;
             using (UiDiagnostics.Measure("AppBar 提交位置"))
             {
-                submitted = DockNativeMethods.SHAppBarMessage(DockNativeMethods.AbmSetPos, ref data);
-            }
-            if (submitted == 0)
-            {
-                return null;
+                if (!SendAppBarMessage(DockNativeMethods.AbmSetPos, ref data)) return null;
             }
 
             UiDiagnostics.Hit(UiActivity.AppBarSetPosition);

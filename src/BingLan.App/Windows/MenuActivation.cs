@@ -374,7 +374,8 @@ internal sealed class NonActivatingPopupMenu
         {
             TopBarNativeMethods.ConsumeMouseButtonDown(TopBarNativeMethods.EscapeKey);
         }
-        _dismissState.Start(DockNativeMethods.GetForegroundWindow(), mouseHeld, escapeHeld);
+        var foreground = DockNativeMethods.GetForegroundWindow();
+        _dismissState.Start(foreground, mouseHeld, escapeHeld, ShellSurfaceNativeMethods.IsOpenSystemMenu(foreground));
 
         InputManager.Current.PreProcessInput += OnPreProcessInput;
         _watchingInput = true;
@@ -465,7 +466,7 @@ internal sealed class NonActivatingPopupMenu
             && TopBarNativeMethods.IsMouseButtonDown(TopBarNativeMethods.EscapeKey);
         var pointerInside = IsCursorInsidePopup();
         var foreground = DockNativeMethods.GetForegroundWindow();
-        var systemMenu = ShellSurfaceNativeMethods.IsSystemMenuForeground();
+        var systemMenu = ShellSurfaceNativeMethods.IsOpenSystemMenu(foreground);
 
         if (_dismissState.ShouldCloseOnPoll(
                 anyMouseHeld,

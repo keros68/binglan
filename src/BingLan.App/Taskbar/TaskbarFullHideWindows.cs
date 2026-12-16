@@ -107,7 +107,14 @@ internal sealed class TaskbarFullHideWindows
     internal static uint PidOf(nint window) =>
         window != 0 && NativeMethods.GetWindowThreadProcessId(window, out var pid) != 0 ? pid : 0;
 
-    internal static int ReadFlags(nint primary)
+    internal static int TryReadFlags(nint primary, uint pid)
+    {
+        if (!IsSameBar(primary, pid) || !Responsive(primary) || !IsSameBar(primary, pid)) return -1;
+        var flags = ReadFlags(primary);
+        return IsSameBar(primary, pid) ? flags : -1;
+    }
+
+    private static int ReadFlags(nint primary)
     {
         var data = AppBar(primary);
         return (int)TaskbarNativeMethods.SHAppBarMessage(AbmGetState, ref data);
@@ -115,8 +122,16 @@ internal sealed class TaskbarFullHideWindows
 
     internal static bool SetFlags(nint primary, uint pid, int flags)
     {
-        if (!IsSameBar(primary, pid) || !Responsive(primary) || !IsSameBar(primary, pid)) return false;
-        if (ReadFlags(primary) == flags) return true;
+        if (!TrySetFlags(primary, pid, flags)) return false;
+        TaskbarAdapter.ConfirmAutoHideChange((flags & AbsAutoHide) != 0);
+        return true;
+    }
+
+    private static bool TrySetFlags(nint primary, uint pid, int flags)
+    {
+        var current = TryReadFlags(primary, pid);
+        if (current < 0) return false;
+        if (current == flags) return true;
         var data = AppBar(primary);
         data.Parameter = flags;
         TaskbarNativeMethods.SHAppBarMessage(AbmSetState, ref data);

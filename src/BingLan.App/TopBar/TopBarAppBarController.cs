@@ -277,7 +277,7 @@ internal sealed class TopBarAppBarController : AppBarController
             || _workAreaCheck.NeedsResubmit(workAreaEdge, stripInnerEdge))
         {
             data.Rectangle = ToNative(adjusted);
-            if (DockNativeMethods.SHAppBarMessage(DockNativeMethods.AbmSetPos, ref data) == 0)
+            if (!SendAppBarMessage(DockNativeMethods.AbmSetPos, ref data))
             {
                 _setPositionApplied = false;
                 return null;

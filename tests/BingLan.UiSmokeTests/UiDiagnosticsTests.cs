@@ -31,7 +31,7 @@ internal static class UiDiagnosticsTests
             pump();
             pumpUntil(() => Tail().Contains("界面恢复响应"), "界面恢复后应记录卡住时长");
             var tail = Tail();
-            if (!tail.Contains("界面卡住") || !tail.Contains(nameof(BlockForStallTest)))
+            if (!tail.Contains("界面卡住") || !tail.Contains(nameof(BlockForStallTest)) || !tail.Contains("任务栏探测"))
             {
                 throw new InvalidOperationException($"卡住记录应写明正在执行的任务：{tail}");
             }

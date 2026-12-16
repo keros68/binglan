@@ -7,6 +7,7 @@ internal static class TraySnapshotRecoveryTests
     {
         SourceRecovery();
         AccessibleSourceRecovery();
+        UnnamedRegistration();
         CacheRecovery();
         ExplorerReplacement();
     }
@@ -62,6 +63,27 @@ internal static class TraySnapshotRecoveryTests
         Check(failed && entries is [var recovered] && recovered.Registration?.IconId == 2
             && TrayReader.SelectSnapshotEntries(Read(explorer, [primary, unavailable], entries)) is { Length: 1 },
             "单个备用按钮失联后仍应读取并发表其余实时按钮");
+    }
+
+    private static void UnnamedRegistration()
+    {
+        var oldBounds = new Rect(100, 100, 48, 72);
+        var registration = new TrayRegisteredIcon((nint)200, 201, 3, Guid.Empty, oldBounds);
+        var entry = new TrayEntry(registration.Key, "", "taskbar", 100, null, registration);
+        var qq = new TrayIconArtwork.Snapshot("1", "", "", "QQ", "QQ.exe", 3, Guid.Empty);
+        var moved = new TrayIconArtwork.LocatedIcon(qq, new Rect(106, 106, 48, 72), registration.Owner, 201);
+        var replacement = new TrayIconArtwork.LocatedIcon(qq with { Uid = 4 }, oldBounds, registration.Owner, 201);
+        Check(TrayIconArtwork.MatchLocatedForEntry(entry, [replacement, moved]) is [var match] && match == moved,
+            "托盘名称为空且图标已移动时，按窗口、进程和图标编号找回原注册");
+        Check(TrayIconArtwork.MatchLocatedForEntry(entry, [replacement, moved with { ProcessId = 202 }]).Length == 0,
+            "旧位置被复用或进程变化时，不能借用其他账号的托盘图标");
+        var guid = Guid.NewGuid();
+        var guidRegistration = registration with { Owner = 0, ProcessId = 0, IconGuid = guid };
+        var wps = new TrayIconArtwork.LocatedIcon(
+            new TrayIconArtwork.Snapshot("2", "", "", "WPS", "wps.exe", null, guid), moved.Bounds, 0, 0);
+        var guidEntry = entry with { Key = guidRegistration.Key, Registration = guidRegistration };
+        Check(TrayIconArtwork.MatchLocatedForEntry(guidEntry, [replacement, wps]) is [var selected] && selected == wps,
+            "仅有 GUID 的无名托盘图标也应按注册身份识别");
     }
 
     private static void CacheRecovery()

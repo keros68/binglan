@@ -19,6 +19,10 @@ internal abstract class AppBarController : IDisposable
     private const int MaxTransientReserveFailures = 3;
     private static readonly TimeSpan ExplorerRecoveryDelay = TimeSpan.FromMilliseconds(400);
     private static readonly TimeSpan TransientReserveRetryDelay = TimeSpan.FromMilliseconds(400);
+    private static readonly TimeSpan ShellCallBudget = TimeSpan.FromMilliseconds(80);
+    private readonly AppBarCallGate _shell = new();
+    private protected bool ShellCallDelayed { get; private set; }
+    private (uint Edge, PixelRect Strip, Task<(nuint Status, DockNativeMethods.AppBarData Data)> Reply)? _delayedPosition;
     private protected readonly Window _window;
     private protected readonly nint _handle;
     private readonly HwndSource _source;
@@ -122,6 +126,9 @@ internal abstract class AppBarController : IDisposable
         _deferredPosition.Stop();
         _reserveRetryTimer.Stop();
         Dispatch(_reservation.Release());
+        // A timed-out NEW also queues a removal even though IsRegistered is false.
+        // Give Explorer a bounded chance to finish both before the HWND is destroyed.
+        _shell.WaitUntilIdle(TimeSpan.FromSeconds(1));
         _source.RemoveHook(WindowProc);
         _disposed = true;
     }
@@ -165,13 +172,14 @@ internal abstract class AppBarController : IDisposable
     {
         foreach (var message in messages)
         {
+            _delayedPosition = null;
             _positionGuard.Reset();
             _workAreaCheck.Reset();
-            var data = CreateData();
             if (message == AppBarMessage.Register)
             {
+                var data = CreateData();
                 data.CallbackMessage = _callbackMessage;
-                if (DockNativeMethods.SHAppBarMessage(DockNativeMethods.AbmNew, ref data) == 0)
+                if (!SendAppBarMessage(DockNativeMethods.AbmNew, ref data))
                 {
                     _reservation.MarkRegisterFailed();
                 }
@@ -182,9 +190,52 @@ internal abstract class AppBarController : IDisposable
             }
             else
             {
-                DockNativeMethods.SHAppBarMessage(DockNativeMethods.AbmRemove, ref data);
+                ShellCallDelayed = false;
+                _shell.Release(RemoveAppBar, ShellCallBudget);
             }
         }
+    }
+
+    private void RemoveAppBar()
+    {
+        if (NativeMethods.GetWindowThreadProcessId(_handle, out var owner) != 0 && owner != Environment.ProcessId)
+            return;
+        var data = CreateData();
+        DockNativeMethods.SHAppBarMessage(DockNativeMethods.AbmRemove, ref data);
+    }
+
+    // A timed-out call still owns its copy of APPBARDATA. A late registration must
+    // be released before another request can reuse this HWND.
+    private protected bool SendAppBarMessage(uint message, ref DockNativeMethods.AppBarData data)
+    {
+        var request = data;
+        // SETPOS can finish during the retry delay. Reuse the reply only after a fresh
+        // QUERYPOS still requests the very same strip on this registration.
+        if (message == DockNativeMethods.AbmSetPos && _delayedPosition is { } previous)
+        {
+            _delayedPosition = null;
+            if (previous.Edge == data.Edge && previous.Strip == ToPixel(data.Rectangle)
+                && previous.Reply.IsCompletedSuccessfully && previous.Reply.Result.Status != 0)
+            {
+                data = previous.Reply.Result.Data;
+                ShellCallDelayed = false;
+                return true;
+            }
+        }
+        var original = data;
+        ShellCallDelayed = !_shell.TryInvoke(DockNativeMethods.WithCallerDpi(() =>
+        {
+            var status = DockNativeMethods.SHAppBarMessage(message, ref request);
+            return (Status: status, Data: request);
+        }), ShellCallBudget, out var response, pending =>
+        {
+            if (message == DockNativeMethods.AbmNew) _shell.Release(RemoveAppBar, TimeSpan.Zero);
+            if (message == DockNativeMethods.AbmSetPos)
+                _delayedPosition = (original.Edge, ToPixel(original.Rectangle), pending);
+        });
+        if (ShellCallDelayed) return false;
+        data = response.Data;
+        return response.Status != 0;
     }
 
     /// <summary>
@@ -195,10 +246,11 @@ internal abstract class AppBarController : IDisposable
     private protected bool TryQueryStrip(PixelRect requested, out DockNativeMethods.AppBarData data)
     {
         data = CreateStripData(requested);
-        if (DockNativeMethods.SHAppBarMessage(DockNativeMethods.AbmQueryPos, ref data) != 0)
+        if (SendAppBarMessage(DockNativeMethods.AbmQueryPos, ref data))
         {
             return true;
         }
+        if (ShellCallDelayed) return false;
 
         _reservation.ResetRegistration();
         Dispatch(_reservation.Apply(true));
@@ -208,7 +260,7 @@ internal abstract class AppBarController : IDisposable
         }
 
         data = CreateStripData(requested);
-        return DockNativeMethods.SHAppBarMessage(DockNativeMethods.AbmQueryPos, ref data) != 0;
+        return SendAppBarMessage(DockNativeMethods.AbmQueryPos, ref data);
     }
 
     /// <summary>Keeps the reservation for another attempt; false when the retries are used up.</summary>
@@ -217,6 +269,7 @@ internal abstract class AppBarController : IDisposable
         if (AppBarReservationState.CountReserveFailure(
                 _consecutiveReserveFailures, _reserveRetryTimer.IsEnabled, MaxTransientReserveFailures) is not { } failures)
         {
+            ShellCallDelayed = false;
             return false;
         }
         _consecutiveReserveFailures = failures;
@@ -237,6 +290,8 @@ internal abstract class AppBarController : IDisposable
 
         if ((uint)message == _taskbarCreatedMessage)
         {
+            ShellCallDelayed = false;
+            _delayedPosition = null;
             InvalidateNativeTaskbarLayout();
             _shellProbePending = true;
             _transientRecovering = false;
@@ -409,8 +464,8 @@ internal abstract class AppBarController : IDisposable
     {
         var data = CreateData();
         data.Parameter = parameter;
-        DockNativeMethods.SHAppBarMessage(message, ref data);
-        ExplorerNotified?.Invoke();
+        SendAppBarMessage(message, ref data);
+        if (!ShellCallDelayed) ExplorerNotified?.Invoke();
     }
 
     private void DeferShellCallback(Action action)

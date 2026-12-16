@@ -33,9 +33,9 @@ internal static class TaskbarFullHideRecovery
         return true;
     });
 
-    // A queued style change must never run after restoration or against a replacement shell.
+    // Pending settings and mask writes belong only to the recorded taskbar windows.
     internal static bool WithCurrentShell(TaskbarFullHideJournal journal, Func<bool> work) =>
-        WithLock(() => journal.Shell is { } shell && Read()?.RunId == journal.RunId
+        WithLock(() => journal.Shell is { } shell && journal.CanApplyTo(Read())
             && TaskbarFullHideWindows.ReadExplorerStart(shell.ExplorerPid) == shell.ExplorerStartedUtcTicks
             && work());
 

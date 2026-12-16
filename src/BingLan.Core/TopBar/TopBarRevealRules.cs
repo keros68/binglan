@@ -252,7 +252,7 @@ public static class TopBarReserveRules
 
     /// <summary>
     /// Computes a one-time top-edge nudge for a newly opened, ordinary, non-maximized external
-    /// window whose visible top intrudes into a reserved top bar (such as Chromium/Electron
+    /// window on the bar's monitor whose top intrudes into the reserved strip (such as Chromium/Electron
     /// apps restoring a saved Y=0 coordinate that ignores <c>SPI_GETWORKAREA</c>). Returns null
     /// when the window is ineligible or already sits below the reserved strip.
     /// </summary>
@@ -261,6 +261,7 @@ public static class TopBarReserveRules
         PixelRect windowRect,
         PixelRect barBounds,
         PixelRect workArea,
+        bool isOnBarMonitor,
         bool isMaximized,
         bool isFullScreen,
         bool isTopmost,
@@ -268,7 +269,8 @@ public static class TopBarReserveRules
         bool hasOwner,
         bool hasCaption)
     {
-        if (isMaximized || isFullScreen || isTopmost || isToolOrPopup || hasOwner || !hasCaption)
+        // A frame can cross a monitor seam by a few pixels without belonging to that monitor.
+        if (!isOnBarMonitor || isMaximized || isFullScreen || isTopmost || isToolOrPopup || hasOwner || !hasCaption)
         {
             return null;
         }

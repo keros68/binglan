@@ -60,6 +60,9 @@ public static class TaskbarFullHideRules
 
     public static bool CanChangeVisibility(bool show, bool inputEnabled) => show == inputEnabled;
 
+    public static bool IsStillHidden(bool? lastSettledShow, bool show, bool inputEnabled, bool visible) =>
+        lastSettledShow == false && !show && !inputEnabled && !visible;
+
     /// <summary>
     /// Win+X quick-link menu only needs taskbar input enabled so its owned XAML popup can
     /// take focus; keeping the taskbar window hidden avoids popping the native bar into view.
@@ -127,6 +130,14 @@ public sealed record TaskbarFullHideJournal(int SchemaVersion, Guid RunId, int H
     TaskbarFullHideShell? Shell = null)
 {
     public const int CurrentSchemaVersion = 1;
+
+    public bool MatchesShell(uint pid, long started, ReadOnlySpan<long> handles) =>
+        Shell is { } shell && shell.ExplorerPid == pid && shell.ExplorerStartedUtcTicks == started
+        && shell.TaskbarHandles.AsSpan().SequenceEqual(handles);
+
+    public bool CanApplyTo(TaskbarFullHideJournal? current) =>
+        Shell is { } shell && current?.RunId == RunId
+        && current.MatchesShell(shell.ExplorerPid, shell.ExplorerStartedUtcTicks, shell.TaskbarHandles);
 
     public static TaskbarFullHideJournal? Parse(string json)
     {

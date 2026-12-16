@@ -12,6 +12,7 @@ internal sealed class TaskbarFullHideController : IDisposable
 {
     private const int FailureGraceMs = 1500;
     private const int RevealGraceMs = 750;
+    private static readonly TimeSpan ShellWaitLimit = TimeSpan.FromMilliseconds(FailureGraceMs);
     private Task? _menuFocus;
     private const uint EventSystemMenuPopupStart = 0x0006;
     private const uint EventSystemMenuPopupEnd = 0x0007;
@@ -24,10 +25,15 @@ internal sealed class TaskbarFullHideController : IDisposable
     private HashSet<nint> _observedBars = [];
     private readonly HashSet<nint> _unmaskableBars = [];
     private Task? _maskChange;
+    private Task? _settingsCheck;
+    private Task? _shellUpdate;
+    private TaskbarFullHideJournal? _verifiedFlags;
+    private volatile bool _requestedInput;
     private TaskbarFullHideJournal? _journal;
     private Process? _guard;
     private volatile Process? _exitedGuard;
     private Task<bool>? _stopTask;
+    private Task<bool>? _restoreWorker;
     private CancellationTokenSource? _switchRevealCts;
     private (uint Pid, long Start) _explorer;
     private (uint Pid, long Start) _nativeTrayExplorer;
@@ -45,7 +51,11 @@ internal sealed class TaskbarFullHideController : IDisposable
     private bool _initial, _panelSession, _quickLinkSession, _startMenuSession, _nativeTraySession, _hiddenInputSession, _readyToUse, _quickLinkInputReady, _startMenuInputReady, _nativeTrayInputReady, _hiddenInputReady, _disposed;
     private int _revealCount, _quickLinkCount, _startMenuCount, _nativeTrayCount, _hiddenInputCount, _queued;
 
-    internal TaskbarFullHideController() => _timer.Tick += (_, _) => Reconcile();
+    internal TaskbarFullHideController() => _timer.Tick += (_, _) =>
+    {
+        _verifiedFlags = null;
+        Reconcile();
+    };
 
     internal bool IsActive { get; private set; }
     internal bool NeedsRestore => _journal is not null;
@@ -60,21 +70,24 @@ internal sealed class TaskbarFullHideController : IDisposable
     {
         if (_disposed || NeedsRestore) return false;
         TaskbarFullHideJournal? journal = null;
+        var started = false;
         try
         {
             var desktop = _windows.Read();
-            if (desktop.Primary == 0 || !TaskbarFullHideWindows.Responsive(desktop.Primary)) return false;
-
-            var original = TaskbarFullHideWindows.ReadFlags(desktop.Primary);
-            if (original is < 0 or > 3) return false;
+            if (desktop.Primary == 0) return false;
+            var original = await Task.Run(() => TaskbarFullHideWindows.TryReadFlags(desktop.Primary, desktop.Pid))
+                .WaitAsync(ShellWaitLimit);
+            if (original is < 0 or > 3 || _disposed || !mayStart() || NeedsRestore
+                || !TaskbarFullHideWindows.IsSameBar(desktop.Primary, desktop.Pid)) return false;
             using var host = Process.GetCurrentProcess();
             journal = new TaskbarFullHideJournal(TaskbarFullHideJournal.CurrentSchemaVersion, Guid.NewGuid(),
                 host.Id, host.StartTime.ToUniversalTime().Ticks, original,
                 new TaskbarFullHideShell(desktop.Pid, desktop.Start, desktop.Bars.Select(window => (long)window).ToArray()));
             using var ready = TaskbarFullHideRecovery.CreateReadyEvent(journal.RunId);
             using var stop = TaskbarFullHideRecovery.CreateStopEvent(journal.RunId);
-            if (!TaskbarFullHideRecovery.Write(journal)) return false;
+            if (!await Task.Run(() => TaskbarFullHideRecovery.Write(journal))) return false;
             _journal = journal;
+            if (_disposed || !mayStart()) return false;
 
             var start = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, TaskbarFullHideRecovery.GuardImageName))
             {
@@ -116,24 +129,25 @@ internal sealed class TaskbarFullHideController : IDisposable
             Interlocked.Exchange(ref _minimizedAt, -1000);
             _failureAt = null;
             _explorer = default;
-            IsActive = true;
-            TaskbarEdgeGuard.FullHideOwnsTaskbars = true;
-            TaskbarEdgeGuard.InvalidateNativeTaskbarLayouts();
             Subscribe(DockNativeMethods.EventSystemMinimizeStart, minimize: true);
             Subscribe(DockNativeMethods.EventSystemForeground, minimize: false);
             _timer.Start();
+            IsActive = true;
+            TaskbarEdgeGuard.FullHideOwnsTaskbars = true;
+            TaskbarEdgeGuard.InvalidateNativeTaskbarLayouts();
             Reconcile();
-            return IsActive;
+            started = IsActive;
+            return started;
         }
         catch (Exception exception) when (exception is IOException or Win32Exception or InvalidOperationException
-            or UnauthorizedAccessException)
+            or UnauthorizedAccessException or TimeoutException)
         {
             Debug.WriteLine(exception);
             return false;
         }
         finally
         {
-            if (!IsActive && journal is not null && _journal == journal) Stop();
+            if (!started && journal is not null && _journal == journal) await StopAsync();
         }
     }
 
@@ -147,19 +161,23 @@ internal sealed class TaskbarFullHideController : IDisposable
 
     private async Task<bool> RestoreAsync(TaskbarFullHideJournal journal)
     {
-        var restored = await Task.Run(() => TaskbarFullHideRecovery.Restore(journal, attempts: 6));
-        return _journal != journal ? !NeedsRestore : FinishStop(restored);
+        var restored = await RestoreWorker(journal);
+        return _disposed || _journal != journal ? !NeedsRestore : FinishStop(restored);
     }
 
-    private bool Stop(int recoveryAttempts = 1)
-    {
-        Suspend();
-        return FinishStop(_journal is not { } journal || TaskbarFullHideRecovery.Restore(journal, recoveryAttempts));
-    }
+    // Dispose may run before the UI continuation of StopAsync. Join the native work only,
+    // never a continuation that needs this dispatcher to run.
+    private Task<bool> RestoreWorker(TaskbarFullHideJournal journal) =>
+        _restoreWorker is { } pending && (IsRestoring || !pending.IsCompleted) ? pending
+            : _restoreWorker = Task.Run(() => TaskbarFullHideRecovery.Restore(journal, attempts: 6));
 
     private void Suspend()
     {
         IsActive = false;
+        _verifiedFlags = null;
+        _maskChange = null;
+        _settingsCheck = null;
+        _shellUpdate = null;
         _readyToUse = false;
         _revealCount = 0;
         _revealUntil = 0;
@@ -185,7 +203,7 @@ internal sealed class TaskbarFullHideController : IDisposable
         _hooks.Clear();
         ClearBarHooks();
         _timer.Stop();
-        EdgeBlockingChanged?.Invoke(false);
+        EdgeBlockingChanged?.Invoke(NeedsRestore);
     }
 
     private bool FinishStop(bool restored)
@@ -242,6 +260,7 @@ internal sealed class TaskbarFullHideController : IDisposable
             return;
         }
 
+        using var measurement = UiDiagnostics.Measure("任务栏完全隐藏状态核对");
         _readyToUse = false;
         _quickLinkInputReady = false;
         _startMenuInputReady = false;
@@ -266,6 +285,15 @@ internal sealed class TaskbarFullHideController : IDisposable
             }
 
             Volatile.Write(ref _observedBars, bars.ToHashSet());
+            // Every visibility mode must record newly discovered bars before touching them.
+            // The recovery mutex can be held by a worker waiting on the old Explorer.
+            if (_shellUpdate is { IsCompleted: false }) return;
+            var handles = bars.Select(bar => (long)bar).ToArray();
+            if (!_journal!.MatchesShell(pid, started, handles))
+            {
+                _shellUpdate = UpdateShellAsync(_journal, new TaskbarFullHideShell(pid, started, handles));
+                return;
+            }
             if (_explorer != (pid, started))
             {
                 _unmaskableBars.Clear();
@@ -310,24 +338,9 @@ internal sealed class TaskbarFullHideController : IDisposable
                     _initial = false;
                     _panelSession = false;
                     _quickLinkSession = true;
-                    var handlesQuickLink = bars.Select(window => (long)window).ToArray();
-                    if (_journal!.Shell is not { } shellQuickLink || shellQuickLink.ExplorerPid != pid
-                        || shellQuickLink.ExplorerStartedUtcTicks != started
-                        || !shellQuickLink.TaskbarHandles.AsSpan().SequenceEqual(handlesQuickLink))
-                    {
-                        var updatedQuickLink = _journal with { Shell = new TaskbarFullHideShell(pid, started, handlesQuickLink) };
-                        if (!TaskbarFullHideRecovery.Update(updatedQuickLink))
-                        {
-                            Fail("无法保存 Windows 任务栏恢复记录。");
-                            return;
-                        }
-                        _journal = updatedQuickLink;
-                    }
-
                     var settledQuickLink = ApplyQuickLinkHidden(primary, pid, bars);
-                    var quickLinkInputEnabled = settledQuickLink && bars.All(bar => DockNativeMethods.IsWindowEnabled(bar));
-                    _quickLinkInputReady = quickLinkInputEnabled;
-                    _hiddenInputReady = quickLinkInputEnabled;
+                    _quickLinkInputReady = settledQuickLink;
+                    _hiddenInputReady = settledQuickLink;
                     _readyToUse = false;
                     if (settledQuickLink && _lastSettledShow != false)
                     {
@@ -375,24 +388,9 @@ internal sealed class TaskbarFullHideController : IDisposable
                     _initial = false;
                     _panelSession = false;
                     _startMenuSession = true;
-                    var handlesStart = bars.Select(window => (long)window).ToArray();
-                    if (_journal!.Shell is not { } shellStart || shellStart.ExplorerPid != pid
-                        || shellStart.ExplorerStartedUtcTicks != started
-                        || !shellStart.TaskbarHandles.AsSpan().SequenceEqual(handlesStart))
-                    {
-                        var updatedStart = _journal with { Shell = new TaskbarFullHideShell(pid, started, handlesStart) };
-                        if (!TaskbarFullHideRecovery.Update(updatedStart))
-                        {
-                            Fail("无法保存 Windows 任务栏恢复记录。");
-                            return;
-                        }
-                        _journal = updatedStart;
-                    }
-
                     var settledStart = ApplyQuickLinkHidden(primary, pid, bars);
-                    var startInputEnabled = settledStart && bars.All(bar => DockNativeMethods.IsWindowEnabled(bar));
-                    _startMenuInputReady = startInputEnabled;
-                    _hiddenInputReady = startInputEnabled;
+                    _startMenuInputReady = settledStart;
+                    _hiddenInputReady = settledStart;
                     _readyToUse = false;
                     if (settledStart && _lastSettledShow != false)
                     {
@@ -453,24 +451,9 @@ internal sealed class TaskbarFullHideController : IDisposable
                     _panelSession = false;
                     _nativeTraySession = true;
                     _nativeTrayExplorer = (pid, started);
-                    var handlesNativeTray = bars.Select(window => (long)window).ToArray();
-                    if (_journal!.Shell is not { } shellNativeTray || shellNativeTray.ExplorerPid != pid
-                        || shellNativeTray.ExplorerStartedUtcTicks != started
-                        || !shellNativeTray.TaskbarHandles.AsSpan().SequenceEqual(handlesNativeTray))
-                    {
-                        var updatedNativeTray = _journal with { Shell = new TaskbarFullHideShell(pid, started, handlesNativeTray) };
-                        if (!TaskbarFullHideRecovery.Update(updatedNativeTray))
-                        {
-                            Fail("无法保存 Windows 任务栏恢复记录。");
-                            return;
-                        }
-                        _journal = updatedNativeTray;
-                    }
-
                     var settledNativeTray = ApplyQuickLinkHidden(primary, pid, bars);
-                    var nativeTrayInputEnabled = settledNativeTray && bars.All(bar => DockNativeMethods.IsWindowEnabled(bar));
-                    _nativeTrayInputReady = nativeTrayInputEnabled;
-                    _hiddenInputReady = nativeTrayInputEnabled;
+                    _nativeTrayInputReady = settledNativeTray;
+                    _hiddenInputReady = settledNativeTray;
                     _readyToUse = false;
                     if (settledNativeTray && _lastSettledShow != false)
                     {
@@ -516,22 +499,8 @@ internal sealed class TaskbarFullHideController : IDisposable
                 {
                     _initial = false;
                     _hiddenInputSession = true;
-                    var handlesSilent = bars.Select(window => (long)window).ToArray();
-                    if (_journal!.Shell is not { } shellSilent || shellSilent.ExplorerPid != pid
-                        || shellSilent.ExplorerStartedUtcTicks != started
-                        || !shellSilent.TaskbarHandles.AsSpan().SequenceEqual(handlesSilent))
-                    {
-                        var updatedSilent = _journal with { Shell = new TaskbarFullHideShell(pid, started, handlesSilent) };
-                        if (!TaskbarFullHideRecovery.Update(updatedSilent))
-                        {
-                            Fail("无法保存 Windows 任务栏恢复记录。");
-                            return;
-                        }
-                        _journal = updatedSilent;
-                    }
-
                     var settledSilent = ApplyQuickLinkHidden(primary, pid, bars);
-                    _hiddenInputReady = settledSilent && bars.All(bar => DockNativeMethods.IsWindowEnabled(bar));
+                    _hiddenInputReady = settledSilent;
                     _readyToUse = false;
                     if (settledSilent && _lastSettledShow != false)
                     {
@@ -575,21 +544,6 @@ internal sealed class TaskbarFullHideController : IDisposable
             _initial = false;
             _panelSession = decision.PanelSession;
 
-            // Commit newly found bars before changing them so the watcher can also
-            // restore them if a shell panel hides them from enumeration.
-            var handles = bars.Select(window => (long)window).ToArray();
-            if (_journal!.Shell is not { } shell || shell.ExplorerPid != pid || shell.ExplorerStartedUtcTicks != started
-                || !shell.TaskbarHandles.AsSpan().SequenceEqual(handles))
-            {
-                var updated = _journal with { Shell = new TaskbarFullHideShell(pid, started, handles) };
-                if (!TaskbarFullHideRecovery.Update(updated))
-                {
-                    Fail("无法保存 Windows 任务栏恢复记录。");
-                    return;
-                }
-                _journal = updated;
-            }
-
             var settled = Apply(primary, pid, bars, decision.Show);
             _readyToUse = decision.Show && settled;
             if (settled && _lastSettledShow != decision.Show)
@@ -607,6 +561,25 @@ internal sealed class TaskbarFullHideController : IDisposable
             Debug.WriteLine(exception);
             TrackResult(false);
         }
+    }
+
+    private async Task UpdateShellAsync(TaskbarFullHideJournal journal, TaskbarFullHideShell shell)
+    {
+        var updated = journal with { Shell = shell };
+        var saved = await Task.Run(() => TaskbarFullHideRecovery.Update(updated));
+        if (!IsActive || _journal != journal) return;
+        if (!saved)
+        {
+            Fail("无法保存 Windows 任务栏恢复记录。");
+            return;
+        }
+        _journal = updated;
+        _lastSettledShow = null;
+        _failureAt = null;
+        _verifiedFlags = null;
+        _settingsCheck = null;
+        _maskChange = null;
+        Queue();
     }
 
     private void RepairMenuFocus(uint pid)
@@ -672,48 +645,85 @@ internal sealed class TaskbarFullHideController : IDisposable
     private bool ApplyQuickLinkHidden(nint primary, uint pid, nint[] bars)
     {
         var protectedBars = EnsureMask(pid, bars, show: false);
-        var inputReady = RestoreBarInput(bars, pid);
-        var flags = _journal!.OriginalAppBarFlags | TaskbarNativeMethods.AbsAutoHide;
-        if (!TaskbarFullHideWindows.SetFlags(primary, pid, flags)) return false;
+        var inputReady = EnsureSettings(primary, pid, bars, enableInput: true);
         EdgeBlockingChanged?.Invoke(true);
         var settled = TaskbarFullHideRules.ApplyToAll(bars,
             bar => TaskbarFullHideWindows.HideKeepingInput(bar, pid));
-        return settled && protectedBars && inputReady;
+        return settled && protectedBars && inputReady && bars.All(DockNativeMethods.IsWindowEnabled);
     }
 
     private bool Apply(nint primary, uint pid, nint[] bars, bool show)
     {
         var maskReady = EnsureMask(pid, bars, show);
-        // Auto-hide stays on while the mode is active: switching it per panel would resize
-        // every maximized window. SetFlags only writes when the current value differs.
-        var flags = _journal!.OriginalAppBarFlags | TaskbarNativeMethods.AbsAutoHide;
-        if (!TaskbarFullHideWindows.SetFlags(primary, pid, flags)) return false;
+        var settingsReady = EnsureSettings(primary, pid, bars, enableInput: show);
         EdgeBlockingChanged?.Invoke(!show);
         var settled = TaskbarFullHideRules.ApplyToAll(bars, bar =>
         {
             // Only the display still carrying our mask waits for the background restore.
             if (show && TaskbarVisibilityMask.Owns(bar)) return false;
-            if (!TaskbarFullHideWindows.ApplyInput(bar, pid, enabled: show))
+            var inputEnabled = DockNativeMethods.IsWindowEnabled(bar);
+            if (inputEnabled != show)
             {
                 if (show) TaskbarFullHideWindows.ApplyVisibility(bar, pid, show: false);
                 return false;
             }
+            // A background flags probe is not a failed hide. Require live proof on
+            // every display and never use the previous state to authorize a reveal.
+            if (!settingsReady)
+                return TaskbarFullHideRules.IsStillHidden(_lastSettledShow, show, inputEnabled,
+                    NativeMethods.IsWindowVisible(bar)) && TaskbarFullHideWindows.IsSameBar(bar, pid);
             return TaskbarFullHideWindows.ApplyVisibility(bar, pid, show);
         });
         return settled && maskReady;
     }
 
-    private static bool RestoreBarInput(nint[] bars, uint pid)
+    // SHAppBarMessage and EnableWindow can wait for Explorer even after WM_NULL succeeds.
+    // Only the flags are reusable until the next tick. A partial input change needs
+    // another attempt within the menu's 300 ms deadline, independently of the timer.
+    private bool EnsureSettings(nint primary, uint pid, nint[] bars, bool enableInput)
     {
-        var restored = true;
-        foreach (var bar in bars)
+        _requestedInput = enableInput;
+        var journal = _journal!;
+        var flagsReady = _verifiedFlags == journal;
+        if (_settingsCheck is { IsCompleted: false }
+            || (flagsReady && bars.All(bar => DockNativeMethods.IsWindowEnabled(bar) == enableInput)))
+            return flagsReady;
+
+        _settingsCheck = CheckSettingsAsync(journal, primary, pid, bars, enableInput);
+        return flagsReady;
+    }
+
+    private async Task CheckSettingsAsync(TaskbarFullHideJournal journal, nint primary, uint pid, nint[] bars, bool enableInput)
+    {
+        var flags = journal.OriginalAppBarFlags | TaskbarNativeMethods.AbsAutoHide;
+        var flagsReady = false;
+        var ready = await Task.Run(() =>
         {
-            if (TaskbarFullHideWindows.ApplyInput(bar, pid, enabled: true)) continue;
-            // Explorer may have independently shown a bar whose input is still disabled.
-            TaskbarFullHideWindows.ApplyVisibility(bar, pid, show: false);
-            restored = false;
-        }
-        return restored;
+            using var measurement = UiDiagnostics.Measure("后台核对任务栏自动隐藏与输入");
+            var current = TaskbarFullHideWindows.TryReadFlags(primary, pid);
+            if (current < 0) return false;
+            if (current == flags && bars.All(bar => DockNativeMethods.IsWindowEnabled(bar) == enableInput))
+            {
+                flagsReady = true;
+                return true;
+            }
+
+            // Serialize writes with recovery. A slow read can outlive a reveal request.
+            return TaskbarFullHideRecovery.WithCurrentShell(journal, () =>
+            {
+                if (_requestedInput != enableInput || !TaskbarFullHideWindows.SetFlags(primary, pid, flags)) return false;
+                // Apply checks each HWND independently so one unresponsive display does
+                // not prevent an already enabled taskbar on another display from showing.
+                flagsReady = true;
+                return TaskbarFullHideRules.ApplyToAll(bars, bar =>
+                    _requestedInput == enableInput && TaskbarFullHideWindows.ApplyInput(bar, pid, enableInput));
+            });
+        });
+        if (!IsActive || _journal != journal) return;
+        var newlyVerified = flagsReady && _verifiedFlags != journal;
+        _verifiedFlags = flagsReady ? journal : null;
+        // Persistent failures retry on the next external event, menu poll or timer tick.
+        if (ready || newlyVerified || _requestedInput != enableInput) Queue();
     }
 
     private TaskbarFullHideForeground ObserveForeground(long now, nint[] bars, uint explorerPid)
@@ -746,7 +756,7 @@ internal sealed class TaskbarFullHideController : IDisposable
     private void Fail(string reason)
     {
         RuntimeDiagnostics.Record("Taskbar.FullHide", $"failed reason={reason}");
-        Stop();
+        _ = RetryRecoveryAsync();
         Failed?.Invoke(reason);
     }
 
@@ -1085,12 +1095,26 @@ internal sealed class TaskbarFullHideController : IDisposable
 
     public void Dispose()
     {
+        if (_disposed) return;
         _disposed = true;
         _switchRevealCts?.Cancel();
         _switchRevealCts?.Dispose();
         _switchRevealCts = null;
-        _timer.Stop();
-        Stop(recoveryAttempts: 6);
+        Suspend();
+        // The guard watches the host process and retries from the journal if Explorer
+        // is still unavailable at exit. Never signal restoration on timeout.
+        var restore = _journal is { } journal ? RestoreWorker(journal) : null;
+        var restored = restore is null;
+        try
+        {
+            if (restore is not null) restored = restore.Wait(ShellWaitLimit) && restore.Result;
+        }
+        catch (AggregateException exception)
+        {
+            Debug.WriteLine(exception);
+        }
+        if (!restored) RuntimeDiagnostics.Record("Taskbar.FullHide", "exit restore pending");
+        FinishStop(restored);
         _guard?.Dispose();
         _guard = null;
     }

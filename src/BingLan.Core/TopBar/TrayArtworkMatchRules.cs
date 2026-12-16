@@ -1,3 +1,5 @@
+using BingLan.Core.Dock;
+
 namespace BingLan.Core.TopBar;
 
 public readonly record struct TrayMatchCandidate(
@@ -61,6 +63,19 @@ public static class TrayArtworkMatchRules
 
     public static string FirstLine(string value) =>
         value.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "";
+
+    public static bool IsMissingName(string name) => name.Trim() is "" or "未命名" or "未命名的托盘图标";
+
+    /// <summary>Use only metadata of the identified application, never a document or account title.</summary>
+    public static string ApplicationLabel(string executablePath, string product, string description)
+    {
+        var label = !IsMissingName(product) ? product.Trim()
+            : !IsMissingName(description) ? description.Trim() : "";
+        var profile = TrayAppProfile.ForExecutable(executablePath);
+        if (profile?.MatchesTrayLabel(label) == true) return profile.DisplayName;
+        return AppDisplayNameRules.TryResolveCanonicalName(executablePath, label)
+            ?? (label.Length > 0 ? label : Path.GetFileNameWithoutExtension(executablePath));
+    }
 
     public static string Compact(string value) =>
         new(value.Where(char.IsLetterOrDigit).ToArray());

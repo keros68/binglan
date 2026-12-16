@@ -1173,7 +1173,10 @@ internal sealed class TaskbarAdapter : IDisposable
         _xamlSession?.RequestStop();
         try
         {
-            RestoreActive();
+            // Include the native XAML session's four-second restore window. If Explorer
+            // still holds a write, leave the checkpoint for startup recovery.
+            if (!RestoreActiveAsync().Wait(TimeSpan.FromSeconds(5)))
+                Debug.WriteLine("退出时任务栏恢复仍在等待资源管理器。");
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
@@ -1329,13 +1332,6 @@ internal sealed class TaskbarAdapter : IDisposable
         }
 
         SetStatus(TaskbarMode.SystemDefault, "Windows 没有接受任务栏自动隐藏设置");
-    }
-
-    private bool RestoreActive()
-    {
-        StopReapplying();
-        ActiveMode = TaskbarMode.SystemDefault;
-        return RestoreActiveCore();
     }
 
     private Task<bool> RestoreActiveAsync()
@@ -1710,18 +1706,7 @@ internal sealed class TaskbarAdapter : IDisposable
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             Debug.WriteLine($"任务栏适配异常：{exception}");
-            var restored = false;
-            try
-            {
-                restored = RestoreActive();
-            }
-            catch (Exception restoreException) when (restoreException is not OutOfMemoryException)
-            {
-                Debug.WriteLine($"任务栏恢复失败：{restoreException}");
-            }
-            SetStatus(
-                TaskbarMode.SystemDefault,
-                restored ? "任务栏适配出错，已恢复系统默认" : "任务栏适配出错，下次启动时恢复");
+            _ = RestoreRuntimeAsync("任务栏适配出错，已恢复系统默认", "任务栏适配出错，下次启动时恢复");
         }
     }
 
@@ -2341,8 +2326,23 @@ internal sealed class TaskbarAdapter : IDisposable
         }
     }
 
-    /// <summary>Whether Windows currently hides the taskbar automatically.</summary>
-    internal static bool IsWindowsAutoHideOn() => GetAutoHide();
+    private static readonly Core.Dock.AppBarCallGate AutoHideQuery = new();
+    private static volatile bool _lastKnownAutoHide;
+
+    /// <summary>Bound read-only UI probes separately from the adapter's recovery transactions.</summary>
+    internal static bool IsWindowsAutoHideOn()
+    {
+        if (AutoHideQuery.TryInvoke(GetAutoHide, TimeSpan.FromMilliseconds(40), out var enabled))
+            _lastKnownAutoHide = enabled;
+        return _lastKnownAutoHide;
+    }
+
+    // The first probe after a settings change or restore can time out during shell relayout.
+    internal static void ConfirmAutoHideChange(bool enabled)
+    {
+        _lastKnownAutoHide = enabled;
+        TaskbarEdgeGuard.InvalidateNativeTaskbarLayouts(clearAutoHideEdges: !enabled);
+    }
 
     /// <summary>Turns Windows' auto-hide off on the user's explicit request.</summary>
     internal static bool TryShowTaskbarAlways() => SetAutoHide(false);
@@ -2384,6 +2384,7 @@ internal sealed class TaskbarAdapter : IDisposable
         {
             matched = GetAutoHide() == autoHide;
         }
+        if (matched) ConfirmAutoHideChange(autoHide);
         if (!autoHide && matched && IsAutoHideStored() == true)
         {
             _ = TryClearStoredAutoHideBit();

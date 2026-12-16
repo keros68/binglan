@@ -51,8 +51,8 @@ internal static class TrayIconArtwork
         Guid IconGuid,
         string SubKeyName,
         string CapturedFirstLine);
-    private sealed record Snapshot(string SubKeyName, string Tooltip, string FirstLine, string Application, string Path, uint? Uid, Guid IconGuid, bool? IsPromoted = null);
-    private sealed record LocatedIcon(Snapshot Icon, Rect Bounds, nint Owner, uint ProcessId, string OwnerWindowTitle = "")
+    internal sealed record Snapshot(string SubKeyName, string Tooltip, string FirstLine, string Application, string Path, uint? Uid, Guid IconGuid, bool? IsPromoted = null);
+    internal sealed record LocatedIcon(Snapshot Icon, Rect Bounds, nint Owner, uint ProcessId, string OwnerWindowTitle = "")
     {
         internal string RegistrationKey => Icon.IconGuid != Guid.Empty
             ? $"msaa.guid.{Icon.IconGuid:N}"
@@ -277,7 +277,7 @@ internal static class TrayIconArtwork
             {
                 if (entry.Name.Length > 4096) continue;
                 var name = Normalize(entry.Name);
-                if (name.Length == 0)
+                if (TrayArtworkMatchRules.IsMissingName(name))
                 {
                     if (ResolveUnnamed(entry, located, ReadPng, out var matchedUnnamed) is { } resolved)
                     {
@@ -539,7 +539,7 @@ internal static class TrayIconArtwork
         catch (Exception exception) when (IsReadFailure(exception)) { return []; }
     }
 
-    private static LocatedIcon[] MatchLocatedForEntry(
+    internal static LocatedIcon[] MatchLocatedForEntry(
         TrayEntry entry,
         List<LocatedIcon> located,
         bool allowVisibleOverflowGuidArtwork = false)
@@ -547,11 +547,10 @@ internal static class TrayIconArtwork
         if (located.Count == 0) return [];
         if (entry.Registration is { } reg)
         {
-            var exact = located.Where(item =>
-                (reg.IconGuid != Guid.Empty && item.Icon.IconGuid == reg.IconGuid)
-                || (reg.Owner != 0 && item.Owner == reg.Owner && item.ProcessId == reg.ProcessId
-                    && item.Icon.Uid == reg.IconId)).ToArray();
-            if (exact.Length > 0) return exact;
+            // Icon positions can change between the accessibility and registration
+            // reads. A replacement at the old coordinates belongs to a different app.
+            var key = reg.Key;
+            return located.Where(item => item.RegistrationKey == key).ToArray();
         }
         if (ReadBounds(entry) is not { } bounds) return [];
         var byBounds = located.Where(item => MatchBounds(bounds, item.Bounds)).ToArray();
@@ -1088,18 +1087,19 @@ internal static class TrayIconArtwork
     private static Artwork? ResolveUnnamed(TrayEntry entry, List<LocatedIcon> locations,
         Func<Snapshot, (byte[] Bytes, string Digest)> readPng, out LocatedIcon[] matchingLocations)
     {
-        matchingLocations = [];
-        if (ReadBounds(entry) is not { } bounds) return null;
-        matchingLocations = locations.Where(item => MatchBounds(bounds, item.Bounds)).Distinct().ToArray();
-        var matches = matchingLocations.Select(item => item.Icon).Distinct().ToArray();
-        if (matches.Length != 1) return null;
-        var icon = matches[0];
-        string? displayName = null;
-        try { displayName = FileVersionInfo.GetVersionInfo(icon.Path).ProductName?.Trim(); }
-        catch (Exception ex) when (IsReadFailure(ex) || ex is System.ComponentModel.Win32Exception) { }
-        if (string.IsNullOrWhiteSpace(displayName)) displayName = icon.Application;
+        matchingLocations = MatchLocatedForEntry(entry, locations,
+            allowVisibleOverflowGuidArtwork: entry.Source == "existing-overflow"
+                && TrayReader.IsVisibleOverflowWindow(entry.ExplorerProcessId));
+        if (matchingLocations.Length == 0) return null;
+        var first = matchingLocations[0];
+        var icon = first.Icon;
+        // Duplicate snapshots can describe the same live icon after an update.
+        // A shared overflow rectangle alone cannot distinguish two registrations.
+        if (matchingLocations.Any(item => item.RegistrationKey != first.RegistrationKey
+            || !item.Icon.Path.Equals(icon.Path, StringComparison.OrdinalIgnoreCase))) return null;
+        var metadata = TrayLocalAliases.ReadPeMetadata(icon.Path);
+        var displayName = TrayArtworkMatchRules.ApplicationLabel(icon.Path, metadata.Product, metadata.Description);
         var app = TrayAppProfile.ForExecutable(icon.Path);
-        if (app?.MatchesTrayLabel(displayName) == true) displayName = app.DisplayName;
         var owner = matchingLocations is [var match] && match.Owner != 0 && match.ProcessId != 0
             && icon.Uid is { } uid && icon.Tooltip.Length == 0
             && app?.MainWindowClass is not null
@@ -1121,8 +1121,8 @@ internal static class TrayIconArtwork
     private static extern int Shell_NotifyIconGetRect(ref IconIdentifier identifier, out ScreenRect location);
     [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
     private static extern nint FindWindowExW(nint parent, nint after, string? className, string? title);
-    [DllImport("user32.dll")]
-    internal static extern nint SetThreadDpiAwarenessContext(nint context);
+    internal static nint SetThreadDpiAwarenessContext(nint context) =>
+        DockNativeMethods.SetThreadDpiAwarenessContext(context);
     [DllImport("kernel32.dll", ExactSpelling = true)]
     private static extern SafeProcessHandle OpenProcess(uint access, [MarshalAs(UnmanagedType.Bool)] bool inherit, uint processId);
     [DllImport("advapi32.dll", ExactSpelling = true)]

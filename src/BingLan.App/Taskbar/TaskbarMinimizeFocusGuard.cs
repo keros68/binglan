@@ -217,7 +217,7 @@ internal sealed class TaskbarMinimizeFocusGuard : IDisposable
             return;
         }
 
-        var autoHideOn = TaskbarAdapter.IsWindowsAutoHideOn() || _isFullHideActive();
+        var autoHideOn = _isFullHideActive() || TaskbarAdapter.IsWindowsAutoHideOn();
         if (!autoHideOn)
         {
             return;

@@ -161,7 +161,7 @@ internal sealed class TaskbarCornerReveal : IDisposable
         var mode = EffectiveMode;
         if (mode != TaskbarEdgeRevealMode.AnyEdge)
         {
-            var autoHideOn = TaskbarAdapter.IsWindowsAutoHideOn();
+            var autoHideOn = _blockFullHideEdge || TaskbarAdapter.IsWindowsAutoHideOn();
             var taskbarRects = ReadTaskbarRects(includeHidden: _blockFullHideEdge);
             foreach (var monitor in MonitorCatalog.GetAll())
             {
@@ -177,8 +177,8 @@ internal sealed class TaskbarCornerReveal : IDisposable
                 }
 
                 var matchingTaskbar = FindMatchingBottomTaskbar(taskbarRects, monitor.Bounds);
-                var hasBottomAutoHide = TaskbarEdgeGuard.HasBottomAutoHideBar(monitor.Bounds)
-                    || (autoHideOn && matchingTaskbar.HasValue);
+                var hasBottomAutoHide = (autoHideOn && matchingTaskbar.HasValue)
+                    || TaskbarEdgeGuard.HasBottomAutoHideBar(monitor.Bounds);
                 if (!hasBottomAutoHide)
                 {
                     continue;

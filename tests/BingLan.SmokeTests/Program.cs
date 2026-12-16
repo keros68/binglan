@@ -2677,6 +2677,18 @@ static void TestTrayButtonRules()
 
 static void TestTrayArtworkMatching()
 {
+    Assert(TrayArtworkMatchRules.IsMissingName("  ") && TrayArtworkMatchRules.IsMissingName("未命名")
+        && !TrayArtworkMatchRules.IsMissingName("QQ（在线）")
+        && !TrayArtworkMatchRules.IsMissingName("未命名文档 - WPS"),
+        "仅空名称和占位符需要补齐，保留实际托盘提示");
+    Assert(TrayArtworkMatchRules.ApplicationLabel("QQNT.exe", "Electron", "") == "QQ"
+        && TrayArtworkMatchRules.ApplicationLabel("QQ.exe", "", "腾讯QQ") == "QQ"
+        && TrayArtworkMatchRules.ApplicationLabel("wps.exe", "未命名", "WPS Writer") == "WPS 文字"
+        && TrayArtworkMatchRules.ApplicationLabel("wpsoffice.exe", "", "") == "WPS Office"
+        && TrayArtworkMatchRules.ApplicationLabel("et.exe", "Other Editor", "") == "Other Editor"
+        && TrayArtworkMatchRules.ApplicationLabel("unknown.exe", "", "") == "unknown",
+        "已确认应用归属的空名称托盘图标使用产品、文件说明或可执行文件名");
+
     int Score(string current, string regTooltip, string app, string? product = null, string? desc = null,
         string[]? aliases = null, string[]? windowTitles = null)
     {
@@ -2877,6 +2889,13 @@ static void TestTaskbarFullHide()
     Assert(bar == TaskbarFullHideForeground.Taskbar && app == TaskbarFullHideForeground.Ordinary, "分类校验窗口类与进程");
     Assert(!TaskbarFullHideRules.Decide(bar, false, false, 0, false).Show, "任务栏独自拿前台不建立面板会话");
     Assert(TaskbarFullHideRules.Decide(app, false, true, 0, false).Show, "冰蓝调用期间临时显示");
+    Assert(TaskbarFullHideRules.IsStillHidden(false, false, false, false)
+        && !TaskbarFullHideRules.IsStillHidden(null, false, false, false)
+        && !TaskbarFullHideRules.IsStillHidden(true, false, false, false)
+        && !TaskbarFullHideRules.IsStillHidden(false, true, false, false)
+        && !TaskbarFullHideRules.IsStillHidden(false, false, true, false)
+        && !TaskbarFullHideRules.IsStillHidden(false, false, false, true),
+        "后台检查未返回时只保留同一组已确认隐藏、仍不可见且输入关闭的任务栏");
     Assert(TaskbarFullHideRules.Decide(bar, true, false, 599, false).Show
         && TaskbarFullHideRules.Decide(bar, true, false, 600, true).Show
         && TaskbarFullHideRules.Decide(bar, true, false, 600, false).SessionEnded
@@ -2934,6 +2953,12 @@ static void TestTaskbarFullHide()
     Assert(TaskbarFullHideJournal.Parse(JsonSerializer.Serialize(journal)) == journal, "恢复记录保留原始 AppBar 位");
     var cached = journal with { Shell = new TaskbarFullHideShell(43, DateTime.UtcNow.Ticks, [101L, 102L]) };
     var parsed = TaskbarFullHideJournal.Parse(JsonSerializer.Serialize(cached));
+    Assert(cached.CanApplyTo(parsed) && !cached.CanApplyTo(null)
+        && !cached.CanApplyTo(cached with { RunId = Guid.NewGuid() })
+        && !cached.CanApplyTo(cached with { Shell = cached.Shell with { ExplorerPid = 44 } })
+        && !cached.CanApplyTo(cached with { Shell = cached.Shell with { ExplorerStartedUtcTicks = cached.Shell.ExplorerStartedUtcTicks + 1 } })
+        && !cached.CanApplyTo(cached with { Shell = cached.Shell with { TaskbarHandles = [101L, 103L] } }),
+        "后台任务栏写入须匹配当前恢复记录、Explorer 进程及整组任务栏窗口");
     Assert(parsed?.Shell is { } shell && shell.ExplorerPid == cached.Shell.ExplorerPid
         && shell.ExplorerStartedUtcTicks == cached.Shell.ExplorerStartedUtcTicks
         && shell.TaskbarHandles.SequenceEqual(cached.Shell.TaskbarHandles), "恢复保留带 Explorer 身份的任务栏句柄");

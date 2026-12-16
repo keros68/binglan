@@ -544,7 +544,7 @@ internal sealed partial class TrayPanelWindow : Window
 
     private void UpdateEntry(Button button, TrayPanelEntry entry, bool hasAttention = false)
     {
-        var name = entry.Name.Trim();
+        var name = entry.DisplayHint ?? entry.Name.Trim();
         var location = entry.Source == "existing-overflow" ? "折叠区" : "常显区";
         var label = name.Length == 0 ? "未命名的托盘图标" : name;
         var tooltipText = hasAttention ? $"{label} · 有新消息提醒\n{location}" : $"{label}\n{location}";

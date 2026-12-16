@@ -24,6 +24,9 @@ internal static class TaskbarEdgeGuard
     // Shared by the top bar's placement, passive focus guard and foreground checks. Half a
     // second bounds enumeration cost; owning layout notifications invalidate before repositioning.
     private static readonly object NativeLayoutsGate = new();
+    private static readonly AppBarCallGate LayoutQueries = new();
+    private static readonly TimeSpan QueryBudget = TimeSpan.FromMilliseconds(40);
+    private static readonly Dictionary<PixelRect, AutoHideEdges> LastKnownEdges = [];
     private static readonly Dictionary<CoreRect, (long ReadAt, NativeTaskbarLayout? Layout)> NativeLayouts = [];
 
     internal static void InvalidateNativeTaskbarLayout(CoreRect monitor)
@@ -34,11 +37,12 @@ internal static class TaskbarEdgeGuard
         }
     }
 
-    internal static void InvalidateNativeTaskbarLayouts()
+    internal static void InvalidateNativeTaskbarLayouts(bool clearAutoHideEdges = false)
     {
         lock (NativeLayoutsGate)
         {
             NativeLayouts.Clear();
+            if (clearAutoHideEdges) LastKnownEdges.Clear();
         }
     }
 
@@ -53,10 +57,27 @@ internal static class TaskbarEdgeGuard
                 return cached.Layout;
         }
 
+        var ownsTaskbars = FullHideOwnsTaskbars;
+        var read = DockNativeMethods.WithCallerDpi(() => ReadNativeTaskbarLayout(monitor, ownsTaskbars));
+        if (!LayoutQueries.TryInvoke(read, QueryBudget, out var layout))
+        {
+            // A delayed query is not evidence that a previously registered edge is free.
+            lock (NativeLayoutsGate) return NativeLayouts.GetValueOrDefault(monitor).Layout;
+        }
+        lock (NativeLayoutsGate)
+        {
+            if (NativeLayouts.Count > 32) NativeLayouts.Clear();
+            NativeLayouts[monitor] = (now, layout);
+        }
+        return layout;
+    }
+
+    private static NativeTaskbarLayout? ReadNativeTaskbarLayout(CoreRect monitor, bool ownsTaskbars)
+    {
         NativeTaskbarLayout? layout = null;
         foreach (var window in TaskbarAdapter.FindTaskbars())
         {
-            if ((FullHideOwnsTaskbars && !TaskbarVisibilityMask.IsVisible(window))
+            if ((ownsTaskbars && !TaskbarVisibilityMask.IsVisible(window))
                 || !DockNativeMethods.GetWindowRect(window, out var rectangle)) continue;
             var bounds = new CoreRect(rectangle.Left, rectangle.Top, rectangle.Right, rectangle.Bottom);
             for (uint edge = AbeLeft; edge <= AbeBottom; edge++)
@@ -85,12 +106,6 @@ internal static class TaskbarEdgeGuard
                 layout = new NativeTaskbarLayout(confirmedEdge, bounds, false, window);
                 break;
             }
-        }
-        // Display arrangements are few; discard old monitor keys after reconfiguration.
-        lock (NativeLayoutsGate)
-        {
-            if (NativeLayouts.Count > 32) NativeLayouts.Clear();
-            NativeLayouts[monitor] = (now, layout);
         }
         return layout;
     }
@@ -211,9 +226,9 @@ internal static class TaskbarEdgeGuard
 
     /// <summary>Whether an auto-hidden taskbar sits on the bottom edge of this monitor.</summary>
     internal static bool HasBottomAutoHideBar(BingLan.Core.Dock.PixelRect monitor) =>
-        HasAutoHideBar(
+        GetAutoHideEdges(
             new PixelRect { Left = monitor.Left, Top = monitor.Top, Right = monitor.Right, Bottom = monitor.Bottom },
-            AbeBottom);
+            bottomOnly: true).HasFlag(AutoHideEdges.Bottom);
 
     internal static bool EnsureWindowBounds(nint window)
     {
@@ -464,17 +479,23 @@ internal static class TaskbarEdgeGuard
 
     internal static void EndMove() => _moveEdges = null;
 
-    private static AutoHideEdges GetAutoHideEdges(PixelRect monitorArea)
+    private static AutoHideEdges GetAutoHideEdges(PixelRect monitorArea, bool bottomOnly = false)
     {
-        if (_moveEdges is null)
+        if (!bottomOnly && _moveEdges is not null && _moveEdges.TryGetValue(monitorArea, out var cached)) return cached;
+        var read = DockNativeMethods.WithCallerDpi(() => bottomOnly
+            ? (HasAutoHideBar(monitorArea, AbeBottom) ? AutoHideEdges.Bottom : AutoHideEdges.None)
+            : QueryAutoHideEdges(monitorArea));
+        var confirmed = LayoutQueries.TryInvoke(read, QueryBudget, out var edges);
+        lock (NativeLayoutsGate)
         {
-            return QueryAutoHideEdges(monitorArea);
+            // A busy Explorer must not remove the reveal strip on another display.
+            // Keep only edge flags, never a window handle, across layout invalidations.
+            var previous = LastKnownEdges.GetValueOrDefault(monitorArea);
+            if (!confirmed) return previous;
+            if (LastKnownEdges.Count > 32) LastKnownEdges.Clear();
+            LastKnownEdges[monitorArea] = bottomOnly ? (previous & ~AutoHideEdges.Bottom) | edges : edges;
         }
-        if (!_moveEdges.TryGetValue(monitorArea, out var edges))
-        {
-            edges = QueryAutoHideEdges(monitorArea);
-            _moveEdges[monitorArea] = edges;
-        }
+        if (!bottomOnly && _moveEdges is not null) _moveEdges[monitorArea] = edges;
         return edges;
     }
 

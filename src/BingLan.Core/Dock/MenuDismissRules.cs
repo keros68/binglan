@@ -10,6 +10,7 @@ namespace BingLan.Core.Dock;
 public sealed class MenuDismissState
 {
     private nint _initialForeground;
+    private bool _openedOverSystemMenu;
     private bool _mouseArmed;
     private bool _escapeArmed;
 
@@ -20,9 +21,11 @@ public sealed class MenuDismissState
     /// <summary>Why the last poll asked to close, for the diagnostic record.</summary>
     public string? LastCloseReason { get; private set; }
 
-    public void Start(nint initialForeground, bool anyMouseCurrentlyHeld, bool escapeCurrentlyHeld)
+    public void Start(nint initialForeground, bool anyMouseCurrentlyHeld, bool escapeCurrentlyHeld,
+        bool systemMenuForeground = false)
     {
         _initialForeground = initialForeground;
+        _openedOverSystemMenu = systemMenuForeground;
         _mouseArmed = !anyMouseCurrentlyHeld;
         _escapeArmed = !escapeCurrentlyHeld;
     }
@@ -43,7 +46,13 @@ public sealed class MenuDismissState
         newlyArmedEscape = false;
 
         LastCloseReason = null;
-        if (systemMenuForeground)
+        // A non-activating popup can leave focus on the taskbar for its whole lifetime.
+        // A shell surface returning after it disappeared counts as a new interaction.
+        if (!systemMenuForeground)
+        {
+            _openedOverSystemMenu = false;
+        }
+        else if (!_openedOverSystemMenu || currentForeground != _initialForeground)
         {
             LastCloseReason = "system-menu-foreground";
             return true;

@@ -5,6 +5,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows.Threading;
 using BingLan.App.Interop;
+using BingLan.App.Taskbar;
 using BingLan.Core.Services;
 using Microsoft.Win32;
 
@@ -315,7 +316,8 @@ internal static class UiDiagnostics
                 var cpu = CpuTime();
                 var cpuShare = (cpu - cpuTime).TotalMilliseconds / Math.Max(1, now - cpuAt) / Environment.ProcessorCount;
                 Write($"界面卡住 {started.ElapsedMilliseconds / 1000.0:0.0} 秒：{Describe()}；"
-                    + $"进程 CPU {cpuShare:P0}（占全部核心）；前台 {Foreground()}；{Counters(now - windowBegan)}");
+                    + $"进程 CPU {cpuShare:P0}（占全部核心）；前台 {Foreground()}；{Counters(now - windowBegan)}；"
+                    + $"任务栏探测{(TaskbarAdapter.IsTaskbarResponsive() ? "有响应" : "未确认响应")}");
             }
 
             if (now - windowBegan >= WindowMs)

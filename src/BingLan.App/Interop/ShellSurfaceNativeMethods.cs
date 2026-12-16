@@ -161,12 +161,10 @@ internal static class ShellSurfaceNativeMethods
         || (GetAsyncKeyState(VkMButton) & 0x8000) != 0;
 
     internal static bool IsSystemMenuForeground() =>
-        TryGetForegroundSystemMenu(out var kind, out var bounds) && ShellSurfaceWindows.IsOpenSystemMenu(kind, bounds);
+        IsOpenSystemMenu(DockNativeMethods.GetForegroundWindow());
 
-    internal static bool TryGetForegroundSystemMenu(
-        out BingLan.Core.Dock.SystemSurfaceKind surfaceKind,
-        out BingLan.Core.Dock.PixelRect bounds) =>
-        TryGetSystemMenu(DockNativeMethods.GetForegroundWindow(), out surfaceKind, out bounds);
+    internal static bool IsOpenSystemMenu(nint window) =>
+        TryGetSystemMenu(window, out var kind, out var bounds) && ShellSurfaceWindows.IsOpenSystemMenu(kind, bounds);
 
     internal static bool TryGetSystemMenu(
         nint window,

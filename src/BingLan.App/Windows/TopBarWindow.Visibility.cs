@@ -13,7 +13,7 @@ public sealed partial class TopBarWindow
 {
     // ---------------------------------------------------------------- visibility
 
-    private (int Session, nint Window, int Top, int BarBottom, bool Reserved, bool Visible, bool Maximized)? _lastTopGap;
+    private (int Session, nint Window, nint Monitor, int Top, int BarBottom, bool Reserved, bool Visible, bool Maximized, bool SameScreen)? _lastTopGap;
     private long _nextTopGapTrace;
 
     private void UpdateForForeground()
@@ -79,8 +79,12 @@ public sealed partial class TopBarWindow
         }
 
         var fullScreen = foreground && DockVacateRules.CoversMonitor(foregroundBounds, monitor.Bounds);
-        var zoomed = foreground && foregroundWindow != 0 && DockNativeMethods.IsZoomed(foregroundWindow)
-            && DockNativeMethods.MonitorFromWindow(foregroundWindow, DockNativeMethods.MonitorDefaultToNearest) == monitor.MonitorHandle;
+        var foregroundMonitor = foregroundWindow != 0
+            ? DockNativeMethods.MonitorFromWindow(foregroundWindow, DockNativeMethods.MonitorDefaultToNearest)
+            : 0;
+        var isOnBarMonitor = foregroundMonitor != 0 && foregroundMonitor == monitor.MonitorHandle;
+        var maximized = foreground && foregroundWindow != 0 && DockNativeMethods.IsZoomed(foregroundWindow);
+        var zoomed = maximized && isOnBarMonitor;
         var foregroundOwnProcess = false;
         var hasStandardChrome = false;
         var isToolOrOverlay = false;
@@ -119,9 +123,6 @@ public sealed partial class TopBarWindow
             && !foregroundOwnProcess
             && foregroundWindow != 0
             && FullScreenWatcher.IsTrueFullScreenContext(foregroundWindow, monitor.MonitorHandle);
-        var foregroundMonitor = foregroundWindow != 0
-            ? DockNativeMethods.MonitorFromWindow(foregroundWindow, DockNativeMethods.MonitorDefaultToNearest)
-            : 0;
         var unobstructedMonitorFullScreen = !directTrueFullScreen
             && !backingFullScreen
             && foregroundMonitor != monitor.MonitorHandle
@@ -132,18 +133,18 @@ public sealed partial class TopBarWindow
         _trueFullScreenForeground = trueFullScreen;
 
         if (RuntimeDiagnostics.IsDetailedRecordingEnabled && !_state.ShowAtBottom
-            && foreground && !foregroundOwnProcess && foregroundMonitor == monitor.MonitorHandle
+            && foreground && !foregroundOwnProcess && foregroundMonitor != 0 && (isOnBarMonitor || _appBar.IsReserved)
             && Environment.TickCount64 >= _nextTopGapTrace)
         {
-            var layout = (RuntimeDiagnostics.DetailedSession, foregroundWindow, foregroundBounds.Top,
-                bounds.Bottom, _appBar.IsReserved, IsVisible, zoomed);
+            var layout = (RuntimeDiagnostics.DetailedSession, foregroundWindow, foregroundMonitor, foregroundBounds.Top,
+                bounds.Bottom, _appBar.IsReserved, IsVisible, maximized, isOnBarMonitor);
             if (layout != _lastTopGap)
             {
                 _lastTopGap = layout;
                 _nextTopGapTrace = Environment.TickCount64 + 250;
-                var workArea = MonitorCatalog.TryGetWorkingArea(monitor.MonitorHandle) ?? monitor.WorkingArea;
+                var areas = MonitorCatalog.TryGetAreas(foregroundMonitor);
                 RuntimeDiagnostics.RecordDetail("TopBar.Layout",
-                    $"screenTop={monitor.Bounds.Top} workTop={workArea.Top} windowTop={foregroundBounds.Top} barBottom={bounds.Bottom} maximized={zoomed} reserved={_appBar.IsReserved} visible={IsVisible}");
+                    $"sameScreen={isOnBarMonitor} screenTop={areas?.Bounds.Top} workTop={areas?.WorkingArea.Top} windowTop={foregroundBounds.Top} barBottom={bounds.Bottom} maximized={maximized} reserved={_appBar.IsReserved} visible={IsVisible}");
             }
         }
 
@@ -169,7 +170,8 @@ public sealed partial class TopBarWindow
                     foregroundBounds,
                     bounds,
                     monitor,
-                    zoomed,
+                    isOnBarMonitor,
+                    maximized,
                     fullScreen);
             }
 
@@ -405,6 +407,7 @@ public sealed partial class TopBarWindow
         PixelRect visibleBounds,
         PixelRect barBounds,
         MonitorSnapshot monitor,
+        bool isOnBarMonitor,
         bool isMaximized,
         bool isFullScreen)
     {
@@ -437,12 +440,13 @@ public sealed partial class TopBarWindow
         var isTopmost = (exStyle & NativeMethods.WsExTopmost) != 0;
         var hasOwner = NativeMethods.GetWindow(window, NativeMethods.GwOwner) != 0;
         var windowRect = new PixelRect(nativeRect.Left, nativeRect.Top, nativeRect.Right, nativeRect.Bottom);
-        var workArea = MonitorCatalog.GetLiveWorkingArea(monitor);
+        if (MonitorCatalog.TryGetWorkingArea(monitor.MonitorHandle) is not { } workArea) return false;
         var nudged = TopBarReserveRules.ComputeNudgedWindowRect(
             visibleBounds,
             windowRect,
             barBounds,
             workArea,
+            isOnBarMonitor,
             isMaximized,
             isFullScreen,
             isTopmost,
@@ -462,7 +466,10 @@ public sealed partial class TopBarWindow
             flags |= NativeMethods.SwpNoSize;
         }
 
-        if (!NativeMethods.SetWindowPos(window, 0, target.Left, target.Top, target.Width, target.Height, flags))
+        // The app may finish maximizing or switch monitors during its startup.
+        if (DockNativeMethods.IsZoomed(window)
+            || DockNativeMethods.MonitorFromWindow(window, DockNativeMethods.MonitorDefaultToNearest) != monitor.MonitorHandle
+            || !NativeMethods.SetWindowPos(window, 0, target.Left, target.Top, target.Width, target.Height, flags))
         {
             return false;
         }

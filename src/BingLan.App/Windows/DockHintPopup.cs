@@ -36,8 +36,6 @@ internal sealed class NonActivatingHintPopup
     private readonly DispatcherTimer _watchTimer;
     private readonly DispatcherTimer _autoCloseTimer;
     private bool _watchingInput;
-    private bool _openedOverSystemMenu;
-    private nint _initialForeground;
 
     internal NonActivatingHintPopup(
         UIElement placementTarget,
@@ -257,9 +255,8 @@ internal sealed class NonActivatingHintPopup
         {
             TopBarNativeMethods.ConsumeMouseButtonDown(TopBarNativeMethods.EscapeKey);
         }
-        _initialForeground = DockNativeMethods.GetForegroundWindow();
-        _openedOverSystemMenu = ShellSurfaceNativeMethods.IsSystemMenuForeground();
-        _dismissState.Start(_initialForeground, mouseHeld, escapeHeld);
+        var foreground = DockNativeMethods.GetForegroundWindow();
+        _dismissState.Start(foreground, mouseHeld, escapeHeld, ShellSurfaceNativeMethods.IsOpenSystemMenu(foreground));
 
         InputManager.Current.PreProcessInput += OnPreProcessInput;
         _watchingInput = true;
@@ -345,15 +342,7 @@ internal sealed class NonActivatingHintPopup
         var escapeLatch = _dismissState.IsEscapeArmed && escapePressed;
         var pointerInside = IsCursorInsidePopup();
         var foreground = DockNativeMethods.GetForegroundWindow();
-        var rawSystemMenu = ShellSurfaceNativeMethods.IsSystemMenuForeground();
-        // If a system surface (such as the native taskbar) was already foreground before
-        // opening the hint, do not immediately self-close on the first poll; only close
-        // when a different or newly opened system surface takes focus.
-        var systemMenu = rawSystemMenu && (!_openedOverSystemMenu || foreground != _initialForeground);
-        if (!rawSystemMenu)
-        {
-            _openedOverSystemMenu = false;
-        }
+        var systemMenu = ShellSurfaceNativeMethods.IsOpenSystemMenu(foreground);
 
         if (_dismissState.ShouldCloseOnPoll(
                 anyMouseHeld,

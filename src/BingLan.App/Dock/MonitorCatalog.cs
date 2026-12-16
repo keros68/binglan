@@ -29,7 +29,9 @@ internal static class MonitorCatalog
         ?? monitor.WorkingArea;
 
     /// <summary>The live work area of one monitor, without enumerating all of them.</summary>
-    internal static PixelRect? TryGetWorkingArea(nint monitor)
+    internal static PixelRect? TryGetWorkingArea(nint monitor) => TryGetAreas(monitor)?.WorkingArea;
+
+    internal static (PixelRect Bounds, PixelRect WorkingArea)? TryGetAreas(nint monitor)
     {
         var info = new DockNativeMethods.MonitorInfo
         {
@@ -37,7 +39,7 @@ internal static class MonitorCatalog
             DeviceName = string.Empty
         };
         return monitor != 0 && DockNativeMethods.GetMonitorInfoW(monitor, ref info)
-            ? ToPixelRect(info.WorkArea)
+            ? (ToPixelRect(info.Monitor), ToPixelRect(info.WorkArea))
             : null;
     }
 

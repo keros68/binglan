@@ -988,6 +988,7 @@ public static class TopBarTests
             windowRect: new PixelRect(93, 0, 1307, 807),
             barBounds: fullBar,
             workArea: workArea,
+            isOnBarMonitor: true,
             isMaximized: false,
             isFullScreen: false,
             isTopmost: false,
@@ -1002,6 +1003,7 @@ public static class TopBarTests
             windowRect: new PixelRect(93, 0, 1307, 1002),
             barBounds: fullBar,
             workArea: workArea,
+            isOnBarMonitor: true,
             isMaximized: false,
             isFullScreen: false,
             isTopmost: false,
@@ -1011,29 +1013,47 @@ public static class TopBarTests
         Assert(tallNudged == new PixelRect(93, 32, 1307, 1007),
             "下移后底边超出工作区时应按工作区底边收紧高度");
 
+        var portraitBar = new PixelRect(-1440, 0, 0, 29);
+        var portraitWork = new PixelRect(-1440, 29, 0, 2560);
+        foreach (var left in new[] { -1, -8 })
+        {
+            var mainWindow = new PixelRect(left, 0, 2560, 1440);
+            Assert(TopBarReserveRules.ComputeNudgedWindowRect(
+                    mainWindow, mainWindow, portraitBar, portraitWork,
+                    isOnBarMonitor: false, isMaximized: false, isFullScreen: false,
+                    isTopmost: false, isToolOrPopup: false, hasOwner: false, hasCaption: true) is null,
+                "主屏窗口边框跨入左侧副屏时，即使尚未进入最大化状态也不得下移");
+        }
+        var sideWindow = new PixelRect(-1440, 0, -100, 980);
+        Assert(TopBarReserveRules.ComputeNudgedWindowRect(
+                sideWindow, sideWindow, portraitBar, portraitWork,
+                isOnBarMonitor: true, isMaximized: false, isFullScreen: false,
+                isTopmost: false, isToolOrPopup: false, hasOwner: false, hasCaption: true) == new PixelRect(-1440, 29, -100, 1009),
+            "同在左侧副屏的新开普通窗口应正常避让 29 像素");
+
         Assert(TopBarReserveRules.ComputeNudgedWindowRect(
                 new PixelRect(100, 32, 1300, 800), new PixelRect(93, 32, 1307, 807),
-                fullBar, workArea, false, false, false, false, false, true) is null,
+                fullBar, workArea, isOnBarMonitor: true, false, false, false, false, false, true) is null,
             "已在顶栏下方的新窗口无需移动");
         Assert(TopBarReserveRules.ComputeNudgedWindowRect(
                 new PixelRect(0, 0, 1920, 1080), new PixelRect(0, 0, 1920, 1080),
-                fullBar, workArea, false, true, false, false, false, true) is null,
+                fullBar, workArea, isOnBarMonitor: true, false, true, false, false, false, true) is null,
             "全屏窗口不得移动");
         Assert(TopBarReserveRules.ComputeNudgedWindowRect(
                 new PixelRect(0, 0, 1920, 1000), new PixelRect(0, 0, 1920, 1000),
-                fullBar, workArea, true, false, false, false, false, true) is null,
+                fullBar, workArea, isOnBarMonitor: true, true, false, false, false, false, true) is null,
             "最大化窗口不得移动");
         Assert(TopBarReserveRules.ComputeNudgedWindowRect(
                 new PixelRect(100, 0, 600, 400), new PixelRect(100, 0, 600, 400),
-                fullBar, workArea, false, false, true, false, false, true) is null,
+                fullBar, workArea, isOnBarMonitor: true, false, false, true, false, false, true) is null,
             "置顶窗口不得移动");
         Assert(TopBarReserveRules.ComputeNudgedWindowRect(
                 new PixelRect(100, 0, 600, 400), new PixelRect(100, 0, 600, 400),
-                fullBar, workArea, false, false, false, true, false, false) is null,
+                fullBar, workArea, isOnBarMonitor: true, false, false, false, true, false, false) is null,
             "无标题栏弹窗或工具窗口不得移动");
         Assert(TopBarReserveRules.ComputeNudgedWindowRect(
                 new PixelRect(100, 0, 600, 400), new PixelRect(100, 0, 600, 400),
-                fullBar, workArea, false, false, false, false, true, true) is null,
+                fullBar, workArea, isOnBarMonitor: true, false, false, false, false, true, true) is null,
             "带宿主窗口的子对话框不得移动");
     }
 

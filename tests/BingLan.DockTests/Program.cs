@@ -48,6 +48,7 @@ Run("固定项名称归一：保存名就是程序文件名时换成规范名称
 Run("固定应用关窗后保留后台运行指示，退出后清除", TestDockBackgroundRunning);
 Run("固定应用可在运行时移入运行区，退出后恢复固定顺序", TestSeparateRunningPins);
 Run("AppBar 预留、释放与重建路径", TestAppBarReservation);
+Run("资源管理器阻塞时限制等待，迟到的预留先释放再重试", TestAppBarCallGate);
 Run("AppBar 位置通知不与其他贴边工具栏互相抢占", TestAppBarPositionGuard);
 Run("最大化让出预留空间的判定规则", TestDockVacateRules);
 Run("固定应用身份键规则", TestDockPinIdentityKey);
@@ -1874,6 +1875,43 @@ static void TestAppBarPositionGuard()
     Assert(!guard.TryHandleNow(now + 500), "持续来回通知期间仍应延后处理");
     var quiet = now + 500 + (long)AppBarPositionGuard.BurstWindow.TotalMilliseconds + 1;
     Assert(guard.TryHandleNow(quiet), "通知平息后应恢复立即处理");
+}
+
+static void TestAppBarCallGate()
+{
+    var gate = new AppBarCallGate();
+    using var unblock = new ManualResetEventSlim();
+    using var released = new ManualResetEventSlim();
+    var completed = false;
+    var cleanupOrdered = false;
+    var calls = 0;
+    var limit = TimeSpan.FromSeconds(3);
+    Assert(gate.TryInvoke(() => 17, limit, out var result) && result == 17, "正常查询应返回实际结果");
+    try
+    {
+        var started = Environment.TickCount64;
+        Assert(!gate.TryInvoke(() =>
+        {
+            Interlocked.Increment(ref calls);
+            completed = unblock.Wait(limit);
+            return 99;
+        }, TimeSpan.FromMilliseconds(30), out result, pending => gate.Release(() =>
+        {
+            cleanupOrdered = completed && pending.IsCompletedSuccessfully && pending.Result == 99;
+            released.Set();
+        }, TimeSpan.Zero)) && result == 0 && Environment.TickCount64 - started < 1500, "超时不应等待或采用迟到结果");
+        for (var i = 0; i < 50; i++)
+            Assert(!gate.TryInvoke(() => Interlocked.Increment(ref calls), limit, out _), "未完成时不排队重复请求");
+        Assert(!released.IsSet && !gate.WaitUntilIdle(TimeSpan.Zero), "注册完成前不得提前释放或报告已完成");
+    }
+    finally
+    {
+        unblock.Set();
+    }
+    Assert(gate.WaitUntilIdle(limit) && released.IsSet && cleanupOrdered && calls == 1,
+        "退出等待应覆盖迟到的注册及排在其后的释放");
+    Assert(gate.TryInvoke(() => 42, limit, out result) && result == 42,
+        "释放后允许新查询，不能复用旧结果");
 }
 
 static void TestAppBarReservation()
@@ -4201,6 +4239,24 @@ static void TestElevatedWindowControlRulesAndPersistence()
 
 static void TestMenuDismissState()
 {
+    var folder = new MenuDismissState();
+    bool Poll(nint foreground, bool systemMenu, bool outsideClick = false, bool escape = false) =>
+        folder.ShouldCloseOnPoll(false, outsideClick, false, escape, false, foreground, 500, systemMenu, out _, out _);
+
+    // Dock 不抢焦点，文件夹展开前后的前台可能一直是同一条原生任务栏。
+    folder.Start(100, false, false, systemMenuForeground: true);
+    Assert(!Poll(100, true) && !Poll(100, true), "原本就在前台的任务栏不应让文件夹菜单闪退");
+    Assert(Poll(100, true, outsideClick: true) && folder.LastCloseReason == "mouse-latch-outside",
+        "任务栏保留焦点时仍能点击外部收起");
+    folder.Start(100, false, false, systemMenuForeground: true);
+    Assert(Poll(100, true, escape: true) && folder.LastCloseReason == "escape", "任务栏保留焦点时 Esc 仍有效");
+    folder.Start(100, false, false, systemMenuForeground: true);
+    Assert(Poll(200, true) && folder.LastCloseReason == "system-menu-foreground", "另一个系统面板出现时应收起");
+    folder.Start(100, false, false, systemMenuForeground: true);
+    Assert(!Poll(100, false) && Poll(100, true), "同一句柄的系统面板隐藏后再次出现时应收起");
+    folder.Start(100, false, false);
+    Assert(Poll(100, true), "打开时未显示的系统面板出现时应收起");
+
     // 触屏本 / 精密触控板双指轻点打开菜单时，打开瞬间右键尚未完全松开：不得把同一次抬起当成外部点击闪退。
     var state = new MenuDismissState();
     state.Start(initialForeground: 100, anyMouseCurrentlyHeld: true, escapeCurrentlyHeld: false);

@@ -473,6 +473,26 @@ internal static class DockNativeMethods
     [DllImport("shell32.dll")]
     internal static extern nuint SHAppBarMessage(uint message, ref AppBarData data);
 
+    [DllImport("user32.dll")]
+    private static extern nint GetThreadDpiAwarenessContext();
+
+    [DllImport("user32.dll")]
+    internal static extern nint SetThreadDpiAwarenessContext(nint context);
+
+    // Worker threads can otherwise receive virtualized coordinates for a physical
+    // monitor rectangle. Restore the pool thread's own context after the shell call.
+    internal static Func<T> WithCallerDpi<T>(Func<T> call)
+    {
+        if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 14393)) return call;
+        var context = GetThreadDpiAwarenessContext();
+        return () =>
+        {
+            var previous = SetThreadDpiAwarenessContext(context);
+            try { return call(); }
+            finally { if (previous != 0) SetThreadDpiAwarenessContext(previous); }
+        };
+    }
+
     [DllImport("shell32.dll", EntryPoint = "SHGetFileInfoW", CharSet = CharSet.Unicode)]
     internal static extern nint SHGetFileInfoW(
         string path,
