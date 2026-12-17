@@ -53,6 +53,7 @@ internal sealed class TaskbarAdapter : IDisposable
     private bool _taskbarCreatedPending;
     private bool _settingChangePending;
     private HwndSource? _messageWindow;
+    private nint _resumeNotification;
     private DateTime _lastEventReapply;
     private int _winEventQueued;
     private int _keepAliveTicks;
@@ -1326,6 +1327,13 @@ internal sealed class TaskbarAdapter : IDisposable
             _autoHideTaskbar = _ops.ReadTaskbarIdentity();
             _ownsAutoHide = true;
             EnsureMessageWindow();
+            // Subscribe explicitly for Modern Standby. A failed registration leaves
+            // the top-level window listening for ordinary resume broadcasts.
+            if (_resumeNotification == 0 && _messageWindow is { } window)
+            {
+                _resumeNotification = TaskbarNativeMethods.RegisterSuspendResumeNotification(
+                    window.Handle, TaskbarNativeMethods.DeviceNotifyWindowHandle);
+            }
             _keepAliveTimer.Start();
             SetStatus(TaskbarMode.SmartHide, string.Empty);
             return;
@@ -1488,6 +1496,11 @@ internal sealed class TaskbarAdapter : IDisposable
         _autoHideTaskbar = default;
         _ownsAutoHide = false;
         _autoHideRecoveryAttempts = 0;
+        if (_resumeNotification != 0)
+        {
+            TaskbarNativeMethods.UnregisterSuspendResumeNotification(_resumeNotification);
+            _resumeNotification = 0;
+        }
         _reapplyTimer.Stop();
         _keepAliveTimer.Stop();
         foreach (var subscription in _winEventSubscriptions)
@@ -1769,6 +1782,15 @@ internal sealed class TaskbarAdapter : IDisposable
 
     private nint WatchTaskbar(nint hwnd, int message, nint wParam, nint lParam, ref bool handled)
     {
+        // Every sleep/hibernate resume sends the automatic event. ResumeSuspend can
+        // arrive later when the user returns, so it must not restart this recovery.
+        var resumed = message == TaskbarNativeMethods.WmPowerBroadcast
+            && wParam == TaskbarNativeMethods.PbtApmResumeAutomatic;
+        if (!_disposed && resumed && ActiveMode == TaskbarMode.SmartHide && _ownsAutoHide)
+        {
+            _autoHideRecoveryAttempts = AutoHideRecoveryAttemptCount;
+            _reapplyTimer.Start();
+        }
         var taskbarCreated = _taskbarCreatedMessage != 0 && (uint)message == _taskbarCreatedMessage;
         if (_disposed || (!taskbarCreated && message is not (
                 TaskbarNativeMethods.WmSettingChange or TaskbarNativeMethods.WmThemeChanged
@@ -1999,6 +2021,8 @@ internal sealed class TaskbarAdapter : IDisposable
             || await Task.Run(_ops.GetAutoHide, cancellationToken)
             || _disposed || cancellationToken.IsCancellationRequested
             || version != Volatile.Read(ref _requestVersion)
+            // A resume broadcast can arrive while the pre-sleep Shell query is in flight.
+            || _autoHideRecoveryAttempts > 0
             || _ops.ReadTaskbarIdentity() != taskbar)
         {
             return;
@@ -2154,8 +2178,8 @@ internal sealed class TaskbarAdapter : IDisposable
                 return;
             }
             SetStatus(TaskbarMode.SystemDefault, restored
-                ? "Explorer 重启后未能恢复任务栏自动隐藏，已恢复系统默认"
-                : "Explorer 重启后未能恢复任务栏自动隐藏，下次启动时会再次核对");
+                ? "未能恢复任务栏自动隐藏，已恢复系统默认"
+                : "未能恢复任务栏自动隐藏，下次启动时会再次核对");
         }
         catch (OperationCanceledException)
         {

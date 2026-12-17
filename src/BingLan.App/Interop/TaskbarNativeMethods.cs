@@ -24,6 +24,9 @@ internal static class TaskbarNativeMethods
     internal const int WmThemeChanged = 0x031A;
     internal const int WmDwmColorizationColorChanged = 0x0320;
     internal const int WmDisplayChange = 0x007E;
+    internal const int WmPowerBroadcast = 0x0218;
+    internal const int PbtApmResumeAutomatic = 0x0012;
+    internal const uint DeviceNotifyWindowHandle = 0;
     internal static readonly nint HwndBroadcast = new(0xFFFF);
     internal const uint SmtoAbortIfHung = 0x0002;
     internal const uint EventSystemForeground = 0x0003;
@@ -34,6 +37,13 @@ internal static class TaskbarNativeMethods
     internal const uint WineventOutOfContext = 0x0000;
     internal const uint WineventSkipOwnProcess = 0x0002;
     internal const int ObjidWindow = 0;
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    internal static extern nint RegisterSuspendResumeNotification(nint recipient, uint flags);
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool UnregisterSuspendResumeNotification(nint notification);
 
     /// <summary>
     /// Applies a WCA accent to one window. The tint is an ABGR value used by the

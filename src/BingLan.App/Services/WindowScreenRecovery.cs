@@ -607,15 +607,19 @@ internal static class WindowScreenRecovery
     /// Where a window at these bounds belongs once the reserved edges of the monitor
     /// under its centre are kept clear; null when no monitor is under it.
     /// </summary>
-    internal static PixelRect? ReservedEdgeTarget(PixelRect bounds)
+    internal static PixelRect? ReservedEdgeTarget(PixelRect bounds) => ReservedEdgeTarget(bounds, null);
+
+    internal static PixelRect? ReservedEdgeTarget(PixelRect bounds, Func<MonitorSnapshot, int?>? bottomAnchor)
     {
         var centerX = (bounds.Left + bounds.Right) / 2;
         var centerY = (bounds.Top + bounds.Bottom) / 2;
         var monitor = ConnectedMonitors().FirstOrDefault(candidate =>
             candidate.Bounds.ContainsPoint(centerX, centerY));
-        return monitor is null || !bounds.HasArea
-            ? null
-            : PlacementResolver.KeepOutOfReservedEdges(bounds, monitor.Bounds, monitor.WorkingArea);
+        if (monitor is null || !bounds.HasArea) return null;
+        var target = PlacementResolver.KeepOutOfReservedEdges(bounds, monitor.Bounds, monitor.WorkingArea);
+        if (bottomAnchor?.Invoke(monitor) is not { } top) return target;
+        var safeArea = TaskbarEdgeGuard.AvoidNativeTaskbar(monitor.WorkingArea, monitor.Bounds);
+        return PlacementResolver.AlignAboveBottomDock(target, safeArea, top);
     }
 
     internal static PixelRect? ReservedEdgeTargetClampingBottom(

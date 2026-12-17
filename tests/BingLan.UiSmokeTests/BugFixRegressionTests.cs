@@ -47,6 +47,7 @@ internal static class BugFixRegressionTests
         TestTaskbarAdapterReconcileSerializesWithSystemDefaultSwitch(pump, pumpUntil);
         TestTaskbarAdapterCompetitorTakeoverKeepsCheckpointUntilRollbackSucceeds(pump, pumpUntil);
         TestTaskbarAdapterSmartHideTakeoverViaKeepAlive(pump, pumpUntil);
+        TestTaskbarAdapterSmartHideResume(pump, pumpUntil);
         TestTaskbarAdapterSmartHideCompetitorRestoresAutoHide(pump, pumpUntil);
         TestTaskbarAdapterXamlFailFastZeroCrashLoop(pump, pumpUntil);
         TestTaskbarAdapterXamlCleanCancelDuringConnectDoesNotFalseTrip(pump, pumpUntil);
@@ -1432,6 +1433,111 @@ internal static class BugFixRegressionTests
                 pump();
                 Check(Volatile.Read(ref setTrueCalls) == 0 && !Volatile.Read(ref autoHideState),
                     "用户接管后 Explorer 重启不得重新开启自动隐藏");
+            }
+        }
+        finally
+        {
+            try { Directory.Delete(temp, true); } catch (IOException) { }
+        }
+    }
+
+    private static void TestTaskbarAdapterSmartHideResume(
+        Action pump, Action<Func<bool>, string> pumpUntil)
+    {
+        var temp = Path.Combine(Path.GetTempPath(), $"BingLan-tb-resume-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(temp);
+        try
+        {
+            foreach (var initiallyHidden in new[] { false, true })
+            foreach (var resetOnResume in new[] { false, true })
+            foreach (var pendingCheck in new[] { false, true })
+            {
+                if (pendingCheck && (initiallyHidden || !resetOnResume)) continue;
+                var cp = Path.Combine(temp, $"resume-{initiallyHidden}-{resetOnResume}-{pendingCheck}.json");
+                var autoHide = initiallyHidden;
+                var writes = 0;
+                var takeovers = 0;
+                using var reading = new ManualResetEventSlim();
+                using var resume = new ManualResetEventSlim(true);
+                var ops = new TaskbarPlatformOps
+                {
+                    GetAutoHide = () =>
+                    {
+                        if (!resume.IsSet)
+                        {
+                            reading.Set();
+                            Check(resume.Wait(TimeSpan.FromSeconds(5)), "等待模拟唤醒超时");
+                        }
+                        return Volatile.Read(ref autoHide);
+                    },
+                    SetAutoHide = value =>
+                    {
+                        Interlocked.Increment(ref writes);
+                        Volatile.Write(ref autoHide, value);
+                        return true;
+                    },
+                    HasTaskbarWindow = () => true,
+                    ReadTaskbarIdentity = () => ((nint)100, 200u),
+                    IsSystemTransparencyEnabled = () => true,
+                    TryWriteSystemTransparency = _ => true,
+                    ReadEnvironment = _ => new BingLan.Core.Taskbar.TaskbarEnvironment(26300, false, false, true, null, 10251),
+                    FindTaskbars = () => [(nint)100],
+                    TrySetAccent = (IReadOnlyList<nint> _, int _, out string error) => { error = string.Empty; return true; }
+                };
+                using var adapter = new TaskbarAdapter(cp, ops: ops);
+                adapter.AutoHideTakenOver += () => takeovers++;
+                var apply = adapter.ApplyAsync(TaskbarMode.SmartHide);
+                pumpUntil(() => apply.IsCompleted, "休眠恢复测试初始启用完成");
+                nint ResumeSubscription() => (nint)typeof(TaskbarAdapter)
+                    .GetField("_resumeNotification", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(adapter)!;
+                Check(!initiallyHidden || ResumeSubscription() == 0, "系统原本已隐藏时不应订阅自动隐藏恢复");
+                Interlocked.Exchange(ref writes, 0);
+                var watch = typeof(TaskbarAdapter).GetMethod("WatchTaskbar", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                try
+                {
+                    if (pendingCheck)
+                    {
+                        resume.Reset();
+                        adapter.RunKeepAliveForTests();
+                        pumpUntil(() => reading.IsSet, "休眠前的自动隐藏检查已开始");
+                    }
+                    Volatile.Write(ref autoHide, !resetOnResume);
+                    watch.Invoke(adapter, [nint.Zero, TaskbarNativeMethods.WmPowerBroadcast,
+                        (nint)TaskbarNativeMethods.PbtApmResumeAutomatic, nint.Zero, false]);
+                }
+                finally { resume.Set(); }
+                if (pendingCheck)
+                {
+                    pumpUntil(() => adapter.WaitForPendingReconcileForTests().IsCompleted, "休眠前的检查返回");
+                    Check(takeovers == 0, "恢复期间返回的旧查询不应误判为手动接管");
+                }
+                adapter.RunKeepAliveForTests();
+                pumpUntil(() => adapter.WaitForPendingReconcileForTests().IsCompleted, "恢复后的状态核对完成");
+                pump();
+                var shouldRecover = !initiallyHidden && resetOnResume;
+                Check(autoHide == (shouldRecover || !resetOnResume),
+                    "仅恢复冰蓝主动开启的自动隐藏，不接管原来已开启的系统设置");
+                Check(writes == (shouldRecover ? 1 : 0), "状态仍有效时不得写入；恢复仅写一次");
+                if (initiallyHidden && resetOnResume)
+                {
+                    Check(adapter.ActiveMode == TaskbarMode.SystemDefault && takeovers == 1,
+                        "没有自动隐藏所有权时，恢复后继续尊重系统设置");
+                    continue;
+                }
+                Check(adapter.ActiveMode == TaskbarMode.SmartHide && takeovers == 0,
+                    $"恢复后模式仍有效，不应误判为用户接管 initial={initiallyHidden} reset={resetOnResume} mode={adapter.ActiveMode} takeovers={takeovers} problem={adapter.Problem}");
+                // Windows can report user presence after the automatic resume. It must
+                // not reopen a recovery window once auto-hide has already been verified.
+                Volatile.Write(ref autoHide, false);
+                Interlocked.Exchange(ref writes, 0);
+                watch.Invoke(adapter, [nint.Zero, TaskbarNativeMethods.WmPowerBroadcast,
+                    (nint)0x0007, nint.Zero, false]);
+                adapter.RunKeepAliveForTests();
+                pumpUntil(() => adapter.WaitForPendingReconcileForTests().IsCompleted, "恢复后手动关闭检测完成");
+                pump();
+                Check(!autoHide && writes == 0 && takeovers == 1 && adapter.ActiveMode == TaskbarMode.SystemDefault,
+                    "第一次核对成功后，用户关闭自动隐藏仍须立即生效");
+                Check(ResumeSubscription() == 0, "用户接管后应取消自动隐藏的唤醒订阅");
             }
         }
         finally

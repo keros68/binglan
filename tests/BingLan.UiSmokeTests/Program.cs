@@ -328,6 +328,8 @@ internal static class Program
         Run("固定项保留快捷方式的启动参数与工作目录", TestPinKeepsShortcutArguments, failures);
         Run("快捷方式默认 Shell 操作请求", ShortcutDefaultActionTests.Run, failures);
         Run("常驻总览卡分类、归属与搜索", LauncherPanelWindowTests.CategoryCatalog, failures);
+        Run("总览卡跨屏后按当前屏幕重新定位", LauncherPanelPlacementTests.Run, failures);
+        Run("Dock 回收站严格匹配、原生确认与后台防重复调用", RecycleBinTests.Run, failures);
         Run("Dock 拖入路径在后台解析且保留真实类型与快捷方式参数", DockFileSystemTests.PrepareDroppedPaths, failures);
         Run("总览卡补充索引结果归一快捷方式并过滤卸载与开始菜单目录", DockFileSystemTests.NormalizeSupplementalEntries, failures);
         Run("Dock 后台检查保留缺失文件与程序的失败提示", () => DockFileSystemTests.LaunchMissingTargets(PumpUntil), failures);
@@ -401,9 +403,12 @@ internal static class Program
         Run("Shell 隐藏或最小化组件后自动恢复显示", TestShellHideAndMinimizeRecovery, failures);
         Run("显示桌面时组件提升到任务栏下方、恢复后回落", TestDesktopSurfaceRaiseAndLower, failures);
         Run("显示桌面判定每次事件突发只执行一次，不遗留计时器", TestDesktopSurfaceWatcherChecksOncePerBurst, failures);
+        Run("桌面层级诊断区分未统计和实际为零", TestDesktopDiagnosticCounts, failures);
+        Run("桌面回落诊断只在录制时采样并按时停止", DesktopLayerDiagnosticTests.Run, failures);
         Run("PR-2 回归：后台 WinEvent 泵、总览卡回收、坏目录容错与混合 DPI 坐标", () => BugFixRegressionTests.Run(ShowAndPump, Pump, PumpUntil), failures);
         Run("组件恢复默认位置", TestResetComponentPlacement, failures);
         Run("被占用屏幕边缘推开的卡片不改写保存位置，边缘空出后回到原位", TestReservedEdgeDisplacementReturns, failures);
+        Run("音频频谱跟随底部 Dock 并恢复手动位置", TestSpectrumDockPlacement, failures);
         Run("清爽桌面开关", TestCleanDesktopToggle, failures);
         Run("清爽桌面孤儿隐藏态恢复按钮", TestCleanDesktopOrphanRestore, failures);
         Run("双击桌面空白处开关、置灰说明、搜索同义词与 Raw Input 生命周期", TestDoubleClickDesktopSettingAndWatcherLifecycle, failures);
@@ -6085,6 +6090,16 @@ internal static class Program
         }
     }
 
+    private static void TestDesktopDiagnosticCounts()
+    {
+        Assert(DesktopSurfaceWatcher.FormatDesktopCounts(false, 0, 0, 8) == "blockers=unknown protectedAbove=unknown/8",
+            "前台应用跳过枚举时不能把未测量的层级写成零");
+        Assert(DesktopSurfaceWatcher.FormatDesktopCounts(false, 3, 1, 8) == "blockers=unknown protectedAbove=unknown/8",
+            "遇到多个普通窗口提前结束时不能把局部计数当作完整统计");
+        Assert(DesktopSurfaceWatcher.FormatDesktopCounts(true, 1, 0, 8) == "blockers=1 protectedAbove=0/8",
+            "完整枚举后应能区分实际为零的情况");
+    }
+
     // 一次窗口事件只触发一次“显示桌面”判定：合并用的计时器触发后必须自行停止，
     // 否则每次切换窗口都会留下一个每 150ms 枚举全部窗口的计时器（官方 v0.2.33 的 CPU 泄漏）。
     private static void TestDesktopSurfaceWatcherChecksOncePerBurst()
@@ -6532,6 +6547,86 @@ internal static class Program
             {
                 replayWindow.Close();
             }
+        }
+    }
+
+    private static void TestSpectrumDockPlacement()
+    {
+        using var sampler = new WindowsPerformanceSamplingService();
+        var experience = DesktopExperienceRules.CreateDefault();
+        var card = experience.GetComponent(DesktopComponentKind.AudioVisualizer);
+        card.IsVisible = true;
+        int? offset = 96;
+        var spectrum = new InformationWidgetWindow(new InformationWidgetState(), sampler, new WeatherService(),
+            experience, DesktopComponentKind.AudioVisualizer)
+        {
+            ResolveBottomAnchor = monitor => monitor.WorkingArea.Bottom - offset
+        };
+        spectrum.SetAudioSpectrumSuspended(true);
+        spectrum.ApplyPlacement(new WindowPlacement { Left = 130, Top = 120, Width = 350, Height = 96 }, true);
+        ShowAndPump(spectrum);
+        try
+        {
+            WindowScreenRecovery.SettleLayout();
+            var handle = new WindowInteropHelper(spectrum).Handle;
+            GetWindowRect(handle, out var original);
+            var monitor = MonitorCatalog.GetAll().First(m => m.Bounds.ContainsPoint(
+                (original.Left + original.Right) / 2, (original.Top + original.Bottom) / 2));
+            var safe = TaskbarEdgeGuard.AvoidNativeTaskbar(monitor.WorkingArea, monitor.Bounds);
+            card.SpectrumFollowsDock = true;
+            spectrum.ReapplyDesktopExperience();
+            Pump();
+            GetWindowRect(handle, out var first);
+            Assert(first.Bottom == Math.Min(safe.Bottom, monitor.WorkingArea.Bottom - 96)
+                && first.Left == original.Left && first.Right == original.Right
+                && first.Bottom - first.Top == original.Bottom - original.Top, "跟随 Dock 应只改变纵向位置");
+
+            offset = 0;
+            spectrum.OnDockPlacementChanged();
+            Pump();
+            GetWindowRect(handle, out var hidden);
+            Assert(hidden.Bottom == safe.Bottom, "Dock 隐藏后频谱应落在安全工作区底部");
+            var saved = new WindowPlacement();
+            spectrum.CopyPlacementTo(saved);
+            Assert(saved.DisplayLayouts.Any(p => p.Layout == WindowScreenRecovery.CurrentLayout()
+                && p.Top == original.Top && p.Left == original.Left), "Dock 显隐不得覆盖手动位置");
+
+            offset = null;
+            spectrum.OnDockPlacementChanged();
+            Pump();
+            GetWindowRect(handle, out var absent);
+            Assert(absent.Top == original.Top, "当前屏没有底部 Dock 时应恢复手动位置");
+            offset = 112;
+            spectrum.OnDockPlacementChanged();
+            Pump();
+            GetWindowRect(handle, out var visible);
+            Assert(visible.Bottom == Math.Min(safe.Bottom, monitor.WorkingArea.Bottom - 112), "Dock 恢复时使用最新上沿");
+            card.SpectrumFollowsDock = false;
+            spectrum.ReapplyDesktopExperience();
+            Pump();
+            GetWindowRect(handle, out var restored);
+            Assert(restored.Top == original.Top && restored.Left == original.Left, "关闭跟随后应回到手动位置");
+
+            spectrum.HideFromApp();
+            card.SpectrumFollowsDock = true;
+            spectrum.ReapplyDesktopExperience();
+            ShowAndPump(spectrum);
+            GetWindowRect(handle, out var shownAgain);
+            Assert(shownAgain.Bottom == visible.Bottom, "隐藏期间开启跟随后，重显时应重新对齐");
+            card.KeepHorizontallyCentered = true;
+            spectrum.ReapplyDesktopExperience();
+            Pump();
+            card.SpectrumFollowsDock = false;
+            spectrum.ReapplyDesktopExperience();
+            Pump();
+            GetWindowRect(handle, out var centered);
+            Assert(centered.Top == original.Top &&
+                Math.Abs(centered.Left + centered.Right - monitor.WorkingArea.Left - monitor.WorkingArea.Right) <= 1,
+                "跟随期间开启水平居中不得覆盖原来的手动高度");
+        }
+        finally
+        {
+            Close(spectrum);
         }
     }
 

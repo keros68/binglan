@@ -1406,6 +1406,7 @@ public static class ScreenProfileAccessor
             DividerThickness = source.DividerThickness,
             SpectrumBarWidth = source.SpectrumBarWidth,
             SpectrumStyle = source.SpectrumStyle,
+            SpectrumFollowsDock = source.SpectrumFollowsDock,
             ShowSpectrumBaseline = source.ShowSpectrumBaseline,
             SpectrumBaselineThickness = source.SpectrumBaselineThickness,
             ShowWeatherTopLine = source.ShowWeatherTopLine,

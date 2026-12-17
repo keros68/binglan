@@ -40,6 +40,9 @@
   - 文件夹收纳盒（`FileBoxState.SourceFolder`）只读显示一个文件夹的内容：磁贴来自文件夹列举，不写回 `Items`；跳过、排序与上限规则在 `FolderViewRules`；不参与整理、合并与“发送到文件收纳盒”；文件夹变化由共享的 `FolderViewWatchService`（非递归、统一 0.6 秒去抖）通知，独立于自动刷新开关。
   - Dock 控制中心（`DockControlCenterPanel*.cs`，磁贴布局规则在 `DockControlCenterRules`）借用 Dock 的 `NonActivatingPopupMenu`，系统控制复用顶栏的 `ITopBarEnvironment`，顶栏关闭时也可用。位置由本机偏好 `ControlCenterOnLeft` 决定。面板打开期间通过 `AudioEndpointVolumeInterop` 监听默认音频设备与音量变化，拖动时原位更新数字，写入结束后回读校准。WLAN 与蓝牙开关经 `BingLan.Composition` 的 `RadioBridge.cpp`（`Windows.Devices.Radios`，扁平 C ABI，每次调用在独立 MTA 线程上限时等待），外接屏亮度经 `MonitorBrightnessInterop`（dxva2 DDC/CI，拖动时只写最新值）；
   - 顶栏「模块编排」中的「冰蓝菜单」与其他模块共用拖放、隐藏、恢复和移动操作，独立开关与位置下拉框同步更新。预览与顶栏按 `TopBarRules.ArrangeOrder` 排列。菜单默认在左侧最前，位置按所选一侧的完整模块顺序计算，包含隐藏项。菜单开关和位置保存在本机的 `ShowAppMenuButton`、`AppMenuSide` 和 `AppMenuIndex` 中。位置不计居中的搜索条。可选字段 `AppMenuBeforeCenteredSearch` 记录搜索图标与菜单相邻时菜单是否在前。这些偏好不随主题导出。
+  - Dock 固定桌面程序的「以管理员身份运行」复用总览卡的 `LauncherElevationRules` 和 `WindowCommandService.LaunchAsAdministratorAsync`，沿用固定项参数和工作目录。仅右键明确选择时向 Windows 请求本次提权。
+  - Dock 仅为系统回收站固定项提供清空操作。后台 STA 调用 SHEmptyRecycleBinW，保留 Windows 确认和进度窗口。多个 Dock 共用一次进行中的请求。
+  - 音频频谱的 SpectrumFollowsDock 是各屏幕独立的本机布局选项，默认关闭，不随主题导出。开启后使用同屏底部 Dock 的静止上沿，收起后使用安全工作区底边。位置变化复用桌面组件的临时避让，保留手动位置。
   - 总览卡和 Dock 的应用列表通过 `DockShortcuts` 收录系统目录中的 `calc.exe`，即使没有开始菜单快捷方式也能搜索「计算器」。
   - Dock 和顶栏消息共用 `WindowCommandService.RevealOrLaunchAsync`。Windows 10 使用传统托盘。Windows 11 按当前资源管理器的窗口结构选择入口。主任务栏与外壳进程一致，且常显区或折叠区有同进程的传统工具栏、没有同进程 XAML 折叠区时，顶栏和 Dock 直接打开原生托盘。完全隐藏期间，展开和收起都先恢复任务栏输入。冰蓝只跟踪自己展开的面板，按资源管理器进程、启动时间、窗口和隐藏事件核对。切换应用或点击外部时收起，避开正在操作的菜单。
   - `ClassicTrayOverflow` 先在已确认进程的所有顶层窗口和仅接收消息的窗口查编号 0、1，再查同一安装目录下去重的注册编号。查找和复核都检查目标进程的所有窗口，点击前再核对图标位置、账号归属和资源管理器身份。用 `Shell_NotifyIconGetRect` 与传统工具栏的实时按钮位置交叉核对，按需展开折叠区再读取。仅调用唯一匹配的按钮，由 `TrayReader` 和 `WindowCommandService` 确认目标窗口已还原且本身或所属弹窗取得前台。消息窗口枚举中断时，从头再查一次。仍无法确认归属时，可切换已核实的可见窗口，隐藏账号保留手动选择入口。
@@ -173,7 +176,7 @@ GitHub Actions 工作流说明：
 
 ### 显示桌面与壁纸排查
 
-内部复现时，启用「本次运行录制详细诊断日志（重启自动关闭）」。`Desktop.Toggle` 记录 Dock 按钮或控制中心发起的显示桌面请求、系统调用耗时和回退结果。`Desktop.State` 记录桌面窗口类型、遮挡数量、层级和恢复动作。每次重新开启详细日志后，首次桌面状态评估都会记录。系统调用返回仅表示命令已返回，壁纸是否可见须单独观察。日志不记录窗口标题、壁纸路径或屏幕内容。
+内部复现时，启用「本次运行录制详细诊断日志（重启自动关闭）」。`Desktop.Toggle` 记录 Dock 按钮或控制中心发起的显示桌面请求、系统调用耗时和回退结果。`Desktop.State` 记录桌面窗口类型、遮挡数量、层级和恢复动作。前台应用使枚举跳过或枚举未到达桌面时，遮挡和层级计数标为 `unknown`。每次重新开启详细日志后，首次桌面状态评估都会记录。详细录制时，Desktop.Layer 在组件回落后及下一次稳定检查时记录实际高于桌面的窗口数量。系统调用返回仅表示命令已返回，壁纸是否可见须单独观察。日志不记录窗口标题、壁纸路径或屏幕内容。
 
 在 Windows 11 上记录系统内部版本、显示器数量和缩放比例。覆盖单屏 100% 与 125%、双屏混合缩放，对照 Dock、控制中心和系统 Win+D，分别在桌面图标显示与隐藏、全屏退出、Explorer 重启后重复切换。分别检查 Windows 静态壁纸、第三方壁纸程序运行中和程序退出后保留原图的情况。背景变黑时，记录收纳盒和 Dock 是否仍可操作，以及再次显示桌面后壁纸是否恢复。
 
@@ -193,6 +196,9 @@ $preview = .\scripts\Start-Preview.ps1 | Where-Object { $_ -is [System.Diagnosti
 分别测基础桌面、仅 Dock、顶栏与 Dock 同开，长测设为 28800 秒。样本和汇总保存在 `%TEMP%\BingLan-Verify` 下。确认 `Completed` 为真后，比较整机占比 CPU、总工作集、私有工作集、私有提交、句柄与进程 I/O。工作集预算按总工作集判断。
 
 ### 窗口交互实机检查
+
+- 将总览卡从主屏拖到不同缩放的副屏，操作搜索、切换分类、双击空白区居中，确认仍在当前屏幕。断开副屏后重新打开，核对窗口可见。
+- 自动隐藏模式下分别测试系统原先已开启自动隐藏和由冰蓝开启两种情况。休眠恢复后只恢复由冰蓝开启的自动隐藏。核验结束后在 Windows 设置里手动关闭，确认冰蓝尊重用户选择。
 
 记录 Windows 内部版本、各屏分辨率和缩放、Dock 模式与任务栏模式。测试异常时保留同一时段的详细诊断日志。手动运行 `ui-smoke.yml` 时，顶栏避让和全屏快捷键分别报告结果。两项都需要可交互的桌面。
 
@@ -217,7 +223,7 @@ $preview = .\scripts\Start-Preview.ps1 | Where-Object { $_ -is [System.Diagnosti
 应用内更新以当前可执行文件同目录的卸载程序识别安装版。免安装版也可检查更新，从发布页下载 ZIP 后手动覆盖原目录。两种版本使用同一默认个人数据目录。
 
 ```powershell
-pwsh -NoProfile -File .\installer\build.ps1 -Version 1.6.3
+pwsh -NoProfile -File .\installer\build.ps1 -Version 1.6.4
 ```
 
 完整打包选项（含小安装包与轻量框架依赖便携包）、安装卸载行为与第三方依赖详见 [安装包说明](INSTALLER.md) 与 [NOTICE](../NOTICE.md)。

@@ -11,6 +11,37 @@ namespace BingLan.App.Windows;
 
 public partial class WidgetWindowBase
 {
+    internal Func<MonitorSnapshot, int?>? ResolveBottomAnchor { get; set; }
+    internal bool FollowsBottomDock { get; private set; }
+    private bool _dockAlignmentQueued;
+
+    protected void SetFollowBottomDock(bool enabled)
+    {
+        if (!enabled && !FollowsBottomDock) return;
+        FollowsBottomDock = enabled;
+        // Turning off the option also needs one pass to restore the manual position.
+        QueueDockAlignment();
+    }
+
+    internal void OnDockPlacementChanged()
+    {
+        if (FollowsBottomDock) QueueDockAlignment();
+    }
+
+    private void QueueDockAlignment()
+    {
+        if (_dockAlignmentQueued || !IsVisible || _isClosing || IsDraggingOrResizing) return;
+        _dockAlignmentQueued = true;
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
+        {
+            _dockAlignmentQueued = false;
+            if (!_isClosing && IsVisible && !IsDraggingOrResizing && !WindowScreenRecovery.IsLayoutTransitioning())
+            {
+                ApplyReservedEdges(WindowScreenRecovery.ReservedEdgeTarget);
+            }
+        });
+    }
+
     // Resizing in settings changes the size at the user's corner, even while a
     // reserved edge holds the visible window somewhere else.
     internal BingLan.Core.Dock.PixelRect? DisplacedFrom(string layout) =>
@@ -21,6 +52,7 @@ public partial class WidgetWindowBase
         string? layout = null,
         BingLan.Core.Dock.PixelRect? editedBounds = null)
     {
+        if (FollowsBottomDock && IsDraggingOrResizing) return;
         if (!KeepDragOutOfReservedEdges)
         {
             _displacedFrom = null;
@@ -45,14 +77,23 @@ public partial class WidgetWindowBase
 
         var current = new BingLan.Core.Dock.PixelRect(native.Left, native.Top, native.Right, native.Bottom);
         var wanted = editedBounds ?? _displacedFrom ?? current;
-        var resolvedTarget = PreferClampHeightAtBottomEdge
-            && targetFor.Target is null
-            && targetFor.Method == ReservedEdgeTargetMethod
-            ? WindowScreenRecovery.ReservedEdgeTargetClampingBottom(
+        var standardTarget = targetFor.Target is null && targetFor.Method == ReservedEdgeTargetMethod;
+        BingLan.Core.Dock.PixelRect? resolvedTarget;
+        if (standardTarget && FollowsBottomDock)
+        {
+            resolvedTarget = WindowScreenRecovery.ReservedEdgeTarget(wanted, ResolveBottomAnchor);
+        }
+        else if (standardTarget && PreferClampHeightAtBottomEdge)
+        {
+            resolvedTarget = WindowScreenRecovery.ReservedEdgeTargetClampingBottom(
                 wanted,
                 MinHeight > 0d ? (int)Math.Ceiling(MinHeight * VisualTreeHelper.GetDpi(this).DpiScaleY) : 1,
-                IsWidgetLocked)
-            : targetFor(wanted);
+                IsWidgetLocked);
+        }
+        else
+        {
+            resolvedTarget = targetFor(wanted);
+        }
         if (resolvedTarget is not { } target)
         {
             return;
@@ -118,6 +159,24 @@ public partial class WidgetWindowBase
         var target = SnapRules.CenterHorizontally(current, monitor.WorkingArea);
         if (target != current)
         {
+            // The horizontal setting changes the manual X, not the saved Y behind the Dock alignment.
+            // SetWindowPos synchronously raises LocationChanged, which normally commits both axes.
+            if (FollowsBottomDock && _displacedFrom is { } manual && current == _displacedTo
+                && _displacedLayout == WindowScreenRecovery.CurrentLayout())
+            {
+                _isApplyingReservedEdges = true;
+                try
+                {
+                    if (NativeMethods.SetWindowPos(_source.Handle, 0, target.Left, target.Top, 0, 0,
+                        NativeMethods.SwpNoSize | NativeMethods.SwpNoZOrder | NativeMethods.SwpNoActivate))
+                    {
+                        _displacedFrom = manual with { Left = target.Left, Right = target.Right };
+                        _displacedTo = target;
+                    }
+                }
+                finally { _isApplyingReservedEdges = false; }
+                return;
+            }
             NativeMethods.SetWindowPos(_source.Handle, 0, target.Left, target.Top, 0, 0,
                 NativeMethods.SwpNoSize | NativeMethods.SwpNoZOrder | NativeMethods.SwpNoActivate);
         }

@@ -411,6 +411,11 @@ public static class DockPinRules
 
     public static bool IsSystemPlace(string? path) => NormalizeSystemPlace(path) is not null;
 
+    public static bool IsRecycleBinPin(DockPinnedApp app) => IsPathPin(app)
+        && NormalizeSystemPlace(app.TargetPath) == QuickPlaceRules.RecycleBinTarget
+        && string.IsNullOrWhiteSpace(app.Arguments)
+        && string.IsNullOrWhiteSpace(app.WorkingDirectory);
+
     private static string? NormalizeSystemPlace(string? path)
     {
         var target = path?.Trim();

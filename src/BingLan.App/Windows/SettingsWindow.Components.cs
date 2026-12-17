@@ -99,7 +99,7 @@ public partial class SettingsWindow
         ApplySelectedComponent(refreshList: false);
     }
 
-    private void SpectrumRainbow_Changed(object sender, RoutedEventArgs e)
+    private void SpectrumOption_Changed(object sender, RoutedEventArgs e)
     {
         if (_loadingComponentEditor || _selectedComponentEntry?.Kind != DesktopComponentKind.AudioVisualizer)
         {

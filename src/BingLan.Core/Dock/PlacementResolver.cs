@@ -172,6 +172,17 @@ public static class PlacementResolver
         return new PixelRect(left, top, left + bounds.Width, top + bounds.Height);
     }
 
+    /// <summary>Anchor vertically without moving sideways, resizing, or crossing a reserved edge.</summary>
+    public static PixelRect AlignAboveBottomDock(PixelRect card, PixelRect safeArea, int dockTop)
+    {
+        var bottom = Math.Min(safeArea.Bottom, dockTop);
+        if (!card.HasArea || !safeArea.HasArea || bottom - safeArea.Top < card.Height)
+        {
+            return card;
+        }
+        return new PixelRect(card.Left, bottom - card.Height, card.Right, bottom);
+    }
+
     /// <summary>
     /// Where a dragged window may sit: its proposed bounds kept out of the reserved edges of
     /// the monitor under its centre, or of the nearest monitor when the centre is on none.

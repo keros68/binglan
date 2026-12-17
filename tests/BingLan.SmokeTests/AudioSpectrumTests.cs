@@ -16,6 +16,7 @@ internal static class AudioSpectrumTests
         CheckBarWidthSettings();
         CheckStyleSettings();
         CheckCardDisplayOptions();
+        CheckDockAlignment();
         var bass = AnalyzeTone(120, 48000);
         var treble = AnalyzeTone(4000, 48000);
         var treble44 = AnalyzeTone(4000, 44100);
@@ -168,6 +169,21 @@ internal static class AudioSpectrumTests
         Check(legacyToken.SpectrumBarWidth == 0.4d, "旧主题缺少柱宽应使用 40% 默认值");
     }
 
+    private static void CheckDockAlignment()
+    {
+        var card = new PixelRect(-1400, -80, -620, 64);
+        var safe = new PixelRect(-1920, -200, 0, 830);
+        var docked = PlacementResolver.AlignAboveBottomDock(card, safe, 716);
+        if (docked != new PixelRect(-1400, 572, -620, 716)
+            || PlacementResolver.AlignAboveBottomDock(docked, safe, 716) != docked
+            || PlacementResolver.AlignAboveBottomDock(card, safe, 880) != new PixelRect(-1400, 686, -620, 830)
+            || PlacementResolver.AlignAboveBottomDock(card, safe, -100) != card
+            || PlacementResolver.AlignAboveBottomDock(card, default, 716) != card)
+        {
+            throw new InvalidOperationException("频谱应贴近同屏 Dock，保留横坐标和尺寸，避让任务栏并在空间不足时保持原位");
+        }
+    }
+
     private static void CheckCardDisplayOptions()
     {
         static void Check(bool condition, string message)
@@ -179,7 +195,7 @@ internal static class AudioSpectrumTests
         var spectrum = state.DesktopExperience.GetComponent(DesktopComponentKind.AudioVisualizer);
         var weather = state.DesktopExperience.GetComponent(DesktopComponentKind.Weather);
         Check(spectrum.ShowSpectrumBaseline && spectrum.SpectrumBaselineThickness == 1.25d
-                && weather.ShowWeatherTopLine && !spectrum.KeepHorizontallyCentered,
+                && weather.ShowWeatherTopLine && !spectrum.KeepHorizontallyCentered && !spectrum.SpectrumFollowsDock,
             "默认应保留频谱底线与天气细线，且不强制居中");
         foreach (var (input, expected) in new[] { (0d, 1d), (9d, 6d), (3.5d, 3.5d), (double.NaN, 1.25d) })
         {
@@ -189,6 +205,7 @@ internal static class AudioSpectrumTests
         spectrum.ShowSpectrumBaseline = false;
         spectrum.SpectrumBaselineThickness = 3.5d;
         spectrum.KeepHorizontallyCentered = true;
+        spectrum.SpectrumFollowsDock = true;
         weather.ShowWeatherTopLine = false;
 
         const string screenKey = "DISPLAY#CARD#OPTIONS";
@@ -196,7 +213,7 @@ internal static class AudioSpectrumTests
             state, screenKey, new PixelRect(1920, 0, 3840, 1080), 96).Profile.Experience;
         var copied = secondary.GetComponent(DesktopComponentKind.AudioVisualizer);
         Check(!copied.ShowSpectrumBaseline && copied.SpectrumBaselineThickness == 3.5d && copied.KeepHorizontallyCentered
-                && !secondary.GetComponent(DesktopComponentKind.Weather).ShowWeatherTopLine,
+                && copied.SpectrumFollowsDock && !secondary.GetComponent(DesktopComponentKind.Weather).ShowWeatherTopLine,
             "复制主屏设置应保留底线、细线与居中选项");
 
         var directory = Path.Combine(Path.GetTempPath(), $"BingLanCardOptions-{Guid.NewGuid():N}");
@@ -208,14 +225,14 @@ internal static class AudioSpectrumTests
             var reloaded = store.Load().DesktopExperience;
             var loaded = reloaded.GetComponent(DesktopComponentKind.AudioVisualizer);
             Check(!loaded.ShowSpectrumBaseline && loaded.SpectrumBaselineThickness == 3.5d && loaded.KeepHorizontallyCentered
-                    && !reloaded.GetComponent(DesktopComponentKind.Weather).ShowWeatherTopLine,
+                    && loaded.SpectrumFollowsDock && !reloaded.GetComponent(DesktopComponentKind.Weather).ShowWeatherTopLine,
                 "底线、细线与居中选项应保存重载");
 
             var json = JsonNode.Parse(savedJson)!;
             foreach (var component in json["DesktopExperience"]!["Components"]!.AsArray())
             {
                 foreach (var name in new[] { "ShowSpectrumBaseline", "SpectrumBaselineThickness",
-                             "ShowWeatherTopLine", "KeepHorizontallyCentered" })
+                             "ShowWeatherTopLine", "KeepHorizontallyCentered", "SpectrumFollowsDock" })
                 {
                     component!.AsObject().Remove(name);
                 }
@@ -224,7 +241,7 @@ internal static class AudioSpectrumTests
             var legacy = store.Load().DesktopExperience;
             var old = legacy.GetComponent(DesktopComponentKind.AudioVisualizer);
             Check(old.ShowSpectrumBaseline && old.SpectrumBaselineThickness == 1.25d && !old.KeepHorizontallyCentered
-                    && legacy.GetComponent(DesktopComponentKind.Weather).ShowWeatherTopLine,
+                    && !old.SpectrumFollowsDock && legacy.GetComponent(DesktopComponentKind.Weather).ShowWeatherTopLine,
                 "旧配置缺少这些选项时应保持原有外观");
         }
         finally
@@ -243,6 +260,7 @@ internal static class AudioSpectrumTests
         var imported = DesktopExperienceRules.CreateDefault();
         ThemeRules.ApplyVisuals(read.Package!, imported, area);
         var themed = imported.GetComponent(DesktopComponentKind.AudioVisualizer);
+        Check(!themed.SpectrumFollowsDock, "本机频谱跟随 Dock 的布局选择不应随主题导出");
         Check(!themed.ShowSpectrumBaseline && themed.SpectrumBaselineThickness == 3.5d
                 && !imported.GetComponent(DesktopComponentKind.Weather).ShowWeatherTopLine,
             "底线与细线外观应随主题导入导出");

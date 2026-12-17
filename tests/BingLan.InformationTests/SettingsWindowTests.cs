@@ -212,6 +212,11 @@ internal static class SettingsWindowTests
             AssertEqual("播放时显示连续曲线，静音时淡出",
                 Require<SettingsRow>(window, "SpectrumStyleRow").Description, "连续曲线说明");
             AssertEqual(0.52d, spectrum.SpectrumBarWidth, "切换曲线应保留音柱柱宽");
+            var followsDock = Require<CheckBox>(window, "SpectrumFollowsDockCheckBox");
+            AssertEqual(false, followsDock.IsChecked == true, "频谱跟随 Dock 默认关闭");
+            followsDock.IsChecked = true;
+            AssertEqual(true, componentApplied!.GetComponent(DesktopComponentKind.AudioVisualizer).SpectrumFollowsDock,
+                "跟随 Dock 应立即通知频谱宿主");
             var rainbow = Require<CheckBox>(window, "SpectrumRainbowCheckBox");
             AssertEqual(false, rainbow.IsChecked == true, "频谱默认跟随卡片文字颜色");
             rainbow.IsChecked = true;
@@ -223,6 +228,9 @@ internal static class SettingsWindowTests
                 "其他卡片应隐藏频谱专属设置");
             window.ShowComponentSettings(DesktopComponentKind.AudioVisualizer);
             AssertEqual(0.52d, barWidth.Value, "切换卡片后柱宽应保持");
+            AssertEqual(true, followsDock.IsChecked == true, "切换卡片后应保留跟随 Dock 选项");
+            followsDock.IsChecked = false;
+            AssertEqual(false, spectrum.SpectrumFollowsDock, "关闭跟随后应恢复手动布局");
             AssertEqual((int)AudioSpectrumStyle.Curve, spectrumStyle.SelectedIndex, "切换卡片后样式应保持");
             AssertEqual(Visibility.Collapsed, barWidthRow.Visibility, "重新选择曲线组件应隐藏柱宽设置");
             spectrumStyle.SelectedIndex = (int)AudioSpectrumStyle.Bars;

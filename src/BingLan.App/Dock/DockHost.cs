@@ -58,11 +58,17 @@ internal sealed class DockHost : IDisposable
     internal string? DescribeLayout(nint monitor) =>
         _windows.Values.Select(window => window.DescribeLayout(monitor)).FirstOrDefault(layout => layout is not null);
 
-    internal int? GetBottomDockTopForMonitor(MonitorSnapshot monitor)
+    internal int? GetBottomDockTopForMonitor(MonitorSnapshot monitor) =>
+        GetBottomDockTopForMonitor(monitor, forSpectrum: false);
+
+    internal int? GetSpectrumAnchor(MonitorSnapshot monitor) =>
+        GetBottomDockTopForMonitor(monitor, forSpectrum: true);
+
+    private int? GetBottomDockTopForMonitor(MonitorSnapshot monitor, bool forSpectrum)
     {
         foreach (var window in _windows.Values)
         {
-            if (window.GetBottomDockTopForMonitor(monitor) is { } top)
+            if (window.GetBottomDockTopForMonitor(monitor, forSpectrum) is { } top)
             {
                 return top;
             }
@@ -81,6 +87,8 @@ internal sealed class DockHost : IDisposable
 
     /// <summary>Raised after every <see cref="Apply"/>, so shared services can follow the widgets' switches.</summary>
     internal event Action? Applied;
+
+    internal event Action? DockPlacementChanged;
 
     /// <summary>The shared performance sampler the CPU and network speed widgets listen to.</summary>
     internal BingLan.Core.Services.IPerformanceSamplingService? PerformanceSampler { get; set; }
@@ -292,6 +300,9 @@ internal sealed class DockHost : IDisposable
             window.LauncherRequested += LauncherRequested;
         }
         window.DockStateChanged += _stateChanged;
+        window.IsVisibleChanged += (_, _) => DockPlacementChanged?.Invoke();
+        window.LocationChanged += (_, _) => DockPlacementChanged?.Invoke();
+        window.SizeChanged += (_, _) => DockPlacementChanged?.Invoke();
         window.SharedItemsChanged += RefreshSharedItems;
         if (AppSettingsRequested is not null)
         {
@@ -332,6 +343,7 @@ internal sealed class DockHost : IDisposable
             {
                 _windows.Remove(target.Key);
             }
+            DockPlacementChanged?.Invoke();
         };
         _windows.Add(target.Key, window);
         window.Show();

@@ -3,7 +3,9 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Threading;
 using BingLan.App.Dock;
+using BingLan.App.Services;
 using BingLan.Core.Dock;
+using BingLan.Core.Models;
 
 namespace BingLan.App.Windows;
 
@@ -36,6 +38,13 @@ public partial class IceBlueDockWindow
             && !IsCurrentAppLaunchTarget(launchPin))
         {
             menu.AddItem("启动新实例", async () => Report(await WindowCommandService.LaunchAsync(launchPin)));
+            if (item.Pinned is not null && string.IsNullOrWhiteSpace(launchPin.TargetPath)
+                && string.IsNullOrWhiteSpace(launchPin.AppUserModelId)
+                && LauncherElevationRules.SupportsRunAs(launchPin.ExecutablePath))
+            {
+                menu.AddItem("以管理员身份运行",
+                    async () => Report(await WindowCommandService.LaunchAsAdministratorAsync(launchPin)));
+            }
         }
         if (item.Group is { } group)
         {
@@ -54,6 +63,18 @@ public partial class IceBlueDockWindow
         }
 
         var isPathPin = item.Pinned is { } pathPin && DockPinRules.IsPathPin(pathPin);
+        if (item.Pinned is { } recycleBin && DockPinRules.IsRecycleBinPin(recycleBin))
+        {
+            menu.AddItem("清空回收站…", async () =>
+            {
+                if (_closing) return;
+                var result = await RecycleBin.EmptyAsync();
+                if (!_closing && result == EmptyRecycleBinResult.Failed)
+                {
+                    CommandFailed?.Invoke("未能清空回收站，请从 Windows 回收站重试。");
+                }
+            });
+        }
         if (item.Pinned is { } stackPin && DockFolderStackRules.MayOpenAsStack(stackPin))
         {
             // A plain click on a folder lists its contents, so the menu keeps a direct way to open it.

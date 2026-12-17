@@ -357,6 +357,15 @@ public sealed partial class WidgetCoordinator : IDisposable
         }
 
         window.SetAudioSpectrumSuspended(ShouldSuspendAudioSpectrum(window));
+        window.ResolveBottomAnchor = _dock.GetSpectrumAnchor;
+        _dock.DockPlacementChanged += window.OnDockPlacementChanged;
+        _dock.Applied += window.OnDockPlacementChanged;
+        window.Closed += (_, _) =>
+        {
+            _dock.DockPlacementChanged -= window.OnDockPlacementChanged;
+            _dock.Applied -= window.OnDockPlacementChanged;
+        };
+        window.DragCompleted += _ => window.OnDockPlacementChanged();
         window.SourceInitialized += (_, _) =>
             window.SetAudioSpectrumSuspended(ShouldSuspendAudioSpectrum(window));
         window.DragCompleted += _ =>

@@ -37,6 +37,8 @@ internal sealed class DesktopSurfaceWatcher : IDisposable
     private int _lastDiagnosticSession;
     private long _lastDiagnosticTick;
     private nint _lastDiagnosticSurface;
+    private int? _lowerLayerDiagnosticSession;
+    private bool _diagnosticOnlyTick;
     private int _reorderQueued;
     private bool _started;
     private bool _trailingForExit;
@@ -132,6 +134,7 @@ internal sealed class DesktopSurfaceWatcher : IDisposable
             return;
         }
 
+        _diagnosticOnlyTick = false;
         var now = Environment.TickCount64;
         if (!_evaluateTimer.IsEnabled)
         {
@@ -166,6 +169,8 @@ internal sealed class DesktopSurfaceWatcher : IDisposable
         _fastTimer.Stop();
         _evaluateTimer.Stop();
         _trailingTimer.Stop();
+        _lowerLayerDiagnosticSession = null;
+        _diagnosticOnlyTick = false;
         _raisedGlobalObjectHook?.Dispose();
         _raisedGlobalObjectHook = null;
         _shellShowHook?.Dispose();
@@ -522,9 +527,15 @@ internal sealed class DesktopSurfaceWatcher : IDisposable
     private void OnEvaluateTick(object? sender, EventArgs e)
     {
         _evaluateTimer.Stop();
+        var recording = _lowerLayerDiagnosticSession;
+        _lowerLayerDiagnosticSession = null;
+        var diagnosticOnly = _diagnosticOnlyTick;
+        _diagnosticOnlyTick = false;
         if (!_disposed)
         {
-            Evaluate();
+            if (!IsDesktopShown && recording == RuntimeDiagnostics.DetailedSession)
+                RecordDesktopLayer("settled");
+            if (!diagnosticOnly) Evaluate();
         }
     }
 
@@ -747,12 +758,14 @@ internal sealed class DesktopSurfaceWatcher : IDisposable
                 && !NativeMethods.IsIconic(handle))
             .ToHashSet();
         var surfacesAbove = 0;
+        var reachedDesktop = false;
         if (found && !hasActiveApplication)
         {
             NativeMethods.EnumWindows((window, _) =>
             {
                 if (window == desktopSurface)
                 {
+                    reachedDesktop = true;
                     return false;
                 }
                 if (!NativeMethods.IsWindowVisible(window) || NativeMethods.IsIconic(window))
@@ -848,12 +861,18 @@ internal sealed class DesktopSurfaceWatcher : IDisposable
                     "WorkerW" => "WorkerW",
                     _ => "other"
                 };
+                // A foreground app skips enumeration; three blockers can also end it early.
+                var counts = FormatDesktopCounts(reachedDesktop, blockers, surfacesAbove, surfaces.Count);
                 RuntimeDiagnostics.RecordDetail("Desktop.State",
-                    $"surface={surface} shown={shown} topmost={topmost} activeApplication={hasActiveApplication} blockers={blockers} protectedAbove={surfacesAbove}/{surfaces.Count} action={DesktopSurfaceRules.ActionFor(IsDesktopShown, shown, covered || IsTopmostLayerRequired != topmost)}");
+                    $"surface={surface} shown={shown} topmost={topmost} activeApplication={hasActiveApplication} {counts} action={DesktopSurfaceRules.ActionFor(IsDesktopShown, shown, covered || IsTopmostLayerRequired != topmost)}");
             }
         }
         UpdateDesktopState(shown, anySurfaceCovered: covered, topmostLayerRequired: topmost);
     }
+
+    internal static string FormatDesktopCounts(bool reachedDesktop, int blockers, int above, int total) =>
+        reachedDesktop ? $"blockers={blockers} protectedAbove={above}/{total}"
+            : $"blockers=unknown protectedAbove=unknown/{total}";
 
     private void UpdateDesktopState(bool shown, bool anySurfaceCovered, bool topmostLayerRequired = false)
     {
@@ -878,7 +897,58 @@ internal sealed class DesktopSurfaceWatcher : IDisposable
         if (action != DesktopSurfaceAction.None)
         {
             Changed?.Invoke();
+            if (action == DesktopSurfaceAction.Lower && RuntimeDiagnostics.IsDetailedRecordingEnabled)
+            {
+                RecordDesktopLayer("after-lower");
+                _lowerLayerDiagnosticSession = RuntimeDiagnostics.DetailedSession;
+                if (!_evaluateTimer.IsEnabled)
+                {
+                    // A diagnostic observation alone must never trigger another Raise or Lower.
+                    _diagnosticOnlyTick = true;
+                    _burstStartedTick = Environment.TickCount64;
+                    _evaluateTimer.Start();
+                }
+            }
         }
+    }
+
+    // Observe the wallpaper order after the coordinator lowered the cards. The
+    // ordinary evaluation skips this scan while an application has the foreground.
+    // Only a user-enabled diagnostic session requests this bounded follow-up.
+    private void RecordDesktopLayer(string phase)
+    {
+        if (!RuntimeDiagnostics.IsDetailedRecordingEnabled)
+        {
+            return;
+        }
+        var desktop = FindDesktopSurfaceWindow(out _);
+        var surfaces = _cardHandles().Where(handle => handle != 0
+                && DockNativeMethods.IsWindow(handle) && NativeMethods.IsWindowVisible(handle)
+                && !NativeMethods.IsIconic(handle)).ToHashSet();
+        var above = 0;
+        var reachedDesktop = false;
+        if (desktop != 0)
+        {
+            NativeMethods.EnumWindows((window, _) =>
+            {
+                if (window == desktop)
+                {
+                    reachedDesktop = true;
+                    return false;
+                }
+                if (surfaces.Contains(window)) above++;
+                return true;
+            }, 0);
+        }
+        var surface = desktop == 0 ? "none" : ClassNameOf(desktop) switch
+        {
+            "Progman" => "Progman",
+            "WorkerW" => "WorkerW",
+            _ => "other"
+        };
+        var count = reachedDesktop ? above.ToString() : "unknown";
+        RuntimeDiagnostics.RecordDetail("Desktop.Layer",
+            $"phase={phase} shown={IsDesktopShown} surface={surface} shellTopmost={NativeMethods.IsTopmostWindow(desktop)} protectedAbove={count}/{surfaces.Count}");
     }
 
     private static bool IsApplicationWindowBlocking(nint window, uint shellProcess, bool isRestoring = false)

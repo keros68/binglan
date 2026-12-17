@@ -122,6 +122,9 @@ public sealed class DesktopComponentState
     /// <summary>Draws the spectrum in rainbow colours across its width instead of the card's text colour.</summary>
     public bool SpectrumRainbow { get; set; }
 
+    /// <summary>Temporarily align this screen's spectrum with its bottom Dock. Local layout only.</summary>
+    public bool SpectrumFollowsDock { get; set; }
+
     /// <summary>How thick that line is, from 1 to 6 DIPs.</summary>
     public double SpectrumBaselineThickness
     {

@@ -2453,6 +2453,7 @@ internal sealed class MultiScreenHost : IDisposable
         target.DividerThickness = source.DividerThickness;
         target.SpectrumBarWidth = source.SpectrumBarWidth;
         target.SpectrumStyle = source.SpectrumStyle;
+        target.SpectrumFollowsDock = source.SpectrumFollowsDock;
         target.ShowSpectrumBaseline = source.ShowSpectrumBaseline;
         target.SpectrumRainbow = source.SpectrumRainbow;
         target.Tile = source.Tile;

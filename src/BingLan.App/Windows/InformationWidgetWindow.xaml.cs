@@ -387,6 +387,8 @@ public partial class InformationWidgetWindow : WidgetWindowBase
         PerformanceCard.Visibility = Visibility.Collapsed;
         WeatherCard.Visibility = Visibility.Collapsed;
         SpectrumHost.Visibility = component.IsVisible ? Visibility.Visible : Visibility.Collapsed;
+        SetFollowBottomDock(component.SpectrumFollowsDock);
+        SpectrumHost.Margin = component.SpectrumFollowsDock ? new Thickness(12, 8, 12, 2) : new Thickness(12, 8, 12, 8);
         _spectrumView ??= new AudioSpectrumView();
         SpectrumHost.Content = _spectrumView;
         // Bars fade as a whole; the colour itself stays untouched so the theme text colour still

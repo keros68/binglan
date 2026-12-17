@@ -765,12 +765,16 @@ internal static class ShellSurfaceTests
             var commands = Commands(item);
             Assert(commands.Count(command => command == "启动新实例") == 1 && !commands.Contains("关闭窗口"),
                 "应用没有窗口时应可启动新实例，且不显示关闭窗口");
+            Assert(commands.Count(command => command == "以管理员身份运行") == (item.Pinned?.ExecutablePath == path ? 1 : 0),
+                "仅固定桌面程序提供管理员启动，不向未固定托盘项或打包应用提供");
         }
 
         var window = new TrackedWindow(1, 100, "微信", null, path, false, false);
         var single = Commands(DockItemComposer.Compose([pin], WindowGrouping.Group([window])).Single());
         Assert(single.Count(command => command == "启动新实例") == 1 && single.Contains("关闭窗口"),
             "单窗口应用应可启动新实例和关闭窗口");
+        Assert(single.Count(command => command == "以管理员身份运行") == 1,
+            "已运行的固定桌面程序应能从右键菜单请求管理员启动");
         var group = WindowGrouping.Group([window, window with { Handle = 2, ProcessId = 101 }]);
         var multiple = Commands(DockItemComposer.Compose([], group).Single());
         Assert(multiple.Count(command => command == "启动新实例") == 1 && multiple.Contains("关闭全部 2 个窗口"),
@@ -778,6 +782,19 @@ internal static class ShellSurfaceTests
         var file = DockPinRules.CreateFromPath(@"D:\Notes.txt")!;
         Assert(!Commands(DockItemComposer.Compose([file], []).Single()).Contains("启动新实例"),
             "固定文件不应显示启动新实例");
+        Assert(!Commands(DockItemComposer.Compose([file], []).Single()).Contains("以管理员身份运行")
+            && !multiple.Contains("以管理员身份运行"), "固定文件和未固定窗口组不提供管理员启动");
+        var recycleBin = DockPinRules.CreateFromSystemPlace("shell:RecycleBinFolder")!;
+        var recycleCommands = Commands(DockItemComposer.Compose([recycleBin], []).Single());
+        Assert(recycleCommands.Count(command => command == "清空回收站…") == 1
+            && recycleCommands.Contains("从 Dock 取消固定")
+            && !recycleCommands.Contains("以管理员身份运行"), "回收站清空须为单独命令并保留取消固定");
+        foreach (var other in new[] { file, DockPinRules.CreateFromPath(@"D:\回收站", "回收站")!,
+            DockPinRules.CreateFromSystemPlace("shell:MyComputerFolder")! })
+        {
+            Assert(!Commands(DockItemComposer.Compose([other], []).Single()).Contains("清空回收站…"),
+                "其他系统入口和同名路径不应出现清空回收站命令");
+        }
     }
 
     private static void TestTaskbarLayoutRefresh(IceBlueDockWindow dock, Action pump)

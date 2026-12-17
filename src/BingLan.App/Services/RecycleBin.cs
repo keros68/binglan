@@ -16,7 +16,7 @@ internal enum RecycleResult
 /// nuke warning makes Windows ask before anything is destroyed permanently. Callers
 /// refuse removable, network and UNC locations before getting here.
 /// </summary>
-internal static class RecycleBin
+internal static partial class RecycleBin
 {
     /// <summary>Protected folders a card never deletes, nor any folder that contains one.</summary>
     internal static IReadOnlyList<string> ProtectedFolders()

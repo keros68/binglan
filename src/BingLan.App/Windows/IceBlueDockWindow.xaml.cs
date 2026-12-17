@@ -363,11 +363,18 @@ public partial class IceBlueDockWindow : Window
     internal string? DescribeLayout(nint monitor) =>
         _appBar?.Monitor?.MonitorHandle == monitor ? _appBar.DescribeLayout() : null;
 
-    internal int? GetBottomDockTopForMonitor(MonitorSnapshot monitor) =>
-        !_closing && CurrentEdge == DockEdge.Bottom && _appBar is { Bounds.HasArea: true } bar
-            && bar.Monitor?.MonitorHandle == monitor.MonitorHandle
-            ? bar.Bounds.Top - (int)Math.Round(_topOverflowDip * monitor.Dpi / 96d)
-            : null;
+    internal int? GetBottomDockTopForMonitor(MonitorSnapshot monitor, bool forSpectrum)
+    {
+        if (_closing || CurrentEdge != DockEdge.Bottom || _appBar is not { Bounds.HasArea: true } bar
+            || bar.Monitor?.MonitorHandle != monitor.MonitorHandle)
+        {
+            return null;
+        }
+        // The spectrum follows the resting surface, not transparent magnification headroom,
+        // the handle or the temporary window spanning a collapse animation.
+        if (forSpectrum) return IsVisible ? bar.Bounds.Top : monitor.WorkingArea.Bottom;
+        return bar.Bounds.Top - (int)Math.Round(_topOverflowDip * monitor.Dpi / 96d);
+    }
     private bool IsVertical => DockEdgeRules.IsVertical(CurrentEdge);
 
     private static PlacementMode InwardMenuPlacement(DockEdge edge) => DockEdgeRules.Normalize(edge) switch

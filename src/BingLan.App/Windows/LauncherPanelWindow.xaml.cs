@@ -580,8 +580,8 @@ public partial class LauncherPanelWindow : Window
     {
         if (_closed || _handle == 0) return;
         var monitors = MonitorCatalog.GetAll();
-        var current = monitors.FirstOrDefault(screen => screen.DeviceName == _monitor.DeviceName)
-            ?? monitors.FirstOrDefault() ?? _monitor;
+        var current = ResolvePanelMonitor(monitors, _monitor,
+            _activeMonitor is null ? 0 : DockNativeMethods.MonitorFromWindow(_handle, DockNativeMethods.MonitorDefaultToNearest));
         var monitorWork = MonitorCatalog.TryGetWorkingArea(current.MonitorHandle) ?? current.WorkingArea;
         var work = TaskbarEdgeGuard.AvoidNativeTaskbar(monitorWork, current.Bounds);
         var bounds = LauncherLayoutRules.ComputeBounds(work.Left, work.Top, work.Width, work.Height, current.Dpi);
@@ -1349,20 +1349,20 @@ public partial class LauncherPanelWindow : Window
         }
 
         _panelPixelBounds = new PixelRect(rect.Left, rect.Top, rect.Right, rect.Bottom);
-        var centerX = (rect.Left + rect.Right) / 2;
-        var centerY = (rect.Top + rect.Bottom) / 2;
-        var movedMonitor = MonitorCatalog.GetAll().FirstOrDefault(candidate =>
-            candidate.Bounds.ContainsPoint(centerX, centerY));
-        if (movedMonitor is not null)
-        {
-            _activeMonitor = movedMonitor;
-        }
+        _activeMonitor = ResolvePanelMonitor(MonitorCatalog.GetAll(), _monitor,
+            DockNativeMethods.MonitorFromWindow(_handle, DockNativeMethods.MonitorDefaultToNearest));
 
         if (_preferences.BackdropMode == LauncherBackdropMode.WallpaperCanvas)
         {
             _ = LoadWallpaperBackdropAsync();
         }
     }
+
+    internal static MonitorSnapshot ResolvePanelMonitor(IReadOnlyList<MonitorSnapshot> monitors,
+        MonitorSnapshot initialMonitor, nint currentMonitor) =>
+        monitors.FirstOrDefault(screen => screen.MonitorHandle == currentMonitor && currentMonitor != 0)
+        ?? monitors.FirstOrDefault(screen => screen.DeviceName == initialMonitor.DeviceName)
+        ?? monitors.FirstOrDefault() ?? initialMonitor;
 
     private static bool IsInsideNonDragControl(DependencyObject? source)
     {
