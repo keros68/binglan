@@ -507,7 +507,7 @@ internal static class TrayIconArtwork
         try
         {
             var snapshots = ReadSnapshots().Where(icon => TrayAppProfile.ForExecutable(icon.Path) == request.Profile).ToArray();
-            var located = LocateRegisteredIcons(snapshots, ReadRunningProcesses(snapshots));
+            var located = LocateRegisteredIcons(snapshots, ReadRunningProcesses(snapshots), out _, requireComplete: true);
             var sameInstallation = located.Count > 0 && located.All(icon =>
                 TrayAppProfile.SameInstallation(request.ExecutablePath, icon.Icon.Path));
             var buttons = new List<TrayPanelEntry>();
@@ -671,6 +671,19 @@ internal static class TrayIconArtwork
             return [];
         }
         return live;
+    }
+
+    internal static uint[] ReadClassicIconIds(string executablePath)
+    {
+        try
+        {
+            // These are search hints only. The live window, process and button must all match.
+            return TrayButtonRules.ClassicIconIds(ReadSnapshots()
+                .Where(icon => icon.Uid.HasValue && icon.IconGuid == Guid.Empty
+                    && TrayAppProfile.SameInstallation(executablePath, icon.Path))
+                .Select(icon => icon.Uid.GetValueOrDefault()));
+        }
+        catch (Exception exception) when (IsReadFailure(exception)) { return TrayButtonRules.ClassicIconIds([]); }
     }
 
     internal static TrayRegisteredIcon[]? ReadRegisteredIcons()
@@ -912,7 +925,8 @@ internal static class TrayIconArtwork
     private static List<LocatedIcon> LocateRegisteredIcons(
         IReadOnlyList<Snapshot> snapshots,
         Dictionary<uint, string> running,
-        out Dictionary<string, List<string>> processWindowTitlesByPath)
+        out Dictionary<string, List<string>> processWindowTitlesByPath,
+        bool requireComplete = false)
     {
         var locations = new List<LocatedIcon>();
         var windowTitlesByPath = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
@@ -977,15 +991,14 @@ internal static class TrayIconArtwork
                 foreach (var icon in byPath[path])
                     if (icon.IconGuid == Guid.Empty && icon.Uid.HasValue) Locate(icon, window, pid);
             }
-            Native.EnumWindows((window, _) => { CheckOwner(window, collectWindowTitle: true); return true; }, 0);
-            // Some applications register a message-only window as the tray callback owner.
-            nint message = 0;
-            for (var count = 0; count < 4096; count++)
+            var topLevelComplete = Native.EnumWindows((window, _) => { CheckOwner(window, collectWindowTitle: true); return true; }, 0);
+            var messagesComplete = Native.VisitMessageWindows(window =>
             {
-                message = FindWindowExW(-3, message, null, null);
-                if (message == 0) break;
-                CheckOwner(message, collectWindowTitle: false);
-            }
+                CheckOwner(window, collectWindowTitle: false);
+                return true;
+            });
+            // Artwork may use partial metadata. Automatic activation needs an unambiguous owner.
+            if (requireComplete && (!topLevelComplete || !messagesComplete)) locations.Clear();
         }
         finally { if (dpi != 0) SetThreadDpiAwarenessContext(dpi); }
         processWindowTitlesByPath = windowTitlesByPath;

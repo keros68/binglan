@@ -12,7 +12,8 @@ namespace BingLan.App.Tray;
 /// <summary>Explorer's classic notification toolbar and native overflow picker.</summary>
 internal static class ClassicTrayOverflow
 {
-    private static int _opening;
+    private static TaskCompletionSource<ClassicTraySession?>? _toggle;
+    private static ClassicTraySession? _owned;
 
     internal static bool IsSupported
     {
@@ -37,15 +38,16 @@ internal static class ClassicTrayOverflow
 
     // The classic shell has no NotifyItemIcon XAML elements. Verify the app's registration
     // with the shell, then use the matching Explorer toolbar button's own default action.
-    internal static TrayPanelEntry[] ReadAppButtons(TrayAppRequest request, CancellationToken token)
+    internal static TrayPanelEntry[] ReadAppButtons(TrayAppRequest request, CancellationToken token, Action progress)
     {
         var explorer = TrayReader.ReadExplorerProcessId();
-        if (explorer == 0 || !CanOpen(token)) return [];
-        var pids = request.Hierarchy.Where(entry => entry.IsIdentityVerified).Select(entry => entry.ProcessId).ToHashSet();
+        if (explorer == 0 || !IsSupported || !CanOpen(token)) return [];
+        var pids = TrayAppRevealRules.ClassicRegistrationOwners(request.Hierarchy);
         var dpi = TrayIconArtwork.SetThreadDpiAwarenessContext(-4);
         try
         {
-            return ToButtons(ReadRegistrations(pids, token), request, explorer);
+            var icons = ReadRegistrations(pids, request.ClassicIconIds, token, request.ClassicTargetPid, progress);
+            return ToButtons(icons, request, explorer);
         }
         finally { if (dpi != 0) TrayIconArtwork.SetThreadDpiAwarenessContext(dpi); }
     }
@@ -55,23 +57,39 @@ internal static class ClassicTrayOverflow
             new TrayIdentity(explorer, icon.Key), request.Profile.DisplayName, "classic", null,
             OwnerProcessId: icon.ProcessId, ExecutablePath: request.ExecutablePath)).ToArray();
 
-    internal static Task<string> InvokeTargetAsync(TrayAppRequest request, TrayPanelEntry entry,
-        IReadOnlySet<uint> processIds, CancellationToken cancellationToken, bool userSelected) =>
-        TrayReader.RunActionAsync(token => Task.FromResult(InvokeTarget(request, entry, processIds, token, userSelected)),
-            cancellationToken, TimeSpan.FromSeconds(2));
+    internal static async Task<string> InvokeTargetAsync(TrayAppRequest request, TrayPanelEntry entry,
+        IReadOnlySet<uint> processIds, CancellationToken cancellationToken, bool userSelected, long deadline)
+    {
+        var issued = false;
+        try
+        {
+            var result = await TrayReader.RunActionAsync((token, progress) => Task.FromResult(
+                InvokeTarget(request, entry, processIds, token, userSelected, progress,
+                    () => Volatile.Write(ref issued, true))), cancellationToken, TimeSpan.FromSeconds(2), deadline);
+            return result == "element-unavailable" && Volatile.Read(ref issued) ? "invoke-pending" : result;
+        }
+        catch (Exception error) when (error is OperationCanceledException or TimeoutException
+            && !cancellationToken.IsCancellationRequested && Volatile.Read(ref issued))
+        {
+            // UIA may have delivered the click before the provider timed out.
+            return "invoke-pending";
+        }
+    }
 
     private static string InvokeTarget(TrayAppRequest request, TrayPanelEntry entry,
-        IReadOnlySet<uint> processIds, CancellationToken token, bool userSelected)
+        IReadOnlySet<uint> processIds, CancellationToken token, bool userSelected, Action progress, Action markIssued)
     {
         if (!IsSupported || !CanOpen(token)) return "unavailable";
         var dpi = TrayIconArtwork.SetThreadDpiAwarenessContext(-4);
         try
         {
             var pid = TrayReader.ReadExplorerProcessId();
-            if (pid == 0 || TaskbarFullHideWindows.ReadExplorerStart(pid) is null) return "unavailable";
+            if (pid == 0 || TaskbarFullHideWindows.ReadExplorerStart(pid) is not { } started) return "unavailable";
             if (pid != entry.Identity.ExplorerProcessId || !request.HasSameInstances(entry.OwnerProcessId))
                 return "owner-changed";
-            var icons = ReadRegistrations(processIds, token);
+            var owners = TrayAppRevealRules.ClassicRegistrationOwners(request.Hierarchy, processIds);
+            var icons = ReadRegistrations(owners, request.ClassicIconIds, token,
+                userSelected ? 0 : request.ClassicTargetPid, progress);
             if (icons.Count == 0) return "unresolved-owner";
             var icon = icons.FirstOrDefault(candidate => candidate.Key == entry.Identity.RuntimeId);
             if (icon is null || !request.VerifyButtons(entry, ToButtons(icons, request, pid), processIds, userSelected))
@@ -92,6 +110,9 @@ internal static class ClassicTrayOverflow
             if (!button.TryGetCurrentPattern(InvokePattern.Pattern, out var pattern)
                 || pattern is not InvokePattern invoke) return "invoke-unavailable";
 
+            // The account or Explorer can change during a long registration scan.
+            if (TaskbarFullHideWindows.ReadExplorerStart(pid) != started || !request.HasSameInstances(icon.ProcessId))
+                return "owner-changed";
             var current = button.Current;
             if (current.ProcessId != pid || !current.IsEnabled || current.IsOffscreen
                 || TrayAccessibleFilterRules.IsOverflowChevronName(current.Name)
@@ -101,6 +122,10 @@ internal static class ClassicTrayOverflow
                 || !TrayAccessibleFilterRules.MatchesSameSlot(ToIconBounds(current.BoundingRectangle), slots[index])
                 || TrayReader.ReadExplorerProcessId() != pid || !CanOpen(token)) return "element-unavailable";
             if (Dock.WindowCommandService.FindShownWindow(processIds) != 0) return "already-visible";
+            // The last shell registration and toolbar slot now agree. Check both
+            // deadlines synchronously in case the cancellation timer is delayed.
+            progress();
+            markIssued();
             token.ThrowIfCancellationRequested();
             invoke.Invoke();
             return "invoked";
@@ -114,25 +139,49 @@ internal static class ClassicTrayOverflow
         finally { if (dpi != 0) TrayIconArtwork.SetThreadDpiAwarenessContext(dpi); }
     }
 
-    private static List<TrayRegisteredIcon> ReadRegistrations(IReadOnlySet<uint> processIds, CancellationToken token)
+    private static List<TrayRegisteredIcon> ReadRegistrations(IReadOnlySet<uint> processIds, uint[] iconIds,
+        CancellationToken token, uint targetPid, Action progress)
     {
+        if (processIds.Count == 0 || iconIds.Length < 2) return [];
         var found = new List<TrayRegisteredIcon>();
-        var checkedWindows = 0;
-        var complete = Native.EnumWindows((window, _) =>
+        var windows = new List<(nint Window, uint Owner)>();
+        bool CheckOwner(nint window)
         {
             if (token.IsCancellationRequested) return false;
-            if (Native.GetWindowThreadProcessId(window, out var owner) == 0 || !processIds.Contains(owner)) return true;
-            // Bound shell queries to 64 target windows and IDs 0 (Qt/Weixin) and 1.
-            // Other IDs and GUID-only registrations require the native picker.
-            if (++checkedWindows > 64) return false;
-            for (uint id = 0; id <= 1; id++)
+            if (Native.GetWindowThreadProcessId(window, out var owner) != 0 && processIds.Contains(owner))
+                windows.Add((window, owner));
+            return true;
+        }
+        if (!Native.EnumWindows((window, _) => CheckOwner(window), 0) || !Native.VisitMessageWindows(CheckOwner)) return [];
+
+        bool Probe(nint window, uint owner, ReadOnlySpan<uint> ids)
+        {
+            foreach (var id in ids)
             {
-                if (TrayIconArtwork.ReadRegisteredBounds(window, id, Guid.Empty) is not { } bounds) continue;
-                found.Add(new TrayRegisteredIcon(window, owner, id, Guid.Empty, bounds));
+                if (token.IsCancellationRequested) return false;
+                var bounds = TrayIconArtwork.ReadRegisteredBounds(window, id, Guid.Empty);
+                progress();
+                if (bounds is { } rect) found.Add(new TrayRegisteredIcon(window, owner, id, Guid.Empty, rect));
             }
             return true;
-        }, 0);
-        return complete && !token.IsCancellationRequested ? found : [];
+        }
+
+        // Account icons can use different window classes in the same process.
+        // Discovery and verification must both check every window of the target.
+        foreach (var (window, owner) in windows)
+            if (!Probe(window, owner, iconIds.AsSpan(0, 2))) return [];
+        if (iconIds.Length > 2)
+        {
+            // SelectTrayButton gives an exact owner priority over every other PID. Check
+            // all of its remaining IDs before a different process can exhaust the deadline.
+            var exact = targetPid != 0 && found.Count(icon => icon.ProcessId == targetPid) == 1;
+            foreach (var (window, owner) in windows)
+            {
+                if (exact && owner != targetPid) continue;
+                if (!Probe(window, owner, iconIds.AsSpan(2))) return [];
+            }
+        }
+        return token.IsCancellationRequested ? [] : found;
     }
 
     private static void ReadButtons(nint root, uint pid, List<AutomationElement> buttons, CancellationToken token)
@@ -159,25 +208,76 @@ internal static class ClassicTrayOverflow
         }
     }
 
-    internal static bool IsVisible => IsOpen(TrayReader.ReadExplorerProcessId()) && IsSupported;
+    internal static bool IsVisible => VisiblePanel(TrayReader.ReadExplorerProcessId()) != 0 && IsSupported;
+    internal static ClassicTraySession? OwnedPanel
+    {
+        get
+        {
+            var session = Volatile.Read(ref _owned);
+            if (session is not { Active: true }) return null;
+            var pid = TrayReader.ReadExplorerProcessId();
+            return session.IsVisible(pid, VisiblePanel(pid)) ? session : null;
+        }
+    }
+
+    private static void EndSession(ClassicTraySession session)
+    {
+        session.ObserveHidden();
+        Interlocked.CompareExchange(ref _owned, null, session);
+    }
+
+    internal static async Task<TaskbarFullHideController.Reveal?> PrepareTaskbarAsync(CancellationToken token)
+    {
+        var reveal = await ShellSurfaceService.RevealTaskbarAsync();
+        if (reveal is not { Ready: false } || !CanOpen(token) || !IsSupported) return reveal;
+        // A second display can still be restoring input after the first wait. Only retry
+        // preparation, never repeat a toggle whose outcome is unknown.
+        reveal.Dispose();
+        RuntimeDiagnostics.RecordDetail("Tray", "action=prepare-classic-taskbar retry=true");
+        return await ShellSurfaceService.RevealTaskbarAsync();
+    }
 
     internal static Task<bool> TryOpenAsync(CancellationToken cancellationToken) =>
         SetVisibleAsync(true, cancellationToken);
 
-    internal static Task<bool> TryCloseAsync(CancellationToken cancellationToken) =>
-        SetVisibleAsync(false, cancellationToken);
+    // An explicit top-bar click can also close an overflow opened by the user.
+    internal static Task<bool> TryCloseAsync(CancellationToken cancellationToken, ClassicTraySession? expected = null) =>
+        SetVisibleAsync(false, cancellationToken, expected ?? OwnedPanel);
 
-    private static async Task<bool> SetVisibleAsync(bool visible, CancellationToken cancellationToken)
+    internal static async Task<bool> CloseOwnedAsync()
+    {
+        // An open may already be inside Invoke. Only follow the session produced by
+        // that operation, even if the user opens another panel before we resume.
+        var pending = Volatile.Read(ref _toggle);
+        ClassicTraySession? session;
+        try
+        {
+            session = pending is null ? OwnedPanel : await pending.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        }
+        catch (TimeoutException) { return false; }
+        if (session is null || !ReferenceEquals(session, OwnedPanel)) return true;
+        return session.CanAutoClose && await SetVisibleAsync(false, CancellationToken.None, session, automatic: true);
+    }
+
+    private static async Task<bool> SetVisibleAsync(bool visible, CancellationToken cancellationToken,
+        ClassicTraySession? expected = null, bool automatic = false)
     {
         if (cancellationToken.IsCancellationRequested) return false;
         var requestedExplorer = TrayReader.ReadExplorerProcessId();
-        if (!visible && !IsOpen(requestedExplorer)) return true;
+        var requestedPanel = VisiblePanel(requestedExplorer);
+        if (!visible && requestedPanel == 0) return true;
+        if (expected is not null && !expected.IsVisible(requestedExplorer, requestedPanel)) return true;
         if (!IsSupported) return !visible;
         if (!CanOpen(cancellationToken)) return false;
-        using var reveal = visible ? await ShellSurfaceService.RevealTaskbarAsync() : null;
+        var previousForeground = TaskbarFullHideWindows.ReadForeground();
+        // The same Explorer chevron is needed to close the panel after the taskbar hides.
+        using var reveal = await PrepareTaskbarAsync(cancellationToken);
+        var toggle = new TaskCompletionSource<ClassicTraySession?>(TaskCreationOptions.RunContinuationsAsynchronously);
         if (reveal is { Ready: false } || cancellationToken.IsCancellationRequested
-            || Interlocked.CompareExchange(ref _opening, 1, 0) != 0) return false;
+            || Interlocked.CompareExchange(ref _toggle, toggle, null) is not null) return false;
 
+        ClassicTraySession? opened = null;
+        BackgroundWinEventPump.WinEventSubscription? hidden = null;
         var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         lifetime.CancelAfter(TimeSpan.FromSeconds(2));
         var token = lifetime.Token;
@@ -189,9 +289,10 @@ internal static class ClassicTrayOverflow
                 var tray = Native.FindWindowW("Shell_TrayWnd", null);
                 var explorerPid = TrayReader.ReadExplorerProcessId();
                 if (tray == 0 || explorerPid == 0 || explorerPid != requestedExplorer
-                    || TaskbarFullHideWindows.ReadExplorerStart(explorerPid) is null)
+                    || TaskbarFullHideWindows.ReadExplorerStart(explorerPid) is not { } started)
                     return false;
-                if (IsOpen(explorerPid) == visible) return true;
+                var explorer = new TrayExplorerInstance(explorerPid, started);
+                if ((VisiblePanel(explorerPid) != 0) == visible) return true;
 
                 var notify = NativeMethods.FindWindowExW(tray, 0, "TrayNotifyWnd", null);
                 if (!BelongsToExplorer(notify, explorerPid)) return false;
@@ -204,22 +305,58 @@ internal static class ClassicTrayOverflow
                 var current = button.Current;
                 if (current.NativeWindowHandle != chevron || current.ProcessId != explorerPid
                     || current.ClassName != "Button" || current.ControlType != ControlType.Button
-                    || !current.IsEnabled || current.IsOffscreen
+                    || !TrayButtonRules.CanInvokeClassicChevron(current.IsEnabled, current.IsOffscreen,
+                        reveal is { Ready: true })
                     || !button.TryGetCurrentPattern(InvokePattern.Pattern, out var pattern)
                     || pattern is not InvokePattern invoke) return false;
 
+                if (visible)
+                {
+                    // Start observing before the toggle. Explorer can hide and reuse the same
+                    // HWND while the UIA provider is still returning from Invoke.
+                    var session = new ClassicTraySession(explorer, previousForeground);
+                    hidden = BackgroundWinEventPump.Shared.Subscribe(
+                        DockNativeMethods.EventObjectHide, DockNativeMethods.EventObjectHide,
+                        e => e.ObjectId == 0 && e.ChildId == 0 && Native.ClassName(e.Window) == "NotifyIconOverflowWindow",
+                        _ => EndSession(session), processId: explorerPid);
+                    if (hidden.IsActive) opened = session;
+                }
                 if (!CanOpen(token) || !BelongsToExplorer(chevron, explorerPid)
-                    || TrayReader.ReadExplorerProcessId() != explorerPid) return false;
+                    || TrayReader.ReadExplorerProcessId() != explorerPid || !IsSupported
+                    || TaskbarFullHideWindows.ReadExplorerStart(explorerPid) != started) return false;
                 // The chevron toggles. Explorer can dismiss the picker while UIA resolves it.
-                if (IsOpen(explorerPid) == visible) return true;
+                var panel = VisiblePanel(explorerPid);
+                if ((panel != 0) == visible) return true;
+                if (!visible)
+                {
+                    var foreground = TaskbarFullHideWindows.ReadForeground();
+                    var className = Native.ClassName(foreground);
+                    if (automatic && foreground != previousForeground
+                        && (foreground == panel || ShellSurfaceWindows.IsTaskbar(className))) return false;
+                    if (ClassicTraySession.IsMenu(className)
+                        || TaskbarFullHideWindows.HasActiveTrayContextMenu([tray], explorerPid, foreground, panel)) return false;
+                    if (panel != requestedPanel) return true;
+                }
                 if (visible) _ = DockNativeMethods.AllowSetForegroundWindow(explorerPid);
                 RuntimeDiagnostics.RecordDetail("Tray", visible ? "action=open-classic-overflow" : "action=close-classic-overflow");
+                if (token.IsCancellationRequested || VisiblePanel(explorerPid) != panel) return false;
+                if (expected is not null && (!ReferenceEquals(expected, Volatile.Read(ref _owned))
+                    || !expected.Matches(explorer, panel))) return true;
+                if (automatic && expected is not { CanAutoClose: true }) return false;
+                expected?.MarkCloseIssued();
                 invoke.Invoke();
                 for (var attempt = 0; attempt < 10; attempt++)
                 {
-                    if (token.IsCancellationRequested) return false;
-                    if (IsOpen(explorerPid) == visible) return true;
-                    await Task.Delay(40, token).ConfigureAwait(false);
+                    // An in-flight Invoke can finish after the caller stops waiting.
+                    // Still account for a visible panel before honoring cancellation.
+                    var currentPanel = VisiblePanel(explorerPid);
+                    if (!visible && currentPanel == 0) return true;
+                    if (visible && currentPanel != 0)
+                    {
+                        opened?.TryClaim(currentPanel);
+                        return true;
+                    }
+                    await Task.Delay(40).ConfigureAwait(false);
                 }
                 return false;
             }
@@ -229,20 +366,92 @@ internal static class ClassicTrayOverflow
             {
                 return false;
             }
+        });
+        // Bound the caller's wait. Finish the handoff on the original UI context even if
+        // Explorer was slow, before releasing the gate for another toggle.
+        try { return await FinishAsync().WaitAsync(token); }
+        catch (OperationCanceledException) { return false; }
+
+        async Task<bool> FinishAsync()
+        {
+            try
+            {
+                var success = await work;
+                if (success && !visible && expected is not null) EndSession(expected);
+                if (success && opened is { Active: true } && hidden is not null)
+                {
+                    Volatile.Write(ref _owned, opened);
+                    _ = WatchPanelAsync(opened, hidden, reveal is not null);
+                    hidden = null;
+                }
+                return success;
+            }
             finally
             {
-                Volatile.Write(ref _opening, 0);
+                Volatile.Write(ref _toggle, null);
+                toggle.TrySetResult(opened ?? expected);
+                if (hidden is not null) _ = Task.Run(hidden.Dispose);
+                lifetime.Dispose();
             }
-        });
-        // A stalled accessibility provider retains the gate until it returns. Cancellation
-        // is checked after discovery so it cannot dispatch a late toggle after the caller leaves.
-        try { return await work.WaitAsync(token); }
-        catch (OperationCanceledException) { return false; }
+        }
+    }
+
+    private static async Task WatchPanelAsync(ClassicTraySession session,
+        BackgroundWinEventPump.WinEventSubscription hidden, bool fullHide)
+    {
+        try
+        {
+            var explorer = session.Explorer;
+            var pid = explorer.ProcessId;
+            var panel = session.Window;
+            var tray = Native.FindWindowW("Shell_TrayWnd", null);
+            if (!BelongsToExplorer(tray, pid) || !session.IsVisible(pid, VisiblePanel(pid))) return;
+            using var hold = fullHide ? await ShellSurfaceService.RevealTaskbarAsync() : null;
+            var deadline = Environment.TickCount64 + 10000;
+            var holdingTaskbar = hold is not null;
+            TopBarNativeMethods.ConsumeMouseButtonDown(TopBarNativeMethods.LeftMouseButton);
+            TopBarNativeMethods.ConsumeMouseButtonDown(TopBarNativeMethods.RightMouseButton);
+            while (ReferenceEquals(session, Volatile.Read(ref _owned)) && hidden.IsActive)
+            {
+                await Task.Delay(Environment.TickCount64 < deadline ? 120 : 500);
+                if (!ReferenceEquals(session, Volatile.Read(ref _owned)) || !session.IsVisible(pid, VisiblePanel(pid))
+                    || !BelongsToExplorer(tray, pid)) return;
+                var foreground = TaskbarFullHideWindows.ReadForeground();
+                var fullScreen = FullScreenWatcher.IsTrueFullScreenContext(foreground);
+                if (holdingTaskbar && (fullScreen || Environment.TickCount64 >= deadline))
+                {
+                    hold?.Dispose();
+                    holdingTaskbar = false;
+                }
+                if (!session.CanAutoClose || fullScreen || Volatile.Read(ref _toggle) is not null
+                    || ShellSurfaceNativeMethods.HasHeldModifier()) continue;
+                var clicked = TopBarNativeMethods.IsMouseButtonDown(TopBarNativeMethods.LeftMouseButton)
+                    | TopBarNativeMethods.IsMouseButtonDown(TopBarNativeMethods.RightMouseButton);
+                var outside = false;
+                var inside = false;
+                if (clicked && DockNativeMethods.GetCursorPos(out var cursor))
+                {
+                    var root = DockNativeMethods.GetAncestor(DesktopDoubleClickNativeMethods.WindowFromPoint(cursor),
+                        DockNativeMethods.GaRoot);
+                    outside = root != 0 && root != panel && root != tray;
+                    inside = root == panel || root == tray;
+                }
+                if (!session.TryBeginDismiss(foreground, Native.ClassName(foreground),
+                        TaskbarFullHideWindows.HasActiveTrayContextMenu([tray], pid, foreground, panel), outside, inside)) continue;
+                var closed = await SetVisibleAsync(false, CancellationToken.None, session, automatic: true);
+                RuntimeDiagnostics.RecordDetail("Tray", $"action=dismiss-classic-overflow closed={closed}");
+                if (closed) return;
+            }
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            RuntimeDiagnostics.RecordDetail("Tray", $"action=watch-classic-overflow error={exception.GetType().Name}");
+        }
         finally
         {
-            if (work.IsCompleted) lifetime.Dispose();
-            else _ = work.ContinueWith(_ => lifetime.Dispose(), CancellationToken.None,
-                TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            EndSession(session);
+            // Unsubscribing can wait for the WinEvent thread.
+            await Task.Run(hidden.Dispose);
         }
     }
 
@@ -254,9 +463,9 @@ internal static class ClassicTrayOverflow
     private static bool BelongsToExplorer(nint window, uint explorerPid) =>
         window != 0 && TaskbarFullHideWindows.PidOf(window) == explorerPid;
 
-    private static bool IsOpen(uint explorerPid)
+    private static nint VisiblePanel(uint explorerPid)
     {
         var overflow = Native.FindWindowW("NotifyIconOverflowWindow", null);
-        return explorerPid != 0 && BelongsToExplorer(overflow, explorerPid) && Native.IsWindowVisible(overflow);
+        return explorerPid != 0 && BelongsToExplorer(overflow, explorerPid) && Native.IsWindowVisible(overflow) ? overflow : 0;
     }
 }

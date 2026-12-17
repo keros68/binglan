@@ -451,30 +451,33 @@ internal static class TrayReader
             if (classic != ClassicTrayOverflow.IsSupported || (classic && !ClassicTrayOverflow.CanOpen(token))) return false;
             // Classic toolbar buttons need visible bounds. XAML buttons only need input enabled.
             using var taskbar = classic
-                ? await Services.ShellSurfaceService.RevealTaskbarAsync()
+                ? await ClassicTrayOverflow.PrepareTaskbarAsync(token)
                 : await Services.ShellSurfaceService.PrepareHiddenTaskbarInputAsync();
             if (token.IsCancellationRequested || taskbar is { Ready: false })
             {
                 return false;
             }
 
+            // A manual selection also starts a fresh verification. A missed click on
+            // the same surface does not extend the verification deadline.
+            var deadline = classic ? NewRegistrationDeadline() : long.MaxValue;
             const int maxAttempts = BingLan.Core.Dock.TrayAppRevealRules.DirectTrayWakeMaxAttempts;
             for (var attempt = 1; attempt <= maxAttempts; attempt++)
             {
-                if (token.IsCancellationRequested)
+                if (token.IsCancellationRequested || (classic && Environment.TickCount64 >= deadline))
                 {
                     return false;
                 }
 
                 GrantForegroundPermission(targetProcessIds);
                 var result = classic
-                    ? await ClassicTrayOverflow.InvokeTargetAsync(request, entry, targetProcessIds, token, userSelected)
+                    ? await ClassicTrayOverflow.InvokeTargetAsync(request, entry, targetProcessIds, token, userSelected, deadline)
                     : await InvokeAsync(entry.Identity, cancellation: token, verify: (live, buttons) =>
                         request.Verify(entry, live, buttons, targetProcessIds, userSelected));
                 Services.RuntimeDiagnostics.RecordDetail("Dock.Wake", $"classic={classic} attempt={attempt} result={result}");
                 if (result == "owner-changed") return false;
 
-                var invoked = result is "invoked" or "already-visible";
+                var invoked = result is "invoked" or "already-visible" or "invoke-pending";
                 var shownHandle = invoked
                     ? await WaitForShownWindowAsync(
                         targetProcessIds,
@@ -491,7 +494,8 @@ internal static class TrayReader
                         shownHandle, targetProcessIds, token);
                 }
 
-                if (attempt >= maxAttempts || !BingLan.Core.Dock.TrayAppRevealRules.ShouldRetryDirectTrayWake(
+                if (result == "invoke-pending" || attempt >= maxAttempts
+                    || !BingLan.Core.Dock.TrayAppRevealRules.ShouldRetryDirectTrayWake(
                         attempt,
                         windowAppeared: shownHandle != 0,
                         cancelled: token.IsCancellationRequested))
@@ -501,10 +505,13 @@ internal static class TrayReader
 
                 if (classic)
                 {
+                    if (Environment.TickCount64 >= deadline) return false;
                     // A collapsed icon may have no rectangle until Explorer shows the overflow.
                     if (result is "no-visible-button" or "unresolved-owner")
                     {
+                        var wasVisible = ClassicTrayOverflow.IsVisible;
                         if (!await ClassicTrayOverflow.TryOpenAsync(token)) return false;
+                        if (!wasVisible) deadline = NewRegistrationDeadline();
                     }
                     else if (!invoked && result != "element-unavailable") return false;
                 }
@@ -633,15 +640,51 @@ internal static class TrayReader
         }, cancellation, verify is null ? OperationTimeout : TimeSpan.FromSeconds(3));
 
     internal static Task<string> RunActionAsync(
-        Func<CancellationToken, Task<string>> action, CancellationToken cancellation, TimeSpan timeout)
+        Func<CancellationToken, Task<string>> action, CancellationToken cancellation, TimeSpan timeout) =>
+        RunActionAsync((token, _) => action(token), cancellation, timeout, long.MaxValue);
+
+    internal static long NewRegistrationDeadline() => Environment.TickCount64 + (long)OperationTimeout.TotalMilliseconds;
+
+    // Only completed registration probes may renew the idle timeout. Retries in a stage
+    // share a fixed deadline, even if every probe finishes promptly.
+    internal static Task<string> RunActionAsync(
+        Func<CancellationToken, Action, Task<string>> action, CancellationToken cancellation, TimeSpan timeout, long deadline)
     {
         if (Interlocked.CompareExchange(ref _invoking, 1, 0) != 0) return Task.FromResult("action-in-progress");
         var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-        lifetime.CancelAfter(timeout);
         var token = lifetime.Token;
+        var start = Environment.TickCount64;
+        var idleMs = (long)timeout.TotalMilliseconds;
+        var expires = Math.Min(deadline, start + idleMs);
+        if (expires <= start) lifetime.Cancel();
+        else lifetime.CancelAfter(TimeSpan.FromMilliseconds(expires - start));
+
+        void CheckDeadline(long now)
+        {
+            if (now >= expires) lifetime.Cancel();
+            token.ThrowIfCancellationRequested();
+        }
+
+        void ReportProgress()
+        {
+            var now = Environment.TickCount64;
+            CheckDeadline(now);
+            var next = Math.Min(deadline, now + idleMs);
+            // Avoid resetting the timer for every individual Shell_NotifyIconGetRect call.
+            if (next == expires || (next != deadline && next - expires < 50)) return;
+            expires = next;
+            lifetime.CancelAfter(TimeSpan.FromMilliseconds(next - now));
+        }
+
         var work = Task.Run(async () =>
         {
-            try { return await action(token); }
+            try
+            {
+                if (deadline != long.MaxValue) CheckDeadline(Environment.TickCount64);
+                var result = await action(token, ReportProgress);
+                if (deadline != long.MaxValue) CheckDeadline(Environment.TickCount64);
+                return result;
+            }
             finally { Volatile.Write(ref _invoking, 0); }
         });
         var wait = work.WaitAsync(token);
@@ -679,6 +722,41 @@ internal static class Native
     internal static extern int BingLanTrayShowContextMenu([In] int[] runtimeId, int runtimeIdLength,
         uint expectedExplorerPid, SafeWaitHandle cancellationHandle);
     internal delegate bool EnumProc(nint window, nint parameter);
+    internal static bool VisitMessageWindows(Func<nint, bool> visit) =>
+        VisitWindowSnapshot(visit, static previous =>
+        {
+            const int hwndMessage = -3;
+            var window = Interop.NativeMethods.FindWindowExW(hwndMessage, previous, null, null);
+            return (window, window == 0 ? Marshal.GetLastPInvokeError() : 0);
+        });
+
+    // If an app destroys the previous HWND, FindWindowEx returns zero with an error.
+    // Restart once within the same deadline. Never publish a prefix or visit it twice.
+    internal static bool VisitWindowSnapshot(Func<nint, bool> visit, Func<nint, (nint Window, int Error)> next)
+    {
+        var deadline = Environment.TickCount64 + 250;
+        var windows = new HashSet<nint>();
+        for (var pass = 0; pass < 2; pass++)
+        {
+            windows.Clear();
+            nint message = 0;
+            while (Environment.TickCount64 < deadline)
+            {
+                var (window, error) = next(message);
+                if (error != 0) break;
+                message = window;
+                if (message == 0)
+                {
+                    foreach (var handle in windows)
+                        if (!visit(handle)) return false;
+                    return true;
+                }
+                if (!windows.Add(message)) break;
+            }
+        }
+        return false;
+    }
+
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] internal static extern nint FindWindowW(string className, string? name);
     [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] internal static extern bool EnumWindows(EnumProc callback, nint parameter);
     [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] internal static extern bool EnumChildWindows(nint parent, EnumProc callback, nint parameter);

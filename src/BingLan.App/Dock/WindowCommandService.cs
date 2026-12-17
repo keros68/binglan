@@ -786,7 +786,7 @@ internal static class WindowCommandService
             return await LaunchAsync(app);
         }
 
-        var hierarchy = await Task.Run(() => RunningProcessHierarchy(executablePath!));
+        var (hierarchy, ownershipComplete) = await Task.Run(() => RunningProcessHierarchy(executablePath!));
         if (cancellationToken.IsCancellationRequested)
         {
             return new WindowCommandResult(false, string.Empty);
@@ -808,6 +808,12 @@ internal static class WindowCommandService
             }
         }
 
+        // A known visible window does not need a tray callback. A hidden account does.
+        if (!ownershipComplete)
+        {
+            return new WindowCommandResult(false,
+                TrayAppRevealRules.FormatChooseTrayInstanceHint(app.DisplayName), OpenTrayRecommended: true);
+        }
         var rootCount = TrayAppRevealRules.CountRootInstances(hierarchy);
         var recentPid = TrayAppRevealRules.RecentTarget(executablePath, hierarchy, recentApps?.For(executablePath), targetPid);
         if (recentPid != 0)
@@ -1412,13 +1418,17 @@ internal static class WindowCommandService
         }
 
         HashSet<uint>? windowProcessIds = null;
-        bool HasIndependentWindow(uint pid)
+        var callbackScanIncomplete = false;
+        bool HasIndependentWindow(uint pid, string verifiedPath)
         {
             if (windowProcessIds is null)
             {
                 windowProcessIds = new WindowCatalog().Capture().Select(window => window.ProcessId).ToHashSet();
-                if (TrayAppProfile.ForExecutable(WindowCatalog.ExecutablePathOf(pid))?.CallbackClassSuffix is { } suffix)
-                    windowProcessIds.UnionWith(TrayCallbackOwners(suffix));
+                if (TrayAppProfile.ForExecutable(verifiedPath)?.CallbackClassSuffix is { } suffix)
+                {
+                    if (TrayCallbackOwners(suffix) is { } owners) windowProcessIds.UnionWith(owners);
+                    else callbackScanIncomplete = true;
+                }
             }
             return windowProcessIds.Contains(pid);
         }
@@ -1428,7 +1438,8 @@ internal static class WindowCommandService
             ReadAllParentProcessIds(),
             pid => ReadRunningProcessIdentity(pid, currentSession),
             HasIndependentWindow);
-        return (processIds, rootExecutablePath ?? hintExecutablePath);
+        // A partial scan cannot authorize a jump to a parent or sibling account.
+        return (callbackScanIncomplete ? [processId] : processIds, rootExecutablePath ?? hintExecutablePath);
     }
 
     private static TrayProcessIdentity? ReadRunningProcessIdentity(uint pid, uint expectedSession)
@@ -1457,36 +1468,39 @@ internal static class WindowCommandService
         }
     }
 
-    internal static List<ProcessHierarchyEntry> RunningProcessHierarchy(string executablePath)
+    internal static (List<ProcessHierarchyEntry> Hierarchy, bool OwnershipComplete) RunningProcessHierarchy(string executablePath)
     {
         var ids = RunningProcessIds(executablePath);
         var hierarchy = ReadRunningProcessHierarchy(ids,
             path => TrayAppProfile.SameInstallation(executablePath, path));
         if (ids.Count > 1 && TrayAppProfile.ForExecutable(executablePath)?.CallbackClassSuffix is { } suffix)
         {
+            // Unknown ownership is neither an empty tree nor one account per process.
             var owners = TrayCallbackOwners(suffix, ids);
+            if (owners is null) return (hierarchy, false);
             for (var i = 0; i < hierarchy.Count; i++)
             {
                 if (owners.Contains(hierarchy[i].ProcessId))
                     hierarchy[i] = hierarchy[i] with { ParentProcessId = 0 };
             }
         }
-        return hierarchy;
+        return (hierarchy, true);
     }
 
     // A child with its own tray callback can represent an independent hidden account.
-    private static HashSet<uint> TrayCallbackOwners(string suffix, IReadOnlySet<uint>? candidates = null)
+    private static HashSet<uint>? TrayCallbackOwners(string suffix, IReadOnlySet<uint>? candidates = null)
     {
         var owners = new HashSet<uint>();
-        NativeMethods.EnumWindows((window, _) =>
+        bool CheckOwner(nint window)
         {
             if (NativeMethods.GetWindowThreadProcessId(window, out var pid) != 0
                 && (candidates is null || candidates.Contains(pid))
                 && Tray.Native.ClassName(window).EndsWith(suffix, StringComparison.Ordinal))
                 owners.Add(pid);
             return true;
-        }, 0);
-        return owners;
+        }
+        return NativeMethods.EnumWindows((window, _) => CheckOwner(window), 0)
+            && Tray.Native.VisitMessageWindows(CheckOwner) ? owners : null;
     }
 
     private static List<ProcessHierarchyEntry> ReadRunningProcessHierarchy(

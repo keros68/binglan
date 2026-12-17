@@ -149,6 +149,11 @@ internal sealed class TaskbarCornerReveal : IDisposable
         _suspended = fullScreenInFront;
         _fullScreenMonitors = nextMonitors;
         Update();
+        if (Services.RuntimeDiagnostics.IsDetailedRecordingEnabled)
+        {
+            Services.RuntimeDiagnostics.RecordDetail("Taskbar.Edge",
+                $"gameInFront={fullScreenInFront} fullscreenScreens={nextMonitors.Count} manual={_manualSuspended} fullHide={_blockFullHideEdge} mode={EffectiveMode} bottomStrips={_strips.Count}");
+        }
         if (!fullScreenInFront && !_manualSuspended && _strips.Count > 0)
         {
             Raise();

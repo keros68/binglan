@@ -271,6 +271,48 @@ internal static class TrayOverflowExperimentTests
             "取消仍应按操作取消路径处理");
         Task.Run(() => AssertActionRetainsWaitHandleAsync(cancel: true)).GetAwaiter().GetResult();
         Task.Run(() => AssertActionRetainsWaitHandleAsync(cancel: false)).GetAwaiter().GetResult();
+        Task.Run(RegistrationTimeoutAsync).GetAwaiter().GetResult();
+    }
+
+    private static async Task RegistrationTimeoutAsync()
+    {
+        var idle = TimeSpan.FromMilliseconds(500);
+        var deadline = Environment.TickCount64 + 5000;
+        var result = await TrayReader.RunActionAsync(async (token, progress) =>
+        {
+            for (var i = 0; i < 6; i++)
+            {
+                await Task.Delay(110, token);
+                progress();
+            }
+            return "complete";
+        }, CancellationToken.None, idle, deadline);
+        Assert(result == "complete", "持续取得进展的注册查询可以超过单次空闲时限");
+
+        var lateAction = false;
+        var stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var end = Environment.TickCount64 + 750;
+        try
+        {
+            await TrayReader.RunActionAsync(async (token, progress) =>
+            {
+                try
+                {
+                    for (var i = 0; i < 20; i++)
+                    {
+                        await Task.Delay(70, token);
+                        progress();
+                    }
+                    lateAction = true;
+                    return "late";
+                }
+                finally { stopped.TrySetResult(); }
+            }, CancellationToken.None, idle, end);
+            throw new InvalidOperationException("查询进度不能延长同一阶段的总时限");
+        }
+        catch (OperationCanceledException) { }
+        await stopped.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert(!lateAction, "超时后不能触发后续点击");
     }
 
     private static void ContextMenuPlacement()

@@ -76,7 +76,7 @@ public static class TrayAppRevealRules
         uint processId,
         IReadOnlyDictionary<uint, uint> parentByPid,
         Func<uint, TrayProcessIdentity?> readIdentity,
-        Func<uint, bool>? hasIndependentWindow = null)
+        Func<uint, string, bool>? hasIndependentWindow = null)
     {
         if (processId == 0 || readIdentity(processId) is not { } seed)
         {
@@ -133,7 +133,7 @@ public static class TrayAppRevealRules
             {
                 return false;
             }
-            if (hasIndependentWindow?.Invoke(pid) == true)
+            if (hasIndependentWindow?.Invoke(pid, identity.ExecutablePath) == true)
             {
                 return true;
             }
@@ -508,6 +508,16 @@ public static class TrayAppRevealRules
             && !string.IsNullOrWhiteSpace(clickedExecutablePath)
             && string.Equals(pendingExecutablePath, clickedExecutablePath, StringComparison.OrdinalIgnoreCase);
     }
+
+    // An alert can include helper processes that never owned a button in the initial search.
+    public static HashSet<uint> ClassicRegistrationOwners(
+        IReadOnlyList<ProcessHierarchyEntry> hierarchy, IReadOnlySet<uint>? target = null) =>
+        hierarchy.Where(entry => entry.IsIdentityVerified && entry.ProcessId != 0
+            && (target is null || target.Contains(entry.ProcessId))).Select(entry => entry.ProcessId).ToHashSet();
+
+    // Another account's pinned button can be ready before the requested overflow button.
+    public static bool MissingClassicTarget(IEnumerable<uint> buttonOwners, IReadOnlySet<uint> target) =>
+        target.Count > 0 && !buttonOwners.Any(target.Contains);
 
     // An app may host several accounts under a single process tree. Only an exact
     // owner can break a tie between buttons in that tree. Shared owners require a choice.

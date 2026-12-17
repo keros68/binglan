@@ -184,6 +184,9 @@ internal static class TaskbarEdgeGuardTests
             "上屏底边收起任务栏向下探出部分不得误判为下屏任务栏");
         Assert(TaskbarCornerRules.IsBottomTaskbarOnMonitor(lowerBottomTaskbar, lowerMonitor),
             "下屏副屏底边任务栏应匹配下屏");
+        Assert(!TaskbarCornerRules.IsBottomTaskbarOnMonitor(new PixelRect(0, -46, 1920, 2), upperMonitor)
+            && !TaskbarCornerRules.IsBottomTaskbarOnMonitor(new PixelRect(0, 0, 1920, 48), upperMonitor),
+            "原生顶部任务栏无论折叠或展开，都不应匹配本屏的底边防误触条");
 
         // 左侧或右侧停靠的自动隐藏任务栏不得误判为底边任务栏
         var leftCollapsedTaskbar = new PixelRect(-46, 0, 2, 1080);

@@ -6,10 +6,31 @@ internal static class TraySnapshotRecoveryTests
     internal static void Run()
     {
         SourceRecovery();
+        MessageWindowRecovery();
         AccessibleSourceRecovery();
         UnnamedRegistration();
         CacheRecovery();
         ExplorerReplacement();
+    }
+
+    private static void MessageWindowRecovery()
+    {
+        var visited = new List<nint>();
+        bool Visit(nint window) { visited.Add(window); return true; }
+        var pass = 0;
+        Check(Native.VisitWindowSnapshot(Visit, previous =>
+        {
+            if (previous == 0) return (++pass == 1 ? 10 : 20, 0);
+            return previous == 10 ? (0, 1400) : (0, 0);
+        }) && pass == 2 && visited.SequenceEqual(new nint[] { 20 }),
+            "句柄失效时从头重读，不能把失败前的窗口拼入新快照");
+        visited.Clear();
+        Check(!Native.VisitWindowSnapshot(Visit, previous => previous == 0 ? (10, 0) : (0, 1400))
+            && visited.Count == 0, "持续枚举失败不能把第一个账号当成唯一账号");
+        Check(Native.VisitWindowSnapshot(Visit, previous => previous < 4097 ? (previous + 1, 0) : (0, 0))
+            && visited.Count == 4097, "无关消息窗口数量不应截断完整快照");
+        Check(!Native.VisitWindowSnapshot(_ => false, previous => previous == 0 ? (10, 0) : (0, 0)),
+            "调用方取消时不能发布不完整结果");
     }
 
     private static void SourceRecovery()

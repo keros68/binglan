@@ -12,13 +12,18 @@ public sealed partial class WidgetCoordinator
 {
     private CancellationTokenSource? _classicTrayOpening;
 
-    private async Task<bool> SetClassicTrayVisibleAsync(bool visible)
+    private async Task<bool> SetClassicTrayVisibleAsync(bool visible, ClassicTraySession? expected = null)
     {
         if (_classicTrayOpening is not null || !ClassicTrayOverflow.CanOpen(CancellationToken.None)) return false;
         using var opening = _classicTrayOpening = new CancellationTokenSource();
         try
         {
-            if (!visible) return await ClassicTrayOverflow.TryCloseAsync(opening.Token);
+            if (!visible)
+            {
+                var closed = await ClassicTrayOverflow.TryCloseAsync(opening.Token, expected);
+                RuntimeDiagnostics.RecordDetail("Tray", $"classic=true overflowClosed={closed}");
+                return closed;
+            }
             // Pinned icons stay on the primary taskbar, outside the native overflow.
             var revealed = _taskbarFullHide.IsActive && await _taskbarFullHide.RevealTemporarilyForSwitchAsync();
             if (_exitRequested || _isExiting || opening.IsCancellationRequested) return false;
@@ -125,23 +130,27 @@ public sealed partial class WidgetCoordinator
     {
         _classicTrayOpening?.Cancel();
         if (_closingTrayOverflow is { } pending) return pending;
-        if (_trayOverflow is not { } controller) return Task.FromResult("closed");
-        return _closingTrayOverflow = CloseControllerAsync(controller);
+        var closeClassic = ClassicTrayOverflow.CloseOwnedAsync();
+        if (_trayOverflow is null && closeClassic.IsCompletedSuccessfully && closeClassic.Result)
+            return Task.FromResult("closed");
+        return _closingTrayOverflow = CloseControllerAsync(_trayOverflow, closeClassic);
     }
 
-    private async Task<string> CloseControllerAsync(TrayOverflowController controller)
+    private async Task<string> CloseControllerAsync(TrayOverflowController? controller, Task<bool> closeClassic)
     {
         // Install the shared task before cleanup can finish synchronously.
         await Task.Yield();
         try
         {
+            var classicClosed = await closeClassic;
+            if (controller is null) return classicClosed ? "closed" : "failed";
             var result = await controller.CloseAsync();
             if (result == "closed")
             {
                 controller.Dispose();
                 if (ReferenceEquals(_trayOverflow, controller)) _trayOverflow = null;
             }
-            return result;
+            return classicClosed ? result : "failed";
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {

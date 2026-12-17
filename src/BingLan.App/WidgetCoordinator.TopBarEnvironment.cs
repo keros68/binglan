@@ -450,7 +450,8 @@ public sealed partial class WidgetCoordinator
             {
                 if (ClassicTrayOverflow.IsSupported)
                 {
-                    await owner.SetClassicTrayVisibleAsync(true);
+                    var session = ClassicTrayOverflow.OwnedPanel;
+                    await owner.SetClassicTrayVisibleAsync(session is null, session);
                     return;
                 }
                 if (owner._trayOverflow is { IsStopping: true }

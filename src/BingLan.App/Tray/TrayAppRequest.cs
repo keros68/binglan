@@ -12,41 +12,78 @@ internal sealed class TrayAppRequest(
     internal string ExecutablePath => executablePath;
     internal IReadOnlyList<ProcessHierarchyEntry> Hierarchy => hierarchy;
     internal bool UsesClassicTray { get; } = ClassicTrayOverflow.IsSupported;
+    internal uint ClassicTargetPid { get; private set; }
     internal TrayPanelEntry[] Buttons { get; private set; } = [];
+    private bool _manualOnly;
+    private uint[]? _classicIconIds;
+    internal uint[] ClassicIconIds => _classicIconIds ??= TrayIconArtwork.ReadClassicIconIds(executablePath);
 
     internal async Task FindButtonsAsync(IReadOnlySet<uint>? target, CancellationToken token)
     {
-        await ReadButtonsAsync(token);
+        if (token.IsCancellationRequested) return;
+        ClassicTargetPid = target?.Contains(preferredPid) == true ? preferredPid : 0;
+        using var taskbar = UsesClassicTray && target is not null && ClassicTrayOverflow.CanOpen(token)
+            ? await ClassicTrayOverflow.PrepareTaskbarAsync(token) : null;
+        if (token.IsCancellationRequested || taskbar is { Ready: false }) return;
+        var deadline = UsesClassicTray ? TrayReader.NewRegistrationDeadline() : long.MaxValue;
+        if (!await ReadButtonsAsync(token, deadline)) return;
         // A classic hidden icon may have no rectangle until Explorer shows the overflow.
         if (UsesClassicTray && target is not null && UniqueButton(target) is null
-            && Buttons.Length < TrayAppRevealRules.CountRootInstances(hierarchy)
+            && (Buttons.Length < TrayAppRevealRules.CountRootInstances(hierarchy) || MissingTarget(target))
             && await ClassicTrayOverflow.TryOpenAsync(token))
-            await ReadButtonsAsync(token);
+        {
+            // Opening the overflow makes new registrations visible. The read and its
+            // single layout retry share a fresh deadline for this surface.
+            deadline = TrayReader.NewRegistrationDeadline();
+            if (!await ReadButtonsAsync(token, deadline)) return;
+            // The popup can be visible before Explorer has positioned its buttons.
+            if (MissingTarget(target) && !token.IsCancellationRequested
+                && Environment.TickCount64 < deadline && ClassicTrayOverflow.IsVisible)
+            {
+                Services.RuntimeDiagnostics.RecordDetail("Dock.Wake", $"path=ClassicRetry buttons={Buttons.Length} targetMissing=true");
+                try { await Task.Delay(TrayAppRevealRules.DirectTrayWakeRetryDelay, token); }
+                catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
+                if (Environment.TickCount64 < deadline && ClassicTrayOverflow.IsVisible)
+                    await ReadButtonsAsync(token, deadline);
+            }
+        }
     }
 
-    private async Task ReadButtonsAsync(CancellationToken token)
+    private bool MissingTarget(IReadOnlySet<uint> target) =>
+        TrayAppRevealRules.MissingClassicTarget(Buttons.Select(button => button.OwnerProcessId), target);
+
+    private async Task<bool> ReadButtonsAsync(CancellationToken token, long deadline)
     {
         // A timed-out UI Automation provider can still be running. Publish only a completed read.
         TrayPanelEntry[] buttons = [];
         try
         {
-            var result = await TrayReader.RunActionAsync(cancellation =>
+            var result = await TrayReader.RunActionAsync((cancellation, progress) =>
             {
                 if (UsesClassicTray)
-                    buttons = ClassicTrayOverflow.ReadAppButtons(this, cancellation);
+                    buttons = ClassicTrayOverflow.ReadAppButtons(this, cancellation, progress);
                 else if (TrayReader.SelectSnapshotEntries(TrayReader.Read()) is { } live
                     && !cancellation.IsCancellationRequested)
                     buttons = TrayIconArtwork.ReadAppButtons(live, this);
                 return Task.FromResult("read");
-            }, token, TimeSpan.FromSeconds(2));
-            if (result == "read" && !token.IsCancellationRequested) Buttons = buttons;
+            }, token, TimeSpan.FromSeconds(2), deadline);
+            if (result == "read" && !token.IsCancellationRequested)
+            {
+                Buttons = buttons;
+                _manualOnly = false;
+                return true;
+            }
         }
         catch (OperationCanceledException) { }
         catch (Exception exception) when (TrayAccessibleIcons.IsRecoverableAccessibilityFailure(exception)
             || exception is System.Windows.Automation.ElementNotAvailableException) { }
+        // Keep the last complete list for the picker. A manual selection is checked
+        // against live registrations again before it can be invoked.
+        _manualOnly = true;
+        return false;
     }
 
-    internal TrayPanelEntry? UniqueButton(IReadOnlySet<uint> target) => Select(Buttons, target);
+    internal TrayPanelEntry? UniqueButton(IReadOnlySet<uint> target) => _manualOnly ? null : Select(Buttons, target);
 
     private TrayPanelEntry? Select(TrayPanelEntry[] buttons, IReadOnlySet<uint> target)
     {
@@ -62,7 +99,8 @@ internal sealed class TrayAppRequest(
 
     internal bool HasSameInstances(uint owner)
     {
-        var current = WindowCommandService.RunningProcessHierarchy(executablePath);
+        var (current, ownershipComplete) = WindowCommandService.RunningProcessHierarchy(executablePath);
+        if (!ownershipComplete) return false;
         var roots = hierarchy.Where(entry => entry.ParentProcessId == 0).ToHashSet();
         return roots.SetEquals(current.Where(entry => entry.ParentProcessId == 0))
             && (owner == 0 || hierarchy.Any(entry => entry.ProcessId == owner && current.Contains(entry)));

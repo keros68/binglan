@@ -13,7 +13,8 @@ public sealed partial class TopBarWindow
 {
     // ---------------------------------------------------------------- visibility
 
-    private (int Session, nint Window, nint Monitor, int Top, int BarBottom, bool Reserved, bool Visible, bool Maximized, bool SameScreen)? _lastTopGap;
+    private (int Session, nint Window, nint Monitor, int Top, int BarBottom, bool Reserved, bool Visible,
+        bool Maximized, bool SameScreen, bool Topmost, string Reason)? _lastTopGap;
     private long _nextTopGapTrace;
 
     private void UpdateForForeground()
@@ -60,7 +61,7 @@ public sealed partial class TopBarWindow
         var bounds = _appBar.Bounds;
         var taskbarOverlaps = _state.ShowAtBottom && liveTaskbar is { Edge: DockEdge.Bottom, AutoHidden: true }
             && TaskbarEdgeGuard.IsVisibleTaskbarOverlapping(monitor, bounds);
-        var foreground = ForegroundWindowRect(out var foregroundBounds, out var foregroundWindow);
+        var foreground = ForegroundWindowRect(out var foregroundBounds, out var foregroundWindow, out var explorerFolder);
         if (foregroundWindow != 0 && foregroundWindow != _lastBackdropForeground)
         {
             _lastBackdropForeground = foregroundWindow;
@@ -132,19 +133,21 @@ public sealed partial class TopBarWindow
             backingFullScreen || unobstructedMonitorFullScreen);
         _trueFullScreenForeground = trueFullScreen;
 
-        if (RuntimeDiagnostics.IsDetailedRecordingEnabled && !_state.ShowAtBottom
-            && foreground && !foregroundOwnProcess && foregroundMonitor != 0 && (isOnBarMonitor || _appBar.IsReserved)
-            && Environment.TickCount64 >= _nextTopGapTrace)
+        void TraceLayout(string reason)
         {
+            if (!RuntimeDiagnostics.IsDetailedRecordingEnabled || _state.ShowAtBottom || !foreground
+                || foregroundOwnProcess || foregroundMonitor == 0 || (!isOnBarMonitor && !_appBar.IsReserved)
+                || Environment.TickCount64 < _nextTopGapTrace) return;
+            var barTopmost = NativeMethods.IsTopmostWindow(_handle);
             var layout = (RuntimeDiagnostics.DetailedSession, foregroundWindow, foregroundMonitor, foregroundBounds.Top,
-                bounds.Bottom, _appBar.IsReserved, IsVisible, maximized, isOnBarMonitor);
+                bounds.Bottom, _appBar.IsReserved, IsVisible, maximized, isOnBarMonitor, barTopmost, reason);
             if (layout != _lastTopGap)
             {
                 _lastTopGap = layout;
                 _nextTopGapTrace = Environment.TickCount64 + 250;
                 var areas = MonitorCatalog.TryGetAreas(foregroundMonitor);
                 RuntimeDiagnostics.RecordDetail("TopBar.Layout",
-                    $"sameScreen={isOnBarMonitor} screenTop={areas?.Bounds.Top} workTop={areas?.WorkingArea.Top} windowTop={foregroundBounds.Top} barBottom={bounds.Bottom} maximized={maximized} reserved={_appBar.IsReserved} visible={IsVisible}");
+                    $"sameScreen={isOnBarMonitor} screenTop={areas?.Bounds.Top} workTop={areas?.WorkingArea.Top} windowTop={foregroundBounds.Top} barBottom={bounds.Bottom} maximized={maximized} reserved={_appBar.IsReserved} visible={IsVisible} explorerFolder={explorerFolder} topmost={barTopmost} reason={reason}");
             }
         }
 
@@ -178,12 +181,11 @@ public sealed partial class TopBarWindow
             // A reserved bar rides above normal windows and yields beneath a full-screen
             // app or any foreground window that still intrudes into the top strip
             // (such as a borderless, elevated, or user-dragged window).
-            var coveredByForeground = fullScreen
-                || trueFullScreen
-                || taskbarOverlaps
-                || (!nudgedAsynchronously
-                    && ((foreground && TopBarReserveRules.IsWindowCoveringReservedBar(foregroundBounds, bounds, BarEdge))
-                        || (hasBacking && TopBarReserveRules.IsWindowCoveringReservedBar(backing.Bounds, bounds, BarEdge))));
+            var foregroundOverlap = !nudgedAsynchronously && foreground
+                && TopBarReserveRules.IsWindowCoveringReservedBar(foregroundBounds, bounds, BarEdge);
+            var backingOverlap = !nudgedAsynchronously && hasBacking
+                && TopBarReserveRules.IsWindowCoveringReservedBar(backing.Bounds, bounds, BarEdge);
+            var coveredByForeground = fullScreen || trueFullScreen || taskbarOverlaps || foregroundOverlap || backingOverlap;
             _appBar.SetFullScreenDetected(coveredByForeground);
             // A partially covered bar can still receive clicks on its exposed modules.
             if (trueFullScreen || taskbarOverlaps)
@@ -195,10 +197,14 @@ public sealed partial class TopBarWindow
                 Show();
                 _appBar.EnsureLayer();
             }
+            TraceLayout(trueFullScreen ? "fullscreen" : fullScreen ? "monitor-cover"
+                : taskbarOverlaps ? "taskbar" : foregroundOverlap ? "foreground-overlap"
+                : backingOverlap ? "backing-overlap" : "reserved");
             return;
         }
 
         _appBar.SetFullScreenDetected(false);
+        TraceLayout(liveTaskbar?.Edge == DockEdge.Top ? "native-top" : "unreserved");
         _foregroundTimer.Interval = trueFullScreen
             ? FullScreenCheckInterval
             : SmartHideCheckInterval;
@@ -358,9 +364,10 @@ public sealed partial class TopBarWindow
         }
     }
 
-    private bool ForegroundWindowRect(out PixelRect bounds, out nint window)
+    private bool ForegroundWindowRect(out PixelRect bounds, out nint window, out bool explorerFolder)
     {
         bounds = default;
+        explorerFolder = false;
         window = DockNativeMethods.GetForegroundWindow();
         if (window == 0 || window == _handle || window == (_barMenu?.PopupHandle ?? 0)
             || IsTrayPanelWindow(window) || NativeMethods.IsIconic(window))
@@ -370,7 +377,9 @@ public sealed partial class TopBarWindow
 
         var className = new StringBuilder(64);
         DockNativeMethods.GetClassNameW(window, className, className.Capacity);
-        if (ShellSurfaceWindows.IsShellSurface(className.ToString()))
+        var name = className.ToString();
+        explorerFolder = name is "CabinetWClass" or "ExploreWClass";
+        if (ShellSurfaceWindows.IsShellSurface(name))
         {
             return false;
         }

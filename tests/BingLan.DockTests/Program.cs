@@ -21,6 +21,8 @@ Run("同应用多窗口稳定分组", TestStableGrouping);
 Run("每屏 Dock 按窗口归属分组并共享固定项", TestMonitorWindowGrouping);
 Run("每屏 Dock 在移动、最小化与关闭快照之间不串屏", CompatibilityRegressionTests.MonitorTransitions);
 Run("顶栏在 150% 与 175% 之间切换时更新预留和遮挡判断", CompatibilityRegressionTests.TopBarScalingTransitions);
+Run("传统托盘在任务栏隐藏、切换应用与 Explorer 重建时按本次展开状态收起", CompatibilityRegressionTests.ClassicTrayLifecycle);
+Run("传统托盘只唤回有未读提醒的微信账号", CompatibilityRegressionTests.ClassicUnreadAccount);
 Run("托盘唤回在多开、身份不明与退出组合中保持账号边界", CompatibilityRegressionTests.TrayTargetSafety);
 Run("空标题窗口显示名回退", TestUntitledWindowDisplayName);
 Run("运行应用按首次出现顺序保持稳定", TestFirstSeenOrder);
@@ -5081,7 +5083,7 @@ static void TestWeChatHelperProcessIdentity()
 
     var secondBeforePluginStarts = new Dictionary<uint, uint> { [500] = 4, [501] = 500, [502] = 500, [600] = 500 };
     var firstWithVisibleSecond = TrayAppRevealRules.ResolveAppInstance(502,
-        secondBeforePluginStarts, ReadIdentity, pid => pid == 600);
+        secondBeforePluginStarts, ReadIdentity, (pid, _) => pid == 600);
     Assert(firstWithVisibleSecond.ProcessIds.SetEquals([500u, 501u, 502u]),
         "第二个进程即便尚未启动辅助进程，其独立窗口也应将它与第一个实例分开");
 

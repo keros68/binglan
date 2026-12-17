@@ -83,8 +83,113 @@ internal static class CompatibilityRegressionTests
         Check(previous.Single().Windows.Single() == browser, "后续屏幕快照不能修改此前已交给预览和菜单的分组");
     }
 
+    internal static void ClassicTrayLifecycle()
+    {
+        Check(TrayButtonRules.CanInvokeClassicChevron(true, true, true)
+            && TrayButtonRules.CanInvokeClassicChevron(true, false, false)
+            && !TrayButtonRules.CanInvokeClassicChevron(true, true, false)
+            && !TrayButtonRules.CanInvokeClassicChevron(false, true, true)
+            && !TrayButtonRules.CanInvokeClassicChevron(false, false, true),
+            "完全隐藏恢复输入后允许操作自动缩回的传统托盘箭头，禁用的按钮不能触发");
+        var shell = new TrayExplorerInstance(42, 100);
+        var panel = new ClassicTraySession(shell, 55);
+        Check(!panel.TryClaim(0) && panel.TryClaim(123) && !panel.TryClaim(124)
+            && !new ClassicTraySession(new(42, null), 55).TryClaim(123),
+            "只有确认 Explorer 身份和本次展开的窗口后才能跟踪一次");
+        Check(panel.Matches(shell, 123) && !panel.Matches(shell, 124)
+            && !panel.Matches(new(42, 101), 123) && !panel.Matches(new(43, 100), 123),
+            "传统托盘只能收起本次打开的窗口，Explorer 重建或面板替换后必须放弃");
+        Check(!panel.TryBeginDismiss(55, "Chrome_WidgetWin_1", false, false)
+            && !panel.TryBeginDismiss(123, "NotifyIconOverflowWindow", false, false)
+            && !panel.TryBeginDismiss(124, "#32768", false, true)
+            && !panel.TryBeginDismiss(125, "Qt672QWindowPopupSaveBits", false, true)
+            && !panel.TryBeginDismiss(55, "Chrome_WidgetWin_1", true, true),
+            "打开时前台未变、正在操作托盘或右键菜单时应保持面板");
+        Check(panel.TryBeginDismiss(55, "Chrome_WidgetWin_1", false, false),
+            "从托盘切回原先的应用也应收起");
+        var desktop = new ClassicTraySession(shell, 55);
+        Check(desktop.TryClaim(123) && desktop.TryBeginDismiss(55, "WorkerW", false, true)
+            && desktop.TryBeginDismiss(60, "CabinetWClass", false, false),
+            "同一桌面点击空白或切换到其他应用都应收起");
+        desktop.ObserveHidden();
+        Check(!desktop.Matches(shell, 123), "Explorer 复用同一窗口重新展开时不得误关用户打开的面板");
+        var interrupted = new ClassicTraySession(shell, 55);
+        interrupted.ObserveHidden();
+        Check(!interrupted.TryClaim(123), "展开请求确认前已经收起时不得接管后续打开的面板");
+        Check(!desktop.Active && !desktop.CanAutoClose && !desktop.TryBeginDismiss(60, "CabinetWClass", false, true),
+            "收到隐藏事件后应立即放弃旧面板，不能等待下一次轮询");
+        var retry = new ClassicTraySession(shell, 55);
+        Check(retry.TryClaim(123) && retry.TryBeginDismiss(55, "WorkerW", false, true)
+            && !retry.TryBeginDismiss(55, "WorkerW", true, false)
+            && retry.TryBeginDismiss(55, "WorkerW", false, false)
+            && retry.TryBeginDismiss(55, "WorkerW", false, false)
+            && !retry.TryBeginDismiss(55, "WorkerW", false, false),
+            "准备阶段失败时保留外部点击，菜单期间暂停，自动收起最多尝试三次");
+        var resumed = new ClassicTraySession(shell, 55);
+        Check(resumed.TryClaim(123) && resumed.TryBeginDismiss(60, "CabinetWClass", false, false)
+            && !resumed.TryBeginDismiss(123, "NotifyIconOverflowWindow", false, false)
+            && !resumed.TryBeginDismiss(123, "NotifyIconOverflowWindow", false, false)
+            && resumed.TryBeginDismiss(55, "WorkerW", false, true)
+            && !resumed.TryBeginDismiss(100, "Shell_TrayWnd", false, false),
+            "收起准备失败后回到面板或任务栏应取消旧重试，下一次点击外部仍可收起");
+        var unchanged = new ClassicTraySession(shell, 55);
+        Check(unchanged.TryClaim(123) && unchanged.TryBeginDismiss(123, "NotifyIconOverflowWindow", false, true)
+            && unchanged.TryBeginDismiss(123, "NotifyIconOverflowWindow", false, false)
+            && !unchanged.TryBeginDismiss(123, "NotifyIconOverflowWindow", false, false, clickedInside: true)
+            && !unchanged.TryBeginDismiss(123, "NotifyIconOverflowWindow", false, false),
+            "点击外部但前台未变时仍可重试，面板内点击须取消待处理的收起请求");
+        var menu = new ClassicTraySession(shell, 55);
+        Check(menu.TryClaim(123) && menu.TryBeginDismiss(123, "NotifyIconOverflowWindow", false, true)
+            && !menu.TryBeginDismiss(145, "#32768", true, false, clickedInside: true)
+            && !menu.TryBeginDismiss(123, "NotifyIconOverflowWindow", false, false),
+            "右击面板打开菜单应取消旧的外部点击，关菜单后不能误收起");
+        Check(menu.TryBeginDismiss(123, "NotifyIconOverflowWindow", false, true)
+            && !menu.TryBeginDismiss(145, "#32768", true, false)
+            && !menu.TryBeginDismiss(123, "NotifyIconOverflowWindow", false, false),
+            "用键盘打开菜单后按 Esc 返回面板不能重试之前的收起操作");
+        panel.MarkCloseIssued();
+        Check(!panel.CanAutoClose && !panel.TryBeginDismiss(60, "CabinetWClass", false, true),
+            "系统开关已触发但结果未确认时不能重复操作");
+    }
+
+    internal static void ClassicUnreadAccount()
+    {
+        const string path = @"C:\Apps\Weixin\Weixin.exe";
+        var parents = new Dictionary<uint, uint> { [10] = 4, [20] = 10, [21] = 20 };
+        TrayProcessIdentity? Read(uint pid) => parents.ContainsKey(pid) ? new(path, pid) : null;
+        // The second account has no visible window. Only its tray callback separates it.
+        var account = TrayAppRevealRules.ResolveAppInstance(21, parents, Read, (pid, verified) => verified == path && pid == 20);
+        Check(account.ProcessIds.SetEquals([20u, 21u]), "仅有托盘回调的独立账号不能合并到启动它的账号");
+        ProcessHierarchyEntry[] hierarchy = [new(10, 0), new(20, 0), new(21, 20), new(30, 0, false)];
+        var target = account.ProcessIds;
+        Check(TrayAppRevealRules.IsVerifiedTargetInstance(hierarchy, target, 21), "未读提醒应锁定第二个微信实例");
+        Check(TrayAppRevealRules.MissingClassicTarget([], target)
+            && TrayAppRevealRules.MissingClassicTarget([10u, 10u], target)
+            && !TrayAppRevealRules.MissingClassicTarget([10u, 20u], target)
+            && !TrayAppRevealRules.MissingClassicTarget([20u, 20u], target),
+            "折叠区只读到其他账号时应重读，目标出现后停止等待");
+        Check(TrayAppRevealRules.SelectTrayButton([new(0, 10, path)], target, 21) == -1
+            && TrayAppRevealRules.SelectTrayButton([new(0, 10, path), new(1, 20, path)], target, 21) == 1
+            && TrayAppRevealRules.SelectTrayButton([new(0, 20, path), new(1, 20, path)], target, 21) == -1,
+            "仅允许唤回未读账号的唯一图标");
+        Check(TrayAppRevealRules.SelectTrayButton([new(0, 20, path), new(1, 21, path)], target, 20) == 0
+            && TrayAppRevealRules.SelectTrayButton([new(0, 20, path), new(1, 20, path), new(2, 21, path)], target, 20) == -1,
+            "明确指定图标所属进程时，其他进程不能改变唯一匹配，同进程有额外图标仍须手选");
+        target.UnionWith(Enumerable.Range(30, 80).Select(pid => (uint)pid));
+        Check(TrayAppRevealRules.ClassicRegistrationOwners(hierarchy).SetEquals([10u, 20u, 21u])
+            && TrayAppRevealRules.ClassicRegistrationOwners(hierarchy, target).SetEquals([20u, 21u]),
+            "复核图标只检查首次搜索中已确认的目标进程，辅助进程不占用图标查找额度");
+    }
+
     internal static void TrayTargetSafety()
     {
+        var ids = TrayButtonRules.ClassicIconIds([0u, 7u, 7u, 23u]);
+        Check(ids.SequenceEqual([0u, 1u, 7u, 23u]) && TrayButtonRules.ClassicIconIds([]).SequenceEqual([0u, 1u]),
+            "传统托盘保留默认编号，并逐一核对同安装目录下去重的额外编号");
+        var history = Enumerable.Range(2, 70).Select(i => (uint)i).ToArray();
+        Check(TrayButtonRules.ClassicIconIds(history).SequenceEqual(new uint[] { 0, 1 }.Concat(history)),
+            "历史编号超过八个时仍应查询默认编号和全部去重候选，避免漏掉第二个图标");
+
         foreach (var roots in new[] { 0, 1, 2, 4 })
         foreach (var preferred in new[] { false, true })
         foreach (var exited in new[] { false, true })
