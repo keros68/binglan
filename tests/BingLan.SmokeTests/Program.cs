@@ -2009,7 +2009,10 @@ static void TestLauncherGroupsPersistence()
             ExecutablePath = @"C:\Tools\Work.exe",
             Arguments = "--workspace Office",
             WorkingDirectory = @"C:\Work"
-        })), "分组应接收带有专用参数的应用入口");
+        })
+        {
+            ExtensionData = new() { ["FutureOption"] = JsonSerializer.SerializeToElement(42) }
+        }), "分组应接收带有专用参数的应用入口");
 
         var officeId = office!.Id;
         var projectId = work!.Id;
@@ -2024,6 +2027,8 @@ static void TestLauncherGroupsPersistence()
             && restored.LauncherGroups[1].Members[1].FallbackPin is
                 { Arguments: "--workspace Office", WorkingDirectory: @"C:\Work" },
             "分组标识、多组关联和搜索入口的回退路径应跨重启保留");
+        Assert(restored.LauncherGroups[1].Members[1].ExtensionData?["FutureOption"].GetInt32() == 42,
+            "总览卡分组成员的未知字段应随配置读写保留");
         Assert(LauncherGroupRules.Remove(restored.LauncherGroups[0], file.Key)
             && restored.LauncherGroups[1].Members[0] == file,
             "移出一个分组应保留其他组关联");

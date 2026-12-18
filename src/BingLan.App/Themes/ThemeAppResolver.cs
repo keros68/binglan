@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using System.IO;
+using System.Reflection;
+using System.Runtime.InteropServices;
 using BingLan.App.Dock;
 using BingLan.Core.Dock;
 using BingLan.Core.Models;
@@ -128,7 +130,7 @@ internal sealed class ThemeAppResolver
             return;
         }
 
-        dynamic shell = Activator.CreateInstance(shellType)!;
+        var shell = Activator.CreateInstance(shellType)!;
         try
         {
             foreach (var folder in new[]
@@ -152,21 +154,35 @@ internal sealed class ThemeAppResolver
                 };
                 foreach (var shortcut in Directory.EnumerateFiles(folder, "*.lnk", options))
                 {
-                    try
-                    {
-                        Add((string)shell.CreateShortcut(shortcut).TargetPath);
-                    }
-                    catch (Exception exception) when (exception is System.Runtime.InteropServices.COMException
-                        or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
-                    {
-                        // Broken shortcuts are skipped.
-                    }
+                    Add(ReadShortcutTarget(shell, shortcut));
                 }
             }
         }
         finally
         {
-            System.Runtime.InteropServices.Marshal.FinalReleaseComObject(shell);
+            Marshal.FinalReleaseComObject(shell);
+        }
+    }
+
+    internal static string? ReadShortcutTarget(object shell, string shortcut)
+    {
+        // Use WScript's target semantics without loading the dynamic binder on first run.
+        object? link = null;
+        try
+        {
+            link = shell.GetType().InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null, shell, [shortcut]);
+            return link?.GetType().InvokeMember("TargetPath", BindingFlags.GetProperty, null, link, null) as string;
+        }
+        catch (Exception exception) when (exception is COMException or TargetInvocationException or MissingMethodException)
+        {
+            return null;
+        }
+        finally
+        {
+            if (link is not null)
+            {
+                Marshal.FinalReleaseComObject(link);
+            }
         }
     }
 

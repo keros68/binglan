@@ -30,6 +30,7 @@ public sealed class SpectrumAnalyzer
 
     private readonly object _sampleLock = new();
     private int _writeIndex;
+    private int _silentFrames;
     private int _sampleRate;
     private int _lastConfiguredSampleRate;
     private long _samplesWritten;
@@ -123,6 +124,7 @@ public sealed class SpectrumAnalyzer
             }
 
             _writeIndex = write;
+            _silentFrames = 0;
             _samplesWritten += samples.Length / channels;
         }
     }
@@ -147,18 +149,19 @@ public sealed class SpectrumAnalyzer
             UpdateChannels(channels);
 
             var count = Math.Min(frameCount, _fftSize);
-            var write = _writeIndex;
-            var mask = _fftSize - 1;
-            for (var i = 0; i < count; i++)
+            // Once the ring contains only WASAPI silence, further packets cannot change it.
+            if (_silentFrames < _fftSize)
             {
+                var first = Math.Min(count, _fftSize - _writeIndex);
                 foreach (var ring in _channelBuffers)
                 {
-                    ring[write] = 0f;
+                    ring.AsSpan(_writeIndex, first).Clear();
+                    ring.AsSpan(0, count - first).Clear();
                 }
-                write = (write + 1) & mask;
+                _silentFrames = Math.Min(_fftSize, _silentFrames + count);
             }
 
-            _writeIndex = write;
+            _writeIndex = (_writeIndex + count) & (_fftSize - 1);
             _samplesWritten += frameCount;
         }
     }
@@ -183,7 +186,7 @@ public sealed class SpectrumAnalyzer
 
         lock (_sampleLock)
         {
-            hasNewAudio = _samplesWritten != _lastProcessedSamples;
+            hasNewAudio = _samplesWritten != _lastProcessedSamples && _silentFrames < _fftSize;
             _lastProcessedSamples = _samplesWritten;
             sampleRate = _sampleRate;
             channelFrames = _channelFrames;
@@ -194,11 +197,14 @@ public sealed class SpectrumAnalyzer
                 var mask = _fftSize - 1;
                 for (var channel = 0; channel < _channelBuffers.Length; channel++)
                 {
+                    var ring = _channelBuffers[channel];
+                    var frame = channelFrames[channel];
                     for (var i = 0; i < _fftSize; i++)
                     {
-                        var sample = _channelBuffers[channel][(start + i) & mask];
-                        peakAbs = MathF.Max(peakAbs, MathF.Abs(sample));
-                        channelFrames[channel][i] = sample * _window[i];
+                        var sample = ring[(start + i) & mask];
+                        var amplitude = MathF.Abs(sample);
+                        if (amplitude > peakAbs) peakAbs = amplitude;
+                        frame[i] = sample * _window[i];
                     }
                 }
             }
@@ -218,9 +224,7 @@ public sealed class SpectrumAnalyzer
             // Work is O(channels * FFT size * log FFT size), bounded to 32 device channels.
             foreach (var frame in channelFrames)
             {
-                frame.CopyTo(_real, 0);
-                Array.Clear(_imag);
-                ExecuteFftInPlace();
+                AccumulateSpectrum(frame);
             }
             for (var i = 0; i < _magnitudes.Length; i++)
             {
@@ -334,17 +338,14 @@ public sealed class SpectrumAnalyzer
         }
     }
 
-    private void ExecuteFftInPlace()
+    private void AccumulateSpectrum(float[] frame)
     {
         var n = _fftSize;
+        // Load real samples in FFT order. The imaginary input is zero at every index.
+        Array.Clear(_imag);
         for (var i = 0; i < n; i++)
         {
-            var j = _bitReverse[i];
-            if (j > i)
-            {
-                (_real[i], _real[j]) = (_real[j], _real[i]);
-                (_imag[i], _imag[j]) = (_imag[j], _imag[i]);
-            }
+            _real[i] = frame[_bitReverse[i]];
         }
 
         for (var size = 2; size <= n; size <<= 1)

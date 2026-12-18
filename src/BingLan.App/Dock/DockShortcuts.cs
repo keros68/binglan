@@ -77,6 +77,9 @@ internal static class DockShortcuts
         };
         var apps = new Dictionary<string, DockPinnedApp>(preserveLaunchVariants
             ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase);
+        // Keep scratch space local to this scan. Other scans can run concurrently.
+        var pathBuffer = new StringBuilder(PathBufferChars);
+        var argsBuffer = new StringBuilder(ArgumentsBufferChars);
         foreach (var folder in startMenuRoots ?? new[]
                  {
                      Environment.GetFolderPath(Environment.SpecialFolder.StartMenu),
@@ -94,7 +97,7 @@ internal static class DockShortcuts
                 {
                     continue;
                 }
-                var resolved = ResolveShortcut(shortcut, readIcon: shortcutIcons is not null);
+                var resolved = ResolveShortcut(shortcut, shortcutIcons is not null, pathBuffer, argsBuffer);
                 if (CreateProgramPin(shortcut, resolved) is { ExecutablePath: { } path } app)
                 {
                     if (apps.TryAdd(Key(path, app), app))
@@ -389,7 +392,8 @@ internal static class DockShortcuts
     private sealed record ResolvedShortcut(string TargetPath, string Arguments, string WorkingDirectory,
         (string Path, int Index)? IconLocation);
 
-    private static ResolvedShortcut? ResolveShortcut(string shortcut, bool readIcon = false)
+    private static ResolvedShortcut? ResolveShortcut(string shortcut, bool readIcon = false,
+        StringBuilder? pathBuffer = null, StringBuilder? argsBuffer = null)
     {
         object? comObject = null;
         try
@@ -401,7 +405,7 @@ internal static class DockShortcuts
             persistFile.Load(shortcut, StgmRead);
 
             var link = (IShellLinkW)comObject;
-            var pathBuilder = new StringBuilder(PathBufferChars);
+            var pathBuilder = pathBuffer?.Clear() ?? new StringBuilder(PathBufferChars);
             link.GetPath(pathBuilder, pathBuilder.Capacity, 0, 0);
             if (pathBuilder.Length == 0)
             {
@@ -414,19 +418,20 @@ internal static class DockShortcuts
                 return null;
             }
 
-            var argsBuilder = new StringBuilder(ArgumentsBufferChars);
+            var argsBuilder = argsBuffer?.Clear() ?? new StringBuilder(ArgumentsBufferChars);
             link.GetArguments(argsBuilder, argsBuilder.Capacity);
 
-            var workDirBuilder = new StringBuilder(PathBufferChars);
-            link.GetWorkingDirectory(workDirBuilder, workDirBuilder.Capacity);
+            pathBuilder.Clear();
+            link.GetWorkingDirectory(pathBuilder, pathBuilder.Capacity);
+            var workingDirectory = pathBuilder.ToString();
 
             return new ResolvedShortcut(
                 ExpandShortPath(Environment.ExpandEnvironmentVariables(targetPath)),
                 // Arguments stay verbatim: they belong to the target program and may
                 // contain text that looks like a variable (cmd's %CD%, format strings).
                 argsBuilder.ToString().Trim(),
-                ExpandShortPath(Environment.ExpandEnvironmentVariables(workDirBuilder.ToString()).Trim()),
-                readIcon ? ReadShortcutIconLocation(link) : null);
+                ExpandShortPath(Environment.ExpandEnvironmentVariables(workingDirectory).Trim()),
+                readIcon ? ReadShortcutIconLocation(link, pathBuilder.Clear()) : null);
         }
         catch (Exception exception) when (exception is COMException or IOException or UnauthorizedAccessException or InvalidCastException)
         {
@@ -468,11 +473,10 @@ internal static class DockShortcuts
         return buffer.ToString();
     }
 
-    private static (string Path, int Index)? ReadShortcutIconLocation(IShellLinkW link)
+    private static (string Path, int Index)? ReadShortcutIconLocation(IShellLinkW link, StringBuilder path)
     {
         try
         {
-            var path = new StringBuilder(PathBufferChars);
             link.GetIconLocation(path, path.Capacity, out var index);
             var expanded = Environment.ExpandEnvironmentVariables(path.ToString()).Trim().Trim('"');
             return expanded.Length > 0 ? (expanded, index) : null;

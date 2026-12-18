@@ -8,7 +8,7 @@ $previewDirectory = Join-Path $previewRoot ([guid]::NewGuid().ToString('N'))
 
 Push-Location -LiteralPath $repository
 try {
-    dotnet publish .\src\BingLan.App\BingLan.App.csproj -c Release -o $previewDirectory
+    dotnet publish .\src\BingLan.App\BingLan.App.csproj -c Release -r win-x64 --self-contained false -o $previewDirectory
     if ($LASTEXITCODE -ne 0) {
         throw "预览构建失败（退出码 $LASTEXITCODE）。"
     }

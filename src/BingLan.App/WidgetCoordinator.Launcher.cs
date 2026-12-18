@@ -76,6 +76,13 @@ public sealed partial class WidgetCoordinator
             return;
         }
 
+        // With only two logical processors the scan competes with WPF's UI and render threads.
+        // Otherwise the panel can load while ReadLauncherSnapshotAsync's cached scan runs.
+        if (_launcherApps is null && Environment.ProcessorCount > 2)
+        {
+            _ = ReadLauncherAppsAsync();
+        }
+
         var minimizedWindows = _state.LauncherPreferences.BackdropMode == LauncherBackdropMode.ShowDesktop
             ? LauncherDesktopBackdropService.MinimizeOtherWindows()
             : Array.Empty<nint>();

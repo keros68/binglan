@@ -136,7 +136,26 @@ public sealed partial class WidgetCoordinator : IDisposable
             Environment.ProcessPath ?? string.Empty,
             canModify: dataDirectory is null && Environment.ProcessPath is not null);
         _store = new LocalStateStore(dataDirectory, preloadBackupInBackground: true);
-        _state = _store.Load(confirmedRestore);
+        // The message-only HWND initializes WPF on the dispatcher. Only hotkey registration needs the settings.
+        var loadingState = Task.Run(() => _store.Load(confirmedRestore));
+        try
+        {
+            _hotkeys = new GlobalHotkeyHost();
+            _state = loadingState.GetAwaiter().GetResult();
+        }
+        catch
+        {
+            if (_hotkeys is null)
+            {
+                // A pending restore must finish before startup releases the single-instance gate.
+                loadingState.GetAwaiter().GetResult();
+            }
+            else
+            {
+                _hotkeys.Dispose();
+            }
+            throw;
+        }
         _lastAppliedStyle = _state.Style.Clone();
         _performanceSampler = new WindowsPerformanceSamplingService();
         _weatherService = new WeatherService();
@@ -150,7 +169,6 @@ public sealed partial class WidgetCoordinator : IDisposable
         _desktopSurfaceWatcher = new DesktopSurfaceWatcher(GetDesktopProtectedHandles);
         _desktopIconsWatcher = new DesktopIconsVisibilityWatcher(dispatcher: Dispatcher.CurrentDispatcher);
         _desktopIconsWatcher.VisibilityMaybeChanged += () => _ = SyncTopBarDesktopIconsSuppressionAsync();
-        _hotkeys = new GlobalHotkeyHost();
         _hotkeys.HotkeyPressed += OnGlobalHotkeyPressed;
         _peek = new DesktopPeekController(ReturnPeekedFileBoxes, ReturnSingleFileBoxToDesktop);
         _edgeDock = new FileBoxEdgeDockController(_peek, _windows, ScheduleSave, GetFileBoxOwnerDeviceName);

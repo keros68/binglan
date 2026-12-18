@@ -3,7 +3,7 @@ using System.Text;
 
 namespace BingLan.App.Interop;
 
-internal static class DockNativeMethods
+internal static partial class DockNativeMethods
 {
     internal const long WsExNoActivate = 0x08000000L;
 
@@ -274,6 +274,12 @@ internal static class DockNativeMethods
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     internal static extern int GetClassNameW(nint hwnd, StringBuilder className, int maximumCount);
+
+    [LibraryImport("user32.dll", EntryPoint = "GetClassNameW", StringMarshalling = StringMarshalling.Utf16)]
+    private static partial int GetClassNameW(nint hwnd, Span<char> className, int maximumCount);
+
+    internal static ReadOnlySpan<char> ReadClassName(nint hwnd, Span<char> buffer) =>
+        buffer[..GetClassNameW(hwnd, buffer, buffer.Length)];
 
     [DllImport("user32.dll")]
     internal static extern nint GetDesktopWindow();

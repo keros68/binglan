@@ -3,7 +3,6 @@ using System.Diagnostics;
 using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
-using System.Text;
 using BingLan.Core.Dock;
 
 namespace BingLan.App.Interop;
@@ -558,12 +557,8 @@ internal static class ShellSurfaceNativeMethods
         [PreserveSig] int GetItemObject(uint uItem, ref Guid riid, [MarshalAs(UnmanagedType.IUnknown)] out object? ppv);
     }
 
-    internal static string ClassNameOf(nint window)
-    {
-        var className = new StringBuilder(128);
-        DockNativeMethods.GetClassNameW(window, className, className.Capacity);
-        return className.ToString();
-    }
+    internal static string ClassNameOf(nint window) =>
+        DockNativeMethods.ReadClassName(window, stackalloc char[128]).ToString();
 
     internal static string? ProcessNameOf(nint window)
     {
@@ -585,7 +580,7 @@ internal static class ShellSurfaceNativeMethods
     internal static bool IsSystemMenu(string className, string processName) =>
         ClassifySystemMenu(className, processName) != BingLan.Core.Dock.SystemSurfaceKind.None;
 
-    internal static bool IsExplorerTaskbarPopup(nint window, string className) =>
+    internal static bool IsExplorerTaskbarPopup(nint window, ReadOnlySpan<char> className) =>
         IsTaskbarPopupClass(className) && BingLan.Core.Dock.ShellSurfaceWindows.IsExplorer(ProcessNameOf(window));
 
     /// <summary>Captures currently visible Explorer taskbar popups so a newly opened flyout can be distinguished.</summary>
@@ -727,7 +722,7 @@ internal static class ShellSurfaceNativeMethods
         return NativeMethods.SetWindowPos(window, DockNativeMethods.HwndTopmost, 0, 0, 0, 0, flags);
     }
 
-    private static bool IsTaskbarPopupClass(string className) =>
+    private static bool IsTaskbarPopupClass(ReadOnlySpan<char> className) =>
         BingLan.Core.Dock.ShellSurfaceWindows.IsTaskbarPopup(className);
 
     internal static bool SendChord(ushort modifier, ushort key) => SendChord([modifier], key);

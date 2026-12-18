@@ -14,6 +14,7 @@
     <!-- 常驻桌面小组件：保留并发 GC 以将单次 Gen2 最大 STW 控制在 10 ms 内，关闭 PGO 省去插桩代码；保守内存模式通过 RuntimeHostConfigurationOption 写入 runtimeconfig.json 生效。 -->
     <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
     <TieredPGO>false</TieredPGO>
+    <PublishReadyToRun Condition="'$(Configuration)' == 'Release' and '$(RuntimeIdentifier)' == 'win-x64'">true</PublishReadyToRun>
     <TrayContextNativeOutput>$(BaseIntermediateOutputPath)tray-context/$(Configuration)/$(RuntimeIdentifier)</TrayContextNativeOutput>
     <ElevatedWindowHelperOutput>$(BaseIntermediateOutputPath)elevated-window-helper/$(Configuration)/$(RuntimeIdentifier)</ElevatedWindowHelperOutput>
     <TaskbarGuardNativeOutput>$(BaseIntermediateOutputPath)taskbar-guard/$(Configuration)/$(RuntimeIdentifier)</TaskbarGuardNativeOutput>

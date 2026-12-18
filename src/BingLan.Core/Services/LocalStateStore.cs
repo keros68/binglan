@@ -9,6 +9,9 @@ namespace BingLan.Core.Services;
 
 public sealed record BackupSummary(string PresetName, int CardCount, int DockAppCount);
 
+[JsonSerializable(typeof(AppState), GenerationMode = JsonSourceGenerationMode.Metadata)]
+internal partial class AppStateJsonContext : JsonSerializerContext;
+
 public sealed class LocalStateStore
 {
     public const int MaximumAutomaticBackups = 15;
@@ -25,6 +28,7 @@ public sealed class LocalStateStore
     {
         WriteIndented = true,
         PropertyNameCaseInsensitive = true,
+        TypeInfoResolver = AppStateJsonContext.Default,
         Converters = { new FiniteDoubleConverter() }
     };
 

@@ -6,6 +6,7 @@ using System.Windows.Media.Imaging;
 using BingLan.App.Dock;
 using BingLan.App.Interop;
 using BingLan.App.Services;
+using BingLan.App.Themes;
 using BingLan.App.Windows;
 using BingLan.Core.Dock;
 using BingLan.Core.Models;
@@ -26,6 +27,20 @@ internal static class DockFileSystemTests
             var shortcutPath = Path.Combine(directory, "program.lnk");
             var executable = Path.Combine(Environment.SystemDirectory, "cmd.exe");
             CreateShortcut(shortcutPath, executable, "/c exit 0", directory);
+
+            var shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell")!)!;
+            try
+            {
+                var damaged = Path.Combine(directory, "damaged.lnk");
+                File.WriteAllText(damaged, "invalid shortcut");
+                Assert(string.IsNullOrEmpty(ThemeAppResolver.ReadShortcutTarget(shell, damaged))
+                    && string.Equals(ThemeAppResolver.ReadShortcutTarget(shell, shortcutPath), executable, StringComparison.OrdinalIgnoreCase)
+                    && File.ReadAllText(damaged) == "invalid shortcut", "引导与主题匹配应跳过损坏的快捷方式并继续读取程序目标");
+            }
+            finally
+            {
+                Marshal.FinalReleaseComObject(shell);
+            }
 
             string[] paths = [folder, file, shortcutPath, missing];
             var infos = ReadOffCallerThread<DroppedPathInfo>(DockShortcuts.InspectDroppedPathsAsync, paths);
@@ -76,6 +91,19 @@ internal static class DockFileSystemTests
             }
             Assert(legacy.Count(pin => string.Equals(pin.ExecutablePath, executable, StringComparison.OrdinalIgnoreCase)) == 1,
                 "Dock 的默认开始菜单列表应继续只按程序目标去重");
+
+            var custom = Directory.CreateDirectory(Path.Combine(directory, "Custom")).FullName;
+            var plain = Directory.CreateDirectory(Path.Combine(directory, "Plain")).FullName;
+            CreateShortcut(Path.Combine(custom, "Custom.lnk"), executable, "/c echo long arguments", directory, $"{executable},0");
+            CreateShortcut(Path.Combine(plain, "Plain.lnk"), executable, "", "");
+            var icons = new Dictionary<DockPinnedApp, (string Path, int Index)>();
+            var scanned = DockShortcuts.ReadStartMenuApps(preserveLaunchVariants: true,
+                startMenuRoots: [custom, plain], shortcutIcons: icons)
+                .Where(pin => string.Equals(pin.ExecutablePath, executable, StringComparison.OrdinalIgnoreCase)).ToArray();
+            Assert(scanned.Length == 2 && scanned.Any(pin => pin.Arguments == "/c echo long arguments" && icons.ContainsKey(pin))
+                && scanned.Any(pin => string.IsNullOrEmpty(pin.Arguments) && !icons.ContainsKey(pin)
+                    && string.Equals(pin.WorkingDirectory, defaultDirectory, StringComparison.OrdinalIgnoreCase)),
+                "连续解析快捷方式时，空参数、默认工作目录和空图标不能继承上一个入口的内容");
         }
         finally
         {

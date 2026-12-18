@@ -1,5 +1,4 @@
 using System.Runtime.InteropServices;
-using System.Text;
 using BingLan.Core.Dock;
 
 namespace BingLan.App.Interop;
@@ -209,7 +208,8 @@ internal static class TransientForegroundResolver
                 return true;
             }
 
-            var className = ClassNameOf(window);
+            // The enumeration callback only compares the class, never retains it.
+            var className = DockNativeMethods.ReadClassName(window, stackalloc char[64]);
             if (className is "Progman" or "WorkerW")
             {
                 return false;
@@ -364,15 +364,10 @@ internal static class TransientForegroundResolver
             isAppWindow: (exStyle & NativeMethods.WsExAppWindow) != 0);
     }
 
-    private static string ClassNameOf(nint window)
-    {
-        var buffer = new StringBuilder(64);
-        return DockNativeMethods.GetClassNameW(window, buffer, buffer.Capacity) > 0
-            ? buffer.ToString()
-            : string.Empty;
-    }
+    private static string ClassNameOf(nint window) =>
+        DockNativeMethods.ReadClassName(window, stackalloc char[64]).ToString();
 
-    private static bool IsShellSurface(nint window, string className) =>
+    private static bool IsShellSurface(nint window, ReadOnlySpan<char> className) =>
         ShellSurfaceWindows.IsShellSurface(className) || ShellSurfaceNativeMethods.IsExplorerTaskbarPopup(window, className);
 
     private static uint ReadExplorerProcessId()

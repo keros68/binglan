@@ -17,6 +17,7 @@ internal static class AudioSpectrumTests
         CheckStyleSettings();
         CheckCardDisplayOptions();
         CheckDockAlignment();
+        CheckSilencePackets();
         var bass = AnalyzeTone(120, 48000);
         var treble = AnalyzeTone(4000, 48000);
         var treble44 = AnalyzeTone(4000, 44100);
@@ -87,6 +88,32 @@ internal static class AudioSpectrumTests
         if (mixed[bass.PeakIndex] < 0.2f || mixed[treble.PeakIndex] < 0.2f)
         {
             throw new InvalidOperationException("Distinct frequencies in separate stereo channels must both remain visible.");
+        }
+    }
+
+    private static void CheckSilencePackets()
+    {
+        var capture = new SpectrumAnalyzer(fftSize: 256);
+        var reference = new SpectrumAnalyzer(fftSize: 256);
+        var actual = new float[capture.BarCount];
+        var expected = new float[reference.BarCount];
+        // Partly overwrite a wrapped stereo window, finish the fade, then resume on a new device.
+        foreach (var packet in new[] { 220, -60, -95, -101, -512 }.Concat(Enumerable.Repeat(-64, 60)).Append(40).Append(100))
+        {
+            var channels = packet == 100 ? 1 : 2;
+            var rate = channels == 1 ? 44100 : 48000;
+            var samples = packet > 0 ? Tone(600, rate, packet * channels) : new float[-packet * channels];
+            reference.PushInterleavedSamples(samples, channels, rate);
+            if (packet < 0)
+                capture.PushSilence(-packet, rate, channels);
+            else
+                capture.PushInterleavedSamples(samples, channels, rate);
+
+            if (capture.ComputeFrame(1d / 30, actual) != reference.ComputeFrame(1d / 30, expected)
+                || !actual.SequenceEqual(expected) || capture.IsSilent != reference.IsSilent)
+            {
+                throw new InvalidOperationException("Silent packets must match zero samples through wrap, fade and resume.");
+            }
         }
     }
 

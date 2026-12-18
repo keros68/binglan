@@ -12,7 +12,9 @@ public static class ShellSurfaceWindows
 
     public static bool IsExplorerFolder(string className) => className is "CabinetWClass" or "ExploreWClass";
 
-    public static bool IsTaskbarPopup(string className) =>
+    public static bool IsTaskbarPopup(string className) => IsTaskbarPopup(className.AsSpan());
+
+    public static bool IsTaskbarPopup(ReadOnlySpan<char> className) =>
         className is "Xaml_WindowedPopupClass" or "TopLevelWindowForOverflowXamlIsland"
             or "NotifyIconOverflowWindow" or "LauncherTipContextMenu";
 
@@ -51,6 +53,8 @@ public static class ShellSurfaceWindows
         return SystemSurfaceKind.None;
     }
 
-    public static bool IsShellSurface(string className) =>
+    public static bool IsShellSurface(string className) => IsShellSurface(className.AsSpan());
+
+    public static bool IsShellSurface(ReadOnlySpan<char> className) =>
         className is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd" or "Shell_OOBEProxy";
 }

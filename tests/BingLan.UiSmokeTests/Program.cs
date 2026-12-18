@@ -375,6 +375,7 @@ internal static class Program
         Run("贴屏卡片切周历后完整留在工作区", TestTodoViewSwitchStaysInWorkArea, failures);
         Run("单实例门禁占用与释放", TestSingleInstanceGate, failures);
         Run("预览标记选择交互测试模式", TestPreviewStartupMode, failures);
+        Run("启动读取配置失败时释放热键窗口", TestStartupLoadFailureReleasesHotkeyWindow, failures);
         Run("冰蓝托盘通知打开并恢复同一设置窗口", TestTrayActivation, failures);
         Run("缺失本机标题字体安全回退", TestUnavailableTitleFontFallback, failures);
         Run("桌面模式同时设置 Dock 与任务栏", TestDesktopModeSelection, failures);
@@ -384,6 +385,7 @@ internal static class Program
         Run("设置旧入口映射到新页面与分区", TestSettingsDeepLinks, failures);
         Run("桌面方案摘要、恢复默认与顶栏底栏示意图跳转", TestSchemeSummaryAndRestore, failures);
         Run("设置搜索索引、键盘选择与跳转展开", TestSettingsSearchJump, failures);
+        Run("设置页跳转只刷新一次桌面组件列表", TestSettingsModuleNavigation, failures);
         Run("设置首页「我想…」任务入口跳转与回退", TestSettingsHomeQuickActions, failures);
         Run("桌面组件页选中态、顶部固定操作栏、双向改名与列表溢出提示", TestDesktopComponentsPageUsabilityD1, failures);
         Run("收纳盒悬停切标签保留原标签的设置名称", TestFileBoxTabSwitchCommitsSettingsTitle, failures);
@@ -391,6 +393,7 @@ internal static class Program
         Run("Dock 悬停放大运行中切换与归位后不再被动画时钟锁死", TestDockHoverMagnificationRuntimeToggle, failures);
         Run("独立外观折叠与未跟随全局的部分", TestComponentOwnLookAndOverrides, failures);
         Run("设置中心深色配色只作用于设置窗口", TestSettingsDarkPalette, failures);
+        Run("窗口动态资源在整套配色就绪后更新", TestWindowPaletteUpdatesTogether, failures);
         Run("小工作区下设置窗口不越界且各页底部控件可滚动可见", TestSettingsWindowSmallWorkAreaScrollsAllPages, failures);
         Run("系统入口选择与 Dock 开始菜单开关", () => ShellSurfaceTests.Run(ShowAndPump, Pump, PumpUntil), failures);
         Run("托盘调用门控、迟到会话与宿主清理", () => TrayOverflowExperimentTests.Run(Pump), failures);
@@ -3291,6 +3294,26 @@ internal static class Program
                 interactiveQa is not null,
                 "交互测试模式未取得独立门禁");
             (interactiveQa ?? throw new InvalidOperationException("交互测试门禁为空")).Dispose();
+        }
+    }
+
+    private static void TestStartupLoadFailureReleasesHotkeyWindow()
+    {
+        var existing = PresentationSource.CurrentSources.OfType<HwndSource>().ToHashSet();
+        var file = Path.GetTempFileName();
+        try
+        {
+            using var coordinator = new WidgetCoordinator(interactiveQa: true, dataDirectory: file);
+            throw new InvalidOperationException("普通文件不能用作数据目录");
+        }
+        catch (IOException)
+        {
+            Assert(!PresentationSource.CurrentSources.OfType<HwndSource>()
+                .Any(source => !source.IsDisposed && !existing.Contains(source)), "配置加载失败后仍有新建的消息窗口");
+        }
+        finally
+        {
+            File.Delete(file);
         }
     }
 
@@ -8522,6 +8545,33 @@ internal static class Program
     }
 
     // 搜索索引取自各页设置行；跳转会切页、选中组件、展开折叠区并让目标可见。
+    private static void TestSettingsModuleNavigation()
+    {
+        var window = CreateLinkedSettings(new DockState(), new TaskbarState(), new TopBarState());
+        var list = Require<ListBox>(window, "DesktopComponentList");
+        var source = System.ComponentModel.DependencyPropertyDescriptor.FromProperty(ItemsControl.ItemsSourceProperty, typeof(ListBox));
+        var refreshes = 0;
+        void Refreshed(object? sender, EventArgs e) => refreshes++;
+        source.AddValueChanged(list, Refreshed);
+        try
+        {
+            foreach (var page in new[] { "Modules", "Dock" })
+            {
+                window.ShowSettingsPage("General");
+                refreshes = 0;
+                window.ShowSettingsPage(page);
+                var target = page == "Modules" ? "ModulesHubPage" : "DockPage";
+                Assert(refreshes == 1 && Require<FrameworkElement>(window, target).Visibility == Visibility.Visible,
+                    $"跳转到 {page} 应只刷新一次组件列表，实际 {refreshes} 次");
+            }
+        }
+        finally
+        {
+            source.RemoveValueChanged(list, Refreshed);
+            window.Close();
+        }
+    }
+
     private static void TestSettingsSearchJump()
     {
         var todo = new TodoWidgetWindow(new TodoWidgetState());
@@ -9209,6 +9259,30 @@ internal static class Program
     }
 
     // 设置中心跟随 Windows 深色模式；只改设置窗口自己的资源，卡片与其他对话框保持原色。
+    private static void TestWindowPaletteUpdatesTogether()
+    {
+        var root = new Grid();
+        var child = new Border();
+        root.Children.Add(child);
+        SettingsPalette.ApplyToWindow(root.Resources, highContrast: false, dark: false, translucent: false);
+        child.SetResourceReference(Border.BackgroundProperty, "IcePageBrush");
+        var light = child.Background;
+        var descriptor = System.ComponentModel.DependencyPropertyDescriptor.FromProperty(Border.BackgroundProperty, typeof(Border));
+        object? inkAtChange = null;
+        void CaptureInk(object? sender, EventArgs e) => inkAtChange = root.Resources["IceInkBrush"];
+        descriptor.AddValueChanged(child, CaptureInk);
+        try
+        {
+            SettingsPalette.ApplyToWindow(root.Resources, highContrast: false, dark: true, translucent: true);
+            Assert(!ReferenceEquals(light, child.Background) && ReferenceEquals(child.Background, root.Resources["IcePageBrush"])
+                && ReferenceEquals(inkAtChange, root.Resources["IceInkBrush"]), "背景切换时应能读到同一套配色的前景色");
+        }
+        finally
+        {
+            descriptor.RemoveValueChanged(child, CaptureInk);
+        }
+    }
+
     private static void TestSettingsDarkPalette()
     {
         var window = CreateLinkedSettings(new DockState(), new TaskbarState(), null);

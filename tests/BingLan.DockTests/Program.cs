@@ -3024,6 +3024,16 @@ static void TestDockAutoHideFullScreenOverridesInteraction()
 
 static void TestShellSurfaceWindows()
 {
+    const string desktop = "WorkerW";
+    const string overflow = "NotifyIconOverflowWindow";
+    var buffer = (overflow + "Tail").ToCharArray();
+    Assert(ShellSurfaceWindows.IsTaskbarPopup(buffer.AsSpan(0, overflow.Length))
+        && !ShellSurfaceWindows.IsTaskbarPopup(buffer.AsSpan()), "传统托盘类名只匹配当前窗口返回的完整字符");
+    desktop.AsSpan().CopyTo(buffer);
+    Assert(ShellSurfaceWindows.IsShellSurface(buffer.AsSpan(0, desktop.Length))
+        && !ShellSurfaceWindows.IsShellSurface(buffer.AsSpan())
+        && !ShellSurfaceWindows.IsShellSurface(ReadOnlySpan<char>.Empty), "桌面类名判断应忽略缓冲区中剩余的字符");
+
     foreach (var className in new[] { "Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd", "Shell_OOBEProxy" })
     {
         Assert(ShellSurfaceWindows.IsShellSurface(className), $"{className} 不应被当作全屏应用");

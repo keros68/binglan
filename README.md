@@ -6,7 +6,7 @@
 
 **乱桌面，一键变整洁好看。** Windows 11 桌面整理与美化，个人使用免费。
 
-[官方网站与演示](https://binglan.win) · [下载 v1.6.5](https://github.com/keros68/binglan/releases/tag/v1.6.5) · [使用说明](docs/USER-GUIDE.md) · [开发说明](docs/DEVELOPMENT.md) · [English](README_en.md)
+[官方网站与演示](https://binglan.win) · [下载 v1.6.6](https://github.com/keros68/binglan/releases/tag/v1.6.6) · [使用说明](docs/USER-GUIDE.md) · [开发说明](docs/DEVELOPMENT.md) · [English](README_en.md)
 
 </div>
 
@@ -50,9 +50,9 @@
 ## 下载与快速开始
 
 - **推荐**：打开官网 **[binglan.win](https://binglan.win)** 获取加速直连下载（含安装版、免安装版与夸克网盘）。
-- **GitHub Releases**：[v1.6.5 发布页](https://github.com/keros68/binglan/releases/tag/v1.6.5) · [安装版](https://github.com/keros68/binglan/releases/download/v1.6.5/BingLan-Setup-1.6.5.exe) · [免安装版](https://github.com/keros68/binglan/releases/download/v1.6.5/BingLan-1.6.5-portable.zip) · [小安装包](https://github.com/keros68/binglan/releases/download/v1.6.5/BingLan-OnlineSetup-1.6.5.exe) · `SHA256SUMS.txt`
+- **GitHub Releases**：[v1.6.6 发布页](https://github.com/keros68/binglan/releases/tag/v1.6.6) · [安装版](https://github.com/keros68/binglan/releases/download/v1.6.6/BingLan-Setup-1.6.6.exe) · [免安装版](https://github.com/keros68/binglan/releases/download/v1.6.6/BingLan-1.6.6-portable.zip) · [小安装包](https://github.com/keros68/binglan/releases/download/v1.6.6/BingLan-OnlineSetup-1.6.6.exe) · `SHA256SUMS.txt`
 
-1. **安装或解压**：安装版按当前用户安装，无需管理员权限；免安装版解压后运行 `BingLan.exe`。两者均自带 .NET 运行时，尚未加入代码签名，首次运行需按 Windows 提示放行。从 1.2.0 起另有小安装包 `BingLan-OnlineSetup-x.y.z.exe`（约 6 MB，不含 .NET 运行时）：电脑缺少 .NET 10 桌面运行库时会从微软下载，并请求一次管理员权限安装。
+1. **安装或解压**：安装版按当前用户安装，无需管理员权限；免安装版解压后运行 `BingLan.exe`。两者均自带 .NET 运行时，尚未加入代码签名，首次运行需按 Windows 提示放行。从 1.2.0 起另有小安装包 `BingLan-OnlineSetup-x.y.z.exe`（不含 .NET 运行时）：电脑缺少 .NET 10 桌面运行库时会从微软下载，并请求一次管理员权限安装。
 2. **首次设置**：按引导选择桌面方案、卡片材质和天气城市。首次引导保留 Windows 中已有的开机启动选择。没有权限修改时仍可完成引导。可从托盘图标或卡片右键菜单打开设置，在「通用设置 → 常规」重试或重新运行引导。
 3. **更新与卸载**：安装版支持应用内更新，可在设置「通用设置 → 常规」或开始菜单卸载；免安装版从发布页下载新版 ZIP，退出冰蓝桌面后解压覆盖原目录，删除目录即可卸载。配置保存在 `%LOCALAPPDATA%\BingLanWidgets`。
 4. **备份与恢复**　退出时如果保存失败，可以重试、另存备份或取消退出。要恢复另存的文件，请将它复制到数据目录下的 `Backups` 文件夹，在「通用设置 → 备份与诊断」选择备份。上次恢复中断时，可在这里重试恢复或保留当前设置。
@@ -73,7 +73,7 @@
 ```powershell
 dotnet build .\BingLan.slnx -c Release
 dotnet run --project .\tests\BingLan.SmokeTests\BingLan.SmokeTests.csproj -c Release
-pwsh -NoProfile -File .\installer\build.ps1 -Version 1.6.5
+pwsh -NoProfile -File .\installer\build.ps1 -Version 1.6.6
 ```
 
 架构说明与测试命令见 [开发说明](docs/DEVELOPMENT.md)，打包选项见 [安装包说明](docs/INSTALLER.md)。

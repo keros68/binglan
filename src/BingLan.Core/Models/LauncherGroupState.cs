@@ -17,7 +17,7 @@ public sealed record LauncherGroupMember(
     string Key, string? FallbackPath = null, string? FallbackName = null, DockPinnedApp? FallbackPin = null)
 {
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? ExtensionData { get; init; }
+    public Dictionary<string, JsonElement>? ExtensionData { get; set; }
 }
 
 public static class LauncherGroupRules

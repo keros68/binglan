@@ -28,12 +28,11 @@ public partial class SettingsWindow
     {
         IsDarkTheme = AccessibilityThemeManager.IsDarkAppMode && !AccessibilityThemeManager.IsHighContrastEnabled;
         IsBackdropActive = SettingsBackdrop.Apply(this, IsDarkTheme);
-        SettingsPalette.Apply(
+        SettingsPalette.ApplyToWindow(
             Resources,
             AccessibilityThemeManager.IsHighContrastEnabled,
             IsDarkTheme,
-            translucent: IsBackdropActive,
-            includeShared: true);
+            translucent: IsBackdropActive);
     }
 
     // Switching the app mode or the transparency effects arrives as ImmersiveColorSet.

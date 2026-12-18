@@ -119,7 +119,7 @@ internal static class AccessibilityThemeManager
         {
             ApplyIcePalette(resources);
         }
-        SettingsPalette.Apply(resources, highContrast, dark: false, translucent: false, includeShared: false);
+        SettingsPalette.ApplyApplicationDefaults(resources, highContrast);
         FloatingGlassPalette.Apply(resources, DesktopStyleRules.Dock(new DesktopStyleState()), highContrast);
 
         if (IsHighContrastEnabled == highContrast)

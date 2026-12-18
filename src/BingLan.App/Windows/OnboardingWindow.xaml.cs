@@ -117,12 +117,11 @@ public partial class OnboardingWindow : Window
         var dark = AccessibilityThemeManager.IsDarkAppMode && !AccessibilityThemeManager.IsHighContrastEnabled;
         var translucent = new WindowInteropHelper(this).Handle != IntPtr.Zero
             && SettingsBackdrop.Apply(this, dark);
-        SettingsPalette.Apply(
+        SettingsPalette.ApplyToWindow(
             Resources,
             AccessibilityThemeManager.IsHighContrastEnabled,
             dark,
-            translucent: translucent,
-            includeShared: true);
+            translucent);
     }
 
     private void ModeChoice_Changed(object sender, RoutedEventArgs e)

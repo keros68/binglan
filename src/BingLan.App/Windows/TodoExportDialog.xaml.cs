@@ -248,12 +248,7 @@ public partial class TodoExportDialog : Window
         var highContrast = AccessibilityThemeManager.IsHighContrastEnabled;
         var isDark = AccessibilityThemeManager.IsDarkAppMode && !highContrast;
         var backdropActive = SettingsBackdrop.Apply(this, isDark);
-        SettingsPalette.Apply(
-            Resources,
-            highContrast,
-            isDark,
-            translucent: backdropActive,
-            includeShared: true);
+        SettingsPalette.ApplyToWindow(Resources, highContrast, isDark, translucent: backdropActive);
         Resources["ExportCalendarBackgroundBrush"] = highContrast
             ? SystemColors.WindowBrush
             : CalendarLightBackground;

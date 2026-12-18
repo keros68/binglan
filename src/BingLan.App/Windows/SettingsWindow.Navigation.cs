@@ -13,7 +13,9 @@ public partial class SettingsWindow
         object sender,
         SelectionChangedEventArgs e)
     {
-        if (SettingsNavigationList.SelectedItem is ListBoxItem { IsEnabled: true, Visibility: Visibility.Visible, Tag: string page })
+        // SelectNavigationPage opens the requested subview after it sets the list selection.
+        if (!_initializingNavigation
+            && SettingsNavigationList.SelectedItem is ListBoxItem { IsEnabled: true, Visibility: Visibility.Visible, Tag: string page })
         {
             ShowPage(page);
         }
@@ -133,11 +135,8 @@ public partial class SettingsWindow
             RefreshComponentList(
                 _selectedComponentEntry?.Window,
                 _selectedComponentEntry?.Kind);
-            if (moduleSubView is null)
-            {
-                RefreshModulesHub();
-            }
-            else if (moduleSubView == SettingsNavigationRules.ComponentsPageKey)
+            // RefreshComponentList also rebuilds the hub when it is visible.
+            if (moduleSubView == SettingsNavigationRules.ComponentsPageKey)
             {
                 ScheduleComponentListOverflowUpdate();
             }

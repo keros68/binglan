@@ -245,12 +245,10 @@ public partial class LauncherPanelWindow : Window
         var highContrast = AccessibilityThemeManager.IsHighContrastEnabled || SystemParameters.HighContrast;
         var clearMode = _appearance.UseClearGlass && !highContrast;
         var effectiveDarkInk = clearMode ? ResolveClearModeDarkInk(readability.DarkInk) : readability.DarkInk;
-        FloatingGlassPalette.Apply(Resources, glass, highContrast, launcher: true, darkInk: effectiveDarkInk,
-            clearGlass: clearMode);
-        Resources["LauncherLabelPlateBrush"] = Brushes.Transparent;
+        System.Windows.Media.Effects.DropShadowEffect? shadow = null;
         if (clearMode)
         {
-            var shadow = effectiveDarkInk
+            shadow = effectiveDarkInk
                 ? new System.Windows.Media.Effects.DropShadowEffect
                 {
                     Color = Colors.White,
@@ -267,11 +265,19 @@ public partial class LauncherPanelWindow : Window
                     Direction = 270d
                 };
             shadow.Freeze();
-            Resources["LauncherTextShadowEffect"] = shadow;
         }
-        else
+        var resources = Resources;
+        resources.BeginInit();
+        try
         {
-            Resources["LauncherTextShadowEffect"] = null;
+            FloatingGlassPalette.Apply(resources, glass, highContrast, launcher: true, darkInk: effectiveDarkInk,
+                clearGlass: clearMode);
+            resources["LauncherLabelPlateBrush"] = Brushes.Transparent;
+            resources["LauncherTextShadowEffect"] = shadow;
+        }
+        finally
+        {
+            resources.EndInit();
         }
         _glass.SetClearMode(_appearance.UseClearGlass || _hasWallpaperBackdrop);
         ApplyWallpaperTint(glass, clearMode);
@@ -834,9 +840,12 @@ public partial class LauncherPanelWindow : Window
                         merged = merged with { IconSource = shortcutIcon };
                     }
                 }
-                var isDockPinned = group.Any(entry => favoriteKeys.Contains(entry.Key)
-                    || (entry.Pinned is { } pin && dockKeys.Contains(DockPinRules.IdentityKey(pin))));
-                var keys = group.Select(entry => entry.Key).Prepend(primary.Key).Distinct(StringComparer.Ordinal).ToArray();
+                // Key normalizes the launch path, arguments and working directory on each read.
+                var keys = group.Count == 1
+                    ? [primary.Key]
+                    : group.Select(entry => entry.Key).Prepend(primary.Key).Distinct(StringComparer.Ordinal).ToArray();
+                var isDockPinned = favoriteKeys.Overlaps(keys)
+                    || group.Any(entry => entry.Pinned is { } pin && dockKeys.Contains(DockPinRules.IdentityKey(pin)));
                 var isFavorite = favoriteMode switch
                 {
                     LauncherFavoriteMode.FollowDock => isDockPinned,

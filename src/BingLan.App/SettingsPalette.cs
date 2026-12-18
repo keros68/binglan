@@ -100,13 +100,24 @@ internal static class SettingsPalette
         ("SettingsPopupBorderBrush", "#D3D9E1", "#333B47", HighContrast.WindowText)
     ];
 
-    /// <summary>
-    /// Writes the palette into <paramref name="target"/>. <paramref name="translucent"/>
-    /// keeps the layered alpha for the Mica backdrop; otherwise colours are blended onto
-    /// the page. <paramref name="includeShared"/> also overrides the keys shared with the
-    /// app-level ice palette, which only the settings window itself should do.
-    /// </summary>
-    internal static void Apply(
+    internal static void ApplyApplicationDefaults(ResourceDictionary target, bool highContrast) =>
+        Apply(target, highContrast, dark: false, translucent: false, includeShared: false);
+
+    internal static void ApplyToWindow(ResourceDictionary target, bool highContrast, bool dark, bool translucent)
+    {
+        // Notify the window's dynamic resources once, after all its brushes are in place.
+        target.BeginInit();
+        try
+        {
+            Apply(target, highContrast, dark, translucent, includeShared: true);
+        }
+        finally
+        {
+            target.EndInit();
+        }
+    }
+
+    private static void Apply(
         ResourceDictionary target,
         bool highContrast,
         bool dark,
