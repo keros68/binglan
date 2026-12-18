@@ -174,6 +174,8 @@ GitHub Actions 工作流说明：
 
 顶栏选择「始终显示」时，在同一屏幕依次切换资源管理器、微信和浏览器，分别测试最大化和普通窗口。对照 `TopBar.Layout` 中的 `explorerFolder`、`reserved`、`visible`、`topmost` 和 `reason`，区分预留失效、窗口重叠、全屏避让和层级变化。
 
+在 125% 缩放下，从全屏游戏切回最大化的资源管理器，再打开文件夹右键菜单。窗口贴合当前工作区、上沿仅伸入系统边框宽度时，常显顶栏应保持可见（`reason=explorer-frame`）。切回全屏游戏或将普通窗口拖入顶栏时，顶栏应退让。
+
 ### 显示桌面与壁纸排查
 
 内部复现时，启用「本次运行录制详细诊断日志（重启自动关闭）」。`Desktop.Toggle` 记录 Dock 按钮或控制中心发起的显示桌面请求、系统调用耗时和回退结果。`Desktop.State` 记录桌面窗口类型、遮挡数量、层级和恢复动作。前台应用使枚举跳过或枚举未到达桌面时，遮挡和层级计数标为 `unknown`。每次重新开启详细日志后，首次桌面状态评估都会记录。详细录制时，Desktop.Layer 在组件回落后及下一次稳定检查时记录实际高于桌面的窗口数量。系统调用返回仅表示命令已返回，壁纸是否可见须单独观察。日志不记录窗口标题、壁纸路径或屏幕内容。
@@ -223,7 +225,7 @@ $preview = .\scripts\Start-Preview.ps1 | Where-Object { $_ -is [System.Diagnosti
 应用内更新以当前可执行文件同目录的卸载程序识别安装版。免安装版也可检查更新，从发布页下载 ZIP 后手动覆盖原目录。两种版本使用同一默认个人数据目录。
 
 ```powershell
-pwsh -NoProfile -File .\installer\build.ps1 -Version 1.6.4
+pwsh -NoProfile -File .\installer\build.ps1 -Version 1.6.5
 ```
 
 完整打包选项（含小安装包与轻量框架依赖便携包）、安装卸载行为与第三方依赖详见 [安装包说明](INSTALLER.md) 与 [NOTICE](../NOTICE.md)。

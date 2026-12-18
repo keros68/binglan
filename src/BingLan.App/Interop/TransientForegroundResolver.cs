@@ -8,7 +8,8 @@ internal readonly record struct BackingWindowContext(
     nint Handle,
     PixelRect Bounds,
     bool IsZoomed,
-    nint MonitorHandle);
+    nint MonitorHandle,
+    bool IsExplorerFolder);
 
 /// <summary>
 /// Resolves the underlying host application window when the live foreground is a transient
@@ -344,7 +345,8 @@ internal static class TransientForegroundResolver
             window,
             bounds,
             DockNativeMethods.IsZoomed(window),
-            DockNativeMethods.MonitorFromWindow(window, DockNativeMethods.MonitorDefaultToNearest));
+            DockNativeMethods.MonitorFromWindow(window, DockNativeMethods.MonitorDefaultToNearest),
+            ShellSurfaceWindows.IsExplorerFolder(className));
         return true;
     }
 

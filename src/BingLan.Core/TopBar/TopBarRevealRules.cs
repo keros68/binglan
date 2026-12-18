@@ -229,7 +229,8 @@ public static class TopBarReserveRules
     /// or a maximized window that ignored the work-area change).
     /// </summary>
     public static bool IsWindowCoveringReservedBar(
-        PixelRect foregroundBounds, PixelRect barBounds, DockEdge edge = DockEdge.Top)
+        PixelRect foregroundBounds, PixelRect barBounds, DockEdge edge = DockEdge.Top,
+        (PixelRect WorkArea, int FrameHeight)? maximizedExplorer = null)
     {
         if (!foregroundBounds.HasArea || !barBounds.HasArea)
         {
@@ -246,7 +247,19 @@ public static class TopBarReserveRules
             var intrusionTop = Math.Min(barBounds.Bottom - 1, barBounds.Top + SeamTolerancePixels);
             return foregroundBounds.Bottom > intrusionTop && foregroundBounds.Top < barBounds.Bottom;
         }
-        var intrusionBottom = Math.Max(barBounds.Top + 1, barBounds.Bottom - SeamTolerancePixels);
+        // Explorer can report a maximized frame extending above the reserved work area.
+        // Only tolerate a frame-sized seam when the other edges also fit that work area.
+        var tolerance = SeamTolerancePixels;
+        if (edge == DockEdge.Top && maximizedExplorer is { } explorer
+            && explorer.FrameHeight > tolerance && explorer.FrameHeight <= barBounds.Height / 2
+            && explorer.WorkArea.HasArea && explorer.WorkArea.Top == barBounds.Bottom
+            && Math.Abs((long)foregroundBounds.Left - explorer.WorkArea.Left) <= explorer.FrameHeight
+            && Math.Abs((long)foregroundBounds.Right - explorer.WorkArea.Right) <= explorer.FrameHeight
+            && Math.Abs((long)foregroundBounds.Bottom - explorer.WorkArea.Bottom) <= explorer.FrameHeight)
+        {
+            tolerance = explorer.FrameHeight;
+        }
+        var intrusionBottom = Math.Max(barBounds.Top + 1, barBounds.Bottom - tolerance);
         return foregroundBounds.Top < intrusionBottom && foregroundBounds.Bottom > barBounds.Top;
     }
 

@@ -35,6 +35,38 @@ internal static class CompatibilityRegressionTests
             "Explorer 重建后应重新注册一次，退出只释放一次");
     }
 
+    internal static void MaximizedExplorerFrame()
+    {
+        Check(ShellSurfaceWindows.IsExplorerFolder("CabinetWClass") && ShellSurfaceWindows.IsExplorerFolder("ExploreWClass")
+            && !ShellSurfaceWindows.IsExplorerFolder("WorkerW") && !ShellSurfaceWindows.IsExplorerFolder("#32770")
+            && !ShellSurfaceWindows.IsExplorerFolder("Chrome_WidgetWin_1"), "仅资源管理器文件夹窗口适用边框判断");
+        var strip = new PixelRect(0, 0, 2560, 34);
+        var work = new PixelRect(0, 34, 2560, 1440);
+        var folder = work with { Top = 25 };
+        Check(!TopBarReserveRules.IsWindowCoveringReservedBar(folder, strip, DockEdge.Top, (work, 9)),
+            "125% 缩放下，最大化资源管理器向上伸入的 9 像素边框不应压下常显顶栏");
+        Check(TopBarReserveRules.IsWindowCoveringReservedBar(folder, strip)
+            && TopBarReserveRules.IsWindowCoveringReservedBar(folder, strip, DockEdge.Top, (work, 8))
+            && TopBarReserveRules.IsWindowCoveringReservedBar(folder, strip, DockEdge.Top, (work, 0)),
+            "普通窗口、超出边框或无法确认边框时应继续退让");
+        Check(TopBarReserveRules.IsWindowCoveringReservedBar(folder, strip, DockEdge.Top, (work with { Top = 0 }, 9))
+            && TopBarReserveRules.IsWindowCoveringReservedBar(folder, strip, DockEdge.Top, (work with { Top = 48 }, 9))
+            && TopBarReserveRules.IsWindowCoveringReservedBar(folder with { Right = 1280 }, strip, DockEdge.Top, (work, 9)),
+            "预留失效或窗口未贴合工作区时不可忽略遮挡");
+        Check(TopBarReserveRules.IsWindowCoveringReservedBar(work with { Top = 0 }, strip, DockEdge.Top, (work, 9))
+            && TopBarReserveRules.IsWindowCoveringReservedBar(work with { Top = 1 }, strip, DockEdge.Top, (work, 48)),
+            "全屏覆盖或异常边框值不能掩盖实际遮挡");
+        var bottom = new PixelRect(0, 1406, 2560, 1440);
+        Check(TopBarReserveRules.IsWindowCoveringReservedBar(work with { Bottom = 1415 }, bottom, DockEdge.Bottom,
+            (work with { Bottom = 1406 }, 9)), "底部信息条沿用原有避让规则");
+        var external = new PixelRect(-3840, -560, 0, -512);
+        var desktop = new PixelRect(-3840, -512, 0, 1600);
+        var frame = new PixelRect(-3852, -524, 12, 1612);
+        Check(!TopBarReserveRules.IsWindowCoveringReservedBar(frame, external, DockEdge.Top, (desktop, 12))
+            && TopBarReserveRules.IsWindowCoveringReservedBar(frame with { Top = -525 }, external, DockEdge.Top, (desktop, 12)),
+            "负坐标副屏按本屏边框判定，超出一像素就退让");
+    }
+
     internal static void MonitorTransitions()
     {
         var browser = new TrackedWindow(10, 100, "browser", null, @"C:\Apps\Browser.exe", true, false)

@@ -178,13 +178,30 @@ public sealed partial class TopBarWindow
                     fullScreen);
             }
 
+            var explorerFrame = false;
+            bool CoversReservedBar(PixelRect windowBounds, bool maximizedFolderOnMonitor)
+            {
+                var overlaps = TopBarReserveRules.IsWindowCoveringReservedBar(windowBounds, bounds, BarEdge);
+                if (!overlaps || !maximizedFolderOnMonitor || BarEdge != DockEdge.Top || windowBounds.Top <= bounds.Top
+                    || MonitorCatalog.TryGetAreas(monitor.MonitorHandle) is not { } areas || areas.Bounds != monitor.Bounds)
+                {
+                    return overlaps;
+                }
+
+                overlaps = TopBarReserveRules.IsWindowCoveringReservedBar(windowBounds, bounds, BarEdge,
+                    (areas.WorkingArea, TopBarNativeMethods.GetResizeFrameHeight(monitor.Dpi)));
+                explorerFrame |= !overlaps;
+                return overlaps;
+            }
+
             // A reserved bar rides above normal windows and yields beneath a full-screen
             // app or any foreground window that still intrudes into the top strip
             // (such as a borderless, elevated, or user-dragged window).
             var foregroundOverlap = !nudgedAsynchronously && foreground
-                && TopBarReserveRules.IsWindowCoveringReservedBar(foregroundBounds, bounds, BarEdge);
+                && CoversReservedBar(foregroundBounds, explorerFolder && zoomed);
             var backingOverlap = !nudgedAsynchronously && hasBacking
-                && TopBarReserveRules.IsWindowCoveringReservedBar(backing.Bounds, bounds, BarEdge);
+                && CoversReservedBar(backing.Bounds, backing.IsExplorerFolder && backing.IsZoomed
+                    && backing.MonitorHandle != 0 && backing.MonitorHandle == monitor.MonitorHandle);
             var coveredByForeground = fullScreen || trueFullScreen || taskbarOverlaps || foregroundOverlap || backingOverlap;
             _appBar.SetFullScreenDetected(coveredByForeground);
             // A partially covered bar can still receive clicks on its exposed modules.
@@ -199,7 +216,7 @@ public sealed partial class TopBarWindow
             }
             TraceLayout(trueFullScreen ? "fullscreen" : fullScreen ? "monitor-cover"
                 : taskbarOverlaps ? "taskbar" : foregroundOverlap ? "foreground-overlap"
-                : backingOverlap ? "backing-overlap" : "reserved");
+                : backingOverlap ? "backing-overlap" : explorerFrame ? "explorer-frame" : "reserved");
             return;
         }
 
@@ -378,7 +395,7 @@ public sealed partial class TopBarWindow
         var className = new StringBuilder(64);
         DockNativeMethods.GetClassNameW(window, className, className.Capacity);
         var name = className.ToString();
-        explorerFolder = name is "CabinetWClass" or "ExploreWClass";
+        explorerFolder = ShellSurfaceWindows.IsExplorerFolder(name);
         if (ShellSurfaceWindows.IsShellSurface(name))
         {
             return false;

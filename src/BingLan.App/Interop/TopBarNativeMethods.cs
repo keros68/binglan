@@ -9,6 +9,23 @@ namespace BingLan.App.Interop;
 /// </summary>
 internal static class TopBarNativeMethods
 {
+    private const int SmCySizeFrame = 33;
+    private const int SmCxPaddedBorder = 92;
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    private static extern int GetSystemMetricsForDpi(int index, uint dpi);
+
+    internal static int GetResizeFrameHeight(uint dpi)
+    {
+        if (dpi == 0 || !OperatingSystem.IsWindowsVersionAtLeast(10, 0, 14393))
+        {
+            return 0;
+        }
+
+        var frame = GetSystemMetricsForDpi(SmCySizeFrame, dpi);
+        return frame > 0 ? frame + GetSystemMetricsForDpi(SmCxPaddedBorder, dpi) : 0;
+    }
+
     [StructLayout(LayoutKind.Sequential)]
     internal struct SystemPowerStatus
     {
