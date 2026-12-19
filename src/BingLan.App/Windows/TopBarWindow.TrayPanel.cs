@@ -29,12 +29,13 @@ public partial class TopBarWindow
     private nint _trayPreviousForeground;
     private bool HasOpenTrayPanel => _trayPanel is { IsVisible: true };
     private static bool NativeTrayVisible => TrayOverflowController.IsVisible || ClassicTrayOverflow.IsVisible;
-    internal static bool LeftClickOpensTrayPanel =>
-        TrayButtonRules.LeftClickSurface(CanShowTrayPanel, ClassicTrayOverflow.IsSupported) == TrayButtonSurface.TrayPanel;
+    internal static TrayButtonSurface PreferredTraySurface =>
+        TrayButtonRules.LeftClickSurface(CanShowTrayPanel, ClassicTrayOverflow.IsSupported);
+    internal static bool LeftClickOpensTrayPanel => CanShowTrayPanel;
 
     internal static void EnableTrayPanelWarmup()
     {
-        if (!LeftClickOpensTrayPanel)
+        if (PreferredTraySurface != TrayButtonSurface.TrayPanel)
         {
             return;
         }

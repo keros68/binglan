@@ -301,6 +301,22 @@ internal static partial class DockNativeMethods
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static extern bool PostMessageW(nint hwnd, uint message, nint wParam, nint lParam);
 
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool ScreenToClient(nint window, ref NativePoint point);
+
+    // Deliver one NM_RCLICK through the verified toolbar, without moving the pointer
+    // or sending input to the window covering the hidden notification area.
+    internal static bool RequestToolbarMenu(nint toolbar, int screenX, int screenY)
+    {
+        const uint wmRightButtonUp = 0x0205;
+        var point = new NativePoint { X = screenX, Y = screenY };
+        if (!ScreenToClient(toolbar, ref point)
+            || point.X is < 0 or > short.MaxValue || point.Y is < 0 or > short.MaxValue) return false;
+        return SendMessageTimeoutW(toolbar, wmRightButtonUp, 0, point.X | (point.Y << 16),
+            SmtoAbortIfHung, 500, out _) != 0;
+    }
+
     [DllImport("user32.dll", EntryPoint = "GetClassLongPtrW")]
     internal static extern nint GetClassLongPtr(nint hwnd, int index);
 

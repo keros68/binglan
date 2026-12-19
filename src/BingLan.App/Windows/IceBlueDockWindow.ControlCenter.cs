@@ -5,6 +5,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using BingLan.App.Dock;
 using BingLan.App.Interop;
@@ -155,6 +156,35 @@ public partial class IceBlueDockWindow
             };
             return [new CustomPopupPlacement(point, PopupPrimaryAxis.Horizontal)];
         });
+    }
+
+    // Classic toolbars supply names, not bitmaps. Reuse only unambiguous running
+    // Dock artwork for display. Button identity and activation stay with Explorer.
+    internal static TrayPanelEntry[] WithClassicTrayArtwork(TrayPanelEntry[] entries)
+    {
+        if (Application.Current is not { } app) return entries;
+        var images = new Dictionary<string, (string Key, BitmapSource? Image)>(StringComparer.OrdinalIgnoreCase);
+        foreach (var dock in app.Windows.OfType<IceBlueDockWindow>())
+        {
+            foreach (var item in dock._items)
+            {
+                if (!item.IsRunning || !dock._visuals.TryGetValue(item.Key, out var cached)
+                    || cached.Visual.Icon is not BitmapSource image) continue;
+                var label = dock.DisplayNameOf(item).Trim();
+                if (label.Length == 0) continue;
+                if (!images.TryGetValue(label, out var match)) images[label] = (item.Key, image);
+                else if (match.Key != item.Key) images[label] = (match.Key, null);
+            }
+        }
+        var result = entries;
+        for (var i = 0; i < entries.Length; i++)
+        {
+            var label = Core.TopBar.TrayArtworkMatchRules.FirstLine(entries[i].Name).Trim();
+            if (!images.TryGetValue(label, out var match) || match.Image is null) continue;
+            if (ReferenceEquals(result, entries)) result = entries.ToArray();
+            result[i] = entries[i] with { Thumbnail = match.Image };
+        }
+        return result;
     }
 
     /// <summary>

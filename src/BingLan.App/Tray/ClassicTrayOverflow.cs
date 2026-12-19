@@ -15,25 +15,30 @@ internal static class ClassicTrayOverflow
     private static TaskCompletionSource<ClassicTraySession?>? _toggle;
     private static ClassicTraySession? _owned;
 
-    internal static bool IsSupported
+    internal static bool IsSupported => TryGetToolbars(out _);
+
+    internal readonly record struct Toolbars(uint ExplorerPid, nint Pinned, nint Overflow);
+
+    internal static bool TryGetToolbars(out Toolbars bars)
     {
-        get
-        {
-            if (!OperatingSystem.IsWindowsVersionAtLeast(10)) return false;
-            // Probe on demand. Full-hide can make a valid toolbar invisible, and Explorer
-            // can recreate the entire hierarchy without restarting BingLan.
-            var tray = Native.FindWindowW("Shell_TrayWnd", null);
-            var pid = TaskbarFullHideWindows.PidOf(tray);
-            nint Child(nint parent, string name) => pid != 0 && BelongsToExplorer(parent, pid)
-                ? NativeMethods.FindWindowExW(parent, 0, name, null) : 0;
-            var notify = Child(tray, "TrayNotifyWnd");
-            var pinned = Child(Child(notify, "SysPager"), "ToolbarWindow32");
-            var overflow = Child(Native.FindWindowW("NotifyIconOverflowWindow", null), "ToolbarWindow32");
-            return TrayButtonRules.UseClassicTray(Environment.OSVersion.Version.Build,
-                TaskbarFullHideWindows.PidOf(DockNativeMethods.GetShellWindow()), pid,
-                TaskbarFullHideWindows.PidOf(pinned), TaskbarFullHideWindows.PidOf(overflow),
-                TaskbarFullHideWindows.PidOf(Native.FindWindowW("TopLevelWindowForOverflowXamlIsland", null)));
-        }
+        bars = default;
+        if (!OperatingSystem.IsWindowsVersionAtLeast(10)) return false;
+        // Full-hide can make a valid toolbar invisible. Explorer can recreate either
+        // toolbar without restarting, so resolve both from their parents on demand.
+        var tray = Native.FindWindowW("Shell_TrayWnd", null);
+        var pid = TaskbarFullHideWindows.PidOf(tray);
+        nint Child(nint parent, string name) => pid != 0 && BelongsToExplorer(parent, pid)
+            ? NativeMethods.FindWindowExW(parent, 0, name, null) : 0;
+        var notify = Child(tray, "TrayNotifyWnd");
+        var pinned = Child(Child(notify, "SysPager"), "ToolbarWindow32");
+        var overflow = Child(Native.FindWindowW("NotifyIconOverflowWindow", null), "ToolbarWindow32");
+        var pinnedPid = TaskbarFullHideWindows.PidOf(pinned);
+        var overflowPid = TaskbarFullHideWindows.PidOf(overflow);
+        if (!TrayButtonRules.UseClassicTray(Environment.OSVersion.Version.Build,
+                TaskbarFullHideWindows.PidOf(DockNativeMethods.GetShellWindow()), pid, pinnedPid, overflowPid,
+                TaskbarFullHideWindows.PidOf(Native.FindWindowW("TopLevelWindowForOverflowXamlIsland", null)))) return false;
+        bars = new Toolbars(pid, pinnedPid == pid ? pinned : 0, overflowPid == pid ? overflow : 0);
+        return true;
     }
 
     // The classic shell has no NotifyItemIcon XAML elements. Verify the app's registration

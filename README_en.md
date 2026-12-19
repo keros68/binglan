@@ -6,7 +6,7 @@
 
 **A messy desktop, tidy and good-looking in one click.** For Windows 11, free for personal use.
 
-[Website & Demo](https://binglan.win) · [Download v1.6.6](https://github.com/keros68/binglan/releases/tag/v1.6.6) · [User Guide (ZH)](docs/USER-GUIDE.md) · [Development (ZH)](docs/DEVELOPMENT.md) · [简体中文](README.md)
+[Website & Demo](https://binglan.win) · [Download v1.6.7](https://github.com/keros68/binglan/releases/tag/v1.6.7) · [User Guide (ZH)](docs/USER-GUIDE.md) · [Development (ZH)](docs/DEVELOPMENT.md) · [简体中文](README.md)
 
 </div>
 
@@ -30,7 +30,7 @@ BingLan Desktop (冰蓝桌面) is a .NET 10 / WPF app that provides desktop card
 - **To-dos & notes**: today's list and a 1–5-week lunar calendar with deadlines, linked files, and carry-over of unfinished items; copy a weekly report or export a date range.
 - **File groups**: Sort desktop files and apps by type. Collect all documents together or pick Word, Excel, PowerPoint, TXT, and PDF separately. Boxes can fold, dock to screen edges, or merge into stacked sections or tabs. They support image thumbnails and live folder views. Right-click to choose another app to open a file. You can hide native desktop icons. Only paths are recorded; originals are never moved.
 - **Dock & Overview Card**: pin apps and folders, see running state and window thumbnails, smart hide; an optional control center at either end of the Dock (WLAN, Bluetooth, live volume, brightness, shutdown timer, tray icons) and widgets (music, weather, date, CPU, network speed, time and date with optional seconds), off by default; the Overview Card (`Ctrl+Alt+F`) gathers app categories, favorite folders, and local search; an optional resident card keeps an app icon board on the desktop (off by default). On the Apps tab, use Manage to create, rename, reorder, delete, or restore categories. Right-click an app to change its category. For supported desktop apps pinned to the Dock, right-click the icon and choose Run as administrator to request elevation for that launch. Right-click the pinned Recycle Bin to empty it with Windows confirmation. Deleting a category leaves the apps, files, and shortcuts intact.
-- **Top bar & taskbar**: the top bar shows volume, battery, network, IME, peripheral battery, and optional now-playing information. The layout editor lets you show or hide the BingLan menu button on the left. The taskbar can be transparent, blurred, smart-hidden, or fully hidden. You can hide the top bar when desktop icons are visible. BingLan pauses full taskbar hiding during that time to keep the Windows tray accessible. On Windows 11 x64, the top bar, Dock, and Control Center share a tray panel that shows both pinned and hidden icons.
+- **Top bar & taskbar**: the top bar shows volume, battery, network, IME, peripheral battery, and optional now-playing information. The layout editor lets you show or hide the BingLan menu button on the left. The taskbar can be transparent, blurred, smart-hidden, or fully hidden. You can hide the top bar when desktop icons are visible. BingLan pauses full taskbar hiding during that time to keep the Windows tray accessible. On Windows 11 x64, the top bar and Dock Control Center share a tray panel for pinned and hidden apps. For the classic tray, BingLan lists available items by name. Choose **打开 Windows 托盘** to access any missing items.
 - **Window switching** lets each Dock show windows from its own monitor. An optional Recent Windows button previews up to six windows. The Dock restores WeChat, QQ, TIM, Feishu, WeCom and DingTalk from the tray. It opens the account with an alert, then falls back to the last account you used. If neither is clear, you can choose a tray icon. To start another instance, right-click the app icon and select **启动新实例** (Start new instance).
 - **Timer reminders** support check-ins and independent cycles of up to 30 days per reminder. Automatic starts are optional and respect quiet hours.
 - **Appearance & settings**: light glass, dark glass, and clear materials, frosted or translucent cards, the one-column Snow layout, a one-click author's look that can be undone, per-monitor layouts, theme export without personal data, and settings search (`Ctrl+F`).
@@ -48,7 +48,7 @@ See the [User Guide (Chinese)](docs/USER-GUIDE.md) for full details.
 ## Download & quick start
 
 - **Website**: **[binglan.win](https://binglan.win)** (direct mirror downloads for installer and portable builds).
-- **GitHub Releases**: [v1.6.6](https://github.com/keros68/binglan/releases/tag/v1.6.6) · [Installer](https://github.com/keros68/binglan/releases/download/v1.6.6/BingLan-Setup-1.6.6.exe) · [Portable](https://github.com/keros68/binglan/releases/download/v1.6.6/BingLan-1.6.6-portable.zip) · [Online installer](https://github.com/keros68/binglan/releases/download/v1.6.6/BingLan-OnlineSetup-1.6.6.exe) · `SHA256SUMS.txt`
+- **GitHub Releases**: [v1.6.7](https://github.com/keros68/binglan/releases/tag/v1.6.7) · [Installer](https://github.com/keros68/binglan/releases/download/v1.6.7/BingLan-Setup-1.6.7.exe) · [Portable](https://github.com/keros68/binglan/releases/download/v1.6.7/BingLan-1.6.7-portable.zip) · [Online installer](https://github.com/keros68/binglan/releases/download/v1.6.7/BingLan-OnlineSetup-1.6.7.exe) · `SHA256SUMS.txt`
 
 1. **Install or extract**: the installer installs per-user without admin rights; the portable ZIP runs directly via `BingLan.exe`. Both bundle the .NET runtime and are not code-signed yet, so Windows prompts on first run. From 1.2.0 there is also a small online installer, `BingLan-OnlineSetup-x.y.z.exe` (no bundled .NET runtime): if the .NET 10 Desktop Runtime is missing, it downloads it from Microsoft and asks once for administrator rights to install it.
 2. **Configure**: on first launch, a short guide sets the desktop scheme, card material, and weather city; open Settings later from the tray icon or any card's right-click menu.
@@ -70,7 +70,7 @@ Requires the .NET 10 SDK and PowerShell 7; packaging also needs Inno Setup 6 and
 ```powershell
 dotnet build .\BingLan.slnx -c Release
 dotnet run --project .\tests\BingLan.SmokeTests\BingLan.SmokeTests.csproj -c Release
-pwsh -NoProfile -File .\installer\build.ps1 -Version 1.6.6
+pwsh -NoProfile -File .\installer\build.ps1 -Version 1.6.7
 ```
 
 See [Development notes (Chinese)](docs/DEVELOPMENT.md) and [Installer guide (Chinese)](docs/INSTALLER.md) for details.

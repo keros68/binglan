@@ -7,7 +7,10 @@ using Microsoft.Win32.SafeHandles;
 
 namespace BingLan.App.Tray;
 
-internal readonly record struct TrayIdentity(uint ExplorerProcessId, string RuntimeId);
+internal readonly record struct TrayIdentity(uint ExplorerProcessId, string RuntimeId)
+{
+    internal bool IsClassic => RuntimeId.StartsWith("classic:", StringComparison.Ordinal);
+}
 internal sealed record TrayEntry(string Key, string Name, string Source, uint ExplorerProcessId,
     AutomationElement? Element, TrayRegisteredIcon? Registration = null)
 {
@@ -29,11 +32,11 @@ internal sealed record TrayReport(string Windows, int SessionId, bool Interactiv
 internal sealed record TrayRead(TrayReport Report, TrayEntry[] Entries, uint ExplorerProcessId);
 internal sealed record TraySnapshot(uint ExplorerProcessId, TrayPanelEntry[] Entries, bool HasReadableOverflow = false,
     bool HasOverflowReadError = false, string[]? PendingRegistrationKeys = null, bool HasUnresolvedOverflowArtwork = false,
-    int RegisteredIconCount = 0)
+    int RegisteredIconCount = 0, bool IsClassic = false)
 {
     internal bool HasRegistrationShortfall => RegisteredIconCount > Entries.Length;
     internal bool NeedsHiddenIcons => !HasReadableOverflow || HasRegistrationShortfall;
-    internal bool ShouldCheckHiddenIcons => NeedsHiddenIcons || PendingRegistrationKeys is { Length: > 0 };
+    internal bool ShouldCheckHiddenIcons => !IsClassic && (NeedsHiddenIcons || PendingRegistrationKeys is { Length: > 0 });
 
     // A persistent missing thumbnail should not prompt on every open after a manual load.
     internal string[] HiddenIconKeys() => !ShouldCheckHiddenIcons && HasUnresolvedOverflowArtwork
@@ -77,7 +80,13 @@ internal sealed class TraySnapshotCache(Func<uint> readExplorerProcessId, Func<T
                     ReadCurrentCache();
                     if (snapshot is null || snapshot.ExplorerProcessId == 0
                         || snapshot.ExplorerProcessId != readExplorerProcessId()) return null;
-                    _cached = snapshot;
+                    if (snapshot.IsClassic)
+                    {
+                        // Classic toolbar slots can be reassigned while the panel is closed.
+                        _read = null;
+                        _cached = null;
+                    }
+                    else _cached = snapshot;
                     return snapshot;
                 }
             });
@@ -94,7 +103,7 @@ internal sealed class TraySnapshotCache(Func<uint> readExplorerProcessId, Func<T
 internal static class TrayReader
 {
     internal static readonly TimeSpan OperationTimeout = TimeSpan.FromSeconds(8);
-    private const int MaximumSnapshotEntries = 128;
+    internal const int MaximumSnapshotEntries = 128;
     private const int MaximumThumbnailDimension = 64;
     private static readonly TraySnapshotCache SnapshotCache = new(ReadExplorerProcessId, ReadSnapshot);
     private static readonly object OverflowCaptureGate = new();
@@ -582,6 +591,14 @@ internal static class TrayReader
             try
             {
                 if (token.IsCancellationRequested || !IsCurrentExplorer(identity.ExplorerProcessId)) return "element-unavailable";
+                if (identity.IsClassic)
+                {
+                    if (displayedEntry?.Identity != identity || verify is not null) return "element-unavailable";
+                    string InvokeClassic() => ClassicTrayPanel.Invoke(displayedEntry, contextMenu, token);
+                    if (!contextMenu) return InvokeClassic();
+                    Services.ShellLauncher.AllowLaunchedForeground();
+                    return await TrayContextMenuPlacement.InvokeAsync(null, menuAnchor, InvokeClassic, token);
+                }
                 var currentEntries = Read().Entries;
                 var fresh = currentEntries.SingleOrDefault(entry => entry.Identity == identity);
                 if (fresh is null || token.IsCancellationRequested) return "element-unavailable";

@@ -3,7 +3,8 @@ namespace BingLan.Core.TopBar;
 public enum TrayButtonSurface
 {
     NativeOverflow,
-    TrayPanel
+    TrayPanel,
+    ClassicPanel
 }
 
 public static class TrayButtonRules
@@ -24,11 +25,7 @@ public static class TrayButtonRules
         || (shellPid != 0 && taskbarPid == shellPid && xamlOverflowPid != shellPid
             && (pinnedToolbarPid == shellPid || overflowToolbarPid == shellPid));
 
-    /// <summary>
-    /// Only the BingLan panel can show pinned and overflow icons together.
-    /// </summary>
     public static TrayButtonSurface LeftClickSurface(bool canShowTrayPanel, bool classicTray) =>
-        canShowTrayPanel && !classicTray
-            ? TrayButtonSurface.TrayPanel
-            : TrayButtonSurface.NativeOverflow;
+        !canShowTrayPanel ? TrayButtonSurface.NativeOverflow
+            : classicTray ? TrayButtonSurface.ClassicPanel : TrayButtonSurface.TrayPanel;
 }

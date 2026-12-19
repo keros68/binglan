@@ -1,0 +1,108 @@
+using System.Windows;
+using System.Windows.Automation;
+using BingLan.App.Services;
+using BingLan.App.Taskbar;
+using BingLan.Core.TopBar;
+using static BingLan.App.Tray.ClassicTrayOverflow;
+
+namespace BingLan.App.Tray;
+
+/// <summary>Read the existing notification toolbars without expanding or enabling the taskbar.</summary>
+internal static class ClassicTrayPanel
+{
+    private readonly record struct Button(TrayIdentity Identity, string Name, Rect Bounds);
+    private static readonly TraySnapshotCache Reader = new(TrayReader.ReadExplorerProcessId, Read);
+
+    internal static Task<TraySnapshot?> ReadAsync() => Reader.ReadAsync(refresh: true);
+
+    private static TraySnapshot? Read()
+    {
+        if (!TryGetToolbars(out var bars)) return null;
+        var pid = bars.ExplorerPid;
+        if (pid == 0 || TaskbarFullHideWindows.ReadExplorerStart(pid) is not { } started) return null;
+        var entries = new List<TrayPanelEntry>();
+        void Append(nint toolbar, string source)
+        {
+            if (toolbar == 0) return;
+            try
+            {
+                foreach (var button in ReadButtons(toolbar, pid, started))
+                {
+                    if (entries.Count == TrayReader.MaximumSnapshotEntries) break;
+                    entries.Add(new TrayPanelEntry(button.Identity, button.Name, source, null));
+                }
+            }
+            catch (Exception error) when (IsProviderFailure(error))
+            {
+                RuntimeDiagnostics.RecordDetail("Tray", $"classic=true area={source} error={error.GetType().Name}");
+            }
+        }
+
+        Append(bars.Pinned, "taskbar");
+        var pinned = entries.Count;
+        Append(bars.Overflow, "existing-overflow");
+        if (!TryGetToolbars(out var current) || current != bars
+            || TaskbarFullHideWindows.ReadExplorerStart(pid) != started) return null;
+        RuntimeDiagnostics.RecordDetail("Tray",
+            $"classic=true surface=panel pinned={pinned} overflow={entries.Count - pinned} overflowToolbar={bars.Overflow != 0}");
+        return new TraySnapshot(pid, entries.ToArray(), HasReadableOverflow: entries.Count > pinned, IsClassic: true);
+    }
+
+    // A Win32 toolbar can expose either buttons or menu items. Its runtime IDs can
+    // follow positions as icons move, so include the command and Explorer lifetime.
+    private static IEnumerable<Button> ReadButtons(nint toolbar, uint pid, long started)
+    {
+        if (toolbar == 0 || TaskbarFullHideWindows.PidOf(toolbar) != pid
+            || Native.ClassName(toolbar) != "ToolbarWindow32") yield break;
+        var root = AutomationElement.FromHandle(toolbar);
+        var request = new CacheRequest { AutomationElementMode = AutomationElementMode.None };
+        request.Add(AutomationElement.ProcessIdProperty);
+        request.Add(AutomationElement.ControlTypeProperty);
+        request.Add(AutomationElement.IsEnabledProperty);
+        request.Add(AutomationElement.AutomationIdProperty);
+        request.Add(AutomationElement.NameProperty);
+        request.Add(AutomationElement.BoundingRectangleProperty);
+        AutomationElementCollection children;
+        using (request.Activate()) children = root.FindAll(TreeScope.Children, System.Windows.Automation.Condition.TrueCondition);
+        for (var i = 0; i < Math.Min(children.Count, TrayReader.MaximumSnapshotEntries); i++)
+        {
+            var item = children[i].Cached;
+            if (item.ProcessId != pid || !item.IsEnabled
+                || (item.ControlType != ControlType.Button && item.ControlType != ControlType.MenuItem)) continue;
+            var name = item.Name;
+            var command = item.AutomationId;
+            if (string.IsNullOrWhiteSpace(name) || name.Length > 4096
+                || string.IsNullOrEmpty(command) || command.Length > 256
+                || TrayAccessibleFilterRules.IsOverflowChevronName(name)) continue;
+            yield return new Button(new TrayIdentity(pid, $"classic:{started}:{toolbar:X}:{i}:{command}"),
+                name, item.BoundingRectangle);
+        }
+    }
+
+    internal static string Invoke(TrayPanelEntry displayed, bool contextMenu, CancellationToken token)
+    {
+        const string stale = "element-unavailable";
+        var pid = displayed.Identity.ExplorerProcessId;
+        if (token.IsCancellationRequested || !TryGetToolbars(out var bars) || bars.ExplorerPid != pid
+            || TaskbarFullHideWindows.ReadExplorerStart(pid) is not { } started) return stale;
+        var toolbar = displayed.Source == "taskbar" ? bars.Pinned : bars.Overflow;
+        var dpi = TrayIconArtwork.SetThreadDpiAwarenessContext(-4);
+        try
+        {
+            foreach (var button in ReadButtons(toolbar, pid, started))
+            {
+                if (button.Identity != displayed.Identity) continue;
+                if (button.Name != displayed.Name || !TryGetToolbars(out var current) || current != bars
+                    || TaskbarFullHideWindows.ReadExplorerStart(pid) != started) return stale;
+                return TrayAccessibleIcons.InvokeClassicButton(toolbar, pid, button.Name, button.Bounds, contextMenu, token);
+            }
+            return stale;
+        }
+        catch (Exception error) when (IsProviderFailure(error)) { return "invoke-unavailable"; }
+        finally { if (dpi != 0) TrayIconArtwork.SetThreadDpiAwarenessContext(dpi); }
+    }
+
+    private static bool IsProviderFailure(Exception error) => error is ElementNotAvailableException
+        or NotSupportedException or System.ComponentModel.Win32Exception
+        || TrayAccessibleIcons.IsRecoverableAccessibilityFailure(error);
+}

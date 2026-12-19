@@ -526,6 +526,18 @@ internal static class TrayOverflowExperimentTests
             Assert(buttons.Length == entries.Length && buttons.All(button => button.Visibility == Visibility.Visible)
                 && buttons.Select(AutomationProperties.GetName).SequenceEqual(entries.Select(entry => entry.Name)),
                 "托盘应按快照顺序直接显示常显区和折叠区的全部图标，每个图标对应一个按钮");
+
+            var classic = new TrayPanelEntry[]
+            {
+                new(new TrayIdentity(1, "classic:1:10:0:Item 1"), "微信（工作）", "taskbar", null),
+                new(new TrayIdentity(1, "classic:1:20:0:Item 1"), "微信（个人）", "existing-overflow", null)
+            };
+            panel.ShowEntries(classic);
+            Assert(panel.Entries.Children.Cast<Button>().Select(AutomationProperties.GetName)
+                    .SequenceEqual(classic.Select(entry => entry.Name))
+                && panel.NativeTrayLink.Visibility == Visibility.Visible && nativeOpens == 1
+                && panel.RetryHiddenIconsLink.Visibility == Visibility.Collapsed,
+                "两处传统工具栏的同编号项目应分开呈现，仅在用户选择时打开原生托盘");
         }
         finally { panel.Close(); }
     }

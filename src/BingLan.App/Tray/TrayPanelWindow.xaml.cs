@@ -174,7 +174,8 @@ internal sealed partial class TrayPanelWindow : Window
         var readNeedsHelp = !_refreshing && (_readMessage is not null || _shown is { Length: 0 });
         RetryHiddenIconsLink.Visibility = !_refreshing && _offerHiddenIconRetry && LoadHiddenIconsAsync is not null
             ? Visibility.Visible : Visibility.Collapsed;
-        NativeTrayLink.Visibility = OpenWindowsTray is not null && (readNeedsHelp || _offerNativeTrayAfterAction)
+        NativeTrayLink.Visibility = OpenWindowsTray is not null
+            && (readNeedsHelp || _offerNativeTrayAfterAction || _shown is [{ Identity.IsClassic: true }, ..])
             ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -186,25 +187,29 @@ internal sealed partial class TrayPanelWindow : Window
         try
         {
             var token = _lifetime.Token;
-            var refresh = TrayReader.ReadSnapshotAsync().WaitAsync(TrayReader.OperationTimeout, token);
+            var classic = Windows.TopBarWindow.PreferredTraySurface == Core.TopBar.TrayButtonSurface.ClassicPanel;
+            var refresh = (classic ? ClassicTrayPanel.ReadAsync() : TrayReader.ReadSnapshotAsync())
+                .WaitAsync(TrayReader.OperationTimeout, token);
             // The background read can complete between SourceInitialized and Loaded.
-            ShowCachedEntries();
+            if (!classic) ShowCachedEntries();
             _readMessage = null;
             UpdateStatus();
             if (_shown is null && !refresh.IsCompleted
                 && await Task.WhenAny(refresh, Task.Delay(LoadingPromptDelay, _lifetime.Token)) != refresh && !_closed)
             {
-                ShowCachedEntries();
+                if (!classic) ShowCachedEntries();
                 _readMessage = _shown is null ? "正在读取…" : null;
                 UpdateStatus();
             }
 
             var snapshot = await refresh;
             if (_closed) return false;
-            if (snapshot?.HasReadableOverflow == true) _offerHiddenIconRetry = false;
+            if (classic || snapshot?.HasReadableOverflow == true) _offerHiddenIconRetry = false;
             else if (snapshot?.HasOverflowReadError == true) _offerHiddenIconRetry = true;
-            ShowEntries(snapshot?.Entries);
-            if (checkHiddenIcons && snapshot is not null
+            ShowEntries(snapshot is { IsClassic: true, Entries.Length: > 0 }
+                ? Windows.IceBlueDockWindow.WithClassicTrayArtwork(snapshot.Entries)
+                : snapshot?.Entries);
+            if (!classic && checkHiddenIcons && snapshot is not null
                 && (snapshot.ShouldCheckHiddenIcons || snapshot.HasUnresolvedOverflowArtwork)
                 && LoadHiddenIconsAsync is { } load)
             {
@@ -557,7 +562,7 @@ internal sealed partial class TrayPanelWindow : Window
             button.ToolTip = tooltipText;
         }
         AutomationProperties.SetName(button, hasAttention ? $"{label}（有新消息提醒）" : label);
-        UIElement visual;
+        UIElement? visual = null;
         var image = entry.Thumbnail;
         if (image is null && name == "冰蓝桌面") image = (BitmapSource)FindResource("BingLanMark");
         if (image is not null)
@@ -574,7 +579,23 @@ internal sealed partial class TrayPanelWindow : Window
         {
             visual = new TextBlock { Text = glyph, FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 19 };
         }
-        else
+        if (entry.Identity.IsClassic)
+        {
+            button.Width = 104;
+            var content = new StackPanel { Orientation = Orientation.Horizontal };
+            if (visual is not null) content.Children.Add(visual);
+            content.Children.Add(new TextBlock
+            {
+                Text = Core.TopBar.TrayArtworkMatchRules.FirstLine(name),
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(visual is null ? 0 : 5, 0, 0, 0),
+                MaxWidth = visual is null ? 90 : 63,
+                FontSize = 12,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            });
+            visual = content;
+        }
+        else if (visual is null)
         {
             var initial = new TextBlock { Text = StringInfo.GetNextTextElement(name),
                 FontSize = 12, FontWeight = FontWeights.SemiBold,
@@ -586,7 +607,7 @@ internal sealed partial class TrayPanelWindow : Window
 
         if (hasAttention)
         {
-            var host = new Grid { Width = 26, Height = 26 };
+            var host = new Grid { Width = entry.Identity.IsClassic ? 96 : 26, Height = 26 };
             if (visual is FrameworkElement fe)
             {
                 fe.HorizontalAlignment = HorizontalAlignment.Center;
@@ -689,7 +710,7 @@ internal sealed partial class TrayPanelWindow : Window
             // A missing element or pattern has done no work. First retry with taskbar input
             // enabled silently (keeping a fully hidden taskbar off screen); only reveal the
             // taskbar window if the silent retry still cannot invoke the item.
-            if (!_closed && result is ("element-unavailable" or "invoke-unavailable"))
+            if (!_closed && !identity.IsClassic && result is ("element-unavailable" or "invoke-unavailable"))
             {
                 using (var hiddenInput = await Services.ShellSurfaceService.PrepareHiddenTaskbarInputAsync())
                 {

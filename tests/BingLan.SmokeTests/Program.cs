@@ -2661,9 +2661,9 @@ static void TestTrayOverflowBootstrap()
 static void TestTrayButtonRules()
 {
     Assert(TrayButtonRules.UseClassicTray(22000, 42, 42, 42, 0, 0),
-        "Win11 21H2 常显区使用传统工具栏时应走原生托盘，折叠区无需事先展开");
+        "Win11 21H2 常显区可以识别传统工具栏，折叠区无需事先展开");
     Assert(TrayButtonRules.UseClassicTray(22621, 42, 42, 0, 42, 0),
-        "仅折叠区能确认传统工具栏时仍可使用原生托盘");
+        "仅折叠区能确认传统工具栏时仍可识别");
     Assert(!TrayButtonRules.UseClassicTray(22000, 42, 42, 0, 0, 0)
         && !TrayButtonRules.UseClassicTray(26300, 42, 42, 0, 0, 42)
         && !TrayButtonRules.UseClassicTray(22621, 42, 42, 42, 0, 42),
@@ -2675,9 +2675,12 @@ static void TestTrayButtonRules()
         "Win11 资源管理器重启或其他进程的同名控件不能触发切换，Win10 保留原生入口");
     Assert(TrayButtonRules.LeftClickSurface(canShowTrayPanel: true, classicTray: false) == TrayButtonSurface.TrayPanel,
         "支持冰蓝面板时，左键统一显示常显和隐藏图标");
+    Assert(TrayButtonRules.LeftClickSurface(canShowTrayPanel: true,
+        classicTray: TrayButtonRules.UseClassicTray(22000, 42, 42, 42, 42, 0)) == TrayButtonSurface.ClassicPanel,
+        "Win11 x64 传统托盘的左键入口也应打开冰蓝面板");
     Assert(TrayButtonRules.LeftClickSurface(canShowTrayPanel: false, classicTray: false) == TrayButtonSurface.NativeOverflow
-        && TrayButtonRules.LeftClickSurface(canShowTrayPanel: true, classicTray: true) == TrayButtonSurface.NativeOverflow,
-        "传统托盘或不支持冰蓝面板时，左键走原生折叠区");
+        && TrayButtonRules.LeftClickSurface(canShowTrayPanel: false, classicTray: true) == TrayButtonSurface.NativeOverflow,
+        "Win10 和不支持冰蓝面板的架构仍走原生入口");
 }
 
 static void TestTrayArtworkMatching()

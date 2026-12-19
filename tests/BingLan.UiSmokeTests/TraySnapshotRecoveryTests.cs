@@ -137,6 +137,15 @@ internal static class TraySnapshotRecoveryTests
             && cache.CachedSnapshot is { Length: 0 }, "完整空快照应替换缓存并清除旧身份");
         explorer++;
         Check(cache.CachedSnapshot is null, "空快照同样必须按 Explorer 身份失效");
+
+        var classic = Entries(explorer, "classic:1:10:0:Item 1");
+        next = new TraySnapshot(explorer, classic, IsClassic: true);
+        Check(!next.ShouldCheckHiddenIcons && ReferenceEquals(Result(cache.ReadAsync(refresh: true)), classic)
+            && cache.CachedSnapshot is null, "传统托盘只读本次按钮，不触发 XAML 折叠区加载或保留位置缓存");
+        recovered = Entries(explorer, "classic:1:10:0:Item 2");
+        next = new TraySnapshot(explorer, recovered, IsClassic: true);
+        Check(ReferenceEquals(Result(cache.ReadAsync(refresh: false)), recovered) && cache.CachedSnapshot is null,
+            "传统工具栏关闭后位置可复用，重新打开必须重读");
     }
 
     private static void ExplorerReplacement()

@@ -12,6 +12,7 @@ internal static class TrayAccessibleIcons
     private const uint ClientObject = 0xFFFFFFFC;
     private const int Self = 0;
     private const int PushButtonRole = 0x2B;
+    private const int MenuItemRole = 0x0C;
     private const int Unavailable = 0x1;
     private const string InputSiteClass = "Windows.UI.Input.InputSite.WindowClass";
     private static readonly Guid AccessibleInterface = new("618736E0-3C3D-11CF-810C-00AA00389B71");
@@ -139,6 +140,43 @@ internal static class TrayAccessibleIcons
         }
         catch (Exception exception) when (IsRecoverableAccessibilityFailure(exception)) { return "element-unavailable"; }
         finally { if (dpi != 0) TrayIconArtwork.SetThreadDpiAwarenessContext(dpi); }
+    }
+
+    // The toolbar exposes simple, one-based MSAA children even when its parent is
+    // hidden. Match the live UIA slot before asking that child for its default action.
+    internal static string InvokeClassicButton(nint toolbar, uint explorerPid, string name, Rect slot,
+        bool contextMenu, CancellationToken token)
+    {
+        const string stale = "element-unavailable";
+        if (token.IsCancellationRequested || slot.IsEmpty || slot.Width <= 0 || slot.Height <= 0
+            || Native.GetWindowThreadProcessId(toolbar, out var pid) == 0 || pid != explorerPid
+            || Native.ClassName(toolbar) != "ToolbarWindow32") return stale;
+        var iid = AccessibleInterface;
+        if (GetAccessibleClient(toolbar, ClientObject, ref iid, out var client) != 0 || client is null) return stale;
+        object? hit = null;
+        try
+        {
+            var point = Center(slot);
+            hit = client.accHitTest((int)point.X, (int)point.Y);
+            if (hit is not int child || child <= 0 || child > client.accChildCount
+                || client.get_accRole(child) is not (PushButtonRole or MenuItemRole)
+                || client.get_accState(child) is not int state || (state & Unavailable) != 0
+                || client.get_accName(child) != name) return stale;
+            client.accLocation(out var x, out var y, out var w, out var h, child);
+            if (!TrayAccessibleFilterRules.MatchesSameSlot(ToIconBounds(slot), new TrayIconBounds(x, y, w, h))
+                || Native.GetWindowThreadProcessId(toolbar, out pid) == 0 || pid != explorerPid) return stale;
+            token.ThrowIfCancellationRequested();
+            if (contextMenu)
+                return Interop.DockNativeMethods.RequestToolbarMenu(toolbar, (int)point.X, (int)point.Y)
+                    ? "context-requested" : "context-unconfirmed";
+            client.accDoDefaultAction(child);
+            return "invoked";
+        }
+        finally
+        {
+            if (hit is not null && Marshal.IsComObject(hit)) Marshal.ReleaseComObject(hit);
+            Marshal.ReleaseComObject(client);
+        }
     }
 
     private static bool TryOpenClient(nint tray, uint explorerPid,
