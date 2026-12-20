@@ -489,12 +489,12 @@ internal static class DockShortcuts
 
     [ComImport]
     [Guid("00021401-0000-0000-C000-000000000046")]
-    private sealed class ShellLink;
+    internal sealed class ShellLink;
 
     [ComImport]
     [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     [Guid("000214F9-0000-0000-C000-000000000046")]
-    private interface IShellLinkW
+    internal interface IShellLinkW
     {
         void GetPath([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszFile, int cch, nint pfd, uint fFlags);
         void GetIDList(out nint ppidl);

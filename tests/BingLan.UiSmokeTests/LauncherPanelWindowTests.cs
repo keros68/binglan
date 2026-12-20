@@ -1,5 +1,7 @@
 ﻿using System.IO;
 using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.ComTypes;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -367,32 +369,6 @@ internal static class LauncherPanelWindowTests
         var brokenShortcut = Path.Combine(directory, "broken.lnk");
         var document = Path.Combine(directory, "document.txt");
         var damaged = Path.Combine(directory, "damaged.lnk");
-        File.WriteAllText(document, "original document");
-        File.WriteAllText(damaged, "invalid shortcut");
-        object shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell")!)!;
-        try
-        {
-            foreach (var path in new[] { shortcut, secondShortcut, brokenShortcut })
-            {
-                object link = ((dynamic)shell).CreateShortcut(path);
-                try
-                {
-                    dynamic value = link;
-                    value.TargetPath = path == brokenShortcut ? missingTarget : executable;
-                    value.Arguments = "--profile MixedCase";
-                    value.WorkingDirectory = Path.GetDirectoryName(path);
-                    value.Save();
-                }
-                finally
-                {
-                    System.Runtime.InteropServices.Marshal.FinalReleaseComObject(link);
-                }
-            }
-        }
-        finally
-        {
-            System.Runtime.InteropServices.Marshal.FinalReleaseComObject(shell);
-        }
         var group = new LauncherGroupState { Name = "绿色软件" };
         var groups = new List<LauncherGroupState> { group };
         var saves = 0;
@@ -411,6 +387,13 @@ internal static class LauncherPanelWindowTests
         }
         try
         {
+            File.WriteAllText(document, "original document");
+            File.WriteAllText(damaged, "invalid shortcut");
+            File.Copy(executable, missingTarget);
+            CreateGroupShortcut(shortcut, executable);
+            CreateGroupShortcut(secondShortcut, executable);
+            CreateGroupShortcut(brokenShortcut, missingTarget);
+            File.Delete(missingTarget);
             show(panel);
             until(() => Require<Button>(panel, "AddGroupApplicationButton").IsVisible, "选中分组应显示添加应用入口");
             Add(executable);
@@ -463,6 +446,24 @@ internal static class LauncherPanelWindowTests
         {
             panel.Close();
             Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    private static void CreateGroupShortcut(string path, string target)
+    {
+        // Preserve Unicode paths even when the runner's ANSI code page cannot represent them.
+        object link = new DockShortcuts.ShellLink();
+        try
+        {
+            var shortcut = (DockShortcuts.IShellLinkW)link;
+            shortcut.SetPath(target);
+            shortcut.SetArguments("--profile MixedCase");
+            shortcut.SetWorkingDirectory(Path.GetDirectoryName(path)!);
+            ((IPersistFile)link).Save(path, true);
+        }
+        finally
+        {
+            Marshal.FinalReleaseComObject(link);
         }
     }
 
