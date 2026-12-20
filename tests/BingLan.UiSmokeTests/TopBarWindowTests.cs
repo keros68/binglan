@@ -929,6 +929,11 @@ internal static class TopBarWindowTests
             state.InkMode = TopBarInkMode.Auto;
             bar.RefreshAppearance();
             Assert(sampling.IsEnabled, "清透顶栏切回自动后应恢复采样");
+            bar.Hide();
+            Assert(!sampling.IsEnabled, "隐藏顶栏应停止背景采样");
+            bar.Show();
+            Assert(sampling.IsEnabled && sampling.Interval == TimeSpan.FromMilliseconds(
+                BarAdaptiveInkRules.BackdropSampleInitialIntervalMs), "重新显示顶栏应立即恢复初始采样频率");
             state.SurfaceOpacity = 0.84d;
             bar.RefreshAppearance();
             Assert(bar.IsAcrylicSurface, "提高不透明度后应自动恢复磨砂");
@@ -1702,6 +1707,7 @@ internal static class TopBarWindowTests
     {
         var state = BarState();
         state.VisibilityMode = TopBarVisibilityMode.SmartHide;
+        state.InkMode = TopBarInkMode.Dark;
         state.SearchInline = true;
         using var sampler = new WindowsPerformanceSamplingService();
         var bar = new TopBarWindow(state, new DesktopStyleState(), new FakeEnvironment(), sampler);
@@ -1709,6 +1715,8 @@ internal static class TopBarWindowTests
         {
             AccessibilityThemeManager.SetHighContrastForTesting(true);
             show(bar);
+            Assert((bar.Resources["TopBarInkBrush"] as SolidColorBrush)?.Color == SystemColors.WindowTextColor
+                && bar.InkShadow is null, "高对比度应优先使用系统文字色，不叠加固定字色或阴影");
 
             Invoke(bar.SearchEntryButton!);
             Assert(WaitUntil(pump, () => bar.SearchPopup?.IsVisible == true),

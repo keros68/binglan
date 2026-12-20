@@ -8686,6 +8686,14 @@ internal static class Program
                     && Require<RadioButton>(window, "LauncherFollowLookRadio").IsVisible,
                 "搜“总览卡透明”应直达冰蓝总览子页的外观分组");
 
+            window.OpenSearchResult(window.SearchSettings("顶栏字色").First());
+            Pump();
+            Assert(Require<RadioButton>(window, "TopBarAdvancedTabRadio").IsChecked == true
+                    && Require<RadioButton>(window, "TopBarAutoInkRadio").IsVisible
+                    && Require<RadioButton>(window, "TopBarWhiteInkRadio").IsVisible
+                    && Require<RadioButton>(window, "TopBarDarkInkRadio").IsVisible,
+                "搜“顶栏字色”应直达外观与高度，并显示自动和两种固定字色");
+
             window.OpenSearchResult(window.SearchSettings("备份").First());
             Pump();
             Assert(Require<FrameworkElement>(window, "GeneralPage").IsVisible
