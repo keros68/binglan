@@ -216,7 +216,7 @@ public sealed class WindowsPerformanceSamplingService : IPerformanceSamplingServ
 
             if (PerformanceNativeMethods.PdhAddEnglishCounterW(
                     query,
-                    PerformanceNativeMethods.ProcessorUtilityCounterPath,
+                    PerformanceNativeMethods.ProcessorTimeCounterPath,
                     0,
                     out var counter) != PerformanceNativeMethods.PdhStatusSuccess
                 || counter == 0)
@@ -225,8 +225,7 @@ public sealed class WindowsPerformanceSamplingService : IPerformanceSamplingServ
                 return;
             }
 
-            // First sample establishes the baseline for the rate counter so the first timer
-            // tick returns a formatted % Processor Utility value matching Task Manager.
+            // The rate counter needs a baseline before the first timer tick.
             if (PerformanceNativeMethods.PdhCollectQueryData(query) != PerformanceNativeMethods.PdhStatusSuccess)
             {
                 _ = PerformanceNativeMethods.PdhCloseQuery(query);
@@ -308,11 +307,12 @@ public sealed class WindowsPerformanceSamplingService : IPerformanceSamplingServ
                 if (PerformanceNativeMethods.PdhCollectQueryData(_pdhQuery) == PerformanceNativeMethods.PdhStatusSuccess
                     && PerformanceNativeMethods.PdhGetFormattedCounterValue(
                         _pdhCpuCounter,
-                        PerformanceNativeMethods.PdhFmtDouble,
+                        // Preserve out-of-range values so the sampler can use the system-times fallback.
+                        PerformanceNativeMethods.PdhFmtDouble | PerformanceNativeMethods.PdhFmtNoCap100,
                         out _,
                         out var formatted) == PerformanceNativeMethods.PdhStatusSuccess
                     && formatted.CStatus is PerformanceNativeMethods.PdhCStatusValidData or PerformanceNativeMethods.PdhCStatusNewData
-                    && double.IsFinite(formatted.DoubleValue))
+                    && formatted.DoubleValue is >= 0d and <= 100d)
                 {
                     _pdhConsecutiveFailures = 0;
                     if (Volatile.Read(ref _sessionGeneration) != generation)

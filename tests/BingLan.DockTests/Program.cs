@@ -72,6 +72,7 @@ Run("托盘里的应用闪烁：固定图标显示提醒，激活后清除", Tes
 Run("Dock 结束应用：保护系统与自身进程，匹配普通/子目录启动器与打包应用", TestDockQuitRules);
 Run("固定的启动器图标匹配子目录里的真实进程，且不误吞同目录或系统程序", TestDockPinLauncherStub);
 Run("固定的 Steam 认领 steamwebhelper 的窗口分组，不牵连同目录其他程序与未列入的程序", TestDockPinSteamWindowHost);
+Run("WPS 启动器只合并本安装目录的目标窗口，保留独立固定项", TestDockPinWpsWindowHost);
 Run("提醒弹跳：次数随动画档位、系统开关和设置变化，同一应用有间隔", TestDockBounceRules);
 Run("始终自动隐藏：无重叠也收起，指针到边缘才出现", TestDockAutoHideAlways);
 Run("从把手唤出正中 Dock：跨越期间保留宽限，进入条带或全屏立即清零", TestDockHandleRevealGrace);
@@ -2679,6 +2680,58 @@ static void TestDockPinSteamWindowHost()
     // MatchesExecutablePath 不受此规则影响。
     Assert(!DockPinRules.MatchesExecutablePath(steamPin, win64Helper),
         "MatchesExecutablePath 对 steam.exe 与 steamwebhelper.exe 仍应返回假");
+}
+
+static void TestDockPinWpsWindowHost()
+{
+    const string root = @"D:\Program Files (x86)\Kingsoft\WPS Office";
+    const string office = root + @"\12.1.0.15990\office6";
+    const string writer = office + @"\wps.exe";
+    var launcher = DockPinRules.CreateFromExecutable(root + @"\ksolaunch.exe")!;
+    var other = DockPinRules.CreateFromExecutable(@"C:\Apps\Other.exe")!;
+    var windows = WindowGrouping.Group([Window(1, 100, "WPS", "Kingsoft.WPS", writer)]);
+    var items = DockItemComposer.Compose([launcher, other], windows);
+    Assert(items.Count == 2 && items[0].Pinned == launcher && items[0].Group == windows[0]
+        && items[0].IsRunning && !items[0].IsInRunningSection, "打开 WPS 后应只在固定位置亮点");
+    var separated = DockItemComposer.Compose([launcher, other], windows, showRunningPinsSeparately: true);
+    Assert(separated.Count == 2 && separated[1].Pinned == launcher && separated[1].IsInRunningSection,
+        "开启移到运行区时 WPS 仍只显示一个图标");
+    var pinnedWriter = DockPinRules.CreateFromExecutable(writer)!;
+    var exact = DockItemComposer.Compose([launcher, pinnedWriter], windows);
+    Assert(exact.Count == 2 && !exact[0].IsRunning && exact[1].Group == windows[0], "单独固定的文字程序优先");
+    Assert(DockPinRules.SameApp(launcher, pinnedWriter)
+        && DockItemComposer.Compose([], windows, hiddenApps: [launcher]).Count == 0, "隐藏与固定应使用相同的 WPS 归属");
+    var background = new DockBackgroundPinMatcher([launcher]).MatchProcesses([new(writer, null)]);
+    Assert(DockItemComposer.Compose([launcher], [], backgroundMatches: background).Single().IsRunningInBackground,
+        "主程序转入后台后应保留 WPS 运行指示");
+    Assert(!DockPinRules.MatchesExecutablePath(launcher, writer),
+        "窗口归属不能扩大按启动器路径结束进程的范围");
+    foreach (var path in new[]
+    {
+        office + @"\et.exe", office + @"\wpp.exe", office + @"\wpscloudsvr.exe",
+        root + @" 2\12.1.0.15990\office6\wps.exe", root + @"\Other\office6\wps.exe", root + @"\wps.exe"
+    })
+    {
+        Assert(!DockPinRules.SameApp(launcher, DockPinRules.CreateFromExecutable(path)!),
+            $"WPS 主入口不能合并其他组件或安装目录：{path}");
+    }
+    launcher.Arguments = "/prometheus /fromksolaunch /from=startmenu";
+    Assert(DockPinRules.MatchesLauncherStub(launcher, windows[0]), "WPS 统一入口应匹配主程序");
+    launcher.Arguments = "/fromksolaunch /from=desktop /prometheus";
+    Assert(DockPinRules.MatchesLauncherStub(launcher, windows[0]), "来源开关不应遮住后面的 WPS 主入口");
+    launcher.Arguments = "/w";
+    Assert(DockPinRules.MatchesLauncherStub(launcher, windows[0]), "未指定其他组件时应匹配 WPS 主程序");
+    launcher.Arguments = "/other";
+    Assert(!DockPinRules.MatchesLauncherStub(launcher, windows[0]), "未知启动目标不能认领 WPS 文字窗口");
+    launcher.Arguments = "/wps /et";
+    Assert(!DockPinRules.MatchesLauncherStub(launcher, windows[0]), "组件开关冲突时不应猜测窗口归属");
+    launcher.Arguments = "/w /ET";
+    Assert(!DockPinRules.MatchesLauncherStub(launcher, windows[0]), "表格快捷方式不能认领文字窗口");
+    Assert(DockPinRules.SameApp(launcher, DockPinRules.CreateFromExecutable(office + @"\et.exe")!),
+        "指定表格组件的启动器仅匹配表格程序");
+    launcher.Arguments = "/fromksolaunch /et /w";
+    Assert(DockPinRules.SameApp(launcher, DockPinRules.CreateFromExecutable(office + @"\et.exe")!)
+        && !DockPinRules.MatchesLauncherStub(launcher, windows[0]), "来源开关在前时仍应只匹配表格程序");
 }
 
 static void TestDockBounceRules()

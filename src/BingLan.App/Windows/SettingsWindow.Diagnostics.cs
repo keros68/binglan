@@ -94,7 +94,12 @@ public partial class SettingsWindow
                 return;
             }
 
-            TrySelectFileInExplorer(targetPath);
+            var select = Services.ShellLauncher.CreateSelectInExplorerRequest(targetPath);
+            if (await Services.ShellLauncher.StartAsync(select) is { } failure)
+            {
+                Services.StartupLog.Write($"打开日志所在文件夹失败：{failure.Message}");
+            }
+            if (_isClosed) return;
             SetDiagnosticStatus(
                 $"已导出完整日志到 {Path.GetFileName(targetPath)}，可作为附件发送至 {DiagnosticReportBuilder.FeedbackEmail}。");
         }
@@ -165,22 +170,6 @@ public partial class SettingsWindow
         DiagnosticStatusText.Visibility = string.IsNullOrWhiteSpace(text)
             ? Visibility.Collapsed
             : Visibility.Visible;
-    }
-
-    private static void TrySelectFileInExplorer(string path)
-    {
-        try
-        {
-            System.Diagnostics.Process.Start(
-                new System.Diagnostics.ProcessStartInfo("explorer.exe", $"/select,\"{path}\"")
-                {
-                    UseShellExecute = true
-                })?.Dispose();
-        }
-        catch (Exception exception) when (exception is System.ComponentModel.Win32Exception or InvalidOperationException)
-        {
-            Services.StartupLog.Write($"打开日志所在文件夹失败：{exception.Message}");
-        }
     }
 
     private static void TryCopyText(string text)

@@ -370,7 +370,7 @@ public static class DockPinRules
             var squirrelTarget = DockQuitRules.ExtractSquirrelStartExecutable(stubPin);
             return squirrelTarget is null
                 ? DockQuitRules.IsSubfolderStubPair(stubPath, targetExecutable)
-                    || IsKnownWindowHostPair(stubPath, targetExecutable)
+                    || IsKnownWindowHostPair(stubPath, targetExecutable, stubPin.Arguments)
                 : Path.GetDirectoryName(stubPath) is { Length: > 0 } directory
                     && DockQuitRules.MatchesSquirrelTarget(directory, squirrelTarget, targetExecutable);
         }
@@ -531,13 +531,44 @@ public static class DockPinRules
         bool MatchesLaunchTarget(string executable) => squirrelTarget is null
             ? DockQuitRules.IsSubfolderStubPair(pinnedPath, executable)
                 || TrayAppProfile.SameInstallation(pinnedPath, executable)
-                || IsKnownWindowHostPair(pinnedPath, executable)
+                || IsKnownWindowHostPair(pinnedPath, executable, pinned.Arguments)
             : Path.GetDirectoryName(pinnedPath) is { Length: > 0 } directory
                 && DockQuitRules.MatchesSquirrelTarget(directory, squirrelTarget, executable);
     }
 
-    internal static bool IsKnownWindowHostPair(string pinnedPath, string windowPath)
+    internal static bool IsKnownWindowHostPair(string pinnedPath, string windowPath, string? arguments)
     {
+        if (string.Equals(Path.GetFileName(pinnedPath), "ksolaunch.exe", StringComparison.OrdinalIgnoreCase))
+        {
+            // WPS shares one launcher across components. Only match the requested program
+            // in this installation's office6 folder, never cloud or update helpers.
+            var folder = Path.GetDirectoryName(windowPath);
+            if (!string.Equals(Path.GetFileName(folder), "office6", StringComparison.OrdinalIgnoreCase)
+                || Path.GetDirectoryName(pinnedPath) is not { Length: > 0 } root
+                || !string.Equals(DockQuitRules.ResolveDedicatedAppRoot(windowPath), root, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+            string? expected = null;
+            foreach (var arg in arguments?.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries) ?? [])
+            {
+                if (arg.Equals("/w", StringComparison.OrdinalIgnoreCase)
+                    || arg.Equals("/fromksolaunch", StringComparison.OrdinalIgnoreCase)
+                    || arg.StartsWith("/from=", StringComparison.OrdinalIgnoreCase)) continue;
+                var component = arg.ToLowerInvariant() switch
+                {
+                    "/prometheus" or "/wps" => "wps.exe",
+                    "/et" => "et.exe",
+                    "/wpp" => "wpp.exe",
+                    "/wpspdf" => "wpspdf.exe",
+                    _ => null
+                };
+                if (component is null || (expected is not null && expected != component)) return false;
+                expected = component;
+            }
+            return string.Equals(Path.GetFileName(windowPath), expected ?? "wps.exe", StringComparison.OrdinalIgnoreCase);
+        }
+
         if (!WindowHostExecutableNames.TryGetValue(Path.GetFileName(pinnedPath), out var hostName)
             || !string.Equals(Path.GetFileName(windowPath), hostName, StringComparison.OrdinalIgnoreCase)
             || Path.GetDirectoryName(pinnedPath) is not { Length: > 0 } directory)

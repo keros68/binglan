@@ -78,6 +78,7 @@ internal static class LauncherPanelWindowTests
             SavedGroupsBeforeCatalog(ShowFromUser, pump, until);
             GroupsGlobalSearchAndDockPin(ShowFromUser, pump, until);
             SupplementalGroupMembers(ShowFromUser, pump, until);
+            LocalGroupApplications(ShowFromUser, until);
             PurposeCategoriesAndOverrides(ShowFromUser, pump, until);
             ResidentTileMenus();
             ContinuousGridAndIcons(ShowFromUser, pump, until);
@@ -112,7 +113,7 @@ internal static class LauncherPanelWindowTests
             typeof(LauncherPanelWindow).GetField("_snapshot", flags)!.SetValue(panel, snapshot);
             var filter = Enum.Parse(typeof(LauncherPanelWindow).GetNestedType("PanelFilter", BindingFlags.NonPublic)!, "All");
             var rows = typeof(LauncherPanelWindow).GetMethod("BuildRows", BindingFlags.Static | BindingFlags.NonPublic)!
-                .Invoke(null, [snapshot, Array.Empty<LauncherPanelEntry>(), "", filter, true, LauncherFavoriteMode.FollowDock, new HashSet<string>(), false, null]);
+                .Invoke(null, [snapshot, Array.Empty<LauncherPanelEntry>(), "", filter, true, LauncherFavoriteMode.FollowDock, new HashSet<string>(), false, new HashSet<string>(), null]);
             typeof(LauncherPanelWindow).GetMethod("Render", flags | BindingFlags.DeclaredOnly)!.Invoke(panel, [rows, false]);
             var surface = (FrameworkElement)panel.Content;
             void Layout(double width = 984)
@@ -300,7 +301,7 @@ internal static class LauncherPanelWindowTests
                 // Supply the same incremental rows as an index reply without relying on this machine's index.
                 var build = typeof(LauncherPanelWindow).GetMethod("BuildRows", BindingFlags.Static | BindingFlags.NonPublic)!;
                 var filter = Enum.Parse(typeof(LauncherPanelWindow).GetNestedType("PanelFilter", BindingFlags.NonPublic)!, "All");
-                var rows = build.Invoke(null, [snapshot, new[] { entry }, name, filter, true, LauncherFavoriteMode.FollowDock, new HashSet<string>(), true, null]);
+                var rows = build.Invoke(null, [snapshot, new[] { entry }, name, filter, true, LauncherFavoriteMode.FollowDock, new HashSet<string>(), true, new HashSet<string>(), null]);
                 typeof(LauncherPanelWindow).GetMethod("Render", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)!
                     .Invoke(panel, [rows, false]);
                 SelectResult(panel, entry);
@@ -351,6 +352,140 @@ internal static class LauncherPanelWindowTests
             }
         }
         finally { panel.Close(); }
+    }
+
+    private static void LocalGroupApplications(Action<Window> show, Action<Func<bool>, string> until)
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "BingLan-Verify", "launcher-local-apps-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        var executable = Environment.ProcessPath!;
+        var appName = DockShortcuts.CreatePin(executable)!.DisplayName;
+        var shortcut = Path.Combine(directory, appName + ".lnk");
+        var secondDirectory = Directory.CreateDirectory(Path.Combine(directory, "另一个目录")).FullName;
+        var secondShortcut = Path.Combine(secondDirectory, appName + ".lnk");
+        var missingTarget = Path.Combine(directory, "missing.exe");
+        var brokenShortcut = Path.Combine(directory, "broken.lnk");
+        var document = Path.Combine(directory, "document.txt");
+        var damaged = Path.Combine(directory, "damaged.lnk");
+        File.WriteAllText(document, "original document");
+        File.WriteAllText(damaged, "invalid shortcut");
+        object shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell")!)!;
+        try
+        {
+            foreach (var path in new[] { shortcut, secondShortcut, brokenShortcut })
+            {
+                object link = ((dynamic)shell).CreateShortcut(path);
+                try
+                {
+                    dynamic value = link;
+                    value.TargetPath = path == brokenShortcut ? missingTarget : executable;
+                    value.Arguments = "--profile MixedCase";
+                    value.WorkingDirectory = Path.GetDirectoryName(path);
+                    value.Save();
+                }
+                finally
+                {
+                    System.Runtime.InteropServices.Marshal.FinalReleaseComObject(link);
+                }
+            }
+        }
+        finally
+        {
+            System.Runtime.InteropServices.Marshal.FinalReleaseComObject(shell);
+        }
+        var group = new LauncherGroupState { Name = "绿色软件" };
+        var groups = new List<LauncherGroupState> { group };
+        var saves = 0;
+        var snapshot = new LauncherPanelSnapshot([], [], false);
+        var panel = new LauncherPanelWindow(() => Task.FromResult(snapshot),
+            (_, _) => throw new InvalidOperationException("添加应用不得启动程序"), () => [],
+            (_, _) => Task.FromResult("完成"), 0, MonitorCatalog.GetAll().First(),
+            readGroups: () => groups, saveOrganizer: () => saves++, initialTab: LauncherMainTab.Groups);
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        void Add(string path)
+        {
+            var pending = (Task)typeof(LauncherPanelWindow).GetMethod("AddGroupApplicationAsync", flags)!
+                .Invoke(panel, [group.Id, path])!;
+            until(() => pending.IsCompleted, "添加本地应用未完成");
+            pending.GetAwaiter().GetResult();
+        }
+        try
+        {
+            show(panel);
+            until(() => Require<Button>(panel, "AddGroupApplicationButton").IsVisible, "选中分组应显示添加应用入口");
+            Add(executable);
+            until(() => panel.VisibleEntries.Count == 1, "未被扫描的程序加入分组后应立即可见");
+            Assert(saves == 1 && group.Members.Single().FallbackPin?.ExecutablePath == executable,
+                "本地程序应保存可恢复的入口，且只保存一次");
+            Add(executable.ToUpperInvariant());
+            Add(document);
+            Add(damaged);
+            Add(missingTarget);
+            Add(brokenShortcut);
+            Assert(saves == 1 && group.Members.Count == 1,
+                "重复路径、文档、损坏快捷方式和缺失程序不得加入应用分组");
+            Add(shortcut);
+            until(() => panel.VisibleEntries.Count == 2, "同程序的快捷方式启动参数应保留为独立入口");
+            Assert(saves == 2 && group.Members[1].FallbackPin is { } pin
+                && pin.DisplayName == appName && pin.Arguments == "--profile MixedCase"
+                && pin.WorkingDirectory == directory && pin.ExecutablePath == executable,
+                "选择快捷方式应保留名称、程序、参数和工作目录");
+            Add(secondShortcut);
+            until(() => panel.VisibleEntries.Count == 3, "同名同参数但工作目录不同的快捷方式应独立显示");
+            Assert(saves == 3 && panel.VisibleEntries.Any(item => item.Pinned?.WorkingDirectory == secondDirectory)
+                && panel.VisibleEntries.Select(item => item.Key).ToHashSet().SetEquals(group.Members.Select(member => member.Key)),
+                "总览中每个入口应使用保存时的启动方式");
+            var indexed = panel.VisibleEntries.Single(item => string.IsNullOrEmpty(item.Pinned?.Arguments))
+                with { Source = "开始菜单", IsSavedFallback = false };
+            var resident = ResidentLauncherCatalog.Build(
+                new LauncherPanelSnapshot([indexed, .. panel.VisibleEntries], [], false),
+                new Dictionary<string, LauncherAppCategory>(), new LauncherPreferencesState(), groups);
+            Assert(resident.AppsFor("group:" + group.Id.ToString("N"), groups).Count == 3
+                && resident.Search(appName, null).Count == 3,
+                "常驻总览卡应合并相同的开始菜单入口，并保留分组中不同的启动方式");
+            CheckGroupAliases(indexed, directory, secondDirectory);
+            var restored = System.Text.Json.JsonSerializer.Deserialize<List<LauncherGroupState>>(
+                System.Text.Json.JsonSerializer.Serialize(groups))!;
+            var entry = (LauncherPanelEntry)typeof(WidgetCoordinator)
+                .GetMethod("SavedLauncherEntry", BindingFlags.Static | BindingFlags.NonPublic)!
+                .Invoke(null, [restored[0].Members[1]])!;
+            Assert(entry.Key == group.Members[1].Key && entry.Pinned is { } restoredPin
+                && restoredPin.Arguments == "--profile MixedCase" && restoredPin.WorkingDirectory == directory,
+                "保存后恢复分组应保留同一启动入口");
+            Assert(File.Exists(executable) && File.Exists(shortcut) && File.Exists(brokenShortcut)
+                && !File.Exists(missingTarget) && File.ReadAllText(document) == "original document"
+                && File.ReadAllText(damaged) == "invalid shortcut", "添加引用不得修改原文件");
+            panel.Close();
+            Add(executable);
+            Assert(saves == 3, "已关闭的总览卡不得再保存应用");
+        }
+        finally
+        {
+            panel.Close();
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    private static void CheckGroupAliases(LauncherPanelEntry indexed, string directory, string secondDirectory)
+    {
+        var target = Path.Combine(directory, "app-1.2.3", "Tool.exe");
+        LauncherPanelEntry Shortcut(string path, string? arguments, string? workingDirectory)
+        {
+            var pin = new DockPinnedApp { ExecutablePath = path, Arguments = arguments, WorkingDirectory = workingDirectory };
+            return indexed with { Pinned = pin, Candidate = indexed.Candidate with { Path = path } };
+        }
+        var first = Shortcut(target, null, directory);
+        var second = Shortcut(target, null, secondDirectory);
+        var updater = Shortcut(Path.Combine(directory, "Update.exe"), "--processStart Tool.exe", null);
+        var desktop = Shortcut(target, "--from=desktop", null);
+        var menu = Shortcut(target, "--from=startmenu", null);
+        var plain = Shortcut(target, null, null);
+        var chosen = new HashSet<string>(StringComparer.Ordinal) { first.Key, second.Key };
+        var rows = LauncherPanelWindow.GroupEntries([updater, first, second, desktop, menu], chosen).ToArray();
+        Assert(rows.Length == 3 && rows.Count(row => row.Count == 1 && chosen.Contains(row[0].Key)) == 2,
+            "已被索引的两个工作目录应分别保留，更新器和普通来源仍合并");
+        Assert(LauncherPanelWindow.GroupEntries([plain, menu, desktop], new HashSet<string> { plain.Key }).Count() == 1,
+            "保存应用不能把仅有来源参数差异的快捷方式拆成多个图标");
     }
 
     private static bool SearchRowsCurrent(LauncherPanelWindow panel)

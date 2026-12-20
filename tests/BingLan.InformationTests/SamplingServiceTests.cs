@@ -1,3 +1,4 @@
+using BingLan.App.Interop;
 using BingLan.App.Services;
 using BingLan.Core.Models;
 using BingLan.Core.Services;
@@ -9,6 +10,8 @@ internal static class SamplingServiceTests
 {
     public static void StartSampleThrottleStopDispose()
     {
+        AssertEqual(@"\Processor Information(_Total)\% Processor Time", PerformanceNativeMethods.ProcessorTimeCounterPath,
+            "CPU 应采集所有处理器的非空闲时间占比");
         using var service = new WindowsPerformanceSamplingService();
         var received = new List<PerformanceSnapshot>();
         var gate = new object();

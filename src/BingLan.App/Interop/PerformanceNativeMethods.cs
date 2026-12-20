@@ -30,11 +30,12 @@ internal static class PerformanceNativeMethods
             new() { Length = (uint)Marshal.SizeOf<MemoryStatusEx>() };
     }
 
-    internal const string ProcessorUtilityCounterPath = @"\Processor Information(_Total)\% Processor Utility";
+    internal const string ProcessorTimeCounterPath = @"\Processor Information(_Total)\% Processor Time";
     internal const uint PdhStatusSuccess = 0;
     internal const uint PdhCStatusValidData = 0x00000000;
     internal const uint PdhCStatusNewData = 0x00000001;
     internal const uint PdhFmtDouble = 0x00000200;
+    internal const uint PdhFmtNoCap100 = 0x00008000;
 
     // Matches native PDH_FMT_COUNTERVALUE: 4-byte DWORD CStatus + 4-byte alignment padding
     // + 8-byte double value union member (total 16 bytes on both x86 and x64).

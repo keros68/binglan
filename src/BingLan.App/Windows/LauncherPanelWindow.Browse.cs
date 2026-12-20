@@ -516,6 +516,7 @@ public partial class LauncherPanelWindow
             && _readGroups().Any(group => group.Id.ToString("N") == _category);
         RenameGroupButton.Visibility = showGroupActions ? Visibility.Visible : Visibility.Collapsed;
         DeleteGroupButton.Visibility = showGroupActions ? Visibility.Visible : Visibility.Collapsed;
+        AddGroupApplicationButton.Visibility = showGroupActions ? Visibility.Visible : Visibility.Collapsed;
 
         OpenDirectoryButton.Visibility = CurrentOpenableDirectoryPath() is not null
             ? Visibility.Visible : Visibility.Collapsed;
@@ -592,7 +593,8 @@ public partial class LauncherPanelWindow
         }
         if (_activeTab == LauncherMainTab.Groups)
         {
-            return _category is null ? "点击左侧「新建分组」创建你的第一个工作流分组" : "右键应用或文件可加入此分组";
+            if (_saveOrganizer is null) return "此处暂无分组项目";
+            return _category is null ? "点击左侧「新建分组」创建你的第一个工作流分组" : "点击「添加应用」选择本地程序，也可右键应用或文件加入此分组";
         }
         if (_activeTab == LauncherMainTab.Files)
         {

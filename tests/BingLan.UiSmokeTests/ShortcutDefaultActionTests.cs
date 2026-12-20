@@ -9,6 +9,14 @@ internal static class ShortcutDefaultActionTests
 {
     internal static void Run()
     {
+        var select = ShellLauncher.CreateSelectInExplorerRequest(@"D:\Program Files (x86)\办公,工具\ksolaunch.exe");
+        Assert(select.FileName == "explorer.exe" && select.ArgumentList.Count == 0
+            && select.Arguments == "/select,\"D:\\Program Files (x86)\\办公,工具\\ksolaunch.exe\"",
+            "打开文件位置应只给路径加引号，保留空格、中文和逗号");
+        Assert(ShellLauncher.CreateSelectInExplorerRequest(@"D:\Office Tools\").Arguments == "/select,\"D:\\Office Tools\""
+            && ShellLauncher.CreateSelectInExplorerRequest(@"D:\").Arguments == "/select,\"D:\\\\\"",
+            "定位文件夹时应处理末尾分隔符，并保留驱动器根目录");
+
         var path = Path.Combine(Path.GetTempPath(), "Public Desktop", "QQ.lnk");
         var start = new ProcessStartInfo(path) { UseShellExecute = true };
         Assert(ShellLauncher.CanRetryShortcutDefaultAction(start, 1155),

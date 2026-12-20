@@ -38,7 +38,7 @@ internal sealed class TaskbarMinimizeFocusGuard : IDisposable
     internal void SetSuspended(bool suspended)
     {
         _suspended = suspended;
-        if (suspended) CancelPendingMinimize();
+        if (suspended) CancelPendingMinimize("suspended");
     }
 
     internal TaskbarMinimizeFocusGuard(
@@ -145,13 +145,14 @@ internal sealed class TaskbarMinimizeFocusGuard : IDisposable
             if (message.EventType == DockNativeMethods.EventSystemMinimizeEnd)
             {
                 // The window is about to be restored.
-                CancelPendingMinimize();
+                CancelPendingMinimize("restore-event");
                 return;
             }
 
             if (_minimizingWindow != 0 && message.EventType == DockNativeMethods.EventSystemForeground)
             {
-                if (TaskbarCornerReveal.IsTaskbarClass(ClassNameOf(message.Window)))
+                var foregroundClass = ClassNameOf(message.Window);
+                if (TaskbarCornerReveal.IsTaskbarClass(foregroundClass))
                 {
                     if (!_settleTimer.IsEnabled)
                     {
@@ -160,7 +161,8 @@ internal sealed class TaskbarMinimizeFocusGuard : IDisposable
                 }
                 else if (message.Window != _minimizingWindow)
                 {
-                    CancelPendingMinimize();
+                    CancelPendingMinimize(ShellSurfaceWindows.IsShellSurface(foregroundClass)
+                        ? "shell-foreground" : "foreground-changed");
                 }
             }
         });
@@ -170,6 +172,11 @@ internal sealed class TaskbarMinimizeFocusGuard : IDisposable
     {
         if (_suspended || !inputTick.HasValue || Environment.TickCount64 - receivedAt > TaskbarPassiveFocusRules.MinimizeGraceWindowMs)
         {
+            if (RuntimeDiagnostics.IsDetailedRecordingEnabled)
+            {
+                RuntimeDiagnostics.RecordDetail("Taskbar.Minimize", $"action=ignored suspended={_suspended} "
+                    + $"inputKnown={inputTick.HasValue} eventAgeMs={Environment.TickCount64 - receivedAt}");
+            }
             return;
         }
 
@@ -177,8 +184,14 @@ internal sealed class TaskbarMinimizeFocusGuard : IDisposable
         var isShellOrTaskbar = ShellSurfaceWindows.IsShellSurface(className)
             || TaskbarCornerReveal.IsTaskbarClass(className);
         var pointerInTaskbar = IsPointerInAnyTaskbar();
-        if (!TaskbarPassiveFocusRules.ShouldRecordMinimize(isShellOrTaskbar, pointerInTaskbar)
-            || !WindowCatalog.ShouldInclude(window, DockNativeMethods.GetShellWindow()))
+        var eligible = TaskbarPassiveFocusRules.ShouldRecordMinimize(isShellOrTaskbar, pointerInTaskbar)
+            && WindowCatalog.ShouldInclude(window, DockNativeMethods.GetShellWindow());
+        if (RuntimeDiagnostics.IsDetailedRecordingEnabled)
+        {
+            RuntimeDiagnostics.RecordDetail("Taskbar.Minimize", $"action=observe accepted={eligible} "
+                + $"shell={isShellOrTaskbar} pointerInTaskbar={pointerInTaskbar} fullHide={_isFullHideActive()}");
+        }
+        if (!eligible)
         {
             return;
         }
@@ -190,8 +203,12 @@ internal sealed class TaskbarMinimizeFocusGuard : IDisposable
         _settleTimer.Start();
     }
 
-    private void CancelPendingMinimize()
+    private void CancelPendingMinimize(string? reason = null)
     {
+        if (_minimizingWindow != 0 && reason is not null && RuntimeDiagnostics.IsDetailedRecordingEnabled)
+        {
+            RuntimeDiagnostics.RecordDetail("Taskbar.Minimize", $"action=cancel reason={reason} elapsedMs={Environment.TickCount64 - _lastMinimizeTick}");
+        }
         _minimizingWindow = 0;
         _settleTimer.Stop();
     }
@@ -207,19 +224,27 @@ internal sealed class TaskbarMinimizeFocusGuard : IDisposable
         var elapsedMs = Environment.TickCount64 - _lastMinimizeTick;
         if (elapsedMs > TaskbarPassiveFocusRules.MinimizeGraceWindowMs)
         {
-            CancelPendingMinimize();
+            CancelPendingMinimize("expired");
             return;
         }
 
         var foreground = DockNativeMethods.GetForegroundWindow();
         if (foreground == 0 || !TaskbarCornerReveal.IsTaskbarClass(ClassNameOf(foreground)))
         {
+            if (RuntimeDiagnostics.IsDetailedRecordingEnabled)
+            {
+                RuntimeDiagnostics.RecordDetail("Taskbar.Minimize", $"action=check taskbarForeground=False elapsedMs={elapsedMs}");
+            }
             return;
         }
 
         var autoHideOn = _isFullHideActive() || TaskbarAdapter.IsWindowsAutoHideOn();
         if (!autoHideOn)
         {
+            if (RuntimeDiagnostics.IsDetailedRecordingEnabled)
+            {
+                RuntimeDiagnostics.RecordDetail("Taskbar.Minimize", "action=check taskbarForeground=True autoHide=False");
+            }
             return;
         }
 
@@ -244,11 +269,20 @@ internal sealed class TaskbarMinimizeFocusGuard : IDisposable
             HasAttentionFlash: _hasAttentionFlash(),
             SystemPopupOpen: ShellSurfaceNativeMethods.IsStartMenuForeground()
                 || ShellSurfaceNativeMethods.IsQuickSettingsVisible());
-        if (!TaskbarPassiveFocusRules.ShouldRestoreDesktopFocus(input) || inputTick is not { } recordedInput)
+        var restore = TaskbarPassiveFocusRules.ShouldRestoreDesktopFocus(input);
+        if (RuntimeDiagnostics.IsDetailedRecordingEnabled)
+        {
+            var visibleApp = isIconic && !hasNewInput ? input.HasVisibleApplicationWindow.ToString() : "unchecked";
+            RuntimeDiagnostics.RecordDetail("Taskbar.Minimize", $"action=check taskbarForeground=True autoHide=True "
+                + $"restore={restore} elapsedMs={elapsedMs} iconic={isIconic} newInput={hasNewInput} visibleApp={visibleApp} "
+                + $"pointerNearBar={input.PointerInTaskbarOrEdge} modifier={input.AnyModifierHeld} "
+                + $"mouseDown={input.AnyMouseButtonDown} attention={input.HasAttentionFlash} systemPopup={input.SystemPopupOpen}");
+        }
+        if (!restore || inputTick is not { } recordedInput)
         {
             if (hasNewInput)
             {
-                CancelPendingMinimize();
+                CancelPendingMinimize("new-input");
             }
             return;
         }
@@ -281,11 +315,17 @@ internal sealed class TaskbarMinimizeFocusGuard : IDisposable
         if (shellWindow != 0 && shellWindow != taskbarWindow
             && !ShellSurfaceNativeMethods.IsWindowElevated(taskbarWindow)
             && DockNativeMethods.GetForegroundWindow() == taskbarWindow
-            && inputTick == ShellSurfaceNativeMethods.GetLastInputTick()
-            && !DockNativeMethods.SetForegroundWindow(shellWindow)
-            && Interlocked.CompareExchange(ref _desktopFocusPending, 1, 0) == 0)
+            && inputTick == ShellSurfaceNativeMethods.GetLastInputTick())
         {
-            _ = Task.Run(() => TryFocusDesktopViewAsync(taskbarWindow, shellWindow, minimizedWindow, inputTick, deadline));
+            var focused = DockNativeMethods.SetForegroundWindow(shellWindow);
+            if (RuntimeDiagnostics.IsDetailedRecordingEnabled)
+            {
+                RuntimeDiagnostics.RecordDetail("Taskbar.Minimize", $"action=desktop-focus returned={focused}");
+            }
+            if (!focused && Interlocked.CompareExchange(ref _desktopFocusPending, 1, 0) == 0)
+            {
+                _ = Task.Run(() => TryFocusDesktopViewAsync(taskbarWindow, shellWindow, minimizedWindow, inputTick, deadline));
+            }
         }
     }
 
@@ -322,11 +362,19 @@ internal sealed class TaskbarMinimizeFocusGuard : IDisposable
                 && StillWaitingForDesktop(taskbarWindow, minimizedWindow, inputTick, deadline))
             {
                 element.SetFocus();
+                if (RuntimeDiagnostics.IsDetailedRecordingEnabled)
+                {
+                    RuntimeDiagnostics.RecordDetail("Taskbar.Minimize", "action=desktop-view-focus-request");
+                }
             }
         }
         catch (Exception exception) when (exception is ElementNotAvailableException or InvalidOperationException
             or ArgumentException or COMException or OperationCanceledException)
         {
+            if (RuntimeDiagnostics.IsDetailedRecordingEnabled)
+            {
+                RuntimeDiagnostics.RecordDetail("Taskbar.Minimize", $"action=desktop-view-focus-failed error={exception.GetType().Name}");
+            }
         }
         finally
         {

@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using BingLan.App.Interop;
+using BingLan.Core.Dock;
 using BingLan.Core.Services;
 
 namespace BingLan.App.Services;
@@ -14,6 +15,11 @@ namespace BingLan.App.Services;
 /// </summary>
 internal static class ShellLauncher
 {
+    // Explorer parses /select, separately from the quoted path. ArgumentList would
+    // quote the switch along with a path containing spaces.
+    internal static ProcessStartInfo CreateSelectInExplorerRequest(string path) =>
+        new("explorer.exe", "/select," + DockFileDropRules.QuoteArgument(Path.TrimEndingDirectorySeparator(path)));
+
     /// <summary>
     /// Grants foreground activation permission to the next spawned shell target while the
     /// triggering BingLan popup or panel still holds foreground ownership.

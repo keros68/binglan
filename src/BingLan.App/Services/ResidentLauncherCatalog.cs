@@ -66,7 +66,7 @@ internal static class ResidentLauncherCatalog
     {
         var entries = snapshot.Favorites.Concat(snapshot.Entries)
             .Where(entry => entry.Candidate.Kind == TopBarSearchItemKind.App);
-        var merged = LauncherIdentityRules.Group(entries, LauncherPanelWindow.IdentityOf)
+        var merged = LauncherPanelWindow.GroupEntries(entries, LauncherPanelWindow.GroupApplicationKeys(groups))
             .Select(Merge)
             .Where(item => !preferences.IsAppHidden(item.Keys))
             .ToList();

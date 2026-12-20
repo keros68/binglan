@@ -107,11 +107,15 @@ public static class TopBarFixesTests
 
         // PDH primary reading vs fallback resolution & clamping.
         Assert(Math.Abs(PerformanceSamplingRules.ResolveCpuPercent(25.29d, 38.97d) - 25.29d) < 0.0001d,
-            "PDH 读数有效时应优先采用 % Processor Utility");
-        Assert(PerformanceSamplingRules.ResolveCpuPercent(118.4d, 40d) == 100d,
-            "睿频下超过 100% 的 PDH 读数应钳制到 100%");
-        Assert(PerformanceSamplingRules.ResolveCpuPercent(-4.2d, 40d) == 0d,
-            "负 PDH 读数应钳制到 0%");
+            "PDH 读数有效时应优先采用 % Processor Time");
+        Assert(PerformanceSamplingRules.ResolveCpuPercent(135.31d, 34.43d) == 34.43d
+            && PerformanceSamplingRules.ResolveCpuPercent(135.47d, 21.16d) == 21.16d,
+            "PDH 读数超过 100% 时应跟随当次系统时间采样");
+        Assert(PerformanceSamplingRules.ResolveCpuPercent(-4.2d, 40d) == 40d,
+            "负 PDH 读数应回退到系统时间采样");
+        Assert(PerformanceSamplingRules.ResolveCpuPercent(0d, 40d) == 0d
+            && PerformanceSamplingRules.ResolveCpuPercent(100d, 40d) == 100d,
+            "有效的空闲和满载读数应保留");
         Assert(Math.Abs(PerformanceSamplingRules.ResolveCpuPercent(null, 38.97d) - 38.97d) < 0.0001d,
             "PDH 不可用时应平滑回退 GetSystemTimes");
         Assert(Math.Abs(PerformanceSamplingRules.ResolveCpuPercent(double.NaN, 31.5d) - 31.5d) < 0.0001d,

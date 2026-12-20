@@ -722,6 +722,9 @@
                                     Padding="10,4" FontSize="12" Margin="0,0,6,0" Click="OnToggleRecentPrivacyClick"
                                     AutomationProperties.Name="切换显示最近使用文件" />
 
+                            <Button x:Name="AddGroupApplicationButton" Visibility="Collapsed" Content="添加应用…"
+                                    Padding="10,4" FontSize="12" Margin="0,0,6,0" Click="OnAddGroupApplicationClick"
+                                    AutomationProperties.Name="添加本地应用到当前分组" />
                             <Button x:Name="RenameGroupButton" Visibility="Collapsed" Content="重命名"
                                     Padding="10,4" FontSize="12" Margin="0,0,6,0" Click="OnRenameGroupClick"
                                     AutomationProperties.Name="重命名当前分组" />

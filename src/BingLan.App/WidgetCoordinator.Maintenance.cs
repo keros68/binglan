@@ -358,7 +358,8 @@ public sealed partial class WidgetCoordinator
         var dockSummary = !_state.Dock.IsEnabled
             ? "关"
             : $"{_state.Dock.Edge}/{_state.Dock.VisibilityMode}" +
-              (_state.Dock.ReleaseWhenMaximized ? "/最大化让位" : string.Empty);
+              (_state.Dock.ReleaseWhenMaximized ? "/最大化让位" : string.Empty) +
+              (_state.Dock.ShowRunningPinsSeparately ? "/运行时移到运行区" : "/运行时原位显示");
         for (var i = 0; i < liveMonitors.Count; i++)
         {
             if (_dock.DescribeLayout(liveMonitors[i].MonitorHandle) is { } layout)

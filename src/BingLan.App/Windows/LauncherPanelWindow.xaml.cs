@@ -697,10 +697,11 @@ public partial class LauncherPanelWindow : Window
             ? new Dictionary<string, int>(_preferences.OpenCounts, StringComparer.OrdinalIgnoreCase)
             : null;
         var canManageGroups = _saveOrganizer is not null;
+        var groupApps = GroupApplicationKeys(_readGroups());
         try
         {
             var results = await Task.Run(() => BuildRows(
-                snapshot, supplemental, query, filter, includeRecent, favoriteMode, independentFavorites, canManageGroups, openCounts), token);
+                snapshot, supplemental, query, filter, includeRecent, favoriteMode, independentFavorites, canManageGroups, groupApps, openCounts), token);
             if (!IsCurrent(version, token)) return;
             if (groupPreview is not null && (_snapshot is not null || !IsAtGroups || _composing || _dismissing)) return;
             Render(results, preserveSelection: preserveView);
@@ -754,7 +755,7 @@ public partial class LauncherPanelWindow : Window
             if (!IsCurrent(version, token)) return;
             _supplemental = extra;
             results = await Task.Run(() => BuildRows(
-                snapshot, extra, query, filter, includeRecent, favoriteMode, independentFavorites, canManageGroups, openCounts), token);
+                snapshot, extra, query, filter, includeRecent, favoriteMode, independentFavorites, canManageGroups, groupApps, openCounts), token);
             if (!IsCurrent(version, token)) return;
             Render(results, preserveSelection: true);
             var diagnostics = new LocalFileSearchDiagnostics(
@@ -788,6 +789,7 @@ public partial class LauncherPanelWindow : Window
         LauncherFavoriteMode favoriteMode,
         IReadOnlySet<string> independentFavorites,
         bool canManageGroups,
+        IReadOnlySet<string> groupApps,
         IReadOnlyDictionary<string, int>? openCounts = null)
     {
         var favoriteKeys = snapshot.Favorites.Select(entry => entry.Key).ToHashSet(StringComparer.Ordinal);
@@ -796,9 +798,7 @@ public partial class LauncherPanelWindow : Window
             .Select(entry => DockPinRules.IdentityKey(entry.Pinned!))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         var recent = includeRecent ? snapshot.RecentEntries ?? [] : [];
-        var all = LauncherIdentityRules.Group(
-                snapshot.Favorites.Concat(snapshot.Entries).Concat(recent).Concat(supplemental),
-                IdentityOf)
+        var all = GroupEntries(snapshot.Favorites.Concat(snapshot.Entries).Concat(recent).Concat(supplemental), groupApps)
             .Select(group =>
             {
                 var primary = (group.Count > 1
@@ -866,6 +866,39 @@ public partial class LauncherPanelWindow : Window
         var byCandidate = all.ToLookup(row => row.Entry.Candidate);
         return TopBarSearchRules.Search(byCandidate.Select(group => group.Key), query, int.MaxValue, openCounts)
             .SelectMany(candidate => byCandidate[candidate]).ToList();
+    }
+
+    internal static HashSet<string> GroupApplicationKeys(IEnumerable<LauncherGroupState> groups) =>
+        groups.SelectMany(group => group.Members).Where(member => member.FallbackPin?.ExecutablePath is not null)
+            .Select(member => member.Key).ToHashSet(StringComparer.Ordinal);
+
+    internal static IEnumerable<IReadOnlyList<LauncherPanelEntry>> GroupEntries(
+        IEnumerable<LauncherPanelEntry> entries, IReadOnlySet<string> groupApps)
+    {
+        foreach (var group in LauncherIdentityRules.Group(entries, IdentityOf))
+        {
+            if (group.Count == 1 || groupApps.Count == 0 || !group.Any(entry => groupApps.Contains(entry.Key)))
+            {
+                yield return group;
+                continue;
+            }
+
+            // Keep each chosen launch target, including its working directory. Unselected
+            // aliases still share one tile, and origin flags alone do not create a new tile.
+            var chosen = group.Where(entry => groupApps.Contains(entry.Key)).ToLookup(LaunchKey, entry => entry.Key);
+            foreach (var variant in group.GroupBy(entry =>
+                         groupApps.Contains(entry.Key) ? entry.Key : chosen[LaunchKey(entry)].FirstOrDefault(),
+                         StringComparer.Ordinal))
+            {
+                yield return variant.ToArray();
+            }
+        }
+
+        static string LaunchKey(LauncherPanelEntry entry) =>
+            entry.Pinned?.ExecutablePath is { } path
+                ? DockShortcuts.LaunchVariantKey(path,
+                    LauncherIdentityRules.StripBenignArguments(entry.Pinned.Arguments, path), entry.Pinned.WorkingDirectory)
+                : entry.Key;
     }
 
     internal static LauncherIdentityInput IdentityOf(LauncherPanelEntry entry) =>

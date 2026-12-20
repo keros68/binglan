@@ -549,6 +549,11 @@ internal sealed class TaskbarFullHideController : IDisposable
             if (settled && _lastSettledShow != decision.Show)
             {
                 _lastSettledShow = decision.Show;
+                if (RuntimeDiagnostics.IsDetailedRecordingEnabled)
+                {
+                    RuntimeDiagnostics.RecordDetail("Taskbar.FullHide", $"show={decision.Show} foreground={kind} "
+                        + $"panel={_panelSession} revealing={revealing} menu={taskbarMenuOpen}");
+                }
                 TaskbarEdgeGuard.InvalidateNativeTaskbarLayouts();
             }
             if (decision.Show && settled && kind == TaskbarFullHideForeground.Taskbar) RepairMenuFocus(pid);

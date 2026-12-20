@@ -1244,14 +1244,10 @@ internal static class WindowCommandService
 
         try
         {
-            Process.Start(new ProcessStartInfo("explorer.exe")
-            {
-                ArgumentList = { $"/select,{executablePath}" },
-                UseShellExecute = false
-            });
+            Process.Start(ShellLauncher.CreateSelectInExplorerRequest(executablePath))?.Dispose();
             return new WindowCommandResult(true, "已打开文件位置");
         }
-        catch (Win32Exception exception)
+        catch (Exception exception) when (exception is Win32Exception or InvalidOperationException)
         {
             return new WindowCommandResult(false, $"无法打开文件位置：{exception.Message}");
         }

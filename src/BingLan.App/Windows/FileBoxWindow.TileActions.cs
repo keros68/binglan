@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using BingLan.App.Interop;
@@ -51,7 +50,7 @@ public partial class FileBoxWindow
         {
             return;
         }
-        StartShell(new ProcessStartInfo("explorer.exe", $"/select,\"{tile.Path}\"") { UseShellExecute = true });
+        StartShell(ShellLauncher.CreateSelectInExplorerRequest(tile.Path));
     }
 
     private void CopyFile_Click(object sender, RoutedEventArgs e)

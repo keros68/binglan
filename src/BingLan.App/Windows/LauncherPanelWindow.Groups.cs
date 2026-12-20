@@ -1,9 +1,11 @@
+using System.IO;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Threading;
+using BingLan.App.Dock;
 using BingLan.App.Interop;
 using BingLan.Core.Models;
 using BingLan.Core.Services;
@@ -198,6 +200,74 @@ public partial class LauncherPanelWindow
         Render(_unfilteredRows, preserveSelection: false);
 
     private void OnNewGroupClick(object sender, RoutedEventArgs args) => BeginGroupEditing(null);
+
+    private async void OnAddGroupApplicationClick(object sender, RoutedEventArgs args)
+    {
+        if (_closed || _dismissing || _saveOrganizer is null
+            || _readGroups().FirstOrDefault(group => group.Id.ToString("N") == _category) is not { } group) return;
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "选择要加入分组的应用",
+            Filter = "应用或快捷方式 (*.exe;*.lnk)|*.exe;*.lnk",
+            CheckFileExists = true,
+            DereferenceLinks = false
+        };
+        _modalDialogOpen = true;
+        bool? picked;
+        try
+        {
+            picked = dialog.ShowDialog(this);
+        }
+        finally
+        {
+            _modalDialogOpen = false;
+        }
+        if (picked == true && !string.IsNullOrWhiteSpace(dialog.FileName))
+        {
+            await AddGroupApplicationAsync(group.Id, dialog.FileName);
+        }
+    }
+
+    private async Task AddGroupApplicationAsync(Guid groupId, string path)
+    {
+        if (_closed || _dismissing || _saveOrganizer is null || !AddGroupApplicationButton.IsEnabled) return;
+        AddGroupApplicationButton.IsEnabled = false;
+        try
+        {
+            var pin = await Task.Run(() => DockShortcuts.CreatePin(path));
+            if (_closed || _dismissing
+                || _readGroups().FirstOrDefault(group => group.Id == groupId) is not { } group) return;
+            if (pin?.ExecutablePath is not { } target)
+            {
+                SetStatusText("请选择存在的应用程序或指向应用的快捷方式");
+                return;
+            }
+            var entry = new LauncherPanelEntry(new TopBarSearchCandidate(TopBarSearchItemKind.App,
+                pin.DisplayName, Path.GetFileName(target), target), "已保存入口", pin, IsSavedFallback: true);
+            if (!LauncherGroupRules.TryAdd(group, DescribeMember(entry)))
+            {
+                SetStatusText($"此应用已在「{group.Name}」中");
+                return;
+            }
+            RememberGroupEntry(entry);
+            _saveOrganizer();
+            await SearchAsync(preserveView: true);
+            if (_closed || _dismissing) return;
+            var keys = _unfilteredRows.FirstOrDefault(row => row.Keys.Contains(entry.Key))?.Keys ?? [entry.Key];
+            SetStatusText(_preferences.IsAppHidden(keys)
+                ? $"已加入「{group.Name}」，此应用已隐藏，恢复显示后可见"
+                : $"已加入「{group.Name}」");
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            if (!_closed && !_dismissing) SetStatusText("无法读取应用，请检查文件后重试");
+        }
+        finally
+        {
+            AddGroupApplicationButton.IsEnabled = true;
+        }
+    }
+
     private void OnCancelGroupClick(object sender, RoutedEventArgs args) => EndGroupEditing();
     private void OnSaveGroupClick(object sender, RoutedEventArgs args) => SaveGroupEdit();
     private void OnCancelDeleteGroupClick(object sender, RoutedEventArgs args) => CancelGroupDelete();

@@ -54,7 +54,7 @@ public sealed class DockBackgroundPinMatcher
                 continue;
             }
 
-            executablePins.Add(new ExecutablePin(key, path, hasAppId, DockQuitRules.ExtractSquirrelStartExecutable(pin)));
+            executablePins.Add(new ExecutablePin(key, path, hasAppId, DockQuitRules.ExtractSquirrelStartExecutable(pin), pin.Arguments));
         }
 
         _exactPaths = executablePins.Where(pin => pin.SquirrelTarget is null)
@@ -225,7 +225,7 @@ public sealed class DockBackgroundPinMatcher
                 if ((pin.HasAppId && !allowAppIdFallback) || !(pin.SquirrelTarget is { } target
                     ? DockQuitRules.MatchesSquirrelTarget(directory, target, executable)
                     : DockQuitRules.IsSubfolderStubPair(pin.Path, executable)
-                        || DockPinRules.IsKnownWindowHostPair(pin.Path, executable)))
+                        || DockPinRules.IsKnownWindowHostPair(pin.Path, executable, pin.Arguments)))
                 {
                     continue;
                 }
@@ -257,5 +257,5 @@ public sealed class DockBackgroundPinMatcher
         return key;
     }
 
-    private readonly record struct ExecutablePin(string Key, string Path, bool HasAppId, string? SquirrelTarget);
+    private readonly record struct ExecutablePin(string Key, string Path, bool HasAppId, string? SquirrelTarget, string? Arguments);
 }

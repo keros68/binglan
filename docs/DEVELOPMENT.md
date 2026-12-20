@@ -43,6 +43,9 @@
   - Dock 固定桌面程序的「以管理员身份运行」复用总览卡的 `LauncherElevationRules` 和 `WindowCommandService.LaunchAsAdministratorAsync`，沿用固定项参数和工作目录。仅右键明确选择时向 Windows 请求本次提权。
   - Dock 仅为系统回收站固定项提供清空操作。后台 STA 调用 SHEmptyRecycleBinW，保留 Windows 确认和进度窗口。多个 Dock 共用一次进行中的请求。
   - 音频频谱的 SpectrumFollowsDock 是各屏幕独立的本机布局选项，默认关闭，不随主题导出。开启后使用同屏底部 Dock 的静止上沿，收起后使用安全工作区底边。位置变化复用桌面组件的临时避让，保留手动位置。
+  - 总览卡「我的分组」通过 `DockShortcuts.CreatePin` 在后台读取用户选择的本机程序或快捷方式。分组复用 `LauncherGroupMember.FallbackPin` 保存启动信息。同一程序按路径、参数和工作目录区分入口，保留参数大小写。
+  - Dock 按安装目录和启动参数把 WPS 的 `ksolaunch.exe` 与 `office6` 中对应的程序关联。窗口和后台状态共用匹配规则，结束进程仍按原有路径规则判断。Dock、总览卡、收纳盒和诊断页通过 `ShellLauncher.CreateSelectInExplorerRequest` 定位文件。
+  - 共享 CPU 采样优先使用 PDH 的 `% Processor Time`，保留未经截断的原始百分比。计数器不可用或读数超出 0–100% 时，使用同期 `GetSystemTimes` 的非空闲时间比例。
   - 总览卡和 Dock 的应用列表通过 `DockShortcuts` 收录系统目录中的 `calc.exe`，即使没有开始菜单快捷方式也能搜索「计算器」。
   - Dock 和顶栏消息共用 `WindowCommandService.RevealOrLaunchAsync`。Windows 10 沿用原生入口。Windows 11 x64 的顶栏和 Dock 控制中心共用冰蓝托盘面板。主任务栏与外壳进程一致，且常显区或折叠区有同进程的传统工具栏、没有同进程 XAML 折叠区时，`ClassicTrayPanel` 在打开和刷新时读取两处工具栏，不做预热或自动展开。应用名称旁可复用 Dock 中唯一匹配的运行图标。操作前复核资源管理器实例、工具栏、按钮编号、位置和名称，名称与图像不决定点击目标。读取失败或缺项时可手动打开 Windows 托盘。
   - 完全隐藏期间，展开和收起传统原生托盘都先恢复任务栏输入。冰蓝只跟踪自己展开的面板，按资源管理器进程、启动时间、窗口和隐藏事件核对。切换应用或点击外部时收起，避开正在操作的菜单。
@@ -100,7 +103,7 @@
 
 最近窗口复用 Dock 的窗口快照、预览窗口与激活命令。开启时只在内存中按窗口句柄和进程号保留当前 Dock 的激活顺序，最多展示六个窗口。关闭面板时注销 DWM 缩略图。开关由本机 `DockState.ShowRecentWindowsButton` 保存。
 
-应用内更新通过本地命名事件分别报告启动确认和首次保存失败，失败恢复见[安装包说明](INSTALLER.md)。诊断摘要包含各屏 Dock 的位置和实际预留范围。开启详细录制后，`Dock.Frames` 记录放大、收起和展开的渲染回调间隔，`Dock.Input` 记录刚展开或全屏下拦截的误触，`Taskbar.Mask` 记录完全隐藏期间的任务栏保护结果。
+应用内更新通过本地命名事件分别报告启动确认和首次保存失败，失败恢复见[安装包说明](INSTALLER.md)。诊断摘要包含固定应用运行时的位置设置、各屏 Dock 的位置和实际预留范围。开启详细录制后，`Dock.Frames` 记录放大、收起和展开的渲染回调间隔，`Dock.Input` 记录刚展开或全屏下拦截的误触，`Taskbar.Mask` 记录完全隐藏期间的任务栏保护结果。`Taskbar.Minimize` 记录窗口最小化后的焦点判断与恢复请求，`Taskbar.FullHide` 记录任务栏显示状态切换时的前台类型与菜单状态。
 
 ### 天气图标
 
@@ -230,7 +233,7 @@ $preview = .\scripts\Start-Preview.ps1 | Where-Object { $_ -is [System.Diagnosti
 应用内更新以当前可执行文件同目录的卸载程序识别安装版。免安装版也可检查更新，从发布页下载 ZIP 后手动覆盖原目录。两种版本使用同一默认个人数据目录。
 
 ```powershell
-pwsh -NoProfile -File .\installer\build.ps1 -Version 1.6.7
+pwsh -NoProfile -File .\installer\build.ps1 -Version 1.6.8
 ```
 
 完整打包选项（含小安装包与轻量框架依赖便携包）、安装卸载行为与第三方依赖详见 [安装包说明](INSTALLER.md) 与 [NOTICE](../NOTICE.md)。

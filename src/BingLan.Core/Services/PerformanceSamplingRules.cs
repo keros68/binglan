@@ -70,10 +70,10 @@ public static class PerformanceSamplingRules
         return ClampPercent((1d - idleDelta / totalDelta) * 100d);
     }
 
-    // 优先采用与任务管理器一致的 PDH % Processor Utility 读数，不可用时回退 GetSystemTimes。
-    public static double ResolveCpuPercent(double? pdhUtilityPercent, double fallbackSystemTimesPercent) =>
-        pdhUtilityPercent is { } pdh && double.IsFinite(pdh)
-            ? ClampPercent(pdh)
+    // % Processor Time 和 GetSystemTimes 都按非空闲时间计算 CPU 占用率。
+    public static double ResolveCpuPercent(double? pdhTimePercent, double fallbackSystemTimesPercent) =>
+        pdhTimePercent is { } pdh and >= 0d and <= 100d
+            ? pdh
             : ClampPercent(fallbackSystemTimesPercent);
 
     // 计数器回绕、接口重启导致的计数回退或无效时间差都按 0 处理，不产生负速率。
