@@ -278,7 +278,7 @@ public sealed partial class TopBarWindow : Window
     private nint _lastBackdropForeground;
     private bool _sessionLocked;
     private ColorContrastRules.SrgbColor? _sampledBackdrop;
-    private bool? _lastAdaptiveDarkInk;
+    private bool _pendingInkChange;
     private bool _hasAppliedAdaptivePalette;
     private bool _appliedAdaptiveHighContrast;
     private bool? _appliedAdaptiveInkShadow;
@@ -286,8 +286,7 @@ public sealed partial class TopBarWindow : Window
     private TopBarAdaptivePalette _palette = BarAdaptiveInkRules.ResolveTopBarPalette(
         DesktopStyleRules.TopBar(new DesktopStyleState(), new TopBarState()),
         hasAcrylicBackdrop: true,
-        sampledBackdrop: null,
-        previousUseDarkInk: null);
+        sampledBackdrop: null);
     private readonly Dictionary<TopBarModuleKind, FrameworkElement> _modules = [];
     private double _performanceReservedTextWidth;
     private TopBarAppBarController? _appBar;
@@ -550,8 +549,7 @@ public sealed partial class TopBarWindow : Window
             _captionInteraction.Reset();
             _captionExclusion = null;
             ApplyCaptionWindowRegion(null);
-            _sampledBackdrop = null;
-            _lastAdaptiveDarkInk = null;
+            ClearBackdropSample();
         }
         RefreshPopupAppearance();
         ApplySurface(retryFailedAcrylic: true);

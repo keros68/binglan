@@ -624,6 +624,14 @@ internal static class SettingsWindowTests
             var opacity = Require<Slider>(window, "TopBarOpacitySlider");
             Assert(opacity.Value == 0d && applies == appliesBeforeAppearance,
                 "打开设置时白色 0% 顶栏不应写入设置");
+            var autoInk = Require<RadioButton>(window, "TopBarAutoInkRadio");
+            var whiteInk = Require<RadioButton>(window, "TopBarWhiteInkRadio");
+            var darkInk = Require<RadioButton>(window, "TopBarDarkInkRadio");
+            Assert(autoInk.IsChecked == true && whiteInk.IsVisible && darkInk.IsVisible, "字色应默认自动并显示两种固定选项");
+            whiteInk.IsChecked = true;
+            Pump();
+            Assert(topBar.InkMode == TopBarInkMode.White && applies > appliesBeforeAppearance && topBar.SurfaceOpacity == 0d,
+                "固定白色应立即应用并保留透明度");
             opacity.Value = 0.8d;
             Pump();
             Assert(Math.Abs(topBar.SurfaceOpacity - 0.8d) < 0.001d
@@ -639,6 +647,15 @@ internal static class SettingsWindowTests
             Require<RadioButton>(window, "TopBarFollowLookRadio").IsChecked = true;
             Pump();
             AssertEqual(Visibility.Collapsed, customPanel.Visibility, "跟随全局时应收起颜色设置");
+            Assert(whiteInk.IsVisible && whiteInk.IsChecked == true, "切换背景来源时应保留固定字色");
+            darkInk.IsChecked = true;
+            Pump();
+            Assert(topBar.InkMode == TopBarInkMode.Dark && topBar.FollowCardLook
+                && topBarLookSummary.Header == "顶部信息条：已自定义", "跟随全局背景时可固定深色");
+            autoInk.IsChecked = true;
+            Pump();
+            Assert(topBar.InkMode == TopBarInkMode.Auto && topBarLookSummary.Header == "顶部信息条：跟随全局",
+                "恢复自动字色后应更新外观摘要");
             Require<RadioButton>(window, "TopBarCustomLookRadio").IsChecked = true;
             Pump();
             AssertEqual(Visibility.Visible, customPanel.Visibility, "选择自定义应直接显示颜色设置");

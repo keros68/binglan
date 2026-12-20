@@ -2272,6 +2272,20 @@
                                         </local:SettingsRow>
                                     </StackPanel>
                                 </StackPanel>
+                                <local:SettingsRow x:Name="TopBarInkRow" Header="文字与图标颜色"
+                                                   Description="自动模式根据背景明暗切换白色和深色。"
+                                                   local:SettingsSearch.Keywords="顶栏字色 文字颜色 字体颜色 图标颜色 自动变色 固定白色 固定深色">
+                                    <Border Style="{StaticResource SegmentHostStyle}">
+                                        <StackPanel Orientation="Horizontal">
+                                            <RadioButton x:Name="TopBarAutoInkRadio" GroupName="TopBarInk" Style="{StaticResource SegmentRadioStyle}"
+                                                         Content="自动" AutomationProperties.Name="顶栏文字与图标自动配色" Checked="TopBarInk_Changed"/>
+                                            <RadioButton x:Name="TopBarWhiteInkRadio" GroupName="TopBarInk" Style="{StaticResource SegmentRadioStyle}"
+                                                         Content="固定白色" AutomationProperties.Name="顶栏文字与图标固定白色" Checked="TopBarInk_Changed"/>
+                                            <RadioButton x:Name="TopBarDarkInkRadio" GroupName="TopBarInk" Style="{StaticResource SegmentRadioStyle}"
+                                                         Content="固定深色" AutomationProperties.Name="顶栏文字与图标固定深色" Checked="TopBarInk_Changed"/>
+                                        </StackPanel>
+                                    </Border>
+                                </local:SettingsRow>
                             </local:SettingsGroup>
                         </StackPanel>
 

@@ -914,6 +914,21 @@ internal static class TopBarWindowTests
             state.SurfaceOpacity = 0d;
             bar.RefreshAppearance();
             Assert(!bar.IsAcrylicSurface, "顶栏接近全透明时应自动切换为清透底板");
+            var sampling = (DispatcherTimer)typeof(TopBarWindow)
+                .GetField("_backdropTimer", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(bar)!;
+            state.InkMode = TopBarInkMode.Dark;
+            bar.RefreshAppearance();
+            Assert(bar.UsesDarkInk && !sampling.IsEnabled && bar.InkShadow is not null
+                && ((SolidColorBrush)bar.Resources["TopBarInkBrush"]).Color == Color.FromRgb(0x12, 0x2C, 0x44),
+                "清透顶栏固定深色应立即更新文字、保留阴影并停止采样");
+            state.InkMode = TopBarInkMode.White;
+            bar.RefreshAppearance();
+            Assert(!bar.UsesDarkInk && !sampling.IsEnabled && bar.InkShadow is not null
+                && ((SolidColorBrush)bar.Resources["TopBarInkBrush"]).Color == Colors.White,
+                "清透顶栏固定白色应立即切换且不重启采样");
+            state.InkMode = TopBarInkMode.Auto;
+            bar.RefreshAppearance();
+            Assert(sampling.IsEnabled, "清透顶栏切回自动后应恢复采样");
             state.SurfaceOpacity = 0.84d;
             bar.RefreshAppearance();
             Assert(bar.IsAcrylicSurface, "提高不透明度后应自动恢复磨砂");
@@ -981,7 +996,7 @@ internal static class TopBarWindowTests
         var overlap = typeof(TopBarWindow).GetField("_smartHideOverlappingWindow", fields)!;
         var dwell = typeof(TopBarWindow).GetField("_revealZoneEnteredTick", fields)!;
         var sample = typeof(TopBarWindow).GetField("_sampledBackdrop", fields)!;
-        var previousInk = typeof(TopBarWindow).GetField("_lastAdaptiveDarkInk", fields)!;
+        var pendingInk = typeof(TopBarWindow).GetField("_pendingInkChange", fields)!;
         try
         {
             bar.ApplyState();
@@ -993,7 +1008,6 @@ internal static class TopBarWindowTests
             overlap.SetValue(bar, true);
             dwell.SetValue(bar, Environment.TickCount64);
             sample.SetValue(bar, new ColorContrastRules.SrgbColor(1d, 1d, 1d));
-            previousInk.SetValue(bar, true);
             bar.RefreshAppearance();
             Assert(bar.Surface.Background is SolidColorBrush overlapBrush && overlapBrush.Color == configuredBackground
                 && !bar.IsAcrylicSurface && bar.UsesDarkInk && bar.InkShadow is not null
@@ -1025,6 +1039,7 @@ internal static class TopBarWindowTests
                 MonitorCatalog.GetLiveWorkingArea(monitor),
                 TaskbarEdgeGuard.GetNativeTaskbarLayout(monitor.Bounds)?.Edge == DockEdge.Top);
             state.VisibilityMode = TopBarVisibilityMode.ReserveTopEdge;
+            pendingInk.SetValue(bar, true);
             bar.ApplyState();
             if (!canReserveTop)
             {
@@ -1036,7 +1051,7 @@ internal static class TopBarWindowTests
             Assert(bar.Surface.Background is SolidColorBrush restoredBrush && restoredBrush.Color == configuredBackground,
                 "切换预留模式后应保持所选透明外观");
             Assert(overlap.GetValue(bar) is false && dwell.GetValue(bar) is null
-                && sample.GetValue(bar) is null && !bar.UsesDarkInk,
+                && sample.GetValue(bar) is null && pendingInk.GetValue(bar) is false && !bar.UsesDarkInk,
                 "切换预留模式后应清除覆盖状态、唤出停留时间和旧背景采样");
         }
         finally

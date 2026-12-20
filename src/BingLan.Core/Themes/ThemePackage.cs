@@ -141,6 +141,7 @@ public sealed class ThemeBindings
     public bool TopBarFollowCardLook { get; set; } = true;
     public string TopBarSurfaceColor { get; set; } = TopBarState.DefaultSurfaceColor;
     public double TopBarSurfaceOpacity { get; set; } = TopBarState.DefaultSurfaceOpacity;
+    public TopBarInkMode? TopBarInkMode { get; set; }
 }
 
 /// <summary>

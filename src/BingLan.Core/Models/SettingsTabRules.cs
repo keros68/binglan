@@ -139,6 +139,10 @@ public static class SettingsTabRules
         ["TopBarCustomLookPanel"] = TopBarAdvancedTab,
         ["TopBarColorEditor"] = TopBarAdvancedTab,
         ["TopBarOpacitySlider"] = TopBarAdvancedTab,
+        ["TopBarInkRow"] = TopBarAdvancedTab,
+        ["TopBarAutoInkRadio"] = TopBarAdvancedTab,
+        ["TopBarWhiteInkRadio"] = TopBarAdvancedTab,
+        ["TopBarDarkInkRadio"] = TopBarAdvancedTab,
 
         // Taskbar -> Hide
         ["TaskbarFullHideCheck"] = TaskbarHideTab,

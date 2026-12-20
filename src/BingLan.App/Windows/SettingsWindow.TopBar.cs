@@ -426,6 +426,9 @@ public partial class SettingsWindow
             TopBarColorEditor.Text = state.SurfaceColor;
             TopBarOpacitySlider.Value = state.SurfaceOpacity;
             TopBarOpacityText.Text = $"{state.SurfaceOpacity * 100:0}%";
+            TopBarAutoInkRadio.IsChecked = state.InkMode == TopBarInkMode.Auto;
+            TopBarWhiteInkRadio.IsChecked = state.InkMode == TopBarInkMode.White;
+            TopBarDarkInkRadio.IsChecked = state.InkMode == TopBarInkMode.Dark;
         }
         finally
         {
@@ -458,6 +461,19 @@ public partial class SettingsWindow
         _topBarState.FollowCardLook = TopBarFollowLookRadio.IsChecked == true;
         ApplyTopBarChange(_topBarState.FollowCardLook ? "信息条跟随卡片外观" : "信息条使用自定义外观");
         LoadTopBarLook();
+    }
+
+    private void TopBarInk_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loadingTopBarLook || _loadingTopBar || _topBarState is not { } state)
+        {
+            return;
+        }
+
+        state.InkMode = sender == TopBarWhiteInkRadio ? TopBarInkMode.White
+            : sender == TopBarDarkInkRadio ? TopBarInkMode.Dark : TopBarInkMode.Auto;
+        ApplyTopBarChange("已调整文字与图标颜色");
+        RefreshAppearanceOverrides();
     }
 
     private void TopBarOpacity_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)

@@ -83,7 +83,7 @@ public static class AuthorLookRules
         nameof(TopBarState.IsEnabled), nameof(TopBarState.Height), nameof(TopBarState.VisibilityMode), nameof(TopBarState.ShowAtBottom),
         nameof(TopBarState.DisplayMode), nameof(TopBarState.Modules), nameof(TopBarState.LeftOrder), nameof(TopBarState.RightOrder),
         nameof(TopBarState.FollowCardLook), nameof(TopBarState.SurfaceColor), nameof(TopBarState.SurfaceOpacity),
-        nameof(TopBarState.ShowWifiName), nameof(TopBarState.NetworkIconOnly),
+        nameof(TopBarState.InkMode), nameof(TopBarState.ShowWifiName), nameof(TopBarState.NetworkIconOnly),
         nameof(TopBarState.SearchInline), nameof(TopBarState.SearchPlacement), nameof(TopBarState.VolumeStyle),
         nameof(TopBarState.BatteryStyle), nameof(TopBarState.InputMethodStyle), nameof(TopBarState.WeatherStyle),
         nameof(TopBarState.PerformanceStyle), nameof(TopBarState.ClockStyle), nameof(TopBarState.AttentionStyle),

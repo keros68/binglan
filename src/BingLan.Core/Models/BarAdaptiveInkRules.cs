@@ -62,10 +62,10 @@ public static class BarAdaptiveInkRules
     /// </summary>
     public const double OpaqueSurfaceAlphaThreshold = 0.55d;
 
-    /// <summary>Hysteresis band preventing rapid ink flapping on dynamic wallpapers near mid-grey.</summary>
+    /// <summary>Dock hysteresis. The top bar confirms changes across samples at the midpoint.</summary>
     public const double BrightBackdropEnterLuminance = 0.54d;
     public const double BrightBackdropExitLuminance = 0.42d;
-    private const double InitialBrightBackdropLuminance = 0.48d;
+    private const double BrightBackdropLuminance = 0.48d;
 
     /// <summary>Adaptive backoff cadence for translucent bar backdrop sampling on static wallpapers.</summary>
     public const int BackdropSampleInitialIntervalMs = 1500;
@@ -143,8 +143,27 @@ public static class BarAdaptiveInkRules
         {
             true => luminance > BrightBackdropExitLuminance,
             false => luminance >= BrightBackdropEnterLuminance,
-            null => luminance >= InitialBrightBackdropLuminance
+            null => luminance >= BrightBackdropLuminance
         };
+    }
+
+    /// <summary>
+    /// The first sample sets the ink immediately. With only two ink colours, a second
+    /// sample on the opposite side of the threshold confirms a change in either direction.
+    /// </summary>
+    public static (ColorContrastRules.SrgbColor Backdrop, bool PendingChange) FilterTopBarBackdrop(
+        string surfaceWithAlpha,
+        ColorContrastRules.SrgbColor? accepted,
+        ColorContrastRules.SrgbColor sample,
+        bool pendingChange)
+    {
+        if (!pendingChange && accepted is { } previous
+            && ResolveUseDarkInk(surfaceWithAlpha, false, previous, null)
+                != ResolveUseDarkInk(surfaceWithAlpha, false, sample, null))
+        {
+            return (previous, true);
+        }
+        return (sample, false);
     }
 
     /// <summary>
@@ -199,17 +218,23 @@ public static class BarAdaptiveInkRules
         DockGlass baseGlass,
         bool hasAcrylicBackdrop,
         ColorContrastRules.SrgbColor? sampledBackdrop,
-        bool? previousUseDarkInk)
+        TopBarInkMode inkMode = TopBarInkMode.Auto)
     {
         ArgumentNullException.ThrowIfNull(baseGlass);
 
         var surface = ParseSurfaceOrDefault(baseGlass.Surface);
-        var useDarkInk = surface.A >= OpaqueSurfaceAlphaThreshold || (hasAcrylicBackdrop && sampledBackdrop is null)
+        var automaticDarkInk = surface.A >= OpaqueSurfaceAlphaThreshold || (hasAcrylicBackdrop && sampledBackdrop is null)
             ? LauncherReadabilityRules.Resolve("#" + FormatHex(surface)[3..], surface.A).DarkInk
-            : ResolveUseDarkInk(baseGlass.Surface, false, sampledBackdrop, previousUseDarkInk);
+            : ResolveUseDarkInk(baseGlass.Surface, false, sampledBackdrop, null);
+        var useDarkInk = inkMode switch
+        {
+            TopBarInkMode.White => false,
+            TopBarInkMode.Dark => true,
+            _ => automaticDarkInk
+        };
 
         var barBorder = ResolveTopBarBorder(baseGlass.Border, useDarkInk);
-        var flyout = ResolveTopBarFlyout(baseGlass, hasAcrylicBackdrop, useDarkInk);
+        var flyout = ResolveTopBarFlyout(baseGlass, hasAcrylicBackdrop, automaticDarkInk);
 
         if (useDarkInk)
         {

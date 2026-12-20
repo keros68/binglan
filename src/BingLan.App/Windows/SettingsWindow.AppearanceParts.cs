@@ -325,7 +325,8 @@ public partial class SettingsWindow
             RefreshTopBarMaterialControls(topBar);
             if (TopBarLookSummaryRow is not null)
             {
-                TopBarLookSummaryRow.Header = "顶部信息条：" + (topBar.FollowCardLook ? "跟随全局" : "已自定义");
+                var followsGlobal = topBar.FollowCardLook && topBar.InkMode == TopBarInkMode.Auto;
+                TopBarLookSummaryRow.Header = "顶部信息条：" + (followsGlobal ? "跟随全局" : "已自定义");
             }
         }
         else if (TopBarLookSummaryRow is not null)

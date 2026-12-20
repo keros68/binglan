@@ -82,6 +82,7 @@ internal static class AuthorLookTests
         state.Dock.PinnedApps.Add(new() { DisplayName = "浏览器", ExecutablePath = @"C:\Apps\browser.exe" });
         state.Style.Palette = "matcha";
         state.TopBar.Height = 36;
+        state.TopBar.InkMode = TopBarInkMode.Dark;
         state.TodoWidgets[0].Items.Add(new TodoItemState { Text = "我的待办" });
         state.DesktopExperience.GetComponent(DesktopComponentKind.Weather).Tile = CardTile.Large;
         state.DesktopExperience.GetComponent(DesktopComponentKind.TimeDate).ShowAlongsideTopBar = true;
@@ -93,6 +94,7 @@ internal static class AuthorLookTests
         Check(ReferenceEquals(dock, state.Dock) && state.Dock.PinnedApps.Count == 1 && state.TodoWidgets[0].Items.Count == 1,
             "应用后应保留用户自己的应用和待办");
         Check(state.Style.TextInk == TextInk.White && state.Dock.SurfaceOpacity < 0.1 && state.TopBar.SurfaceOpacity == 0
+            && state.TopBar.InkMode == TopBarInkMode.Auto
             && state.Taskbar.FullHide && state.TodoWidgets[0].IsCollapsed
             && state.DesktopExperience.GetComponent(DesktopComponentKind.Weather).Tile is null, "应换成作者的外观");
         Check(state.FileBoxes.Count(box => box.DesktopCategory is DesktopGroupCategory.Files or DesktopGroupCategory.Applications) == 2

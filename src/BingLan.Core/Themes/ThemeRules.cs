@@ -62,7 +62,8 @@ public static class ThemeRules
                 TopBarTrayIconOnly = TopBarRules.EffectiveTrayIconOnly(state.TopBar),
                 TopBarFollowCardLook = state.TopBar.FollowCardLook,
                 TopBarSurfaceColor = state.TopBar.SurfaceColor,
-                TopBarSurfaceOpacity = state.TopBar.SurfaceOpacity
+                TopBarSurfaceOpacity = state.TopBar.SurfaceOpacity,
+                TopBarInkMode = state.TopBar.InkMode
             }
         };
         state.Style ??= new DesktopStyleState();
@@ -412,6 +413,10 @@ public static class ThemeRules
             package.Bindings.TopBarLeftOrder = left;
             package.Bindings.TopBarRightOrder = right;
         }
+        if (package.Bindings.TopBarInkMode is { } inkMode && !Enum.IsDefined(inkMode))
+        {
+            package.Bindings.TopBarInkMode = null;
+        }
         package.Bindings.TopBarSurfaceColor = WidgetAppearanceRules.CoerceBackgroundColor(
             package.Bindings.TopBarSurfaceColor);
         if (double.IsNaN(package.Bindings.TopBarSurfaceOpacity)
@@ -544,6 +549,10 @@ public static class ThemeRules
         topBar.FollowCardLook = package.Bindings.TopBarFollowCardLook;
         topBar.SurfaceColor = package.Bindings.TopBarSurfaceColor;
         topBar.SurfaceOpacity = package.Bindings.TopBarSurfaceOpacity;
+        if (package.Bindings.TopBarInkMode is { } inkMode && Enum.IsDefined(inkMode))
+        {
+            topBar.InkMode = inkMode;
+        }
     }
 
     /// <summary>Applies visual tokens, component switches and layout to the desktop.</summary>

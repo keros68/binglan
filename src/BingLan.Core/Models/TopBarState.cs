@@ -16,6 +16,13 @@ public enum TopBarDisplayMode
     Capsule
 }
 
+public enum TopBarInkMode
+{
+    Auto,
+    White,
+    Dark
+}
+
 public enum TopBarModuleSide
 {
     Left,
@@ -206,6 +213,8 @@ public sealed class TopBarState
     public string SurfaceColor { get; set; } = DefaultSurfaceColor;
 
     public double SurfaceOpacity { get; set; } = DefaultSurfaceOpacity;
+
+    public TopBarInkMode InkMode { get; set; } = TopBarInkMode.Auto;
 
     /// <summary>The global focus-search hotkey text ("Win+Shift+F"); machine-local and
     /// never exported with a theme. Invalid or missing text falls back to the default.</summary>
@@ -991,6 +1000,10 @@ public static class TopBarRules
         if (!Enum.IsDefined(state.DisplayMode))
         {
             state.DisplayMode = TopBarDisplayMode.FullWidth;
+        }
+        if (!Enum.IsDefined(state.InkMode))
+        {
+            state.InkMode = TopBarInkMode.Auto;
         }
         if (state.VolumeStyle is { } volumeStyle && !Enum.IsDefined(volumeStyle))
         {

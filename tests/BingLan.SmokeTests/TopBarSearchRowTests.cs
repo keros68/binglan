@@ -321,7 +321,7 @@ public static class TopBarSearchRowTests
             foreach (var (wallpaper, useDarkInk) in new[] { ("#000000", false), ("#FFFFFF", true) })
             {
                 var bar = BarAdaptiveInkRules.ResolveTopBarPalette(glass, hasAcrylicBackdrop: true,
-                    ColorContrastRules.ParseHex(wallpaper), previousUseDarkInk: null);
+                    ColorContrastRules.ParseHex(wallpaper));
                 var popup = TopBarSearchLookRules.ResolveForTopBar(style, state);
                 Assert(bar.UseDarkInk == useDarkInk && popup.UseDarkInk == (tint == "#FFFFFF") && popup.AllowBackdropBlur,
                     $"低不透明度磨砂弹层应按自身底板选择字色，底色 {tint}，顶栏壁纸 {wallpaper}");

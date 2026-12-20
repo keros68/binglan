@@ -203,6 +203,7 @@ public sealed partial class TopBarWindow
                 && CoversReservedBar(backing.Bounds, backing.IsExplorerFolder && backing.IsZoomed
                     && backing.MonitorHandle != 0 && backing.MonitorHandle == monitor.MonitorHandle);
             var coveredByForeground = fullScreen || trueFullScreen || taskbarOverlaps || foregroundOverlap || backingOverlap;
+            var uncovered = _appBar.IsFullScreenDetected && !coveredByForeground;
             _appBar.SetFullScreenDetected(coveredByForeground);
             // A partially covered bar can still receive clicks on its exposed modules.
             if (trueFullScreen || taskbarOverlaps)
@@ -213,6 +214,10 @@ public sealed partial class TopBarWindow
             {
                 Show();
                 _appBar.EnsureLayer();
+            }
+            else if (uncovered)
+            {
+                UpdateBackdropSampling(immediate: true);
             }
             TraceLayout(trueFullScreen ? "fullscreen" : fullScreen ? "monitor-cover"
                 : taskbarOverlaps ? "taskbar" : foregroundOverlap ? "foreground-overlap"
@@ -340,8 +345,7 @@ public sealed partial class TopBarWindow
             {
                 // Returning from an overlapping/maximized window back to the desktop wallpaper:
                 // drop any stale adaptive-ink state so bright app tabs never leave the bar stuck dark.
-                _sampledBackdrop = null;
-                _lastAdaptiveDarkInk = null;
+                ClearBackdropSample();
             }
         }
         if (visibilityChanged)
@@ -350,8 +354,7 @@ public sealed partial class TopBarWindow
             {
                 if (!_smartHideOverlappingWindow)
                 {
-                    _sampledBackdrop = null;
-                    _lastAdaptiveDarkInk = null;
+                    ClearBackdropSample();
                 }
                 ApplySurface();
                 Show();

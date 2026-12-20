@@ -34,6 +34,7 @@ public static class TopBarTests
         TestRevealZoneAndTopEdge();
         TestThemeTopBarFields();
         TestModuleOrderAndMigration();
+        TestTopBarInkModes();
         TestAdaptiveInkAndBackdropRules();
         TestScheduledShutdownRules();
         TestTrayAttentionMatchRules();
@@ -188,6 +189,7 @@ public static class TopBarTests
         Assert(state.MonitorDeviceName is null, "默认主屏");
         Assert(Math.Abs(state.SurfaceOpacity - 0.82d) < 0.001d, "默认不透明度");
         Assert(state.SurfaceColor == TopBarState.DefaultSurfaceColor, "默认表面色");
+        Assert(state.InkMode == TopBarInkMode.Auto, "顶栏默认根据背景选择字色");
         Assert(!state.FollowCardLook, "默认深色菜单栏外观，不跟随卡片");
         Assert(Math.Abs(state.Height - TopBarState.DefaultHeightDip) < 0.001d, "默认高度");
         Assert(!state.HideWhenDesktopIconsVisible, "显示桌面图标时隐藏顶栏默认关闭");
@@ -218,6 +220,7 @@ public static class TopBarTests
 
         state.VisibilityMode = (TopBarVisibilityMode)99;
         state.DisplayMode = (TopBarDisplayMode)99;
+        state.InkMode = (TopBarInkMode)99;
         state.SurfaceOpacity = 5d;
         state.SurfaceColor = "not-a-color";
         state.Height = 500d;
@@ -226,6 +229,7 @@ public static class TopBarTests
         TopBarRules.Normalize(state);
         Assert(state.VisibilityMode == TopBarVisibilityMode.ReserveTopEdge, "未知显示方式回退预留");
         Assert(state.DisplayMode == TopBarDisplayMode.FullWidth, "未知布局回退整条");
+        Assert(state.InkMode == TopBarInkMode.Auto, "未知顶栏字色应回退自动");
         Assert(Math.Abs(state.SurfaceOpacity - 1d) < 0.001d, "不透明度钳制到 1");
         Assert(Math.Abs(state.Height - TopBarState.MaximumHeightDip) < 0.001d, "高度钳制到上限");
         Assert(state.Modules is not null, "模块开关缺失时补默认");
@@ -261,6 +265,7 @@ public static class TopBarTests
             state.TopBar.VisibilityMode = TopBarVisibilityMode.SmartHide;
             state.TopBar.ShowAtBottom = true;
             state.TopBar.DisplayMode = TopBarDisplayMode.Capsule;
+            state.TopBar.InkMode = TopBarInkMode.White;
             state.TopBar.HideWhenDesktopIconsVisible = true;
             state.TopBar.ShowAppMenuButton = false;
             state.TopBar.AppMenuSide = TopBarModuleSide.Right;
@@ -283,6 +288,7 @@ public static class TopBarTests
             Assert(reloaded.TopBar.VisibilityMode == TopBarVisibilityMode.SmartHide, "显示方式持久化");
             Assert(reloaded.TopBar.ShowAtBottom, "底部信息条位置持久化");
             Assert(reloaded.TopBar.DisplayMode == TopBarDisplayMode.Capsule, "胶囊布局持久化");
+            Assert(reloaded.TopBar.InkMode == TopBarInkMode.White, "固定白色应在重启后保留");
             Assert(reloaded.TopBar.HideWhenDesktopIconsVisible,
                 "显示桌面图标时隐藏顶栏开关持久化");
             Assert(!TopBarRules.ShowsAppMenuButton(reloaded.TopBar)
@@ -290,6 +296,16 @@ public static class TopBarTests
                 "菜单按钮显隐及位置应在重启后保留");
             Assert(!TopBarRules.IsModuleOn(reloaded.TopBar.Modules, TopBarModuleKind.Network), "模块开关持久化");
             Assert(TopBarRules.IsModuleOn(reloaded.TopBar.Modules, TopBarModuleKind.Power), "电源模块开关持久化");
+
+            var v85 = JsonSerializer.SerializeToNode(state)!;
+            v85["SchemaVersion"] = 85;
+            v85["TopBar"]!.AsObject().Remove(nameof(TopBarState.InkMode));
+            File.WriteAllText(store.StatePath, v85.ToJsonString());
+            var upgraded = store.Load();
+            Assert(upgraded.SchemaVersion == AppState.CurrentSchemaVersion
+                && upgraded.TopBar.InkMode == TopBarInkMode.Auto && upgraded.TopBar.ShowAtBottom
+                && upgraded.TopBar.IsEnabled && upgraded.TodoWidgets.Count == state.TodoWidgets.Count,
+                "升级缺少字色的配置应默认自动，保留已有信息条和卡片");
 
             var v67 = JsonSerializer.SerializeToNode(state)!;
             v67["SchemaVersion"] = 67;
@@ -1069,6 +1085,7 @@ public static class TopBarTests
         state.TopBar.FollowCardLook = false;
         state.TopBar.SurfaceColor = "#112233";
         state.TopBar.SurfaceOpacity = 0.5d;
+        state.TopBar.InkMode = TopBarInkMode.Dark;
         state.TopBar.ShowWifiName = true;
         state.TopBar.NetworkIconOnly = true;
         state.TopBar.HideWhenDesktopIconsVisible = true;
@@ -1084,6 +1101,7 @@ public static class TopBarTests
         Assert(package.Bindings.TopBarModules.Power, "导出电源模块开关");
         Assert(!package.Bindings.TopBarFollowCardLook, "导出自定义外观");
         Assert(package.Bindings.TopBarSurfaceColor == "#112233", "导出自定义颜色");
+        Assert(package.Bindings.TopBarInkMode == TopBarInkMode.Dark, "导出顶栏字色");
 
         // 主题不含显示器标识与本机隐私开关 ShowWifiName 等个人设置。
         var json = JsonSerializer.Serialize(package);
@@ -1101,6 +1119,7 @@ public static class TopBarTests
         target.HideWhenDesktopIconsVisible = false;
         ThemeRules.ApplyTopBar(package, target);
         Assert(target.IsEnabled, "导入顶栏开关");
+        Assert(target.InkMode == TopBarInkMode.Dark, "导入固定深色");
         Assert(target.VisibilityMode == TopBarVisibilityMode.SmartHide, "导入显示方式");
         Assert(!TopBarRules.IsModuleOn(target.Modules, TopBarModuleKind.InputMethod), "导入模块开关");
         Assert(!target.Modules.TrayOverflow, "导入保留托盘入口开关");
@@ -1115,17 +1134,20 @@ public static class TopBarTests
         var legacy = JsonSerializer.SerializeToNode(package)!;
         legacy["Bindings"] = JsonSerializer.SerializeToNode(new ThemeBindings());
         var legacyPackage = legacy.Deserialize<ThemePackage>()!;
-        var kept = new TopBarState();
+        var kept = new TopBarState { InkMode = TopBarInkMode.White };
         TopBarRules.SetModule(kept.Modules, TopBarModuleKind.Battery, false);
         ThemeRules.ApplyTopBar(legacyPackage, kept);
         Assert(!kept.IsEnabled, "旧主题导入后顶栏关闭");
+        Assert(kept.InkMode == TopBarInkMode.White, "缺少字色的主题保留当前选择");
         Assert(!TopBarRules.IsModuleOn(kept.Modules, TopBarModuleKind.Battery), "旧主题保留本机模块开关");
 
         // 越界值经 Normalize 钳制。
         package.Bindings.TopBarSurfaceOpacity = 7d;
+        package.Bindings.TopBarInkMode = (TopBarInkMode)99;
         package.Bindings.TopBarVisibility = (TopBarVisibilityMode)50;
         ThemeRules.Normalize(package);
         Assert(Math.Abs(package.Bindings.TopBarSurfaceOpacity - 1d) < 0.001d, "主题顶栏不透明度钳制");
+        Assert(package.Bindings.TopBarInkMode is null, "主题中的无效字色应忽略");
         Assert(
             package.Bindings.TopBarVisibility == TopBarVisibilityMode.ReserveTopEdge,
             "主题顶栏显示方式回退");
@@ -1277,6 +1299,45 @@ public static class TopBarTests
         }
     }
 
+    private static void TestTopBarInkModes()
+    {
+        var clear = DesktopStyleRules.CustomDock("#FFFFFF", 0d);
+        var sky = ColorContrastRules.ParseHex("#96B7C9");
+        var white = ColorContrastRules.ParseHex("#FFFFFF");
+        var grey = ColorContrastRules.ParseHex("#BCBCBC");
+        ColorContrastRules.SrgbColor? accepted = null;
+        var pending = false;
+        bool Sample(ColorContrastRules.SrgbColor color)
+        {
+            (accepted, pending) = BarAdaptiveInkRules.FilterTopBarBackdrop(clear.Surface, accepted, color, pending);
+            return BarAdaptiveInkRules.ResolveTopBarPalette(clear, false, accepted).UseDarkInk;
+        }
+
+        Assert(Sample(white) && !pending, "首次采到亮背景应立即显示深色");
+        Assert(Sample(sky) && pending && !Sample(sky) && !pending,
+            "回到亮度约 0.447 的蓝色壁纸，连续两次采样后应恢复白色");
+        Assert(!Sample(white) && pending && !Sample(sky) && !pending,
+            "一帧亮色窗口不应改变顶栏字色");
+        Assert(!Sample(grey) && pending && Sample(grey) && !pending,
+            "亮度稳定在 0.50 时应从白色恢复深色");
+        Assert(Sample(sky) && Sample(grey) && Sample(sky) && Sample(grey),
+            "亮度在阈值两侧交替时应保持字色");
+
+        foreach (var glass in new[] { clear, DesktopStyleRules.CustomDock("#FFFFFF", 0.9d),
+            DesktopStyleRules.CustomDock("#122C44", 0.9d) })
+        {
+            foreach (var backdrop in new[] { white, sky })
+            {
+                var acrylic = DesktopStyleRules.SupportsTopBarFrostedScrim(glass.Surface);
+                var light = BarAdaptiveInkRules.ResolveTopBarPalette(glass, acrylic, backdrop, TopBarInkMode.White);
+                var dark = BarAdaptiveInkRules.ResolveTopBarPalette(glass, acrylic, backdrop, TopBarInkMode.Dark);
+                Assert(!light.UseDarkInk && light.Foreground == "#FFFFFF" && dark.UseDarkInk
+                    && dark.Foreground == "#122C44" && light.MutedForeground != dark.MutedForeground
+                    && light.Flyout == dark.Flyout, "固定字色应覆盖背景判断，浮层保留自身配色");
+            }
+        }
+    }
+
     private static void TestAdaptiveInkAndBackdropRules()
     {
         var white = new ColorContrastRules.SrgbColor(1d, 1d, 1d, 1d);
@@ -1286,7 +1347,7 @@ public static class TopBarTests
         var defaultBar = DesktopStyleRules.TopBar(new DesktopStyleState(), new TopBarState());
         Assert(!BarAdaptiveInkRules.NeedsBackdropSampling(defaultBar.Surface, hasDarkAcrylicScrim: true),
             "默认深色磨砂顶栏不应采样壁纸");
-        var defaultPalette = BarAdaptiveInkRules.ResolveTopBarPalette(defaultBar, hasAcrylicBackdrop: true, white, null);
+        var defaultPalette = BarAdaptiveInkRules.ResolveTopBarPalette(defaultBar, hasAcrylicBackdrop: true, white);
         Assert(!defaultPalette.UseDarkInk && defaultPalette.Foreground == BarAdaptiveInkRules.LightInkColor,
             "深色磨砂顶栏应保持白字");
 
@@ -1294,12 +1355,12 @@ public static class TopBarTests
         var lightBar = DesktopStyleRules.TopBar(new DesktopStyleState(), new TopBarState { FollowCardLook = true });
         Assert(!BarAdaptiveInkRules.NeedsBackdropSampling(lightBar.Surface, hasDarkAcrylicScrim: false),
             "不透明浅色顶栏不需要采样壁纸");
-        var lightPalette = BarAdaptiveInkRules.ResolveTopBarPalette(lightBar, hasAcrylicBackdrop: false, black, null);
+        var lightPalette = BarAdaptiveInkRules.ResolveTopBarPalette(lightBar, hasAcrylicBackdrop: false, black);
         Assert(lightPalette.UseDarkInk && lightPalette.Foreground == BarAdaptiveInkRules.DarkInkColor,
             "不透明浅色顶栏应使用深色文字与图标");
         Assert(ColorContrastRules.ParseHex(lightPalette.Flyout.Background).A >= BarAdaptiveInkRules.MinimumLightFlyoutOpacity - 0.01d,
             "浅色顶栏浮层应保持高不透明度");
-        var lightFrostedPalette = BarAdaptiveInkRules.ResolveTopBarPalette(lightBar, hasAcrylicBackdrop: true, black, null);
+        var lightFrostedPalette = BarAdaptiveInkRules.ResolveTopBarPalette(lightBar, hasAcrylicBackdrop: true, black);
         Assert(lightFrostedPalette == lightPalette, "可见的浅色顶栏开启磨砂后应保留深色文字与图标");
 
         // 3. Repro case: 0% transparent cyan top bar over pure white vs dark wallpaper.
@@ -1311,7 +1372,7 @@ public static class TopBarTests
         });
         Assert(BarAdaptiveInkRules.NeedsBackdropSampling(clearCyanBar.Surface, hasDarkAcrylicScrim: false),
             "0% 透明顶栏需要采样底层壁纸亮度");
-        var overWhiteBar = BarAdaptiveInkRules.ResolveTopBarPalette(clearCyanBar, hasAcrylicBackdrop: false, white, null);
+        var overWhiteBar = BarAdaptiveInkRules.ResolveTopBarPalette(clearCyanBar, hasAcrylicBackdrop: false, white);
         Assert(overWhiteBar.UseDarkInk && overWhiteBar.Foreground == BarAdaptiveInkRules.DarkInkColor,
             "纯白壁纸上的全透明顶栏应切深色字");
         Assert(overWhiteBar.BarBorderColor != "#00FFFFFF",
@@ -1319,13 +1380,13 @@ public static class TopBarTests
         Assert(overWhiteBar.Flyout.UseDarkInk && overWhiteBar.Flyout.Background == BarAdaptiveInkRules.ClearLightFlyoutBackground,
             "纯白壁纸上全透明顶栏的弹出浮层应使用不透明浅色底板配深色文字");
 
-        var overBlackBar = BarAdaptiveInkRules.ResolveTopBarPalette(clearCyanBar, hasAcrylicBackdrop: false, black, overWhiteBar.UseDarkInk);
+        var overBlackBar = BarAdaptiveInkRules.ResolveTopBarPalette(clearCyanBar, hasAcrylicBackdrop: false, black);
         Assert(!overBlackBar.UseDarkInk && overBlackBar.Foreground == BarAdaptiveInkRules.LightInkColor,
             "切回暗色壁纸后全透明顶栏应切回白字");
         Assert(!overBlackBar.Flyout.UseDarkInk && overBlackBar.Flyout.Background == BarAdaptiveInkRules.ClearDarkFlyoutBackground,
             "暗色壁纸上全透明顶栏的弹出浮层应使用深色底板配白字");
 
-        // 4. Hysteresis prevents flapping around mid-grey dynamic wallpapers.
+        // 4. The Dock keeps its hysteresis around mid-grey dynamic wallpapers.
         var midGrey = new ColorContrastRules.SrgbColor(0.72d, 0.72d, 0.72d, 1d); // luminance ~0.48
         Assert(BarAdaptiveInkRules.ResolveUseDarkInk(clearCyanBar.Surface, false, midGrey, previousUseDarkInk: true),
             "临界灰下原深色字应保持深色防闪烁");

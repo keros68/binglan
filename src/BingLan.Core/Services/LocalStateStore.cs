@@ -1686,8 +1686,8 @@ public sealed class LocalStateStore
                 extensionData.Remove(key);
             }
         }
-        // v85 uses property initializers for missing preferences. Preserve explicit
-        // values that an older build has round-tripped through JSON extension data.
+        // v85 preferences and v86 TopBar.InkMode (Auto) use property initializers for missing
+        // values. Preserve explicit settings round-tripped through JSON extension data.
         state.SchemaVersion = AppState.CurrentSchemaVersion;
     }
 

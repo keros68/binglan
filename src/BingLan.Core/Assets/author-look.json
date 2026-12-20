@@ -306,6 +306,7 @@
   "FollowCardLook": false,
   "SurfaceColor": "#FFFFFF",
   "SurfaceOpacity": 0,
+  "InkMode": 0,
   "ShowWifiName": false,
   "NetworkIconOnly": true,
   "SearchInline": true,

@@ -104,6 +104,7 @@ public sealed partial class TopBarWindow
         if (IsCapsule)
         {
             _backdropTimer.Stop();
+            ClearBackdropSample();
             ApplyInkShadow(null);
             _hasAppliedAdaptivePalette = false;
             _appliedAdaptivePalette = null;
@@ -126,10 +127,9 @@ public sealed partial class TopBarWindow
         }
         _capsuleGlass?.Dispose();
         _capsuleGlass = null;
-        if (highContrast || !BarAdaptiveInkRules.NeedsBackdropSampling(glass.Surface))
+        if (highContrast || _state.InkMode != TopBarInkMode.Auto || !BarAdaptiveInkRules.NeedsBackdropSampling(glass.Surface))
         {
-            _sampledBackdrop = null;
-            _lastAdaptiveDarkInk = null;
+            ClearBackdropSample();
             _backdropTimer.Stop();
         }
         ApplyAdaptivePalette(glass, acrylic, highContrast);
@@ -171,11 +171,10 @@ public sealed partial class TopBarWindow
             glass,
             acrylic,
             _sampledBackdrop,
-            _lastAdaptiveDarkInk);
-        var needsSampling = BarAdaptiveInkRules.NeedsBackdropSampling(glass.Surface);
-        var inkShadowDark = !highContrast && needsSampling ? (bool?)palette.UseDarkInk : null;
+            _state.InkMode);
+        var inkShadowDark = !highContrast && BarAdaptiveInkRules.NeedsBackdropSampling(glass.Surface)
+            ? (bool?)palette.UseDarkInk : null;
         _palette = palette;
-        _lastAdaptiveDarkInk = needsSampling ? palette.UseDarkInk : null;
 
         if (_hasAppliedAdaptivePalette
             && _appliedAdaptiveHighContrast == highContrast
@@ -243,9 +242,17 @@ public sealed partial class TopBarWindow
     }
 
     private bool CanSampleBackdrop => !_closing && !_sessionLocked && !IsCapsule && IsVisible && !_trueFullScreenForeground
+        && _state.InkMode == TopBarInkMode.Auto
         && !AccessibilityThemeManager.IsHighContrastEnabled && !SystemParameters.HighContrast;
 
-    private bool IsBackdropSampleObstructed => HasAnyOpenFlyout || _searchPopup is not null || _menuOpen;
+    private bool IsBackdropSampleObstructed => HasAnyOpenFlyout || _searchPopup is not null || _menuOpen
+        || _appBar is { IsReserved: true, IsFullScreenDetected: true };
+
+    private void ClearBackdropSample()
+    {
+        _sampledBackdrop = null;
+        _pendingInkChange = false;
+    }
 
     private void UpdateBackdropSampling(bool immediate)
     {
@@ -264,6 +271,7 @@ public sealed partial class TopBarWindow
 
         if (immediate)
         {
+            _pendingInkChange = false;
             _backdropUnchangedStreak = 0;
             _backdropTimer.Interval = TimeSpan.FromMilliseconds(BarAdaptiveInkRules.BackdropSampleInitialIntervalMs);
         }
@@ -329,7 +337,13 @@ public sealed partial class TopBarWindow
                     var currentGlass = DesktopStyleRules.TopBar(_style, _state);
                     if (surface != currentGlass.Surface || sampledAcrylic != _acrylicBackdrop) return;
                     var previousBackdrop = _sampledBackdrop;
-                    _sampledBackdrop = sampled;
+                    (_sampledBackdrop, _pendingInkChange) = BarAdaptiveInkRules.FilterTopBarBackdrop(
+                        surface, previousBackdrop, sampled.Value, _pendingInkChange);
+                    if (_pendingInkChange)
+                    {
+                        ResetBackdropSamplingInterval();
+                        return;
+                    }
                     var previousDark = _palette.UseDarkInk;
                     ApplyAdaptivePalette(currentGlass, _acrylicBackdrop, highContrast: false);
                     var changed = previousDark != _palette.UseDarkInk
