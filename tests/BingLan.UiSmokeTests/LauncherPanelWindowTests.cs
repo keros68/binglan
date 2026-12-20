@@ -487,6 +487,13 @@ internal static class LauncherPanelWindowTests
             "已被索引的两个工作目录应分别保留，更新器和普通来源仍合并");
         Assert(LauncherPanelWindow.GroupEntries([plain, menu, desktop], new HashSet<string> { plain.Key }).Count() == 1,
             "保存应用不能把仅有来源参数差异的快捷方式拆成多个图标");
+        Assert(LauncherPanelWindow.GroupEntries([plain, menu, desktop], new HashSet<string> { menu.Key, desktop.Key })
+                .Single().Count == 3, "同应用的桌面和开始菜单入口都已保存时仍应合并");
+        foreach (var saved in new[] { plain, updater })
+        {
+            var aliases = LauncherPanelWindow.GroupEntries([updater, plain, menu], new HashSet<string> { saved.Key });
+            Assert(aliases.Single().Count == 3, "添加更新器或主程序均不应拆散收藏、分类和隐藏状态");
+        }
     }
 
     private static bool SearchRowsCurrent(LauncherPanelWindow panel)

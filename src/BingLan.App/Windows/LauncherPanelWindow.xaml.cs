@@ -885,20 +885,30 @@ public partial class LauncherPanelWindow : Window
 
             // Keep each chosen launch target, including its working directory. Unselected
             // aliases still share one tile, and origin flags alone do not create a new tile.
-            var chosen = group.Where(entry => groupApps.Contains(entry.Key)).ToLookup(LaunchKey, entry => entry.Key);
+            var chosen = group.Where(entry => groupApps.Contains(entry.Key)).Select(LaunchKey).ToHashSet(StringComparer.Ordinal);
             foreach (var variant in group.GroupBy(entry =>
-                         groupApps.Contains(entry.Key) ? entry.Key : chosen[LaunchKey(entry)].FirstOrDefault(),
-                         StringComparer.Ordinal))
+                     {
+                         var key = LaunchKey(entry);
+                         return chosen.Contains(key) ? key : null;
+                     }, StringComparer.Ordinal))
             {
                 yield return variant.ToArray();
             }
         }
 
-        static string LaunchKey(LauncherPanelEntry entry) =>
-            entry.Pinned?.ExecutablePath is { } path
-                ? DockShortcuts.LaunchVariantKey(path,
-                    LauncherIdentityRules.StripBenignArguments(entry.Pinned.Arguments, path), entry.Pinned.WorkingDirectory)
-                : entry.Key;
+        static string LaunchKey(LauncherPanelEntry entry) => GroupLaunchKey(entry.Pinned) ?? entry.Key;
+    }
+
+    private static string? GroupLaunchKey(DockPinnedApp? pin)
+    {
+        if (pin?.ExecutablePath is not { } path) return null;
+        var arguments = LauncherIdentityRules.StripBenignArguments(pin.Arguments, path);
+        if (LauncherIdentityRules.TryGetSquirrelAliasKey(path, arguments) is { } alias
+            && DockShortcuts.LaunchVariantKey(path, null, pin.WorkingDirectory) == DockShortcuts.LaunchVariantKey(path, null, null))
+        {
+            return alias;
+        }
+        return DockShortcuts.LaunchVariantKey(path, arguments, pin.WorkingDirectory);
     }
 
     internal static LauncherIdentityInput IdentityOf(LauncherPanelEntry entry) =>

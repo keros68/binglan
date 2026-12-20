@@ -2732,6 +2732,28 @@ static void TestDockPinWpsWindowHost()
     launcher.Arguments = "/fromksolaunch /et /w";
     Assert(DockPinRules.SameApp(launcher, DockPinRules.CreateFromExecutable(office + @"\et.exe")!)
         && !DockPinRules.MatchesLauncherStub(launcher, windows[0]), "来源开关在前时仍应只匹配表格程序");
+    var text = DockPinRules.Copy(launcher);
+    text.Arguments = "/wps";
+    var state = new DockState();
+    Assert(!DockPinRules.SameApp(text, launcher) && DockPinRules.Pin(state, text) && DockPinRules.Pin(state, launcher),
+        "同一路径上的 WPS 文字和表格应能分别固定");
+    var duplicate = DockPinRules.Copy(launcher);
+    duplicate.Arguments = "/w /ET";
+    Assert(DockPinRules.SameApp(duplicate, launcher) && !DockPinRules.Pin(state, duplicate),
+        "同一组件的不同来源应视为同一固定项");
+    var sheets = office + @"\et.exe";
+    var both = WindowGrouping.Group([Window(1, 100, "WPS", "Kingsoft.WPS", writer),
+        Window(2, 101, "ET", "Kingsoft.ET", sheets)]);
+    var components = DockItemComposer.Compose(state.PinnedApps, both);
+    Assert(components.Count == 2 && components[0].Group?.Windows.Single().ExecutablePath == writer
+        && components[1].Group?.Windows.Single().ExecutablePath == sheets, "同一启动器的两个组件应各自认领窗口");
+    var matches = new DockBackgroundPinMatcher(state.PinnedApps).MatchProcesses([new(sheets, null)]);
+    var idle = DockItemComposer.Compose(state.PinnedApps, [], backgroundMatches: matches);
+    Assert(!idle[0].IsRunning && idle[1].IsRunningInBackground, "后台仅有表格时文字图标不应亮起");
+    var local = DockPinRules.CreateFromExecutable(office + @"\ksolaunch.exe")!;
+    Assert(DockPinRules.MatchesLauncherStub(local, windows[0])
+        && !DockPinRules.SameApp(local, DockPinRules.CreateFromExecutable(root + @"\12.2.0\office6\wps.exe")!),
+        "组件目录内的启动器仅匹配该目录下的程序");
 }
 
 static void TestDockBounceRules()

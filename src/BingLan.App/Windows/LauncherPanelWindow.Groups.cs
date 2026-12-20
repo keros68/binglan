@@ -244,7 +244,9 @@ public partial class LauncherPanelWindow
             }
             var entry = new LauncherPanelEntry(new TopBarSearchCandidate(TopBarSearchItemKind.App,
                 pin.DisplayName, Path.GetFileName(target), target), "已保存入口", pin, IsSavedFallback: true);
-            if (!LauncherGroupRules.TryAdd(group, DescribeMember(entry)))
+            var launchKey = GroupLaunchKey(pin);
+            if (group.Members.Any(member => GroupLaunchKey(member.FallbackPin) == launchKey)
+                || !LauncherGroupRules.TryAdd(group, DescribeMember(entry)))
             {
                 SetStatusText($"此应用已在「{group.Name}」中");
                 return;

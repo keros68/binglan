@@ -218,7 +218,7 @@ public static class LauncherIdentityRules
                 && !string.IsNullOrWhiteSpace(input.AppUserModelId)
                 ? "aumid:" + input.AppUserModelId.Trim().ToUpperInvariant()
                 : null;
-            var squirrelAlias = TryGetSquirrelAliasKey(input, ak);
+            var squirrelAlias = TryGetSquirrelAliasKey(input.ExecutablePath, ak);
 
             matched.Clear();
             if (ak.Length == 0)
@@ -533,14 +533,14 @@ public static class LauncherIdentityRules
         return ShortcutOriginValues.Contains(compact);
     }
 
-    private static string? TryGetSquirrelAliasKey(LauncherIdentityInput input, string strippedArgs)
+    public static string? TryGetSquirrelAliasKey(string? executablePath, string strippedArgs)
     {
-        if (string.IsNullOrWhiteSpace(input.ExecutablePath))
+        if (string.IsNullOrWhiteSpace(executablePath))
         {
             return null;
         }
 
-        var normalizedExe = Normalize(input.ExecutablePath);
+        var normalizedExe = Normalize(executablePath);
         var fileName = Path.GetFileName(normalizedExe);
         var parentDir = Path.GetDirectoryName(normalizedExe);
         if (string.IsNullOrEmpty(fileName) || string.IsNullOrEmpty(parentDir))

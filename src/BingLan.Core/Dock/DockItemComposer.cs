@@ -277,6 +277,11 @@ public static class DockPinRules
         if (!string.IsNullOrWhiteSpace(app.ExecutablePath))
         {
             var normalized = WindowGrouping.NormalizeExecutablePath(app.ExecutablePath);
+            if (IsWpsLauncher(normalized))
+            {
+                var component = WpsWindowHost(app.Arguments);
+                return component == "wps.exe" ? $"exe:{normalized}" : $"wps:{normalized}:{component ?? "unknown"}";
+            }
             if (DockQuitRules.IsBrowserWebApp(normalized, null, app.Arguments))
             {
                 var host = DockQuitRules.NormalizeBrowserHostExecutable(normalized);
@@ -359,7 +364,7 @@ public static class DockPinRules
 
         if (string.Equals(firstPath, secondPath, StringComparison.OrdinalIgnoreCase))
         {
-            return true;
+            return !IsWpsLauncher(firstPath) || WpsWindowHost(first.Arguments) == WpsWindowHost(second.Arguments);
         }
 
         return (!firstHasAumid && MatchesLauncherTarget(first, firstPath, secondPath))
@@ -536,37 +541,45 @@ public static class DockPinRules
                 && DockQuitRules.MatchesSquirrelTarget(directory, squirrelTarget, executable);
     }
 
+    private static bool IsWpsLauncher(string path) =>
+        string.Equals(Path.GetFileName(path), "ksolaunch.exe", StringComparison.OrdinalIgnoreCase);
+
+    private static string? WpsWindowHost(string? arguments)
+    {
+        string? expected = null;
+        foreach (var arg in arguments?.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries) ?? [])
+        {
+            if (arg.Equals("/w", StringComparison.OrdinalIgnoreCase)
+                || arg.Equals("/fromksolaunch", StringComparison.OrdinalIgnoreCase)
+                || arg.StartsWith("/from=", StringComparison.OrdinalIgnoreCase)) continue;
+            var component = arg.ToLowerInvariant() switch
+            {
+                "/prometheus" or "/wps" => "wps.exe",
+                "/et" => "et.exe",
+                "/wpp" => "wpp.exe",
+                "/wpspdf" => "wpspdf.exe",
+                _ => null
+            };
+            if (component is null || (expected is not null && expected != component)) return null;
+            expected = component;
+        }
+        return expected ?? "wps.exe";
+    }
+
     internal static bool IsKnownWindowHostPair(string pinnedPath, string windowPath, string? arguments)
     {
-        if (string.Equals(Path.GetFileName(pinnedPath), "ksolaunch.exe", StringComparison.OrdinalIgnoreCase))
+        if (IsWpsLauncher(pinnedPath))
         {
             // WPS shares one launcher across components. Only match the requested program
             // in this installation's office6 folder, never cloud or update helpers.
             var folder = Path.GetDirectoryName(windowPath);
-            if (!string.Equals(Path.GetFileName(folder), "office6", StringComparison.OrdinalIgnoreCase)
-                || Path.GetDirectoryName(pinnedPath) is not { Length: > 0 } root
-                || !string.Equals(DockQuitRules.ResolveDedicatedAppRoot(windowPath), root, StringComparison.OrdinalIgnoreCase))
-            {
-                return false;
-            }
-            string? expected = null;
-            foreach (var arg in arguments?.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries) ?? [])
-            {
-                if (arg.Equals("/w", StringComparison.OrdinalIgnoreCase)
-                    || arg.Equals("/fromksolaunch", StringComparison.OrdinalIgnoreCase)
-                    || arg.StartsWith("/from=", StringComparison.OrdinalIgnoreCase)) continue;
-                var component = arg.ToLowerInvariant() switch
-                {
-                    "/prometheus" or "/wps" => "wps.exe",
-                    "/et" => "et.exe",
-                    "/wpp" => "wpp.exe",
-                    "/wpspdf" => "wpspdf.exe",
-                    _ => null
-                };
-                if (component is null || (expected is not null && expected != component)) return false;
-                expected = component;
-            }
-            return string.Equals(Path.GetFileName(windowPath), expected ?? "wps.exe", StringComparison.OrdinalIgnoreCase);
+            return string.Equals(Path.GetFileName(folder), "office6", StringComparison.OrdinalIgnoreCase)
+                && Path.GetDirectoryName(pinnedPath) is { Length: > 0 } launcherFolder
+                && DockQuitRules.ResolveDedicatedAppRoot(windowPath) is { } root
+                && (string.Equals(root, launcherFolder, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(folder, launcherFolder, StringComparison.OrdinalIgnoreCase))
+                && WpsWindowHost(arguments) is { } expected
+                && string.Equals(Path.GetFileName(windowPath), expected, StringComparison.OrdinalIgnoreCase);
         }
 
         if (!WindowHostExecutableNames.TryGetValue(Path.GetFileName(pinnedPath), out var hostName)

@@ -17,8 +17,12 @@ internal static class ShellLauncher
 {
     // Explorer parses /select, separately from the quoted path. ArgumentList would
     // quote the switch along with a path containing spaces.
-    internal static ProcessStartInfo CreateSelectInExplorerRequest(string path) =>
-        new("explorer.exe", "/select," + DockFileDropRules.QuoteArgument(Path.TrimEndingDirectorySeparator(path)));
+    internal static ProcessStartInfo CreateSelectInExplorerRequest(string path)
+    {
+        var target = path.TrimEnd('\\', '/');
+        var driveRoot = target.Length == 2 && target[1] == ':' && Path.IsPathFullyQualified(path);
+        return new("explorer.exe", "/select," + (driveRoot ? target + "\\" : DockFileDropRules.QuoteArgument(target)));
+    }
 
     /// <summary>
     /// Grants foreground activation permission to the next spawned shell target while the
