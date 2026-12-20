@@ -57,7 +57,8 @@ public sealed class DockBackgroundPinMatcher
             executablePins.Add(new ExecutablePin(key, path, hasAppId, DockQuitRules.ExtractSquirrelStartExecutable(pin), pin.Arguments));
         }
 
-        _exactPaths = executablePins.Where(pin => pin.SquirrelTarget is null)
+        // The WPS launcher can be running for any component. Wait for the component's own executable.
+        _exactPaths = executablePins.Where(pin => pin.SquirrelTarget is null && !DockPinRules.IsWpsLauncher(pin.Path))
             .ToLookup(pin => pin.Path, IdentityComparer);
         _launcherDirectories = executablePins.ToLookup(pin => Path.GetDirectoryName(pin.Path) ?? string.Empty, IdentityComparer);
     }

@@ -2750,6 +2750,22 @@ static void TestDockPinWpsWindowHost()
     var matches = new DockBackgroundPinMatcher(state.PinnedApps).MatchProcesses([new(sheets, null)]);
     var idle = DockItemComposer.Compose(state.PinnedApps, [], backgroundMatches: matches);
     Assert(!idle[0].IsRunning && idle[1].IsRunningInBackground, "后台仅有表格时文字图标不应亮起");
+    var shared = new RunningAppProcess(launcher.ExecutablePath, null);
+    Assert(new DockBackgroundPinMatcher([launcher]).MatchProcesses([shared]).Count == 0
+        && new DockBackgroundPinMatcher(state.PinnedApps).MatchProcesses([shared]).Count == 0,
+        "共享启动器进程无法证明某个 WPS 组件正在后台运行");
+    var splash = WindowGrouping.Group([Window(3, 102, "WPS", null, launcher.ExecutablePath!)]);
+    Assert(!DockPinRules.Matches(launcher, splash[0]), "共享启动器窗口不能认领表格固定项");
+    var custom = DockPinRules.Copy(launcher);
+    custom.Arguments = "/other1";
+    var variant = DockPinRules.Copy(custom);
+    variant.Arguments = "/other2";
+    Assert(!DockPinRules.SameApp(custom, variant) && DockPinRules.Pin(state, custom) && DockPinRules.Pin(state, variant)
+        && !DockPinRules.Pin(state, DockPinRules.Copy(custom)) && !DockPinRules.MatchesLauncherStub(custom, windows[0]),
+        "未知参数入口可分别固定，重复入口只保留一项且不猜测组件");
+    duplicate.Arguments = "\"/et\" /from=\"WPS Office\"";
+    Assert(DockPinRules.SameApp(duplicate, launcher) && DockPinRules.SameApp(duplicate, DockPinRules.CreateFromExecutable(sheets)!),
+        "引号和来源参数中的空格不应改变 WPS 组件归属");
     var local = DockPinRules.CreateFromExecutable(office + @"\ksolaunch.exe")!;
     Assert(DockPinRules.MatchesLauncherStub(local, windows[0])
         && !DockPinRules.SameApp(local, DockPinRules.CreateFromExecutable(root + @"\12.2.0\office6\wps.exe")!),

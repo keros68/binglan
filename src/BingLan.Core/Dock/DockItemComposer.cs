@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using BingLan.Core.Models;
 
 namespace BingLan.Core.Dock;
@@ -279,8 +281,8 @@ public static class DockPinRules
             var normalized = WindowGrouping.NormalizeExecutablePath(app.ExecutablePath);
             if (IsWpsLauncher(normalized))
             {
-                var component = WpsWindowHost(app.Arguments);
-                return component == "wps.exe" ? $"exe:{normalized}" : $"wps:{normalized}:{component ?? "unknown"}";
+                var component = WpsLaunchIdentity(app.Arguments);
+                return component == "wps.exe" ? $"exe:{normalized}" : $"wps:{normalized}:{component}";
             }
             if (DockQuitRules.IsBrowserWebApp(normalized, null, app.Arguments))
             {
@@ -364,7 +366,7 @@ public static class DockPinRules
 
         if (string.Equals(firstPath, secondPath, StringComparison.OrdinalIgnoreCase))
         {
-            return !IsWpsLauncher(firstPath) || WpsWindowHost(first.Arguments) == WpsWindowHost(second.Arguments);
+            return !IsWpsLauncher(firstPath) || WpsLaunchIdentity(first.Arguments) == WpsLaunchIdentity(second.Arguments);
         }
 
         return (!firstHasAumid && MatchesLauncherTarget(first, firstPath, secondPath))
@@ -471,6 +473,11 @@ public static class DockPinRules
         }
 
         var pinnedPath = WindowGrouping.NormalizeExecutablePath(pinned.ExecutablePath);
+        if (IsWpsLauncher(pinnedPath) && WpsWindowHost(pinned.Arguments) != "wps.exe")
+        {
+            // A shared launcher window does not identify a specific component.
+            return false;
+        }
         var isWebAppShortcut = DockQuitRules.IsBrowserWebApp(pinnedPath, null, pinned.Arguments);
         var pinnedHost = isWebAppShortcut
             ? DockQuitRules.NormalizeBrowserHostExecutable(pinnedPath)
@@ -541,14 +548,19 @@ public static class DockPinRules
                 && DockQuitRules.MatchesSquirrelTarget(directory, squirrelTarget, executable);
     }
 
-    private static bool IsWpsLauncher(string path) =>
+    internal static bool IsWpsLauncher(string path) =>
         string.Equals(Path.GetFileName(path), "ksolaunch.exe", StringComparison.OrdinalIgnoreCase);
+
+    // Keep unrecognized shortcuts distinct without putting document paths in the item key.
+    private static string WpsLaunchIdentity(string? arguments) =>
+        WpsWindowHost(arguments) ?? "args:" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(arguments?.Trim() ?? "")));
 
     private static string? WpsWindowHost(string? arguments)
     {
         string? expected = null;
-        foreach (var arg in arguments?.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries) ?? [])
+        foreach (var token in LauncherIdentityRules.TokenizeArguments(arguments))
         {
+            var arg = token.Trim('"');
             if (arg.Equals("/w", StringComparison.OrdinalIgnoreCase)
                 || arg.Equals("/fromksolaunch", StringComparison.OrdinalIgnoreCase)
                 || arg.StartsWith("/from=", StringComparison.OrdinalIgnoreCase)) continue;

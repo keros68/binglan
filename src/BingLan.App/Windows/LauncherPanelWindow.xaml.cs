@@ -903,12 +903,8 @@ public partial class LauncherPanelWindow : Window
     {
         if (pin?.ExecutablePath is not { } path) return null;
         var arguments = LauncherIdentityRules.StripBenignArguments(pin.Arguments, path);
-        if (LauncherIdentityRules.TryGetSquirrelAliasKey(path, arguments) is { } alias
-            && DockShortcuts.LaunchVariantKey(path, null, pin.WorkingDirectory) == DockShortcuts.LaunchVariantKey(path, null, null))
-        {
-            return alias;
-        }
-        return DockShortcuts.LaunchVariantKey(path, arguments, pin.WorkingDirectory);
+        return LauncherIdentityRules.TryGetSquirrelAliasKey(path, arguments, pin.WorkingDirectory)
+            ?? DockShortcuts.LaunchVariantKey(path, arguments, pin.WorkingDirectory);
     }
 
     internal static LauncherIdentityInput IdentityOf(LauncherPanelEntry entry) =>

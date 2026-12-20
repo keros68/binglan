@@ -489,11 +489,15 @@ internal static class LauncherPanelWindowTests
             "保存应用不能把仅有来源参数差异的快捷方式拆成多个图标");
         Assert(LauncherPanelWindow.GroupEntries([plain, menu, desktop], new HashSet<string> { menu.Key, desktop.Key })
                 .Single().Count == 3, "同应用的桌面和开始菜单入口都已保存时仍应合并");
-        foreach (var saved in new[] { plain, updater })
+        var versionUpdater = Shortcut(Path.Combine(directory, "Update.exe"), "--processStart Tool.exe", Path.GetDirectoryName(target));
+        var customUpdater = Shortcut(Path.Combine(directory, "Update.exe"), "--processStart Tool.exe", secondDirectory);
+        foreach (var saved in new[] { plain, updater, versionUpdater })
         {
-            var aliases = LauncherPanelWindow.GroupEntries([updater, plain, menu], new HashSet<string> { saved.Key });
-            Assert(aliases.Single().Count == 3, "添加更新器或主程序均不应拆散收藏、分类和隐藏状态");
+            var aliases = LauncherPanelWindow.GroupEntries([updater, versionUpdater, plain, menu], new HashSet<string> { saved.Key });
+            Assert(aliases.Single().Count == 4, "更新器使用应用版本目录时仍应与主程序共享收藏、分类和隐藏状态");
         }
+        Assert(LauncherPanelWindow.GroupEntries([plain, customUpdater], new HashSet<string> { plain.Key }).Count() == 2,
+            "更新器使用自定义工作目录时应保留独立入口");
     }
 
     private static bool SearchRowsCurrent(LauncherPanelWindow panel)

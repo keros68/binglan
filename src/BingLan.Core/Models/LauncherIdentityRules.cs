@@ -417,7 +417,7 @@ public static class LauncherIdentityRules
         return families;
     }
 
-    private static List<string> TokenizeArguments(string? arguments)
+    internal static List<string> TokenizeArguments(string? arguments)
     {
         var tokens = new List<string>();
         if (string.IsNullOrWhiteSpace(arguments))
@@ -533,7 +533,7 @@ public static class LauncherIdentityRules
         return ShortcutOriginValues.Contains(compact);
     }
 
-    public static string? TryGetSquirrelAliasKey(string? executablePath, string strippedArgs)
+    public static string? TryGetSquirrelAliasKey(string? executablePath, string strippedArgs, string? workingDirectory = null)
     {
         if (string.IsNullOrWhiteSpace(executablePath))
         {
@@ -548,7 +548,14 @@ public static class LauncherIdentityRules
             return null;
         }
 
-        if (string.Equals(fileName, "UPDATE.EXE", StringComparison.Ordinal))
+        var updater = string.Equals(fileName, "UPDATE.EXE", StringComparison.Ordinal);
+        if (!string.IsNullOrWhiteSpace(workingDirectory))
+        {
+            var directory = Normalize(workingDirectory);
+            if (directory != parentDir && !(updater && SquirrelRoot(directory) == parentDir)) return null;
+        }
+
+        if (updater)
         {
             var tokens = TokenizeArguments(strippedArgs);
             string? targetExe = null;
@@ -595,22 +602,19 @@ public static class LauncherIdentityRules
             return "squirrel:" + Path.Combine(parentDir, targetExe).ToUpperInvariant();
         }
 
-        if (strippedArgs.Length == 0)
+        if (strippedArgs.Length == 0 && SquirrelRoot(parentDir) is { Length: > 0 } root)
         {
-            var parentName = Path.GetFileName(parentDir);
-            if (parentName.Length > 4
-                && parentName.StartsWith("APP-", StringComparison.Ordinal)
-                && char.IsAsciiDigit(parentName[4]))
-            {
-                var grandParent = Path.GetDirectoryName(parentDir);
-                if (!string.IsNullOrEmpty(grandParent))
-                {
-                    return "squirrel:" + Path.Combine(grandParent, fileName).ToUpperInvariant();
-                }
-            }
+            return "squirrel:" + Path.Combine(root, fileName).ToUpperInvariant();
         }
 
         return null;
+
+        static string? SquirrelRoot(string directory)
+        {
+            var name = Path.GetFileName(directory);
+            return name.Length > 4 && name.StartsWith("APP-", StringComparison.Ordinal) && char.IsAsciiDigit(name[4])
+                ? Path.GetDirectoryName(directory) : null;
+        }
     }
 
     private static string Normalize(string path)
