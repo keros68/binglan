@@ -259,9 +259,19 @@ internal static class Program
             var formatBar = Require<Border>(window, "FormatBar");
             Assert(formatBar.Visibility == Visibility.Collapsed, "正文样式栏默认不应展开");
             var formatToggle = Require<Button>(window, "FormatToggle");
-            // A new window may take the keyboard focus on its own, which selects the note.
+            // Hover and selection independently show the entry. Move the note away
+            // from the pointer before testing keyboard selection on the runner.
+            if (window.IsMouseOver)
+            {
+                var work = SystemParameters.WorkArea;
+                var pointerX = window.Left + System.Windows.Input.Mouse.GetPosition(window).X;
+                window.Left = pointerX < work.Left + work.Width / 2 ? work.Right - window.ActualWidth : work.Left;
+                PumpUntil(() => !window.IsMouseOver, "测试便签未移出鼠标悬停范围");
+            }
             window.ApplySelection(false);
-            Assert(formatToggle.Visibility == Visibility.Collapsed, "未选中便签时不应显示正文样式入口");
+            Pump();
+            Assert(!window.IsMouseOver && formatToggle.Visibility == Visibility.Collapsed,
+                "未悬停且未选中便签时不应显示正文样式入口");
             window.ApplySelection(true);
             Pump();
             Assert(formatToggle.Visibility == Visibility.Visible, "选中便签后应显示正文样式入口");
