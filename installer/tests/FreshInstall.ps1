@@ -14,9 +14,9 @@ $data = Join-Path $env:LOCALAPPDATA 'BingLanWidgets'
 $exe = Join-Path $appDir 'BingLan.exe'
 $statePath = Join-Path $data 'widgets.json'
 $journal = Join-Path $data 'taskbar-full-hide-recovery.json'
-$runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
-$startCommand = Get-ItemPropertyValue -LiteralPath $runKey -Name BingLan -ErrorAction SilentlyContinue
-if ((Test-Path -LiteralPath $appDir) -or (Test-Path -LiteralPath $data) -or $startCommand -or
+$runKey = 'HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run'
+if ((Test-Path -LiteralPath $appDir) -or (Test-Path -LiteralPath $data) -or
+    $null -ne [Microsoft.Win32.Registry]::GetValue($runKey, 'BingLan', $null) -or
     (Get-Process -Name BingLan,BingLan.TaskbarGuard -ErrorAction SilentlyContinue)) {
     throw '需要空白的 Windows 测试环境。'
 }
@@ -80,7 +80,7 @@ try {
         ((Get-Item -LiteralPath $exe).VersionInfo.ProductVersion -split '\+')[0] -ne $version) {
         throw '全新安装未生成候选版本。'
     }
-    $startCommand = Get-ItemPropertyValue -LiteralPath $runKey -Name BingLan
+    $startCommand = [Microsoft.Win32.Registry]::GetValue($runKey, 'BingLan', $null)
     if ($startCommand -ne "`"$exe`" --startup") { throw '默认启动项未指向本次安装。' }
     if (!(Test-Path -LiteralPath (Join-Path $appDir '使用说明.md'))) { throw '中文文件名的安装文件缺失。' }
     Write-Host 'PASS fresh install, version, Chinese file names and startup entry on en-US ANSI 1252'
@@ -126,7 +126,7 @@ try {
             !(Get-Process -Name BingLan,BingLan.TaskbarGuard -ErrorAction SilentlyContinue)
     } '卸载未移除程序、结束进程并恢复任务栏。'
     if (Test-Path -LiteralPath $journal) { throw '卸载后仍有完全隐藏恢复记录。' }
-    if (Get-ItemPropertyValue -LiteralPath $runKey -Name BingLan -ErrorAction SilentlyContinue) { throw '卸载后启动项仍存在。' }
+    if ($null -ne [Microsoft.Win32.Registry]::GetValue($runKey, 'BingLan', $null)) { throw '卸载后启动项仍存在。' }
     $saved = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
     if ('卸载保留这条便签' -notin $saved.NoteWidgets.Content) { throw '静默卸载未保留个人数据。' }
     Write-Host 'PASS running uninstall, taskbar restoration, startup removal and personal data retained'
