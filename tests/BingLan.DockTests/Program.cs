@@ -1940,11 +1940,17 @@ static void TestAppBarReservation()
     Assert(!reservation.IsRegistered, "释放后状态应为未注册");
 
     reservation.Apply(true);
-    reservation.ResetRegistration();
+    var temporary = new PixelRect(0, 0, 1920, 1080);
+    var restored = new PixelRect(0, 0, 3440, 1440);
+    Assert(AppBarReservationState.HasMonitorTargetChanged("DISPLAY1", temporary, 120, "DISPLAY1", restored, 96)
+        && reservation.Release().SequenceEqual([AppBarMessage.Unregister])
+        && reservation.Release().Count == 0, "主屏亮起时即使收到重复广播也只释放一次临时屏预留");
     AssertEqual(
         AppBarMessage.Register,
         Single(reservation.Apply(true)),
         "TaskbarCreated 重置后应重新注册");
+    var strip = DockGeometry.Calculate(restored, DockEdge.Bottom, 80);
+    AssertEqual(new PixelRect(0, 1360, 3440, 1440), strip, "亮屏后应按恢复的主屏尺寸预留底部");
 
     reservation.MarkRegisterFailed();
     Assert(!reservation.IsRegistered, "注册失败后状态应回退为未注册");

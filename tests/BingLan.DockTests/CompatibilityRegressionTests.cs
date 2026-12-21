@@ -29,7 +29,8 @@ internal static class CompatibilityRegressionTests
                 && TopBarReserveRules.IsWindowCoveringReservedBar(bounds, strip), "最大化窗口应与当前屏顶栏边缘比较");
             previous = (bounds, dpi);
         }
-        reservation.ResetRegistration();
+        Check(reservation.Release().SequenceEqual([AppBarMessage.Unregister]),
+            "任务栏重建广播可能来自同一 Explorer，顶栏必须先释放自己的旧预留");
         Check(reservation.Apply(true).SequenceEqual([AppBarMessage.Register])
             && reservation.Release().SequenceEqual([AppBarMessage.Unregister]) && reservation.Release().Count == 0,
             "Explorer 重建后应重新注册一次，退出只释放一次");

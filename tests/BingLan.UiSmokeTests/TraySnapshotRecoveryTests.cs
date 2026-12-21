@@ -1,10 +1,16 @@
 using System.Windows;
+using System.Windows.Automation;
 using BingLan.App.Tray;
 
 internal static class TraySnapshotRecoveryTests
 {
     internal static void Run()
     {
+        Check(ClassicTrayOverflow.IsIconControl(ControlType.Button)
+            && ClassicTrayOverflow.IsIconControl(ControlType.MenuItem)
+            && !ClassicTrayOverflow.IsIconControl(ControlType.ToolBar)
+            && !ClassicTrayOverflow.IsIconControl(ControlType.Separator),
+            "传统托盘面板和 Dock 唤回都应识别菜单项与按钮，不能把容器或分隔线当作图标");
         SourceRecovery();
         MessageWindowRecovery();
         AccessibleSourceRecovery();

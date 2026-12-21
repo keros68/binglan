@@ -145,7 +145,7 @@ internal static class TrayAccessibleIcons
     // The toolbar exposes simple, one-based MSAA children even when its parent is
     // hidden. Match the live UIA slot before asking that child for its default action.
     internal static string InvokeClassicButton(nint toolbar, uint explorerPid, string name, Rect slot,
-        bool contextMenu, CancellationToken token)
+        bool contextMenu, CancellationToken token, Action? markIssued = null)
     {
         const string stale = "element-unavailable";
         if (token.IsCancellationRequested || slot.IsEmpty || slot.Width <= 0 || slot.Height <= 0
@@ -169,6 +169,7 @@ internal static class TrayAccessibleIcons
             if (contextMenu)
                 return Interop.DockNativeMethods.RequestToolbarMenu(toolbar, (int)point.X, (int)point.Y)
                     ? "context-requested" : "context-unconfirmed";
+            markIssued?.Invoke();
             client.accDoDefaultAction(child);
             return "invoked";
         }

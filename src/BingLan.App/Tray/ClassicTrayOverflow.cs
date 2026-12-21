@@ -69,8 +69,12 @@ internal static class ClassicTrayOverflow
         try
         {
             var result = await TrayReader.RunActionAsync((token, progress) => Task.FromResult(
-                InvokeTarget(request, entry, processIds, token, userSelected, progress,
-                    () => Volatile.Write(ref issued, true))), cancellationToken, TimeSpan.FromSeconds(2), deadline);
+                InvokeTarget(request, entry, processIds, token, userSelected, progress, () =>
+                {
+                    // A slow accessibility provider may finish after the registration deadline.
+                    progress();
+                    Volatile.Write(ref issued, true);
+                })), cancellationToken, TimeSpan.FromSeconds(2), deadline);
             return result == "element-unavailable" && Volatile.Read(ref issued) ? "invoke-pending" : result;
         }
         catch (Exception error) when (error is OperationCanceledException or TimeoutException
@@ -100,7 +104,7 @@ internal static class ClassicTrayOverflow
             if (icon is null || !request.VerifyButtons(entry, ToButtons(icons, request, pid), processIds, userSelected))
                 return "owner-changed";
 
-            var buttons = new List<AutomationElement>();
+            var buttons = new List<(nint Toolbar, AutomationElement Element)>();
             var tray = Native.FindWindowW("Shell_TrayWnd", null);
             if (BelongsToExplorer(tray, pid))
                 ReadButtons(NativeMethods.FindWindowExW(tray, 0, "TrayNotifyWnd", null), pid, buttons, token);
@@ -108,32 +112,39 @@ internal static class ClassicTrayOverflow
             if (BelongsToExplorer(overflow, pid) && Native.IsWindowVisible(overflow))
                 ReadButtons(overflow, pid, buttons, token);
 
-            var slots = buttons.Select(button => ToIconBounds(button.Current.BoundingRectangle)).ToArray();
+            var slots = buttons.Select(button => ToIconBounds(button.Element.Current.BoundingRectangle)).ToArray();
             var index = TrayAccessibleFilterRules.FindClassicButton(ToIconBounds(icon.Bounds), slots);
             if (index < 0) return "no-visible-button";
-            var button = buttons[index];
-            if (!button.TryGetCurrentPattern(InvokePattern.Pattern, out var pattern)
-                || pattern is not InvokePattern invoke) return "invoke-unavailable";
+            var (toolbar, button) = buttons[index];
+            var invoke = button.TryGetCurrentPattern(InvokePattern.Pattern, out var pattern)
+                ? pattern as InvokePattern : null;
 
             // The account or Explorer can change during a long registration scan.
             if (TaskbarFullHideWindows.ReadExplorerStart(pid) != started || !request.HasSameInstances(icon.ProcessId))
                 return "owner-changed";
             var current = button.Current;
+            var name = current.Name;
+            var slot = current.BoundingRectangle;
             if (current.ProcessId != pid || !current.IsEnabled || current.IsOffscreen
-                || TrayAccessibleFilterRules.IsOverflowChevronName(current.Name)
+                || !IsIconControl(current.ControlType) || TrayAccessibleFilterRules.IsOverflowChevronName(name)
                 || TaskbarFullHideWindows.PidOf(icon.Owner) != icon.ProcessId
                 || TrayIconArtwork.ReadRegisteredBounds(icon.Owner, icon.IconId, Guid.Empty) is not { } bounds
                 || !TrayIconArtwork.MatchBounds(bounds, icon.Bounds)
-                || !TrayAccessibleFilterRules.MatchesSameSlot(ToIconBounds(current.BoundingRectangle), slots[index])
+                || !TrayAccessibleFilterRules.MatchesSameSlot(ToIconBounds(slot), slots[index])
                 || TrayReader.ReadExplorerProcessId() != pid || !CanOpen(token)) return "element-unavailable";
             if (Dock.WindowCommandService.FindShownWindow(processIds) != 0) return "already-visible";
-            // The last shell registration and toolbar slot now agree. Check both
-            // deadlines synchronously in case the cancellation timer is delayed.
-            progress();
-            markIssued();
-            token.ThrowIfCancellationRequested();
-            invoke.Invoke();
-            return "invoked";
+            if (invoke is not null)
+            {
+                markIssued();
+                invoke.Invoke();
+                return "invoked";
+            }
+            // Classic toolbar children expose their default action through MSAA even
+            // when the UIA provider offers no InvokePattern. Use the same verified
+            // action as the classic picker, with a final slot/name check at dispatch.
+            if (string.IsNullOrWhiteSpace(name)) return "element-unavailable";
+            return InvokeClassicButton(toolbar, pid, name, slot,
+                contextMenu: false, token, markIssued);
         }
         catch (Exception exception) when (IsRecoverableAccessibilityFailure(exception)
             || exception is ElementNotAvailableException or ElementNotEnabledException or NotSupportedException
@@ -189,7 +200,10 @@ internal static class ClassicTrayOverflow
         return token.IsCancellationRequested ? [] : found;
     }
 
-    private static void ReadButtons(nint root, uint pid, List<AutomationElement> buttons, CancellationToken token)
+    internal static bool IsIconControl(ControlType type) => type == ControlType.Button || type == ControlType.MenuItem;
+
+    private static void ReadButtons(nint root, uint pid,
+        List<(nint Toolbar, AutomationElement Element)> buttons, CancellationToken token)
     {
         if (!BelongsToExplorer(root, pid)) return;
         var toolbars = new List<nint>();
@@ -199,16 +213,15 @@ internal static class ClassicTrayOverflow
                 && Native.IsWindowVisible(child)) toolbars.Add(child);
             return !token.IsCancellationRequested;
         }, 0);
-        var condition = new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button);
         foreach (var toolbar in toolbars)
         {
             token.ThrowIfCancellationRequested();
-            var items = AutomationElement.FromHandle(toolbar).FindAll(TreeScope.Children, condition);
+            var items = AutomationElement.FromHandle(toolbar).FindAll(TreeScope.Children, Condition.TrueCondition);
             foreach (AutomationElement item in items)
             {
                 var current = item.Current;
-                if (current.ProcessId == pid && current.IsEnabled && !current.IsOffscreen
-                    && !TrayAccessibleFilterRules.IsOverflowChevronName(current.Name)) buttons.Add(item);
+                if (IsIconControl(current.ControlType) && current.ProcessId == pid && current.IsEnabled && !current.IsOffscreen
+                    && !TrayAccessibleFilterRules.IsOverflowChevronName(current.Name)) buttons.Add((toolbar, item));
             }
         }
     }

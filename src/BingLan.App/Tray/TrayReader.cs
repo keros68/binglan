@@ -457,13 +457,19 @@ internal static class TrayReader
         try
         {
             var classic = request.UsesClassicTray;
-            if (classic != ClassicTrayOverflow.IsSupported || (classic && !ClassicTrayOverflow.CanOpen(token))) return false;
+            if (classic != ClassicTrayOverflow.IsSupported || (classic && !ClassicTrayOverflow.CanOpen(token)))
+            {
+                Services.RuntimeDiagnostics.Record("Dock.Wake", $"classic={classic} result=surface-unavailable");
+                return false;
+            }
             // Classic toolbar buttons need visible bounds. XAML buttons only need input enabled.
             using var taskbar = classic
                 ? await ClassicTrayOverflow.PrepareTaskbarAsync(token)
                 : await Services.ShellSurfaceService.PrepareHiddenTaskbarInputAsync();
             if (token.IsCancellationRequested || taskbar is { Ready: false })
             {
+                if (!token.IsCancellationRequested)
+                    Services.RuntimeDiagnostics.Record("Dock.Wake", $"classic={classic} result=input-not-ready");
                 return false;
             }
 
@@ -483,7 +489,7 @@ internal static class TrayReader
                     ? await ClassicTrayOverflow.InvokeTargetAsync(request, entry, targetProcessIds, token, userSelected, deadline)
                     : await InvokeAsync(entry.Identity, cancellation: token, verify: (live, buttons) =>
                         request.Verify(entry, live, buttons, targetProcessIds, userSelected));
-                Services.RuntimeDiagnostics.RecordDetail("Dock.Wake", $"classic={classic} attempt={attempt} result={result}");
+                Services.RuntimeDiagnostics.Record("Dock.Wake", $"classic={classic} attempt={attempt} result={result}");
                 if (result == "owner-changed") return false;
 
                 var invoked = result is "invoked" or "already-visible" or "invoke-pending";

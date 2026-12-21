@@ -67,8 +67,7 @@ internal static class ClassicTrayPanel
         for (var i = 0; i < Math.Min(children.Count, TrayReader.MaximumSnapshotEntries); i++)
         {
             var item = children[i].Cached;
-            if (item.ProcessId != pid || !item.IsEnabled
-                || (item.ControlType != ControlType.Button && item.ControlType != ControlType.MenuItem)) continue;
+            if (item.ProcessId != pid || !item.IsEnabled || !IsIconControl(item.ControlType)) continue;
             var name = item.Name;
             var command = item.AutomationId;
             if (string.IsNullOrWhiteSpace(name) || name.Length > 4096

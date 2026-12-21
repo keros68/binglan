@@ -116,7 +116,5 @@ public sealed class AppBarReservationState
         return [AppBarMessage.Unregister];
     }
 
-    public void ResetRegistration() => IsRegistered = false;
-
     public void MarkRegisterFailed() => IsRegistered = false;
 }

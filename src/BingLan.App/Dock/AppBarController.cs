@@ -168,7 +168,7 @@ internal abstract class AppBarController : IDisposable
     {
     }
 
-    private protected void Dispatch(IReadOnlyList<AppBarMessage> messages)
+    private protected void Dispatch(IReadOnlyList<AppBarMessage> messages, bool waitForRemoval = true)
     {
         foreach (var message in messages)
         {
@@ -191,7 +191,7 @@ internal abstract class AppBarController : IDisposable
             else
             {
                 ShellCallDelayed = false;
-                _shell.Release(RemoveAppBar, ShellCallBudget);
+                _shell.Release(RemoveAppBar, waitForRemoval ? ShellCallBudget : TimeSpan.Zero);
             }
         }
     }
@@ -252,8 +252,7 @@ internal abstract class AppBarController : IDisposable
         }
         if (ShellCallDelayed) return false;
 
-        _reservation.ResetRegistration();
-        Dispatch(_reservation.Apply(true));
+        Dispatch(_reservation.Apply(true, targetChanged: true));
         if (!_reservation.IsRegistered)
         {
             return false;
@@ -288,7 +287,7 @@ internal abstract class AppBarController : IDisposable
             return 0;
         }
 
-        if ((uint)message == _taskbarCreatedMessage)
+        if (_taskbarCreatedMessage != 0 && (uint)message == _taskbarCreatedMessage)
         {
             ShellCallDelayed = false;
             _delayedPosition = null;
@@ -299,7 +298,11 @@ internal abstract class AppBarController : IDisposable
             OnTaskbarCreated();
             _reserveRetryTimer.Stop();
             _deferredPosition.Stop();
-            _reservation.ResetRegistration();
+            // A primary DPI change can broadcast TaskbarCreated while Explorer still
+            // holds this HWND's old strip. ABM_NEW rejects duplicate registrations.
+            // Queue removal before the next registration without blocking the broadcast.
+            Dispatch(_reservation.Release(), waitForRemoval: false);
+            _reservedStrip = default;
             _positionGuard.Reset();
             _workAreaCheck.Reset();
             var recoveryGeneration = ++_recoveryGeneration;
@@ -436,7 +439,7 @@ internal abstract class AppBarController : IDisposable
         }
 
         InvalidateNativeTaskbarLayout();
-        Position();
+        PositionDeferred();
         ExplorerRestarted?.Invoke();
     }
 

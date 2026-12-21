@@ -1,4 +1,5 @@
 using BingLan.Core.Desktop;
+using BingLan.Core.Dock;
 using BingLan.Core.Models;
 using BingLan.Core.Services;
 using BingLan.Core.Taskbar;
@@ -2896,6 +2897,23 @@ static void TestTaskbarFullHide()
     var app = TaskbarFullHideRules.Classify("ControlCenterWindow", "OtherApp");
     Assert(bar == TaskbarFullHideForeground.Taskbar && app == TaskbarFullHideForeground.Ordinary, "分类校验窗口类与进程");
     Assert(!TaskbarFullHideRules.Decide(bar, false, false, 0, false).Show, "任务栏独自拿前台不建立面板会话");
+    var menu = TaskbarFullHideRules.Decide(TaskbarFullHideForeground.Panel, false, false, 0, false);
+    const string shellWindow = "Windows.UI.Core.CoreWindow";
+    foreach (var foreground in new[]
+    {
+        TaskbarFullHideRules.Classify("Progman", "explorer"),
+        TaskbarFullHideRules.Classify("WorkerW", "explorer"),
+        TaskbarFullHideRules.Classify(shellWindow,
+            ShellSurfaceWindows.ClassifySystemMenu(shellWindow, "ShellExperienceHost", "新通知")),
+        TaskbarFullHideRules.Classify(shellWindow,
+            ShellSurfaceWindows.ClassifySystemMenu(shellWindow, "ShellHost", isPresented: false))
+    })
+    {
+        Assert(!TaskbarFullHideRules.Decide(foreground, false, false, 0, false).Show
+            && TaskbarFullHideRules.Decide(foreground, menu.PanelSession, false, 0, false)
+                == new TaskbarFullHideDecision(false, false, true),
+            "最小化后桌面或普通通知持有前台时，任务栏应保持隐藏或结束已打开的面板会话");
+    }
     Assert(TaskbarFullHideRules.Decide(app, false, true, 0, false).Show, "冰蓝调用期间临时显示");
     Assert(TaskbarFullHideRules.IsStillHidden(false, false, false, false)
         && !TaskbarFullHideRules.IsStillHidden(null, false, false, false)

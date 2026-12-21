@@ -93,7 +93,7 @@ internal static class ShellSurfaceTests
         show(dock);
         try
         {
-            TestTaskbarLayoutRefresh(dock, pump);
+            TestTaskbarLayoutRefresh(dock, state, pump, pumpUntil);
             TestDockInstanceMenu(dock);
             var flags = BindingFlags.Instance | BindingFlags.NonPublic;
             var reportResult = typeof(IceBlueDockWindow).GetMethod("ReportCommandResult", flags)!;
@@ -797,7 +797,8 @@ internal static class ShellSurfaceTests
         }
     }
 
-    private static void TestTaskbarLayoutRefresh(IceBlueDockWindow dock, Action pump)
+    private static void TestTaskbarLayoutRefresh(IceBlueDockWindow dock, DockState state, Action pump,
+        Action<Func<bool>, string> pumpUntil)
     {
         const BindingFlags privateInstance = BindingFlags.Instance | BindingFlags.NonPublic;
         // The Dock also widens when another program opens a window meanwhile; only its place counts here.
@@ -851,6 +852,31 @@ internal static class ShellSurfaceTests
             Assert(SamePlace(appBar.Bounds, expectedBounds)
                 && TaskbarEdgeGuard.GetNativeTaskbarLayout(monitor.Bounds) == nativeLayout,
                 "Explorer 重建后智能隐藏 Dock 应使用新读取的原生任务栏位置");
+
+            // A DPI transition can repeat TaskbarCreated without restarting Explorer.
+            // Keep the real registration alive across the broadcast to exercise ABM_NEW.
+            try
+            {
+                state.VisibilityMode = DockVisibilityMode.ReserveWorkArea;
+                dock.ApplyState();
+                pumpUntil(() => appBar.IsReserved && !appBar.IsRecovering
+                    && MonitorCatalog.GetLiveWorkingArea(monitor).Bottom <= appBar.Bounds.Top,
+                    "应先取得真实的 Dock 工作区预留");
+                var reservedBounds = appBar.Bounds;
+                var reservedWorkArea = MonitorCatalog.GetLiveWorkingArea(monitor);
+                for (var i = 0; i < 2; i++)
+                    hook.Invoke(appBar, [(nint)0, (int)taskbarCreated, (nint)0, (nint)0, false]);
+                Assert(!appBar.IsReserved, "收到重建通知应等待重新注册");
+                pumpUntil(() => appBar.IsReserved && !appBar.IsRecovering
+                    && SamePlace(appBar.Bounds, reservedBounds)
+                    && MonitorCatalog.GetLiveWorkingArea(monitor) == reservedWorkArea,
+                    "同一 Explorer 重发通知后应恢复一份预留，不能丢失或叠加");
+            }
+            finally
+            {
+                state.VisibilityMode = DockVisibilityMode.SmartHide;
+                dock.ApplyState();
+            }
 
             if (!dock.IsVisible) dock.Show();
             var fixture = new System.Windows.Interop.WindowInteropHelper(dock).Handle;
