@@ -85,7 +85,7 @@ public partial class FileBoxWindow
     /// </summary>
     internal async Task<bool> RenameOriginalAsync(FileTile tile)
     {
-        if (_renamingOriginal || _deletingOriginal)
+        if (_renamingOriginal || _deletingOriginal || _movingOriginal)
         {
             return false;
         }
@@ -401,7 +401,7 @@ public partial class FileBoxWindow
     private async void AddSystemEntryDesktop_Click(object sender, RoutedEventArgs e) =>
         await AddSystemEntryAsync(DesktopFolderPath(), "桌面");
 
-    private static string DesktopFolderPath() =>
+    internal Func<string> DesktopFolderPath { get; init; } = static () =>
         Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
 
     /// <summary>Adds a folder or system location under a fixed display name, such as “下载”.</summary>

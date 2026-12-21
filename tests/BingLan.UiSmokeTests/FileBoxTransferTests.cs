@@ -4,12 +4,98 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
 using BingLan.App.Interop;
+using BingLan.App.Services;
 using BingLan.App.Windows;
 using BingLan.Core.Models;
 using BingLan.Core.Services;
 
 internal static class FileBoxTransferTests
 {
+    internal static void TestNativeFolderMove()
+    {
+        var desktop = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "BingLan-Verify", $"move-{Guid.NewGuid():N}"));
+        try
+        {
+            var folder = desktop.CreateSubdirectory("资料 1").FullName;
+            var paths = new[] { "page.htm", "二.txt" }.Select(name => Path.Combine(desktop.FullName, name)).ToArray();
+            var resource = Path.Combine(desktop.CreateSubdirectory("page_files").FullName, "style.css");
+            File.WriteAllText(resource, "body {}");
+            var conflict = Path.Combine(folder, "二.txt");
+            foreach (var path in paths)
+            {
+                File.WriteAllText(path, path);
+            }
+            FolderMoveResult Move() => ShellFileOperation.MoveAsync(desktop.FullName, paths, folder, 0).GetAwaiter().GetResult();
+            File.WriteAllText(conflict, "保留");
+            Assert(Move() == FolderMoveResult.Conflict && paths.All(File.Exists) && File.ReadAllText(conflict) == "保留",
+                "同名冲突应在系统移动前整批停止，保留目标内容");
+            File.Delete(conflict);
+            Assert(Move() == FolderMoveResult.Moved && paths.All(path =>
+                !File.Exists(path) && File.ReadAllText(Path.Combine(folder, Path.GetFileName(path))) == path),
+                "Windows 应一次移入两个真实文件，保留内容");
+            Assert(File.ReadAllText(resource) == "body {}", "未选中的网页配套文件夹应留在原处");
+            Assert(Move() == FolderMoveResult.Unavailable, "源文件消失后应拒绝再次移动");
+        }
+        finally
+        {
+            desktop.Delete(recursive: true);
+        }
+    }
+
+    internal static void TestFolderHover(Action<Window> show, Action<Func<bool>, string> pumpUntil)
+    {
+        var desktop = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "BingLan-Verify", $"hover-{Guid.NewGuid():N}"));
+        FileBoxWindow? window = null;
+        try
+        {
+            var file = Path.Combine(desktop.FullName, "下载.txt");
+            File.WriteAllText(file, "原件");
+            var folder = desktop.CreateSubdirectory("资料").FullName;
+            var box = new FileBoxState { IsUnclaimedDesktop = true };
+            FileMappingService.AddExisting(box, [file, folder]);
+            window = new FileBoxWindow(box) { DesktopFolderPath = () => desktop.FullName };
+            string? prompt = null;
+            window.ConfirmFolderMove = text => { prompt = text; return false; };
+            show(window);
+            var list = (ItemsControl)window.FindName("FileList");
+            var hint = (Border)window.FindName("FolderMoveHint");
+            var line = (Border)window.FindName("FileReorderIndicator");
+            var target = (FrameworkElement)list.ItemContainerGenerator.ContainerFromIndex(1);
+            var center = new Point(target.ActualWidth / 2, target.ActualHeight / 2);
+            var tile = Tiles(window).Single(item => item.Path == file);
+            window.DragTilesAsync([tile], data =>
+            {
+                void Over(Point point) => RaiseDrop(target, data, point, DragDropKeyStates.LeftMouseButton, DragDrop.DragOverEvent);
+                Over(center);
+                Assert(!hint.IsVisible && line.IsVisible, "刚经过文件夹时仍显示排序线");
+                pumpUntil(() => hint.IsVisible && !line.IsVisible, "悬停后应提示移动");
+                window.UpdateLayout();
+                Assert(hint.TranslatePoint(new Point(), window).Y >= target.TranslatePoint(new Point(0, target.ActualHeight), window).Y
+                    && ((TextBlock)hint.Child).Text.Contains(Path.GetFileName(folder)), "移动提示应标明目标且不遮挡文件夹名称");
+                Over(new Point(1, center.Y));
+                Assert(!hint.IsVisible && line.IsVisible, "移到边缘应立即回到排序");
+                Over(center);
+                Assert(!hint.IsVisible, "再次进入应重新计时");
+                pumpUntil(() => hint.IsVisible, "重新悬停应显示移动提示");
+                RaiseDrop(target, data, center, DragDropKeyStates.None);
+                Assert(prompt is null && !hint.IsVisible, "结束系统拖放前不应弹出确认框");
+            }).GetAwaiter().GetResult();
+            Assert(prompt?.Contains(folder) == true && prompt.Contains("下载.txt")
+                && File.ReadAllText(file) == "原件" && !Directory.EnumerateFileSystemEntries(folder).Any()
+                && box.Items.Select(item => item.Path).SequenceEqual([file, folder]),
+                "确认应指明目标和原文件，取消后不移动也不排序");
+        }
+        finally
+        {
+            if (window is not null)
+            {
+                window.CanClose = true;
+                window.Close();
+            }
+            desktop.Delete(recursive: true);
+        }
+    }
+
     internal static void Run(Action<Window> show, Action pump)
     {
         var directory = Path.Combine(Path.GetTempPath(), $"BingLan-file-transfer-{Guid.NewGuid():N}");
@@ -186,13 +272,13 @@ internal static class FileBoxTransferTests
     }
 
     private static DragEventArgs RaiseDrop(FrameworkElement target, DataObject data, Point position,
-        DragDropKeyStates keys)
+        DragDropKeyStates keys, RoutedEvent? routedEvent = null)
     {
         var args = (DragEventArgs?)Activator.CreateInstance(typeof(DragEventArgs),
             BindingFlags.Instance | BindingFlags.NonPublic, binder: null,
             args: [data, keys, DragDropEffects.Copy | DragDropEffects.Link, target, position],
             culture: null) ?? throw new InvalidOperationException("无法创建 WPF 拖放事件");
-        args.RoutedEvent = DragDrop.DropEvent;
+        args.RoutedEvent = routedEvent ?? DragDrop.DropEvent;
         target.RaiseEvent(args);
         return args;
     }

@@ -314,6 +314,8 @@ internal static class Program
         Run("卡片自己跟随指针拖动，锁定后不动，边缘不缩放", TestNativeHitTesting, failures);
         Run("分组盒图标按宽度均分成整列", TestFileBoxTilesFillRow, failures);
         Run("分组盒盒间转移与 Ctrl 复制映射", () => FileBoxTransferTests.Run(ShowAndPump, Pump), failures);
+        Run("未归类批量移入文件夹及同名保护", FileBoxTransferTests.TestNativeFolderMove, failures);
+        Run("未归类文件夹悬停、返回排序与取消移动", () => FileBoxTransferTests.TestFolderHover(ShowAndPump, PumpUntil), failures);
         Run("文件盒长文件名两行不被裁切", () => FileTileNameFitTests.Run(ShowAndPump, Pump), failures);
         Run("文件夹收纳盒只读显示文件夹内容", () => FolderViewWindowTests.Run(ShowAndPump, Pump, PumpUntil), failures);
         Run("分组收纳盒分区显示：顺序、收起不建磁贴、切换与改回标签页", () => FileBoxSectionTests.Run(ShowAndPump, Pump, PumpUntil), failures);

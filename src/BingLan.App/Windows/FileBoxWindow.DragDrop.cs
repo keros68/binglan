@@ -20,18 +20,22 @@ public partial class FileBoxWindow
             e.Effects = System.Windows.DragDropEffects.None;
             if (GetFileReorderTarget(e, payload) is { } destination)
             {
-                ShowFileReorderIndicator(destination.Container, destination.After);
+                TrackFolderDrop(destination.Container, destination.Tile, destination.Center);
+                if (FolderMoveIndicator.Visibility != Visibility.Visible)
+                {
+                    ShowFileReorderIndicator(destination.Container, destination.After);
+                }
                 e.Effects = System.Windows.DragDropEffects.Link;
             }
             else
             {
-                FileReorderIndicator.Visibility = Visibility.Collapsed;
+                ClearDropIndicators();
             }
             e.Handled = true;
             return;
         }
 
-        FileReorderIndicator.Visibility = Visibility.Collapsed;
+        ClearDropIndicators();
         if (RejectIncomingUnclaimedDrop(e, payload))
         {
             return;
@@ -93,7 +97,8 @@ public partial class FileBoxWindow
 
     private async void Window_Drop(object sender, System.Windows.DragEventArgs e)
     {
-        FileReorderIndicator.Visibility = Visibility.Collapsed;
+        var ready = FolderMoveIndicator.Visibility == Visibility.Visible ? _folderHover : null;
+        ClearDropIndicators();
         var restoreCollapse = BeginExternalDropCleanup();
         var payload = GetBoxDragPayload(e);
         if (RejectIncomingUnclaimedDrop(e, payload))
@@ -108,7 +113,17 @@ public partial class FileBoxWindow
             {
                 if (GetFileReorderTarget(e, payload) is { } destination)
                 {
-                    ReorderMappings(payload.MappingIds, destination.ItemId, destination.After);
+                    if (ready is not null && destination.Center && ready.Tile == destination.Tile
+                        && ready.Container == destination.Container && IsUnclaimedDesktop)
+                    {
+                        // 等 OLE 拖放退出后再打开确认框，不向外部目标提供 Move。
+                        _pendingFolderMove = ready;
+                        e.Effects = DragDropEffects.Link;
+                    }
+                    else
+                    {
+                        ReorderMappings(payload.MappingIds, destination.Tile.Mapping.Id, destination.After);
+                    }
                 }
             }
             else if (ResolveBoxAndTab(payload.SourceBoxId) is { } resolved)
@@ -130,7 +145,7 @@ public partial class FileBoxWindow
         EndExternalDropCleanup(restoreCollapse);
     }
 
-    private (FrameworkElement Container, Guid ItemId, bool After)? GetFileReorderTarget(
+    private (FrameworkElement Container, FileTile Tile, bool After, bool Center)? GetFileReorderTarget(
         System.Windows.DragEventArgs e, InternalBoxDragPayload payload)
     {
         if (State.IsCollapsed || payload.MappingIds.Length == 0
@@ -144,10 +159,10 @@ public partial class FileBoxWindow
         }
 
         var position = e.GetPosition(container);
-        var after = State.ViewMode == FileBoxViewMode.List
-            ? position.Y >= container.ActualHeight / 2
-            : position.X >= container.ActualWidth / 2;
-        return (container, tile.Mapping.Id, after);
+        var list = State.ViewMode == FileBoxViewMode.List;
+        var offset = list ? position.Y : position.X;
+        var extent = list ? container.ActualHeight : container.ActualWidth;
+        return (container, tile, offset >= extent / 2, UnclaimedDesktopRules.IsFolderDropZone(offset, extent));
     }
 
     private void ShowFileReorderIndicator(FrameworkElement container, bool after)

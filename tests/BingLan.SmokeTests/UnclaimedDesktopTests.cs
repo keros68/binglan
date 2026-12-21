@@ -12,6 +12,7 @@ internal static class UnclaimedDesktopTests
         try
         {
             TestReconciliation(temp.FullName);
+            TestFolderDrop(Path.Combine(temp.FullName, "folder-drop"));
             TestMigration(Path.Combine(temp.FullName, "state"));
             TestDisplayPreference(Path.Combine(temp.FullName, "display"));
             TestBatchCommitAndRelink(Path.Combine(temp.FullName, "batch"));
@@ -20,6 +21,49 @@ internal static class UnclaimedDesktopTests
         finally
         {
             temp.Delete(recursive: true);
+        }
+    }
+
+    private static void TestFolderDrop(string desktop)
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(desktop, "资料")).FullName;
+        var file = Path.Combine(desktop, "下载.txt");
+        File.WriteAllText(file, "原件");
+        var other = Path.Combine(desktop, "文件.pdf");
+        File.WriteAllText(other, "第二份");
+        var view = new FileBoxState { IsUnclaimedDesktop = true };
+        void Refresh()
+        {
+            var (added, gone) = UnclaimedDesktopRules.Plan(view, FileMappingService.ReadDesktopEntries([desktop]), [view]);
+            FileMappingService.RemoveGone(view, gone);
+            FileMappingService.AddPrepared(view, added, explicitImport: false);
+        }
+
+        Assert(UnclaimedDesktopRules.IsFolderDropZone(35, 70)
+            && !UnclaimedDesktopRules.IsFolderDropZone(7, 70)
+            && !UnclaimedDesktopRules.IsFolderDropZone(26, 28)
+            && !UnclaimedDesktopRules.IsFolderDropZone(0, 0), "只有中间区域能触发移入，边缘保留排序");
+        Assert(UnclaimedDesktopRules.CanMoveIntoFolder(desktop, [file, other], folder), "多个桌面文件可一起移入文件夹");
+        Assert(!UnclaimedDesktopRules.CanMoveIntoFolder(desktop, [file, folder], folder)
+            && !UnclaimedDesktopRules.CanMoveIntoFolder(desktop, [file], other)
+            && !UnclaimedDesktopRules.CanMoveIntoFolder(desktop, [], folder), "拒绝混选文件夹、空选择和非目录目标");
+        Refresh();
+        var folderId = view.Items.Single(item => item.Path == folder).Id;
+        var inside = Path.Combine(folder, Path.GetFileName(file));
+        File.Move(file, inside);
+        Refresh();
+        Assert(view.Items.Count == 2 && view.Items.All(item => item.Path != file)
+            && !UnclaimedDesktopRules.CanMoveIntoFolder(desktop, [file], folder)
+            && !UnclaimedDesktopRules.CanMoveIntoFolder(desktop, [inside], folder), "移动后失效和嵌套路径不能再次投放");
+        File.Move(inside, file);
+        Refresh();
+        Assert(view.Items.Any(item => item.Path == file) && view.Items.Single(item => item.Path == folder).Id == folderId,
+            "桌面撤销后文件应重新出现，保留已有文件夹映射");
+        foreach (var name in new[] { "下载.crdownload", "目录.LNK", "网址.url" })
+        {
+            var excluded = Path.Combine(desktop, name);
+            File.WriteAllText(excluded, "");
+            Assert(!UnclaimedDesktopRules.CanMoveIntoFolder(desktop, [file, excluded], folder), "混选临时文件或快捷方式应整批拒绝");
         }
     }
 

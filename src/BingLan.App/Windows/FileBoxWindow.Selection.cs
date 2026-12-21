@@ -7,7 +7,7 @@ namespace BingLan.App.Windows;
 
 public partial class FileBoxWindow
 {
-    private void FileTile_PreviewMouseMove(object sender, System.Windows.Input.MouseEventArgs e)
+    private async void FileTile_PreviewMouseMove(object sender, System.Windows.Input.MouseEventArgs e)
     {
         if (_tileDragStart is not { } start
             || e.LeftButton != MouseButtonState.Pressed
@@ -31,6 +31,14 @@ public partial class FileBoxWindow
                 .ToList()
             : new List<FileTile> { tile };
 
+        _tileDragStart = null;
+        _singleClickFileTiles.Remove(button);
+        // 外部目标只可复制或创建链接。盒内移动原文件需要在拖放结束后单独确认。
+        await DragTilesAsync(draggedTiles, data => DragDrop.DoDragDrop(button, data, DragDropEffects.Copy | DragDropEffects.Link));
+    }
+
+    internal async Task DragTilesAsync(IReadOnlyList<FileTile> draggedTiles, Action<DataObject> drag)
+    {
         var externalPaths = draggedTiles
             .Where(item => !item.IsShellEntry && !item.IsMissing)
             .Select(item => item.Path)
@@ -60,24 +68,23 @@ public partial class FileBoxWindow
             data.SetData(BingLan.App.Dock.DockShortcuts.SystemPlaceDragFormat, systemPlaces);
         }
 
-        _tileDragStart = null;
-        _singleClickFileTiles.Remove(button);
         _isTileOrFileDragActive = true;
         RefreshAutoCollapseTimer();
         NotifyOverlapLayoutChanged();
         DragOutStarted?.Invoke();
+        _draggedDesktopFiles = IsUnclaimedDesktop && externalPaths.Length == draggedTiles.Count
+            ? externalPaths : null;
+        FolderDrop? move;
         try
         {
-            DragDrop.DoDragDrop(
-                button,
-                data,
-                // Copy lets a folder or chat window receive the file itself; Move is never
-                // offered, so dragging out cannot take the original away.
-                System.Windows.DragDropEffects.Copy | System.Windows.DragDropEffects.Link);
+            drag(data);
+            move = _pendingFolderMove;
         }
         finally
         {
-            FileReorderIndicator.Visibility = Visibility.Collapsed;
+            ClearDropIndicators();
+            _draggedDesktopFiles = null;
+            _pendingFolderMove = null;
             _isTileOrFileDragActive = false;
             if (!IsActive)
             {
@@ -87,6 +94,10 @@ public partial class FileBoxWindow
             RefreshHoverRevealState();
             NotifyOverlapLayoutChanged();
             DragOutEnded?.Invoke();
+        }
+        if (move is not null)
+        {
+            await MoveDesktopFilesAsync(move);
         }
     }
 

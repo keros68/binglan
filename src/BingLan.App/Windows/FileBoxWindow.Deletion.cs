@@ -24,7 +24,7 @@ public partial class FileBoxWindow
     /// </summary>
     internal async Task<bool> DeleteOriginalAsync(FileTile tile)
     {
-        if (_deletingOriginal || _renamingOriginal || !CanOfferDeleteOriginals)
+        if (_deletingOriginal || _renamingOriginal || _movingOriginal || !CanOfferDeleteOriginals)
         {
             return false;
         }
@@ -97,7 +97,7 @@ public partial class FileBoxWindow
     /// </summary>
     internal async Task<int> DeleteOriginalsAsync(IReadOnlyList<FileTile> tiles)
     {
-        if (_deletingOriginal || _renamingOriginal || !CanOfferDeleteOriginals || tiles.Count == 0)
+        if (_deletingOriginal || _renamingOriginal || _movingOriginal || !CanOfferDeleteOriginals || tiles.Count == 0)
         {
             return 0;
         }

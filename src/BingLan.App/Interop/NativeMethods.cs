@@ -141,11 +141,14 @@ internal static class NativeMethods
         internal int Bottom;
     }
 
+    internal const uint FoMove = 0x0001;
     internal const uint FoDelete = 0x0003;
     internal const ushort FofSilent = 0x0004;
+    internal const ushort FofRenameOnCollision = 0x0008;
     internal const ushort FofNoConfirmation = 0x0010;
     internal const ushort FofAllowUndo = 0x0040;
     internal const ushort FofNoErrorUi = 0x0400;
+    internal const ushort FofNoConnectedElements = 0x2000;
     internal const ushort FofWantNukeWarning = 0x4000;
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]

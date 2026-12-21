@@ -63,26 +63,8 @@ internal static partial class RecycleBin
         }
     }
 
-    internal static Task<RecycleResult> SendAsync(string path, nint owner)
-    {
-        // Shell file operations may show UI (the nuke warning), which wants an STA thread.
-        var completion = new TaskCompletionSource<RecycleResult>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var thread = new Thread(() =>
-        {
-            try
-            {
-                completion.SetResult(Send(path, owner));
-            }
-            catch (Exception exception)
-            {
-                completion.SetException(exception);
-            }
-        })
-        { IsBackground = true };
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        return completion.Task;
-    }
+    internal static Task<RecycleResult> SendAsync(string path, nint owner) =>
+        ShellFileOperation.RunAsync(() => Send(path, owner));
 
     private static RecycleResult Send(string path, nint owner)
     {

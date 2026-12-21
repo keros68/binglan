@@ -7,6 +7,50 @@ public static class UnclaimedDesktopRules
     public const string Title = "未归类";
     private static readonly StringComparer PathComparer = StringComparer.OrdinalIgnoreCase;
 
+    // 图标左右、列表上下各留 20% 给排序。
+    public static bool IsFolderDropZone(double offset, double extent) =>
+        extent > 0 && offset >= extent * 0.2 && offset <= extent * 0.8;
+
+    // 仅允许个人桌面的直接子项。悬停时和用户确认后都在后台检查实际路径。
+    public static bool CanMoveIntoFolder(string desktop, IReadOnlyList<string> files, string folder)
+    {
+        if (files.Count == 0 || !Path.IsPathFullyQualified(desktop))
+        {
+            return false;
+        }
+
+        bool IsDesktopItem(string path, FileSystemInfo item) =>
+            PathComparer.Equals(path, item.FullName)
+            && PathComparer.Equals(Path.GetDirectoryName(item.FullName), Path.TrimEndingDirectorySeparator(desktop))
+            && item.Exists && (item.Attributes & (FileAttributes.Hidden | FileAttributes.System)) == 0
+            && item.LinkTarget is null;
+
+        try
+        {
+            if (!IsDesktopItem(folder, new DirectoryInfo(folder)))
+            {
+                return false;
+            }
+            foreach (var path in files)
+            {
+                var file = new FileInfo(path);
+                if (!IsDesktopItem(path, file) || FileMappingService.IsPartialDownload(path)
+                    || file.Extension.ToLowerInvariant() is ".lnk" or ".url" or ".appref-ms"
+                    // SHFileOperation 不接受扩展长度路径。
+                    || Path.Combine(folder, file.Name).Length >= 260)
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException
+            or ArgumentException or NotSupportedException)
+        {
+            return false;
+        }
+    }
+
     public static void SetEnabled(AppState state, bool enabled)
     {
         state.UnclaimedDesktopEnabled = enabled;

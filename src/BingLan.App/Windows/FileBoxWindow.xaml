@@ -868,6 +868,9 @@
                             Background="{DynamicResource CardFocusBorderBrush}"
                             CornerRadius="1"
                             Visibility="Collapsed"/>
+                    <Border x:Name="FolderMoveIndicator"
+                            BorderBrush="{DynamicResource CardFocusBorderBrush}"
+                            BorderThickness="2" CornerRadius="6" Visibility="Collapsed"/>
                 </Canvas>
             </Grid>
 
@@ -877,6 +880,10 @@
                         <Setter Property="Opacity" Value="1"/>
                         <Setter Property="IsHitTestVisible" Value="True"/>
                         <Style.Triggers>
+                            <DataTrigger Binding="{Binding Visibility, ElementName=FolderMoveHint}" Value="Visible">
+                                <Setter Property="Opacity" Value="0"/>
+                                <Setter Property="IsHitTestVisible" Value="False"/>
+                            </DataTrigger>
                             <DataTrigger Binding="{Binding IsFramelessVisual, RelativeSource={RelativeSource AncestorType={x:Type local:FileBoxWindow}}}" Value="True">
                                 <Setter Property="Opacity" Value="0"/>
                                 <Setter Property="IsHitTestVisible" Value="False"/>
@@ -928,6 +935,14 @@
                         ToolTip="仅整理当前盒：收纳桌面上符合本盒规则的项目并清除本盒已失效项；未设置规则时仅清除本盒已失效项（整理全部桌面请用托盘“一键整理桌面”）"
                         Click="AutoOrganize_Click"/>
             </Grid>
+            <Border x:Name="FolderMoveHint" Grid.Row="1" Margin="12,0,12,7" Padding="12,5"
+                    HorizontalAlignment="Center" VerticalAlignment="Center"
+                    IsHitTestVisible="False" CornerRadius="6" Visibility="Collapsed"
+                    Background="{DynamicResource {x:Static SystemColors.HighlightBrushKey}}">
+                <TextBlock x:Name="FolderMoveLabel" FontSize="{StaticResource CardFont.Caption}"
+                           TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite"
+                           Foreground="{DynamicResource {x:Static SystemColors.HighlightTextBrushKey}}"/>
+            </Border>
             </Grid>
             </Grid>
             </Grid>

@@ -83,6 +83,8 @@ public partial class FileBoxWindow : WidgetWindowBase
         var state = _tabs.FirstOrDefault(m => m.IsActiveTab) ?? _tabs[0];
         State = state;
         ConfirmDeleteOriginal = AskDeleteOriginal;
+        ConfirmFolderMove = prompt => MessageBox.Show(this, prompt, "移动原文件", MessageBoxButton.YesNo,
+            MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes;
         ConfirmDeleteOriginals = AskDeleteOriginals;
         ConfirmEnableDeleteOriginals = AskEnableDeleteOriginals;
         AllBoxStates = () => _tabs.Concat(OtherBoxes().SelectMany(other => other.Tabs));
@@ -175,7 +177,7 @@ public partial class FileBoxWindow : WidgetWindowBase
         };
         DragLeave += (_, _) =>
         {
-            FileReorderIndicator.Visibility = Visibility.Collapsed;
+            ClearDropIndicators();
             _externalDragOver = false;
             _dragExpandTimer.Stop();
             if (_expandedForExternalDrag && !IsCursorInsideWindow())
@@ -441,6 +443,7 @@ public partial class FileBoxWindow : WidgetWindowBase
 
     protected override void OnClosed(EventArgs e)
     {
+        ClearDropIndicators();
         CancelMissingTileReprobe();
         _autoCollapseTimer.Stop();
         _dragExpandTimer.Stop();
