@@ -121,6 +121,7 @@ public partial class FileBoxWindow
     protected override void OnAppearanceRefreshed()
     {
         base.OnAppearanceRefreshed();
+        RefreshEdgeDockContrast();
         SyncGroupSharedProperties();
         RefreshHoverRevealState();
     }

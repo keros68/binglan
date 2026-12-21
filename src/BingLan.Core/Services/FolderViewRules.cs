@@ -3,7 +3,11 @@ using BingLan.Core.Models;
 namespace BingLan.Core.Services;
 
 /// <summary>One entry read from a folder box's folder.</summary>
-public sealed record FolderViewEntry(string Name, string FullPath, bool IsDirectory, DateTime ModifiedUtc);
+public sealed record FolderViewEntry(string Name, string FullPath, bool IsDirectory, DateTime ModifiedUtc)
+{
+    public bool IsReparsePoint { get; init; }
+    public bool CanBrowse => IsDirectory && !IsReparsePoint;
+}
 
 /// <summary>
 /// Rules for a file box that shows a folder's contents read-only: which entries to leave
@@ -16,6 +20,18 @@ public static class FolderViewRules
 
     /// <summary>Entries read at most; a larger folder reads as "20000+".</summary>
     public const int CountCeiling = 20000;
+
+    /// <summary>Only allow a step back within the selected folder, including drive and share roots.</summary>
+    public static string? ParentFolder(string root, string current)
+    {
+        var relative = Path.GetRelativePath(root, current);
+        if (relative is "." or ".." || Path.IsPathRooted(relative)
+            || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+        {
+            return null;
+        }
+        return Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(current));
+    }
 
     private static readonly HashSet<string> SkippedNames = new(StringComparer.OrdinalIgnoreCase)
     {

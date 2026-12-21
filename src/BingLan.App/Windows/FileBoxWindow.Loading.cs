@@ -559,7 +559,9 @@ public partial class FileBoxWindow
 
     private void RefreshCount()
     {
-        CountText.Text = CardFoldSummaryRules.FormatFileBoxSummary(_items.Count);
+        var summary = CardFoldSummaryRules.FormatFileBoxSummary(_items.Count);
+        CountText.Text = _browsedFolder is { } folder ? $"{FolderViewRules.TitleFor(folder)} · {summary}" : summary;
+        CountText.ToolTip = _browsedFolder;
         RefreshActiveSectionHeader();
         RefreshCollapsedSummary();
         RefreshTabStripItems();
@@ -567,7 +569,7 @@ public partial class FileBoxWindow
         var isEmpty = _items.Count == 0 && !IsSectionLayout;
         var becameEmpty = isEmpty && FileBoxEmptyState.Visibility != Visibility.Visible;
         FileBoxEmptyState.Visibility = isEmpty ? Visibility.Visible : Visibility.Collapsed;
-        CountText.Visibility = isEmpty ? Visibility.Collapsed : Visibility.Visible;
+        CountText.Visibility = isEmpty && _browsedFolder is null ? Visibility.Collapsed : Visibility.Visible;
         if (becameEmpty && IsLoaded)
         {
             CardMotionAnimator.AnimateEmptyStateReveal(FileBoxEmptyState);

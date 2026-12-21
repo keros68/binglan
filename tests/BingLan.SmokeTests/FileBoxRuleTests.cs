@@ -801,6 +801,24 @@ internal static class FileBoxRuleTests
 
     private static void TestFileBoxEdgeDockRulesAndIsolation()
     {
+        foreach (var ink in new[] { "#FFFFFF", "#F2F6FC", "#1E2B3C", "#000000", "#777777", "#767676" })
+        {
+            foreach (var requested in new[] { 0.01d, 0.05d, 0.19d })
+            {
+                var backing = FileBoxEdgeDockRules.ResolveExpandedBackground("#FFFFFF", requested, ink);
+                Assert(backing is not null, "接近透明的贴边展开应提供临时可读底色");
+                foreach (var backdrop in new[] { "#FFFFFF", "#000000", ColorContrastRules.BrightWallpaper, ink })
+                {
+                    var composed = ColorContrastRules.CompositeOver(backing!.Value, ColorContrastRules.ParseHex(backdrop));
+                    Assert(ColorContrastRules.ContrastRatio(ColorContrastRules.ParseHex(ink), composed)
+                        >= ColorContrastRules.MinimumNormalTextContrast,
+                        $"贴边展开的 {ink} 文字在 {backdrop} 上应达到 4.5:1");
+                }
+            }
+        }
+        Assert(FileBoxEdgeDockRules.ResolveExpandedBackground("#FFFFFF", 0.2d, "#000000") is null,
+            "已有可见底板的卡片沿用自身外观");
+
         // 单屏：左右两边均为外侧边，就近吸附。
         var single = new PixelRect(0, 0, 2560, 1440);
         Assert(FileBoxEdgeDockRules.IsOuterEdge(single, FileBoxEdgeDockSide.Left, [single]), "单屏左边应为外侧边");

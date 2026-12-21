@@ -30,7 +30,11 @@ public static class TaskbarFullHideRules
     public static TaskbarFullHideForeground Classify(string name, string? process)
     {
         if (name.Length == 0 || process is null) return TaskbarFullHideForeground.Unknown;
-        return ShellSurfaceWindows.ClassifySystemMenu(name, process) switch
+        return Classify(name, ShellSurfaceWindows.ClassifySystemMenu(name, process));
+    }
+
+    public static TaskbarFullHideForeground Classify(string name, SystemSurfaceKind surface) =>
+        surface switch
         {
             SystemSurfaceKind.Taskbar => TaskbarFullHideForeground.Taskbar,
             SystemSurfaceKind.TaskbarPopup => name is "TopLevelWindowForOverflowXamlIsland"
@@ -39,7 +43,6 @@ public static class TaskbarFullHideRules
             SystemSurfaceKind.GlobalSystemMenu => TaskbarFullHideForeground.Panel,
             _ => TaskbarFullHideForeground.Ordinary
         };
-    }
 
     public static TaskbarFullHideDecision Decide(TaskbarFullHideForeground foreground, bool panelSession,
         bool revealing, long foregroundMs, bool pointerOverBar, bool taskbarMenuOpen = false)

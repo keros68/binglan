@@ -37,7 +37,7 @@
   - 核心功能不需要管理员权限；
   - 开机启动由 `StartupRegistration` 读写。安装版首次引导沿用当前状态，免安装版仅在没有既有启动项或系统选择时默认勾选。读取失败时禁用开关并跳过写入，写入失败时仍可完成引导。设置页回读实际状态。注销时若无法确认开机启动已开启，冰蓝会恢复桌面图标。
   - 分组收纳盒的显示方式（`FileBoxState.GroupLayout`，组内同步）：空或 `Tabs` 为竖排标签，`Sections` 为分区；两个独立盒新合成时默认分区，并入已有分组沿用原方式。分区显示时当前分区仍由 `FileList` 承载全部操作，其余分区只读排在上下（`FileBoxWindow.Sections.cs`），双击打开、右键先切换再弹标准菜单、拖入调用 `AddMappingsToBoxAsync`；收起的分区（`IsSectionCollapsed`）不生成磁贴。
-  - 文件夹收纳盒（`FileBoxState.SourceFolder`）只读显示一个文件夹的内容：磁贴来自文件夹列举，不写回 `Items`；跳过、排序与上限规则在 `FolderViewRules`；不参与整理、合并与“发送到文件收纳盒”；文件夹变化由共享的 `FolderViewWatchService`（非递归、统一 0.6 秒去抖）通知，独立于自动刷新开关。
+  - 文件夹收纳盒（`FileBoxState.SourceFolder`）只读显示一个文件夹的内容：磁贴来自文件夹列举，不写回 `Items`；跳过、排序与上限规则在 `FolderViewRules`；不参与整理、合并与“发送到文件收纳盒”；共享的 `FolderViewWatchService` 只监视当前显示的目录（非递归，统一 0.6 秒去抖），独立于自动刷新开关。盒内浏览位置仅保留在窗口中，返回止于 `SourceFolder`。目录切换后丢弃旧目录的异步结果，重解析点交给资源管理器打开。
   - Dock 控制中心（`DockControlCenterPanel*.cs`，磁贴布局规则在 `DockControlCenterRules`）借用 Dock 的 `NonActivatingPopupMenu`，系统控制复用顶栏的 `ITopBarEnvironment`，顶栏关闭时也可用。位置由本机偏好 `ControlCenterOnLeft` 决定。面板打开期间通过 `AudioEndpointVolumeInterop` 监听默认音频设备与音量变化，拖动时原位更新数字，写入结束后回读校准。WLAN 与蓝牙开关经 `BingLan.Composition` 的 `RadioBridge.cpp`（`Windows.Devices.Radios`，扁平 C ABI，每次调用在独立 MTA 线程上限时等待），外接屏亮度经 `MonitorBrightnessInterop`（dxva2 DDC/CI，拖动时只写最新值）；
   - 顶栏「模块编排」中的「冰蓝菜单」与其他模块共用拖放、隐藏、恢复和移动操作，独立开关与位置下拉框同步更新。预览与顶栏按 `TopBarRules.ArrangeOrder` 排列。菜单默认在左侧最前，位置按所选一侧的完整模块顺序计算，包含隐藏项。菜单开关和位置保存在本机的 `ShowAppMenuButton`、`AppMenuSide` 和 `AppMenuIndex` 中。位置不计居中的搜索条。可选字段 `AppMenuBeforeCenteredSearch` 记录搜索图标与菜单相邻时菜单是否在前。这些偏好不随主题导出。
   - Dock 固定桌面程序的「以管理员身份运行」复用总览卡的 `LauncherElevationRules` 和 `WindowCommandService.LaunchAsAdministratorAsync`，沿用固定项参数和工作目录。仅右键明确选择时向 Windows 请求本次提权。

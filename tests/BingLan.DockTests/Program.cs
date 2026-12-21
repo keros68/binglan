@@ -4926,6 +4926,36 @@ static void TestSystemSurfaceYieldAndEdgeInference()
     var otherScreenPopup = new PixelRect(-450, 880, -150, 1032);
 
     var popup = ShellSurfaceWindows.ClassifySystemMenu("TopLevelWindowForOverflowXamlIsland", "explorer");
+    const string coreWindow = "Windows.UI.Core.CoreWindow";
+    var toast = new PixelRect(1326, 800, 1920, 1000);
+    foreach (var surface in new[]
+    {
+        ShellSurfaceWindows.ClassifySystemMenu(coreWindow, "ShellExperienceHost", "新通知"),
+        ShellSurfaceWindows.ClassifySystemMenu(coreWindow, "SHELLHOST", "New notification"),
+        ShellSurfaceWindows.ClassifySystemMenu(coreWindow, "ShellExperienceHost", isPresented: false)
+    })
+    {
+        Assert(surface == SystemSurfaceKind.PassiveShellWindow
+            && !ShellSurfaceWindows.IsOpenSystemMenu(surface, toast)
+            && !DockVacateRules.ShouldYieldToSystemSurface(surface, toast, monitor, dock)
+            && !DockVacateRules.ShouldYieldToSystemSurface(surface, toast, monitor, dockAtScreenEdge with { Right = 1600 })
+            && !DockVacateRules.ShouldYieldToSystemSurface(surface, default, monitor, dock)
+            && TaskbarFullHideRules.Classify(coreWindow, surface) == TaskbarFullHideForeground.Ordinary,
+            "普通通知即使获焦、覆盖 Dock 或收起后保留焦点，也不能触发 Dock 避让或唤出任务栏");
+    }
+    Assert(ShellSurfaceWindows.ClassifySystemMenu(coreWindow, "OtherApp", "新通知") == SystemSurfaceKind.None,
+        "普通应用的同名窗口仍按应用处理");
+    foreach (var (process, caption) in new[]
+    {
+        ("ShellExperienceHost", "开始"), ("ShellExperienceHost", "通知中心"),
+        ("StartMenuExperienceHost", "开始"), ("SearchHost", "搜索")
+    })
+    {
+        var panel = ShellSurfaceWindows.ClassifySystemMenu(coreWindow, process, caption);
+        Assert(DockVacateRules.ShouldYieldToSystemSurface(panel, default, monitor, dock)
+            && TaskbarFullHideRules.Classify(coreWindow, panel) == TaskbarFullHideForeground.Panel,
+            $"原生交互面板仍应触发避让：{process}/{caption}");
+    }
     Assert(!ShellSurfaceWindows.IsOpenSystemMenu(SystemSurfaceKind.Taskbar, default)
         && ShellSurfaceWindows.IsOpenSystemMenu(SystemSurfaceKind.Taskbar, taskbar),
         "完全隐藏的任务栏即使子窗口仍有焦点也不能关闭账号菜单，可见时仍应避让");

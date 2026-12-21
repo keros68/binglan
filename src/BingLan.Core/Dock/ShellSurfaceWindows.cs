@@ -36,8 +36,21 @@ public static class ShellSurfaceWindows
         || (IsExplorer(processName)
             && className is "DV2ControlHost" or "OpenShellMenu.CMenuContainer");
 
-    public static SystemSurfaceKind ClassifySystemMenu(string className, string processName)
+    public static bool IsSharedShellWindow(string className, string processName) =>
+        className == "Windows.UI.Core.CoreWindow"
+        && (processName.Equals("ShellExperienceHost", StringComparison.OrdinalIgnoreCase)
+            || processName.Equals("ShellHost", StringComparison.OrdinalIgnoreCase));
+
+    public static SystemSurfaceKind ClassifySystemMenu(
+        string className, string processName, string? shellCaption = null, bool isPresented = true)
     {
+        // The toast host shares its class and process with legacy Start. Match only
+        // known shell captions, keeping unfamiliar visible panels interactive.
+        if (IsSharedShellWindow(className, processName)
+            && (!isPresented || shellCaption is "新通知"
+                || string.Equals(shellCaption, "New notification", StringComparison.OrdinalIgnoreCase)))
+            return SystemSurfaceKind.PassiveShellWindow;
+
         if (IsExplorer(processName))
         {
             if (IsTaskbar(className)) return SystemSurfaceKind.Taskbar;

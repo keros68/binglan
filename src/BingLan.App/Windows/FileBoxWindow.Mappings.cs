@@ -358,7 +358,7 @@ public partial class FileBoxWindow
         }
         if (!exists)
         {
-            StatusText.Text = IsUnclaimedDesktop
+            StatusText.Text = IsUnclaimedDesktop || IsFolderView
                 ? "原文件或文件夹当前不可用"
                 : "原文件或文件夹已不存在，已标记为“已失效”，可重新定位或移除";
             return;

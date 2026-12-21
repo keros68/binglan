@@ -153,9 +153,42 @@ jobs:
           if-no-files-found: error
           retention-days: ${{ github.event_name == 'push' && 30 || 3 }}
 
+  installer-check:
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - name: 检出
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: 下载本次安装包
+        uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact-id }}
+          path: installer/bin
+          merge-multiple: true
+
+      - name: 英文系统全新安装、卸载和任务栏恢复
+        shell: pwsh
+        env:
+          BINGLAN_RELEASE_VERSION: ${{ needs.build.outputs.version }}
+          BINGLAN_TEST_RUNNER: ${{ runner.environment }}
+        run: ./installer/tests/FreshInstall.ps1
+
+      - name: 保存安装检查日志
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: installer-check-${{ needs.build.outputs.version }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/BingLan-Verify/FreshInstall/*.log
+          if-no-files-found: warn
+          retention-days: 3
+
   release:
     if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: build
+    needs: [build, installer-check]
     runs-on: windows-2025
     timeout-minutes: 10
     concurrency: binglan-release-${{ github.ref }}

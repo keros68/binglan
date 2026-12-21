@@ -59,6 +59,7 @@
                      DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}"
                      Opened="FileTileContextMenu_Opened">
             <MenuItem Header="打开" Click="OpenFile_Click"/>
+            <MenuItem Header="在盒内打开" Visibility="Collapsed" Click="BrowseFolder_Click"/>
             <MenuItem Header="打开方式…" Click="OpenWith_Click"/>
             <MenuItem Header="打开所在位置" Click="OpenFileLocation_Click"/>
             <MenuItem Header="复制" InputGestureText="Ctrl+C" Click="CopyFile_Click"/>
@@ -889,6 +890,7 @@
                 </Grid.ColumnDefinitions>
                 <StackPanel VerticalAlignment="Center">
                     <TextBlock x:Name="CountText"
+                               TextTrimming="CharacterEllipsis"
                                Foreground="{Binding WidgetSecondaryTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
                                FontSize="{StaticResource CardFont.Caption}"/>
                     <TextBlock x:Name="StatusText"
@@ -899,6 +901,19 @@
                                Text=""
                                TextTrimming="CharacterEllipsis"/>
                 </StackPanel>
+                <Button x:Name="FolderUpButton"
+                        Grid.Column="1"
+                        Visibility="Collapsed"
+                        MinWidth="68"
+                        Padding="{StaticResource CardSpace.CompactPadding}"
+                        VerticalAlignment="Center"
+                        Content="上一级"
+                        ToolTip="返回上一级文件夹 (Backspace)"
+                        Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                        Background="{DynamicResource WidgetControlBrush}"
+                        BorderBrush="{DynamicResource WidgetControlBorderBrush}"
+                        FontSize="{StaticResource CardFont.Caption}"
+                        Click="FolderUp_Click"/>
                 <Button x:Name="AutoOrganizeButton"
                         AutomationProperties.Name="自动整理桌面映射"
                         Grid.Column="1"

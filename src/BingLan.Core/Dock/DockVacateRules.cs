@@ -312,5 +312,6 @@ public enum SystemSurfaceKind
     None,
     Taskbar,
     TaskbarPopup,
-    GlobalSystemMenu
+    GlobalSystemMenu,
+    PassiveShellWindow
 }

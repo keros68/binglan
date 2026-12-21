@@ -15,6 +15,14 @@ internal static class FolderViewRulesTests
             "文件夹收纳盒应跳过隐藏/系统项、desktop.ini、Thumbs.db、~$ 锁文件和下载中的文件，文件夹名不按扩展名跳过");
 
         var old = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        Check(FolderViewRules.ParentFolder(@"C:\F", @"C:\F\子\内") == @"C:\F\子"
+            && FolderViewRules.ParentFolder(@"C:\F", @"C:\F\子") == @"C:\F"
+            && FolderViewRules.ParentFolder(@"C:\F", @"C:\F\") is null
+            && FolderViewRules.ParentFolder(@"C:\F", @"C:\Foo\子") is null
+            && FolderViewRules.ParentFolder(@"C:\F", @"D:\F\子") is null
+            && FolderViewRules.ParentFolder(@"C:\", @"C:\子") == @"C:\"
+            && FolderViewRules.ParentFolder(@"\\server\share", @"\\server\share\子\内") == @"\\server\share\子",
+            "逐级返回应止于选定目录，不能跨到同前缀目录或其他驱动器");
         FolderViewEntry[] entries =
         [
             new("b.txt", @"C:\F\b.txt", false, old.AddDays(3)),
@@ -25,6 +33,8 @@ internal static class FolderViewRulesTests
         Check(FolderViewRules.Arrange(entries, newestFirst: false).Select(entry => entry.Name)
                 .SequenceEqual(["子文件夹", "a.txt", "b.txt", "c.txt"]),
             "按名称时文件夹在前，其余按名称");
+        Check(entries[2].CanBrowse && !entries[0].CanBrowse && !(entries[2] with { IsReparsePoint = true }).CanBrowse,
+            "盒内浏览只进入普通子目录，文件和目录链接仍交给系统打开");
         Check(FolderViewRules.Arrange(entries, newestFirst: true).Select(entry => entry.Name)
                 .SequenceEqual(["子文件夹", "b.txt", "c.txt", "a.txt"]),
             "按修改时间时文件夹在前，其余新的在前");

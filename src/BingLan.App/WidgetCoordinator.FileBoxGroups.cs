@@ -120,13 +120,13 @@ public sealed partial class WidgetCoordinator
     // 文件夹收纳盒：监视它们显示的文件夹，文件夹有变化时只刷新显示该文件夹的盒子。
     private void RefreshFolderViewWatch() =>
         _folderViewWatcher.Watch(_windows.OfType<FileBoxWindow>()
-            .Where(window => !window.IsClosingOrClosed && window.State.SourceFolder is not null)
-            .Select(window => window.State.SourceFolder!));
+            .Where(window => !window.IsClosingOrClosed && window.DisplayedFolder is not null)
+            .Select(window => window.DisplayedFolder!));
 
     private void RefreshFolderBoxes(string folder)
     {
         foreach (var window in _windows.OfType<FileBoxWindow>().Where(window => !window.IsClosingOrClosed
-                     && string.Equals(window.State.SourceFolder, folder, StringComparison.OrdinalIgnoreCase)))
+                     && string.Equals(window.DisplayedFolder, folder, StringComparison.OrdinalIgnoreCase)))
         {
             _ = window.RefreshFolderViewAsync();
         }

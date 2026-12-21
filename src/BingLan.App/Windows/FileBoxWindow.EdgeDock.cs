@@ -5,12 +5,35 @@ namespace BingLan.App.Windows;
 
 public partial class FileBoxWindow
 {
+    private void RefreshEdgeDockContrast()
+    {
+        if (BodySurface is null)
+        {
+            return;
+        }
+        if (_edgeDockExpanded && IsEdgeDocked && !AccessibilityThemeManager.IsHighContrastEnabled
+            && FileBoxEdgeDockRules.ResolveExpandedBackground(
+                WidgetAppearance.BackgroundColor, WidgetAppearance.BackgroundOpacity, WidgetAppearance.TextColor) is { } color)
+        {
+            var brush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(
+                (byte)Math.Round(color.A * 255d), (byte)Math.Round(color.R * 255d),
+                (byte)Math.Round(color.G * 255d), (byte)Math.Round(color.B * 255d)));
+            brush.Freeze();
+            BodySurface.Background = brush;
+        }
+        else
+        {
+            BodySurface.ClearValue(System.Windows.Controls.Panel.BackgroundProperty);
+        }
+    }
+
     internal void EnterEdgeDockedHiddenVisual(FileBoxEdgeDockSide side, BingLan.Core.Dock.PixelRect tabBounds)
     {
         _foldAnimator.Snap();
         RefreshExpansionLayout();
         IsEdgeDockSuspended = false;
         IsEdgeDockExpanded = false;
+        RefreshEdgeDockContrast();
         _autoCollapseTimer.Stop();
         _hoverExpandTimer.Stop();
         _idleHideTimer.Stop();
@@ -46,6 +69,7 @@ public partial class FileBoxWindow
         RefreshExpansionLayout();
         IsEdgeDockSuspended = false;
         IsEdgeDockExpanded = true;
+        RefreshEdgeDockContrast();
         _autoCollapseTimer.Stop();
         _hoverExpandTimer.Stop();
         _idleHideTimer.Stop();
@@ -105,6 +129,7 @@ public partial class FileBoxWindow
     {
         IsEdgeDockSuspended = suspended;
         IsEdgeDockExpanded = false;
+        RefreshEdgeDockContrast();
         EdgeDockSlideTransform.BeginAnimation(System.Windows.Media.TranslateTransform.XProperty, null);
         EdgeDockSlideTransform.X = 0;
         BodySurface.BeginAnimation(OpacityProperty, null);

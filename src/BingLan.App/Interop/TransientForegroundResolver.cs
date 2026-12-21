@@ -368,7 +368,11 @@ internal static class TransientForegroundResolver
         DockNativeMethods.ReadClassName(window, stackalloc char[64]).ToString();
 
     private static bool IsShellSurface(nint window, ReadOnlySpan<char> className) =>
-        ShellSurfaceWindows.IsShellSurface(className) || ShellSurfaceNativeMethods.IsExplorerTaskbarPopup(window, className);
+        ShellSurfaceWindows.IsShellSurface(className) || ShellSurfaceNativeMethods.IsExplorerTaskbarPopup(window, className)
+        || (className is "Windows.UI.Core.CoreWindow"
+            && ShellSurfaceNativeMethods.ProcessNameOf(window) is { } processName
+            && ShellSurfaceNativeMethods.ReadSystemSurface(window, "Windows.UI.Core.CoreWindow", processName)
+                == SystemSurfaceKind.PassiveShellWindow);
 
     private static uint ReadExplorerProcessId()
     {

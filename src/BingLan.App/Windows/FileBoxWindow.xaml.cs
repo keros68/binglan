@@ -1005,6 +1005,12 @@ public partial class FileBoxWindow : WidgetWindowBase
             return;
         }
 
+        if (e.Key == Key.Back && Keyboard.Modifiers == ModifierKeys.None && TryGoUpFolder())
+        {
+            e.Handled = true;
+            return;
+        }
+
         if (e.Key == Key.Escape)
         {
             if (_selectedIds.Count > 0)
@@ -1317,6 +1323,7 @@ public partial class FileBoxWindow : WidgetWindowBase
         public event PropertyChangedEventHandler? PropertyChanged;
 
         public FileMappingState Mapping { get; }
+        internal bool CanBrowseFolder { get; init; }
         public string Path { get; }
         public bool IsShellEntry { get; }
         public string SourceLabel { get; }

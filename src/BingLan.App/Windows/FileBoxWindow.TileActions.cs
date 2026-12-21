@@ -21,7 +21,7 @@ public partial class FileBoxWindow
             return;
         }
 
-        if (!IsUnclaimedDesktop && tile.IsMissing && FileMappingService.IsMissing(tile.Mapping))
+        if (!IsFolderView && !IsUnclaimedDesktop && tile.IsMissing && FileMappingService.IsMissing(tile.Mapping))
         {
             BeginRelink(tile);
             return;
@@ -152,7 +152,12 @@ public partial class FileBoxWindow
                 item.IsEnabled = !IsEdgeDocked && !State.HideWhenIdle;
                 continue;
             }
-            if (Equals(item.Header, "打开所在位置"))
+            if (Equals(item.Header, "在盒内打开"))
+            {
+                item.Visibility = IsFolderView && tile.CanBrowseFolder && !tile.IsMissing
+                    ? Visibility.Visible : Visibility.Collapsed;
+            }
+            else if (Equals(item.Header, "打开所在位置"))
             {
                 item.Visibility = locationVisibility;
             }
@@ -178,10 +183,10 @@ public partial class FileBoxWindow
         }
         if (IsFolderView)
         {
-            // 文件夹收纳盒只读：只留打开、打开所在位置、复制与刷新图标。
+            // 文件夹收纳盒只提供只读操作。
             foreach (var element in menu.Items.OfType<FrameworkElement>())
             {
-                if (element is not System.Windows.Controls.MenuItem { Header: "打开" or "打开方式…" or "打开所在位置" or "复制" or "刷新图标" })
+                if (element is not System.Windows.Controls.MenuItem { Header: "打开" or "在盒内打开" or "打开方式…" or "打开所在位置" or "复制" or "刷新图标" })
                 {
                     element.Visibility = Visibility.Collapsed;
                 }

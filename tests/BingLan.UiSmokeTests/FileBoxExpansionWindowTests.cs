@@ -79,15 +79,30 @@ internal static class FileBoxExpansionWindowTests
             box.SetCollapsed(false);
             pump();
             var bounds = Bounds(box);
+            box.SetWidgetBackgroundColor("#FFFFFF");
+            box.SetWidgetBackgroundOpacity(0.01d);
+            box.SetWidgetTextColor("#FFFFFF");
             state.EdgeDockSide = FileBoxEdgeDockSide.Left;
             box.EnterEdgeDockedExpandedVisual(FileBoxEdgeDockSide.Left, bounds, animate: false);
             pump();
             Check(Grid.GetRow(header) == 0 && state.ExpandUpward,
                 "贴边展开应使用顶部标题并保留本机向上展开偏好");
+            Check(body.Background is System.Windows.Media.SolidColorBrush readable && readable.Color.A > 100,
+                "接近透明的贴边盒展开应有临时可读底色");
+            Check(state.Appearance.BackgroundOpacity == 0.01d, "临时底色不得修改保存的不透明度");
+            box.SetWidgetTextColor("#000000");
+            Check(body.Background is System.Windows.Media.SolidColorBrush light && light.Color.R == 255,
+                "贴边展开期间修改字色应同步更新临时底色");
+            box.EnterEdgeDockedHiddenVisual(FileBoxEdgeDockSide.Left, bounds);
+            Check(body.ReadLocalValue(System.Windows.Controls.Panel.BackgroundProperty) == DependencyProperty.UnsetValue,
+                "贴边收回后应释放临时底色");
+            box.EnterEdgeDockedExpandedVisual(FileBoxEdgeDockSide.Left, bounds, animate: false);
             state.EdgeDockSide = null;
             box.ExitEdgeDockedVisual(bounds);
             pump();
             Check(Grid.GetRow(header) == 1, "退出贴边隐藏后应恢复底部标题");
+            Check(body.ReadLocalValue(System.Windows.Controls.Panel.BackgroundProperty) == DependencyProperty.UnsetValue,
+                "退出贴边后应恢复外观绑定");
 
             box.SetExpandUpward(false);
             var top = box.Top;

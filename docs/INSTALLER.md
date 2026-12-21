@@ -69,6 +69,8 @@ pwsh -NoProfile -File .\installer\build.ps1 -Version 1.6.9 -FrameworkDependentPo
 
 `installer/tests/Upgrade.ps1` 仅在 GitHub 托管的 Windows 运行器中执行。它校验并安装正式版 v1.3.1，运行旧版后按应用内更新参数启动候选安装包，检查启动确认、重开、配置迁移、便签、提醒、收纳盒映射和源文件哈希。检查更新按钮与线上下载入口单独验证。
 
+`installer/tests/FreshInstall.ps1` 在独立的 GitHub 托管 Windows 运行器中检查完整安装包，要求系统区域为 en-US、ANSI 代码页为 1252。脚本核对下载产物的 SHA-256，验证全新安装、中文文件名、默认启动项和首次运行，然后启用完全隐藏，确认任务栏已隐藏、恢复记录和守护进程已生成，再从运行状态静默卸载。卸载后检查任务栏可见且可交互、程序和守护进程退出、启动项移除、个人数据保留。该任务与升级检查使用不同的运行器，全部通过后才创建草稿 Release。测试日志保留 3 天。
+
 更新安装日志保存在 `%LOCALAPPDATA%\BingLanWidgets\update-install-*.log`，启动与异常记录分别在同目录的 `startup.log`、`crash.log`。诊断包只附带 `update-status.log` 中固定的安装结果，原始安装日志可能包含文件路径和命令行，保留在本机。启动未确认的程序备份保留在 `%LOCALAPPDATA%\BingLan-Rollback-*`，排查结束后可手动清理。
 
 ## 依赖记录

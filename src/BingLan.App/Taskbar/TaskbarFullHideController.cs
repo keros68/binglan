@@ -731,6 +731,14 @@ internal sealed class TaskbarFullHideController : IDisposable
         if (ready || newlyVerified || _requestedInput != enableInput) Queue();
     }
 
+    private static TaskbarFullHideForeground ClassifyForeground(nint window)
+    {
+        var name = ShellSurfaceNativeMethods.ClassNameOf(window);
+        if (name.Length == 0 || ShellSurfaceNativeMethods.ProcessNameOf(window) is not { } process)
+            return TaskbarFullHideForeground.Unknown;
+        return TaskbarFullHideRules.Classify(name, ShellSurfaceNativeMethods.ReadSystemSurface(window, name, process));
+    }
+
     private TaskbarFullHideForeground ObserveForeground(long now, nint[] bars, uint explorerPid)
     {
         var window = TaskbarFullHideWindows.ReadForeground();
@@ -739,7 +747,7 @@ internal sealed class TaskbarFullHideController : IDisposable
             _foreground = window;
             _foregroundAt = now;
         }
-        var kind = TaskbarFullHideRules.Classify(ShellSurfaceNativeMethods.ClassNameOf(window), ShellSurfaceNativeMethods.ProcessNameOf(window));
+        var kind = ClassifyForeground(window);
         return kind is TaskbarFullHideForeground.Ordinary or TaskbarFullHideForeground.Popup
             && TaskbarFullHideWindows.IsTaskbarMenuWindow(window, bars, explorerPid)
             ? TaskbarFullHideForeground.Panel
@@ -1043,9 +1051,7 @@ internal sealed class TaskbarFullHideController : IDisposable
                 var currentForeground = TaskbarFullHideWindows.ReadForeground();
                 if (currentForeground != 0 && currentForeground != initialForeground)
                 {
-                    var kind = TaskbarFullHideRules.Classify(
-                        ShellSurfaceNativeMethods.ClassNameOf(currentForeground),
-                        ShellSurfaceNativeMethods.ProcessNameOf(currentForeground));
+                    var kind = ClassifyForeground(currentForeground);
                     if (kind == TaskbarFullHideForeground.Ordinary)
                     {
                         break;

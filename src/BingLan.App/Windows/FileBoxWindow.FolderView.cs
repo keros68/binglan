@@ -15,8 +15,12 @@ namespace BingLan.App.Windows;
 public partial class FileBoxWindow
 {
     private const string FolderViewDropStatus = "文件夹收纳盒只显示文件夹里的内容，不能放入文件";
-    private const string FolderViewUnavailableStatus = "文件夹当前不可用";
+    private const string FolderViewLoadingStatus = "正在读取文件夹…";
     private long _folderViewRevision;
+    private string? _browsedFolder;
+
+    // Only the original folder belongs to the saved box.
+    internal string? DisplayedFolder => _browsedFolder ?? State.SourceFolder;
 
     /// <summary>Whether this box shows a folder instead of its own mappings.</summary>
     internal bool IsFolderView => State.SourceFolder is not null;
@@ -24,43 +28,79 @@ public partial class FileBoxWindow
     /// <summary>The user chose a folder for a new folder box.</summary>
     internal event Action<FileBoxWindow, string>? NewFolderBoxRequested;
 
-    /// <summary>The box started or stopped showing a folder; the watched folders change.</summary>
+    /// <summary>The watched directory changed, including temporary navigation.</summary>
     internal event Action<FileBoxWindow>? FolderViewChanged;
+
+    private void BrowseFolder_Click(object sender, RoutedEventArgs e)
+    {
+        if (IsFolderView && sender is FrameworkElement { DataContext: FileTile { CanBrowseFolder: true, IsMissing: false } tile }
+            && _items.Contains(tile))
+        {
+            NavigateFolder(tile.Path);
+        }
+    }
+
+    private void FolderUp_Click(object sender, RoutedEventArgs e) => TryGoUpFolder();
+
+    private bool TryGoUpFolder()
+    {
+        if (_browsedFolder is null || State.SourceFolder is not { } root
+            || FolderViewRules.ParentFolder(root, _browsedFolder) is not { } parent)
+        {
+            return false;
+        }
+        NavigateFolder(Path.TrimEndingDirectorySeparator(root).Equals(parent, StringComparison.OrdinalIgnoreCase)
+            ? null : parent);
+        return true;
+    }
+
+    private void NavigateFolder(string? subfolder)
+    {
+        _browsedFolder = subfolder;
+        ClearSelection();
+        _items.Clear();
+        FileListScrollViewer.ScrollToTop();
+        FolderUpButton.Visibility = subfolder is null ? Visibility.Collapsed : Visibility.Visible;
+        RefreshCount();
+        FileBoxEmptyTitleText.Text = FolderViewLoadingStatus;
+        StatusText.Text = string.Empty;
+        FolderViewChanged?.Invoke(this);
+        _ = RefreshFolderViewAsync();
+    }
 
     /// <summary>Lists the folder again, off the UI thread; a newer request wins.</summary>
     internal async Task RefreshFolderViewAsync()
     {
-        if (State.SourceFolder is not { } folder || IsClosingOrClosed)
+        if (DisplayedFolder is not { } folder || IsClosingOrClosed)
         {
             return;
         }
         var revision = ++_folderViewRevision;
         var newestFirst = State.SourceFolderNewestFirst;
+        var isSubfolder = _browsedFolder is not null;
         var token = _closeCts.Token;
         FolderListing listing;
         try
         {
-            listing = await Task.Run(() => ReadFolder(folder, newestFirst, token), token);
+            listing = await Task.Run(() => ReadFolder(folder, newestFirst, isSubfolder, token), token);
         }
         catch (OperationCanceledException)
         {
             return;
         }
-        if (revision != _folderViewRevision || IsClosingOrClosed || State.SourceFolder != folder)
+        if (revision != _folderViewRevision || IsClosingOrClosed || DisplayedFolder != folder)
         {
             return;
         }
 
         _items.Clear();
         ClearSelection();
-        if (listing.Unavailable)
-        {
-            RefreshCount();
-            StatusText.Text = FolderViewUnavailableStatus;
-            return;
-        }
+        FileBoxEmptyTitleText.Text = listing.Unavailable ? "文件夹当前不可用" : "没有可显示的项目";
         var tiles = listing.Entries
-            .Select((entry, order) => CreateTile(new FileMappingState { Path = entry.FullPath, Order = order }, icon: null))
+            .Select((entry, order) => new FileTile(new FileMappingState { Path = entry.FullPath, Order = order }, icon: null)
+            {
+                CanBrowseFolder = entry.CanBrowse
+            })
             .ToList();
         foreach (var tile in tiles)
         {
@@ -73,12 +113,12 @@ public partial class FileBoxWindow
 
     private sealed record FolderListing(IReadOnlyList<FolderViewEntry> Entries, int Total, bool CountCapped, bool Unavailable);
 
-    private static FolderListing ReadFolder(string folder, bool newestFirst, CancellationToken token)
+    private static FolderListing ReadFolder(string folder, bool newestFirst, bool isSubfolder, CancellationToken token)
     {
         try
         {
             var directory = new DirectoryInfo(folder);
-            if (!directory.Exists)
+            if (!directory.Exists || (isSubfolder && directory.Attributes.HasFlag(FileAttributes.ReparsePoint)))
             {
                 return new FolderListing([], 0, false, Unavailable: true);
             }
@@ -105,7 +145,10 @@ public partial class FileBoxWindow
                     capped = true;
                     break;
                 }
-                collector.Add(new FolderViewEntry(info.Name, info.FullName, isDirectory, info.LastWriteTimeUtc));
+                collector.Add(new FolderViewEntry(info.Name, info.FullName, isDirectory, info.LastWriteTimeUtc)
+                {
+                    IsReparsePoint = (info.Attributes & FileAttributes.ReparsePoint) != 0
+                });
             }
             return new FolderListing(collector.Shown, collector.Total, capped, Unavailable: false);
         }
@@ -153,6 +196,7 @@ public partial class FileBoxWindow
             return;
         }
         State.SourceFolder = null;
+        _browsedFolder = null;
         State.SourceFolderNewestFirst = false;
         _folderViewRevision++;
         _items.Clear();
@@ -166,6 +210,7 @@ public partial class FileBoxWindow
     /// <summary>Applies a newly chosen folder: chrome, listing, saving and watching.</summary>
     internal void EnterFolderView()
     {
+        _browsedFolder = null;
         ApplyFolderViewChrome();
         NotifyStateChanged();
         FolderViewChanged?.Invoke(this);
@@ -181,7 +226,7 @@ public partial class FileBoxWindow
 
     private void OpenSourceFolder()
     {
-        if (State.SourceFolder is { } folder)
+        if (DisplayedFolder is { } folder)
         {
             StartShell(new System.Diagnostics.ProcessStartInfo(folder) { UseShellExecute = true });
         }
@@ -191,6 +236,12 @@ public partial class FileBoxWindow
     private void ApplyFolderViewChrome()
     {
         var folderView = IsFolderView;
+        FolderUpButton.Visibility = _browsedFolder is null ? Visibility.Collapsed : Visibility.Visible;
+        if (!IsUnclaimedDesktop)
+        {
+            FileBoxEmptyTitleText.Text = folderView ? FolderViewLoadingStatus : "把文件或文件夹拖到这里";
+            FileBoxEmptyGuideText.Visibility = folderView ? Visibility.Collapsed : Visibility.Visible;
+        }
         AutoOrganizeButton.Visibility = folderView ? Visibility.Collapsed : Visibility.Visible;
         AddButton.ToolTip = folderView ? "在资源管理器中打开或新建收纳盒" : "添加文件、文件夹或桌面项目，也可新建收纳盒";
         AddButton.ContextMenu?.Items.OfType<FrameworkElement>().ToList().ForEach(element =>

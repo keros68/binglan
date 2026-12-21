@@ -30,6 +30,50 @@ public static class FileBoxEdgeDockRules
     public static readonly TimeSpan DragRevealDelay = TimeSpan.FromMilliseconds(80);
     public static readonly TimeSpan HideDelay = TimeSpan.FromMilliseconds(420);
 
+    /// <summary>Temporary backing for a near-clear box opened over other application windows.</summary>
+    public static ColorContrastRules.SrgbColor? ResolveExpandedBackground(
+        string backgroundColor, double backgroundOpacity, string textColor)
+    {
+        if (backgroundOpacity >= ColorContrastRules.NearClearBackgroundOpacityThreshold)
+        {
+            return null;
+        }
+
+        var ink = ColorContrastRules.ParseHex(textColor);
+        var black = ColorContrastRules.ParseHex("#000000");
+        var white = ColorContrastRules.ParseHex("#FFFFFF");
+        var surface = ColorContrastRules.ParseHex(backgroundColor);
+        if (ColorContrastRules.ContrastRatio(ink, surface) < ColorContrastRules.MinimumNormalTextContrast)
+        {
+            surface = ColorContrastRules.ContrastRatio(ink, black) >= ColorContrastRules.ContrastRatio(ink, white)
+                ? black : white;
+        }
+
+        // Keep the whole range of possible backdrops on one side of the ink luminance.
+        // A medium gray can pass against both black and white yet disappear on gray.
+        var inkLuminance = ColorContrastRules.RelativeLuminance(ink);
+        var darkSurface = ColorContrastRules.RelativeLuminance(surface) < inkLuminance;
+        var worstBackdrop = darkSurface ? white : black;
+        var low = (int)Math.Ceiling(backgroundOpacity * byte.MaxValue);
+        var high = (int)byte.MaxValue;
+        while (low < high)
+        {
+            var mid = (low + high) / 2;
+            var layer = surface with { A = mid / 255d };
+            var composite = ColorContrastRules.CompositeOver(layer, worstBackdrop);
+            if ((ColorContrastRules.RelativeLuminance(composite) < inkLuminance) == darkSurface
+                && ColorContrastRules.ContrastRatio(ink, composite) >= ColorContrastRules.MinimumNormalTextContrast)
+            {
+                high = mid;
+            }
+            else
+            {
+                low = mid + 1;
+            }
+        }
+        return surface with { A = low / 255d };
+    }
+
     /// <summary>
     /// Formats the hover tooltip shown on the collapsed edge-dock tab strip.
     /// </summary>

@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Text;
 using BingLan.Core.Dock;
 
 namespace BingLan.App.Interop;
@@ -186,7 +187,9 @@ internal static class ShellSurfaceNativeMethods
             return false;
         }
 
-        surfaceKind = ClassifySystemMenu(name, processName);
+        surfaceKind = ReadSystemSurface(window, name, processName);
+        // Keep passive shell windows out of ordinary foreground overlap checks too.
+        if (surfaceKind == SystemSurfaceKind.PassiveShellWindow) return true;
         if (surfaceKind == BingLan.Core.Dock.SystemSurfaceKind.None)
         {
             return false;
@@ -213,7 +216,9 @@ internal static class ShellSurfaceNativeMethods
     internal static bool IsStartMenuForeground()
     {
         var window = DockNativeMethods.GetForegroundWindow();
-        return ProcessNameOf(window) is { } processName && IsStartMenuSurface(ClassNameOf(window), processName);
+        var name = ClassNameOf(window);
+        return ProcessNameOf(window) is { } processName && IsStartMenuSurface(name, processName)
+            && ReadSystemSurface(window, name, processName) == SystemSurfaceKind.GlobalSystemMenu;
     }
 
     /// <summary>
@@ -576,6 +581,21 @@ internal static class ShellSurfaceNativeMethods
 
     internal static BingLan.Core.Dock.SystemSurfaceKind ClassifySystemMenu(string className, string processName) =>
         BingLan.Core.Dock.ShellSurfaceWindows.ClassifySystemMenu(className, processName);
+
+    internal static SystemSurfaceKind ReadSystemSurface(nint window, string name, string processName)
+    {
+        if (!ShellSurfaceWindows.IsSharedShellWindow(name, processName))
+            return ClassifySystemMenu(name, processName);
+
+        if (!NativeMethods.IsWindowVisible(window) || NativeMethods.IsWindowCloaked(window)
+            || !DockNativeMethods.GetWindowRect(window, out var rect)
+            || rect.Right <= rect.Left || rect.Bottom <= rect.Top)
+            return ShellSurfaceWindows.ClassifySystemMenu(name, processName, isPresented: false);
+
+        var caption = new StringBuilder(64);
+        DockNativeMethods.GetWindowTextW(window, caption, caption.Capacity);
+        return ShellSurfaceWindows.ClassifySystemMenu(name, processName, caption.ToString());
+    }
 
     internal static bool IsSystemMenu(string className, string processName) =>
         ClassifySystemMenu(className, processName) != BingLan.Core.Dock.SystemSurfaceKind.None;
