@@ -1,19 +1,19 @@
 using System.Runtime.InteropServices;
+using BingLan.App.Interop;
 using Microsoft.Win32.SafeHandles;
 
 namespace BingLan.App.Services;
 
 internal readonly record struct DirectoryIdentity(uint Volume, uint IndexHigh, uint IndexLow)
 {
-    private const uint OpenExisting = 3;
-    private const uint ShareReadWriteDelete = 7;
-    private const uint BackupSemantics = 0x02000000;
-
-    // Metadata queries run on the file-watcher worker, never the dispatcher.
     internal static DirectoryIdentity? Read(string directory)
     {
-        using var handle = CreateFileW(directory, 0, ShareReadWriteDelete, 0,
-            OpenExisting, BackupSemantics, 0);
+        using var handle = NativeMethods.OpenDirectory(directory);
+        return Read(handle);
+    }
+
+    internal static DirectoryIdentity? Read(SafeFileHandle handle)
+    {
         return !handle.IsInvalid && GetFileInformationByHandle(handle, out var information)
             && (information.Attributes & 0x10) != 0
             && (information.FileIndexHigh != 0 || information.FileIndexLow != 0)
@@ -35,10 +35,6 @@ internal readonly record struct DirectoryIdentity(uint Volume, uint IndexHigh, u
         public uint FileIndexHigh;
         public uint FileIndexLow;
     }
-
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern SafeFileHandle CreateFileW(string fileName, uint desiredAccess, uint shareMode,
-        nint securityAttributes, uint creationDisposition, uint flagsAndAttributes, nint templateFile);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

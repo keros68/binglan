@@ -9,7 +9,8 @@ namespace BingLan.App.Windows;
 
 public partial class FileBoxWindow
 {
-    private sealed record FolderDrop(FrameworkElement Container, FileTile Tile, string[] Files);
+    private sealed record FolderDrop(FrameworkElement Container, FileTile Tile, string[] Files,
+        DirectoryIdentity? Identity = null);
 
     private string[]? _draggedDesktopFiles;
     private FolderDrop? _folderHover;
@@ -46,18 +47,20 @@ public partial class FileBoxWindow
         {
             return;
         }
-        var eligible = await Task.Run(() =>
+        var identity = await Task.Run(() =>
         {
             var desktop = DesktopFolderPath();
             return RecycleBin.IsOnFixedLocalDrive(desktop)
-                && UnclaimedDesktopRules.CanMoveIntoFolder(desktop, files, tile.Path);
+                && UnclaimedDesktopRules.CanMoveIntoFolder(desktop, files, tile.Path)
+                ? DirectoryIdentity.Read(tile.Path) : null;
         });
-        if (!eligible || !ReferenceEquals(_folderHover, hover)
+        if (identity is null || !ReferenceEquals(_folderHover, hover)
             || FileList.ItemContainerGenerator.ItemFromContainer(container) != tile)
         {
             return;
         }
 
+        _folderHover = hover with { Identity = identity };
         var origin = container.TranslatePoint(new Point(), FileReorderOverlay);
         FileReorderIndicator.Visibility = Visibility.Collapsed;
         FolderMoveIndicator.Width = container.ActualWidth;
@@ -72,7 +75,7 @@ public partial class FileBoxWindow
     private async Task MoveDesktopFilesAsync(FolderDrop move)
     {
         if (!IsUnclaimedDesktop || IsClosingOrClosed || _movingOriginal || _deletingOriginal || _renamingOriginal
-            || !_items.Contains(move.Tile))
+            || move.Identity is not { } identity || !_items.Contains(move.Tile))
         {
             return;
         }
@@ -91,16 +94,16 @@ public partial class FileBoxWindow
         }
 
         _movingOriginal = true;
-        FolderMoveResult result;
+        FolderMoveOutcome result;
         try
         {
-            result = await ShellFileOperation.MoveAsync(DesktopFolderPath(), files, folder,
+            result = await ShellFileOperation.MoveAsync(DesktopFolderPath(), files, folder, identity,
                 new WindowInteropHelper(this).Handle);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException
             or System.ComponentModel.Win32Exception or DllNotFoundException or EntryPointNotFoundException)
         {
-            result = FolderMoveResult.Incomplete;
+            result = new(FolderMoveResult.Incomplete);
         }
         finally
         {
@@ -112,17 +115,30 @@ public partial class FileBoxWindow
         {
             return;
         }
-        if (result == FolderMoveResult.Moved)
+        if (result.Status == FolderMoveResult.Moved)
         {
             StatusText.Text = $"已移入“{Path.GetFileName(folder)}”，可在资源管理器中按 Ctrl+Z 撤销";
-            return;
+            if (result.Renamed is not { Count: > 0 })
+            {
+                return;
+            }
         }
-        var message = result switch
+        var message = result.Status switch
         {
+            FolderMoveResult.Moved => StatusText.Text,
             FolderMoveResult.Conflict => "目标文件夹已有同名项目，未移动任何文件。",
-            FolderMoveResult.Unavailable => "文件或文件夹已不可用，未移动任何文件。",
+            FolderMoveResult.Unavailable => "文件或目标文件夹已更改或不可用，未移动任何文件。",
             _ => "移动未全部完成，请在资源管理器中检查桌面和目标文件夹。"
         };
+        if (result.Renamed is { Count: > 0 } renamed)
+        {
+            var changes = string.Join("\n", renamed.Take(8).Select(pair => $"{pair.Original} → {pair.Actual}"));
+            message += $"\n\n移动时出现同名项目，Windows 为 {renamed.Count} 个文件另取了名称。\n{changes}";
+            if (renamed.Count > 8)
+            {
+                message += $"\n其余 {renamed.Count - 8} 个请在目标文件夹中查看。";
+            }
+        }
         RunModalInteraction(() => MessageBox.Show(this, message, "移动原文件", MessageBoxButton.OK, MessageBoxImage.Information));
     }
 }

@@ -61,7 +61,7 @@
   - “作者同款”（`AuthorLookRules`，数据在 `Assets/author-look.json`）只含卡片、Dock、顶栏和时钟的外观与位置，不含应用、文件、城市或显示器。应用前的外观存入可空字段 `AppState.BeforeAuthorLook`，撤销时写回；添加的收纳盒按编号移除。多屏独立桌面开启时不可应用；
   - 磨砂卡片（`DesktopStyleState.CardBacking`，缺省为半透明，新安装为磨砂）：`WallpaperFrostService` 为每块屏幕保存一张四分之一大小的模糊壁纸，只在壁纸、注册表 `Control Panel\Desktop` 或显示器变化时于后台重算，显示桌面时检查动态壁纸。`WidgetWindowBase.Frost.cs` 按窗口像素位置裁取底图，`WallpaperFrost` 负责摆放、模糊和可读性；
   - 文件收纳盒默认只记录路径，添加、排序和移除映射不修改磁盘原文件；重命名原文件是单独的菜单操作（规则在 `OriginalFileRenameRules`），改名后所有收纳盒的对应映射随之更新；Dock 固定的文件夹点击后以只读文件夹栈列出内容（`IceBlueDockWindow.FolderStack.cs`，规则在 `DockFolderStackRules`），后台读取、两级浏览、不修改原文件；
-  - 「未归类」同盒拖放由 `FileBoxWindow.FolderMove` 区分中央悬停与边缘排序。`UnclaimedDesktopRules` 在悬停和确认后校验个人桌面的直接子项。`ShellFileOperation` 在 STA 线程调用 `SHFileOperation`，预检同名冲突并启用系统撤销，执行期间新出现的同名项由系统另存。桌面监听同步移动与撤销后的内容。
+  - 「未归类」同盒拖放由 `FileBoxWindow.FolderMove` 区分中央悬停与边缘排序。`UnclaimedDesktopRules` 在悬停和确认后校验个人桌面的直接子项。`ShellFileOperation` 在确认后核对悬停时记录的目录标识，移动期间阻止目标目录改名。预检发现同名项时整批停止。移动在 STA 线程调用 `SHFileOperation` 并启用系统撤销，执行期间发生冲突时由系统另取文件名，冰蓝通过原文件句柄核对最终路径并提示新名称。桌面监听同步移动与撤销后的内容。
   - 文件收纳盒的“全部文档”勾选 `FileMappingService.DocumentTypes` 中的所有类型。各盒只保存选中的扩展名和自定义扩展名（`FileBoxState.CollectExtensions`）。自动整理和新文件自动入盒按盒子顺序匹配，已有映射保持原位。
   - 天气城市由用户手动搜索选择（离线城市库优先，见 [城市数据来源与许可](CITY-DATA.md)），不使用 IP 或设备定位；
   - 默认无遥测；待办、文件路径、应用列表、窗口标题，以及剪贴板内容、正在播放的媒体元数据等本机敏感用户内容默认不上传（涉及联网的可选功能须由用户主动启用并在启用前说明发送范围），其中窗口标题、剪贴板内容、正在播放的媒体元数据等运行期敏感内容默认不明文保存到本地；若未来涉及剪贴板功能，须遵守密码管理器的排除标记（如 `ExcludeClipboardContentFromMonitorProcessing`、`CanIncludeInClipboardHistory`）；

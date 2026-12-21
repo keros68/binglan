@@ -1,3 +1,4 @@
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 using Microsoft.Win32.SafeHandles;
@@ -8,6 +9,23 @@ internal static class NativeMethods
 {
     internal const int WmDeviceChange = 0x0219;
     internal const long DbtDevNodesChanged = 0x0007;
+
+    private const uint OpenExisting = 3;
+    private const uint FileFlagBackupSemantics = 0x02000000;
+    private const uint FileListDirectory = 1;
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern SafeFileHandle CreateFileW(string fileName, uint desiredAccess, FileShare shareMode,
+        nint securityAttributes, uint creationDisposition, uint flagsAndAttributes, nint templateFile);
+
+    // 仅查询属性的句柄不能阻止改名。移动目标以目录读取权限打开，且不共享删除权限。
+    internal static SafeFileHandle OpenDirectory(string path, bool preventRename = false) =>
+        CreateFileW(path, preventRename ? FileListDirectory : 0,
+            preventRename ? FileShare.ReadWrite : FileShare.ReadWrite | FileShare.Delete,
+            0, OpenExisting, FileFlagBackupSemantics, 0);
+
+    internal static SafeFileHandle TrackFilePath(string path) =>
+        CreateFileW(path, 0, FileShare.ReadWrite | FileShare.Delete, 0, OpenExisting, 0, 0);
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
     internal static extern uint GetFinalPathNameByHandleW(SafeFileHandle file, StringBuilder path, uint length, uint flags);

@@ -25,7 +25,9 @@ internal static class FileBoxTransferTests
             {
                 File.WriteAllText(path, path);
             }
-            FolderMoveResult Move() => ShellFileOperation.MoveAsync(desktop.FullName, paths, folder, 0).GetAwaiter().GetResult();
+            var identity = DirectoryIdentity.Read(folder) ?? throw new IOException("未能读取测试文件夹标识");
+            FolderMoveResult Move() => ShellFileOperation.MoveAsync(desktop.FullName, paths, folder, identity, 0)
+                .GetAwaiter().GetResult().Status;
             File.WriteAllText(conflict, "保留");
             Assert(Move() == FolderMoveResult.Conflict && paths.All(File.Exists) && File.ReadAllText(conflict) == "保留",
                 "同名冲突应在系统移动前整批停止，保留目标内容");
@@ -35,11 +37,63 @@ internal static class FileBoxTransferTests
                 "Windows 应一次移入两个真实文件，保留内容");
             Assert(File.ReadAllText(resource) == "body {}", "未选中的网页配套文件夹应留在原处");
             Assert(Move() == FolderMoveResult.Unavailable, "源文件消失后应拒绝再次移动");
+            TestFolderMoveRaces(desktop);
         }
         finally
         {
             desktop.Delete(recursive: true);
         }
+    }
+
+    private static void TestFolderMoveRaces(DirectoryInfo desktop)
+    {
+        var folder = desktop.CreateSubdirectory("待整理").FullName;
+        var renamed = Path.Combine(desktop.FullName, "改名后");
+        var source = Path.Combine(desktop.FullName, "报告.txt");
+        var destination = Path.Combine(folder, "报告.txt");
+        File.WriteAllText(source, "原件");
+        var identity = DirectoryIdentity.Read(folder) ?? throw new IOException("未能读取测试文件夹标识");
+        FolderMoveOutcome Move(ShellFileOperation.Execute? execute = null) =>
+            ShellFileOperation.MoveAsync(desktop.FullName, [source], folder, identity, 0, execute).GetAwaiter().GetResult();
+
+        Directory.Move(folder, renamed);
+        Assert(Move().Status == FolderMoveResult.Unavailable && File.Exists(source), "确认期间目标被改名应停止");
+        Directory.CreateDirectory(folder);
+        Assert(Move().Status == FolderMoveResult.Unavailable && File.Exists(source) && !File.Exists(destination),
+            "同名新目录不能代替原目标");
+        Directory.Delete(folder);
+        Directory.Move(renamed, folder);
+
+        // 在预检与真正的系统调用之间尝试改名，直接验证 Windows 的共享方式。
+        int RenameDuringMove(ref NativeMethods.ShFileOperation operation)
+        {
+            Assert((operation.Flags & NativeMethods.FofAllowUndo) != 0, "移动应请求资源管理器记录撤销信息");
+            try
+            {
+                Directory.Move(folder, renamed);
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            return NativeMethods.SHFileOperation(ref operation);
+        }
+        var moved = Move(RenameDuringMove);
+        Assert(moved.Status == FolderMoveResult.Moved && moved.Renamed is { Count: 0 }
+            && Directory.Exists(folder) && File.ReadAllText(destination) == "原件",
+            "移动期间目标目录不能被改名，也不能把原文件改成无扩展名的目录名");
+        Directory.Move(folder, renamed);
+        Directory.Move(renamed, folder);
+
+        File.Move(destination, source);
+        int CreateConflict(ref NativeMethods.ShFileOperation operation)
+        {
+            File.WriteAllText(destination, "同步文件");
+            return NativeMethods.SHFileOperation(ref operation);
+        }
+        var collision = Move(CreateConflict);
+        Assert(File.ReadAllText(destination) == "同步文件" && collision.Status == FolderMoveResult.Moved
+            && collision.Renamed is [var change] && change.Original == "报告.txt" && change.Actual != change.Original
+            && File.ReadAllText(Path.Combine(folder, change.Actual)) == "原件" && !File.Exists(source),
+            "执行期间同名文件应保留，结果应提供 Windows 实际使用的文件名");
     }
 
     internal static void TestFolderHover(Action<Window> show, Action<Func<bool>, string> pumpUntil)
