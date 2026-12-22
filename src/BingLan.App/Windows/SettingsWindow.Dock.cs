@@ -109,6 +109,8 @@ public partial class SettingsWindow
             DockNetSpeedWidgetCheckBox.IsChecked = _dockState.ShowNetSpeedWidget;
             DockShowRunningPinsSeparatelyCheckBox.IsChecked = _dockState.ShowRunningPinsSeparately;
             DockAllowElevatedWindowControlCheckBox.IsChecked = _dockState.AllowElevatedWindowControl;
+            DockInnerPaddingSlider.Value = _dockState.InnerPaddingDip;
+            DockInnerPaddingText.Text = $"{_dockState.InnerPaddingDip:0} DIP";
             DockBottomGapSlider.Value = _dockState.BottomGapDip;
             DockBottomGapText.Text = $"{_dockState.BottomGapDip:0} DIP";
 
@@ -502,6 +504,18 @@ public partial class SettingsWindow
         _dockState.HoverMagnificationScale = clamped;
         DockHoverMagnificationScaleText.Text = $"{clamped:0.00}×";
         ApplyDockChange("已调整悬停放大强度");
+    }
+
+    private void DockInnerPadding_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_loadingDock || DockInnerPaddingText is null)
+        {
+            return;
+        }
+
+        _dockState.InnerPaddingDip = e.NewValue;
+        DockInnerPaddingText.Text = $"{e.NewValue:0} DIP";
+        ApplyDockChange("已调整 Dock 内边距");
     }
 
     private void DockBottomGap_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)

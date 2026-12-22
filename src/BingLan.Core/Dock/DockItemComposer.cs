@@ -591,7 +591,9 @@ public static class DockPinRules
                 && (string.Equals(root, launcherFolder, StringComparison.OrdinalIgnoreCase)
                     || string.Equals(folder, launcherFolder, StringComparison.OrdinalIgnoreCase))
                 && WpsWindowHost(arguments) is { } expected
-                && string.Equals(Path.GetFileName(windowPath), expected, StringComparison.OrdinalIgnoreCase);
+                && (string.Equals(Path.GetFileName(windowPath), expected, StringComparison.OrdinalIgnoreCase)
+                    || (expected == "wps.exe"
+                        && string.Equals(Path.GetFileName(windowPath), "wpsoffice.exe", StringComparison.OrdinalIgnoreCase)));
         }
 
         if (!WindowHostExecutableNames.TryGetValue(Path.GetFileName(pinnedPath), out var hostName)
@@ -778,6 +780,10 @@ public static class DockPinRules
         state.IconSize = double.IsFinite(state.IconSize)
             ? Math.Clamp(state.IconSize, DockState.MinimumIconSize, DockState.MaximumIconSize)
             : DockState.DefaultIconSize;
+
+        state.InnerPaddingDip = double.IsFinite(state.InnerPaddingDip)
+            ? Math.Clamp(state.InnerPaddingDip, 0, DockState.MaximumInnerPaddingDip)
+            : DockLayoutMetrics.DefaultInnerPaddingDip;
 
         state.BottomGapDip = double.IsFinite(state.BottomGapDip)
             ? Math.Clamp(state.BottomGapDip, DockState.MinimumBottomGapDip, DockState.MaximumBottomGapDip)

@@ -3,6 +3,7 @@ namespace BingLan.Core.Dock;
 public static class DockLayoutMetrics
 {
     public const double DockThicknessDip = 68;
+    public const double DefaultInnerPaddingDip = 5;
     public const double EdgeGapDip = 28;
     public const double AxisPaddingDip = 14;
     public const double ItemCellDip = 64;
@@ -29,8 +30,9 @@ public static class DockLayoutMetrics
     /// <summary>The space one app takes along the dock: its button plus the gap beside it.</summary>
     public static double ItemCell(double iconSize) => ItemCellDip - DefaultIconDip + iconSize;
 
-    /// <summary>The dock's height for an icon size.</summary>
-    public static double Thickness(double iconSize) => DockThicknessDip - DefaultIconDip + iconSize;
+    /// <summary>Cross-axis size, including the button, both surface borders and both insets.</summary>
+    public static double Thickness(double iconSize, double innerPaddingDip = DefaultInnerPaddingDip) =>
+        DockThicknessDip + (iconSize - DefaultIconDip) + 2 * (innerPaddingDip - DefaultInnerPaddingDip);
 
     public static double ContentLengthForItems(int itemCount, double iconSize = DefaultIconDip)
     {

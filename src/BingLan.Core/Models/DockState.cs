@@ -58,6 +58,7 @@ public sealed class DockState
     public const double MinimumIconSize = 24d;
     public const double MaximumIconSize = 64d;
     public const double DefaultIconSize = 40d;
+    public const double MaximumInnerPaddingDip = 12d;
     public const double MinimumBottomGapDip = 0d;
     public const double MaximumBottomGapDip = 64d;
     public const double DefaultBottomGapDip = DockLayoutMetrics.EdgeGapDip;
@@ -147,6 +148,9 @@ public sealed class DockState
     /// lets the row overflow into the scroll fallback.
     /// </summary>
     public bool AutoIconSize { get; set; } = true;
+
+    /// <summary>Space between the button row and each long edge of the dock, in DIPs.</summary>
+    public double InnerPaddingDip { get; set; } = DockLayoutMetrics.DefaultInnerPaddingDip;
 
     /// <summary>Gap between the dock's bottom edge and the work-area bottom, in DIPs.</summary>
     public double BottomGapDip { get; set; } = DefaultBottomGapDip;

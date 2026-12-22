@@ -1970,6 +1970,14 @@
                                             <TextBlock x:Name="DockHoverMagnificationScaleText" Style="{StaticResource ValueTextStyle}"/>
                                         </StackPanel>
                                     </local:SettingsRow>
+                                    <local:SettingsRow Header="Dock 内边距" Description="调小后底板变窄，图标大小不变。默认 5 DIP。"
+                                                       local:SettingsSearch.Keywords="图标 边框 留白 间距 厚度 高度 贴边">
+                                        <StackPanel Orientation="Horizontal">
+                                            <Slider x:Name="DockInnerPaddingSlider" Width="190" Minimum="0" Maximum="12" TickFrequency="1"
+                                                    IsSnapToTickEnabled="True" AutomationProperties.Name="Dock 内边距" ValueChanged="DockInnerPadding_Changed"/>
+                                            <TextBlock x:Name="DockInnerPaddingText" Style="{StaticResource ValueTextStyle}"/>
+                                        </StackPanel>
+                                    </local:SettingsRow>
                                     <local:SettingsRow x:Name="DockGapRow" Header="距屏幕边缘距离" local:SettingsSearch.Keywords="距底部高度 距底高度 边缘距离">
                                         <StackPanel Orientation="Horizontal">
                                             <Slider x:Name="DockBottomGapSlider" Width="190" Minimum="0" Maximum="64" TickFrequency="4" IsSnapToTickEnabled="True" AutomationProperties.Name="Dock 距底部高度" ValueChanged="DockBottomGap_Changed"/>

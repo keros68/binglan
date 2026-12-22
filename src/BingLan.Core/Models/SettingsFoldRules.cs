@@ -166,6 +166,7 @@ public static class SettingsFoldRules
         ["DockAutoIconSizeCheckBox"] = DockAdvancedFold,
         ["DockHoverMagnificationScaleRow"] = DockAdvancedFold,
         ["DockHoverMagnificationScaleSlider"] = DockAdvancedFold,
+        ["DockInnerPaddingSlider"] = DockAdvancedFold,
         ["DockBottomGapSlider"] = DockAdvancedFold,
         ["MotionSelector"] = DockAdvancedFold,
         ["DockHiddenList"] = DockAdvancedFold,

@@ -108,6 +108,7 @@ public static class SettingsTabRules
         ["DockAutoIconSizeCheckBox"] = DockAdvancedTab,
         ["DockHoverMagnificationScaleRow"] = DockAdvancedTab,
         ["DockHoverMagnificationScaleSlider"] = DockAdvancedTab,
+        ["DockInnerPaddingSlider"] = DockAdvancedTab,
         ["DockBottomGapSlider"] = DockAdvancedTab,
         ["MotionSelector"] = DockAdvancedTab,
         ["DockAutoHideAlwaysRow"] = DockAdvancedTab,

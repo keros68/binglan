@@ -1686,7 +1686,7 @@ public sealed class LocalStateStore
                 extensionData.Remove(key);
             }
         }
-        // v85 preferences and v86 TopBar.InkMode (Auto) use property initializers for missing
+        // v85 preferences, v86 TopBar.InkMode and v87 Dock.InnerPaddingDip use property initializers for missing
         // values. Preserve explicit settings round-tripped through JSON extension data.
         state.SchemaVersion = AppState.CurrentSchemaVersion;
     }

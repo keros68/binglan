@@ -537,7 +537,7 @@ public partial class IceBlueDockWindow : Window
             && !_vacatedForMaximized;
         _lastReservationAttempt = DateTimeOffset.UtcNow;
         UpdateEffectiveIconSize(monitor, _items);
-        var thicknessDip = DockLayoutMetrics.Thickness(_state.IconSize);
+        var thicknessDip = DockLayoutMetrics.Thickness(_state.IconSize, _state.InnerPaddingDip);
         var overflowDip = DockMagnificationRules.RequiredTopOverflowDip(
             _state.HoverMagnification,
             _state.HoverMagnificationScale,

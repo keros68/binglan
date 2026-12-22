@@ -50,6 +50,11 @@ public partial class IceBlueDockWindow
         var edge = CurrentEdge;
         var vertical = DockEdgeRules.IsVertical(edge);
         _topOverflowDip = overflowDip;
+        var padding = _state.InnerPaddingDip;
+        const double ends = DockLayoutMetrics.AxisPaddingDip;
+        DockContentHost.Padding = vertical
+            ? new Thickness(padding, ends, padding, ends)
+            : new Thickness(ends, padding, ends, padding);
         if (vertical)
         {
             DockSurface.Width = thicknessDip;
@@ -58,7 +63,6 @@ public partial class IceBlueDockWindow
                 ? System.Windows.HorizontalAlignment.Left
                 : System.Windows.HorizontalAlignment.Right;
             DockSurface.VerticalAlignment = VerticalAlignment.Stretch;
-            DockContentHost.Padding = new Thickness(5, 14, 5, 14);
             ItemScroller.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
             ItemScroller.VerticalScrollBarVisibility = ScrollBarVisibility.Hidden;
             ItemScroller.Margin = overflowDip > 0d
@@ -78,7 +82,6 @@ public partial class IceBlueDockWindow
         DockSurface.Height = thicknessDip;
         DockSurface.HorizontalAlignment = System.Windows.HorizontalAlignment.Stretch;
         DockSurface.VerticalAlignment = VerticalAlignment.Bottom;
-        DockContentHost.Padding = new Thickness(14, 5, 14, 5);
         ItemScroller.HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden;
         ItemScroller.VerticalScrollBarVisibility = ScrollBarVisibility.Disabled;
         ItemScroller.Margin = overflowDip > 0d

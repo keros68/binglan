@@ -39,6 +39,7 @@ Run("Dock 图标大小决定按钮与高度并被钳制", TestDockIconSize);
 Run("Dock 悬停余弦放大与设置规范化", TestDockHoverMagnification);
 Run("Dock 左右停靠：几何、放大轴与内侧隆起、触发区、避让顶栏与任务栏、v58 迁移", TestDockSideDocking);
 Run("Dock 设置页文案：底部保持原文，左右停靠时按边命名", TestDockEdgeWording);
+Run("Dock 内边距按两侧改变厚度，保留按钮和边框空间", TestDockInnerPadding);
 Run("Dock 距底部高度默认等于原固定间距并被钳制", TestDockBottomGap);
 Run("Dock 隐藏把手几何：默认角位、钳制与左右展开锚定", TestDockHandleGeometry);
 Run("Dock 隐藏把手位置状态规范化", TestDockHandleState);
@@ -284,6 +285,24 @@ static void TestDockIconSize()
     state.IconSize = double.NaN;
     DockPinRules.Normalize(state);
     AssertEqual(DockState.DefaultIconSize, state.IconSize, "无效图标大小应回到默认值");
+}
+
+static void TestDockInnerPadding()
+{
+    var state = new DockState();
+    AssertEqual(5d, state.InnerPaddingDip, "默认每侧留白");
+    foreach (var size in new[] { 24d, 40d, 64d })
+    {
+        AssertEqual(size + 28, DockLayoutMetrics.Thickness(size, state.InnerPaddingDip), "默认 Dock 厚度");
+        AssertEqual(size + 18, DockLayoutMetrics.Thickness(size, 0), "零留白应容纳按钮及两侧边框");
+        AssertEqual(size + 42, DockLayoutMetrics.Thickness(size, DockState.MaximumInnerPaddingDip), "两侧各加 12 DIP");
+    }
+    foreach (var (value, expected) in new[] { (-1d, 0d), (100d, 12d), (double.NaN, 5d), (double.PositiveInfinity, 5d) })
+    {
+        state.InnerPaddingDip = value;
+        DockPinRules.Normalize(state);
+        AssertEqual(expected, state.InnerPaddingDip, "内边距越界或无效时应恢复到有效范围");
+    }
 }
 
 static void TestDockBottomGap()
@@ -2712,10 +2731,26 @@ static void TestDockPinWpsWindowHost()
         "主程序转入后台后应保留 WPS 运行指示");
     Assert(!DockPinRules.MatchesExecutablePath(launcher, writer),
         "窗口归属不能扩大按启动器路径结束进程的范围");
+    var unified = office + @"\wpsoffice.exe";
+    var unifiedWindows = WindowGrouping.Group([Window(4, 103, "WPS Office", "Kingsoft.WPSOffice", unified)]);
+    var unifiedItems = DockItemComposer.Compose([launcher, other], unifiedWindows);
+    Assert(unifiedItems.Count == 2 && unifiedItems[0].Group == unifiedWindows[0] && unifiedItems[0].IsRunning,
+        "WPS 统一主程序应合并到固定启动器");
+    var unifiedSeparated = DockItemComposer.Compose([launcher, other], unifiedWindows, showRunningPinsSeparately: true);
+    Assert(unifiedSeparated.Count == 2 && unifiedSeparated[1].Pinned == launcher && unifiedSeparated[1].IsInRunningSection,
+        "WPS 统一主程序移到运行区后仍只显示一个图标");
+    Assert(DockPinRules.SameApp(launcher, DockPinRules.CreateFromExecutable(unified)!)
+        && DockItemComposer.Compose([], unifiedWindows, hiddenApps: [launcher]).Count == 0,
+        "WPS 统一主程序的固定和隐藏使用相同归属");
+    var unifiedBackground = new DockBackgroundPinMatcher([launcher]).MatchProcesses([new(unified, null)]);
+    Assert(DockItemComposer.Compose([launcher], [], backgroundMatches: unifiedBackground).Single().IsRunningInBackground,
+        "WPS 统一主程序转入后台后保留运行指示");
+    Assert(!DockPinRules.MatchesExecutablePath(launcher, unified), "统一主程序匹配不能扩大结束进程的路径范围");
     foreach (var path in new[]
     {
         office + @"\et.exe", office + @"\wpp.exe", office + @"\wpscloudsvr.exe",
-        root + @" 2\12.1.0.15990\office6\wps.exe", root + @"\Other\office6\wps.exe", root + @"\wps.exe"
+        root + @" 2\12.1.0.15990\office6\wps.exe", root + @"\Other\office6\wps.exe", root + @"\wps.exe",
+        root + @" 2\12.1.0.15990\office6\wpsoffice.exe", root + @"\Other\office6\wpsoffice.exe", root + @"\wpsoffice.exe"
     })
     {
         Assert(!DockPinRules.SameApp(launcher, DockPinRules.CreateFromExecutable(path)!),
@@ -2729,10 +2764,12 @@ static void TestDockPinWpsWindowHost()
     Assert(DockPinRules.MatchesLauncherStub(launcher, windows[0]), "未指定其他组件时应匹配 WPS 主程序");
     launcher.Arguments = "/other";
     Assert(!DockPinRules.MatchesLauncherStub(launcher, windows[0]), "未知启动目标不能认领 WPS 文字窗口");
+    Assert(!DockPinRules.MatchesLauncherStub(launcher, unifiedWindows[0]), "未知启动目标不能认领 WPS 统一主程序");
     launcher.Arguments = "/wps /et";
     Assert(!DockPinRules.MatchesLauncherStub(launcher, windows[0]), "组件开关冲突时不应猜测窗口归属");
     launcher.Arguments = "/w /ET";
     Assert(!DockPinRules.MatchesLauncherStub(launcher, windows[0]), "表格快捷方式不能认领文字窗口");
+    Assert(!DockPinRules.MatchesLauncherStub(launcher, unifiedWindows[0]), "表格快捷方式不能认领 WPS 统一主程序");
     Assert(DockPinRules.SameApp(launcher, DockPinRules.CreateFromExecutable(office + @"\et.exe")!),
         "指定表格组件的启动器仅匹配表格程序");
     launcher.Arguments = "/fromksolaunch /et /w";
@@ -3207,6 +3244,7 @@ static void TestDockStateV24Migration()
         Assert(dock.IsEnabled, "迁移后 Dock 启用状态未保留");
         AssertEqual(DockVisibilityMode.SmartHide, dock.VisibilityMode, "迁移后可见性模式未保留");
         AssertEqual(48d, dock.IconSize, "迁移后图标大小未保留");
+        AssertEqual(5d, dock.InnerPaddingDip, "缺少内边距的旧配置应保留每侧 5 DIP");
         AssertEqual(DockState.DefaultBottomGapDip, dock.BottomGapDip, "迁移后距底高度应为默认值");
         Assert(!dock.ReleaseWhenMaximized, "迁移后最大化让出应为关闭");
     }
@@ -3315,6 +3353,7 @@ static void TestDockStateRoundTrip()
         state.Dock.ShowRunningPinsSeparately = true;
         state.Dock.MonitorDeviceName = @"\\.\DISPLAY1";
         state.Dock.VisibilityMode = DockVisibilityMode.SmartHide;
+        state.Dock.InnerPaddingDip = 0;
         state.Dock.BottomGapDip = 52;
         state.Dock.ReleaseWhenMaximized = true;
         state.Dock.ReleaseForBackgroundMaximizedWindow = false;
@@ -3372,6 +3411,7 @@ static void TestDockStateRoundTrip()
         Assert(loaded.Dock.IsEnabled, "Dock 启用状态未保留");
         AssertEqual(@"\\.\DISPLAY1", loaded.Dock.MonitorDeviceName, "显示器名称未保留");
         AssertEqual(DockVisibilityMode.SmartHide, loaded.Dock.VisibilityMode, "可见性模式未保留");
+        AssertEqual(0d, loaded.Dock.InnerPaddingDip, "重启后应保留零内边距");
         AssertEqual(52d, loaded.Dock.BottomGapDip, "距底高度未保留");
         Assert(loaded.Dock.ReleaseWhenMaximized, "最大化让出开关未保留");
         Assert(!loaded.Dock.ReleaseForBackgroundMaximizedWindow, "关闭后台最大化让出的个人设置应保留");

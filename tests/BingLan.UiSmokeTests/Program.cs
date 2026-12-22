@@ -8267,6 +8267,17 @@ internal static class Program
             // enabled state once the tab is shown, as it is for the user.
             Require<RadioButton>(window, "DockAdvancedTabRadio").IsChecked = true;
             Pump();
+            var padding = Require<Slider>(window, "DockInnerPaddingSlider");
+            Assert(Near(padding.Value, 5) && Near(padding.Minimum, 0) && Near(padding.Maximum, DockState.MaximumInnerPaddingDip),
+                "Dock 内边距默认 5 DIP，范围与设置一致");
+            var beforePadding = dockApplied;
+            var iconSize = dock.IconSize;
+            padding.Value = 0;
+            Pump();
+            Assert(Near(dock.InnerPaddingDip, 0) && dockApplied == beforePadding + 1
+                && Near(dock.IconSize, iconSize) && Near(dock.BottomGapDip, 44)
+                && Require<TextBlock>(window, "DockInnerPaddingText").Text == "0 DIP",
+                "内边距应即时应用，保留图标大小和屏幕边距");
             Require<RadioButton>(window, "DockSmartHideRadio").IsChecked = true;
             Pump();
             Assert(!Require<FrameworkElement>(window, "DockMaximizeReleaseRow").IsEnabled,
