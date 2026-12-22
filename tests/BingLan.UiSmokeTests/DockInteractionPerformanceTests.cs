@@ -360,11 +360,16 @@ internal static class DockInteractionPerformanceTests
         var dock = new IceBlueDockWindow(state);
         try
         {
-            var groups = WindowGrouping.Group([new TrackedWindow(1, 1, "Editor", null, appPath, false, false)]);
+            const string viewerPath = @"D:\Apps\Viewer.exe";
+            var groups = WindowGrouping.Group([
+                new TrackedWindow(1, 1, "Editor", null, appPath, false, false),
+                new TrackedWindow(2, 2, "Viewer", null, viewerPath, false, false)
+            ]);
             Bind<Action<IReadOnlyList<DockItem>>>(dock, "ApplyItems")(
                 DockItemComposer.Compose(state.PinnedApps, groups, showRunningPinsSeparately: true));
             var panel = (StackPanel)dock.FindName("ItemPanel");
             var runningButton = (Button)panel.Children[3];
+            var viewerButton = (Button)panel.Children[4];
             var fixedButton = (Button)panel.Children[0];
             var surface = (Border)dock.FindName("DockSurface");
             var drag = new DataObject("BingLan.DockPin", DockPinRules.IdentityKey(pin));
@@ -383,6 +388,21 @@ internal static class DockInteractionPerformanceTests
                 "固定区的图标应接受来自运行区的固定项排序");
             RaiseDockDrag(fixedButton, drag, DragDrop.DropEvent);
             Check(state.PinnedApps.SequenceEqual([pin, first, last]), "拖到固定区图标前应更新归位顺序");
+
+            var unpinnedDrag = new DataObject("BingLan.DockRunning", ReadButtonItem(viewerButton)!.Key);
+            foreach (var invalidTarget in new UIElement[] { viewerButton, runningButton, surface })
+            {
+                Check(RaiseDockDrag(invalidTarget, unpinnedDrag, DragDrop.DragOverEvent) == DragDropEffects.None,
+                    "未固定的应用拖到原图标、其他运行项或空白处时应拒绝放置");
+                Check(RaiseDockDrag(invalidTarget, unpinnedDrag, DragDrop.DropEvent) == DragDropEffects.None
+                    && state.PinnedApps.SequenceEqual([pin, first, last]),
+                    "在运行区或空白处松开不能新增固定项");
+            }
+            Check(RaiseDockDrag(fixedButton, unpinnedDrag, DragDrop.DragOverEvent) == DragDropEffects.Move,
+                "固定区图标应接受未固定的运行项");
+            RaiseDockDrag(fixedButton, unpinnedDrag, DragDrop.DropEvent);
+            Check(state.PinnedApps.Count == 4 && state.PinnedApps[1].ExecutablePath == viewerPath
+                && state.PinnedApps[2] == first, "拖到固定区图标前应在对应位置固定应用");
         }
         finally
         {

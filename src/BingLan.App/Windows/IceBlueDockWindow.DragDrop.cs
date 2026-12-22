@@ -367,16 +367,14 @@ public partial class IceBlueDockWindow
             return;
         }
 
-        if (e.Data.GetData(RunningDragFormat) is string runningKey)
+        if (target.Pinned is { } at && e.Data.GetData(RunningDragFormat) is string runningKey)
         {
             e.Handled = true;
-            var index = target is { IsInRunningSection: false, Pinned: { } at }
-                ? DockEdgeRules.ComputePinInsertIndex(
-                    DockPinRules.IndexOf(_state, DockPinRules.IdentityKey(at)),
-                    pointerAxis,
-                    itemLength,
-                    _state.PinnedApps.Count)
-                : _state.PinnedApps.Count;
+            var index = DockEdgeRules.ComputePinInsertIndex(
+                DockPinRules.IndexOf(_state, DockPinRules.IdentityKey(at)),
+                pointerAxis,
+                itemLength,
+                _state.PinnedApps.Count);
             PinRunning(runningKey, index);
             return;
         }
@@ -441,13 +439,6 @@ public partial class IceBlueDockWindow
             return;
         }
 
-        if (e.Data.GetData(RunningDragFormat) is string runningKey)
-        {
-            e.Handled = true;
-            PinRunning(runningKey, _state.PinnedApps.Count);
-            return;
-        }
-
         if (e.Data.GetData(PinDragFormat) is string key
             && DockPinRules.Move(_state, key, _state.PinnedApps.Count - 1))
         {
@@ -456,7 +447,8 @@ public partial class IceBlueDockWindow
     }
 
     private static bool CanPlacePinDrag(System.Windows.IDataObject data, DockItem? target) =>
-        !data.GetDataPresent(RunningPinDragFormat) || target is { IsInRunningSection: false };
+        target is { IsInRunningSection: false, Pinned: not null }
+        || (!data.GetDataPresent(RunningDragFormat) && !data.GetDataPresent(RunningPinDragFormat));
 
     // A running app dragged among the pinned apps is pinned where it was dropped.
     private void PinRunning(string key, int index)
