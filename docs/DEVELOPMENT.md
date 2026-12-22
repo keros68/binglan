@@ -46,6 +46,7 @@
   - 总览卡「我的分组」通过 `DockShortcuts.CreatePin` 在后台读取用户选择的本机程序或快捷方式。分组复用 `LauncherGroupMember.FallbackPin` 保存启动信息。同一程序按路径、参数和工作目录区分入口，保留参数大小写。
   - Dock 按安装目录和启动参数把 WPS 的 `ksolaunch.exe` 与 `office6` 中对应的程序关联。主入口可匹配 `wps.exe` 或 `wpsoffice.exe`。窗口和后台状态共用匹配规则，结束进程按路径规则判断。Dock、总览卡、收纳盒和诊断页通过 `ShellLauncher.CreateSelectInExplorerRequest` 定位文件。
   - 配置版本 87 的本机设置 `Dock.InnerPaddingDip` 适用于所有屏幕，每侧 0～12 DIP，缺省为 5 DIP。`DockLayoutMetrics.Thickness` 按设定图标尺寸、按钮留白、边框和两侧内边距计算底板厚度，窗口布局与 AppBar 预留共用该值。
+  - 配置版本 88 的本机设置 `Dock.FlushWithMaximizedWindows` 默认为关闭，各屏共用，按实际停靠位置和预留状态生效。开启时，`FloatingDockGeometry.OuterGapPixels` 将底部预留区内的留白全部放在 Dock 下方。AppBar 预留高度、智能隐藏和侧边停靠保持不变。
   - 共享 CPU 采样优先使用 PDH 的 `% Processor Time`，保留未经截断的原始百分比。计数器不可用或读数超出 0–100% 时，使用同期 `GetSystemTimes` 的非空闲时间比例。
   - 总览卡和 Dock 的应用列表通过 `DockShortcuts` 收录系统目录中的 `calc.exe`，即使没有开始菜单快捷方式也能搜索「计算器」。
   - Dock 和顶栏消息共用 `WindowCommandService.RevealOrLaunchAsync`。Windows 10 沿用原生入口。Windows 11 x64 的顶栏和 Dock 控制中心共用冰蓝托盘面板。主任务栏与外壳进程一致，且常显区或折叠区有同进程的传统工具栏、没有同进程 XAML 折叠区时，`ClassicTrayPanel` 在打开和刷新时读取两处工具栏，不做预热或自动展开。应用名称旁可复用 Dock 中唯一匹配的运行图标。操作前复核资源管理器实例、工具栏、按钮编号、位置和名称，名称与图像不决定点击目标。读取失败或缺项时可手动打开 Windows 托盘。
@@ -218,6 +219,8 @@ $preview = .\scripts\Start-Preview.ps1 | Where-Object { $_ -is [System.Diagnosti
 - 自动隐藏模式下分别测试系统原先已开启自动隐藏和由冰蓝开启两种情况。休眠恢复后只恢复由冰蓝开启的自动隐藏。核验结束后在 Windows 设置里手动关闭，确认冰蓝尊重用户选择。
 
 记录 Windows 内部版本、各屏分辨率和缩放、Dock 模式与任务栏模式。测试异常时保留同一时段的详细诊断日志。手动运行 `ui-smoke.yml` 时，顶栏避让和全屏快捷键分别报告结果。两项都需要可交互的桌面。
+
+- 将底部 Dock 设为始终显示，底部留白设为 12 DIP。打开「贴合最大化窗口」后，核对 Dock 上沿与最大化窗口下沿相接，窗口高度不变。关闭后上方恢复 6 DIP 间距。双屏混合缩放、退出全屏及 Explorer 重启后复查，侧边停靠和智能隐藏时切换开关应保持原位。
 
 - 在底部、左侧、右侧停靠时分别把 Dock 内边距设为 0、5、12 DIP，检查运行标记、按钮点击、悬停放大和最大化窗口边界。双屏混合缩放、退出全屏、Explorer 重启后复查预留与智能隐藏。用同一安装目录的 `ksolaunch.exe` 启动 WPS，核对固定区与运行区合计仅一个主入口，表格和演示仍可独立固定。
 

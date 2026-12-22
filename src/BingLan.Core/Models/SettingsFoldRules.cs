@@ -168,6 +168,7 @@ public static class SettingsFoldRules
         ["DockHoverMagnificationScaleSlider"] = DockAdvancedFold,
         ["DockInnerPaddingSlider"] = DockAdvancedFold,
         ["DockBottomGapSlider"] = DockAdvancedFold,
+        ["DockFlushWithMaximizedWindowsCheckBox"] = DockAdvancedFold,
         ["MotionSelector"] = DockAdvancedFold,
         ["DockHiddenList"] = DockAdvancedFold,
 

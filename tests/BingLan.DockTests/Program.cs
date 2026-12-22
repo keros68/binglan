@@ -3245,6 +3245,7 @@ static void TestDockStateV24Migration()
         AssertEqual(DockVisibilityMode.SmartHide, dock.VisibilityMode, "迁移后可见性模式未保留");
         AssertEqual(48d, dock.IconSize, "迁移后图标大小未保留");
         AssertEqual(5d, dock.InnerPaddingDip, "缺少内边距的旧配置应保留每侧 5 DIP");
+        Assert(!dock.FlushWithMaximizedWindows, "旧配置默认在窗口与 Dock 之间保留间距");
         AssertEqual(DockState.DefaultBottomGapDip, dock.BottomGapDip, "迁移后距底高度应为默认值");
         Assert(!dock.ReleaseWhenMaximized, "迁移后最大化让出应为关闭");
     }
@@ -3355,6 +3356,7 @@ static void TestDockStateRoundTrip()
         state.Dock.VisibilityMode = DockVisibilityMode.SmartHide;
         state.Dock.InnerPaddingDip = 0;
         state.Dock.BottomGapDip = 52;
+        state.Dock.FlushWithMaximizedWindows = true;
         state.Dock.ReleaseWhenMaximized = true;
         state.Dock.ReleaseForBackgroundMaximizedWindow = false;
         state.Dock.RevealMode = DockRevealMode.EdgeOnly;
@@ -3396,6 +3398,7 @@ static void TestDockStateRoundTrip()
         Assert(!themeJson.Contains(nameof(DockState.ShowRunningPinsSeparately), StringComparison.Ordinal),
             "运行中的固定应用分组是本机设置，不进入主题包");
         Assert(!themeJson.Contains(nameof(DockState.ShowQuickSettingsButton), StringComparison.Ordinal)
+            && !themeJson.Contains(nameof(DockState.FlushWithMaximizedWindows), StringComparison.Ordinal)
             && !themeJson.Contains(nameof(DockState.ReleaseForBackgroundMaximizedWindow), StringComparison.Ordinal)
             && !themeJson.Contains(nameof(DockState.ShowControlCenterButton), StringComparison.Ordinal)
             && !themeJson.Contains(nameof(DockState.ControlCenterOnLeft), StringComparison.Ordinal)
@@ -3413,6 +3416,7 @@ static void TestDockStateRoundTrip()
         AssertEqual(DockVisibilityMode.SmartHide, loaded.Dock.VisibilityMode, "可见性模式未保留");
         AssertEqual(0d, loaded.Dock.InnerPaddingDip, "重启后应保留零内边距");
         AssertEqual(52d, loaded.Dock.BottomGapDip, "距底高度未保留");
+        Assert(loaded.Dock.FlushWithMaximizedWindows, "重启后应保留贴合最大化窗口设置");
         Assert(loaded.Dock.ReleaseWhenMaximized, "最大化让出开关未保留");
         Assert(!loaded.Dock.ReleaseForBackgroundMaximizedWindow, "关闭后台最大化让出的个人设置应保留");
         AssertEqual(DockRevealMode.EdgeOnly, loaded.Dock.RevealMode, "唤出方式未保留");
@@ -5923,13 +5927,23 @@ static void TestRecentDockWindowsAndGap()
         var gap = (int)Math.Round(28d * dpi / 96);
         var thickness = (int)Math.Round(68d * dpi / 96);
         var strip = new PixelRect(-1920, -thickness - gap, 0, 0);
-        var outer = FloatingDockGeometry.OuterGapPixels(DockEdge.Bottom, true, gap, dpi);
+        var outer = FloatingDockGeometry.OuterGapPixels(DockEdge.Bottom, true, gap, dpi, new DockState().FlushWithMaximizedWindows);
         var dock = FloatingDockGeometry.Calculate(strip, DockEdge.Bottom, 400, thickness, outer);
         AssertEqual((int)Math.Round(6d * dpi / 96), dock.Top - strip.Top, "窗口和 Dock 间距跟随 DPI");
         AssertEqual(gap, dock.Top - strip.Top + strip.Bottom - dock.Bottom, "总预留高度不变");
-        AssertEqual(gap, FloatingDockGeometry.OuterGapPixels(DockEdge.Left, true, gap, dpi), "侧边保留原间距");
-        AssertEqual(gap, FloatingDockGeometry.OuterGapPixels(DockEdge.Bottom, false, gap, dpi), "智能隐藏不分配间距");
-        AssertEqual(0, FloatingDockGeometry.OuterGapPixels(DockEdge.Bottom, true, 0, dpi), "零间距保持贴边");
+        var flushGap = FloatingDockGeometry.OuterGapPixels(DockEdge.Bottom, true, gap, dpi, true);
+        var flush = FloatingDockGeometry.Calculate(strip, DockEdge.Bottom, 400, thickness, flushGap);
+        AssertEqual(strip.Top, flush.Top, "贴合时 Dock 上沿与最大化窗口下沿重合");
+        AssertEqual(gap, strip.Bottom - flush.Bottom, "贴合时总留白全部在下方");
+        AssertEqual(dock.Height, flush.Height, "贴合不改变底板厚度");
+        AssertEqual(3, FloatingDockGeometry.OuterGapPixels(DockEdge.Bottom, true, 5, dpi, false), "小间距上方最多占一半");
+        foreach (var enabled in new[] { false, true })
+        {
+            AssertEqual(gap, FloatingDockGeometry.OuterGapPixels(DockEdge.Left, true, gap, dpi, enabled), "左侧保留原间距");
+            AssertEqual(gap, FloatingDockGeometry.OuterGapPixels(DockEdge.Right, true, gap, dpi, enabled), "右侧保留原间距");
+            AssertEqual(gap, FloatingDockGeometry.OuterGapPixels(DockEdge.Bottom, false, gap, dpi, enabled), "智能隐藏不分配间距");
+            AssertEqual(0, FloatingDockGeometry.OuterGapPixels(DockEdge.Bottom, true, 0, dpi, enabled), "零间距保持贴边");
+        }
     }
 }
 

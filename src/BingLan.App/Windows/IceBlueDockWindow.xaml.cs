@@ -562,6 +562,7 @@ public partial class IceBlueDockWindow : Window
             ContentLengthDip(),
             thicknessDip,
             _state.BottomGapDip,
+            _state.FlushWithMaximizedWindows,
             overflowDip,
             edge,
             topBarBottomPx);

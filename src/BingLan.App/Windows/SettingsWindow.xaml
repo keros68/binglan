@@ -1984,6 +1984,11 @@
                                             <TextBlock x:Name="DockBottomGapText" Style="{StaticResource ValueTextStyle}"/>
                                         </StackPanel>
                                     </local:SettingsRow>
+                                    <local:SettingsRow Header="贴合最大化窗口" Description="底部 Dock 始终显示时，默认在上方留出最多 6 DIP。开启后，留白全部移到下方。"
+                                                       local:SettingsSearch.Keywords="Dock 窗口间距 间隙 贴边 底部留白">
+                                        <CheckBox x:Name="DockFlushWithMaximizedWindowsCheckBox" AutomationProperties.Name="贴合最大化窗口"
+                                                  Style="{StaticResource ToggleSwitchStyle}" Checked="DockSetting_Changed" Unchecked="DockSetting_Changed"/>
+                                    </local:SettingsRow>
                                     <local:SettingsRow Header="动效" local:SettingsSearch.Keywords="动画">
                                         <ComboBox x:Name="MotionSelector" Width="160" AutomationProperties.Name="Dock 动效" SelectionChanged="StyleSelector_SelectionChanged">
                                             <ComboBoxItem Content="标准" Tag="Standard"/>

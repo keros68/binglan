@@ -37,7 +37,7 @@ public static class DockEdgeWording
     public static string GapHeader(DockEdge edge) => edge == DockEdge.Bottom ? "底部留白" : "距屏幕边缘距离";
 
     public static string GapDescription(DockEdge edge) => edge == DockEdge.Bottom
-        ? "始终显示时，从留白中分出最多 6 DIP 作为窗口与 Dock 的间距。智能隐藏时，留白全部位于 Dock 下方。"
+        ? "Dock 上下两侧的留白总量。智能隐藏时，留白全部位于下方。"
         : $"Dock 到屏幕{Border(edge)}的距离；任务栏常显时不含任务栏占用的部分";
 
     public static string GapAutomationName(DockEdge edge) => edge == DockEdge.Bottom

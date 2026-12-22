@@ -110,6 +110,7 @@ public static class SettingsTabRules
         ["DockHoverMagnificationScaleSlider"] = DockAdvancedTab,
         ["DockInnerPaddingSlider"] = DockAdvancedTab,
         ["DockBottomGapSlider"] = DockAdvancedTab,
+        ["DockFlushWithMaximizedWindowsCheckBox"] = DockAdvancedTab,
         ["MotionSelector"] = DockAdvancedTab,
         ["DockAutoHideAlwaysRow"] = DockAdvancedTab,
         ["DockRevealOnAttentionRow"] = DockAdvancedTab,

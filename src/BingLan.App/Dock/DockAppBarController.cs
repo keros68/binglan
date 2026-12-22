@@ -21,6 +21,7 @@ internal sealed class DockAppBarController : AppBarController
     private double _contentLengthDip = DockLayoutMetrics.EmptyLengthDip;
     private double _thicknessDip = DockLayoutMetrics.DockThicknessDip;
     private double _edgeGapDip = DockLayoutMetrics.EdgeGapDip;
+    private bool _flushWithMaximizedWindows;
     private double _overflowDip;
     private PixelRect? _floatingOverride;
     private bool _applying;
@@ -98,6 +99,7 @@ internal sealed class DockAppBarController : AppBarController
         double contentLengthDip,
         double thicknessDip,
         double edgeGapDip,
+        bool flushWithMaximizedWindows,
         double overflowDip = 0d,
         DockEdge edge = DockEdge.Bottom,
         int? topBarReservedBottomPx = null)
@@ -129,6 +131,7 @@ internal sealed class DockAppBarController : AppBarController
         _contentLengthDip = Math.Max(DockLayoutMetrics.EmptyLengthDip, contentLengthDip);
         _thicknessDip = thicknessDip;
         _edgeGapDip = edgeGapDip;
+        _flushWithMaximizedWindows = flushWithMaximizedWindows;
         _overflowDip = double.IsFinite(overflowDip) ? Math.Max(0d, overflowDip) : 0d;
         if (!reserveWorkArea || targetChanged)
         {
@@ -318,7 +321,7 @@ internal sealed class DockAppBarController : AppBarController
                 _edge,
                 contentLength,
                 thicknessPixels,
-                FloatingDockGeometry.OuterGapPixels(_edge, IsReserved, edgeGapPixels, _monitor.Dpi));
+                FloatingDockGeometry.OuterGapPixels(_edge, IsReserved, edgeGapPixels, _monitor.Dpi, _flushWithMaximizedWindows));
 
             var placement = _floatingOverride ?? Bounds;
             var overflowPixels = _overflowDip > 0d

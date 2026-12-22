@@ -152,8 +152,11 @@ public sealed class DockState
     /// <summary>Space between the button row and each long edge of the dock, in DIPs.</summary>
     public double InnerPaddingDip { get; set; } = DockLayoutMetrics.DefaultInnerPaddingDip;
 
-    /// <summary>Gap between the dock's bottom edge and the work-area bottom, in DIPs.</summary>
+    /// <summary>Total margin along the screen-edge axis, in DIPs.</summary>
     public double BottomGapDip { get; set; } = DefaultBottomGapDip;
+
+    /// <summary>Keep all of a reserved bottom Dock's margin below the button surface.</summary>
+    public bool FlushWithMaximizedWindows { get; set; }
 
     /// <summary>
     /// Whether hovering over a running Dock app shows a live window preview panel for

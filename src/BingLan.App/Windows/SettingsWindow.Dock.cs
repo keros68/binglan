@@ -113,6 +113,7 @@ public partial class SettingsWindow
             DockInnerPaddingText.Text = $"{_dockState.InnerPaddingDip:0} DIP";
             DockBottomGapSlider.Value = _dockState.BottomGapDip;
             DockBottomGapText.Text = $"{_dockState.BottomGapDip:0} DIP";
+            DockFlushWithMaximizedWindowsCheckBox.IsChecked = _dockState.FlushWithMaximizedWindows;
 
             if (DockPage.Visibility == Visibility.Visible)
             {
@@ -232,7 +233,7 @@ public partial class SettingsWindow
         if (_loadingDock || DockEnabledCheckBox is null || DockMonitorComboBox is null || DockMaximizeReleaseRow is null
             || DockAutoHideAlwaysCheckBox is null || DockRevealOnAttentionCheckBox is null
             || DockBounceOnAttentionCheckBox is null || DockShowRunningPinsSeparatelyCheckBox is null
-            || DockHoverWindowPreviewCheckBox is null
+            || DockHoverWindowPreviewCheckBox is null || DockFlushWithMaximizedWindowsCheckBox is null
             || DockBackgroundMaximizeRow is null || DockBackgroundMaximizeCheckBox is null
             || DockQuickSettingsButtonCheckBox is null || DockAllowElevatedWindowControlCheckBox is null
             || DockControlCenterButtonCheckBox is null)
@@ -270,6 +271,7 @@ public partial class SettingsWindow
         _dockState.RevealOnAttention = DockRevealOnAttentionCheckBox.IsChecked == true;
         _dockState.BounceOnAttention = DockBounceOnAttentionCheckBox.IsChecked == true;
         _dockState.HoverWindowPreview = DockHoverWindowPreviewCheckBox.IsChecked == true;
+        _dockState.FlushWithMaximizedWindows = DockFlushWithMaximizedWindowsCheckBox.IsChecked == true;
         DockAutoHideAlwaysRow.IsEnabled = DockRevealOnAttentionRow.IsEnabled =
             _dockState.VisibilityMode == DockVisibilityMode.SmartHide;
         RefreshDockScreenVisibilityNote();

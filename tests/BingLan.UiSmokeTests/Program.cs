@@ -8278,6 +8278,14 @@ internal static class Program
                 && Near(dock.IconSize, iconSize) && Near(dock.BottomGapDip, 44)
                 && Require<TextBlock>(window, "DockInnerPaddingText").Text == "0 DIP",
                 "内边距应即时应用，保留图标大小和屏幕边距");
+            var flush = Require<CheckBox>(window, "DockFlushWithMaximizedWindowsCheckBox");
+            Assert(flush.IsChecked == false, "默认保留最大化窗口与 Dock 的间距");
+            var beforeFlush = dockApplied;
+            flush.IsChecked = true;
+            Pump();
+            Assert(dock.FlushWithMaximizedWindows && dockApplied == beforeFlush + 1
+                && Near(dock.BottomGapDip, 44) && Near(dock.InnerPaddingDip, 0),
+                "贴合窗口应立即应用，保留底部留白和内边距");
             Require<RadioButton>(window, "DockSmartHideRadio").IsChecked = true;
             Pump();
             Assert(!Require<FrameworkElement>(window, "DockMaximizeReleaseRow").IsEnabled,
@@ -8288,6 +8296,10 @@ internal static class Program
                     && !dock.ReleaseWhenMaximized
                     && Require<CheckBox>(window, "DockMaximizeReleaseCheckBox").IsChecked != true,
                 "从智能隐藏切回始终显示时应恢复启用并清除残留的最大化让出开关");
+            Assert(dock.FlushWithMaximizedWindows && flush.IsChecked == true, "切换显示方式后保留贴合偏好");
+            flush.IsChecked = false;
+            Pump();
+            Assert(!dock.FlushWithMaximizedWindows && Near(dock.BottomGapDip, 44), "关闭贴合后恢复原有留白分配");
 
             var backgroundMaximize = Require<CheckBox>(window, "DockBackgroundMaximizeCheckBox");
             Assert(!backgroundMaximize.IsEnabled && backgroundMaximize.IsChecked == true,
