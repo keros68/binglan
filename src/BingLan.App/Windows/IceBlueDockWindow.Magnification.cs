@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Threading;
@@ -117,6 +118,18 @@ public partial class IceBlueDockWindow
 
     private void QueueMagnificationTarget(double cursorAxis, double maxScale)
     {
+        // The item cells form one continuous strip between the command and widget areas.
+        // Keep the gaps between icons active without extending the bell across either end.
+        var first = LayoutInformation.GetLayoutSlot(_magSlots[0].Button);
+        var last = LayoutInformation.GetLayoutSlot(_magSlots[^1].Button);
+        if (IsVertical
+            ? cursorAxis < first.Top || cursorAxis >= last.Bottom
+            : cursorAxis < first.Left || cursorAxis >= last.Right)
+        {
+            ReturnMagnification();
+            return;
+        }
+
         // A high-report-rate mouse can deliver several positions before a frame is drawn.
         // The frame only needs the latest one to read the layout and compute every icon target.
         _magPendingTarget = (cursorAxis, maxScale);
@@ -176,8 +189,11 @@ public partial class IceBlueDockWindow
     }
 
     private void OnDockSurfaceMouseLeave(object sender, MouseEventArgs e)
+        => ReturnMagnification();
+
+    private void ReturnMagnification()
     {
-        if (_state.HoverMagnification)
+        if (_magRegionExpanded && !_magReturnAnimating)
         {
             StopMagnification(animateReturn: true);
         }

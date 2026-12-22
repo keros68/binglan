@@ -223,6 +223,10 @@ public partial class IceBlueDockWindow
         {
             _menuOpen = true;
             _openMenu = menu;
+            if (_magRegionExpanded)
+            {
+                StopMagnification(animateReturn: false);
+            }
         };
         menu.Closed += (_, _) =>
         {

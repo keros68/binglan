@@ -393,6 +393,7 @@ internal static class Program
         Run("收纳盒悬停切标签保留原标签的设置名称", TestFileBoxTabSwitchCommitsSettingsTitle, failures);
         Run("设置中心切换分组收纳盒的分区显示与标签页", TestFileBoxSectionLayoutSettingsToggle, failures);
         Run("Dock 悬停放大运行中切换与归位后不再被动画时钟锁死", TestDockHoverMagnificationRuntimeToggle, failures);
+        Run("Dock 悬停控制中心不放大相邻应用", () => ShellSurfaceTests.ControlCenterHover(PumpUntil), failures);
         Run("独立外观折叠与未跟随全局的部分", TestComponentOwnLookAndOverrides, failures);
         Run("设置中心深色配色只作用于设置窗口", TestSettingsDarkPalette, failures);
         Run("窗口动态资源在整套配色就绪后更新", TestWindowPaletteUpdatesTogether, failures);

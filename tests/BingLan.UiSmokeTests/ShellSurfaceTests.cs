@@ -445,6 +445,59 @@ internal static class ShellSurfaceTests
         }
     }
 
+    internal static void ControlCenterHover(Action<Func<bool>, string> pumpUntil)
+    {
+        var state = new DockState
+        {
+            ShowStartMenuButton = false, ShowLauncherButton = false, ShowDesktopButton = false,
+            ShowControlCenterButton = true, HoverMagnification = true
+        };
+        var dock = new IceBlueDockWindow(state) { ControlCenterServices = new FakeControlCenterServices() };
+        try
+        {
+            T Bind<T>(string name) where T : Delegate => typeof(IceBlueDockWindow)
+                .GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic)!.CreateDelegate<T>(dock);
+            var apply = Bind<Action<IReadOnlyList<DockItem>>>("ApplyItems");
+            var queue = Bind<Action<double, double>>("QueueMagnificationTarget");
+            var step = Bind<Action>("StepMagnification");
+            var scale = Bind<Func<double>>("ReadHoverScale");
+            var apps = DockItemComposer.Compose([new DockPinnedApp { ExecutablePath = @"C:\Apps\Example.exe" }], []);
+            var panel = (StackPanel)dock.FindName("ItemPanel");
+            foreach (var edge in new[] { DockEdge.Bottom, DockEdge.Left, DockEdge.Right })
+            foreach (var leading in new[] { false, true })
+            {
+                state.Edge = edge;
+                state.ControlCenterOnLeft = leading;
+                var vertical = DockEdgeRules.IsVertical(edge);
+                panel.Orientation = vertical ? Orientation.Vertical : Orientation.Horizontal;
+                apply(apps);
+                panel.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                panel.Arrange(new Rect(panel.DesiredSize));
+                double Center(UIElement element)
+                {
+                    var point = element.TranslatePoint(new Point(element.RenderSize.Width / 2, element.RenderSize.Height / 2), panel);
+                    return vertical ? point.Y : point.X;
+                }
+                var command = Center(panel.Children[leading ? 0 : 2]);
+                var app = Center(panel.Children[leading ? 2 : 0]);
+                queue(app, 1.5d);
+                queue(command, 1.5d);
+                step();
+                Assert(scale() == 1d, $"移到控制中心应取消尚未绘制的放大，{edge}，前端={leading}");
+                queue(app, 1.5d);
+                step();
+                Assert(scale() > 1d, "移回相邻应用应正常放大");
+                queue(command, 1.5d);
+                queue(command, 1.5d);
+                pumpUntil(() => scale() == 1d, $"在控制中心内移动时相邻应用应归位，{edge}，前端={leading}");
+            }
+        }
+        finally
+        {
+            dock.Close();
+        }
+    }
+
     private static void TestControlCenter(
         IceBlueDockWindow dock,
         DockState state,
