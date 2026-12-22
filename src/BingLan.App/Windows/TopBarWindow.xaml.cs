@@ -85,6 +85,8 @@ internal interface ITopBarEnvironment
     /// <summary>The first to-do card's live items, for the to-do flyout.</summary>
     TopBarTodoList? ReadTodoList();
 
+    void AddTodayTodo(string text);
+
     /// <summary>An item was toggled in the flyout; persist at the host's pace.</summary>
     void TodoItemToggled();
 

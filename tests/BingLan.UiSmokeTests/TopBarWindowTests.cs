@@ -2230,6 +2230,7 @@ internal static class TopBarWindowTests
         internal int Todos { get; set; }
         internal WeatherSnapshot? Weather { get; set; }
         internal TopBarTodoList? TodoList { get; set; }
+        internal List<string> AddedTodos { get; } = [];
         internal int Toggles { get; private set; }
         internal int QuickSettingsRequested { get; private set; }
         internal int TaskManagerRequested { get; private set; }
@@ -2259,6 +2260,8 @@ internal static class TopBarWindowTests
         public int CountIncompleteTodos() => Todos;
 
         public TopBarTodoList? ReadTodoList() => TodoList;
+
+        public void AddTodayTodo(string text) => AddedTodos.Add(text);
 
         public void TodoItemToggled() => Toggles++;
 
@@ -2475,6 +2478,23 @@ internal static class TopBarWindowTests
         internal void Emit(PerformanceSnapshot snapshot) => Sampled?.Invoke(snapshot);
     }
 
+    private static void SubmitTodoPrompt(TopBarWindow bar, DependencyObject root, string input, bool confirm)
+    {
+        var add = ButtonByName(root, "新增待办");
+        Assert(add.ActualWidth >= 24 && add.ActualHeight >= 24, "新增待办按钮应留出点击区域");
+        var opened = false;
+        bar.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () =>
+        {
+            var prompt = bar.OwnedWindows.OfType<TextPromptDialog>().Single();
+            opened = true;
+            ((TextBox)prompt.FindName("ValueEditor")).Text = input;
+            prompt.DialogResult = confirm;
+        });
+        Invoke(add);
+        Assert(opened && bar.TodoFlyout is null && !bar.CapsuleDetailsExpanded,
+            "点击新增应收起清单并进入待办输入框");
+    }
+
     private static void TodoFlyoutShowsItemsAndCloses(Action<Window> show, Action pump)
     {
         var state = BarState();
@@ -2552,6 +2572,17 @@ internal static class TopBarWindowTests
             Invoke(todo);
             pump();
             Assert(bar.TodoFlyout is null, "同一分钟内反复开关待办信息栏也应正常关闭");
+
+            environment.TodoList = null;
+            foreach (var (input, confirm) in new[] { ("取消", false), ("  ", true), ("  买牛奶  ", true) })
+            {
+                Invoke(todo);
+                pump();
+                SubmitTodoPrompt(bar, bar.TodoFlyout!.Child, input, confirm);
+                pump();
+            }
+            Assert(environment.AddedTodos.SequenceEqual(["买牛奶"]) && environment.Toggles == 1,
+                "空清单可直接新增，取消或空白不新增，也不切换完成状态");
         }
         finally
         {
@@ -2607,6 +2638,9 @@ internal static class TopBarWindowTests
             Invoke(ButtonByName(bar, "今日待办概要，点击查看列表"));
             Assert(bar.CapsuleDetailsExpanded && bar.SearchPopup is null,
                 "展开胶囊待办应收起已有的内联搜索窗口");
+            pump();
+            SubmitTodoPrompt(bar, bar.CapsuleDetailsElement!, "取快递", true);
+            Assert(environment.AddedTodos.SequenceEqual(["取快递"]), "胶囊清单也能直接新增今天的待办");
         }
         finally
         {

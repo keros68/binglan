@@ -1170,16 +1170,7 @@ public partial class TodoWidgetWindow : WidgetWindowBase
 
     private void AddWeeklyItem(WeekCellView cell, string text)
     {
-        CaptureState();
-        var item = TodoService.Add(State, text, cell.Date);
-        _items.Add(item);
-        cell.Items.Add(item);
-        if (cell.Date == DateTime.Today)
-        {
-            NormalizeTodayList();
-        }
-        RefreshSummary();
-        NotifyStateChanged();
+        var item = AddDatedItem(cell.Date, text);
         if (IsLoaded && WeekPeekOverlay.Visibility == Visibility.Visible)
         {
             Dispatcher.BeginInvoke(() =>
@@ -1191,6 +1182,21 @@ public partial class TodoWidgetWindow : WidgetWindowBase
                 }
             }, DispatcherPriority.Loaded);
         }
+    }
+
+    internal TodoItemState AddDatedItem(DateTime date, string text)
+    {
+        CaptureState();
+        var item = TodoService.Add(State, text, date);
+        _items.Add(item);
+        if (_cellsByDate.TryGetValue(date, out var cell)) cell.Items.Add(item);
+        if (date == DateTime.Today)
+        {
+            NormalizeTodayList();
+        }
+        RefreshSummary();
+        NotifyStateChanged();
+        return item;
     }
 
     private void ApplyViewMode()

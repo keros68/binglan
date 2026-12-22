@@ -27,6 +27,8 @@ public sealed partial class TopBarWindow
             .ToList();
         var panel = new StackPanel();
         var heading = new DockPanel { Margin = new Thickness(0, 4, 0, 8) };
+        var highContrast = AccessibilityThemeManager.IsHighContrastEnabled || SystemParameters.HighContrast;
+        AddTodoButtonToHeading(heading, highContrast, ResolveSystemFlyoutLook(highContrast));
         var date = new TextBlock
         {
             Text = now.ToString("M月d日"), FontSize = 11,
@@ -37,7 +39,8 @@ public sealed partial class TopBarWindow
         heading.Children.Add(date);
         var title = new TextBlock
         {
-            Text = "今日待办", FontSize = 15, FontWeight = FontWeights.SemiBold
+            Text = "今日待办", FontSize = 15, FontWeight = FontWeights.SemiBold,
+            VerticalAlignment = VerticalAlignment.Center
         };
         title.SetResourceReference(TextBlock.ForegroundProperty, "FloatingGlassInkBrush");
         heading.Children.Add(title);

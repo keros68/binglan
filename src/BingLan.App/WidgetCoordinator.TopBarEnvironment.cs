@@ -307,6 +307,26 @@ public sealed partial class WidgetCoordinator
                     todo.CarryOverIncomplete)
                 : null;
 
+        public void AddTodayTodo(string text)
+        {
+            var todo = owner._state.TodoWidgets.FirstOrDefault();
+            if (todo is null)
+            {
+                todo = TodoService.CreateDefaultWidget();
+                owner._state.TodoWidgets.Add(todo);
+            }
+            if (owner._windows.OfType<TodoWidgetWindow>().FirstOrDefault(window => window.State == todo) is { } card)
+            {
+                card.AddDatedItem(DateTime.Today, text);
+                return;
+            }
+
+            TodoService.Add(todo, text, DateTime.Today);
+            TodoService.NormalizeTodayCompletionOrder(todo, DateTime.Today);
+            owner.RefreshTodoIndicators();
+            owner.ScheduleSave();
+        }
+
         public void TodoItemToggled()
         {
             foreach (var todo in owner._windows.OfType<TodoWidgetWindow>())

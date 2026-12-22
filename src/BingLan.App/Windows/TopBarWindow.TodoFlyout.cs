@@ -42,13 +42,17 @@ public sealed partial class TopBarWindow
         var items = list?.Items ?? [];
         var panel = new StackPanel { MaxWidth = 300 };
 
-        panel.Children.Add(new TextBlock
+        var heading = new DockPanel { MinWidth = 160, Margin = new Thickness(0, 0, 0, 6) };
+        AddTodoButtonToHeading(heading, highContrast, look);
+        heading.Children.Add(new TextBlock
         {
             Text = string.IsNullOrWhiteSpace(list?.Title) ? "待办" : list!.Title,
             Foreground = inkBrush,
             FontSize = 13,
-            Margin = new Thickness(0, 0, 0, 6)
+            VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis
         });
+        panel.Children.Add(heading);
         if (items.Count == 0)
         {
             panel.Children.Add(new TextBlock
@@ -110,6 +114,34 @@ public sealed partial class TopBarWindow
         _todoFlyout = flyout;
         flyout.IsOpen = true;
         OnFlyoutOpened();
+    }
+
+    private void AddTodoButtonToHeading(DockPanel heading, bool highContrast, SystemFlyoutLook look)
+    {
+        var plus = new TextBlock
+        {
+            Text = "+", FontSize = 19,
+            Foreground = highContrast ? SystemColors.WindowTextBrush : FrozenBrush(look.Palette.Foreground)
+        };
+        if (IsCapsule) plus.SetResourceReference(TextBlock.ForegroundProperty, "FloatingGlassInkBrush");
+        var add = CreateFlyoutIconButton(highContrast, look.Palette, plus, 26, "新增待办");
+        add.ToolTip = "新增待办";
+        add.Margin = new Thickness(8, 0, 0, 0);
+        add.Click += (_, _) =>
+        {
+            CloseTodoFlyout(animate: false);
+            var dialog = new TextPromptDialog("新增待办", "输入今天要做的事。", string.Empty)
+            {
+                Owner = this,
+                WindowStartupLocation = WindowStartupLocation.CenterScreen
+            };
+            if (dialog.ShowDialog() == true && dialog.Value.Trim() is { Length: > 0 } text)
+            {
+                _environment.AddTodayTodo(text);
+            }
+        };
+        DockPanel.SetDock(add, System.Windows.Controls.Dock.Right);
+        heading.Children.Add(add);
     }
 
     private FrameworkElement CreateTodoRow(TodoItemState item, Brush? inkBrush = null)

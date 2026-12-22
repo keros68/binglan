@@ -378,11 +378,7 @@ public sealed partial class WidgetCoordinator
         ScheduleSave();
         if (window is TodoWidgetWindow)
         {
-            _topBar.RefreshTodoSummary();
-            foreach (var information in _windows.OfType<InformationWidgetWindow>())
-            {
-                information.RefreshTodoMarks();
-            }
+            RefreshTodoIndicators();
         }
         if (window is FileBoxWindow { IsUnclaimedDesktop: true } view)
         {
@@ -393,6 +389,15 @@ public sealed partial class WidgetCoordinator
         {
             // Box membership changed; keep the watched folders and the gone sweep current.
             _mappingWatcher.RequestSweep();
+        }
+    }
+
+    private void RefreshTodoIndicators()
+    {
+        _topBar.RefreshTodoSummary();
+        foreach (var information in _windows.OfType<InformationWidgetWindow>())
+        {
+            information.RefreshTodoMarks();
         }
     }
 
