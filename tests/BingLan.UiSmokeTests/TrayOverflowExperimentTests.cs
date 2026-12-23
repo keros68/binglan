@@ -269,6 +269,13 @@ internal static class TrayOverflowExperimentTests
         }
         Assert(!TrayAccessibleIcons.IsRecoverableAccessibilityFailure(new OperationCanceledException()),
             "取消仍应按操作取消路径处理");
+        Assert(TrayAccessibleIcons.ContextMenuResult(unchecked((int)0x8004B101)) == "invoke-unavailable",
+            "原生助手发出菜单请求前发现输入禁用，应允许恢复隐藏任务栏输入后重试");
+        Assert(TrayAccessibleIcons.ContextMenuResult(0) == "context-requested",
+            "成功发出的菜单请求不得重试");
+        foreach (var error in new[] { 0x80040200u, 0x80040201u, 0x80004001u, 0x80004005u, 0x800704C7u })
+            Assert(TrayAccessibleIcons.ContextMenuResult(unchecked((int)error)) == $"context-error-0x{error:X8}",
+                "菜单提供程序的失败或取消不代表请求未发出，不得再次请求菜单");
         Task.Run(() => AssertActionRetainsWaitHandleAsync(cancel: true)).GetAwaiter().GetResult();
         Task.Run(() => AssertActionRetainsWaitHandleAsync(cancel: false)).GetAwaiter().GetResult();
         Task.Run(RegistrationTimeoutAsync).GetAwaiter().GetResult();

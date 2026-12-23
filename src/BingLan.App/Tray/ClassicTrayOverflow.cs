@@ -62,13 +62,13 @@ internal static class ClassicTrayOverflow
             OwnerProcessId: icon.ProcessId, ExecutablePath: request.ExecutablePath)).ToArray();
 
     internal static async Task<string> InvokeTargetAsync(TrayAppRequest request, TrayPanelEntry entry,
-        IReadOnlySet<uint> processIds, CancellationToken cancellationToken, bool userSelected, long deadline)
+        IReadOnlySet<uint> processIds, CancellationToken cancellationToken, bool userSelected, long deadline, bool silent)
     {
         var issued = false;
         try
         {
             var result = await TrayReader.RunActionAsync((token, progress) => Task.FromResult(
-                InvokeTarget(request, entry, processIds, token, userSelected, progress, () =>
+                InvokeTarget(request, entry, processIds, token, userSelected, silent, progress, () =>
                 {
                     // A slow accessibility provider may finish after the registration deadline.
                     progress();
@@ -85,7 +85,7 @@ internal static class ClassicTrayOverflow
     }
 
     private static string InvokeTarget(TrayAppRequest request, TrayPanelEntry entry,
-        IReadOnlySet<uint> processIds, CancellationToken token, bool userSelected, Action progress, Action markIssued)
+        IReadOnlySet<uint> processIds, CancellationToken token, bool userSelected, bool silent, Action progress, Action markIssued)
     {
         if (!IsSupported || !CanOpen(token)) return "unavailable";
         var dpi = TrayIconArtwork.SetThreadDpiAwarenessContext(-4);
@@ -165,7 +165,9 @@ internal static class ClassicTrayOverflow
             if (pinned is not null && (invoke is null || current.AutomationId != "NotifyItemIcon"
                 || current.ClassName is not ("SystemTray.NotifyIconView" or "SystemTray.NormalButton")
                 || string.Join(".", button.GetRuntimeId()) != pinned.Key)) return "element-unavailable";
-            if (current.ProcessId != pid || !current.IsEnabled || current.IsOffscreen
+            // InvokePattern targets the verified XAML button directly, even when
+            // full-hide has moved it off screen. Classic slots still need visibility.
+            if (current.ProcessId != pid || !TrayButtonRules.CanInvokeTrayButton(current.IsEnabled, current.IsOffscreen, silent && pinned is not null)
                 || (pinned is null && !IsIconControl(current.ControlType)) || TrayAccessibleFilterRules.IsOverflowChevronName(name)
                 || !TrayAccessibleFilterRules.MatchesSameSlot(ToIconBounds(slot), expectedSlot)
                 || !SameRegistration()) return "element-unavailable";
@@ -376,7 +378,7 @@ internal static class ClassicTrayOverflow
                 var current = button.Current;
                 if (current.NativeWindowHandle != chevron || current.ProcessId != explorerPid
                     || current.ClassName != "Button" || current.ControlType != ControlType.Button
-                    || !TrayButtonRules.CanInvokeClassicChevron(current.IsEnabled, current.IsOffscreen,
+                    || !TrayButtonRules.CanInvokeTrayButton(current.IsEnabled, current.IsOffscreen,
                         reveal is { Ready: true })
                     || !button.TryGetCurrentPattern(InvokePattern.Pattern, out var pattern)
                     || pattern is not InvokePattern invoke) return false;

@@ -204,12 +204,12 @@ internal sealed partial class TrayPanelWindow : Window
 
             var snapshot = await refresh;
             if (_closed) return false;
-            if (classic || snapshot?.HasReadableOverflow == true) _offerHiddenIconRetry = false;
+            if (snapshot?.IsClassic == true || snapshot?.HasReadableOverflow == true) _offerHiddenIconRetry = false;
             else if (snapshot?.HasOverflowReadError == true) _offerHiddenIconRetry = true;
             ShowEntries(snapshot is { IsClassic: true, Entries.Length: > 0 }
                 ? Windows.IceBlueDockWindow.WithClassicTrayArtwork(snapshot.Entries)
                 : snapshot?.Entries);
-            if (!classic && checkHiddenIcons && snapshot is not null
+            if (checkHiddenIcons && snapshot is { IsClassic: false }
                 && (snapshot.ShouldCheckHiddenIcons || snapshot.HasUnresolvedOverflowArtwork)
                 && LoadHiddenIconsAsync is { } load)
             {

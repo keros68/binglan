@@ -13,7 +13,23 @@ internal static class ClassicTrayPanel
     private readonly record struct Button(TrayIdentity Identity, string Name, Rect Bounds);
     private static readonly TraySnapshotCache Reader = new(TrayReader.ReadExplorerProcessId, Read);
 
-    internal static Task<TraySnapshot?> ReadAsync() => Reader.ReadAsync(refresh: true);
+    internal static async Task<TraySnapshot?> ReadAsync()
+    {
+        var snapshot = await Reader.ReadAsync(refresh: true).ConfigureAwait(false);
+        if (snapshot is not { Entries.Length: 0 } || !TrayOverflowController.IsSupported) return snapshot;
+        // Windows 11 can retain empty legacy toolbars while its live buttons use XAML.
+        // Complete the first read before joining the shared modern snapshot worker.
+        return SelectSnapshot(snapshot, await TrayReader.ReadSnapshotAsync().ConfigureAwait(false));
+    }
+
+    internal static TraySnapshot? SelectSnapshot(TraySnapshot classic, TraySnapshot? modern)
+    {
+        if (classic.Entries.Length > 0) return classic;
+        return modern is { ExplorerProcessId: > 0, IsClassic: false }
+            && modern.ExplorerProcessId == classic.ExplorerProcessId
+            && modern.Entries.All(entry => entry.Identity.ExplorerProcessId == modern.ExplorerProcessId
+                && !entry.Identity.IsClassic) ? modern : null;
+    }
 
     private static TraySnapshot? Read()
     {

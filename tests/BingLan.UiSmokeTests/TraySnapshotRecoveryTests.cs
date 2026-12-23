@@ -13,11 +13,37 @@ internal static class TraySnapshotRecoveryTests
             "传统托盘面板和 Dock 唤回都应识别菜单项与按钮，不能把容器或分隔线当作图标");
         SourceRecovery();
         ClassicPinnedRecovery();
+        EmptyClassicPanelRecovery();
         MessageWindowRecovery();
         AccessibleSourceRecovery();
         UnnamedRegistration();
         CacheRecovery();
         ExplorerReplacement();
+    }
+
+    private static void EmptyClassicPanelRecovery()
+    {
+        const uint explorer = 100;
+        var empty = new TraySnapshot(explorer, [], IsClassic: true);
+        var modern = new TraySnapshot(explorer, Entries(explorer));
+        Check(ReferenceEquals(ClassicTrayPanel.SelectSnapshot(empty, modern), modern)
+            && modern.ShouldCheckHiddenIcons && !modern.Entries[0].Identity.IsClassic,
+            "传统工具栏空壳应回退本次现代图标，沿现代点击路径并允许加载隐藏图标");
+        var complete = modern with { HasReadableOverflow = true };
+        Check(ReferenceEquals(ClassicTrayPanel.SelectSnapshot(empty, complete), complete)
+            && !complete.ShouldCheckHiddenIcons,
+            "本次已读到隐藏区时应保留其完整性，无需重复展开");
+        var pending = modern with { Entries = [], PendingRegistrationKeys = ["hidden"] };
+        Check(ReferenceEquals(ClassicTrayPanel.SelectSnapshot(empty, pending), pending)
+            && pending.ShouldCheckHiddenIcons, "现代列表暂为空时也应保留待加载的隐藏注册项");
+        Check(ClassicTrayPanel.SelectSnapshot(empty, null) is null
+            && ClassicTrayPanel.SelectSnapshot(empty, modern with { ExplorerProcessId = explorer + 1 }) is null
+            && ClassicTrayPanel.SelectSnapshot(empty, modern with { Entries = Entries(explorer + 1) }) is null
+            && ClassicTrayPanel.SelectSnapshot(empty, modern with { Entries = Entries(explorer, "classic:old") }) is null,
+            "备用读取失败、Explorer 更换或混入旧身份时应报告失败，不能发表空成功或错用图标");
+        var populated = empty with { Entries = Entries(explorer, "classic:1:10:0:Item 1") };
+        Check(ReferenceEquals(ClassicTrayPanel.SelectSnapshot(populated, modern), populated),
+            "真正可读的传统工具栏继续使用其本次按钮");
     }
 
     private static void ClassicPinnedRecovery()

@@ -110,6 +110,7 @@ internal static class TrayReader
     private static Task? _overflowCaptureTask;
     private static long _overflowCaptureGeneration;
     private static int _invoking;
+    internal static bool IsActionInProgress => Volatile.Read(ref _invoking) != 0;
 
     internal static TrayPanelEntry[]? CachedSnapshot => SnapshotCache.CachedSnapshot;
 
@@ -454,6 +455,7 @@ internal static class TrayReader
     {
         if (targetProcessIds.Count == 0 || token.IsCancellationRequested) return false;
 
+        Taskbar.TaskbarFullHideController.Reveal? taskbar = null;
         try
         {
             var classic = request.UsesClassicTray;
@@ -462,33 +464,48 @@ internal static class TrayReader
                 Services.RuntimeDiagnostics.Record("Dock.Wake", $"classic={classic} result=surface-unavailable");
                 return false;
             }
-            // Classic toolbar buttons need visible bounds. XAML buttons only need input enabled.
-            using var taskbar = classic
-                ? await ClassicTrayOverflow.PrepareTaskbarAsync(token)
-                : await Services.ShellSurfaceService.PrepareHiddenTaskbarInputAsync();
-            if (token.IsCancellationRequested || taskbar is { Ready: false })
+            // A hidden XAML icon may coexist with empty classic toolbars. Only
+            // fall back to showing the taskbar if no action has been dispatched.
+            var silent = classic && request.FoundWhileHidden;
+            if (!classic || silent)
+                taskbar = await Services.ShellSurfaceService.PrepareHiddenTaskbarInputAsync();
+
+            async Task<bool> PrepareVisibleAsync()
             {
-                if (!token.IsCancellationRequested)
-                    Services.RuntimeDiagnostics.Record("Dock.Wake", $"classic={classic} result=input-not-ready");
-                return false;
+                taskbar?.Dispose();
+                taskbar = null;
+                silent = false;
+                if (!ClassicTrayOverflow.CanOpen(token) || !ClassicTrayOverflow.IsSupported) return false;
+                taskbar = await ClassicTrayOverflow.PrepareTaskbarAsync(token);
+                return taskbar is not { Ready: false } && ClassicTrayOverflow.CanOpen(token);
             }
 
-            // A manual selection also starts a fresh verification. A missed click on
-            // the same surface does not extend the verification deadline.
+            if (classic && (!silent || taskbar is not { Ready: true }) && !await PrepareVisibleAsync()) return false;
+            if (token.IsCancellationRequested || taskbar is { Ready: false }) return false;
+
             var deadline = classic ? NewRegistrationDeadline() : long.MaxValue;
+            Task<string> InvokeClassicAsync() =>
+                ClassicTrayOverflow.InvokeTargetAsync(request, entry, targetProcessIds, token, userSelected, deadline, silent);
             const int maxAttempts = BingLan.Core.Dock.TrayAppRevealRules.DirectTrayWakeMaxAttempts;
             for (var attempt = 1; attempt <= maxAttempts; attempt++)
             {
-                if (token.IsCancellationRequested || (classic && Environment.TickCount64 >= deadline))
+                if (token.IsCancellationRequested || (classic && (!ClassicTrayOverflow.CanOpen(token) || Environment.TickCount64 >= deadline)))
                 {
                     return false;
                 }
 
                 GrantForegroundPermission(targetProcessIds);
                 var result = classic
-                    ? await ClassicTrayOverflow.InvokeTargetAsync(request, entry, targetProcessIds, token, userSelected, deadline)
+                    ? await InvokeClassicAsync()
                     : await InvokeAsync(entry.Identity, cancellation: token, verify: (live, buttons) =>
                         request.Verify(entry, live, buttons, targetProcessIds, userSelected));
+                if (silent && TrayButtonRules.NeedsVisibleTrayLookup(result))
+                {
+                    if (!await PrepareVisibleAsync()) return false;
+                    deadline = NewRegistrationDeadline();
+                    GrantForegroundPermission(targetProcessIds);
+                    result = await InvokeClassicAsync();
+                }
                 Services.RuntimeDiagnostics.Record("Dock.Wake", $"classic={classic} attempt={attempt} result={result}");
                 if (result == "owner-changed") return false;
 
@@ -544,6 +561,7 @@ internal static class TrayReader
         {
             return false;
         }
+        finally { taskbar?.Dispose(); }
     }
 
     private static void GrantForegroundPermission(IReadOnlySet<uint> targetProcessIds)
@@ -630,7 +648,7 @@ internal static class TrayReader
                         var cancellationHandle = token.WaitHandle.SafeWaitHandle;
                         if (token.IsCancellationRequested) return "cancelled-before-context";
                         var result = Native.BingLanTrayShowContextMenu(runtimeId, runtimeId.Length, identity.ExplorerProcessId, cancellationHandle);
-                        return result >= 0 ? "context-requested" : $"context-error-0x{result:X8}";
+                        return TrayAccessibleIcons.ContextMenuResult(result);
                     }, token);
                 }
                 if (activateApp is not null && displayedEntry is not null

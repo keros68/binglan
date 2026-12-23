@@ -12,6 +12,7 @@ internal sealed class TrayAppRequest(
     internal string ExecutablePath => executablePath;
     internal IReadOnlyList<ProcessHierarchyEntry> Hierarchy => hierarchy;
     internal bool UsesClassicTray { get; } = ClassicTrayOverflow.IsSupported;
+    internal bool FoundWhileHidden { get; private set; }
     internal uint ClassicTargetPid { get; private set; }
     internal TrayPanelEntry[] Buttons { get; private set; } = [];
     private bool _manualOnly;
@@ -22,8 +23,27 @@ internal sealed class TrayAppRequest(
     {
         if (token.IsCancellationRequested) return;
         ClassicTargetPid = target?.Contains(preferredPid) == true ? preferredPid : 0;
-        using var taskbar = UsesClassicTray && target is not null && ClassicTrayOverflow.CanOpen(token)
-            ? await ClassicTrayOverflow.PrepareTaskbarAsync(token) : null;
+        var directClassic = UsesClassicTray && target is not null;
+        if (directClassic && !ClassicTrayOverflow.CanOpen(token)) return;
+        // Windows 11 can expose a legacy toolbar alongside a live XAML tray.
+        // Read the registrations before asking Explorer to show the taskbar.
+        if (UsesClassicTray && target is not null && Taskbar.TrayOverflowController.IsSupported)
+        {
+            using var input = await Services.ShellSurfaceService.PrepareHiddenTaskbarInputAsync();
+            if (input is { Ready: true })
+            {
+                var read = await ReadButtonsAsync(token, TrayReader.NewRegistrationDeadline());
+                // A failed provider can be retried on the visible surface once its worker exits.
+                if (!read && (token.IsCancellationRequested || TrayReader.IsActionInProgress)) return;
+                if (read && UniqueButton(target) is not null)
+                {
+                    FoundWhileHidden = true;
+                    return;
+                }
+            }
+        }
+        if (directClassic && !ClassicTrayOverflow.CanOpen(token)) return;
+        using var taskbar = directClassic ? await ClassicTrayOverflow.PrepareTaskbarAsync(token) : null;
         if (token.IsCancellationRequested || taskbar is { Ready: false }) return;
         var deadline = UsesClassicTray ? TrayReader.NewRegistrationDeadline() : long.MaxValue;
         if (!await ReadButtonsAsync(token, deadline)) return;

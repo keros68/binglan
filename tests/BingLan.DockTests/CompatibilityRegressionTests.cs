@@ -118,12 +118,17 @@ internal static class CompatibilityRegressionTests
 
     internal static void ClassicTrayLifecycle()
     {
-        Check(TrayButtonRules.CanInvokeClassicChevron(true, true, true)
-            && TrayButtonRules.CanInvokeClassicChevron(true, false, false)
-            && !TrayButtonRules.CanInvokeClassicChevron(true, true, false)
-            && !TrayButtonRules.CanInvokeClassicChevron(false, true, true)
-            && !TrayButtonRules.CanInvokeClassicChevron(false, false, true),
-            "完全隐藏恢复输入后允许操作自动缩回的传统托盘箭头，禁用的按钮不能触发");
+        Check(new[] { "no-visible-button", "unresolved-owner", "element-unavailable" }
+                .All(TrayButtonRules.NeedsVisibleTrayLookup)
+            && !new[] { "invoked", "invoke-pending", "already-visible", "owner-changed", "action-in-progress", "unavailable" }
+                .Any(TrayButtonRules.NeedsVisibleTrayLookup),
+            "隐藏任务栏时仅在尚未发出操作且无法定位图标时才显示任务栏重查");
+        Check(TrayButtonRules.CanInvokeTrayButton(true, true, true)
+            && TrayButtonRules.CanInvokeTrayButton(true, false, false)
+            && !TrayButtonRules.CanInvokeTrayButton(true, true, false)
+            && !TrayButtonRules.CanInvokeTrayButton(false, true, true)
+            && !TrayButtonRules.CanInvokeTrayButton(false, false, true),
+            "完全隐藏恢复输入后允许操作已核实的常显图标和传统托盘箭头，禁用的按钮不能触发");
         var shell = new TrayExplorerInstance(42, 100);
         var panel = new ClassicTraySession(shell, 55);
         Check(!panel.TryClaim(0) && panel.TryClaim(123) && !panel.TryClaim(124)

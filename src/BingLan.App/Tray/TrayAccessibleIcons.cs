@@ -129,7 +129,7 @@ internal static class TrayAccessibleIcons
                             var handle = cancellation.WaitHandle.SafeWaitHandle;
                             cancellation.ThrowIfCancellationRequested();
                             var result = BingLanTrayShowAccessibleContextMenu(accessible, input, explorerPid, handle);
-                            return result >= 0 ? "context-requested" : $"context-error-0x{result:X8}";
+                            return ContextMenuResult(result);
                         }
                         finally { Marshal.Release(accessible); }
                     }
@@ -143,6 +143,15 @@ internal static class TrayAccessibleIcons
         }
         catch (Exception exception) when (IsRecoverableAccessibilityFailure(exception)) { return "element-unavailable"; }
         finally { if (dpi != 0) TrayIconArtwork.SetThreadDpiAwarenessContext(dpi); }
+    }
+
+    internal static string ContextMenuResult(int result)
+    {
+        // TrayContextNative returns this private FACILITY_ITF code only before
+        // ShowContextMenu. Provider failures after dispatch must never trigger a retry.
+        const int inputDisabledBeforeContext = unchecked((int)0x8004B101);
+        return result == inputDisabledBeforeContext ? "invoke-unavailable"
+            : result >= 0 ? "context-requested" : $"context-error-0x{result:X8}";
     }
 
     // The toolbar exposes simple, one-based MSAA children even when its parent is

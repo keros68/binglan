@@ -17,6 +17,8 @@ namespace
     constexpr int MaximumRoots = 64;
     constexpr int MaximumNodes = 4096;
     constexpr int MaximumDepth = 32;
+    // Private FACILITY_ITF result, returned only before a provider receives a menu request.
+    constexpr HRESULT InputDisabledBeforeContext = static_cast<HRESULT>(0x8004B101);
 
     std::wstring ClassName(HWND window)
     {
@@ -151,8 +153,9 @@ namespace
         {
             return UIA_E_ELEMENTNOTAVAILABLE;
         }
-        if (enabled.value.vt != VT_BOOL || enabled.value.boolVal != VARIANT_TRUE)
-            return UIA_E_ELEMENTNOTENABLED;
+        if (enabled.value.vt != VT_BOOL) return UIA_E_ELEMENTNOTENABLED;
+        if (enabled.value.boolVal != VARIANT_TRUE)
+            return InputDisabledBeforeContext;
 
         ComPtr<IRawElementProviderSimple2> contextMenu;
         status = provider.As(&contextMenu);
@@ -295,7 +298,7 @@ namespace
         BOOL enabled = FALSE;
         status = search.matches[0]->get_CurrentIsEnabled(&enabled);
         if (FAILED(status)) return status;
-        if (!enabled) return UIA_E_ELEMENTNOTENABLED;
+        if (!enabled) return InputDisabledBeforeContext;
         ComPtr<IUIAutomationElement3> element3;
         status = search.matches[0].As(&element3);
         if (FAILED(status)) return status;

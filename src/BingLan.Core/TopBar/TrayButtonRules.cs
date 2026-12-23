@@ -9,9 +9,13 @@ public enum TrayButtonSurface
 
 public static class TrayButtonRules
 {
+    // Only a miss before dispatch permits repeating the lookup on a visible taskbar.
+    public static bool NeedsVisibleTrayLookup(string result) =>
+        result is "no-visible-button" or "unresolved-owner" or "element-unavailable";
+
     // Explorer's auto-hide can leave the verified native button offscreen even with input
     // restored. Its Invoke pattern targets the control directly, not a screen coordinate.
-    public static bool CanInvokeClassicChevron(bool enabled, bool offscreen, bool restored) =>
+    public static bool CanInvokeTrayButton(bool enabled, bool offscreen, bool restored) =>
         enabled && (!offscreen || restored);
 
     // The registry snapshot is bounded at its source. Keep the classic defaults first.
