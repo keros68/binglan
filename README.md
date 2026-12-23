@@ -6,7 +6,7 @@
 
 **乱桌面，一键变整洁好看。** Windows 11 桌面整理与美化，个人使用免费。
 
-[官方网站与演示](https://binglan.win) · [下载 v1.6.17](https://github.com/keros68/binglan/releases/tag/v1.6.17) · [使用说明](docs/USER-GUIDE.md) · [开发说明](docs/DEVELOPMENT.md) · [English](README_en.md)
+[官方网站与演示](https://binglan.win) · [下载 v1.6.18](https://github.com/keros68/binglan/releases/tag/v1.6.18) · [使用说明](docs/USER-GUIDE.md) · [开发说明](docs/DEVELOPMENT.md) · [English](README_en.md)
 
 </div>
 
@@ -29,7 +29,7 @@
 - **顶部信息条与任务栏**　顶栏显示音量、电量、网络、输入法、外设电量和可选的正在播放。在「模块编排」中拖动「冰蓝菜单」可换边或排序，点击「×」可隐藏，点击「未启用模块」中的「冰蓝菜单」可恢复。任务栏可设为透明、模糊、智能隐藏或完全隐藏。在支持完全隐藏的系统上，选择「苹果式」会同时启用顶栏托盘。可让顶栏在显示桌面图标时收起，期间暂停完全隐藏，保留 Windows 托盘入口。Windows 11 x64 上，从顶栏或 Dock 控制中心打开冰蓝托盘面板，可同时查看常显和隐藏的应用。使用传统托盘时，面板按应用名称列出可读取的项目。若有遗漏，可点「打开 Windows 托盘」。
 - **外观与设置**　可选浅色玻璃、深色玻璃和纯透明材质，卡片背景可选磨砂或半透明。“晴雪”布局把时间、天气、性能和待办在右侧排成一列，“作者同款”可一键换成演示视频里的桌面并随时撤销。冰蓝分别记住笔记本屏、外接屏、多屏组合和 Windows 远程桌面的卡片位置与大小。临时更改分辨率或缩放后，切回原来的设置即可恢复原位。多屏时还可为每块显示器单独布局，让 Dock 只显示本屏窗口。同屏顶栏已显示时间时，仍可手动开启这块屏幕的「时间日期」卡片。主题导出时去除个人信息，设置支持搜索（`Ctrl+F`）。
 
-各项设置的详细用法见 [使用说明](docs/USER-GUIDE.md)。
+使用 2.4G 接收器的外设还可在顶栏或桌面卡片中[选择 Octans 电量文件](docs/USER-GUIDE.md#octans-外设电量)，默认关闭。各项设置的详细用法见 [使用说明](docs/USER-GUIDE.md)。
 
 <p align="center">
   <img src="docs/images/desktop.jpg" alt="冰蓝桌面 1.0 实拍：顶部信息条、折叠的收纳盒与待办、时钟、性能与天气卡片、外设电量条和冰蓝 Dock">
@@ -58,7 +58,7 @@
 ## 下载与快速开始
 
 - **推荐**：打开官网 **[binglan.win](https://binglan.win)** 获取加速直连下载（含安装版、免安装版与夸克网盘）。
-- **GitHub Releases**：[v1.6.17 发布页](https://github.com/keros68/binglan/releases/tag/v1.6.17) · [安装版](https://github.com/keros68/binglan/releases/download/v1.6.17/BingLan-Setup-1.6.17.exe) · [免安装版](https://github.com/keros68/binglan/releases/download/v1.6.17/BingLan-1.6.17-portable.zip) · [小安装包](https://github.com/keros68/binglan/releases/download/v1.6.17/BingLan-OnlineSetup-1.6.17.exe) · `SHA256SUMS.txt`
+- **GitHub Releases**：[v1.6.18 发布页](https://github.com/keros68/binglan/releases/tag/v1.6.18) · [安装版](https://github.com/keros68/binglan/releases/download/v1.6.18/BingLan-Setup-1.6.18.exe) · [免安装版](https://github.com/keros68/binglan/releases/download/v1.6.18/BingLan-1.6.18-portable.zip) · [小安装包](https://github.com/keros68/binglan/releases/download/v1.6.18/BingLan-OnlineSetup-1.6.18.exe) · `SHA256SUMS.txt`
 
 1. **安装或解压**：安装版按当前用户安装，无需管理员权限；免安装版解压后运行 `BingLan.exe`。两者均自带 .NET 运行时，尚未加入代码签名，首次运行需按 Windows 提示放行。从 1.2.0 起另有小安装包 `BingLan-OnlineSetup-x.y.z.exe`（不含 .NET 运行时）：电脑缺少 .NET 10 桌面运行库时会从微软下载，并请求一次管理员权限安装。
 2. **首次设置**：按引导选择桌面方案、卡片材质和天气城市。首次引导保留 Windows 中已有的开机启动选择。没有权限修改时仍可完成引导。可从托盘图标或卡片右键菜单打开设置，在「通用设置 → 常规」重试或重新运行引导。
@@ -81,7 +81,7 @@
 ```powershell
 dotnet build .\BingLan.slnx -c Release
 dotnet run --project .\tests\BingLan.SmokeTests\BingLan.SmokeTests.csproj -c Release
-pwsh -NoProfile -File .\installer\build.ps1 -Version 1.6.17
+pwsh -NoProfile -File .\installer\build.ps1 -Version 1.6.18
 ```
 
 架构说明与测试命令见 [开发说明](docs/DEVELOPMENT.md)，打包选项见 [安装包说明](docs/INSTALLER.md)。
