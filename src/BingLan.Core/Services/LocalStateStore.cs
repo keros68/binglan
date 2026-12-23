@@ -1686,6 +1686,10 @@ public sealed class LocalStateStore
                 extensionData.Remove(key);
             }
         }
+        if (state.SchemaVersion < 89)
+        {
+            state.TopBar.OctansBatteryPath = null;
+        }
         // Missing preferences use model defaults, including v87 Dock.InnerPaddingDip (5)
         // and v88 Dock.FlushWithMaximizedWindows (false). Preserve explicit round-tripped values.
         state.SchemaVersion = AppState.CurrentSchemaVersion;

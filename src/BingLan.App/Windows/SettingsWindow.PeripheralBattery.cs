@@ -24,7 +24,7 @@ public partial class SettingsWindow
 
         if (isPeripheral && _topBarState is { } topBarState)
         {
-            UpdatePeripheralBatteryUi(topBarState);
+            _ = UpdatePeripheralBatteryUi(topBarState);
         }
     }
 
@@ -38,8 +38,37 @@ public partial class SettingsWindow
         }
     }
 
-    /// <summary>Peripheral battery reads only what Windows reports; the panels show the current reading.</summary>
-    private void UpdatePeripheralBatteryUi(TopBarState state) => _ = RefreshWindowsDevicesProbeAsync(state);
+    private Task UpdatePeripheralBatteryUi(TopBarState state)
+    {
+        var path = state.OctansBatteryPath;
+        var enabled = !string.IsNullOrEmpty(path);
+        TopBarOctansDisable.Visibility = CardOctansDisable.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
+        TopBarOctansChoose.Content = CardOctansChoose.Content = enabled ? "更换文件" : "选择文件";
+        TopBarOctansChoose.ToolTip = CardOctansChoose.ToolTip = path;
+        return RefreshWindowsDevicesProbeAsync(state);
+    }
+
+    private async void OctansChoose_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "选择 Octans 本地电量文件",
+            Filter = "Octans 电量文件 (*.json;*.jsonl)|*.json;*.jsonl",
+            DereferenceLinks = false
+        };
+        if (dialog.ShowDialog(this) == true)
+            await SetOctansPathAsync(dialog.FileName);
+    }
+
+    private async void OctansDisable_Click(object sender, RoutedEventArgs e) => await SetOctansPathAsync(null);
+
+    internal Task SetOctansPathAsync(string? path)
+    {
+        if (_topBarState is not { } state) return Task.CompletedTask;
+        state.OctansBatteryPath = path;
+        ApplyTopBarChange(path is null ? "Octans 电量已停用" : "已选择 Octans 文件");
+        return UpdatePeripheralBatteryUi(state);
+    }
 
     private void SetWindowsDevicesStatusText(string text)
     {
@@ -61,8 +90,9 @@ public partial class SettingsWindow
             return;
         }
 
-        SetWindowsDevicesStatusText("状态：正在读取系统设备电量…");
-        var snapshot = await Task.Run(() => new WindowsPeripheralBatteryReader().Read());
+        SetWindowsDevicesStatusText("正在读取外设电量…");
+        var reader = new WindowsPeripheralBatteryReader { OctansPath = state.OctansBatteryPath };
+        var snapshot = await Task.Run(() => reader.Read());
         if (!IsLoaded || _isClosed || version != _windowsDevicesProbeVersion || !ReferenceEquals(state, _topBarState))
         {
             return;
@@ -80,7 +110,8 @@ public partial class SettingsWindow
 
         var version = ++_windowsDevicesProbeVersion;
         var started = _maintenance.ForceRefreshPeripheralBattery?.Invoke() == true;
-        var snapshot = await Task.Run(() => new WindowsPeripheralBatteryReader().Read());
+        var reader = new WindowsPeripheralBatteryReader { OctansPath = state.OctansBatteryPath };
+        var snapshot = await Task.Run(() => reader.Read());
         if (!IsLoaded || _isClosed || version != _windowsDevicesProbeVersion)
         {
             return;
@@ -89,8 +120,8 @@ public partial class SettingsWindow
         TopBarStatusText.Text = !started
             ? "外设电量模块与桌面卡片均未启用，开启后将自动读取"
             : snapshot.Devices.Count == 0
-                ? snapshot.ErrorMessage ?? "系统里暂时没有携带电量上报的外设"
-                : $"已重新读取 {snapshot.Devices.Count} 个系统外设电量";
+                ? snapshot.ErrorMessage ?? "暂未读到外设电量"
+                : $"已重新读取 {snapshot.Devices.Count} 个外设的电量";
 
         if (ReferenceEquals(state, _topBarState))
         {
@@ -100,9 +131,10 @@ public partial class SettingsWindow
 
     private static string FormatWindowsDevicesStatus(PeripheralBatterySnapshot snapshot) =>
         snapshot.Devices.Count == 0
-            ? snapshot.ErrorMessage ?? "状态：系统里暂时没有携带电量上报的外设"
-            : "状态：已读取 " + snapshot.Devices.Count + " 个外设 — " + string.Join("，", snapshot.Devices.Select(device =>
-                $"{device.Name} {FormatPeripheralBatteryPercent(device.Percent)}"));
+            ? snapshot.ErrorMessage ?? "暂未读到外设电量"
+            : string.Join("，", snapshot.Devices.Select(device =>
+                $"{device.Name} {FormatPeripheralBatteryPercent(device.Percent)}"))
+                + (snapshot.ErrorMessage is null ? "" : "。 " + snapshot.ErrorMessage);
 
     private static string FormatPeripheralBatteryPercent(int percent) =>
         percent is >= 0 and <= 100 ? $"{percent}%" : "—";

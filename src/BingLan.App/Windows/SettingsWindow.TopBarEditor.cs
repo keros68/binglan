@@ -644,7 +644,7 @@ public partial class SettingsWindow
                 break;
             case TopBarModuleKind.PeripheralBattery:
                 TopBarPeripheralBatteryPanel.Visibility = Visibility.Visible;
-                UpdatePeripheralBatteryUi(state);
+                _ = UpdatePeripheralBatteryUi(state);
                 break;
             case TopBarModuleKind.Power:
                 TopBarSelectedModuleNote.Text = "显示电源图标，点击弹出睡眠、重启、关机与更多电源选项（重启与关机需二次确认）。";

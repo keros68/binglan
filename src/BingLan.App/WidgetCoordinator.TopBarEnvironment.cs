@@ -25,6 +25,7 @@ public sealed partial class WidgetCoordinator
     {
         private volatile bool _weatherInFlight;
         private bool _peripheralSourceStarted;
+        private string? _octansPath;
         private PeripheralBatteryService? _peripheralBattery;
         private Task? _peripheralRefresh;
         private CancellationTokenSource? _peripheralCancellation;
@@ -117,9 +118,7 @@ public sealed partial class WidgetCoordinator
 
             owner.StartPeripheralBatteryMonitoring();
 
-            // Peripheral battery reads only what Windows itself reports (Bluetooth and HID
-            // battery properties); vendor 2.4 GHz receivers are out of scope.
-            if (_peripheralSourceStarted && _peripheralBattery is not null)
+            if (_peripheralSourceStarted && _peripheralBattery is not null && _octansPath == settings.OctansBatteryPath)
             {
                 return;
             }
@@ -127,7 +126,8 @@ public sealed partial class WidgetCoordinator
             StopPeripheralBatteryCore(stopMonitoring: false);
             _peripheralLastSnapshot = null;
             _peripheralSourceStarted = true;
-            var reader = new WindowsPeripheralBatteryReader();
+            _octansPath = settings.OctansBatteryPath;
+            var reader = new WindowsPeripheralBatteryReader { OctansPath = _octansPath };
             _peripheralBattery = PeripheralBatteryService.Create(reader.ReadSnapshotAsync);
         }
 

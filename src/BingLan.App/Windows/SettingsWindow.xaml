@@ -1252,9 +1252,16 @@
                             <StackPanel x:Name="PeripheralBatteryCardSettingsSection" Visibility="Collapsed"
                                         local:SettingsSearch.Scope="Kind:PeripheralBattery" local:SettingsSearch.Title="外设电量">
                                 <local:SettingsGroup>
-                                    <local:SettingsRow Header="系统设备电量" Description="只显示 Windows 能读到电量的蓝牙设备，与顶栏共用"
+                                    <local:SettingsRow Header="外设电量" Description="默认读取 Windows 上报的电量，顶栏和桌面卡片共用"
                                                        local:SettingsSearch.Keywords="外设电量 蓝牙 系统设备">
                                         <Button x:Name="CardWindowsDevicesReloadButton" Content="重新读取" Click="TopBarWindowsDevicesReload_Click"/>
+                                    </local:SettingsRow>
+                                    <local:SettingsRow Header="Octans 2.4G 电量" Description="选择本地 JSON 文件后启用。需自行运行 Octans 更新文件。"
+                                                       local:SettingsSearch.Keywords="Octans 2.4G 外设电量 JSON">
+                                        <StackPanel Orientation="Horizontal">
+                                            <Button x:Name="CardOctansChoose" Content="选择文件" Click="OctansChoose_Click"/>
+                                            <Button x:Name="CardOctansDisable" Margin="6,0,0,0" Content="停用" Click="OctansDisable_Click" Visibility="Collapsed"/>
+                                        </StackPanel>
                                     </local:SettingsRow>
                                     <TextBlock x:Name="CardWindowsDevicesStatusText" Margin="18,0,18,10" Style="{StaticResource CaptionStyle}"/>
                                     <local:SettingsRow x:Name="PeripheralBatteryHeaderRow" Header="显示标题栏" Visibility="Collapsed"
@@ -2203,9 +2210,16 @@
                                                 </StackPanel>
 
                                                 <StackPanel x:Name="TopBarPeripheralBatteryPanel" Visibility="Collapsed" Margin="0,4,0,0" local:SettingsSearch.AccordionPart="TopBarModule:PeripheralBattery">
-                                                    <local:SettingsRow Header="系统设备电量" Description="只显示 Windows 能读到电量的蓝牙设备"
+                                                    <local:SettingsRow Header="外设电量" Description="默认读取 Windows 上报的电量，顶栏和桌面卡片共用"
                                                                        local:SettingsSearch.Keywords="外设电量 蓝牙 系统设备">
                                                         <Button x:Name="TopBarWindowsDevicesReloadButton" Content="重新读取" Click="TopBarWindowsDevicesReload_Click"/>
+                                                    </local:SettingsRow>
+                                                    <local:SettingsRow Header="Octans 2.4G 电量" Description="选择本地 JSON 文件后启用。需自行运行 Octans 更新文件。"
+                                                                       local:SettingsSearch.Keywords="Octans 2.4G 外设电量 JSON">
+                                                        <StackPanel Orientation="Horizontal">
+                                                            <Button x:Name="TopBarOctansChoose" Content="选择文件" Click="OctansChoose_Click"/>
+                                                            <Button x:Name="TopBarOctansDisable" Margin="6,0,0,0" Content="停用" Click="OctansDisable_Click" Visibility="Collapsed"/>
+                                                        </StackPanel>
                                                     </local:SettingsRow>
                                                     <TextBlock x:Name="TopBarWindowsDevicesStatusText" Margin="0,4,0,0" Style="{StaticResource CaptionStyle}"/>
                                                 </StackPanel>

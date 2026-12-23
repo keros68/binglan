@@ -27,7 +27,42 @@ internal static class PeripheralBatteryTests
         TestBluetoothAddressContextAndGrouping();
         TestNameCleaningTruncationConnectionAndGrouping();
         TestPeripheralBatteryFitScaleAndComponentDefaults();
+        TestOctans();
         TestWindowsNativeSourceAndServiceBehavior().GetAwaiter().GetResult();
+    }
+
+    private static void TestOctans()
+    {
+        const string sample = """
+            {"api_version":3,"count":1,"devices":[{"name":"MCHOSE G3 V2","brand":"MCHOSE","kind":"mouse","conn":"2.4g","power_state":"discharging","battery_percent":54,"voltage_mv":0,"is_low_battery":false,"is_estimated":false,"updated_ms":707046}]}
+            """;
+        var native = new PeripheralDevice("kbd", "Keyboard", PeripheralDeviceKind.Keyboard, "蓝牙", 71, false, false, true);
+        var windows = new PeripheralBatterySnapshot(PeripheralBatteryStatus.Fresh, [native], DateTimeOffset.UtcNow);
+        PeripheralBatterySnapshot Read(string data, long now = 707050) =>
+            OctansBattery.Merge(windows, Encoding.UTF8.GetBytes(data), now);
+        var result = Read("\uFEFF" + sample);
+        Check(result.Devices is [_, { Name: "MCHOSE G3 V2", Percent: 54, Kind: PeripheralDeviceKind.Mouse, Connected: true }]
+            && result.Devices[0] == native, "Octans v3 的迈从鼠标与 Windows 键盘应同时显示");
+        var charging = sample.Replace("discharging", "charging").Replace(":54,", ":0,");
+        Check(Read(sample + "\r\n" + charging + "\n{\"api_ver").Devices is [_, { Percent: 0, Charging: true }],
+            "持续追加时应忽略正在写入的一行，保留真实零电量");
+        Check(Read(sample + "\n\n" + charging[..^2]).Devices is [_, { Percent: 54 }],
+            "写到内部对象右花括号时仍使用上一条完整快照");
+        Check(Read(sample + "\n{!}").Devices.Count == 1, "已损坏的记录不能恢复旧电量");
+        Check(Read(sample + "\n" + """{"api_version":3,"count":0,"devices":[]}""").Devices.Count == 1,
+            "空快照不得恢复旧设备");
+        Check(Read(sample, 707045).Devices.Count == 1 && Read(sample, 1007047).Devices.Count == 1
+            && Read(sample, 1007046).Devices.Count == 2, "只采纳最近五分钟内的采样");
+        foreach (var bad in new[] { "", "{}", "[]", "{?", "{!}", sample.Replace(":3,", ":4,"),
+            sample.Replace(":1,", ":2,"), sample.Replace(":54,", ":101,"), sample.Replace(":54,", ":-1,"),
+            sample.Replace("2.4g", "bluetooth"), sample.Replace("discharging", "offline") })
+            Check(Read(bad).Devices.SequenceEqual(windows.Devices), "无效或离线数据不影响 Windows 设备");
+        var same = windows with { Devices = [result.Devices[1] with { Key = "native", Percent = 79 }] };
+        Check(OctansBattery.Merge(same, Encoding.UTF8.GetBytes(sample), 707050).Devices is [{ Percent: 79 }],
+            "同名同类设备保留系统明确上报的电量");
+        var unknown = same with { Devices = [same.Devices[0] with { Percent = -1 }] };
+        Check(OctansBattery.Merge(unknown, Encoding.UTF8.GetBytes(sample), 707050).Devices is [{ Percent: 54 }],
+            "系统电量未知时补充 Octans 读数");
     }
 
     private static async Task TestCadenceAndForce()
@@ -600,7 +635,9 @@ internal static class PeripheralBatteryTests
 
             // Theme export preserves ShowPeripheralBatteryHeader and excludes machine-local source/path.
             loaded.DesktopExperience.GetComponent(DesktopComponentKind.PeripheralBattery).ShowPeripheralBatteryHeader = false;
+            loaded.TopBar.OctansBatteryPath = @"D:\private\octans-private.json";
             var theme = ThemeRules.Export(loaded, "PeripheralTest", new ThemeArea(0, 0, 1920, 1080), new Version(0, 9, 14));
+            Check(!JsonSerializer.Serialize(theme).Contains("octans-private"), "主题不得含有外部电量路径");
             var imported = DesktopExperienceRules.CreateDefault();
             ThemeRules.ApplyVisuals(theme, imported, new ThemeArea(0, 0, 1920, 1080));
             Check(!imported.GetComponent(DesktopComponentKind.PeripheralBattery).ShowPeripheralBatteryHeader,
@@ -618,7 +655,7 @@ internal static class PeripheralBatteryTests
     private static async Task TestWindowsNativeSourceAndServiceBehavior()
     {
         var topBar = new TopBarState();
-        Check(!topBar.Modules.PeripheralBattery, "顶栏外设电量模块默认关闭");
+        Check(!topBar.Modules.PeripheralBattery && topBar.OctansBatteryPath is null, "顶栏外设电量模块和 Octans 默认关闭");
 
         // A configuration from before the Windows-only source still loads. Its source and
         // BatteryHub path are no longer read; like any unknown setting they are kept as they
@@ -628,15 +665,19 @@ internal static class PeripheralBatteryTests
         {
             Directory.CreateDirectory(tempDir);
             var store = new LocalStateStore(tempDir);
-            store.Save(new AppState());
+            var current = new AppState();
+            current.TopBar.OctansBatteryPath = @"D:\test\octans.json";
+            store.Save(current);
+            Check(store.Load().TopBar.OctansBatteryPath == current.TopBar.OctansBatteryPath, "应保存本机选择的文件");
             var path = Path.Combine(tempDir, "widgets.json");
             var json = File.ReadAllText(path).Replace(
                 "\"TopBar\": {",
                 "\"TopBar\": {\n    \"PeripheralBatterySource\": 1,\n    \"BatteryHubExecutablePath\": \"C:\\\\Tools\\\\BatteryHub.exe\",",
                 StringComparison.Ordinal);
             Check(json.Contains("BatteryHubExecutablePath", StringComparison.Ordinal), "测试应写入旧版外设电量字段");
-            File.WriteAllText(path, json);
+            File.WriteAllText(path, json.Replace("\"SchemaVersion\": 89", "\"SchemaVersion\": 88"));
             var reloaded = store.Load();
+            Check(reloaded.TopBar.OctansBatteryPath == null, "升级旧配置时不得自动读取外部电量文件");
             Check(reloaded.TopBar.ExtensionData?.ContainsKey("PeripheralBatterySource") == true
                 && !reloaded.TopBar.Modules.PeripheralBattery,
                 "旧版外设电量字段应正常加载并原样保留，不影响其他设置");

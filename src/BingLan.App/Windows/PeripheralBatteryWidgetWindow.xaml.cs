@@ -204,12 +204,14 @@ public sealed partial class PeripheralBatteryWidgetWindow : WidgetWindowBase
                 : string.Empty;
         }
 
+        if (!string.IsNullOrWhiteSpace(snapshot.ErrorMessage))
+            return snapshot.ErrorMessage;
+
         return snapshot.Status switch
         {
-            PeripheralBatteryStatus.SourceUnavailable =>
-                string.IsNullOrWhiteSpace(snapshot.ErrorMessage) ? "暂不可用" : snapshot.ErrorMessage,
+            PeripheralBatteryStatus.SourceUnavailable => "暂不可用",
             PeripheralBatteryStatus.Stale => "显示上次数据",
-            _ => "未检测到 Windows 能读到电量的蓝牙设备"
+            _ => "暂未读到外设电量"
         };
     }
 

@@ -191,7 +191,7 @@ public sealed partial class TopBarWindow
                         ? snapshot.ErrorMessage
                         : snapshot.Status == PeripheralBatteryStatus.NoData
                             ? "正在读取外设电量…"
-                            : "暂未检测到 Windows 能读到电量的蓝牙设备",
+                            : "暂未读到外设电量",
                     Foreground = inkBrush,
                     Opacity = mutedOpacity,
                     FontSize = 12,

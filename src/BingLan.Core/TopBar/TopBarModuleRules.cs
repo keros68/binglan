@@ -724,7 +724,7 @@ public static class TopBarModuleRules
 
     // ---- 外设电量 ----
 
-    /// <summary>显示 Windows 报告为已连接的外设；未上报的百分比保留为未知。</summary>
+    /// <summary>显示已连接的外设，未上报的百分比保留为未知。</summary>
     public static IReadOnlyList<PeripheralDevice> ShownPeripherals(PeripheralBatterySnapshot? snapshot)
     {
         if (snapshot is null ||

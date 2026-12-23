@@ -7,6 +7,9 @@ namespace BingLan.App.Interop;
 
 internal static class NativeMethods
 {
+    [DllImport("kernel32.dll")]
+    internal static extern ulong GetTickCount64();
+
     internal const int WmDeviceChange = 0x0219;
     internal const long DbtDevNodesChanged = 0x0007;
 

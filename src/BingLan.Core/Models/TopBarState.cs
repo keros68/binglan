@@ -192,6 +192,10 @@ public sealed class TopBarState
 
     public TopBarModuleSwitches Modules { get; set; } = new();
 
+    /// <summary>Local, opt-in Octans data file shared with the peripheral card. Null disables file access.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? OctansBatteryPath { get; set; }
+
     /// <summary>
     /// Custom left-to-right module order on the left side of the bar. Null together with
     /// <see cref="RightOrder"/> means the built-in default order; an empty list intentionally

@@ -3,6 +3,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Security;
 using System.Text;
+using BingLan.App.TopBar;
 using BingLan.Core.Models;
 using BingLan.Core.Services;
 using Microsoft.Win32;
@@ -16,6 +17,8 @@ namespace BingLan.App.Interop;
 /// </summary>
 public sealed class WindowsPeripheralBatteryReader
 {
+    public string? OctansPath { get; init; }
+
     private static readonly Guid BatteryPropertySet = new("104EA319-6EE2-4701-BD47-8DDBF425BBE5");
     private const uint BatteryPercentId = 2;
     private const uint BatteryChargingId = 3;
@@ -66,6 +69,14 @@ public sealed class WindowsPeripheralBatteryReader
     private static readonly Dictionary<string, PeripheralDeviceKind> KnownKinds = new(StringComparer.Ordinal);
 
     public PeripheralBatterySnapshot Read(CancellationToken cancellationToken = default)
+    {
+        var windows = ReadWindows(cancellationToken);
+        if (string.IsNullOrEmpty(OctansPath)) return windows;
+        cancellationToken.ThrowIfCancellationRequested();
+        return OctansBatteryFile.Read(OctansPath, windows);
+    }
+
+    private static PeripheralBatterySnapshot ReadWindows(CancellationToken cancellationToken)
     {
         if (!OperatingSystem.IsWindows())
         {

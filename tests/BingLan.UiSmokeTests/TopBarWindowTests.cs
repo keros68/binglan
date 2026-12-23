@@ -735,6 +735,8 @@ internal static class TopBarWindowTests
 
     private static void PeripheralBatterySettingsPath(Action pump)
     {
+        var directory = Directory.CreateTempSubdirectory("BingLan-Octans-");
+        var file = Path.Combine(directory.FullName, "watch.jsonl");
         var state = new TopBarState();
         state.Modules.PeripheralBattery = true;
         var settings = new SettingsWindow(new CityLookupService(), new InformationWidgetState(),
@@ -750,11 +752,43 @@ internal static class TopBarWindowTests
             Assert(settings.FindName("TopBarWindowsDevicesReloadButton") is Button
                 && settings.FindName("TopBarPeripheralSourceComboBox") is null
                 && settings.FindName("TopBarBatteryHubPathText") is null,
-                "外设电量只读 Windows 系统设备，不再提供数据来源与 BatteryHub 程序设置");
+                "外设电量不提供可执行程序设置");
+            var disable = (Button)settings.FindName("TopBarOctansDisable");
+            var cardDisable = (Button)settings.FindName("CardOctansDisable");
+            Assert(disable.Visibility == Visibility.Collapsed && cardDisable.Visibility == Visibility.Collapsed,
+                "两个入口均应默认停用 Octans");
+            var sample = $$$"""
+                {"api_version":3,"count":1,"devices":[{"kind":"mouse","name":"G3 V2","conn":"2.4g","battery_percent":54,"power_state":"discharging","updated_ms":{{{NativeMethods.GetTickCount64()}}}}]}
+                """;
+            foreach (var encoding in new[] { System.Text.Encoding.UTF8, System.Text.Encoding.Unicode })
+            {
+                File.WriteAllText(file, new string('x', 70000) + "\0\n" + sample + "\r\n\r\n" + sample[..^2], encoding);
+                Assert(OctansBatteryFile.Read(file, PeripheralBatterySnapshot.Empty).Devices is [{ Percent: 54 }],
+                    "应支持长日志及 UTF-8 和 UTF-16 LE 两种重定向");
+            }
+            foreach (var name in new[] { "手写笔", "\u6122\u6970\u765F\u7265\u6973\u6E6F" })
+            {
+                File.WriteAllText(file, sample.Replace("G3 V2", name), System.Text.Encoding.Unicode);
+                Assert(OctansBatteryFile.Read(file, PeripheralBatterySnapshot.Empty).Devices is [{ Percent: 54 } device]
+                    && device.Name == name, "UTF-16 LE 设备名不应干扰编码判断");
+            }
+            File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddMilliseconds(-(long)NativeMethods.GetTickCount64()).AddSeconds(-1));
+            Assert(OctansBatteryFile.Read(file, PeripheralBatterySnapshot.Empty).Devices.Count == 0,
+                "本次开机前一秒生成的文件应被忽略");
+            File.WriteAllText(file, sample);
+            var probe = settings.SetOctansPathAsync(file);
+            Assert(WaitUntil(pump, () => probe.IsCompletedSuccessfully), "外设电量文件探测应完成");
+            Assert(state.OctansBatteryPath == file && disable.Visibility == Visibility.Visible
+                && cardDisable.Visibility == Visibility.Visible, "选择数据文件后两个入口应同步开启");
+            cardDisable.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert(state.OctansBatteryPath is null && disable.Visibility == Visibility.Collapsed
+                && File.Exists(file), "从卡片停用后顶栏应停止读取并保留原文件");
         }
         finally
         {
             settings.Close();
+            File.Delete(file);
+            directory.Delete();
         }
     }
 
