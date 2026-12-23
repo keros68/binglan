@@ -262,6 +262,18 @@ internal static class CompatibilityRegressionTests
             "经典托盘同时出现两个同位置候选时不能选择任意一个");
         Check(TrayAccessibleFilterRules.FindClassicButton(default, [visible]) == -1,
             "折叠区尚无有效矩形时必须保留打开原生折叠区的回退");
+
+        // Windows 11 can retain an empty classic toolbar beside live taskbar icons.
+        var weixin = new TrayIconBounds(2500, 1720, 64, 64);
+        var neighbour = weixin with { Left = 2564 };
+        Check(TrayAccessibleFilterRules.FindPinnedFallback(weixin, [], [neighbour, weixin]) == 1
+            && TrayAccessibleFilterRules.FindPinnedFallback(visible, [neighbour], [visible]) == 0,
+            "传统工具栏没有目标时应找到任务栏常显区唯一匹配的微信图标");
+        Check(TrayAccessibleFilterRules.FindPinnedFallback(weixin, [weixin, weixin], [weixin]) == -1
+            && TrayAccessibleFilterRules.FindPinnedFallback(weixin, [], [weixin, weixin]) == -1
+            && TrayAccessibleFilterRules.FindPinnedFallback(weixin, [], [neighbour]) == -1
+            && TrayAccessibleFilterRules.FindPinnedFallback(weixin, [], [default]) == -1,
+            "传统按钮有歧义、常显按钮重复、错位或缺失时不能自动点击");
     }
 
     private static void Check(bool condition, string message)

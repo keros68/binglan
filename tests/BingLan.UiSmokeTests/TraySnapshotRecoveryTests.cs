@@ -12,11 +12,31 @@ internal static class TraySnapshotRecoveryTests
             && !ClassicTrayOverflow.IsIconControl(ControlType.Separator),
             "传统托盘面板和 Dock 唤回都应识别菜单项与按钮，不能把容器或分隔线当作图标");
         SourceRecovery();
+        ClassicPinnedRecovery();
         MessageWindowRecovery();
         AccessibleSourceRecovery();
         UnnamedRegistration();
         CacheRecovery();
         ExplorerReplacement();
+    }
+
+    private static void ClassicPinnedRecovery()
+    {
+        const uint explorer = 100;
+        var icon = new TrayRegisteredIcon(200, 201, 1, Guid.Empty, new Rect(2500, 1720, 64, 64));
+        var live = new TrayEntry(icon.Key, "微信", "taskbar", explorer, null, icon);
+        TrayEntry? Resolve(params TrayEntry[] entries) =>
+            ClassicTrayOverflow.FindPinnedEntry(icon, [], Read(explorer, [], entries), out _);
+
+        Check(Resolve(live) == live, "传统工具栏为空时应能通过常显区的已核实注册项唤回微信");
+        Check(Resolve(live with { ExplorerProcessId = explorer + 1 }) is null
+            && Resolve(live with { Source = "existing-overflow" }) is null
+            && Resolve(live with { Name = "显示隐藏的图标" }) is null,
+            "资源管理器已更换、折叠区项和展开按钮不能作为常显图标");
+        var other = icon with { ProcessId = 202, Owner = 203 };
+        Check(Resolve(live with { Registration = other, Key = other.Key }) is null
+            && Resolve(live with { Registration = icon with { Bounds = new Rect(2564, 1720, 64, 64) } }) is null,
+            "同名账号占据原位置或原图标移位后必须停止点击");
     }
 
     private static void MessageWindowRecovery()

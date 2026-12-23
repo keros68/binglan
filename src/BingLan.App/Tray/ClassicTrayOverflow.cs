@@ -41,8 +41,7 @@ internal static class ClassicTrayOverflow
         return true;
     }
 
-    // The classic shell has no NotifyItemIcon XAML elements. Verify the app's registration
-    // with the shell, then use the matching Explorer toolbar button's own default action.
+    // Discover registrations independently of the surface rendering the icons.
     internal static TrayPanelEntry[] ReadAppButtons(TrayAppRequest request, CancellationToken token, Action progress)
     {
         var explorer = TrayReader.ReadExplorerProcessId();
@@ -114,24 +113,62 @@ internal static class ClassicTrayOverflow
 
             var slots = buttons.Select(button => ToIconBounds(button.Element.Current.BoundingRectangle)).ToArray();
             var index = TrayAccessibleFilterRules.FindClassicButton(ToIconBounds(icon.Bounds), slots);
-            if (index < 0) return "no-visible-button";
-            var (toolbar, button) = buttons[index];
+            nint toolbar;
+            AutomationElement button;
+            TrayIconBounds expectedSlot;
+            TrayEntry? pinned = null;
+            if (index >= 0)
+            {
+                (toolbar, button) = buttons[index];
+                expectedSlot = slots[index];
+            }
+            else
+            {
+                // Windows 11 can expose an empty legacy toolbar before the XAML overflow exists.
+                // Look for the registered icon on the taskbar before toggling the overflow.
+                if (!TrayOverflowController.IsSupported || !CanOpen(token)) return "no-visible-button";
+                var read = TrayReader.Read();
+                if (read.ExplorerProcessId != pid) return "owner-changed";
+                pinned = FindPinnedEntry(icon, slots, read, out expectedSlot);
+                RuntimeDiagnostics.RecordDetail("Dock.Wake",
+                    $"path=PinnedFallback classicButtons={slots.Length} matched={pinned is not null} msaa={pinned?.Registration is not null}");
+                if (pinned is null) return "no-visible-button";
+                if (pinned.Registration is { } registration)
+                {
+                    if (Dock.WindowCommandService.FindShownWindow(processIds) != 0) return "already-visible";
+                    return Invoke(registration, pid, contextMenu: false, token, () =>
+                    {
+                        if (!SameOwner() || !SameRegistration()) return false;
+                        markIssued();
+                        return true;
+                    });
+                }
+                if (pinned.Element is not { } element) return "no-visible-button";
+                toolbar = 0;
+                button = element;
+            }
+
+            bool SameOwner() => TaskbarFullHideWindows.ReadExplorerStart(pid) == started && request.HasSameInstances(icon.ProcessId);
+            bool SameRegistration() => TaskbarFullHideWindows.PidOf(icon.Owner) == icon.ProcessId
+                && TrayIconArtwork.ReadRegisteredBounds(icon.Owner, icon.IconId, Guid.Empty) is { } bounds
+                && TrayIconArtwork.MatchBounds(bounds, icon.Bounds)
+                && TrayReader.ReadExplorerProcessId() == pid && CanOpen(token);
+
             var invoke = button.TryGetCurrentPattern(InvokePattern.Pattern, out var pattern)
                 ? pattern as InvokePattern : null;
 
             // The account or Explorer can change during a long registration scan.
-            if (TaskbarFullHideWindows.ReadExplorerStart(pid) != started || !request.HasSameInstances(icon.ProcessId))
-                return "owner-changed";
+            if (!SameOwner()) return "owner-changed";
             var current = button.Current;
             var name = current.Name;
             var slot = current.BoundingRectangle;
+            if (pinned is not null && (invoke is null || current.AutomationId != "NotifyItemIcon"
+                || current.ClassName is not ("SystemTray.NotifyIconView" or "SystemTray.NormalButton")
+                || string.Join(".", button.GetRuntimeId()) != pinned.Key)) return "element-unavailable";
             if (current.ProcessId != pid || !current.IsEnabled || current.IsOffscreen
-                || !IsIconControl(current.ControlType) || TrayAccessibleFilterRules.IsOverflowChevronName(name)
-                || TaskbarFullHideWindows.PidOf(icon.Owner) != icon.ProcessId
-                || TrayIconArtwork.ReadRegisteredBounds(icon.Owner, icon.IconId, Guid.Empty) is not { } bounds
-                || !TrayIconArtwork.MatchBounds(bounds, icon.Bounds)
-                || !TrayAccessibleFilterRules.MatchesSameSlot(ToIconBounds(slot), slots[index])
-                || TrayReader.ReadExplorerProcessId() != pid || !CanOpen(token)) return "element-unavailable";
+                || (pinned is null && !IsIconControl(current.ControlType)) || TrayAccessibleFilterRules.IsOverflowChevronName(name)
+                || !TrayAccessibleFilterRules.MatchesSameSlot(ToIconBounds(slot), expectedSlot)
+                || !SameRegistration()) return "element-unavailable";
             if (Dock.WindowCommandService.FindShownWindow(processIds) != 0) return "already-visible";
             if (invoke is not null)
             {
@@ -153,6 +190,22 @@ internal static class ClassicTrayOverflow
             return "element-unavailable";
         }
         finally { if (dpi != 0) TrayIconArtwork.SetThreadDpiAwarenessContext(dpi); }
+    }
+
+    internal static TrayEntry? FindPinnedEntry(TrayRegisteredIcon icon, TrayIconBounds[] slots, TrayRead read,
+        out TrayIconBounds expectedSlot)
+    {
+        expectedSlot = default;
+        if (TrayReader.SelectSnapshotEntries(read) is not { } entries) return null;
+        var pinned = entries.Where(item => item.Source == "taskbar").ToArray();
+        var bounds = pinned.Select(item => ToIconBounds(TrayIconArtwork.ReadBounds(item) ?? System.Windows.Rect.Empty)).ToArray();
+        var index = TrayAccessibleFilterRules.FindPinnedFallback(ToIconBounds(icon.Bounds), slots, bounds);
+        if (index < 0) return null;
+        var match = pinned[index];
+        if (TrayAccessibleFilterRules.IsOverflowChevronName(match.Name)
+            || match.Registration is { } registration && registration.Key != icon.Key) return null;
+        expectedSlot = bounds[index];
+        return match;
     }
 
     private static List<TrayRegisteredIcon> ReadRegistrations(IReadOnlySet<uint> processIds, uint[] iconIds,

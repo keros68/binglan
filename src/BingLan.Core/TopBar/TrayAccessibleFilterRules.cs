@@ -70,6 +70,14 @@ public static class TrayAccessibleFilterRules
         return match;
     }
 
+    public static int FindPinnedFallback(TrayIconBounds icon, IReadOnlyList<TrayIconBounds> classic,
+        IReadOnlyList<TrayIconBounds> pinned)
+    {
+        // A classic miss can also mean two overlapping buttons. Require uniqueness across both sources.
+        var index = FindClassicButton(icon, [.. classic, .. pinned]);
+        return index >= classic.Count ? index - classic.Count : -1;
+    }
+
     /// <summary>
     /// Keeps only candidates that occupy an exclusive slot distinct from the overflow chevron.
     /// Every overflow icon reports the chevron's rectangle while the native overflow popup is

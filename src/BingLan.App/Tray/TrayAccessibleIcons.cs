@@ -95,14 +95,16 @@ internal static class TrayAccessibleIcons
         return entries.ToArray();
     }
 
-    internal static string Invoke(TrayRegisteredIcon registration, uint explorerPid, bool contextMenu, CancellationToken cancellation)
+    internal static string Invoke(TrayRegisteredIcon registration, uint explorerPid, bool contextMenu,
+        CancellationToken cancellation, Func<bool>? beforeInvoke = null)
     {
         var dpi = TrayIconArtwork.SetThreadDpiAwarenessContext(-4);
         try
         {
             if (cancellation.IsCancellationRequested || (registration.Owner != 0
                 && (Native.GetWindowThreadProcessId(registration.Owner, out var ownerPid) == 0 || ownerPid != registration.ProcessId))
-                || TrayIconArtwork.ReadRegisteredBounds(registration.Owner, registration.IconId, registration.IconGuid) is not { } bounds)
+                || TrayIconArtwork.ReadRegisteredBounds(registration.Owner, registration.IconId, registration.IconGuid) is not { } bounds
+                || (beforeInvoke is not null && !TrayIconArtwork.MatchBounds(bounds, registration.Bounds)))
                 return "element-unavailable";
             var chevronBounds = ToIconBounds(Taskbar.TrayOverflowController.TryReadChevronBounds(explorerPid));
             if (chevronBounds is { HasArea: true } chevron
@@ -131,6 +133,7 @@ internal static class TrayAccessibleIcons
                         }
                         finally { Marshal.Release(accessible); }
                     }
+                    if (beforeInvoke is not null && !beforeInvoke()) return "element-unavailable";
                     button.accDoDefaultAction(Self);
                     return "invoked";
                 }
