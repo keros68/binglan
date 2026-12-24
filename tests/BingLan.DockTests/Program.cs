@@ -22,6 +22,7 @@ Run("每屏 Dock 按窗口归属分组并共享固定项", TestMonitorWindowGrou
 Run("每屏 Dock 在移动、最小化与关闭快照之间不串屏", CompatibilityRegressionTests.MonitorTransitions);
 Run("顶栏在 150% 与 175% 之间切换时更新预留和遮挡判断", CompatibilityRegressionTests.TopBarScalingTransitions);
 Run("常显顶栏区分最大化资源管理器边框与实际遮挡", CompatibilityRegressionTests.MaximizedExplorerFrame);
+Run("切屏后副屏最大化窗口残留主屏预留高度", CompatibilityRegressionTests.SecondaryMaximizedHeight);
 Run("传统托盘在任务栏隐藏、切换应用与 Explorer 重建时按本次展开状态收起", CompatibilityRegressionTests.ClassicTrayLifecycle);
 Run("传统托盘只唤回有未读提醒的微信账号", CompatibilityRegressionTests.ClassicUnreadAccount);
 Run("托盘唤回在多开、身份不明与退出组合中保持账号边界", CompatibilityRegressionTests.TrayTargetSafety);

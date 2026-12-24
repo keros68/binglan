@@ -17,6 +17,8 @@ internal sealed class DockAppBarController : AppBarController
     // 免得 Dock 停在按切换中途状态算出的位置（如笔记本屏的高度）。
     private static readonly TimeSpan DisplaySettleDelay = TimeSpan.FromMilliseconds(1500);
     private readonly DispatcherTimer _displaySettleTimer;
+    private int _windowRecoveryGeneration;
+    private bool _windowRecoveryPending;
     private int? _topBarReservedBottomPx;
     private double _contentLengthDip = DockLayoutMetrics.EmptyLengthDip;
     private double _thicknessDip = DockLayoutMetrics.DockThicknessDip;
@@ -38,6 +40,7 @@ internal sealed class DockAppBarController : AppBarController
                 _displaySettleTimer!.Stop();
                 // 切换中途纠正过的工作区偏差，等系统稳定后允许再纠正一次。
                 _workAreaCheck.Reset();
+                _windowRecoveryPending = true;
                 NotifyEnvironmentChanged();
             },
             window.Dispatcher);
@@ -135,6 +138,9 @@ internal sealed class DockAppBarController : AppBarController
         _overflowDip = double.IsFinite(overflowDip) ? Math.Max(0d, overflowDip) : 0d;
         if (!reserveWorkArea || targetChanged)
         {
+            _windowRecoveryGeneration++;
+            if (!reserveWorkArea || edgeChanged || !monitor.IsPrimary)
+                _windowRecoveryPending = false;
             _consecutiveReserveFailures = 0;
             _transientRecovering = false;
             _reserveRetryTimer.Stop();
@@ -199,7 +205,11 @@ internal sealed class DockAppBarController : AppBarController
 
     private protected override void OnRegistered() => _explorerRecovering = false;
 
-    private protected override void OnTaskbarCreated() => _explorerRecovering = _reserveWorkArea;
+    private protected override void OnTaskbarCreated()
+    {
+        _windowRecoveryGeneration++;
+        _explorerRecovering = _reserveWorkArea;
+    }
 
     private protected override void OnExplorerRecoveryEnded() => _explorerRecovering = false;
 
@@ -226,8 +236,48 @@ internal sealed class DockAppBarController : AppBarController
 
     private protected override void OnDisplayChanged()
     {
+        _windowRecoveryGeneration++;
+        _windowRecoveryPending = false;
         _displaySettleTimer.Stop();
         _displaySettleTimer.Start();
+    }
+
+    private async Task RecoverSecondaryWindowsAsync(int generation, MonitorSnapshot primary, PixelRect strip)
+    {
+        bool Current() => !_disposed && generation == _windowRecoveryGeneration && IsReserved
+            && !_shellProbePending && _reservedStrip == strip && _monitor?.MonitorHandle == primary.MonitorHandle;
+
+        try
+        {
+            await Task.Delay(DisplaySettleDelay);
+            if (!Current()) return;
+            var monitors = MonitorCatalog.GetAll();
+            if (!monitors.Any(m => m.IsPrimary && m.MonitorHandle == primary.MonitorHandle
+                    && m.Bounds == primary.Bounds && m.Dpi == primary.Dpi && m.WorkingArea.Bottom == strip.Top))
+                return;
+
+            var offset = strip.Top - primary.Bounds.Top;
+            var secondary = monitors.Where(m => !m.IsPrimary && m.Dpi > primary.Dpi
+                && m.WorkingArea.Height > offset).ToArray();
+            if (secondary.Length == 0) return;
+            var candidates = await Task.Run(DockNativeMethods.WithCallerDpi(() =>
+                SecondaryWindowRecovery.Capture(secondary, offset, primary.Dpi)));
+            if (!Current() || candidates.Count == 0) return;
+
+            // Leave Windows time to finish restoring windows itself. A second
+            // display change, move, restore or DPI update invalidates the sample.
+            await Task.Delay(DisplaySettleDelay);
+            if (!Current() || !monitors.SequenceEqual(MonitorCatalog.GetAll())) return;
+            foreach (var candidate in candidates)
+            {
+                if (!Current()) break;
+                candidate.TryRecover();
+            }
+        }
+        catch (Exception ex)
+        {
+            RuntimeDiagnostics.RecordDetail("Display", $"Secondary recovery: {ex.GetType().Name}");
+        }
     }
 
     private protected override void NotifyAppBar(uint message, nint parameter)
@@ -259,11 +309,22 @@ internal sealed class DockAppBarController : AppBarController
                 _transientRecovering = false;
                 _reserveRetryTimer.Stop();
                 strip = reserved;
+                // Consume the request only after a successful position, including
+                // a delayed registration or the first successful retry.
+                if (_windowRecoveryPending)
+                {
+                    _windowRecoveryPending = false;
+                    if (_edge == DockEdge.Bottom && _monitor.IsPrimary)
+                        _ = RecoverSecondaryWindowsAsync(++_windowRecoveryGeneration, _monitor, reserved);
+                }
             }
             else if (_reserveWorkArea
                 && (ShellCallDelayed || AppBarReservationState.IsValidStrip(_reservedStrip, _monitor.Bounds, thicknessPixels, _edge))
                 && TryScheduleReserveRetry())
             {
+                // A failed SETPOS hasn't answered the work-area mismatch. Let
+                // the bounded retry resubmit even if the requested strip is unchanged.
+                if (_windowRecoveryPending) _workAreaCheck.Reset();
                 // Transient Explorer hiccups can make ABM_QUERYPOS/ABM_SETPOS fail briefly;
                 // retain the active reservation and previous strip while retrying so windows
                 // do not expand and the dock does not fall back to smart-hide.
@@ -274,6 +335,7 @@ internal sealed class DockAppBarController : AppBarController
             else
             {
                 var wasRetaining = _reservation.IsRegistered || _transientRecovering;
+                _windowRecoveryPending = false;
                 _consecutiveReserveFailures = 0;
                 _transientRecovering = false;
                 _reserveRetryTimer.Stop();
@@ -384,6 +446,9 @@ internal sealed class DockAppBarController : AppBarController
         {
             if (!stripChanged)
             {
+                // Explorer can lose a strip without a WM_DISPLAYCHANGE.
+                if (_edge == DockEdge.Bottom && workAreaEdge > stripInnerEdge)
+                    _windowRecoveryPending = true;
                 StartupLog.Write($"Dock 预留与工作区不一致，重新提交：{monitor.DeviceName} 工作区边 {workAreaEdge}，预留内边 {stripInnerEdge}");
             }
             data.Rectangle = ToNative(adjusted);

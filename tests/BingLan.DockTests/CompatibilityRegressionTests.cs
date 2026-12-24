@@ -68,6 +68,31 @@ internal static class CompatibilityRegressionTests
             "负坐标副屏按本屏边框判定，超出一像素就退让");
     }
 
+    internal static void SecondaryMaximizedHeight()
+    {
+        var work = new PixelRect(3440, 0, 4520, 1920);
+        var shortWindow = work with { Bottom = 1088 };
+        int? Height(PixelRect bounds, bool maximized = true, uint dpi = 120) =>
+            AppBarWorkAreaCheck.RecoveredHeight(work, bounds, maximized, 1360, 96, dpi, 10);
+
+        Check(Height(shortWindow) == 1920 && Height(shortWindow with { Bottom = 1090 }) == 1920,
+            "主屏 1360 像素的预留内边按 125% 换算为 1088，竖屏应使用本屏物理高度");
+        Check(Height(new PixelRect(3430, -10, 4530, 1098)) == 1940
+            && Height(new PixelRect(3431, -10, 4530, 1099)) == 1940
+            && Height(new PixelRect(3432, -10, 4530, 1099)) is null,
+            "最大化窗口保留上下不可见边框，左右边缘只容许一个像素的缩放取整误差");
+        Check(Height(work) is null && Height(shortWindow, false) is null
+            && Height(shortWindow with { Right = 3980 }) is null
+            && Height(shortWindow with { Top = 60 }) is null
+            && Height(shortWindow with { Bottom = 960 }) is null
+            && Height(shortWindow with { Bottom = 1880 }) is null
+            && Height(shortWindow, dpi: 96) is null && Height(shortWindow, dpi: 0) is null,
+            "已恢复、贴靠、普通窗口和无关的高度或缩放不应被调整");
+        var left = new PixelRect(-1080, -450, 0, 1380);
+        Check(AppBarWorkAreaCheck.RecoveredHeight(left, left with { Bottom = 750 },
+            true, 1440, 120, 144, 12) == 1830, "负坐标副屏保留本屏工作区上下留白");
+    }
+
     internal static void MonitorTransitions()
     {
         var browser = new TrackedWindow(10, 100, "browser", null, @"C:\Apps\Browser.exe", true, false)

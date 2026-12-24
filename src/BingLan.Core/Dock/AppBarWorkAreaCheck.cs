@@ -30,4 +30,30 @@ public sealed class AppBarWorkAreaCheck
     }
 
     public void Reset() => _answeredEdge = null;
+
+    // A taller secondary can retain the primary dock's inner edge scaled to its
+    // own DPI. Match that signature, not an arbitrary fraction of the screen.
+    public static int? RecoveredHeight(
+        PixelRect work, PixelRect window, bool maximized, int primaryDockOffset,
+        uint primaryDpi, uint secondaryDpi, int frame)
+    {
+        if (!maximized || !work.HasArea || !window.HasArea || primaryDockOffset <= 0
+            || primaryDpi == 0 || secondaryDpi <= primaryDpi || frame is < 0 or > 64
+            || work.Height <= primaryDockOffset)
+            return null;
+
+        // GetWindowRect includes the invisible resize border of a maximized window.
+        var border = work.Top - window.Top;
+        if (border < 0 || border > frame || Math.Abs(work.Left - window.Left - border) > 1
+            || Math.Abs(window.Right - work.Right - border) > 1)
+            return null;
+
+        var staleHeight = Math.Round(primaryDockOffset * (double)primaryDpi / secondaryDpi);
+        var visibleHeight = window.Height - 2 * border;
+        if (Math.Abs(visibleHeight - staleHeight) > frame + 2
+            || work.Height - visibleHeight < work.Height / 5)
+            return null;
+
+        return work.Height + 2 * border;
+    }
 }
