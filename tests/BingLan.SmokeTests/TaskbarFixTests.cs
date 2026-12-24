@@ -10,6 +10,7 @@ internal static class TaskbarFixTests
     internal static void Run()
     {
         TestTaskbarBatchRecoveryContinuesAcrossDisplays();
+        TestTaskbarHideTimeout();
         TestStuckRectsClearAutoHideBit();
         TestStoredAutoHideCleanupMarker();
         TestXamlGuardPreInjectionAndStabilityWindow();
@@ -64,6 +65,48 @@ internal static class TaskbarFixTests
             "失败屏前后的安全隐藏回退均需保留");
         Check(TaskbarFullHideRules.ApplyToAll(Array.Empty<string>(), _ => throw new InvalidOperationException()),
             "没有当前任务栏时不执行窗口操作");
+    }
+
+    private static void TestTaskbarHideTimeout()
+    {
+        const TaskbarHidePhase preparing = TaskbarHidePhase.Preparing;
+        const TaskbarHidePhase confirming = TaskbarHidePhase.Confirming;
+        const TaskbarHidePhase auxiliary = TaskbarHidePhase.Auxiliary;
+        var timeout = new TaskbarHideTimeout();
+        Check(TaskbarFullHideRules.HidePhase(true, true, false) == preparing
+            && TaskbarFullHideRules.HidePhase(true, false, true) == preparing
+            && TaskbarFullHideRules.HidePhase(false, true, true) == preparing
+            && TaskbarFullHideRules.HidePhase(true, true, true) == confirming,
+            "任一屏输入、系统设置或遮罩尚未就绪都不能提前开始确认");
+        Check(!timeout.HasExpired(0, preparing), "双屏后台准备开始");
+        Check(!timeout.HasExpired(754, confirming), "完成输入切换，开始等异步隐藏");
+        Check(!timeout.HasExpired(1500, preparing), "副屏尚未隐藏，定时复查不能提前判失败");
+        Check(!timeout.HasExpired(2253, confirming) && timeout.HasExpired(2254, preparing),
+            "反复核对不能重置首次隐藏的确认期限");
+
+        timeout.Reset();
+        Check(!timeout.HasExpired(3000, preparing) && !timeout.HasExpired(3100, auxiliary)
+            && !timeout.HasExpired(4900, preparing) && !timeout.HasExpired(6000, confirming)
+            && !timeout.HasExpired(7499, confirming) && timeout.HasExpired(7500, confirming),
+            "短暂的菜单或异常不能提前启动确认计时，准备满三秒时就绪仍可确认");
+        timeout.Reset();
+        Check(!timeout.HasExpired(8000, preparing) && timeout.HasExpired(11000, preparing),
+            "准备一直未完成也必须恢复任务栏");
+        timeout.Reset();
+        Check(!timeout.HasExpired(12000, confirming) && timeout.HasExpired(13500, confirming),
+            "已就绪的隐藏仍使用原有期限");
+        timeout.Reset();
+        Check(!timeout.HasExpired(14000, preparing) && !timeout.HasExpired(16500, auxiliary)
+            && !timeout.HasExpired(17999, auxiliary) && timeout.HasExpired(18000, auxiliary),
+            "准备中切换菜单时，单独核对输入期限");
+        timeout.Reset();
+        Check(!timeout.HasExpired(19000, preparing) && !timeout.HasExpired(22000, confirming)
+            && !timeout.HasExpired(23300, auxiliary) && timeout.HasExpired(23500, auxiliary),
+            "切换输入模式不能突破总期限");
+        timeout.Reset();
+        Check(!timeout.HasExpired(24000, auxiliary) && !timeout.HasExpired(24500, preparing)
+            && !timeout.HasExpired(27000, preparing) && timeout.HasExpired(27500, preparing),
+            "首次核对遇到异常时，后续普通隐藏仍有独立的准备时间");
     }
 
     private static void TestStuckRectsClearAutoHideBit()

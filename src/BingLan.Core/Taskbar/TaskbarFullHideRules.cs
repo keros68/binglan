@@ -8,8 +8,47 @@ public enum TaskbarFullHideForeground { Unknown, Ordinary, Panel, Taskbar, Popup
 
 public readonly record struct TaskbarFullHideDecision(bool Show, bool PanelSession, bool SessionEnded);
 
+public enum TaskbarHidePhase { Preparing, Confirming, Auxiliary }
+
+public sealed class TaskbarHideTimeout
+{
+    private const int PreparationMs = 3000;
+    private const int ConfirmationMs = 1500;
+    private long? _pendingSince;
+    private long? _preparationSince;
+    private long? _visibilitySince;
+    private long? _auxiliarySince;
+
+    public void Reset() => _pendingSince = _preparationSince = _visibilitySince = _auxiliarySince = null;
+
+    public bool HasExpired(long now, TaskbarHidePhase phase)
+    {
+        _pendingSince ??= now;
+        var elapsed = now - _pendingSince.Value;
+        if (elapsed >= PreparationMs + ConfirmationMs) return true;
+
+        // All menu paths need the same hidden, input-enabled bars. Switching
+        // between them must not renew the deadline for that native state.
+        if (phase == TaskbarHidePhase.Auxiliary)
+        {
+            _preparationSince = null;
+            _auxiliarySince ??= now;
+            return now - _auxiliarySince.Value >= ConfirmationMs;
+        }
+        _auxiliarySince = null;
+        _preparationSince ??= now;
+        // A periodic flags check can temporarily make the bars look unprepared
+        // again. Only the first ready observation starts the confirmation clock.
+        if (phase == TaskbarHidePhase.Confirming) _visibilitySince ??= now;
+        return _visibilitySince is { } since ? now - since >= ConfirmationMs : now - _preparationSince.Value >= PreparationMs;
+    }
+}
+
 public static class TaskbarFullHideRules
 {
+    public static TaskbarHidePhase HidePhase(bool maskReady, bool settingsReady, bool inputsReady) =>
+        maskReady && settingsReady && inputsReady ? TaskbarHidePhase.Confirming : TaskbarHidePhase.Preparing;
+
     /// <summary>Attempts every taskbar even when an earlier display needs another recovery attempt.</summary>
     public static bool ApplyToAll<T>(IReadOnlyList<T> taskbars, Func<T, bool> apply)
     {

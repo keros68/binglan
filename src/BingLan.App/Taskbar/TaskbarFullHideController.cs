@@ -10,9 +10,8 @@ namespace BingLan.App.Taskbar;
 
 internal sealed class TaskbarFullHideController : IDisposable
 {
-    private const int FailureGraceMs = 1500;
     private const int RevealGraceMs = 750;
-    private static readonly TimeSpan ShellWaitLimit = TimeSpan.FromMilliseconds(FailureGraceMs);
+    private static readonly TimeSpan ShellWaitLimit = TimeSpan.FromMilliseconds(1500);
     private Task? _menuFocus;
     private const uint EventSystemMenuPopupStart = 0x0006;
     private const uint EventSystemMenuPopupEnd = 0x0007;
@@ -46,7 +45,7 @@ internal sealed class TaskbarFullHideController : IDisposable
     private long _startMenuUntil;
     private long _nativeTrayUntil;
     private long _hiddenInputUntil;
-    private long? _failureAt;
+    private readonly TaskbarHideTimeout _hideTimeout = new();
     private bool? _lastSettledShow;
     private bool _initial, _panelSession, _quickLinkSession, _startMenuSession, _nativeTraySession, _hiddenInputSession, _readyToUse, _quickLinkInputReady, _startMenuInputReady, _nativeTrayInputReady, _hiddenInputReady, _disposed;
     private int _revealCount, _quickLinkCount, _startMenuCount, _nativeTrayCount, _hiddenInputCount, _queued;
@@ -127,7 +126,7 @@ internal sealed class TaskbarFullHideController : IDisposable
             _nativeTrayOverflowWindow = 0;
             _foreground = 0;
             Interlocked.Exchange(ref _minimizedAt, -1000);
-            _failureAt = null;
+            _hideTimeout.Reset();
             _explorer = default;
             Subscribe(DockNativeMethods.EventSystemMinimizeStart, minimize: true);
             Subscribe(DockNativeMethods.EventSystemForeground, minimize: false);
@@ -544,7 +543,7 @@ internal sealed class TaskbarFullHideController : IDisposable
             _initial = false;
             _panelSession = decision.PanelSession;
 
-            var settled = Apply(primary, pid, bars, decision.Show);
+            var settled = Apply(primary, pid, bars, decision.Show, out var phase);
             _readyToUse = decision.Show && settled;
             if (settled && _lastSettledShow != decision.Show)
             {
@@ -559,7 +558,7 @@ internal sealed class TaskbarFullHideController : IDisposable
             if (decision.Show && settled && kind == TaskbarFullHideForeground.Taskbar) RepairMenuFocus(pid);
             // Explorer can refuse input changes while a shell panel is up; showing is retried
             // and only a taskbar that cannot be hidden ends the mode.
-            TrackResult(settled || decision.Show);
+            TrackResult(settled || decision.Show, phase);
         }
         catch (Exception exception) when (exception is Win32Exception or InvalidOperationException or ArgumentException)
         {
@@ -580,7 +579,7 @@ internal sealed class TaskbarFullHideController : IDisposable
         }
         _journal = updated;
         _lastSettledShow = null;
-        _failureAt = null;
+        _hideTimeout.Reset();
         _verifiedFlags = null;
         _settingsCheck = null;
         _maskChange = null;
@@ -657,11 +656,12 @@ internal sealed class TaskbarFullHideController : IDisposable
         return settled && protectedBars && inputReady && bars.All(DockNativeMethods.IsWindowEnabled);
     }
 
-    private bool Apply(nint primary, uint pid, nint[] bars, bool show)
+    private bool Apply(nint primary, uint pid, nint[] bars, bool show, out TaskbarHidePhase phase)
     {
         var maskReady = EnsureMask(pid, bars, show);
         var settingsReady = EnsureSettings(primary, pid, bars, enableInput: show);
         EdgeBlockingChanged?.Invoke(!show);
+        var inputsReady = true;
         var settled = TaskbarFullHideRules.ApplyToAll(bars, bar =>
         {
             // Only the display still carrying our mask waits for the background restore.
@@ -669,6 +669,7 @@ internal sealed class TaskbarFullHideController : IDisposable
             var inputEnabled = DockNativeMethods.IsWindowEnabled(bar);
             if (inputEnabled != show)
             {
+                inputsReady = false;
                 if (show) TaskbarFullHideWindows.ApplyVisibility(bar, pid, show: false);
                 return false;
             }
@@ -679,6 +680,9 @@ internal sealed class TaskbarFullHideController : IDisposable
                     NativeMethods.IsWindowVisible(bar)) && TaskbarFullHideWindows.IsSameBar(bar, pid);
             return TaskbarFullHideWindows.ApplyVisibility(bar, pid, show);
         });
+        // Bars can progress independently. Give the last one time to confirm
+        // ShowWindowAsync after the shared setup and all input changes finish.
+        phase = TaskbarFullHideRules.HidePhase(maskReady, settingsReady, inputsReady);
         return settled && maskReady;
     }
 
@@ -754,16 +758,17 @@ internal sealed class TaskbarFullHideController : IDisposable
             : kind;
     }
 
-    private void TrackResult(bool settled)
+    private void TrackResult(bool settled, TaskbarHidePhase phase = TaskbarHidePhase.Auxiliary)
     {
         if (settled)
         {
-            _failureAt = null;
+            _hideTimeout.Reset();
             return;
         }
-        var now = Environment.TickCount64;
-        _failureAt ??= now;
-        if (now - _failureAt >= FailureGraceMs) Fail("Windows 任务栏未能切换显示状态。");
+        if (!_hideTimeout.HasExpired(Environment.TickCount64, phase)) return;
+        RuntimeDiagnostics.Record("Taskbar.FullHide", $"timeout bars={_observedBars.Count} phase={phase} "
+            + $"maskPending={_maskChange is { IsCompleted: false }} settingsPending={_settingsCheck is { IsCompleted: false }}");
+        Fail("Windows 任务栏未能切换显示状态。");
     }
 
     private void Fail(string reason)

@@ -50,6 +50,7 @@
   - 共享 CPU 采样优先使用 PDH 的 `% Processor Time`，保留未经截断的原始百分比。计数器不可用或读数超出 0–100% 时，使用同期 `GetSystemTimes` 的非空闲时间比例。
   - 总览卡和 Dock 的应用列表通过 `DockShortcuts` 收录系统目录中的 `calc.exe`，即使没有开始菜单快捷方式也能搜索「计算器」。
   - Dock 和顶栏消息共用 `WindowCommandService.RevealOrLaunchAsync`。Windows 10 沿用原生入口。Windows 11 x64 的顶栏和 Dock 控制中心共用冰蓝托盘面板。主任务栏与外壳进程一致，且常显区或折叠区有同进程的传统工具栏、没有同进程 XAML 折叠区时，`ClassicTrayPanel` 在打开和刷新时读取两处工具栏，不做预热或自动展开。应用名称旁可复用 Dock 中唯一匹配的运行图标。操作前复核资源管理器实例、工具栏、按钮编号、位置和名称，名称与图像不决定点击目标。读取失败或缺项时可手动打开 Windows 托盘。
+  - 完全隐藏时，遮罩、自动隐藏设置和各屏输入状态的准备期限为 3 秒，就绪后再给 Windows 最多 1.5 秒确认隐藏。菜单输入使用单独的 1.5 秒期限。连续未完成的切换合计以 4.5 秒为限，在下一次核对时判定超时并恢复。定时复查不会重置确认期限。
   - 完全隐藏期间，展开和收起传统原生托盘都先恢复任务栏输入。冰蓝只跟踪自己展开的面板，按资源管理器进程、启动时间、窗口和隐藏事件核对。切换应用或点击外部时收起，避开正在操作的菜单。
   - `ClassicTrayOverflow` 先在已确认进程的所有顶层窗口和仅接收消息的窗口查编号 0、1，再查同一安装目录下去重的注册编号。查找和复核都检查目标进程的所有窗口，点击前再核对图标位置、账号归属和资源管理器身份。用 `Shell_NotifyIconGetRect` 与传统工具栏的实时按钮位置交叉核对，按需展开折叠区再读取。仅调用唯一匹配的按钮，由 `TrayReader` 和 `WindowCommandService` 确认目标窗口已还原且本身或所属弹窗取得前台。消息窗口枚举中断时，从头再查一次。仍无法确认归属时，可切换已核实的可见窗口，隐藏账号保留手动选择入口。
   - 传统托盘图标可显示为按钮或菜单项。Dock 优先使用 UI Automation 的 `InvokePattern`。控件未提供该接口时，冰蓝复核名称和位置，再通过 MSAA 执行默认动作。Windows 11 上，传统工具栏未匹配到已注册图标时，先核对任务栏常显区的实时按钮，再按需展开折叠区。匹配须唯一，调用前复核资源管理器、账号和图标位置。详细诊断中的 `Dock.Wake path=PinnedFallback` 记录匹配结果，不记录图标名称。
@@ -252,7 +253,7 @@ $preview = .\scripts\Start-Preview.ps1 | Where-Object { $_ -is [System.Diagnosti
 应用内更新以当前可执行文件同目录的卸载程序识别安装版。免安装版也可检查更新，从发布页下载 ZIP 后手动覆盖原目录。两种版本使用同一默认个人数据目录。
 
 ```powershell
-pwsh -NoProfile -File .\installer\build.ps1 -Version 1.6.18
+pwsh -NoProfile -File .\installer\build.ps1 -Version 1.6.19
 ```
 
 完整打包选项（含小安装包与轻量框架依赖便携包）、安装卸载行为与第三方依赖详见 [安装包说明](INSTALLER.md) 与 [NOTICE](../NOTICE.md)。
