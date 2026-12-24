@@ -227,7 +227,8 @@ internal static partial class DockNativeMethods
     internal interface IShellItem
     {
         [PreserveSig]
-        int BindToHandler(nint bindContext, in Guid handlerId, in Guid interfaceId, out nint result);
+        int BindToHandler(nint bindContext, in Guid handlerId, in Guid interfaceId,
+            [MarshalAs(UnmanagedType.Interface)] out IEnumShellItems result);
 
         [PreserveSig]
         int GetParent([MarshalAs(UnmanagedType.Interface)] out IShellItem parent);
@@ -235,6 +236,19 @@ internal static partial class DockNativeMethods
         [PreserveSig]
         int GetDisplayName(uint nameKind, out nint name);
     }
+
+    [ComImport]
+    [Guid("70629033-E363-4A28-A567-0DB78006E6D7")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    internal interface IEnumShellItems
+    {
+        [PreserveSig]
+        int Next(uint count, [MarshalAs(UnmanagedType.Interface)] out IShellItem item, out uint fetched);
+    }
+
+    [DllImport("shell32.dll", ExactSpelling = true)]
+    internal static extern int SHGetKnownFolderItem(in Guid folderId, uint flags, nint token,
+        in Guid interfaceId, [MarshalAs(UnmanagedType.Interface)] out IShellItem item);
 
     [ComImport]
     [Guid("2E941141-7F97-4756-BA1D-9DECDE894A3D")]

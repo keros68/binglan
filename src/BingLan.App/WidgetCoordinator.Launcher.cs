@@ -16,11 +16,10 @@ namespace BingLan.App;
 public sealed partial class WidgetCoordinator
 {
     private static readonly TimeSpan LauncherToggleDismissDelay = TimeSpan.FromMilliseconds(300);
-    // 开始菜单应用列表只有几百条路径文字，进程内一直保留；超过这个时长的下次打开先用旧列表，
-    // 同时在后台重扫替换，新装的应用最晚在其后再打开一次时出现。图标另由 LauncherIconCache 按闲置清理。
     private static readonly TimeSpan LauncherAppCacheLifetime = TimeSpan.FromMinutes(2);
     private LauncherPanelWindow? _launcherPanel;
     private long? _launcherLostFocusAt;
+    // 列表过期后，下次打开时先用已有结果，同时在后台刷新。图标另由 LauncherIconCache 按闲置清理。
     private Task<(DockPinnedApp Pin, string? Folder, string? Shortcut)[]>? _launcherApps;
     private Task<(DockPinnedApp Pin, string? Folder, string? Shortcut)[]>? _launcherAppsRefresh;
     private DateTimeOffset _launcherAppsAt;
@@ -206,7 +205,8 @@ public sealed partial class WidgetCoordinator
         {
             var folders = new Dictionary<DockPinnedApp, string>();
             var shortcuts = new Dictionary<DockPinnedApp, string>();
-            return DockShortcuts.ReadStartMenuApps(preserveLaunchVariants: true, folders, shortcutPaths: shortcuts)
+            return DockShortcuts.ReadStartMenuApps(preserveLaunchVariants: true, folders, shortcutPaths: shortcuts,
+                    includePackages: false)
                 .Select(pin => (Pin: pin, Folder: folders.GetValueOrDefault(pin), Shortcut: shortcuts.GetValueOrDefault(pin)))
                 .ToArray();
         });
@@ -412,6 +412,8 @@ public sealed partial class WidgetCoordinator
         var useEverything = _state.LauncherPreferences.UseEverything;
         var showRecentFiles = _state.LauncherPreferences.ShowRecentFiles;
         var pinnedFolders = _state.LauncherPreferences.PinnedFolders.ToArray();
+        // Do not cache a transient Shell timeout in the longer-lived shortcut list.
+        var packages = PackagedAppCatalog.ReadAsync();
         var appsTask = ReadLauncherAppsAsync();
         return await Task.Run(async () =>
         {
@@ -442,6 +444,7 @@ public sealed partial class WidgetCoordinator
             stepStarted = RecordLauncherStep("总览卡 最近使用", stepStarted);
             // Keep the original precedence for merged identities, regardless of which scan finishes first.
             var apps = await appsTask.ConfigureAwait(false);
+            var packageEntries = PackagedAppCatalog.GetAvailable(packages);
             RecordLauncherStep("总览卡 等待应用列表", stepStarted);
             var favorites = pins.Select(pin => LauncherPinEntry(pin, "Dock")).OfType<LauncherPanelEntry>().ToList();
             var entries = new List<LauncherPanelEntry>(favorites);
@@ -449,6 +452,12 @@ public sealed partial class WidgetCoordinator
             {
                 if (LauncherPinEntry(app, "开始菜单", startMenuFolder: folder, iconSource: shortcut) is { } entry)
                     entries.Add(entry);
+            }
+            var calculator = Path.Combine(Environment.SystemDirectory, "calc.exe");
+            var hasCalculator = apps.Any(app => string.Equals(app.Pin.ExecutablePath, calculator, StringComparison.OrdinalIgnoreCase));
+            foreach (var app in PackagedAppRules.AdditionalApps(packageEntries, hasCalculator))
+            {
+                if (LauncherPinEntry(app, "开始菜单") is { } entry) entries.Add(entry);
             }
             entries.AddRange(local);
             if (savedEntries.Length > 0)

@@ -3,6 +3,27 @@ using BingLan.Core.TopBar;
 
 internal static class CompatibilityRegressionTests
 {
+    internal static void PackagedApps()
+    {
+        const string calculator = "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App";
+        const string first = "Demo.Tools_123456789abcd!One";
+        const string second = "Demo.Tools_123456789abcd!Two";
+        (string Id, string Name)[] entries =
+        [
+            (first, "工具"), (first.ToLowerInvariant(), "别名"), (second, "工具"), (calculator, "计算器"),
+            (@"C:\Tools\app.exe", "程序"), ("Vendor.Desktop", "桌面应用"), ("bad!id", "无效入口"),
+            (first + "!extra", "重复分隔符"), (first + @"\file", "路径"), (first + "X", " ")
+        ];
+        var pins = PackagedAppRules.AdditionalApps(entries, hasCalculator: true).ToArray();
+        Check(pins.Select(pin => pin.AppUserModelId).SequenceEqual([first, second])
+            && pins.All(pin => pin.ExecutablePath is null && pin.Arguments is null && pin.TargetPath is null)
+            && !DockPinRules.SameApp(pins[0], pins[1]), "只纳入独立的包应用，按启动标识区分同名入口");
+        pins[0].DisplayName = "自定义";
+        var fresh = PackagedAppRules.AdditionalApps(entries, hasCalculator: false).ToArray();
+        Check(fresh.Length == 3 && fresh[0].DisplayName == "工具" && fresh[2].AppUserModelId == calculator,
+            "缓存不应共享用户修改，缺少 calc.exe 时保留打包计算器");
+    }
+
     internal static void TopBarScalingTransitions()
     {
         var reservation = new AppBarReservationState();

@@ -122,6 +122,8 @@ public partial class FileBoxWindow
                      .Where(element => Equals(element.Tag, "DeleteOriginal")))
         {
             element.Visibility = deleteVisibility;
+            if (element is System.Windows.Controls.MenuItem delete)
+                delete.InputGestureText = IsDeleteOriginalsEnabled() ? "Delete" : string.Empty;
         }
         foreach (var element in menu.Items.OfType<FrameworkElement>()
                      .Where(element => Equals(element.Tag, "RenameOriginal")))

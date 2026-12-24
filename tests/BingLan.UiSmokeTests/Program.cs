@@ -1696,10 +1696,11 @@ internal static class Program
     {
         var apps = BingLan.App.Dock.DockShortcuts.ReadStartMenuApps();
         Console.WriteLine($"信息：开始菜单中可固定的应用 {apps.Count} 个");
-        Assert(apps.All(app => app.ExecutablePath is { } path && File.Exists(path)
-                && path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)),
-            "开始菜单列表只应包含存在的程序");
-        Assert(apps.Select(app => app.ExecutablePath).Distinct(StringComparer.OrdinalIgnoreCase).Count() == apps.Count,
+        Assert(apps.All(app => app.ExecutablePath is { } path
+                ? File.Exists(path) && path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
+                : PackagedAppRules.IsPackageEntry(app.AppUserModelId) && !string.IsNullOrWhiteSpace(app.DisplayName)),
+            "应用列表应包含本地程序或有名称的 Windows 包应用");
+        Assert(apps.Select(app => app.ExecutablePath ?? app.AppUserModelId).Distinct(StringComparer.OrdinalIgnoreCase).Count() == apps.Count,
             "同一个程序只应列出一次");
         Assert(!apps.Any(app => app.DisplayName.Contains("卸载") || app.DisplayName.Contains("Uninstall", StringComparison.OrdinalIgnoreCase)),
             "卸载程序不应列出");
@@ -4380,7 +4381,8 @@ internal static class Program
                 return allowEnable;
             };
             InvokeContextMenuOpened(window, menu);
-            Assert(deleteItem.Visibility == Visibility.Visible, "未开启时也应给出“删除到回收站”入口，点它再征求开启");
+            Assert(deleteItem.Visibility == Visibility.Visible && string.IsNullOrEmpty(deleteItem.InputGestureText),
+                "未开启时只给出菜单入口，不提示不可用的快捷键");
             Assert(!Wait(window.DeleteOriginalAsync(keptTile)) && enableAsks == 1 && confirmations == 0
                 && !enabled && File.Exists(kept),
                 "拒绝开启时不得开启设置、不得弹删除确认，也不得删除原文件");
@@ -4390,7 +4392,8 @@ internal static class Program
                 "同意开启后应打开设置，再按原流程确认删除；确认时选“否”仍保留原文件");
 
             InvokeContextMenuOpened(window, menu);
-            Assert(deleteItem.Visibility == Visibility.Visible, "开启后右键菜单应出现“删除到回收站”");
+            Assert(deleteItem.Visibility == Visibility.Visible && deleteItem.InputGestureText == "Delete",
+                "开启后右键菜单应显示删除快捷键");
 
             Assert(!Wait(window.DeleteOriginalAsync(keptTile)) && confirmations == 2 && enableAsks == 2,
                 "开启后删除前应先确认，不再征求开启");
@@ -4598,7 +4601,8 @@ internal static class Program
             enabled = true;
             InvokeBatchContextMenuOpened(window, batchMenu);
             Assert(
-                deleteItem.Visibility == Visibility.Visible && Equals(deleteItem.Header, "删除 2 项到回收站…"),
+                deleteItem.Visibility == Visibility.Visible && deleteItem.InputGestureText == "Delete"
+                && Equals(deleteItem.Header, "删除 2 项到回收站…"),
                 "开启后批量删除项应排除 Shell 入口并带数量显示");
             Assert(
                 Equals(transferItem.Items.OfType<MenuItem>().Single().Header, "归档"),
@@ -4648,15 +4652,38 @@ internal static class Program
             // Delete 键在多选时走批量删除：一次确认，逐项回收。
             Wait(window.AddMappingsAsync([paths[1]]));
             Pump();
+            void Press(Key key) => Keyboard.FocusedElement!.RaiseEvent(new KeyEventArgs(
+                Keyboard.PrimaryDevice, PresentationSource.FromVisual(window)!, 0, key)
+            {
+                RoutedEvent = Keyboard.PreviewKeyDownEvent
+            });
+            FileBoxWindow.FileTile? asked = null;
+            window.ConfirmDeleteOriginal = tile => { asked = tile; return false; };
+            window.Activate();
+            Pump();
+            window.HandleTilePointerSelect(Tile(paths[2]), ModifierKeys.None);
+            var focusedButton = TileButton(list, Tile(paths[2]));
+            focusedButton.Focus();
+            PumpUntil(() => focusedButton.IsKeyboardFocused, "测试文件项未获得键盘焦点");
+            Press(Key.Escape);
+            Assert(focusedButton.IsKeyboardFocused, "Esc 取消选择后仍能接收下一次快捷键");
+            Press(Key.Delete);
+            Assert(asked is null && window.SelectedTiles().Count == 0, "Esc 清空选中后不能删除焦点文件");
+            window.HandleTilePointerSelect(Tile(paths[1]), ModifierKeys.None);
+            window.HandleTilePointerSelect(Tile(paths[2]), ModifierKeys.Control);
+            window.HandleTilePointerSelect(Tile(paths[2]), ModifierKeys.Control);
+            TileButton(list, Tile(paths[2])).Focus();
+            Press(Key.Delete);
+            Assert(asked == Tile(paths[1]), "Ctrl 取消一项后只能请求删除仍选中的文件");
+            asked = null;
+            window.HandleTilePointerSelect(Tile(paths[1]), ModifierKeys.Control);
+            Press(Key.Delete);
+            Assert(asked is null && recycled.Count == 0, "取消全部选中后即使仍有焦点也不弹删除确认");
             window.HandleTilePointerSelect(Tile(paths[2]), ModifierKeys.None);
             window.HandleTilePointerSelect(Tile(paths[1]), ModifierKeys.Control);
             TileButton(list, Tile(paths[2])).Focus();
             Pump();
-            window.RaiseEvent(new KeyEventArgs(
-                Keyboard.PrimaryDevice, PresentationSource.FromVisual(window)!, 0, Key.Delete)
-            {
-                RoutedEvent = Keyboard.PreviewKeyDownEvent
-            });
+            Press(Key.Delete);
             PumpUntil(() => recycled.Count == 2, "Delete 键批量删除没有完成");
             Assert(confirmations == 1, "批量删除应只确认一次");
             Assert(

@@ -1650,7 +1650,7 @@
                                                       Checked="FileBoxAutomationCheckBox_Changed" Unchecked="FileBoxAutomationCheckBox_Changed"/>
                                         </local:SettingsRow>
                                         <local:SettingsRow Header="允许删除原文件到回收站"
-                                                           Description="开启后右键可删除原文件，每次删除前确认"
+                                                           Description="Ctrl 点选多项，Shift 连选。选中后按 Delete 或右键删除，每次删除前确认"
                                                            local:SettingsSearch.Keywords="分组盒 桌面分组盒 文件盒 文件收纳盒 允许从分组盒删除原文件 删除原文件 删除 回收站">
                                             <CheckBox x:Name="FileBoxDeleteOriginalsCheckBox" AutomationProperties.Name="允许从文件收纳盒删除原文件"
                                                       Style="{StaticResource ToggleSwitchStyle}"

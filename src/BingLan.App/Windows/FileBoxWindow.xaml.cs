@@ -997,9 +997,9 @@ public partial class FileBoxWindow : WidgetWindowBase
         }
     }
 
-    // Delete acts only on focused or selected items and only while deleting originals is
-    // on; it never falls back to removing the mapping, so the key has a single meaning.
-    // Esc clears a multi-selection; while a title is being edited the key stays with the
+    // Focus may remain on a tile after Esc or Ctrl-click. Only the selection
+    // identifies originals to recycle, never the focused tile on its own.
+    // Esc clears a selection; while a title is being edited the key stays with the
     // editor, which commits or cancels the edit itself.
     private async void FileBoxWindow_PreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
@@ -1087,22 +1087,18 @@ public partial class FileBoxWindow : WidgetWindowBase
             || IsFolderView
             || Keyboard.Modifiers != ModifierKeys.None
             || !IsDeleteOriginalsEnabled()
-            || Keyboard.FocusedElement is not FrameworkElement { DataContext: FileTile focusedTile } focused
+            || Keyboard.FocusedElement is not FrameworkElement { DataContext: FileTile } focused
             || !FileList.IsAncestorOf(focused))
         {
             return;
         }
 
         var selected = SelectedTiles();
-        if (selected.Count > 1 && _selectedIds.Contains(focusedTile.Mapping.Id))
-        {
-            e.Handled = true;
-            await DeleteOriginalsAsync(selected);
-            return;
-        }
-
         e.Handled = true;
-        await DeleteOriginalAsync(focusedTile);
+        if (selected.Count == 1)
+            await DeleteOriginalAsync(selected[0]);
+        else if (selected.Count > 1)
+            await DeleteOriginalsAsync(selected);
     }
 
     private void FileTileBatchContextMenu_Opened(object sender, RoutedEventArgs e)
@@ -1141,6 +1137,7 @@ public partial class FileBoxWindow : WidgetWindowBase
                     break;
                 case "DeleteOriginal":
                     item.Header = $"删除 {deletable.Count} 项到回收站…";
+                    item.InputGestureText = IsDeleteOriginalsEnabled() ? "Delete" : string.Empty;
                     break;
                 case "BatchTransfer":
                     PopulateTransferTargets(item, selected);

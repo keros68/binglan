@@ -200,6 +200,8 @@ internal sealed class AppPickerDialog : Window
 
     internal static ImageSource? LoadChoiceIcon(DockPinnedApp app, (string Path, int Index)? shortcutIcon)
     {
+        if (!string.IsNullOrWhiteSpace(app.AppUserModelId))
+            return DockAppResolver.Resolve(new DockItem(DockPinRules.IdentityKey(app), app.DisplayName, app, null)).Icon;
         if (app.ExecutablePath is { } executable)
         {
             var declared = shortcutIcon is { } location

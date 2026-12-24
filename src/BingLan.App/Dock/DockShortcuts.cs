@@ -57,8 +57,7 @@ internal static class DockShortcuts
         SkippedNames.Any(skipped => name.Contains(skipped, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
-    /// Programs in the current user's and the shared Start menu, one per program, sorted
-    /// by name. Uninstallers, help files and other non-app entries are left out.
+    /// Start menu programs and packaged applications registered with Windows, sorted by name.
     /// </summary>
     internal static IReadOnlyList<DockPinnedApp> ReadStartMenuApps() =>
         ReadStartMenuApps(preserveLaunchVariants: false);
@@ -67,8 +66,10 @@ internal static class DockShortcuts
         IDictionary<DockPinnedApp, string>? startMenuFolders = null,
         IEnumerable<string>? startMenuRoots = null,
         IDictionary<DockPinnedApp, string>? shortcutPaths = null,
-        IDictionary<DockPinnedApp, (string Path, int Index)>? shortcutIcons = null)
+        IDictionary<DockPinnedApp, (string Path, int Index)>? shortcutIcons = null,
+        bool includePackages = true)
     {
+        var packages = includePackages && startMenuRoots is null ? PackagedAppCatalog.ReadAsync() : null;
         var options = new EnumerationOptions
         {
             RecurseSubdirectories = true,
@@ -151,12 +152,17 @@ internal static class DockShortcuts
         // The packaged Calculator need not have a Start menu .lnk. Use the Windows
         // launcher, keeping an existing shortcut and its icon when already indexed.
         var calculator = Path.Combine(Environment.SystemDirectory, "calc.exe");
-        if (CreatePin(calculator) is { } calculatorPin)
+        var calculatorPin = CreatePin(calculator);
+        if (calculatorPin is not null)
         {
             calculatorPin.DisplayName = AppDisplayNameRules.TryResolveCanonicalName(calculator) ?? "计算器";
             apps.TryAdd(Key(calculator, calculatorPin), calculatorPin);
         }
-        return apps.Values.OrderBy(app => app.DisplayName, StringComparer.CurrentCultureIgnoreCase).ToArray();
+        IEnumerable<DockPinnedApp> choices = apps.Values;
+        if (packages is not null)
+            choices = choices.Concat(PackagedAppRules.AdditionalApps(
+                PackagedAppCatalog.GetAvailable(packages), calculatorPin is not null));
+        return choices.OrderBy(app => app.DisplayName, StringComparer.CurrentCultureIgnoreCase).ToArray();
 
         string Key(string path, DockPinnedApp app) => preserveLaunchVariants
             ? LaunchVariantKey(path, app.Arguments, app.WorkingDirectory) : path;

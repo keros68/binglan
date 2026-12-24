@@ -240,8 +240,8 @@ public partial class FileBoxWindow
             this,
             "文件收纳盒默认只记录文件位置，“从收纳盒移除”不会动原文件。\n\n"
                 + $"“删除到回收站”会把{(count > 1 ? $"这 {count} 个" : "这个")}原文件放进 Windows 回收站，可以从回收站还原。"
-                + "开启后，右键“删除到回收站”和选中后按 Delete 键都可以直接删除原文件；"
-                + "以后可在“设置 → 桌面卡片 → 更多选项”关闭“允许从文件收纳盒删除原文件”。\n\n现在开启并继续吗？",
+                + "\n\n开启后，按住 Ctrl 逐个点选，或按住 Shift 连选，再按 Delete。每次删除前都会请你确认。"
+                + "\n可在“设置 → 桌面卡片”中关闭“允许删除原文件到回收站”。\n\n现在开启并继续吗？",
             "开启删除原文件",
             MessageBoxButton.YesNo,
             MessageBoxImage.Question,

@@ -48,7 +48,7 @@
   - 配置版本 87 的本机设置 `Dock.InnerPaddingDip` 适用于所有屏幕，每侧 0～12 DIP，缺省为 5 DIP。`DockLayoutMetrics.Thickness` 按设定图标尺寸、按钮留白、边框和两侧内边距计算底板厚度，窗口布局与 AppBar 预留共用该值。
   - 配置版本 88 的本机设置 `Dock.FlushWithMaximizedWindows` 默认为关闭，各屏共用，按实际停靠位置和预留状态生效。开启时，`FloatingDockGeometry.OuterGapPixels` 将底部预留区内的留白全部放在 Dock 下方。AppBar 预留高度、智能隐藏和侧边停靠保持不变。
   - 共享 CPU 采样优先使用 PDH 的 `% Processor Time`，保留未经截断的原始百分比。计数器不可用或读数超出 0–100% 时，使用同期 `GetSystemTimes` 的非空闲时间比例。
-  - 总览卡和 Dock 的应用列表通过 `DockShortcuts` 收录系统目录中的 `calc.exe`，即使没有开始菜单快捷方式也能搜索「计算器」。
+  - 总览卡和 Dock 的应用选择器通过 `DockShortcuts` 读取开始菜单快捷方式，并行枚举 Windows `shell:AppsFolder` 中的包应用。两处按 AppUserModelID 去重，共享两分钟的名称和应用标识缓存。读取失败或列表为空时，15 秒后可在下次请求时重试。总览卡单独缓存快捷方式，每次打开时合入包应用。首次读取包应用最多额外等待 500 毫秒，刷新期间沿用上一轮可用结果。有 `calc.exe` 时计算器只列一次。
   - Dock 和顶栏消息共用 `WindowCommandService.RevealOrLaunchAsync`。Windows 10 沿用原生入口。Windows 11 x64 的顶栏和 Dock 控制中心共用冰蓝托盘面板。主任务栏与外壳进程一致，且常显区或折叠区有同进程的传统工具栏、没有同进程 XAML 折叠区时，`ClassicTrayPanel` 在打开和刷新时读取两处工具栏，不做预热或自动展开。应用名称旁可复用 Dock 中唯一匹配的运行图标。操作前复核资源管理器实例、工具栏、按钮编号、位置和名称，名称与图像不决定点击目标。读取失败或缺项时可手动打开 Windows 托盘。
   - 完全隐藏时，遮罩、自动隐藏设置和各屏输入状态的准备期限为 3 秒，就绪后再给 Windows 最多 1.5 秒确认隐藏。菜单输入使用单独的 1.5 秒期限。连续未完成的切换合计以 4.5 秒为限，在下一次核对时判定超时并恢复。定时复查不会重置确认期限。
   - 完全隐藏期间，展开和收起传统原生托盘都先恢复任务栏输入。冰蓝只跟踪自己展开的面板，按资源管理器进程、启动时间、窗口和隐藏事件核对。切换应用或点击外部时收起，避开正在操作的菜单。
@@ -253,7 +253,7 @@ $preview = .\scripts\Start-Preview.ps1 | Where-Object { $_ -is [System.Diagnosti
 应用内更新以当前可执行文件同目录的卸载程序识别安装版。免安装版也可检查更新，从发布页下载 ZIP 后手动覆盖原目录。两种版本使用同一默认个人数据目录。
 
 ```powershell
-pwsh -NoProfile -File .\installer\build.ps1 -Version 1.6.20
+pwsh -NoProfile -File .\installer\build.ps1 -Version 1.6.21
 ```
 
 完整打包选项（含小安装包与轻量框架依赖便携包）、安装卸载行为与第三方依赖详见 [安装包说明](INSTALLER.md) 与 [NOTICE](../NOTICE.md)。
