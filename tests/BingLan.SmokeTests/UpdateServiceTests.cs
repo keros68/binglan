@@ -1141,7 +1141,7 @@ internal static class UpdateServiceTests
                 return new HttpResponseMessage(HttpStatusCode.NotFound);
             }))
             {
-                PrimaryDownloadIdleTimeout = TimeSpan.FromMilliseconds(150)
+                DownloadIdleTimeout = TimeSpan.FromMilliseconds(150)
             };
             var timeoutFallbackPath = stallingMirrorDownload.DownloadAsync(asset, directory).GetAwaiter().GetResult();
             Check(File.ReadAllBytes(timeoutFallbackPath).SequenceEqual(InstallerBytes)
@@ -1162,6 +1162,166 @@ internal static class UpdateServiceTests
             }));
             ExpectFailure(() => evilRedirectService.DownloadAsync(asset, directory), "下载地址不受信任");
             Check(githubDownloadCalls == 0, "镜像遭遇不可信重定向时必须硬拒绝而非静默回退");
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, true);
+            }
+        }
+    }
+
+    internal static void TestRangeDownload()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), $"BingLan-download-{Guid.NewGuid():N}");
+        var mirror = new Uri("https://dl.binglan.win/releases/v0.8.6/BingLan-Setup-0.8.6.exe");
+        var github = new Uri("https://github.com/keros68/binglan/releases/download/v0.8.6/BingLan-Setup-0.8.6.exe");
+        var version = new Version(0, 8, 5);
+        var asset = new UpdateAsset("BingLan-Setup-0.8.6.exe", mirror, InstallerBytes.Length, Sha256Hex(InstallerBytes));
+        static HttpResponseMessage Slice(byte[] bytes, int first, int last)
+        {
+            var response = new HttpResponseMessage(HttpStatusCode.PartialContent)
+            {
+                Content = new ByteArrayContent(bytes, first, last - first + 1)
+            };
+            response.Content.Headers.ContentRange = new(first, last, bytes.Length);
+            return response;
+        }
+        static HttpResponseMessage Cut() => new(HttpStatusCode.OK)
+        {
+            Content = new StreamContent(new FailingReadStream(InstallerBytes[..4]))
+        };
+
+        try
+        {
+            var calls = 0;
+            var resume = new UpdateService(version, new StubHandler(request =>
+            {
+                if (++calls == 1)
+                {
+                    return Cut();
+                }
+                var range = request.Headers.Range?.Ranges.Single();
+                Check(range?.From == 4 && range.To == InstallerBytes.Length - 1, "只请求中断后缺少的字节");
+                if (calls == 2)
+                {
+                    var redirect = new HttpResponseMessage(HttpStatusCode.Found);
+                    redirect.Headers.Location = new Uri("https://release-assets.githubusercontent.com/setup");
+                    return redirect;
+                }
+                return Slice(InstallerBytes, 4, InstallerBytes.Length - 1);
+            }));
+            var path = resume.DownloadAsync(asset, directory).GetAwaiter().GetResult();
+            Check(calls == 3 && File.ReadAllBytes(path).SequenceEqual(InstallerBytes), "可信重定向保留续传范围");
+
+            calls = 0;
+            var wrongRange = new UpdateService(version, new StubHandler(_ =>
+                ++calls == 1 ? Cut() : Slice(InstallerBytes, 3, InstallerBytes.Length - 1)));
+            ExpectFailure(() => wrongRange.DownloadAsync(asset, directory), "下载的文件范围与发布信息不符");
+            Check(calls == 2 && !File.Exists(path), "错误范围不能拼接或残留安装包");
+
+            foreach (var corruptPrefix in new[] { false, true })
+            {
+                var primaryCalls = 0;
+                var backupCalls = 0;
+                var switchSource = new UpdateService(version, new StubHandler(request =>
+                {
+                    if (request.RequestUri == mirror)
+                    {
+                        if (++primaryCalls > 1)
+                        {
+                            return new HttpResponseMessage(HttpStatusCode.BadGateway);
+                        }
+                        return corruptPrefix ? new HttpResponseMessage(HttpStatusCode.OK)
+                        {
+                            Content = new StreamContent(new FailingReadStream("oops"u8.ToArray()))
+                        } : Cut();
+                    }
+                    Check(request.RequestUri == github, "仅按清单切换至可信备用地址");
+                    if (++backupCalls == 1)
+                    {
+                        Check(request.Headers.Range?.Ranges.Single().From == 4, "跨源续传保留已写入的字节");
+                        return Slice(InstallerBytes, 4, InstallerBytes.Length - 1);
+                    }
+                    Check(request.Headers.Range is null, "混合来源校验失败时不再拼接已下载的内容");
+                    return Bytes(InstallerBytes);
+                }));
+                path = switchSource.DownloadAsync(asset with { FallbackDownloadUrl = github }, directory)
+                    .GetAwaiter().GetResult();
+                Check(primaryCalls == 2 && backupCalls == (corruptPrefix ? 2 : 1)
+                    && File.ReadAllBytes(path).SequenceEqual(InstallerBytes), "跨源续传和损坏前缀的整包恢复均校验完整文件");
+            }
+
+            calls = 0;
+            var badRedirect = new UpdateService(version, new StubHandler(request =>
+            {
+                Check(request.RequestUri == mirror, "不可信跳转不能通过备用源继续");
+                if (++calls == 1)
+                {
+                    return Cut();
+                }
+                var redirect = new HttpResponseMessage(HttpStatusCode.Found);
+                redirect.Headers.Location = new Uri("https://untrusted.example.org/installer");
+                return redirect;
+            }));
+            ExpectFailure(() => badRedirect.DownloadAsync(asset with { FallbackDownloadUrl = github }, directory),
+                "下载地址不受信任");
+            Check(calls == 2 && !File.Exists(path), "续传地址不可信时停止并清理文件");
+
+            var stalled = new UpdateService(version, new AsyncStubHandler(async (_, ct) =>
+            {
+                await Task.Delay(Timeout.Infinite, ct);
+                return Bytes(InstallerBytes);
+            }))
+            {
+                DownloadIdleTimeout = TimeSpan.FromMilliseconds(150)
+            };
+            ExpectFailure(() => stalled.DownloadAsync(asset, directory), "下载连接超时，请稍后重试");
+            Check(!File.Exists(path), "单一下载源长时间无响应时应清理残留");
+
+            var bytes = new byte[8 * 1024 * 1024 + 1];
+            new Random(625).NextBytes(bytes);
+            var large = asset with { Size = bytes.Length, Sha256 = Sha256Hex(bytes), FallbackDownloadUrl = github };
+            var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            calls = 0;
+            var parallel = new UpdateService(version, new AsyncStubHandler(async (request, token) =>
+            {
+                var range = request.Headers.Range!.Ranges.Single();
+                Check(request.RequestUri == mirror, "分段成功时不访问备用源");
+                if (Interlocked.Increment(ref calls) == 2)
+                {
+                    ready.TrySetResult();
+                }
+                await ready.Task.WaitAsync(TimeSpan.FromSeconds(3), token);
+                return Slice(bytes, (int)range.From!.Value, (int)range.To!.Value);
+            }));
+            path = parallel.DownloadAsync(large, directory).GetAwaiter().GetResult();
+            Check(calls == 2 && File.ReadAllBytes(path).SequenceEqual(bytes), "大安装包仅并发两段，奇数长度无遗漏");
+
+            var fullRequests = 0;
+            var noRange = new UpdateService(version, new StubHandler(request =>
+            {
+                Check(request.RequestUri == mirror, "不支持分段的镜像可以直接整包下载");
+                if (request.Headers.Range is null)
+                {
+                    fullRequests++;
+                }
+                return Bytes(bytes);
+            }));
+            path = noRange.DownloadAsync(large, directory).GetAwaiter().GetResult();
+            Check(fullRequests == 1 && File.ReadAllBytes(path).SequenceEqual(bytes), "忽略 Range 的整包响应不会被重复拼接");
+
+            using var cancel = new CancellationTokenSource();
+            var cancelled = new UpdateService(version, new AsyncStubHandler(async (request, token) =>
+            {
+                Check(request.RequestUri == mirror, "主动取消不访问 GitHub");
+                cancel.Cancel();
+                await Task.Delay(Timeout.Infinite, token);
+                return Bytes(bytes);
+            }));
+            ExpectFailure(() => cancelled.DownloadAsync(large, directory, cancellationToken: cancel.Token), "下载已取消");
+            Check(!File.Exists(path), "取消后清理所有已下载的片段");
         }
         finally
         {

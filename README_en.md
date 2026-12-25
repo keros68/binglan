@@ -6,7 +6,7 @@
 
 **A messy desktop, tidy and good-looking in one click.** For Windows 11, free for personal use.
 
-[Website & Demo](https://binglan.win) · [Download v1.6.25](https://github.com/keros68/binglan/releases/tag/v1.6.25) · [User Guide (ZH)](docs/USER-GUIDE.md) · [Development (ZH)](docs/DEVELOPMENT.md) · [简体中文](README.md)
+[Website & Demo](https://binglan.win) · [Download v1.6.26](https://github.com/keros68/binglan/releases/tag/v1.6.26) · [User Guide (ZH)](docs/USER-GUIDE.md) · [Development (ZH)](docs/DEVELOPMENT.md) · [简体中文](README.md)
 
 </div>
 
@@ -50,11 +50,11 @@ The top bar and battery card hide Bluetooth devices that Windows reports as disc
 ## Download & quick start
 
 - **Website**: **[binglan.win](https://binglan.win)** (direct mirror downloads for installer and portable builds).
-- **GitHub Releases**: [v1.6.25](https://github.com/keros68/binglan/releases/tag/v1.6.25) · [Installer](https://github.com/keros68/binglan/releases/download/v1.6.25/BingLan-Setup-1.6.25.exe) · [Portable](https://github.com/keros68/binglan/releases/download/v1.6.25/BingLan-1.6.25-portable.zip) · [Online installer](https://github.com/keros68/binglan/releases/download/v1.6.25/BingLan-OnlineSetup-1.6.25.exe) · `SHA256SUMS.txt`
+- **GitHub Releases**: [v1.6.26](https://github.com/keros68/binglan/releases/tag/v1.6.26) · [Installer](https://github.com/keros68/binglan/releases/download/v1.6.26/BingLan-Setup-1.6.26.exe) · [Portable](https://github.com/keros68/binglan/releases/download/v1.6.26/BingLan-1.6.26-portable.zip) · [Online installer](https://github.com/keros68/binglan/releases/download/v1.6.26/BingLan-OnlineSetup-1.6.26.exe) · `SHA256SUMS.txt`
 
 1. **Install or extract**: the installer installs per-user without admin rights; the portable ZIP runs directly via `BingLan.exe`. Both bundle the .NET runtime and are not code-signed yet, so Windows prompts on first run. From 1.2.0 there is also a small online installer, `BingLan-OnlineSetup-x.y.z.exe` (no bundled .NET runtime): if the .NET 10 Desktop Runtime is missing, it downloads it from Microsoft and asks once for administrator rights to install it.
 2. **Configure**: on first launch, a short guide sets the desktop scheme, card material, and weather city; open Settings later from the tray icon or any card's right-click menu.
-3. **Update & uninstall**: installer builds support in-app updates and uninstall via Settings or the Start menu; portable builds update by exiting the app and extracting the new ZIP over the same folder. Data lives in `%LOCALAPPDATA%\BingLanWidgets`.
+3. **Update & uninstall**  In-app updates show the average download speed and let you cancel. After a brief interruption, BingLan tries to resume the download. Uninstall from Settings or the Start menu. For portable builds, exit the app and extract the new ZIP over the same folder. Data lives in `%LOCALAPPDATA%\BingLanWidgets`.
 
 Requires Windows 11 x64 (Windows 10 2004+ also runs, though taskbar styling is not yet verified on real Windows 10 hardware and Settings omits Mica).
 
@@ -72,7 +72,7 @@ Requires the .NET 10 SDK and PowerShell 7; packaging also needs Inno Setup 6 and
 ```powershell
 dotnet build .\BingLan.slnx -c Release
 dotnet run --project .\tests\BingLan.SmokeTests\BingLan.SmokeTests.csproj -c Release
-pwsh -NoProfile -File .\installer\build.ps1 -Version 1.6.25
+pwsh -NoProfile -File .\installer\build.ps1 -Version 1.6.26
 ```
 
 See [Development notes (Chinese)](docs/DEVELOPMENT.md) and [Installer guide (Chinese)](docs/INSTALLER.md) for details.

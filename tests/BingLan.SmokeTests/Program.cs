@@ -128,6 +128,7 @@ Run("更新发布信息解析与安全过滤", UpdateServiceTests.TestReleasePar
 Run("检查更新结果与请求内容（离线桩）", UpdateServiceTests.TestCheck);
 Run("更新后清理下载的安装包与旧安装日志", UpdateServiceTests.TestLeftoverCleanup);
 Run("更新安装包大小与 SHA-256 校验", UpdateServiceTests.TestVerifiedDownload);
+Run("镜像分段下载、中断续传与完整包回退", UpdateServiceTests.TestRangeDownload);
 Run("更新设置 v20 迁移与保存", UpdateServiceTests.TestStateMigration);
 Run("更新检查 302 发现零 API 调用与 HEAD 回退", UpdateServiceTests.TestRedirectDiscoverySkipsApiWhenUpToDate);
 Run("更新检查 API 403 限流走 SHA256SUMS 降级与安全校验", UpdateServiceTests.TestRateLimitedApiFallsBackToChecksumsAndReleasePage);

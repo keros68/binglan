@@ -67,7 +67,7 @@
 
   async function loadLatestRelease() {
     const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 5000);
+    const timer = window.setTimeout(() => controller.abort(), 8000);
     try {
       const res = await fetch(MIRROR_MANIFEST_URL, {
         cache: "no-cache",

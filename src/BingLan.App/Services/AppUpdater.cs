@@ -16,7 +16,6 @@ public sealed class AppUpdater : IDisposable
     // A failed automatic check is tried again on the next tick, so a network that was not
     // ready at logon does not postpone the check by a whole day.
     private static readonly TimeSpan TickInterval = TimeSpan.FromHours(1);
-    private static readonly TimeSpan DownloadTimeout = TimeSpan.FromMinutes(10);
 
     private readonly UpdateState _state;
     private readonly UpdateService _service;
@@ -31,6 +30,7 @@ public sealed class AppUpdater : IDisposable
     private DateTimeOffset? _retryAfterUtc;
     private bool _needsInstallerRetry;
     private Task? _cleanupTask;
+    private CancellationTokenSource? _download;
 
     public AppUpdater(
         UpdateState state,
@@ -71,6 +71,7 @@ public sealed class AppUpdater : IDisposable
     public bool IsInstalled { get; }
     public UpdateRelease? Available { get; private set; }
     public bool IsBusy { get; private set; }
+    public bool IsDownloading => IsBusy && _download is not null;
     public string Status { get; private set; } = string.Empty;
     public DateTimeOffset? RetryAfterUtc => _retryAfterUtc;
 
@@ -219,6 +220,8 @@ public sealed class AppUpdater : IDisposable
         }
     }
 
+    public void CancelDownload() => _download?.Cancel();
+
     /// <summary>
     /// Downloads and verifies the installer, starts it and exits the app; the installer
     /// stops any copy still running, puts the taskbar back and opens the new version.
@@ -231,14 +234,32 @@ public sealed class AppUpdater : IDisposable
         }
         IsBusy = true;
         var exited = false;
+        using var download = new CancellationTokenSource();
+        _download = download;
         try
         {
             Status = "正在下载新版本…";
             OnChanged();
 
+            var started = _time.GetTimestamp();
+            var previous = 0d;
             var progress = new Progress<double>(fraction =>
             {
-                Status = $"正在下载新版本… {fraction * 100:0}%";
+                if (!IsBusy || _download != download || download.IsCancellationRequested)
+                {
+                    return;
+                }
+                if (fraction < previous)
+                {
+                    started = _time.GetTimestamp();
+                }
+                previous = fraction;
+                var elapsed = _time.GetElapsedTime(started).TotalSeconds;
+                var speed = elapsed > 0 ? fraction * installer.Size / elapsed / 1024 : 0;
+                var rate = speed >= 1024 ? $"{speed / 1024:0.0} MiB/s" : $"{speed:0} KiB/s";
+                Status = fraction >= 1 ? "正在校验安装包…"
+                    : fraction == 0 ? "正在重新下载…"
+                    : $"正在下载 {fraction * 100:0}% · 平均 {rate}";
                 OnChanged();
             });
             string path;
@@ -248,12 +269,21 @@ public sealed class AppUpdater : IDisposable
                 {
                     try { await cleanup; } catch { }
                 }
-                using var timeout = new CancellationTokenSource(DownloadTimeout);
                 path = await _service.DownloadAsync(
                     installer,
                     UpdateDownloadDirectory,
                     progress,
-                    timeout.Token);
+                    download.Token);
+                download.Token.ThrowIfCancellationRequested();
+                _download = null;
+            }
+            catch (Exception exception) when (download.IsCancellationRequested
+                && exception is UpdateDownloadException or OperationCanceledException)
+            {
+                IsBusy = false;
+                Status = "已取消下载";
+                OnChanged();
+                return;
             }
             catch (UpdateDownloadException exception)
             {
@@ -332,6 +362,10 @@ public sealed class AppUpdater : IDisposable
         }
         finally
         {
+            if (_download == download)
+            {
+                _download = null;
+            }
             if (!exited && IsBusy)
             {
                 IsBusy = false;
@@ -381,7 +415,11 @@ public sealed class AppUpdater : IDisposable
         }
     }
 
-    public void Dispose() => _timer.Stop();
+    public void Dispose()
+    {
+        _timer.Stop();
+        CancelDownload();
+    }
 
     private void OnChanged() => Changed?.Invoke();
 }

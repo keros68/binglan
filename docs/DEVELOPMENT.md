@@ -259,10 +259,10 @@ $preview = .\scripts\Start-Preview.ps1 | Where-Object { $_ -is [System.Diagnosti
 
 ## 打包与发布
 
-应用内更新以当前可执行文件同目录的卸载程序识别安装版。免安装版也可检查更新，从发布页下载 ZIP 后手动覆盖原目录。两种版本使用同一默认个人数据目录。
+应用内更新以当前可执行文件同目录的卸载程序识别安装版。镜像安装包达到 8 MiB 时最多分成 8 段、两路并发下载。相同下载任务中可在短暂中断后续传，切换至 GitHub 时继续校验字节范围。下载界面显示平均速度并允许取消。免安装版也可检查更新，从发布页下载 ZIP 后手动覆盖原目录。两种版本使用同一默认个人数据目录。
 
 ```powershell
-pwsh -NoProfile -File .\installer\build.ps1 -Version 1.6.25
+pwsh -NoProfile -File .\installer\build.ps1 -Version 1.6.26
 ```
 
 完整打包选项（含小安装包与轻量框架依赖便携包）、安装卸载行为与第三方依赖详见 [安装包说明](INSTALLER.md) 与 [NOTICE](../NOTICE.md)。

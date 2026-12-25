@@ -60,7 +60,8 @@ public partial class SettingsWindow
             UpdateNotesText.Text = notes.Length > 0 ? notes : "这个版本没有附更新说明。";
             var installable = updater.IsInstalled && release.Installer is not null;
             InstallUpdateButton.Visibility = installable ? Visibility.Visible : Visibility.Collapsed;
-            InstallUpdateButton.IsEnabled = !updater.IsBusy;
+            InstallUpdateButton.Content = updater.IsDownloading ? "取消下载" : "下载并安装";
+            InstallUpdateButton.IsEnabled = !updater.IsBusy || updater.IsDownloading;
             OpenReleasePageButton.Content = updater.IsInstalled ? "查看发布页" : "获取免安装版";
             if (updater.IsInstalled)
             {
@@ -123,6 +124,11 @@ public partial class SettingsWindow
         }
         try
         {
+            if (updater.IsDownloading)
+            {
+                updater.CancelDownload();
+                return;
+            }
             await updater.DownloadAndInstallAsync();
         }
         catch (Exception exception)

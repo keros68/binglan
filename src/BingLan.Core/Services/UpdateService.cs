@@ -5,6 +5,7 @@ using System.Security.Authentication;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Microsoft.Win32.SafeHandles;
 
 namespace BingLan.Core.Services;
 
@@ -100,9 +101,11 @@ public sealed class UpdateService
     public const long MaximumInstallerBytes = 200L * 1024 * 1024;
 
     private static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(15);
-    private static readonly TimeSpan MaxMirrorTimeout = TimeSpan.FromSeconds(4);
+    private static readonly TimeSpan MaxMirrorTimeout = TimeSpan.FromSeconds(7);
+    private static readonly TimeSpan MaxOriginProbeTimeout = TimeSpan.FromSeconds(4);
+    private static readonly TimeSpan DownloadTimeout = TimeSpan.FromHours(1);
     private static readonly TimeSpan MaxTagApiTimeout = TimeSpan.FromSeconds(5);
-    private static readonly TimeSpan DefaultPrimaryDownloadIdleTimeout = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan DefaultDownloadIdleTimeout = TimeSpan.FromSeconds(30);
     public static readonly TimeSpan DefaultRateLimitCooldown = TimeSpan.FromMinutes(15);
     private static readonly TimeSpan DefaultPooledConnectionLifetime = TimeSpan.FromMinutes(15);
     private const long MaxValidUnixTimeSeconds = 253402300799L;
@@ -370,7 +373,7 @@ public sealed class UpdateService
         return new UpdateRelease(version, ReadString(root, "body")?.Trim() ?? string.Empty, page, installer);
     }
 
-    public TimeSpan PrimaryDownloadIdleTimeout { get; set; } = DefaultPrimaryDownloadIdleTimeout;
+    public TimeSpan DownloadIdleTimeout { get; set; } = DefaultDownloadIdleTimeout;
 
     public async Task<UpdateCheckResult> CheckAsync(
         CancellationToken cancellationToken = default,
@@ -437,182 +440,243 @@ public sealed class UpdateService
         {
             throw new UpdateDownloadException("下载地址不受信任");
         }
+        if (asset.Size is <= 0 or > MaximumInstallerBytes)
+        {
+            throw new UpdateDownloadException("下载的文件大小与发布信息不符");
+        }
 
-        var hasTrustedFallback = asset.FallbackDownloadUrl is { } configuredFallback
-            && IsTrustedDownloadUri(configuredFallback)
-            && configuredFallback != asset.DownloadUrl;
-        var primaryIdleTimeout = hasTrustedFallback && PrimaryDownloadIdleTimeout > TimeSpan.Zero
-            ? PrimaryDownloadIdleTimeout
-            : (TimeSpan?)null;
-
+        using var timeout = new CancellationTokenSource(DownloadTimeout, _time);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
+        var token = linked.Token;
+        var path = Path.Combine(directory, Path.GetFileName(asset.Name));
+        var created = false;
         try
         {
-            return await DownloadFromUriAsync(
-                    asset.DownloadUrl,
-                    asset,
-                    directory,
-                    progress,
-                    cancellationToken,
-                    primaryIdleTimeout)
-                .ConfigureAwait(false);
-        }
-        catch (UntrustedDownloadRedirectException)
-        {
-            throw new UpdateDownloadException("下载地址不受信任");
-        }
-        catch (UpdateDownloadException) when (!cancellationToken.IsCancellationRequested
-            && asset.FallbackDownloadUrl is { } fallbackUrl
-            && IsTrustedDownloadUri(fallbackUrl)
-            && fallbackUrl != asset.DownloadUrl)
-        {
-            progress?.Report(0);
-            try
-            {
-                return await DownloadFromUriAsync(
-                        fallbackUrl,
-                        asset,
-                        directory,
-                        progress,
-                        cancellationToken,
-                        idleTimeout: null)
-                    .ConfigureAwait(false);
-            }
-            catch (UntrustedDownloadRedirectException)
-            {
-                throw new UpdateDownloadException("下载地址不受信任");
-            }
-        }
-    }
-
-    private sealed class UntrustedDownloadRedirectException : Exception;
-
-    private async Task<string> DownloadFromUriAsync(
-        Uri downloadUri,
-        UpdateAsset asset,
-        string directory,
-        IProgress<double>? progress,
-        CancellationToken cancellationToken,
-        TimeSpan? idleTimeout)
-    {
-        string? path = null;
-        using var idleCts = idleTimeout is { } idle
-            ? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken)
-            : null;
-        if (idleCts is not null && idleTimeout is { } initialIdle)
-        {
-            idleCts.CancelAfter(initialIdle);
-        }
-        var effectiveToken = idleCts?.Token ?? cancellationToken;
-        try
-        {
-            if (!IsTrustedDownloadUri(downloadUri))
-            {
-                throw new UntrustedDownloadRedirectException();
-            }
-
+            token.ThrowIfCancellationRequested();
             Directory.CreateDirectory(directory);
-            path = Path.Combine(directory, Path.GetFileName(asset.Name));
+            await using var target = new FileStream(path, FileMode.Create, FileAccess.ReadWrite, FileShare.None,
+                bufferSize: 1, FileOptions.Asynchronous);
+            created = true;
+            var handle = target.SafeFileHandle;
 
-            var (trustedResponse, untrustedRedirect) = await SendWithTrustedRedirectsAsync(
-                HttpMethod.Get,
-                downloadUri,
-                effectiveToken).ConfigureAwait(false);
-            if (untrustedRedirect)
+            // 仅对自有镜像的大文件分段。两路共用待下载的区间，限制请求数和并发连接数。
+            var count = asset.DownloadUrl.Host.Equals(MirrorHost, StringComparison.OrdinalIgnoreCase)
+                ? (int)Math.Clamp(asset.Size / (4 * 1024 * 1024), 1, 8)
+                : 1;
+            var parts = Enumerable.Range(0, count)
+                .Select(i => new DownloadPart(asset.Size * i / count, asset.Size * (i + 1) / count))
+                .ToArray();
+            var progressLock = new Lock();
+            long received = 0;
+            var lastReport = _time.GetTimestamp();
+
+            void Report(int bytes)
             {
-                throw new UntrustedDownloadRedirectException();
-            }
-            if (trustedResponse is null)
-            {
-                throw new UpdateDownloadException("网络请求失败");
-            }
-            using var response = trustedResponse;
-            if (!response.IsSuccessStatusCode)
-            {
-                UpdateCheckResult failure;
-                try
+                lock (progressLock)
                 {
-                    failure = await BuildFailureFromResponseAsync(response, effectiveToken).ConfigureAwait(false);
+                    received += bytes;
+                    var now = _time.GetTimestamp();
+                    if (received == asset.Size || _time.GetElapsedTime(lastReport, now) >= TimeSpan.FromMilliseconds(300))
+                    {
+                        progress?.Report((double)received / asset.Size);
+                        lastReport = now;
+                    }
                 }
-                catch (IOException)
-                {
-                    throw new UpdateDownloadException("网络连接中断，请稍后重试");
-                }
-                throw new UpdateDownloadException(failure.ErrorMessage ?? "网络请求失败");
             }
 
-            Stream source;
-            try
+            void RestartAsSingleDownload()
             {
-                source = await response.Content.ReadAsStreamAsync(effectiveToken).ConfigureAwait(false);
-            }
-            catch (IOException)
-            {
-                throw new UpdateDownloadException("网络连接中断，请稍后重试");
+                target.SetLength(0);
+                parts = [new DownloadPart(0, asset.Size)];
+                received = 0;
+                progress?.Report(0);
             }
 
-            await using (source)
-            await using (var target = File.Create(path))
+            async Task DownloadFromAsync(Uri uri)
             {
-                using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-                var buffer = new byte[81920];
-                long total = 0;
+                var resumeAvailable = true;
+                var reusedOtherSource = received > 0;
                 while (true)
                 {
-                    if (idleCts is not null && idleTimeout is { } stepIdle)
-                    {
-                        idleCts.CancelAfter(stepIdle);
-                    }
-                    int read;
                     try
                     {
-                        read = await source.ReadAsync(buffer, effectiveToken).ConfigureAwait(false);
+                        await Parallel.ForEachAsync(parts.Where(part => part.Next < part.End),
+                            new ParallelOptions { MaxDegreeOfParallelism = 2, CancellationToken = token },
+                            (part, ct) => DownloadPartAsync(uri, asset.Size, part, handle, Report, ct))
+                            .ConfigureAwait(false);
                     }
-                    catch (IOException)
+                    catch (RangeNotSupportedException)
                     {
-                        throw new UpdateDownloadException("网络连接中断，请稍后重试");
+                        // 服务器忽略或拒绝 Range 时，所有写入均已停止，再按普通 GET 取整个文件。
+                        RestartAsSingleDownload();
+                        resumeAvailable = false;
+                        reusedOtherSource = false;
+                        continue;
                     }
-                    if (read <= 0)
+                    catch (UpdateDownloadException) when (resumeAvailable && received > 0 && received < asset.Size)
                     {
-                        break;
+                        token.ThrowIfCancellationRequested();
+                        resumeAvailable = false;
+                        continue;
                     }
-                    total += read;
-                    if (total > asset.Size)
+
+                    if (received != asset.Size || target.Length != asset.Size)
                     {
                         throw new UpdateDownloadException("下载的文件大小与发布信息不符");
                     }
-                    hash.AppendData(buffer, 0, read);
-                    await target.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
-                    progress?.Report((double)total / asset.Size);
-                }
-                if (total != asset.Size)
-                {
-                    throw new UpdateDownloadException("下载的文件大小与发布信息不符");
-                }
-                var actual = Convert.ToHexString(hash.GetHashAndReset());
-                if (!string.Equals(actual, asset.Sha256, StringComparison.OrdinalIgnoreCase))
-                {
-                    throw new UpdateDownloadException("下载的文件校验失败");
+                    target.Position = 0;
+                    var digest = await SHA256.HashDataAsync(target, token).ConfigureAwait(false);
+                    if (Convert.ToHexString(digest).Equals(asset.Sha256, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return;
+                    }
+                    if (!reusedOtherSource)
+                    {
+                        throw new UpdateDownloadException("下载的文件校验失败");
+                    }
+                    // 跨源续传时校验失败，无法判断哪一段有误，只从备用源重新取一次整包。
+                    RestartAsSingleDownload();
+                    reusedOtherSource = false;
                 }
             }
+
+            try
+            {
+                await DownloadFromAsync(asset.DownloadUrl).ConfigureAwait(false);
+            }
+            catch (UpdateDownloadException) when (!token.IsCancellationRequested
+                && asset.FallbackDownloadUrl is { } fallback
+                && IsTrustedDownloadUri(fallback) && fallback != asset.DownloadUrl)
+            {
+                if (received == 0 || received == asset.Size)
+                {
+                    RestartAsSingleDownload();
+                }
+                await DownloadFromAsync(fallback).ConfigureAwait(false);
+            }
+            token.ThrowIfCancellationRequested();
             return path;
         }
         catch (Exception exception)
         {
-            if (path is not null)
+            if (created)
             {
                 TryDelete(path);
             }
-            throw exception switch
+            if (exception is UntrustedDownloadRedirectException)
             {
-                UntrustedDownloadRedirectException => exception,
-                UpdateDownloadException => exception,
-                OperationCanceledException => new UpdateDownloadException("下载已取消或超时"),
-                HttpRequestException httpException => new UpdateDownloadException(
-                    ClassifyHttpRequestException(httpException).ErrorMessage ?? "网络请求失败"),
-                HttpIOException => new UpdateDownloadException("网络连接中断，请稍后重试"),
-                IOException or UnauthorizedAccessException => new UpdateDownloadException("无法保存下载的文件"),
-                _ => exception
-            };
+                throw new UpdateDownloadException("下载地址不受信任");
+            }
+            if (cancellationToken.IsCancellationRequested || timeout.IsCancellationRequested)
+            {
+                throw new UpdateDownloadException(cancellationToken.IsCancellationRequested ? "下载已取消" : "下载超时，请稍后重试");
+            }
+            if (exception is IOException or UnauthorizedAccessException)
+            {
+                throw new UpdateDownloadException("无法保存下载的文件");
+            }
+            throw;
+        }
+    }
+
+    private sealed class DownloadPart(long start, long end)
+    {
+        public long Next { get; set; } = start;
+        public long End { get; } = end;
+    }
+
+    private sealed class UntrustedDownloadRedirectException : Exception;
+    private sealed class RangeNotSupportedException : Exception;
+    private sealed class InstallerWriteException(IOException cause) : IOException("无法保存下载的文件", cause);
+
+    private async ValueTask DownloadPartAsync(
+        Uri uri,
+        long size,
+        DownloadPart part,
+        SafeFileHandle target,
+        Action<int> report,
+        CancellationToken cancellationToken)
+    {
+        using var idle = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var idleTimeout = DownloadIdleTimeout > TimeSpan.Zero ? DownloadIdleTimeout : Timeout.InfiniteTimeSpan;
+        idle.CancelAfter(idleTimeout);
+        var token = idle.Token;
+        try
+        {
+            var range = part.Next == 0 && part.End == size ? null : new RangeHeaderValue(part.Next, part.End - 1);
+            var (trusted, untrustedRedirect) = await SendWithTrustedRedirectsAsync(HttpMethod.Get, uri, token, range)
+                .ConfigureAwait(false);
+            if (untrustedRedirect)
+            {
+                throw new UntrustedDownloadRedirectException();
+            }
+            using var response = trusted ?? throw new UpdateDownloadException("网络请求失败");
+            if (range is not null && response.StatusCode is HttpStatusCode.OK or HttpStatusCode.RequestedRangeNotSatisfiable)
+            {
+                throw new RangeNotSupportedException();
+            }
+            if (!response.IsSuccessStatusCode)
+            {
+                var failure = await BuildFailureFromResponseAsync(response, token).ConfigureAwait(false);
+                throw new UpdateDownloadException(failure.ErrorMessage ?? "网络请求失败");
+            }
+            if (range is not null || response.StatusCode == HttpStatusCode.PartialContent)
+            {
+                var actual = response.Content.Headers.ContentRange;
+                if (response.StatusCode != HttpStatusCode.PartialContent || actual is null
+                    || !actual.Unit.Equals("bytes", StringComparison.OrdinalIgnoreCase)
+                    || actual.From != part.Next || actual.To != part.End - 1 || actual.Length != size)
+                {
+                    throw new UpdateDownloadException("下载的文件范围与发布信息不符");
+                }
+            }
+            if (response.Content.Headers.ContentLength is { } length && length != part.End - part.Next)
+            {
+                throw new UpdateDownloadException("下载的文件大小与发布信息不符");
+            }
+
+            await using var source = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
+            var buffer = new byte[81920];
+            while (true)
+            {
+                idle.CancelAfter(idleTimeout);
+                var read = await source.ReadAsync(buffer, token).ConfigureAwait(false);
+                if (read == 0)
+                {
+                    break;
+                }
+                if (read > part.End - part.Next)
+                {
+                    throw new UpdateDownloadException("下载的文件大小与发布信息不符");
+                }
+                try
+                {
+                    await RandomAccess.WriteAsync(target, buffer.AsMemory(0, read), part.Next, cancellationToken)
+                        .ConfigureAwait(false);
+                }
+                catch (IOException exception)
+                {
+                    throw new InstallerWriteException(exception);
+                }
+                part.Next += read;
+                report(read);
+            }
+            if (part.Next != part.End)
+            {
+                throw new UpdateDownloadException("下载的文件大小与发布信息不符");
+            }
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new UpdateDownloadException("下载连接超时，请稍后重试");
+        }
+        catch (HttpRequestException exception)
+        {
+            throw new UpdateDownloadException(ClassifyHttpRequestException(exception).ErrorMessage ?? "网络请求失败");
+        }
+        catch (IOException exception) when (exception is not InstallerWriteException)
+        {
+            throw new UpdateDownloadException("网络连接中断，请稍后重试");
         }
     }
 
@@ -620,7 +684,7 @@ public sealed class UpdateService
         CancellationToken callerToken,
         CancellationToken timeoutToken)
     {
-        var mirrorBudget = TimeSpan.FromTicks(Math.Min(MaxMirrorTimeout.Ticks, Math.Max(1, CheckTimeout.Ticks / 3)));
+        var mirrorBudget = TimeSpan.FromTicks(Math.Min(MaxMirrorTimeout.Ticks, Math.Max(1, CheckTimeout.Ticks / 2)));
         using var mirrorTimeout = CancellationTokenSource.CreateLinkedTokenSource(timeoutToken);
         mirrorTimeout.CancelAfter(mirrorBudget);
         var mirrorToken = mirrorTimeout.Token;
@@ -685,7 +749,7 @@ public sealed class UpdateService
         CancellationToken callerToken,
         CancellationToken timeoutToken)
     {
-        var probeBudget = TimeSpan.FromTicks(Math.Min(MaxMirrorTimeout.Ticks, Math.Max(1, CheckTimeout.Ticks / 3)));
+        var probeBudget = TimeSpan.FromTicks(Math.Min(MaxOriginProbeTimeout.Ticks, Math.Max(1, CheckTimeout.Ticks / 3)));
         using var probeTimeout = CancellationTokenSource.CreateLinkedTokenSource(timeoutToken);
         probeTimeout.CancelAfter(probeBudget);
 
@@ -988,7 +1052,8 @@ public sealed class UpdateService
     private async Task<(HttpResponseMessage? Response, bool UntrustedRedirect)> SendWithTrustedRedirectsAsync(
         HttpMethod method,
         Uri initialUri,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        RangeHeaderValue? range = null)
     {
         var currentUri = initialUri;
         for (var hop = 0; hop <= MaxTrustedRedirects; hop++)
@@ -999,6 +1064,7 @@ public sealed class UpdateService
             }
 
             using var request = new HttpRequestMessage(method, currentUri);
+            request.Headers.Range = range;
             var response = await _noRedirectClient
                 .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
                 .ConfigureAwait(false);

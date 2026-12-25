@@ -805,6 +805,25 @@ internal static class SettingsWindowTests
             }
             Assert(Require<TextBlock>(window, "UpdateStatusText").Text.Contains("9.9.9"), "状态写明新版本");
             Assert(updateState.LastCheckedAt is not null, "成功检查后记录时间");
+            if (isInstalled)
+            {
+                var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                stub.Behavior = async (_, token) =>
+                {
+                    started.TrySetResult();
+                    await Task.Delay(Timeout.Infinite, token);
+                    return new HttpResponseMessage(HttpStatusCode.OK);
+                };
+                var button = Require<Button>(window, "InstallUpdateButton");
+                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                PumpUntil(() => started.Task.IsCompleted, TimeSpan.FromSeconds(5), "开始下载");
+                Assert(updater.IsDownloading && button.IsEnabled && button.Content as string == "取消下载",
+                    "下载期间可用同一按钮取消下载");
+                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                PumpUntil(() => !updater.IsBusy, TimeSpan.FromSeconds(5), "等待取消下载");
+                Assert(!updater.IsDownloading && updater.Status == "已取消下载"
+                    && button.IsEnabled && button.Content as string == "下载并安装", "取消后可以重新下载安装");
+            }
         }
         finally
         {
