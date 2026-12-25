@@ -6,7 +6,7 @@
 
 **乱桌面，一键变整洁好看。** Windows 11 桌面整理与美化，个人使用免费。
 
-[官方网站与演示](https://binglan.win) · [下载 v1.6.23](https://github.com/keros68/binglan/releases/tag/v1.6.23) · [使用说明](docs/USER-GUIDE.md) · [开发说明](docs/DEVELOPMENT.md) · [English](README_en.md)
+[官方网站与演示](https://binglan.win) · [下载 v1.6.24](https://github.com/keros68/binglan/releases/tag/v1.6.24) · [使用说明](docs/USER-GUIDE.md) · [开发说明](docs/DEVELOPMENT.md) · [English](README_en.md)
 
 </div>
 
@@ -53,12 +53,12 @@
 
 满宽顶栏的文字与图标默认随背景明暗自动换色。可在「顶部信息条 → 外观与高度 → 文字与图标颜色」选择「固定白色」或「固定深色」。
 
-满宽顶栏智能隐藏时，会为重叠窗口的最小化、最大化和关闭按钮留出位置。全屏游戏或视频默认自动开启免打扰，退出全屏后恢复。可在「通用设置」关闭自动开启，或为窗口化游戏手动开启免打扰。
+满宽顶栏选择「始终显示」后，电脑唤醒或显示器切换时会自动检查并尝试恢复预留空间。选择「智能隐藏」时，会为重叠窗口的最小化、最大化和关闭按钮留出位置。全屏游戏或视频默认自动开启免打扰，退出全屏后恢复。可在「通用设置」关闭自动开启，或为窗口化游戏手动开启免打扰。
 
 ## 下载与快速开始
 
 - **推荐**：打开官网 **[binglan.win](https://binglan.win)** 获取加速直连下载（含安装版、免安装版与夸克网盘）。
-- **GitHub Releases**：[v1.6.23 发布页](https://github.com/keros68/binglan/releases/tag/v1.6.23) · [安装版](https://github.com/keros68/binglan/releases/download/v1.6.23/BingLan-Setup-1.6.23.exe) · [免安装版](https://github.com/keros68/binglan/releases/download/v1.6.23/BingLan-1.6.23-portable.zip) · [小安装包](https://github.com/keros68/binglan/releases/download/v1.6.23/BingLan-OnlineSetup-1.6.23.exe) · `SHA256SUMS.txt`
+- **GitHub Releases**：[v1.6.24 发布页](https://github.com/keros68/binglan/releases/tag/v1.6.24) · [安装版](https://github.com/keros68/binglan/releases/download/v1.6.24/BingLan-Setup-1.6.24.exe) · [免安装版](https://github.com/keros68/binglan/releases/download/v1.6.24/BingLan-1.6.24-portable.zip) · [小安装包](https://github.com/keros68/binglan/releases/download/v1.6.24/BingLan-OnlineSetup-1.6.24.exe) · `SHA256SUMS.txt`
 
 1. **安装或解压**：安装版按当前用户安装，无需管理员权限；免安装版解压后运行 `BingLan.exe`。两者均自带 .NET 运行时，尚未加入代码签名，首次运行需按 Windows 提示放行。从 1.2.0 起另有小安装包 `BingLan-OnlineSetup-x.y.z.exe`（不含 .NET 运行时）：电脑缺少 .NET 10 桌面运行库时会从微软下载，并请求一次管理员权限安装。
 2. **首次设置**：按引导选择桌面方案、卡片材质和天气城市。首次引导保留 Windows 中已有的开机启动选择。没有权限修改时仍可完成引导。可从托盘图标或卡片右键菜单打开设置，在「通用设置 → 常规」重试或重新运行引导。
@@ -81,7 +81,7 @@
 ```powershell
 dotnet build .\BingLan.slnx -c Release
 dotnet run --project .\tests\BingLan.SmokeTests\BingLan.SmokeTests.csproj -c Release
-pwsh -NoProfile -File .\installer\build.ps1 -Version 1.6.23
+pwsh -NoProfile -File .\installer\build.ps1 -Version 1.6.24
 ```
 
 架构说明与测试命令见 [开发说明](docs/DEVELOPMENT.md)，打包选项见 [安装包说明](docs/INSTALLER.md)。

@@ -17,6 +17,17 @@ public sealed partial class TopBarWindow
         bool Maximized, bool SameScreen, bool Topmost, string Reason)? _lastTopGap;
     private long _nextTopGapTrace;
 
+    private void OnForegroundTick()
+    {
+        if (_closing || _sessionLocked) return;
+        if (_reservationRecovery.TryBeginCheck(Environment.TickCount64)
+            && (!RequestsReservation || _appBar?.TryRecoverReservation() == true))
+        {
+            _reservationRecovery.Reset();
+        }
+        UpdateForForeground();
+    }
+
     private void UpdateForForeground()
     {
         CloseFlyoutOnOutsideClick();

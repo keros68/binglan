@@ -32,6 +32,7 @@ public static class TopBarTests
         TestModuleRules();
         TestCapsuleSummary();
         TestRevealZoneAndTopEdge();
+        TestReservationRecovery();
         TestThemeTopBarFields();
         TestModuleOrderAndMigration();
         TestTopBarInkModes();
@@ -39,6 +40,30 @@ public static class TopBarTests
         TestScheduledShutdownRules();
         TestTrayAttentionMatchRules();
         TestTrayAccessibleFilterRules();
+    }
+
+    private static void TestReservationRecovery()
+    {
+        var recovery = new TopBarReservationRecovery();
+        Assert(!recovery.TryBeginCheck(0), "正常运行时不应轮询工作区");
+        recovery.Restart(100);
+        recovery.Restart(500);
+        Assert(!recovery.TryBeginCheck(1999) && recovery.TryBeginCheck(2000),
+            "连续唤醒和显示变化应在最后一次通知后等待工作区稳定");
+        recovery.Schedule(2100);
+        Assert(!recovery.TryBeginCheck(5099) && recovery.TryBeginCheck(5100),
+            "短重试用尽后应延长等待，不能重新获得整轮重试");
+        recovery.Schedule(5200);
+        Assert(!recovery.TryBeginCheck(11199) && recovery.TryBeginCheck(11200),
+            "显示器分批恢复时允许第三次检查");
+        recovery.Schedule(11300);
+        Assert(!recovery.TryBeginCheck(100000), "预留持续失败时停止恢复，保留智能隐藏");
+        recovery.Restart(100000);
+        Assert(recovery.TryBeginCheck(101500), "新的唤醒应能重新启动恢复");
+        recovery.Reset();
+        Assert(!recovery.TryBeginCheck(120000), "恢复成功或用户切回智能隐藏后应取消待处理检查");
+        recovery.Schedule(120000);
+        Assert(recovery.TryBeginCheck(121500), "仅收到预留失败通知时也应有一次恢复机会");
     }
 
     private static void TestAppMenuButton()

@@ -468,6 +468,75 @@ internal static class TopBarWindowTests
         }
     }
 
+    internal static void RecoverReservationAfterFallback(Action<Window> show, Action pump)
+    {
+        var monitor = MonitorCatalog.GetAll().FirstOrDefault(screen => screen.Bounds.Top == screen.WorkingArea.Top)
+            ?? throw new InvalidOperationException("测试需要一块顶边未被预留的显示器");
+        var state = BarState();
+        state.VisibilityMode = TopBarVisibilityMode.ReserveTopEdge;
+        using var sampler = new WindowsPerformanceSamplingService();
+        var target = new SurfaceMonitorSelection(monitor.DeviceName, monitor, null);
+        var bar = new TopBarWindow(state, new DesktopStyleState(), new FakeEnvironment(), sampler,
+            screenTarget: target, ownsGlobalEvents: false);
+        var probe = new Window { Width = 480, Height = 320, ShowInTaskbar = false };
+        using var release = new ManualResetEventSlim();
+        try
+        {
+            show(bar);
+            Assert(WaitUntil(pump, () => bar.GetReservedBottomForMonitor(monitor) is not null), "顶栏应先实际预留顶边");
+            var original = bar.GetReservedBottomForMonitor(monitor)!.Value;
+            show(probe);
+            var handle = new WindowInteropHelper(probe).Handle;
+            Assert(NativeMethods.SetWindowPos(handle, 0, monitor.Bounds.Left + 60, original + 60, 480, 320,
+                NativeMethods.SwpNoZOrder | NativeMethods.SwpNoActivate), "测试窗口应在顶栏所在屏幕");
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            var controller = (TopBarAppBarController)typeof(TopBarWindow).GetField("_appBar", flags)!.GetValue(bar)!;
+            var shell = (AppBarCallGate)typeof(AppBarController).GetField("_shell", flags)!.GetValue(controller)!;
+            var fellBack = false;
+            controller.ReservationFallbackTriggered += () => fellBack = true;
+
+            // Hold only this bar's call gate until its short retries have expired. Explorer
+            // still owns the real strip, and the queued ABM_REMOVE must finish before reuse.
+            Assert(shell.WaitUntilIdle(TimeSpan.FromSeconds(1)), "等待顶栏上一次 Shell 调用结束");
+            Assert(!shell.TryInvoke(() => release.Wait(TimeSpan.FromSeconds(15)), TimeSpan.Zero, out _),
+                "模拟唤醒时的 Shell 调用延迟");
+            bar.ApplyState();
+            Assert(WaitUntil(pump, () => fellBack && !controller.IsReserved), "连续预留失败后应先退回智能隐藏");
+            release.Set();
+            Assert(shell.WaitUntilIdle(TimeSpan.FromSeconds(2)), "临时释放必须能完成");
+            Assert(WaitUntil(pump, () => MonitorCatalog.GetLiveWorkingArea(monitor).Top == monitor.Bounds.Top),
+                "旧预留应先释放");
+            probe.WindowState = WindowState.Maximized;
+            Assert(WaitUntil(pump, () => DockNativeMethods.IsZoomed(handle) && FrameTop() < original - TopBarReserveRules.SeamTolerancePixels),
+                "测试窗口最大化后应先占用原顶栏位置");
+            Assert(WaitUntil(pump, () => bar.GetReservedBottomForMonitor(monitor) == original
+                    && MonitorCatalog.GetLiveWorkingArea(monitor).Top == original && bar.IsVisible
+                    && DockNativeMethods.IsZoomed(handle) && Math.Abs(FrameTop() - original) <= TopBarReserveRules.SeamTolerancePixels),
+                "无需重新设置，顶栏应恢复原高度，最大化窗口应自动让出顶边");
+            Assert(state.VisibilityMode == TopBarVisibilityMode.ReserveTopEdge, "恢复过程不得更改用户的显示方式");
+
+            state.VisibilityMode = TopBarVisibilityMode.SmartHide;
+            bar.ApplyState();
+            Assert(WaitUntil(pump, () => !controller.IsReserved
+                    && MonitorCatalog.GetLiveWorkingArea(monitor).Top == monitor.Bounds.Top),
+                "切换为智能隐藏应完整释放恢复后的预留");
+
+            int FrameTop()
+            {
+                Assert(DockNativeMethods.DwmGetWindowAttribute(handle, DockNativeMethods.DwmwaExtendedFrameBounds,
+                    out DockNativeMethods.NativeRect frame, Marshal.SizeOf<DockNativeMethods.NativeRect>()) == 0,
+                    "无法读取最大化窗口的可见边界");
+                return frame.Top;
+            }
+        }
+        finally
+        {
+            release.Set();
+            probe.Close();
+            bar.Close();
+        }
+    }
+
     internal static void Run(Action pump)
     {
         Assert(DockNativeMethods.GetCursorPos(out var previousCursor), "无法读取测试前的鼠标位置");

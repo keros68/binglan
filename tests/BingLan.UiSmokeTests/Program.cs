@@ -447,6 +447,7 @@ internal static class Program
         Run("界面卡顿写入本地日志：卡住时的任务与恢复时长", () => UiDiagnosticsTests.Run(Pump, PumpUntil), failures);
         Run("Dock 最大化状态钩子的过滤与即时通知", () => MaximizeStateWatcherTests.Run(ShowAndPump, Pump, PumpUntil), failures);
         Run("顶端信息条的窗口样式、模块与点击深链", () => TopBarWindowTests.Run(Pump), failures);
+        Run("顶栏预留失败后自动恢复工作区", () => TopBarWindowTests.RecoverReservationAfterFallback(ShowAndPump, Pump), failures);
         Run("顶栏各模块在不同高度下垂直对齐", TopBarWindowTests.ModulesShareOneCenterLine, failures);
         Run("顶栏搜索重新激活后忽略排队的失焦关闭", () => TopBarWindowTests.SearchPopupIgnoresStaleDeactivation(Pump), failures);
         Run("Explorer 图标查询超时不积压重复调用", BugFixRegressionTests.TestDesktopVisibilityTimeoutKeepsShellSerialized, failures);

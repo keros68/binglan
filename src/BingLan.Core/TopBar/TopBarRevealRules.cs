@@ -157,6 +157,39 @@ public sealed class TopBarCaptionInteraction
     }
 }
 
+/// <summary>Bounded checks while Explorer and the monitors settle after a layout change.</summary>
+public sealed class TopBarReservationRecovery
+{
+    private static ReadOnlySpan<int> DelaysMs => [1500, 3000, 6000];
+    private int _attempt;
+    private long? _nextCheck;
+
+    public void Reset()
+    {
+        _attempt = 0;
+        _nextCheck = null;
+    }
+
+    public void Restart(long now)
+    {
+        Reset();
+        Schedule(now);
+    }
+
+    // A failed check may itself trigger another fallback. Only a new system event
+    // or a confirmed reservation can replenish the attempts.
+    public void Schedule(long now) =>
+        _nextCheck = _attempt < DelaysMs.Length ? now + DelaysMs[_attempt] : null;
+
+    public bool TryBeginCheck(long now)
+    {
+        if (_nextCheck is not { } due || now < due) return false;
+        _attempt++;
+        Schedule(now);
+        return true;
+    }
+}
+
 /// <summary>
 /// Whether the top edge is free to reserve, including a separately confirmed native taskbar.
 /// </summary>

@@ -13,7 +13,14 @@ public sealed partial class TopBarWindow
 {
     private nint OnCompositionMessage(nint hwnd, int message, nint wParam, nint lParam, ref bool handled)
     {
-        if (message == NativeMethods.WmDwmCompositionChanged)
+        // Each bar receives its own broadcasts, including those on secondary
+        // screens that do not own the shared SystemEvents subscription.
+        if (message is DockNativeMethods.WmDisplayChange or DockNativeMethods.WmDpiChanged
+            || (message == TaskbarNativeMethods.WmPowerBroadcast && wParam == TaskbarNativeMethods.PbtApmResumeAutomatic))
+        {
+            if (RequestsReservation) _reservationRecovery.Restart(Environment.TickCount64);
+        }
+        else if (message == NativeMethods.WmDwmCompositionChanged)
         {
             Dispatcher.BeginInvoke(DispatcherPriority.Background, ReapplyAcrylicAfterEnvironmentChange);
         }
@@ -233,6 +240,7 @@ public sealed partial class TopBarWindow
             _clockTimer.Stop();
             return;
         }
+        if (RequestsReservation) _reservationRecovery.Restart(Environment.TickCount64);
         _foregroundTimer.Start();
         _ambientTimer.Start();
         RefreshClock();

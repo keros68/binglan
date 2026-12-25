@@ -256,6 +256,8 @@ public sealed partial class TopBarWindow : Window
     private bool _ownsGlobalEvents;
     private double BarHeight => _screenTarget?.Preferences?.TopBarHeight ?? _state.Height;
     private TopBarVisibilityMode VisibilityMode => _screenTarget?.Preferences?.TopBarVisibilityMode ?? _state.VisibilityMode;
+    private bool RequestsReservation => !IsCapsule && VisibilityMode == TopBarVisibilityMode.ReserveTopEdge;
+    private readonly TopBarReservationRecovery _reservationRecovery = new();
     private readonly StackPanel _attentionPanel = new()
     {
         Orientation = System.Windows.Controls.Orientation.Horizontal
@@ -417,7 +419,7 @@ public sealed partial class TopBarWindow : Window
         _foregroundTimer = new DispatcherTimer(
             FullScreenCheckInterval,
             DispatcherPriority.Background,
-            (_, _) => UpdateForForeground(),
+            (_, _) => OnForegroundTick(),
             Dispatcher);
         _ambientTimer = new DispatcherTimer(
             TimeSpan.FromSeconds(5),
@@ -536,9 +538,9 @@ public sealed partial class TopBarWindow : Window
         // The top edge is taken (a taskbar moved to the top on Windows 10): behave as
         // smart-hide instead of fighting over the space. A bar that already holds the
         // edge keeps it — its own reservation is not a foreign occupier.
-        var requestsReservation = !IsCapsule && VisibilityMode == TopBarVisibilityMode.ReserveTopEdge;
-        var reserve = _state.ShowAtBottom ? requestsReservation : TopBarReserveRules.ShouldReserve(
-            requestsReservation,
+        if (!RequestsReservation) _reservationRecovery.Reset();
+        var reserve = _state.ShowAtBottom ? RequestsReservation : TopBarReserveRules.ShouldReserve(
+            RequestsReservation,
             _appBar is { IsReserved: true, Edge: DockEdge.Top },
             _monitor.Bounds,
             MonitorCatalog.GetLiveWorkingArea(_monitor),
@@ -671,7 +673,12 @@ public sealed partial class TopBarWindow : Window
         _appBar.EnvironmentChanged += OnEnvironmentChanged;
         _appBar.ExplorerNotified += () => ExplorerNotified?.Invoke();
         _appBar.ExplorerRestarted += OnExplorerRestarted;
-        _appBar.ReservationFallbackTriggered += UpdateForForeground;
+        _appBar.ReservationFallbackTriggered += () =>
+        {
+            if (_closing || !RequestsReservation) return;
+            _reservationRecovery.Schedule(Environment.TickCount64);
+            UpdateForForeground();
+        };
         SubscribeInputMethodChanges();
         _maximizeWatcher.Start();
         ApplyState();

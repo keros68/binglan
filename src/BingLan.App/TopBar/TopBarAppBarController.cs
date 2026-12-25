@@ -87,6 +87,25 @@ internal sealed class TopBarAppBarController : AppBarController
         Position();
     }
 
+    internal bool TryRecoverReservation()
+    {
+        if (_disposed || _positioning || _shellProbePending || _transientRecovering || _monitor is null)
+            return false;
+        if (HasLiveReservation()) return true;
+
+        // Re-resolve the screen and check the edge through the same path as a
+        // settings change. A stale gap can still belong to another AppBar.
+        _reserveFallbackLatched = false;
+        _workAreaCheck.Reset();
+        NotifyEnvironmentChanged();
+        return HasLiveReservation();
+    }
+
+    private bool HasLiveReservation() =>
+        IsReserved && _setPositionApplied && !_transientRecovering && _monitor is { } monitor
+        && MonitorCatalog.TryGetAreas(monitor.MonitorHandle) is { } live && live.Bounds == monitor.Bounds
+        && TopBarReserveRules.IsWorkAreaReserved(live.WorkingArea, _reservedStrip, _edge);
+
     internal bool RefreshBottomDockOffset()
     {
         if (_edge == DockEdge.Bottom && !_reservation.IsRegistered && _monitor is { } monitor
