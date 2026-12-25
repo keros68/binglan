@@ -174,6 +174,24 @@ internal static class Step3IntegrationTests
             var defaults = store.Load();
             Assert(TopBarRules.ArrangeOrder(defaults.TopBar).Right[1] == TopBarModuleKind.AppMenu,
                 "默认右栏隐藏的模块也占用旧菜单位置");
+            File.WriteAllText(store.StatePath, """
+                {
+                  "SchemaVersion": 89,
+                  "TopBar": { "LeftOrder": [0, 7, 1, 2, 13], "AppMenuSide": 0, "AppMenuIndex": 2 },
+                  "BeforeAuthorLook": { "Look": { "TopBar": {
+                    "LeftOrder": [1, 13, 8, 0, 2], "RightOrder": [5, 6], "SearchPlacement": 1
+                  } } }
+                }
+                """);
+            var applied = store.Load();
+            Assert(TopBarRules.ArrangeOrder(applied.TopBar).Left[2] == TopBarModuleKind.AppMenu,
+                "作者同款布局中播放模块在菜单之后，菜单应保持原位");
+            store.Save(applied);
+            var undo = store.Load();
+            AuthorLookRules.Undo(undo);
+            Assert(TopBarRules.ArrangeOrder(undo.TopBar).Left.Take(3).SequenceEqual(
+                [TopBarModuleKind.Weather, TopBarModuleKind.AppMenu, TopBarModuleKind.Clock]),
+                "撤销作者同款后应按个人布局把菜单恢复在天气和时钟之间");
         }
         finally
         {

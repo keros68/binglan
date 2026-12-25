@@ -1691,13 +1691,36 @@ public sealed class LocalStateStore
         if (bar.AppMenuIndex is int menuIndex && menuIndex > 0)
         {
             var right = bar.AppMenuSide == TopBarModuleSide.Right;
-            var order = right ? bar.RightOrder : bar.LeftOrder;
-            var defaultOrder = bar.LeftOrder is null && bar.RightOrder is null;
-            var sideSearch = TopBarRules.EffectiveSearchPlacement(bar) == TopBarSearchPlacement.SideIcon;
-            if ((defaultOrder && right) || (order is not null && order
-                .Where(kind => sideSearch || kind != TopBarModuleKind.Search)
-                .Take(menuIndex).Contains(TopBarRules.LegacyPlaybackModule)))
-                bar.AppMenuIndex = menuIndex - 1;
+            int AdjustedIndex(TopBarState layout)
+            {
+                var order = right ? layout.RightOrder : layout.LeftOrder;
+                var defaultOrder = layout.LeftOrder is null && layout.RightOrder is null;
+                var sideSearch = TopBarRules.EffectiveSearchPlacement(layout) == TopBarSearchPlacement.SideIcon;
+                var beforeMenu = (defaultOrder && right) || (order is not null && order
+                    .Where(kind => sideSearch || kind != TopBarModuleKind.Search)
+                    .Take(menuIndex).Contains(TopBarRules.LegacyPlaybackModule));
+                return beforeMenu ? menuIndex - 1 : menuIndex;
+            }
+
+            bar.AppMenuIndex = AdjustedIndex(bar);
+            // Both layouts share a local menu slot, but the retired module can
+            // precede the menu in only one of them. Undo writes this snapshot in place.
+            if (state.BeforeAuthorLook?.Look?.TopBar is { } saved)
+            {
+                try
+                {
+                    if (saved.Deserialize<TopBarState>() is { } previous)
+                    {
+                        var index = AdjustedIndex(previous);
+                        if (index != bar.AppMenuIndex)
+                            saved[nameof(TopBarState.AppMenuIndex)] = index;
+                    }
+                }
+                catch (JsonException)
+                {
+                    // A malformed optional snapshot must not prevent loading the active desktop.
+                }
+            }
         }
 
         RemoveKeys(state.Dock.ExtensionData, "ShowMusicWidget");
