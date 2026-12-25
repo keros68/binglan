@@ -1,3 +1,4 @@
+using System.Windows.Threading;
 using static BingLan.InformationTests.TestSupport;
 
 namespace BingLan.InformationTests;
@@ -75,7 +76,10 @@ internal static class Program
         Run("统一设置搜索选择与保存", SettingsWindowTests.SearchSelectAndSave, failures);
         Run("三套布局预设与组件开关可应用", SettingsWindowTests.ApplyPresetAndComponents, failures);
         Run("统一设置卡片尺寸应用到已显示窗口", SettingsWindowTests.ComponentSizeAppliesToShownWindow, failures);
-        Run("安装版通用页提供安装更新", () => SettingsWindowTests.UpdatePageShowsFoundRelease(isInstalled: true), failures);
+        // 测试通过 Pump 手动驱动消息循环。异步更新按钮与进度通知需要和 Application.Run 相同的调度上下文。
+        var previousContext = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
+        Run("安装版通用页提供安装更新并可取消下载", () => SettingsWindowTests.UpdatePageShowsFoundRelease(isInstalled: true), failures);
         Run("新版启动完成后确认安装", UpdateStartupConfirmationTests.ConfirmsOnlyAfterStartupTaskCompletes, failures);
         Run("新版启动失败时保留恢复副本", UpdateStartupConfirmationTests.FailedStartupDoesNotConfirm, failures);
         Run("免安装版通用页提供 ZIP 更新入口", () => SettingsWindowTests.UpdatePageShowsFoundRelease(isInstalled: false), failures);
@@ -83,6 +87,7 @@ internal static class Program
         Run("检查与下载未预期异常复位忙状态并通知界面", AppUpdaterTests.UnexpectedExceptionsResetBusyAndNotifyChanged, failures);
         Run("Changed 与异步退出回调抛出时仍复位更新忙状态", AppUpdaterTests.ChangedAndExitAppExceptionsStillResetBusy, failures);
         Run("降级仅得发布页且命中限流时冷却后自动重试补全安装包", AppUpdaterTests.PartialReleaseWithRateLimitedFallbackRetriesInstallerAfterCooldown, failures);
+        SynchronizationContext.SetSynchronizationContext(previousContext);
         Run("卸载入口只在安装版显示", SettingsWindowTests.UninstallEntryFollowsInstallation, failures);
         Run("游戏模式自动开关与当前状态分别显示", SettingsWindowTests.GameModeSettings, failures);
         Run("顶端信息条设置页开关与写入", SettingsWindowTests.TopBarSettingsPage, failures);
