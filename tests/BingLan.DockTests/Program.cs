@@ -126,7 +126,7 @@ Run("Dock 托盘闭环唤醒防连点自取消：覆盖双开微信、启动器�
 Run("Steam 跨模块归属一致性：SameApp、先隐藏后固定、隐藏过滤与后台运行小点", TestSteamCrossModuleConsistency);
 Run("Dock 悬停预览高 DPI 最小化标题栏存根阈值过滤", TestDockPreviewHighDpiMinimizedStubThreshold);
 Run("Dock 后台进程扫描退避规则：无变化递增至 10 秒，有活动立即回落 2 秒", TestDockBackgroundScanBackoffRules);
-Run("Dock 控制中心磁贴：默认 8 项、增删排序与上限、未知项丢弃", TestDockControlCenterTiles);
+Run("Dock 控制中心磁贴：默认 7 项、可选通知中心、增删排序与上限、未知项丢弃", TestDockControlCenterTiles);
 Run("Dock 小组件：占格、音乐收起延迟、歌名与时间文字", TestDockWidgets);
 Run("游戏防误触：工作区覆盖需核验游戏身份，Dock 刚弹出时不接点击", TestGameGuards);
 
@@ -6076,7 +6076,7 @@ static void TestDockControlCenterTiles()
     var dock = new DockState();
     AssertEqual("wifi,bluetooth,volume,shutdown-timer", string.Join(",", DockControlCenterRules.EffectiveLarge(dock)), "默认大磁贴");
     AssertEqual("screenshot,projection,show-desktop", string.Join(",", DockControlCenterRules.EffectiveSmall(dock)), "默认小按钮");
-    AssertEqual("microphone,dnd,lock,touch-keyboard", string.Join(",", DockControlCenterRules.Available(dock)), "候选只剩未加入的 4 项");
+    AssertEqual("microphone,dnd,lock,touch-keyboard,notification-center", string.Join(",", DockControlCenterRules.Available(dock)), "通知中心默认仅列为候选");
     DockControlCenterRules.Normalize(dock);
     Assert(dock.ControlCenterLargeTiles is null && dock.ControlCenterSmallTiles is null, "没改过的布局保持默认，不写入配置");
 
@@ -6098,6 +6098,13 @@ static void TestDockControlCenterTiles()
     DockControlCenterRules.Normalize(saved);
     AssertEqual("wifi,dnd,lock,screenshot", string.Join(",", saved.ControlCenterLargeTiles!), "未知项、已删除的热点和重复项丢弃，大磁贴最多 4 个");
     AssertEqual("projection", string.Join(",", saved.ControlCenterSmallTiles!), "已在大磁贴里的不再出现在小按钮");
+    const string notifications = "notification-center";
+    Assert(DockControlCenterRules.Add(saved, notifications)
+        && DockControlCenterRules.Move(saved, notifications, 0), "可添加并移动通知中心");
+    DockControlCenterRules.Normalize(saved);
+    AssertEqual("notification-center,projection", string.Join(",", saved.ControlCenterSmallTiles!), "校验后保留通知中心和自定义顺序");
+    Assert(DockControlCenterRules.DisplayName(notifications) == "通知中心" && !DockControlCenterRules.IsToggle(notifications)
+        && DockControlCenterRules.Remove(saved, notifications), "通知中心为可移除的一次性操作");
 
     var half = new DockState { ControlCenterLargeTiles = ["screenshot"] };
     DockControlCenterRules.Normalize(half);

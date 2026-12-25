@@ -38,7 +38,7 @@
   - 开机启动由 `StartupRegistration` 读写。安装版首次引导沿用当前状态，免安装版仅在没有既有启动项或系统选择时默认勾选。读取失败时禁用开关并跳过写入，写入失败时仍可完成引导。设置页回读实际状态。注销时若无法确认开机启动已开启，冰蓝会恢复桌面图标。
   - 分组收纳盒的显示方式（`FileBoxState.GroupLayout`，组内同步）：空或 `Tabs` 为竖排标签，`Sections` 为分区；两个独立盒新合成时默认分区，并入已有分组沿用原方式。分区显示时当前分区仍由 `FileList` 承载全部操作，其余分区只读排在上下（`FileBoxWindow.Sections.cs`），双击打开、右键先切换再弹标准菜单、拖入调用 `AddMappingsToBoxAsync`；收起的分区（`IsSectionCollapsed`）不生成磁贴。
   - 文件夹收纳盒（`FileBoxState.SourceFolder`）只读显示一个文件夹的内容：磁贴来自文件夹列举，不写回 `Items`；跳过、排序与上限规则在 `FolderViewRules`；不参与整理、合并与“发送到文件收纳盒”；共享的 `FolderViewWatchService` 只监视当前显示的目录（非递归，统一 0.6 秒去抖），独立于自动刷新开关。盒内浏览位置仅保留在窗口中，返回止于 `SourceFolder`。目录切换后丢弃旧目录的异步结果，重解析点交给资源管理器打开。
-  - Dock 控制中心（`DockControlCenterPanel*.cs`，磁贴布局规则在 `DockControlCenterRules`）借用 Dock 的 `NonActivatingPopupMenu`，系统控制复用顶栏的 `ITopBarEnvironment`，顶栏关闭时也可用。位置由本机偏好 `ControlCenterOnLeft` 决定。面板打开期间通过 `AudioEndpointVolumeInterop` 监听默认音频设备与音量变化，拖动时原位更新数字，写入结束后回读校准。WLAN 与蓝牙开关经 `BingLan.Composition` 的 `RadioBridge.cpp`（`Windows.Devices.Radios`，扁平 C ABI，每次调用在独立 MTA 线程上限时等待），外接屏亮度经 `MonitorBrightnessInterop`（dxva2 DDC/CI，拖动时只写最新值）；
+  - Dock 控制中心（`DockControlCenterPanel*.cs`，磁贴布局规则在 `DockControlCenterRules`）借用 Dock 的 `NonActivatingPopupMenu`，系统控制复用顶栏的 `ITopBarEnvironment`，顶栏关闭时也可用。位置由本机偏好 `ControlCenterOnLeft` 决定。可选磁贴 `notification-center` 通过 `ShellSurfaceService` 打开 Windows 通知中心（Windows 11 用 Win+N，Windows 10 用 Win+A），不订阅通知。面板打开期间通过 `AudioEndpointVolumeInterop` 监听默认音频设备与音量变化，拖动时原位更新数字，写入结束后回读校准。WLAN 与蓝牙开关经 `BingLan.Composition` 的 `RadioBridge.cpp`（`Windows.Devices.Radios`，扁平 C ABI，每次调用在独立 MTA 线程上限时等待），外接屏亮度经 `MonitorBrightnessInterop`（dxva2 DDC/CI，拖动时只写最新值）；
   - 顶栏「模块编排」中的「冰蓝菜单」与其他模块共用拖放、隐藏、恢复和移动操作，独立开关与位置下拉框同步更新。预览与顶栏按 `TopBarRules.ArrangeOrder` 排列。菜单默认在左侧最前，位置按所选一侧的完整模块顺序计算，包含隐藏项。菜单开关和位置保存在本机的 `ShowAppMenuButton`、`AppMenuSide` 和 `AppMenuIndex` 中。位置不计居中的搜索条。可选字段 `AppMenuBeforeCenteredSearch` 记录搜索图标与菜单相邻时菜单是否在前。这些偏好不随主题导出。
   - Dock 固定桌面程序的「以管理员身份运行」复用总览卡的 `LauncherElevationRules` 和 `WindowCommandService.LaunchAsAdministratorAsync`，沿用固定项参数和工作目录。仅右键明确选择时向 Windows 请求本次提权。
   - Dock 仅为系统回收站固定项提供清空操作。后台 STA 调用 SHEmptyRecycleBinW，保留 Windows 确认和进度窗口。多个 Dock 共用一次进行中的请求。
@@ -50,6 +50,7 @@
   - 共享 CPU 采样优先使用 PDH 的 `% Processor Time`，保留未经截断的原始百分比。计数器不可用或读数超出 0–100% 时，使用同期 `GetSystemTimes` 的非空闲时间比例。
   - 总览卡和 Dock 的应用选择器通过 `DockShortcuts` 读取开始菜单快捷方式，并行枚举 Windows `shell:AppsFolder` 中的包应用。两处按 AppUserModelID 去重，共享两分钟的名称和应用标识缓存。读取失败或列表为空时，15 秒后可在下次请求时重试。总览卡单独缓存快捷方式，每次打开时合入包应用。首次读取包应用最多额外等待 500 毫秒，刷新期间沿用上一轮可用结果。有 `calc.exe` 时计算器只列一次。
   - Dock 和顶栏消息共用 `WindowCommandService.RevealOrLaunchAsync`。Windows 10 沿用原生入口。Windows 11 x64 的顶栏和 Dock 控制中心共用冰蓝托盘面板。主任务栏与外壳进程一致，且常显区或折叠区有同进程的传统工具栏、没有同进程 XAML 折叠区时，`ClassicTrayPanel` 在打开和刷新时读取两处工具栏，不做预热或自动展开。应用名称旁可复用 Dock 中唯一匹配的运行图标。操作前复核资源管理器实例、工具栏、按钮编号、位置和名称，名称与图像不决定点击目标。读取失败或缺项时可手动打开 Windows 托盘。
+  - 完全隐藏要求本机会话支持冰蓝托盘，且顶栏托盘或 Dock 控制中心至少有一个可用。按实际窗口判断，支持逐屏开启。关闭最后一个入口时，先恢复原生任务栏，再应用待关闭的窗口或按钮。
   - 完全隐藏时，遮罩、自动隐藏设置和各屏输入状态的准备期限为 3 秒，就绪后再给 Windows 最多 1.5 秒确认隐藏。菜单输入使用单独的 1.5 秒期限。连续未完成的切换合计以 4.5 秒为限，在下一次核对时判定超时并恢复。定时复查不会重置确认期限。
   - 完全隐藏期间，展开和收起传统原生托盘都先恢复任务栏输入。冰蓝只跟踪自己展开的面板，按资源管理器进程、启动时间、窗口和隐藏事件核对。切换应用或点击外部时收起，避开正在操作的菜单。
   - `ClassicTrayOverflow` 先在已确认进程的所有顶层窗口和仅接收消息的窗口查编号 0、1，再查同一安装目录下去重的注册编号。查找和复核都检查目标进程的所有窗口，点击前再核对图标位置、账号归属和资源管理器身份。用 `Shell_NotifyIconGetRect` 与传统工具栏的实时按钮位置交叉核对，按需展开折叠区再读取。仅调用唯一匹配的按钮，由 `TrayReader` 和 `WindowCommandService` 确认目标窗口已还原且本身或所属弹窗取得前台。消息窗口枚举中断时，从头再查一次。仍无法确认归属时，可切换已核实的可见窗口，隐藏账号保留手动选择入口。
@@ -231,6 +232,7 @@ $preview = .\scripts\Start-Preview.ps1 | Where-Object { $_ -is [System.Diagnosti
 
 - 在底部、左侧、右侧停靠时分别把 Dock 内边距设为 0、5、12 DIP，检查运行标记、按钮点击、悬停放大和最大化窗口边界。双屏混合缩放、退出全屏、Explorer 重启后复查预留与智能隐藏。用同一安装目录的 `ksolaunch.exe` 启动 WPS，核对固定区与运行区合计仅一个主入口，表格和演示仍可独立固定。
 
+- Windows 11 x64 关闭顶栏，只在一块屏幕开启 Dock 控制中心。开启完全隐藏，确认托盘可用。添加「通知中心」后验证点击打开、移开焦点收起、任务栏恢复隐藏，普通通知横幅不唤出任务栏。依次关闭控制中心、关闭最后一个 Dock、拔掉该屏，确认任务栏恢复。重新开启入口后验证完全隐藏恢复。覆盖混合缩放、全屏免打扰、Explorer 重启和正常退出。Windows 10 核对「通知中心」打开操作中心。
 - Windows 11 23H2 单屏 200% 下，先隐藏顶栏托盘，再从设置中心或首次引导选择苹果式。核对托盘和完全隐藏同时启用，其他模块开关不变。手动关闭托盘后重启，确认设置保留，按提示恢复托盘后核对完全隐藏状态。分别测试键盘 Win 键和 Dock 开始按钮。
 - Windows 11 上从完全隐藏的苹果式分别切到冰蓝混合和 Windows 原生，检查任务栏可见性、点击、托盘和原有自动隐藏状态。启用「显示桌面图标时隐藏顶栏」，通过桌面右键菜单、双击和设置切换图标，检查顶栏与任务栏的恢复顺序。覆盖快速反向切换、Explorer 重启和恢复失败重试，确认恢复期间保留顶栏入口。
 - 在单屏及不同缩放的双屏上切换最大化、还原和最小化。核对工作区与底部预留条，切换智能隐藏后预留释放。分别检查原生任务栏自动隐藏和完全隐藏，确认最小化不会意外唤出。Explorer 重启及退出后核对恢复情况。
@@ -253,7 +255,7 @@ $preview = .\scripts\Start-Preview.ps1 | Where-Object { $_ -is [System.Diagnosti
 应用内更新以当前可执行文件同目录的卸载程序识别安装版。免安装版也可检查更新，从发布页下载 ZIP 后手动覆盖原目录。两种版本使用同一默认个人数据目录。
 
 ```powershell
-pwsh -NoProfile -File .\installer\build.ps1 -Version 1.6.21
+pwsh -NoProfile -File .\installer\build.ps1 -Version 1.6.22
 ```
 
 完整打包选项（含小安装包与轻量框架依赖便携包）、安装卸载行为与第三方依赖详见 [安装包说明](INSTALLER.md) 与 [NOTICE](../NOTICE.md)。

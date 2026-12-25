@@ -58,13 +58,13 @@ public static class TaskbarFullHideRules
         return completed;
     }
 
-    public static string? UnavailableReason(bool topBarOn, bool trayOn, bool supported, bool hasTopBar) =>
-        !topBarOn && !trayOn ? "请开启顶部信息条，并在「模块编排」中启用「托盘」。"
-        : !topBarOn ? "开启顶部信息条后可用。"
-        : !trayOn ? "请在「顶部信息条 → 模块编排」的「未启用模块」中点击「托盘」。"
-        : !supported ? "此系统不支持冰蓝托盘面板。"
-        : !hasTopBar ? "当前没有可用的顶部信息条。"
+    public static string? UnavailableReason(bool supported, bool hasTopBarTray, bool hasDockTray) =>
+        !supported ? "当前环境不支持冰蓝托盘面板。"
+        : !hasTopBarTray && !hasDockTray ? "请开启 Dock 的「控制中心按钮」或顶部信息条的「托盘」模块。"
         : null;
+
+    public static bool ShouldDeferTrayClose(bool restorePending, bool keepFullHide, bool otherTrayAvailable) =>
+        restorePending && !(keepFullHide && otherTrayAvailable);
 
     public static TaskbarFullHideForeground Classify(string name, string? process)
     {

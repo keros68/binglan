@@ -2867,17 +2867,27 @@ static void TestTrayArtworkMatching()
 
 static void TestTaskbarFullHide()
 {
-    Assert(TaskbarFullHideRules.UnavailableReason(true, true, true, true) is null, "四项条件满足时可开启");
-    Assert(TaskbarFullHideRules.UnavailableReason(false, true, true, true) is not null
-        && TaskbarFullHideRules.UnavailableReason(true, false, true, true) is not null
-        && TaskbarFullHideRules.UnavailableReason(true, true, false, true) is not null
-        && TaskbarFullHideRules.UnavailableReason(true, true, true, false) is not null, "任一条件缺失时禁用");
+    foreach (var topBar in new[] { false, true })
+    foreach (var dock in new[] { false, true })
+    {
+        Assert((TaskbarFullHideRules.UnavailableReason(true, topBar, dock) is null) == (topBar || dock),
+            $"完全隐藏至少需要一个托盘入口，顶栏={topBar}，Dock={dock}");
+        Assert(TaskbarFullHideRules.UnavailableReason(false, topBar, dock) is not null,
+            "不支持托盘的环境不能通过 Dock 绕过限制");
+    }
+    Assert(TaskbarFullHideRules.ShouldDeferTrayClose(true, true, false)
+        && TaskbarFullHideRules.ShouldDeferTrayClose(true, false, true),
+        "关闭最后一个入口或正在退出完全隐藏时先恢复原生任务栏");
+    Assert(!TaskbarFullHideRules.ShouldDeferTrayClose(true, true, true)
+        && !TaskbarFullHideRules.ShouldDeferTrayClose(false, true, false),
+        "另一个入口接管完全隐藏或恢复完成后可关闭");
 
     foreach (var (name, process) in new[]
     {
         ("Windows.UI.Core.CoreWindow", "StartMenuExperienceHost"),
         ("Windows.UI.Core.CoreWindow", "SEARCHHOST"),
         ("ControlCenterWindow", "shellhost"),
+        ("NotificationCenterWindow", "ShellHost"),
         ("NotificationCenterWindow", "ShellExperienceHost"),
         ("TopLevelWindowForOverflowXamlIsland", "Explorer"),
         ("LauncherTipContextMenu", "Explorer")
@@ -2894,6 +2904,8 @@ static void TestTaskbarFullHide()
     var bar = TaskbarFullHideRules.Classify("Shell_SecondaryTrayWnd", "Explorer");
     Assert(TaskbarFullHideRules.Classify("Shell_TrayWnd", "EXPLORER") == TaskbarFullHideForeground.Taskbar,
         "主任务栏识别不受 Explorer 进程名大小写影响");
+    Assert(TaskbarFullHideRules.Classify("NotificationCenterWindow", "OtherApp") == TaskbarFullHideForeground.Ordinary,
+        "普通应用同名窗口不能触发任务栏显示");
     var app = TaskbarFullHideRules.Classify("ControlCenterWindow", "OtherApp");
     Assert(bar == TaskbarFullHideForeground.Taskbar && app == TaskbarFullHideForeground.Ordinary, "分类校验窗口类与进程");
     Assert(!TaskbarFullHideRules.Decide(bar, false, false, 0, false).Show, "任务栏独自拿前台不建立面板会话");

@@ -35,6 +35,9 @@ public partial class IceBlueDockWindow
     /// <summary>The app services behind the tiles; the button shows only when this is set.</summary>
     internal IDockControlCenterServices? ControlCenterServices { get; set; }
 
+    internal bool HasTrayEntry => !_closing && _appBar?.Monitor is not null
+        && _controlCenterButton is { } button && ItemPanel.Children.Contains(button);
+
     private Button BuildControlCenterButton()
     {
         // Two switches, the upper one on: an outline like the other Dock entries, with the

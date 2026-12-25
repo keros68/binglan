@@ -94,6 +94,10 @@ internal sealed class DockHost : IDisposable
     internal BingLan.Core.Services.IPerformanceSamplingService? PerformanceSampler { get; set; }
 
     internal bool HasWindows => _windows.Count > 0;
+    internal Func<bool>? ShouldDeferTrayClose { get; set; }
+    internal bool IsCloseDeferred { get; private set; }
+    internal bool HasTrayEntry => !IsCloseDeferred && _state.ShowControlCenterButton
+        && _windows.Values.Any(window => window.HasTrayEntry);
 
     /// <summary>Updates every Dock's music widget after what plays changed.</summary>
     internal void RefreshMusicWidgets()
@@ -174,6 +178,7 @@ internal sealed class DockHost : IDisposable
 
     private void ApplyWindows()
     {
+        IsCloseDeferred = false;
         SyncElevatedHelperPolicy();
         if (_suppressed)
         {
@@ -187,6 +192,13 @@ internal sealed class DockHost : IDisposable
             var targets = SurfaceMonitorTargetResolver.ResolveTargets(
                 _state.MonitorKey, _state.IsEnabled,
                 preferences, screen => screen.DockEnableMode);
+            // Keep the last tray button usable until Explorer's taskbar has been restored.
+            if ((targets.Count == 0 || !_state.ShowControlCenterButton)
+                && _windows.Values.Any(window => window.HasTrayEntry) && ShouldDeferTrayClose?.Invoke() == true)
+            {
+                IsCloseDeferred = true;
+                return;
+            }
             _runtime.SetMonitorTracking(targets.Any(target => target.Preferences?.DockOnlyThisScreen == true));
             var activeKeys = targets.Select(target => target.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
             foreach (var key in _windows.Keys.Where(key => !activeKeys.Contains(key)).ToArray())
@@ -328,13 +340,12 @@ internal sealed class DockHost : IDisposable
                     return;
                 }
                 preferences.DockEnableMode = ScreenSurfaceEnableMode.Disabled;
-                Close(target.Key);
             }
             else
             {
                 _state.IsEnabled = false;
-                Apply();
             }
+            Apply();
             _stateChanged();
         };
         window.Closed += (_, _) =>
@@ -342,6 +353,7 @@ internal sealed class DockHost : IDisposable
             if (_windows.TryGetValue(target.Key, out var current) && ReferenceEquals(current, window))
             {
                 _windows.Remove(target.Key);
+                Applied?.Invoke();
             }
             DockPlacementChanged?.Invoke();
         };

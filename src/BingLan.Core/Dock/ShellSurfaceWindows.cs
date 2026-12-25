@@ -10,6 +10,9 @@ public static class ShellSurfaceWindows
 {
     public static bool IsTaskbar(string className) => className is "Shell_TrayWnd" or "Shell_SecondaryTrayWnd";
 
+    public static bool IsSystemPanelClass(string className) =>
+        className is "ControlCenterWindow" or "NotificationCenterWindow" or "Windows.UI.Core.CoreWindow";
+
     public static bool IsExplorerFolder(string className) => className is "CabinetWClass" or "ExploreWClass";
 
     public static bool IsTaskbarPopup(string className) => IsTaskbarPopup(className.AsSpan());
@@ -60,7 +63,7 @@ public static class ShellSurfaceWindows
         if (IsStartMenu(className, processName)
             || ((processName.Equals("ShellHost", StringComparison.OrdinalIgnoreCase)
                 || processName.Equals("ShellExperienceHost", StringComparison.OrdinalIgnoreCase))
-                && className is "ControlCenterWindow" or "NotificationCenterWindow" or "Windows.UI.Core.CoreWindow"))
+                && IsSystemPanelClass(className)))
             return SystemSurfaceKind.GlobalSystemMenu;
 
         return SystemSurfaceKind.None;

@@ -135,6 +135,11 @@ internal static class ShellSurfaceNativeMethods
 
     internal static bool OpenQuickSettings() => SendChord(WindowsKey, 0x41);
 
+    // Windows 10 combines notifications and quick actions in Action Center.
+    internal static char NotificationCenterKey => OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000) ? 'N' : 'A';
+
+    internal static bool OpenNotificationCenter() => SendChord(WindowsKey, NotificationCenterKey);
+
     /// <summary>Opens the Windows "Project" panel (Win+P).</summary>
     internal static bool OpenProjection() => SendChord(WindowsKey, 0x50);
 
@@ -180,8 +185,8 @@ internal static class ShellSurfaceNativeMethods
             window = DockNativeMethods.GetAncestor(window, DockNativeMethods.GaRoot);
             name = ClassNameOf(window);
         }
-        if (name is not ("Shell_TrayWnd" or "Shell_SecondaryTrayWnd"
-            or "Windows.UI.Core.CoreWindow" or "ControlCenterWindow") && !IsTaskbarPopupClass(name)) return false;
+        if (!ShellSurfaceWindows.IsTaskbar(name) && !ShellSurfaceWindows.IsSystemPanelClass(name)
+            && !IsTaskbarPopupClass(name)) return false;
         if (ProcessNameOf(window) is not { } processName)
         {
             return false;

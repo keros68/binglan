@@ -242,6 +242,7 @@ internal static class ShellSurfaceTests
             pump();
         }
 
+        TestDockTrayAvailability(pump);
         var appState = LocalStateStore.CreateDefault();
         appState.Dock.ShowStartMenuButton = false;
         var theme = ThemeRules.Export(appState, "系统入口验证", new ThemeArea(0, 0, 1920, 1080), new Version(0, 2, 25));
@@ -498,6 +499,39 @@ internal static class ShellSurfaceTests
         }
     }
 
+    private static void TestDockTrayAvailability(Action pump)
+    {
+        var state = new DockState { IsEnabled = true, VisibilityMode = DockVisibilityMode.SmartHide };
+        var pending = false;
+        using var host = new DockHost(state, new DesktopStyleState(), () => { }, () => { },
+            message => throw new InvalidOperationException(message))
+        {
+            IsInteractiveQa = true,
+            ControlCenterServices = new FakeControlCenterServices(),
+            ShouldDeferTrayClose = () => pending
+        };
+        host.Apply();
+        pump();
+        Assert(host.HasWindows && !host.HasTrayEntry, "单独开启 Dock 不提供托盘入口");
+        state.ShowControlCenterButton = true;
+        host.Apply();
+        Assert(host.HasTrayEntry, "智能隐藏的 Dock 可以通过控制中心访问托盘");
+        pending = true;
+        state.ShowControlCenterButton = false;
+        host.Apply();
+        Assert(host.IsCloseDeferred && !host.HasTrayEntry, "关闭最后的控制中心要等待任务栏恢复，不能再次启用完全隐藏");
+        state.ShowControlCenterButton = true;
+        host.Apply();
+        Assert(host.HasTrayEntry && !host.IsCloseDeferred, "重新开启控制中心应取消延迟关闭");
+        state.IsEnabled = false;
+        host.Apply();
+        host.Apply();
+        Assert(host.HasWindows && host.IsCloseDeferred && !host.HasTrayEntry, "恢复期间保留最后一个 Dock 窗口");
+        pending = false;
+        host.Apply();
+        Assert(!host.HasWindows && !host.IsCloseDeferred && !host.HasTrayEntry, "恢复完成后关闭 Dock");
+    }
+
     private static void TestControlCenter(
         IceBlueDockWindow dock,
         DockState state,
@@ -708,6 +742,13 @@ internal static class ShellSurfaceTests
             AssertSequence(["projection", "screenshot", "show-desktop", "dnd"], DockControlCenterRules.EffectiveSmall(state),
                 "编辑时方向键应把磁贴往后挪一格并保存");
             Assert(saved == 3, "键盘排序应保存");
+            Click(Find("+ 通知中心"));
+            pump();
+            Assert(DockControlCenterRules.EffectiveSmall(state).Contains(DockControlCenterRules.NotificationCenter)
+                && saved == 4, "添加通知中心应立即保存");
+            Click(Find("结束编辑"));
+            pump();
+            Find("通知中心");
             var popup = (NonActivatingPopupMenu)menu;
             var closed = false;
             popup.Closed += (_, _) => closed = true;

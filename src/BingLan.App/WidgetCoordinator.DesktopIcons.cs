@@ -54,7 +54,7 @@ public sealed partial class WidgetCoordinator
 
         ReconcileDesktopIconsSuppression();
         // A quick toggle can cancel a pending restore before the top bar ever closed.
-        SyncTaskbarWithTopBar();
+        SyncTaskbarWithTray();
     }
 
     private void ReconcileDesktopIconsSuppression()

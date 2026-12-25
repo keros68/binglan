@@ -245,11 +245,14 @@ public sealed partial class WidgetCoordinator : IDisposable
         _topBar.ShellRecovered += _desktopSurfaceWatcher.ScheduleCheck;
         _topBar.ShellRecovered += _desktopIconsWatcher.Rebind;
         _topBar.ShellRecovered += RetryInitialTaskbarRecovery;
-        _topBar.AvailabilityChanged += SyncTaskbarWithTopBar;
+        _topBar.AvailabilityChanged += SyncTaskbarWithTray;
+        _dock.Applied += SyncTaskbarWithDock;
+        _dock.ShellRecovered += RetryInitialTaskbarRecovery;
         _dock.ResolvePanelForeground = current => ResolveLauncherForeground(_topBar.ResolveTrayPanelForeground(current));
         _topBar.ExplorerNotified += _cornerReveal.ScheduleZOrderCheck;
         _topBar.ReadScreenPreferences = ReadScreenSurfacePreferences;
-        _topBar.IsTaskbarRestorePending = HasPendingTaskbarFullHideRestore;
+        _topBar.ShouldDeferTrayClose = () => ShouldDeferTrayClose(_dock.HasTrayEntry);
+        _dock.ShouldDeferTrayClose = () => ShouldDeferTrayClose(HasTopBarTray);
         _scheduledShutdown.Changed += () =>
             System.Windows.Application.Current?.Dispatcher.BeginInvoke(() =>
             {

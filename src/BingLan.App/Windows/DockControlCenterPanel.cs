@@ -174,6 +174,7 @@ internal sealed partial class DockControlCenterPanel
         DockControlCenterRules.Lock => "\uE72E",
         DockControlCenterRules.TouchKeyboard => "\uE765",
         DockControlCenterRules.ShowDesktop => "\uE7F8",
+        DockControlCenterRules.NotificationCenter => "\uEA8F",
         _ => null
     };
 
@@ -730,6 +731,10 @@ internal sealed partial class DockControlCenterPanel
                 _menu.IsOpen = false;
                 _ = ShowDesktopAsync();
                 break;
+            case DockControlCenterRules.NotificationCenter:
+                _menu.IsOpen = false;
+                _ = OpenNotificationCenterAsync();
+                break;
         }
     }
 
@@ -740,6 +745,14 @@ internal sealed partial class DockControlCenterPanel
         if (!action())
         {
             _report(failure ?? "无法打开 Windows 设置。");
+        }
+    }
+
+    private async Task OpenNotificationCenterAsync()
+    {
+        if (await ShellSurfaceService.OpenNotificationCenterAsync() != ShellSurfaceResult.Opened)
+        {
+            _report($"无法打开通知中心，请按 Win+{ShellSurfaceNativeMethods.NotificationCenterKey}。");
         }
     }
 

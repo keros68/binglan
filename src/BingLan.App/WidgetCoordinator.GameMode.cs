@@ -129,7 +129,7 @@ public sealed partial class WidgetCoordinator
         {
             _topBar.SetSuppressed(TopBarSuppressionReason.GameMode, false);
             _dock.SetSuppressed(false);
-            SyncTaskbarWithTopBar();
+            SyncTaskbarWithTray();
             ResumeDeferredDisplayLayoutChange();
         }
 

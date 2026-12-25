@@ -68,7 +68,7 @@ public sealed partial class WidgetCoordinator
                 else
                 {
                     var request = _fullHideRequest;
-                    bool MayStart() => request == _fullHideRequest && WantsTaskbarFullHide() && _topBar.HasWindow;
+                    bool MayStart() => request == _fullHideRequest && WantsTaskbarFullHide();
                     UpdateTaskbarHelpers(suspend: true);
                     await _taskbar.ApplyAsync(TaskbarMode.SystemDefault);
                     if (MayStart() && _taskbar.Problem.Length == 0
@@ -95,9 +95,9 @@ public sealed partial class WidgetCoordinator
                 UpdateTaskbarHelpers();
                 ReconcileGameModeTopBarSuppression();
                 ReconcileDesktopIconsSuppression();
-                if (_topBar.IsCloseDeferred && !HasPendingTaskbarFullHideRestore())
+                if ((_topBar.IsCloseDeferred || _dock.IsCloseDeferred) && !HasPendingTaskbarFullHideRestore())
                 {
-                    _topBar.Apply();
+                    if (_topBar.IsCloseDeferred) _topBar.Apply();
                     _dock.Apply();
                     RefreshInformationCardVisibility();
                     UpdateSamplingMode();
@@ -111,13 +111,18 @@ public sealed partial class WidgetCoordinator
     private bool ShouldKeepDeferredTaskbarFullHide() =>
         IsManualGameMode && _deferredGameModeTaskbarRestore && _taskbarFullHide.IsActive;
 
+    private bool HasTopBarTray => _topBar.HasWindow && !_topBar.IsCloseDeferred
+        && TopBarRules.IsModuleOn(_state.TopBar.Modules, TopBarModuleKind.TrayOverflow);
+
+    private bool ShouldDeferTrayClose(bool otherTrayAvailable) =>
+        Core.Taskbar.TaskbarFullHideRules.ShouldDeferTrayClose(HasPendingTaskbarFullHideRestore(),
+            _taskbarFullHide.IsActive && _state.Taskbar.FullHide, otherTrayAvailable);
+
     private string? TaskbarFullHideUnavailable() => _interactiveQa
         ? "隔离测试模式中不可用。"
         : Core.Taskbar.TaskbarFullHideRules.UnavailableReason(
-            _state.TopBar.IsEnabled, TopBarRules.IsModuleOn(_state.TopBar.Modules, TopBarModuleKind.TrayOverflow),
             TopBarWindow.CanShowTrayPanel && TaskbarNativeMethods.GetSystemMetrics(TaskbarNativeMethods.SmRemoteSession) == 0,
-            (_topBar.HasWindow && !_topBar.IsCloseDeferred) || IsManualGameMode
-                || _topBar.SuppressionReasons == TopBarSuppressionReason.DesktopIconsVisible);
+            HasTopBarTray, _dock.HasTrayEntry);
 
     private bool CanRunTaskbarFullHide() =>
         !IsManualGameMode && !_hideTopBarForDesktopIcons && TaskbarFullHideUnavailable() is null;
@@ -136,9 +141,9 @@ public sealed partial class WidgetCoordinator
                     : "正在启用完全隐藏。");
         if (_fullHideRecoveryPending && _fullHideProblem is { } recoveryProblem)
             return (_state.Taskbar.FullHide, recoveryProblem);
-        if (TaskbarFullHideUnavailable() is { } reason) return (!_interactiveQa && _state.Taskbar.FullHide, reason);
         if (IsManualGameMode) return (_state.Taskbar.FullHide, "免打扰模式期间暂停完全隐藏。");
         if (DesktopIconsBarPlan.PauseFullHide) return (true, "桌面图标显示期间暂停完全隐藏。");
+        if (TaskbarFullHideUnavailable() is { } reason) return (!_interactiveQa && _state.Taskbar.FullHide, reason);
         if (_taskbarFullHide.IsActive)
             return (true, $"已开启。关闭后恢复「{DesktopModeRules.GetTaskbarName(_state.Taskbar.Mode)}」。");
         if (_state.Taskbar.FullHide) return (true, _fullHideProblem ?? "正在启用完全隐藏。");
@@ -180,7 +185,16 @@ public sealed partial class WidgetCoordinator
         _ = ApplyTaskbarModeAsync();
     }
 
-    private void SyncTaskbarWithTopBar()
+    private void SyncTaskbarWithDock()
+    {
+        // Game mode decides whether to defer recovery after suppressing the Dock.
+        if (IsManualGameMode) return;
+        if (_topBar.IsCloseDeferred && _dock.HasTrayEntry && !ShouldDeferTrayClose(true))
+            _topBar.Apply();
+        SyncTaskbarWithTray();
+    }
+
+    private void SyncTaskbarWithTray()
     {
         if (!_taskbarSettingsReady || _isExiting || _exitRequested || _sessionEndedHandled) return;
         if (ShouldKeepDeferredTaskbarFullHide())
@@ -262,7 +276,9 @@ public sealed partial class WidgetCoordinator
         RunTeardownStep("WidgetCoordinator.DisposeTaskbar", "DetachCallbacks", () =>
         {
             _topBar.ShellRecovered -= RetryInitialTaskbarRecovery;
-            _topBar.AvailabilityChanged -= SyncTaskbarWithTopBar;
+            _topBar.AvailabilityChanged -= SyncTaskbarWithTray;
+            _dock.Applied -= SyncTaskbarWithDock;
+            _dock.ShellRecovered -= RetryInitialTaskbarRecovery;
             _taskbarFullHide.EdgeBlockingChanged -= _cornerReveal.SetFullHideBlocking;
             ShellSurfaceService.PrepareTaskbar = null;
             ShellSurfaceService.PrepareQuickLinkMenu = null;

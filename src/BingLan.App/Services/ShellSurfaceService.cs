@@ -266,6 +266,9 @@ internal static class ShellSurfaceService
     internal static Task<ShellSurfaceResult> OpenTaskViewAsync() =>
         OpenKeyboardSurfaceAsync(ShellSurfaceNativeMethods.OpenTaskView);
 
+    internal static Task<ShellSurfaceResult> OpenNotificationCenterAsync() =>
+        OpenKeyboardSurfaceAsync(ShellSurfaceNativeMethods.OpenNotificationCenter);
+
     /// <summary>Opens the Windows action picker; Windows waits for the user's confirmation.</summary>
     internal static async Task<bool> OpenShutdownDialogAsync()
     {

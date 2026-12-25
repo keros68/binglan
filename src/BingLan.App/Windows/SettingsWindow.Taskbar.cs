@@ -12,7 +12,8 @@ public partial class SettingsWindow
 {
     private bool IsTaskbarFullyHidden =>
         _taskbarState.FullHide && (_maintenance.IsTaskbarFullHideActiveOrRestoring?.Invoke()
-            ?? (_topBarState is { IsEnabled: true } && TopBarWindow.CanShowTrayPanel));
+            ?? (TopBarWindow.CanShowTrayPanel && (_topBarState is { IsEnabled: true, Modules.TrayOverflow: true }
+                || _dockState is { IsEnabled: true, ShowControlCenterButton: true })));
 
     private void LoadTaskbarSettings()
     {

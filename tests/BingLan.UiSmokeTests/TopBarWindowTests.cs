@@ -536,12 +536,16 @@ internal static class TopBarWindowTests
         using var host = new TopBarHost(state, new DesktopStyleState(), new FakeEnvironment(), sampler,
             message => throw new InvalidOperationException(message))
         {
-            IsTaskbarRestorePending = () => pending
+            ShouldDeferTrayClose = () => pending
         };
         host.Apply();
         pump();
         Assert(host.HasWindow, "测试开始时应有顶栏窗口");
 
+        state.Modules.TrayOverflow = false;
+        host.Apply();
+        Assert(host.IsCloseDeferred, "任务栏恢复前应保留最后的顶栏托盘模块");
+        state.Modules.TrayOverflow = true;
         state.IsEnabled = false;
         host.Apply();
         host.Apply();

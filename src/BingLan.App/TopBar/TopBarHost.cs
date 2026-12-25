@@ -54,7 +54,7 @@ internal sealed class TopBarHost : IDisposable
 
     internal Func<IReadOnlyDictionary<string, ScreenSurfacePreferences>?>? ReadScreenPreferences { get; set; }
 
-    internal Func<bool>? IsTaskbarRestorePending { get; set; }
+    internal Func<bool>? ShouldDeferTrayClose { get; set; }
     internal bool IsCloseDeferred { get; private set; }
 
     internal Func<MonitorSnapshot, int?>? ResolveBottomDockTop { get; set; }
@@ -195,7 +195,8 @@ internal sealed class TopBarHost : IDisposable
                 _state.MonitorKey, _state.IsEnabled,
                 ReadScreenPreferences?.Invoke(), preferences => preferences.TopBarEnableMode);
             // A preset can disable the last tray entry before Explorer has restored its own.
-            if (targets.Count == 0 && HasWindow && IsTaskbarRestorePending?.Invoke() == true)
+            if ((targets.Count == 0 || !TopBarRules.IsModuleOn(_state.Modules, TopBarModuleKind.TrayOverflow))
+                && HasWindow && ShouldDeferTrayClose?.Invoke() == true)
             {
                 IsCloseDeferred = true;
                 return;

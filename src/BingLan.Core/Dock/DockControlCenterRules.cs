@@ -49,12 +49,13 @@ public static class DockControlCenterRules
     public const string Lock = "lock";
     public const string TouchKeyboard = "touch-keyboard";
     public const string ShowDesktop = "show-desktop";
+    public const string NotificationCenter = "notification-center";
 
     /// <summary>Every tile, in the order the "add" list offers them.</summary>
     public static IReadOnlyList<string> AllTiles { get; } =
     [
         Wifi, Bluetooth, Volume, ShutdownTimer, Screenshot,
-        Projection, Microphone, DoNotDisturb, Lock, TouchKeyboard, ShowDesktop
+        Projection, Microphone, DoNotDisturb, Lock, TouchKeyboard, ShowDesktop, NotificationCenter
     ];
 
     public static IReadOnlyList<string> DefaultLargeTiles { get; } = [Wifi, Bluetooth, Volume, ShutdownTimer];
@@ -77,6 +78,7 @@ public static class DockControlCenterRules
         Lock => "锁屏",
         TouchKeyboard => "触摸键盘",
         ShowDesktop => "显示桌面",
+        NotificationCenter => "通知中心",
         _ => id
     };
 
