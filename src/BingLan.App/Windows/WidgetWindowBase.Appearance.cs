@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Media;
+using BingLan.App.Services;
 using BingLan.Core.Models;
 using Brush = System.Windows.Media.Brush;
 using Brushes = System.Windows.Media.Brushes;
@@ -11,13 +12,18 @@ namespace BingLan.App.Windows;
 
 public partial class WidgetWindowBase
 {
+    private Brush? _managedControlBorderBrush;
+    private Brush? _managedSubtleControlBorderBrush;
+    private Brush? _managedSubtleRimBrush;
+
     internal static (Brush Brush, Thickness Thickness) ResolveSurfaceBorder(
         WidgetAppearanceState appearance) =>
         ResolveSurfaceBorder(appearance.BackgroundColor, appearance.BackgroundOpacity);
 
     internal static (Brush Brush, Thickness Thickness) ResolveSurfaceBorder(
         string backgroundColor,
-        double backgroundOpacity)
+        double backgroundOpacity,
+        bool? darkInk = null)
     {
         if (AccessibilityThemeManager.IsHighContrastEnabled)
         {
@@ -29,7 +35,16 @@ public partial class WidgetWindowBase
             return (Brushes.Transparent, new Thickness(0));
         }
 
-        var isDark = ColorContrastRules.RelativeLuminance(backgroundColor) < 0.25d;
+        if (darkInk == true)
+        {
+            var lit = LitRimEnabled && backgroundOpacity >= DesktopStyleRules.MinimumGlassDensity;
+            var edge = new LinearGradientBrush(
+                Color.FromArgb(lit ? (byte)0x72 : (byte)0x50, 0x12, 0x2C, 0x44),
+                Color.FromArgb(0x2E, 0x12, 0x2C, 0x44), new Point(0, 0), new Point(0, 1));
+            edge.Freeze();
+            return (edge, new Thickness(1));
+        }
+        var isDark = darkInk == false || ColorContrastRules.RelativeLuminance(backgroundColor) < 0.25d;
         if (LitRimEnabled && backgroundOpacity >= DesktopStyleRules.MinimumGlassDensity)
         {
             // A bright top edge that fades into a faint ice tint around the rest of the card;
@@ -58,6 +73,7 @@ public partial class WidgetWindowBase
     {
         if (AccessibilityThemeManager.IsHighContrastEnabled)
         {
+            _wallpaperInk = null;
             SetValue(WidgetBorderBrushPropertyKey, SystemColors.WindowTextBrush);
             SetValue(WidgetBorderThicknessPropertyKey, new Thickness(1));
             SetValue(WidgetBackgroundBrushPropertyKey, SystemColors.WindowBrush);
@@ -68,14 +84,26 @@ public partial class WidgetWindowBase
             SetValue(WidgetDividerBrushPropertyKey, SystemColors.WindowTextBrush);
             ClearManagedSurfaceOverrides();
             ApplyEffectiveCardShadow(CardShadow.None);
+            OnCardInkChanged();
             OnAppearanceRefreshed();
             return;
         }
 
         var rendered = DesktopStyleRules.ResolveRenderedCard(WidgetAppearance, _currentStyle);
+        _wallpaperInk = ReadWallpaperInk(rendered,
+            CanSampleInk ? MultiScreenHost.TryReadWindowPixelBounds(this) ?? default : default);
+        ApplyCardBrushes(rendered);
+        OnAppearanceRefreshed();
+    }
+
+    private void ApplyCardBrushes(RenderedCardLook rendered)
+    {
+        rendered = _wallpaperInk?.Look ?? rendered;
+        var text = EffectiveWidgetTextColor;
         var (borderBrush, borderThickness) = ResolveSurfaceBorder(
             rendered.BackgroundColor,
-            rendered.BackgroundOpacity);
+            rendered.BackgroundOpacity,
+            _wallpaperInk?.IsDark);
         SetValue(WidgetBorderBrushPropertyKey, borderBrush);
         SetValue(WidgetBorderThicknessPropertyKey, borderThickness);
         SetValue(
@@ -83,7 +111,7 @@ public partial class WidgetWindowBase
             CardBackingBrush(
                 rendered.BackgroundColor,
                 rendered.BackgroundOpacity,
-                WidgetAppearance.TextColor));
+                text));
         SetValue(
             WidgetHeaderBrushPropertyKey,
             CreateAppearanceBrush(
@@ -91,20 +119,24 @@ public partial class WidgetWindowBase
                 WidgetAppearance.HeaderOpacity));
         SetValue(
             WidgetTextBrushPropertyKey,
-            CreateAppearanceBrush(WidgetAppearance.TextColor, 1d));
+            CreateAppearanceBrush(text, 1d));
         SetValue(
             WidgetSecondaryTextBrushPropertyKey,
-            CreateAppearanceBrush(WidgetAppearance.TextColor, rendered.SecondaryTextAlpha));
+            CreateAppearanceBrush(text, _wallpaperInk?.SecondaryAlpha ?? rendered.SecondaryTextAlpha));
         SetValue(
             WidgetDisabledTextBrushPropertyKey,
-            CreateAppearanceBrush(WidgetAppearance.TextColor, ColorContrastRules.DisabledTextAlpha));
+            CreateAppearanceBrush(text, ColorContrastRules.DisabledTextAlpha));
         var isClear = rendered.BackgroundOpacity <= WidgetAppearanceRules.MinimumBackgroundOpacity + 0.005d;
         SetValue(
             WidgetDividerBrushPropertyKey,
-            isClear ? Brushes.Transparent : CreateAppearanceBrush(WidgetAppearance.TextColor, 0.14d));
+            isClear ? Brushes.Transparent : CreateAppearanceBrush(text, 0.14d));
         ApplyRenderedSurfaceOverrides(rendered);
         ApplyEffectiveCardShadow(rendered.EffectiveShadow);
-        OnAppearanceRefreshed();
+        OnCardInkChanged();
+    }
+
+    protected virtual void OnCardInkChanged()
+    {
     }
 
     protected void ApplyRenderedSurfaceOverrides(RenderedCardLook rendered)
@@ -116,6 +148,16 @@ public partial class WidgetWindowBase
         }
 
         var global = DesktopStyleRules.ResolveRenderedCard(_currentStyle);
+        if (_wallpaperInk is { IsDark: true })
+        {
+            RefreshManagedBrushOverride(ref _managedControlBorderBrush, "WidgetControlBorderBrush", "#4D122C44", "#66FFFFFF");
+            RefreshManagedBrushOverride(ref _managedSubtleControlBorderBrush, "WidgetSubtleControlBorderBrush", "#38122C44", "#52FFFFFF");
+            RefreshManagedBrushOverride(ref _managedSubtleRimBrush, "CardRimSubtleBorderBrush", "#38122C44", "#66FFFFFF");
+        }
+        else
+        {
+            ClearManagedInkOverrides();
+        }
         RefreshManagedBrushOverride(
             ref _managedItemSurfaceBrush,
             "WidgetItemSurfaceBrush",
@@ -166,8 +208,16 @@ public partial class WidgetWindowBase
         Resources[resourceKey] = managedBrush;
     }
 
+    private void ClearManagedInkOverrides()
+    {
+        ClearManagedBrushOverride(ref _managedControlBorderBrush, "WidgetControlBorderBrush");
+        ClearManagedBrushOverride(ref _managedSubtleControlBorderBrush, "WidgetSubtleControlBorderBrush");
+        ClearManagedBrushOverride(ref _managedSubtleRimBrush, "CardRimSubtleBorderBrush");
+    }
+
     private void ClearManagedSurfaceOverrides()
     {
+        ClearManagedInkOverrides();
         ClearManagedBrushOverride(ref _managedItemSurfaceBrush, "WidgetItemSurfaceBrush");
         ClearManagedBrushOverride(ref _managedNoteBodySurfaceBrush, "WidgetNoteBodySurfaceBrush");
         ClearManagedBrushOverride(ref _managedSubtleControlBrush, "WidgetSubtleControlBrush");

@@ -13,7 +13,7 @@ public partial class FileBoxWindow
         }
         if (_edgeDockExpanded && IsEdgeDocked && !AccessibilityThemeManager.IsHighContrastEnabled
             && FileBoxEdgeDockRules.ResolveExpandedBackground(
-                WidgetAppearance.BackgroundColor, WidgetAppearance.BackgroundOpacity, WidgetAppearance.TextColor) is { } color)
+                WidgetAppearance.BackgroundColor, WidgetAppearance.BackgroundOpacity, EffectiveWidgetTextColor) is { } color)
         {
             var brush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(
                 (byte)Math.Round(color.A * 255d), (byte)Math.Round(color.R * 255d),

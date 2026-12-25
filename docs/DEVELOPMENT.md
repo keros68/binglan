@@ -63,7 +63,7 @@
   - 卡片格子（尺寸、样式、每屏卡片大小）的规则在 `CardTileRules`，卡片右键菜单与设置中心共用 `SetTile` / `SetStyle`，格子视图在 `Windows/TileCards/`；
   - “晴雪”布局（`SnowLayoutRules`）除位置外还设置卡片开关、格子尺寸和样式，应用前的状态存入 `DesktopExperienceState.BeforeSnow`，换布局时恢复。顶栏显示同类信息时，晴雪的卡片仍显示。布局编号按数字保存，`DesktopLayoutPreset` 只在末尾追加；
   - “作者同款”（`AuthorLookRules`，数据在 `Assets/author-look.json`）只含卡片、Dock、顶栏和时钟的外观与位置，不含应用、文件、城市或显示器。应用前的外观存入可空字段 `AppState.BeforeAuthorLook`，撤销时写回；添加的收纳盒按编号移除。多屏独立桌面开启时不可应用；
-  - 磨砂卡片（`DesktopStyleState.CardBacking`，缺省为半透明，新安装为磨砂）：`WallpaperFrostService` 为每块屏幕保存一张四分之一大小的模糊壁纸，只在壁纸、注册表 `Control Panel\Desktop` 或显示器变化时于后台重算，显示桌面时检查动态壁纸。`WidgetWindowBase.Frost.cs` 按窗口像素位置裁取底图，`WallpaperFrost` 负责摆放、模糊和可读性；
+  - 卡片壁纸与配色由 `WallpaperFrostService` 按显示器共享。磨砂模式在后台生成宽高各为原屏幕 1/4 的模糊图。只需自动字色时，宽高各取 1/16 并跳过模糊。壁纸、注册表 `Control Panel\Desktop` 或显示器变化会触发重算，显示桌面时检查动态壁纸。文件收纳盒、待办和普通便签按物理窗口与主要覆盖屏幕的交集取 9×9 个样点，拖动结束后更新字色。静态壁纸不可用时使用材质配色。系统高对比度和手动字色优先。单卡字色是否跟随全局沿用保存颜色与共享颜色相等的判断，运行时配色不写回设置或主题。
   - 文件收纳盒默认只记录路径，添加、排序和移除映射不修改磁盘原文件；重命名原文件是单独的菜单操作（规则在 `OriginalFileRenameRules`），改名后所有收纳盒的对应映射随之更新；Dock 固定的文件夹点击后以只读文件夹栈列出内容（`IceBlueDockWindow.FolderStack.cs`，规则在 `DockFolderStackRules`），后台读取、两级浏览、不修改原文件；
   - 「未归类」同盒拖放由 `FileBoxWindow.FolderMove` 区分中央悬停与边缘排序。`UnclaimedDesktopRules` 在悬停和确认后校验个人桌面的直接子项。`ShellFileOperation` 在确认后核对悬停时记录的目录标识，移动期间阻止目标目录改名。预检发现同名项时整批停止。移动在 STA 线程调用 `SHFileOperation` 并启用系统撤销，执行期间发生冲突时由系统另取文件名，冰蓝通过原文件句柄核对最终路径并提示新名称。桌面监听同步移动与撤销后的内容。
   - 文件收纳盒的“全部文档”勾选 `FileMappingService.DocumentTypes` 中的所有类型。各盒只保存选中的扩展名和自定义扩展名（`FileBoxState.CollectExtensions`）。自动整理和新文件自动入盒按盒子顺序匹配，已有映射保持原位。
@@ -71,7 +71,7 @@
   - 默认无遥测；待办、文件路径、应用列表、窗口标题，以及剪贴板内容、正在播放的媒体元数据等本机敏感用户内容默认不上传（涉及联网的可选功能须由用户主动启用并在启用前说明发送范围），其中窗口标题、剪贴板内容、正在播放的媒体元数据等运行期敏感内容默认不明文保存到本地；若未来涉及剪贴板功能，须遵守密码管理器的排除标记（如 `ExcludeClipboardContentFromMonitorProcessing`、`CanIncludeInClipboardHistory`）；
   - 桌面组件默认停留在桌面层，不无条件 `Topmost` 压盖其他程序；待办仅做临期行底淡染，计时卡片的提示音（`-6 dBFS` 内存音频，不写磁盘）与短时非抢焦置顶提醒均默认关闭，且在全屏应用、免打扰（游戏模式）及 Windows 专注助手/勿扰（经 `SHQueryUserNotificationState` 检查 `QUNS_BUSY` / `QUNS_RUNNING_D3D_FULL_SCREEN` / `QUNS_PRESENTATION_MODE` / `QUNS_QUIET_TIME`）期间自动抑制（详见 `AGENTS.md` §5 与 `HOST-04`）；
   - 任务栏与桌面图标适配支持禁用、正常退出与异常崩溃恢复：Windows 11 在任务栏恢复常显后仍可能保留注册表 `StuckRects3` 中的自动隐藏位，清除失败时留下待清理标记（`taskbar-autohide-cleanup.flag`，规则在 `TaskbarStoredAutoHideCleanup`），在之后启动或切换模式时补清，用户自己重新开启自动隐藏则不改动，且不阻止切换其他模式；Windows 11 原生 XAML 透明不设 Build/UBR 白名单，由跨 Build 运行时节点结构校验、已知坏版本小黑名单与六项持久化崩溃熔断保护兜底；发版前须完成 `AGENTS.md` §7 (f) 故障注入真机验收（运行缓存 `taskbar-xaml-guard.json`：注入前原子写入尝试记录、15 秒稳定窗口内 Explorer 退出即熔断、按 `Build + UBR + Explorer/任务栏模块版本 + 自有 DLL 哈希` 命中 1 次即回退模糊直至键变化或设置页手动「重试透明」、单 Explorer PID 最多调用一次 `InitializeXamlDiagnosticsEx`；组件加载后在该 Explorer 进程内常驻并只订阅一次可视树变化，宿主重启或模式切走再切回时经命名共享内存 `Local\BingLan.Taskbar.Xaml.Resident.<explorerPid>` 握手重连而不再次加载，重连前同样写入尝试记录；Explorer 内已有无法重连的组件（如旧版本留下的映像）时回退模糊直至 Explorer 重启）；自动隐藏关闭与异常恢复时同步清理 Windows 11 `StuckRects3` 持久化位，并持续检测用户在 Windows 设置中的手动接管；
-  - 顶栏可选能力约束：电源模块默认关闭，重启/关机走两步确认与非强制 Win32 链路（共用 `SeShutdownPrivilege` 作用域），睡眠调用 `SetSuspendState` 并在不支持时提供原生电源对话框回退；“显示桌面图标时隐藏顶栏”通过 Explorer 的 WinEvent 和冰蓝的图标切换操作触发，按实际图标状态决定是否收起顶栏。启用完全隐藏时，先恢复 Windows 任务栏及原有触边行为，再收起顶栏。图标隐藏后先打开顶栏，再按当前设置启用完全隐藏；外设电量使用 Windows 原生 CfgMgr32（`WindowsPeripheralBatteryReader`），与外设电量卡片共用 60 秒刷新和 `WM_DEVICECHANGE` 防抖。配置版本 89 的本机设置 `TopBar.OctansBatteryPath` 默认空，选定文件后每次刷新最多读取末尾 64 KiB，按本次开机的采样时间过滤 Octans v3 的 2.4G 读数。路径不进入主题，旧版第三方程序字段保持未启用；顶栏正在播放模块默认关闭，仅在启用后通过 `BingLan.Composition` 原生事件驱动桥监听本地 SMTC 播放状态（不读封面流），只显示曲目信息与基础播控，不联网。
+  - 顶栏可选能力约束：电源模块默认关闭，重启/关机走两步确认与非强制 Win32 链路（共用 `SeShutdownPrivilege` 作用域），睡眠调用 `SetSuspendState` 并在不支持时提供原生电源对话框回退；“显示桌面图标时隐藏顶栏”通过 Explorer 的 WinEvent 和冰蓝的图标切换操作触发，按实际图标状态决定是否收起顶栏。启用完全隐藏时，先恢复 Windows 任务栏及原有触边行为，再收起顶栏。图标隐藏后先打开顶栏，再按当前设置启用完全隐藏；外设电量使用 Windows 原生 CfgMgr32（`WindowsPeripheralBatteryReader`），与外设电量卡片共用 60 秒刷新和 `WM_DEVICECHANGE` 防抖。蓝牙设备按物理容器查询 `System.Devices.Connected`，每轮每个容器只查一次。明确断开的设备不显示，明确在线的设备不按电量时间过期。状态未知时，最近五分钟的电量记录须有蓝牙 LE 主节点或 HID 节点佐证，音频设备还可匹配同名音频端点。仅有配对或 GATT 服务节点不能证明在线。配置版本 89 的本机设置 `TopBar.OctansBatteryPath` 默认空，选定文件后每次刷新最多读取末尾 64 KiB，按本次开机的采样时间过滤 Octans v3 的 2.4G 读数。仅在名称和类型一对一匹配时合并，优先使用确认在线的 Windows 有效电量。推断在线或读数失效时采用新鲜的接收器读数。路径不进入主题，旧版第三方程序字段保持未启用；顶栏正在播放模块默认关闭，仅在启用后通过 `BingLan.Composition` 原生事件驱动桥监听本地 SMTC 播放状态（不读封面流），只显示曲目信息与基础播控，不联网。
 
 ### 代码组织
 
@@ -255,7 +255,7 @@ $preview = .\scripts\Start-Preview.ps1 | Where-Object { $_ -is [System.Diagnosti
 应用内更新以当前可执行文件同目录的卸载程序识别安装版。免安装版也可检查更新，从发布页下载 ZIP 后手动覆盖原目录。两种版本使用同一默认个人数据目录。
 
 ```powershell
-pwsh -NoProfile -File .\installer\build.ps1 -Version 1.6.22
+pwsh -NoProfile -File .\installer\build.ps1 -Version 1.6.23
 ```
 
 完整打包选项（含小安装包与轻量框架依赖便携包）、安装卸载行为与第三方依赖详见 [安装包说明](INSTALLER.md) 与 [NOTICE](../NOTICE.md)。

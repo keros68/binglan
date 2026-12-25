@@ -31,6 +31,11 @@ public sealed class WindowsPeripheralBatteryReader
 
     private static readonly Guid ContainerPropertySet = new("8C7ED206-3F8A-4827-B3AB-AE9E1FAEFC6C");
     private const uint ContainerIdId = 2;
+    private const uint DevObjectTypeDeviceContainer = 2;
+    private static readonly DevPropCompKey ContainerConnected = new()
+    {
+        Key = new DevPropKey { FormatId = new Guid("78C34FC8-104A-4ACA-9EA4-524D52996E57"), PropertyId = 55 }
+    };
 
     private const uint DevPropTypeByte = 3;
     private const uint DevPropTypeGuid = 0x0D;
@@ -94,6 +99,8 @@ public sealed class WindowsPeripheralBatteryReader
             var namesByContainer = new Dictionary<string, List<string>>(StringComparer.Ordinal);
             var classesByContainer = new Dictionary<string, string>(StringComparer.Ordinal);
             var nodesByContainer = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+            var containerIds = new Dictionary<string, Guid>(StringComparer.Ordinal);
+            var bluetoothIds = new HashSet<Guid>();
             var liveEndpointNames = new List<string>();
             var batteryNodes = new List<PeripheralBatteryNodeSample>();
 
@@ -109,6 +116,17 @@ public sealed class WindowsPeripheralBatteryReader
 
                 var containerId = ReadGuid(devInst, ContainerPropertySet, ContainerIdId, ref scratch);
                 var container = PeripheralBatteryClassificationRules.ResolveGroupKey(instanceId, containerId);
+                if (containerId is { } id && PeripheralBatteryClassificationRules.IsPeripheralContainer(id))
+                {
+                    // Prefer the radio's physical container if a profile reports a different one.
+                    if (instanceId.StartsWith(@"BTHLE\DEV_", StringComparison.OrdinalIgnoreCase)
+                        || instanceId.StartsWith(@"BTHENUM\DEV_", StringComparison.OrdinalIgnoreCase))
+                        containerIds[container] = id;
+                    else
+                        containerIds.TryAdd(container, id);
+                    if (PeripheralBatteryClassificationRules.IsBluetoothNode(container, instanceId))
+                        bluetoothIds.Add(id);
+                }
                 var className = ReadString(devInst, DevicePropertySet, DeviceClassId, ref scratch) ?? string.Empty;
                 var friendly = ReadString(devInst, DevicePropertySet, DeviceFriendlyNameId, ref scratch);
                 var description = ReadString(devInst, DevicePropertySet, DeviceDescriptionId, ref scratch);
@@ -147,6 +165,20 @@ public sealed class WindowsPeripheralBatteryReader
                     ReadFileTime(devInst, BatteryPropertySet, BatteryUpdatedId, ref scratch)));
             }
 
+            // A HID child may share the Bluetooth container without carrying its address.
+            var connections = new Dictionary<string, bool?>(StringComparer.Ordinal);
+            var byId = new Dictionary<Guid, bool?>();
+            foreach (var sample in batteryNodes)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (!containerIds.TryGetValue(sample.ContainerKey, out var id) || !bluetoothIds.Contains(id))
+                    continue;
+
+                if (!byId.TryGetValue(id, out var connected))
+                    byId[id] = connected = ReadContainerConnection(id);
+                connections[sample.ContainerKey] = connected;
+            }
+
             if (batteryNodes.Count > 0)
             {
                 AddRegistryDeviceNames(namesByContainer, cancellationToken);
@@ -158,7 +190,8 @@ public sealed class WindowsPeripheralBatteryReader
                 classesByContainer,
                 nodesByContainer,
                 liveEndpointNames,
-                RememberKind);
+                RememberKind,
+                bluetoothConnections: connections);
 
             return new PeripheralBatterySnapshot(PeripheralBatteryStatus.Fresh, devices, DateTimeOffset.Now);
         }
@@ -444,12 +477,63 @@ public sealed class WindowsPeripheralBatteryReader
             ? new Guid(scratch.AsSpan(0, 16))
             : null;
 
+    // System.Devices.Connected belongs to the device container, not its retained devnodes.
+    private static bool? ReadContainerConnection(Guid id)
+    {
+        try
+        {
+            var hr = DevGetObjectProperties(DevObjectTypeDeviceContainer, id.ToString("B"), 0, 1,
+                in ContainerConnected, out var count, out var properties);
+            if (hr < 0 || properties == 0) return null;
+            try
+            {
+                if (count != 1) return null;
+                var value = Marshal.PtrToStructure<DevProperty>(properties);
+                return value.Type == DevPropTypeBoolean && value.BufferSize == 1 && value.Buffer != 0
+                    ? Marshal.ReadByte(value.Buffer) != 0
+                    : null;
+            }
+            finally
+            {
+                DevFreeObjectProperties(count, properties);
+            }
+        }
+        catch (EntryPointNotFoundException)
+        {
+            return null;
+        }
+    }
+
     [StructLayout(LayoutKind.Sequential)]
     private struct DevPropKey
     {
         public Guid FormatId;
         public uint PropertyId;
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct DevPropCompKey
+    {
+        public DevPropKey Key;
+        public uint Store;
+        public nint LocaleName;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct DevProperty
+    {
+        public DevPropCompKey CompKey;
+        public uint Type;
+        public uint BufferSize;
+        public nint Buffer;
+    }
+
+    [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern int DevGetObjectProperties(uint objectType, string objectId, uint flags,
+        uint requestedCount, in DevPropCompKey requested, out uint count, out nint properties);
+
+    [DllImport("cfgmgr32.dll")]
+    private static extern void DevFreeObjectProperties(uint count, nint properties);
 
     [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)]
     private static extern int CM_Get_Device_ID_List_SizeW(out uint length, string? filter, uint flags);

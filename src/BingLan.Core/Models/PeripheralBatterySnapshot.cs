@@ -27,7 +27,11 @@ public sealed record PeripheralDevice(
     int Percent,
     bool Charging,
     bool Asleep,
-    bool Connected);
+    bool Connected)
+{
+    /// <summary>Only indirect Bluetooth activity was available. Prefer a live receiver reading.</summary>
+    public bool ConnectionInferred { get; init; }
+}
 
 public sealed record PeripheralBatterySnapshot(
     PeripheralBatteryStatus Status,

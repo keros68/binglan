@@ -251,6 +251,7 @@ public partial class FileBoxWindow
         if (IsFramelessVisual != framelessIdle)
         {
             IsFramelessVisual = framelessIdle;
+            RefreshWallpaper(force: true);
             UnclaimedTitleHitStrip.Visibility = framelessIdle ? Visibility.Visible : Visibility.Collapsed;
             ApplyEffectiveCardShadow(_effectiveCardShadow);
             if (framelessIdle)

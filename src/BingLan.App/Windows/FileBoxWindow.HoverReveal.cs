@@ -101,6 +101,11 @@ public partial class FileBoxWindow
         // 底片浓度按其他卡片 DropShadowEffect 透过底色的实际暗度取值：投影透明度 × 底色不透明度，
         // 同样外观设置下文件盒与待办等卡片深浅一致。
         BodySurface.Effect = null;
+        var shadowLabels = !AccessibilityThemeManager.IsHighContrastEnabled
+            && EffectiveWidgetTextColor.Equals("#FFFFFF", StringComparison.OrdinalIgnoreCase)
+            && (IsFramelessVisual || (CurrentStyle.TextInk == TextInk.Auto && shadow != CardShadow.None
+                && WidgetAppearance.BackgroundOpacity < ColorContrastRules.NearClearBackgroundOpacityThreshold));
+        Resources["FileLabelContrastShadow"] = shadowLabels ? Resources["FramelessIconTextShadow"] : null;
         if (CardShadowPlateFill is not null)
         {
             var backgroundAlpha = WidgetBackgroundBrush is System.Windows.Media.SolidColorBrush background
@@ -118,10 +123,11 @@ public partial class FileBoxWindow
         RefreshHoverRevealState();
     }
 
+    protected override void OnCardInkChanged() => RefreshEdgeDockContrast();
+
     protected override void OnAppearanceRefreshed()
     {
         base.OnAppearanceRefreshed();
-        RefreshEdgeDockContrast();
         SyncGroupSharedProperties();
         RefreshHoverRevealState();
     }

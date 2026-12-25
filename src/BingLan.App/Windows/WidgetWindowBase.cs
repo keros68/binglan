@@ -1329,7 +1329,7 @@ public partial class WidgetWindowBase : Window
         else if (message == NativeMethods.WmWindowPosChanged)
         {
             // Also covers moves WPF does not report, such as a scaling change that keeps the card's DIP position.
-            RefreshFrost(force: false);
+            RefreshWallpaper(force: false);
         }
 
         if (!_isClosing && !_isChangingVisibilityByApp)

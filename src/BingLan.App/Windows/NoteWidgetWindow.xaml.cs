@@ -174,6 +174,22 @@ public partial class NoteWidgetWindow : WidgetWindowBase
 
     private void BodyEditor_LostFocus(object sender, RoutedEventArgs e) => CommitNow();
 
+    protected override void OnCardInkChanged()
+    {
+        if (BodyEditor is null) return;
+        var saved = State.BodyTypography.Color;
+        if (AccessibilityThemeManager.IsHighContrastEnabled
+            || string.Equals(saved, WidgetAppearance.TextColor, StringComparison.OrdinalIgnoreCase))
+        {
+            BodyEditor.Foreground = WidgetTextBrush;
+            return;
+        }
+
+        var brush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(saved)!);
+        brush.Freeze();
+        BodyEditor.Foreground = brush;
+    }
+
     private void ApplyBodyTypography()
     {
         _isApplyingTypography = true;
@@ -184,10 +200,7 @@ public partial class NoteWidgetWindow : WidgetWindowBase
             typography.FontFamily = resolvedFamily;
             BodyEditor.FontFamily = InstalledFontCatalog.Create(resolvedFamily);
             BodyEditor.FontSize = typography.FontSize;
-            var brush = new SolidColorBrush(
-                (Color)ColorConverter.ConvertFromString(typography.Color)!);
-            brush.Freeze();
-            BodyEditor.Foreground = brush;
+            OnCardInkChanged();
             BodyEditor.FontWeight = typography.Bold
                 ? FontWeights.Bold
                 : InstalledFontCatalog.WeightOf(resolvedFamily, FontWeights.Normal);

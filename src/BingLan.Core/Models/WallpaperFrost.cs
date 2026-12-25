@@ -15,13 +15,13 @@ public enum WallpaperFit
 public sealed record FrostedCrop(int Width, int Height, byte[] Bgra, double TintOpacity);
 
 /// <summary>
-/// One monitor's wallpaper at a quarter of its size, blurred once. Every card cuts its backing out
-/// of it, so moving a card never blurs again. Coordinates given to <see cref="Crop"/> are physical
-/// pixels relative to the monitor.
+/// Shared wallpaper for one monitor. A frosted backing uses a quarter-size blur and ink alone
+/// uses a smaller, unblurred image. Coordinates are physical pixels relative to the monitor.
 /// </summary>
 public sealed class WallpaperFrost
 {
     public const int Reduction = 4;
+    public const int InkReduction = 16;
     private const int BlurRadius = 7;
     private const int BlurPasses = 3;
     private const double Saturation = 1.2d;
@@ -35,11 +35,19 @@ public sealed class WallpaperFrost
 
     private readonly byte[] _pixels;
 
-    private WallpaperFrost(int width, int height, byte[] pixels) =>
-        (Width, Height, _pixels) = (width, height, pixels);
+    private readonly double _scaleX;
+    private readonly double _scaleY;
+
+    private WallpaperFrost(int width, int height, byte[] pixels, bool blurred, int monitorWidth, int monitorHeight)
+    {
+        (Width, Height, _pixels, IsBlurred) = (width, height, pixels, blurred);
+        _scaleX = width / (double)Math.Max(1, monitorWidth);
+        _scaleY = height / (double)Math.Max(1, monitorHeight);
+    }
 
     public int Width { get; }
     public int Height { get; }
+    public bool IsBlurred { get; }
 
     /// <summary>
     /// Lays the wallpaper out the way Windows does and blurs it. <paramref name="sourceScale"/> is the
@@ -55,10 +63,12 @@ public sealed class WallpaperFrost
         int monitorWidth,
         int monitorHeight,
         (double Left, double Top, double Width, double Height) canvas,
-        (byte R, byte G, byte B) background)
+        (byte R, byte G, byte B) background,
+        bool blur = true)
     {
-        var width = Math.Max(1, monitorWidth / Reduction);
-        var height = Math.Max(1, monitorHeight / Reduction);
+        var reduction = blur ? Reduction : InkReduction;
+        var width = Math.Max(1, monitorWidth / reduction);
+        var height = Math.Max(1, monitorHeight / reduction);
         var planes = new[] { new float[width * height], new float[width * height], new float[width * height] };
         Array.Fill(planes[0], background.B);
         Array.Fill(planes[1], background.G);
@@ -70,13 +80,16 @@ public sealed class WallpaperFrost
                 monitorWidth / (double)width, monitorHeight / (double)height);
         }
 
-        var scratch = new float[width * height];
-        foreach (var plane in planes)
+        if (blur)
         {
-            for (var pass = 0; pass < BlurPasses; pass++)
+            var scratch = new float[width * height];
+            foreach (var plane in planes)
             {
-                BlurRows(plane, scratch, width, height);
-                BlurColumns(scratch, plane, width, height);
+                for (var pass = 0; pass < BlurPasses; pass++)
+                {
+                    BlurRows(plane, scratch, width, height);
+                    BlurColumns(scratch, plane, width, height);
+                }
             }
         }
 
@@ -86,12 +99,39 @@ public sealed class WallpaperFrost
             double b = planes[0][i], g = planes[1][i], r = planes[2][i];
             // Blurring greys colours out; a little saturation keeps the wallpaper recognisable.
             var grey = 0.114d * b + 0.587d * g + 0.299d * r;
-            pixels[i * 4] = ToByte(grey + (b - grey) * Saturation);
-            pixels[i * 4 + 1] = ToByte(grey + (g - grey) * Saturation);
-            pixels[i * 4 + 2] = ToByte(grey + (r - grey) * Saturation);
+            pixels[i * 4] = ToByte(blur ? grey + (b - grey) * Saturation : b);
+            pixels[i * 4 + 1] = ToByte(blur ? grey + (g - grey) * Saturation : g);
+            pixels[i * 4 + 2] = ToByte(blur ? grey + (r - grey) * Saturation : r);
             pixels[i * 4 + 3] = 255;
         }
-        return new WallpaperFrost(width, height, pixels);
+        return new WallpaperFrost(width, height, pixels, blur, monitorWidth, monitorHeight);
+    }
+
+    /// <summary>Sample just the visible card area, with constant work even for a full-screen card.</summary>
+    public ColorContrastRules.SrgbColor? SampleBackdrop(int left, int top, int width, int height)
+    {
+        var x0 = Math.Max(0, left * _scaleX);
+        var y0 = Math.Max(0, top * _scaleY);
+        var x1 = Math.Min(Width, (left + (double)width) * _scaleX);
+        var y1 = Math.Min(Height, (top + (double)height) * _scaleY);
+        if (x1 <= x0 || y1 <= y0) return null;
+
+        const int grid = 9;
+        int red = 0, green = 0, blue = 0;
+        for (var y = 0; y < grid; y++)
+        {
+            var row = (int)(y0 + (y + 0.5d) * (y1 - y0) / grid);
+            for (var x = 0; x < grid; x++)
+            {
+                var column = (int)(x0 + (x + 0.5d) * (x1 - x0) / grid);
+                var offset = (row * Width + column) * 4;
+                blue += _pixels[offset];
+                green += _pixels[offset + 1];
+                red += _pixels[offset + 2];
+            }
+        }
+        const double divisor = grid * grid * 255d;
+        return new ColorContrastRules.SrgbColor(red / divisor, green / divisor, blue / divisor);
     }
 
     /// <summary>Where the whole picture lands, in monitor pixels; parts outside are cut off.</summary>
@@ -143,10 +183,10 @@ public sealed class WallpaperFrost
         (byte R, byte G, byte B) dark = default, bright = default;
         for (var y = 0; y < rows + 2; y++)
         {
-            var sourceY = (top + (y - 0.5d) * height / rows) / Reduction - 0.5d;
+            var sourceY = (top + (y - 0.5d) * height / rows) * _scaleY - 0.5d;
             for (var x = 0; x < columns + 2; x++)
             {
-                var sourceX = (left + (x - 0.5d) * width / columns) / Reduction - 0.5d;
+                var sourceX = (left + (x - 0.5d) * width / columns) * _scaleX - 0.5d;
                 var i = y * stride + x * 4;
                 Sample(sourceX, sourceY, result, i);
                 var light = 0.0722d * result[i] + 0.7152d * result[i + 1] + 0.2126d * result[i + 2];

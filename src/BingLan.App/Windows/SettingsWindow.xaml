@@ -2744,7 +2744,8 @@
                                     <TextBlock x:Name="GlassDensityText" Style="{StaticResource ValueTextStyle}"/>
                                 </StackPanel>
                             </local:SettingsRow>
-                            <local:SettingsRow Header="文字颜色" local:SettingsSearch.Keywords="字体颜色">
+                            <local:SettingsRow Header="文字颜色" local:SettingsSearch.Keywords="字体颜色 自动配色 壁纸 明暗"
+                                               Description="选“自动”时，收纳盒、待办和便签会根据所在位置的静态壁纸和卡片底色调整文字与边框。">
                                 <StackPanel Orientation="Horizontal">
                                     <Border Style="{StaticResource SegmentHostStyle}">
                                         <StackPanel Orientation="Horizontal">

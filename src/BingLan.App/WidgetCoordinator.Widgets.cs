@@ -165,6 +165,11 @@ public sealed partial class WidgetCoordinator
 
     private void Wire(WidgetWindowBase window)
     {
+        if (window.SupportsWallpaperInk)
+        {
+            window.Loaded += (_, _) => UpdateWallpaperService();
+            window.Unloaded += (_, _) => UpdateWallpaperService();
+        }
         window.ApplyStyle(_state.Style);
         window.HeaderToolsOnHover = _state.HeaderToolsOnHover;
         if (window is FocusWidgetWindow focusWindow)

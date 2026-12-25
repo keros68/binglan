@@ -188,7 +188,7 @@ public partial class WidgetWindowBase
         }
 
         _drag = null;
-        RefreshFrost(force: false);
+        RefreshWallpaper(force: false);
         Cursor = null;
         var wasMoving = drag.Moving && drag.Edges == ResizeEdges.None;
         var altHeld = (Keyboard.Modifiers & ModifierKeys.Alt) != 0;

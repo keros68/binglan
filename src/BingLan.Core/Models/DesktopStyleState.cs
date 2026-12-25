@@ -90,6 +90,9 @@ public sealed record RenderedCardLook(
         ColorContrastRules.ResolveSecondaryTextAlpha(BackgroundOpacity);
 }
 
+/// <summary>Runtime colours for a single desktop card, never stored in a theme.</summary>
+public readonly record struct WallpaperCardInk(string Color, bool IsDark, double SecondaryAlpha, RenderedCardLook Look);
+
 /// <summary>
 /// Desktop-wide style shared by every card and the dock: card shadow, the gap cards keep
 /// when snapped next to each other, and how much the dock animates. Part of a theme.
@@ -295,6 +298,62 @@ public static class DesktopStyleRules
             cardAppearance.BackgroundOpacity,
             cardAppearance.TextColor,
             style);
+    }
+
+    public static WallpaperCardInk? ResolveWallpaperInk(
+        WidgetAppearanceState appearance,
+        DesktopStyleState style,
+        RenderedCardLook rendered,
+        ColorContrastRules.SrgbColor? wallpaper,
+        bool frameless = false)
+    {
+        if (style.TextInk != TextInk.Auto) return null;
+        var shared = Appearance(style).TextColor;
+        // The same ownership rule as ResolveTransitionTextColor: a different saved ink is local.
+        if (!string.Equals(appearance.TextColor, shared, StringComparison.OrdinalIgnoreCase)) return null;
+        if (wallpaper is not { } backdrop)
+            return frameless ? new WallpaperCardInk("#FFFFFF", false, 1d, rendered) : null;
+
+        // Choose ink at the requested density. Frost.Crop then adjusts its tint for that ink.
+        var opacity = frameless ? 0d : rendered.BackgroundOpacity;
+        var background = ColorContrastRules.CompositeOver(
+            ColorContrastRules.WithAlpha(rendered.BackgroundColor, opacity), backdrop);
+        var dark = ColorContrastRules.RelativeLuminance(shared) < ColorContrastRules.LightTextLuminanceThreshold
+            ? shared : WidgetAppearanceRules.DefaultTextColor;
+        var whiteContrast = ColorContrastRules.ContrastRatio(ColorContrastRules.ParseHex("#FFFFFF"), background);
+        var darkContrast = ColorContrastRules.ContrastRatio(ColorContrastRules.ParseHex(dark), background);
+        if (Math.Max(whiteContrast, darkContrast) < ColorContrastRules.MinimumNormalTextContrast)
+        {
+            dark = "#000000";
+            darkContrast = ColorContrastRules.ContrastRatio(ColorContrastRules.ParseHex(dark), background);
+        }
+        var isDark = darkContrast >= whiteContrast;
+        var ink = isDark ? dark : "#FFFFFF";
+        var primary = ColorContrastRules.ParseHex(ink);
+        var secondary = ColorContrastRules.WithAlpha(ink, rendered.SecondaryTextAlpha);
+        var alpha = ColorContrastRules.ContrastRatio(secondary, background) >= ColorContrastRules.MinimumNormalTextContrast
+            ? secondary.A : 1d;
+
+        // Rows and controls can have a separate tint. Keep it unless it obscures the chosen ink.
+        string ReadableSurface(string surface)
+        {
+            var fill = ColorContrastRules.CompositeOver(ColorContrastRules.ParseHex(surface), background);
+            if (ColorContrastRules.ContrastRatio(primary, fill) < ColorContrastRules.MinimumNormalTextContrast)
+                return isDark ? "#14FFFFFF" : "#1416202C";
+            if (ColorContrastRules.ContrastRatio(secondary, fill) < ColorContrastRules.MinimumNormalTextContrast)
+                alpha = 1d;
+            return surface;
+        }
+
+        var look = rendered with
+        {
+            EffectiveShadow = ResolveContrastShadow(rendered.BackgroundColor, opacity, ink, style.CardShadow),
+            ItemSurfaceColor = ReadableSurface(rendered.ItemSurfaceColor),
+            NoteBodySurfaceColor = ReadableSurface(rendered.NoteBodySurfaceColor),
+            SubtleControlColor = ReadableSurface(rendered.SubtleControlColor),
+            ControlColor = ReadableSurface(rendered.ControlColor)
+        };
+        return new WallpaperCardInk(ink, isDark, alpha, look);
     }
 
     /// <summary>

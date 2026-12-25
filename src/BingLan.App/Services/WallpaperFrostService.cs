@@ -14,10 +14,9 @@ using BingLan.Core.Models;
 namespace BingLan.App.Services;
 
 /// <summary>
-/// Keeps one blurred wallpaper per monitor for frosted cards. Runs only while the frosted backing is
-/// chosen, works on a background thread and recalculates on wallpaper and display notifications, never
-/// on a timer. It has no picture while a live wallpaper covers the desktop, the wallpaper file cannot
-/// be read, or Windows transparency effects are off; cards then keep their translucent colour.
+/// Keeps one background image per monitor for frosted cards or automatic ink. When only ink is
+/// needed the cache is smaller and skips the blur. Wallpaper and display notifications trigger
+/// background work. Live and unreadable wallpaper fall back to the card material.
 /// </summary>
 internal static class WallpaperFrostService
 {
@@ -30,6 +29,8 @@ internal static class WallpaperFrostService
     private static int _generation;
     private static bool _liveWallpaper;
     private static bool _running;
+    private static bool _frosted;
+    private static bool _sampleInk;
 
     /// <summary>Raised on the UI thread when cards should cut their backing out again.</summary>
     internal static event Action? Changed;
@@ -40,18 +41,24 @@ internal static class WallpaperFrostService
     internal static bool IsAvailable => _running && !_liveWallpaper && _screens.Count > 0;
 
     /// <summary>Starts or stops with the desktop style; call on the UI thread.</summary>
-    internal static void SetEnabled(bool enabled)
+    internal static void SetEnabled(bool enabled, bool sampleInk = false)
     {
-        if (_running == enabled)
+        if (_frosted == enabled && _sampleInk == sampleInk)
         {
             return;
         }
-        _running = enabled;
-        if (enabled)
+        var wasRunning = _running;
+        _frosted = enabled;
+        _sampleInk = sampleInk;
+        _running = enabled || sampleInk;
+        if (_running)
         {
-            _settleTimer ??= CreateSettleTimer();
-            SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
-            WatchDesktopKey();
+            if (!wasRunning)
+            {
+                _settleTimer ??= CreateSettleTimer();
+                SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
+                WatchDesktopKey();
+            }
             Refresh();
             return;
         }
@@ -201,6 +208,8 @@ internal static class WallpaperFrostService
         var generation = ++_generation;
         var monitors = MonitorCatalog.GetAll();
         var picture = WallpaperForTests;
+        var frosted = _frosted;
+        var sampleInk = _sampleInk;
         var dispatcher = timer.Dispatcher;
         Task.Run(() =>
         {
@@ -209,14 +218,13 @@ internal static class WallpaperFrostService
             try
             {
                 live = picture is null && HasLiveWallpaper();
-                if (!live && TransparencyEnabled())
+                var blur = frosted && TransparencyEnabled();
+                if (!live && (blur || sampleInk))
                 {
-                    screens = picture is null ? Load(monitors) : Load(monitors, picture);
+                    screens = picture is null ? Load(monitors, blur) : Load(monitors, picture, blur);
                 }
             }
-            catch (Exception ex) when (ex is COMException or IOException or UnauthorizedAccessException
-                or NotSupportedException or InvalidOperationException or ArgumentException or InvalidCastException
-                or FileFormatException or OutOfMemoryException or OverflowException)
+            catch (Exception ex) when (IsWallpaperError(ex))
             {
                 RuntimeDiagnostics.RecordDetail("Frost", $"壁纸读取失败：{ex.GetType().Name}");
             }
@@ -234,7 +242,12 @@ internal static class WallpaperFrostService
         });
     }
 
-    private static List<(PixelRect, WallpaperFrost)> Load(IReadOnlyList<MonitorSnapshot> monitors)
+    private static bool IsWallpaperError(Exception ex) =>
+        ex is COMException or IOException or UnauthorizedAccessException
+            or NotSupportedException or InvalidOperationException or ArgumentException or InvalidCastException
+            or FileFormatException or OutOfMemoryException or OverflowException;
+
+    private static List<(PixelRect, WallpaperFrost)> Load(IReadOnlyList<MonitorSnapshot> monitors, bool blur)
     {
         var result = new List<(PixelRect, WallpaperFrost)>();
         var wallpaper = (IDesktopWallpaper)new DesktopWallpaper();
@@ -257,8 +270,16 @@ internal static class WallpaperFrostService
                 {
                     continue;
                 }
-                var path = wallpaper.GetWallpaper(id);
-                result.Add((bounds, Create(path, fit, bounds, monitors, background)));
+                try
+                {
+                    var path = wallpaper.GetWallpaper(id);
+                    result.Add((bounds, Create(path, fit, bounds, monitors, background, blur)));
+                }
+                catch (Exception ex) when (IsWallpaperError(ex) && ex is not OutOfMemoryException)
+                {
+                    // One unreadable monitor image should not discard the other monitors' colours.
+                    RuntimeDiagnostics.RecordDetail("Frost", $"壁纸读取失败：{ex.GetType().Name}");
+                }
             }
         }
         finally
@@ -268,15 +289,16 @@ internal static class WallpaperFrostService
         return result;
     }
 
-    private static List<(PixelRect, WallpaperFrost)> Load(IReadOnlyList<MonitorSnapshot> monitors, string path) =>
-        monitors.Select(monitor => (monitor.Bounds, Create(path, WallpaperFit.Fill, monitor.Bounds, monitors, (0, 0, 0)))).ToList();
+    private static List<(PixelRect, WallpaperFrost)> Load(IReadOnlyList<MonitorSnapshot> monitors, string path, bool blur) =>
+        monitors.Select(monitor => (monitor.Bounds, Create(path, WallpaperFit.Fill, monitor.Bounds, monitors, (0, 0, 0), blur))).ToList();
 
     private static WallpaperFrost Create(
         string? path,
         WallpaperFit fit,
         PixelRect bounds,
         IReadOnlyList<MonitorSnapshot> monitors,
-        (byte, byte, byte) background)
+        (byte, byte, byte) background,
+        bool blur)
     {
         double left = monitors.Min(monitor => monitor.Bounds.Left), top = monitors.Min(monitor => monitor.Bounds.Top);
         double right = monitors.Max(monitor => monitor.Bounds.Right), bottom = monitors.Max(monitor => monitor.Bounds.Bottom);
@@ -284,7 +306,7 @@ internal static class WallpaperFrostService
         if (string.IsNullOrWhiteSpace(path))
         {
             // A solid colour desktop.
-            return WallpaperFrost.Create(null, 0, 0, 1d, fit, bounds.Width, bounds.Height, canvas, background);
+            return WallpaperFrost.Create(null, 0, 0, 1d, fit, bounds.Width, bounds.Height, canvas, background, blur);
         }
 
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
@@ -292,9 +314,10 @@ internal static class WallpaperFrostService
         int fullWidth = probe.PixelWidth, fullHeight = probe.PixelHeight;
         // Decode close to the size that is blurred; the decoder averages pixels away properly.
         var target = fit == WallpaperFit.Span ? (Width: canvas.Item3, Height: canvas.Item4) : (Width: bounds.Width, Height: bounds.Height);
+        var reduction = blur ? WallpaperFrost.Reduction : WallpaperFrost.InkReduction;
         var scale = fit is WallpaperFit.Center or WallpaperFit.Tile
-            ? 1d / WallpaperFrost.Reduction
-            : Math.Max(target.Width / fullWidth, target.Height / fullHeight) / WallpaperFrost.Reduction;
+            ? 1d / reduction
+            : Math.Max(target.Width / fullWidth, target.Height / fullHeight) / reduction;
         stream.Position = 0;
         var image = new BitmapImage();
         image.BeginInit();
@@ -310,7 +333,7 @@ internal static class WallpaperFrostService
         var pixels = new byte[converted.PixelWidth * converted.PixelHeight * 4];
         converted.CopyPixels(pixels, converted.PixelWidth * 4, 0);
         return WallpaperFrost.Create(pixels, converted.PixelWidth, converted.PixelHeight,
-            converted.PixelWidth / (double)fullWidth, fit, bounds.Width, bounds.Height, canvas, background);
+            converted.PixelWidth / (double)fullWidth, fit, bounds.Width, bounds.Height, canvas, background, blur);
     }
 
     /// <summary>

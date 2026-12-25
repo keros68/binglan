@@ -13,7 +13,7 @@
                         Background="Transparent"
                         ShowInTaskbar="False"
                         FontFamily="{DynamicResource TodoContentFont}"
-                        Foreground="{DynamicResource PrimaryTextBrush}">
+                        Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource Self}}">
     <local:WidgetWindowBase.Resources>
         <local:FileNameConverter x:Key="FileNameConverter"/>
         <!-- Events and standalone countdowns use a marker instead of a completion box. -->

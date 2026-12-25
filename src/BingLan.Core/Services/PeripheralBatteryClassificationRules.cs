@@ -62,8 +62,8 @@ public static partial class PeripheralBatteryClassificationRules
         "COMPOSITE_BATTERY\\"
     ];
 
-    /// <summary>Nodes that only exist while a Bluetooth link (radio, GATT, HID) is established.</summary>
-    private static readonly string[] LiveNodePrefixes = ["BTHLE", "HID\\", "USB\\"];
+    // Only for a missing connection property. A confirmed link can report the same level for days.
+    private static readonly TimeSpan RecentActivityWindow = TimeSpan.FromMinutes(5);
 
     /// <summary>Name suffixes Windows appends to profile/service nodes of one device.</summary>
     private static readonly string[] NameSuffixes =
@@ -256,15 +256,19 @@ public static partial class PeripheralBatteryClassificationRules
             return "bt:" + address;
         }
 
-        if (containerId is { } container
-            && container != Guid.Empty
-            && container != MachineBaseContainerId)
+        if (containerId is { } container && IsPeripheralContainer(container))
         {
             return "container:" + container.ToString("N");
         }
 
         return "node:" + FallbackContainerKey(instanceId);
     }
+
+    public static bool IsPeripheralContainer(Guid id) => id != Guid.Empty && id != MachineBaseContainerId;
+
+    public static bool IsBluetoothNode(string containerKey, string instanceId) =>
+        containerKey.StartsWith("bt:", StringComparison.Ordinal)
+        || BluetoothEnumeratorPrefixes.Any(prefix => instanceId.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Container IDs are missing on some service nodes; fall back to the device prefix.</summary>
     public static string FallbackContainerKey(string instanceId)
@@ -469,46 +473,54 @@ public static partial class PeripheralBatteryClassificationRules
         return "系统";
     }
 
-    /// <summary>
-    /// Decides whether a device is connected right now. Classic Bluetooth nodes can remain present
-    /// while powered off, so Bluetooth devices require a live radio/GATT/HID/USB node or a matching
-    /// active audio endpoint; wired/non-Bluetooth devices are connected while present.
-    /// </summary>
+    /// <summary>Conservative fallback for callers with only device nodes and audio endpoints.</summary>
     public static bool IsConnected(
         string containerKey,
         string displayName,
         IReadOnlyList<string>? containerNodes,
-        IReadOnlyList<string>? liveEndpointNames)
-    {
-        if (!containerKey.StartsWith("bt:", StringComparison.Ordinal))
-        {
-            return true;
-        }
+        IReadOnlyList<string>? liveEndpointNames) =>
+        !IsBluetoothGroup(containerKey, containerNodes)
+        || HasBluetoothActivity(displayName, containerNodes, liveEndpointNames ?? [], null, DateTimeOffset.UtcNow);
 
+    private static bool IsBluetoothGroup(string key, IReadOnlyList<string>? nodes) =>
+        key.StartsWith("bt:", StringComparison.Ordinal)
+        || nodes?.Any(node => IsBluetoothNode(key, node)) == true;
+
+    // Paired radio, GATT and HID nodes may all outlive the connection.
+    private static bool HasBluetoothActivity(
+        string displayName,
+        IReadOnlyList<string>? containerNodes,
+        IReadOnlyList<string> liveEndpointNames,
+        DateTimeOffset? updatedUtc,
+        DateTimeOffset nowUtc)
+    {
         if (containerNodes is null || containerNodes.Count == 0)
         {
             return false;
         }
 
-        foreach (var nodeId in containerNodes)
+        // A live audio endpoint is separate evidence even when the headset rarely reports a new level.
+        if (updatedUtc is { } updated && updated <= nowUtc && nowUtc - updated <= RecentActivityWindow)
         {
-            foreach (var prefix in LiveNodePrefixes)
-            {
-                if (nodeId.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-                {
-                    return true;
-                }
-            }
+            if (containerNodes.Any(node => node.StartsWith("BTHLE\\", StringComparison.OrdinalIgnoreCase)
+                || node.StartsWith("HID\\", StringComparison.OrdinalIgnoreCase)))
+                return true;
         }
 
-        if (displayName.Length < 3 || liveEndpointNames is null || liveEndpointNames.Count == 0)
+        if (displayName.Length < 3 || liveEndpointNames.Count == 0)
         {
             return false;
         }
 
         foreach (var endpoint in liveEndpointNames)
         {
-            if (endpoint.Contains(displayName, StringComparison.OrdinalIgnoreCase))
+            var name = endpoint;
+            var start = endpoint.LastIndexOf('(');
+            if (start >= 0 && endpoint.EndsWith(')'))
+            {
+                name = endpoint[(start + 1)..^1];
+            }
+            if (CleanDeviceName(name).Equals(displayName, StringComparison.OrdinalIgnoreCase))
             {
                 return true;
             }
@@ -528,7 +540,9 @@ public static partial class PeripheralBatteryClassificationRules
         IReadOnlyDictionary<string, List<string>> nodesByContainer,
         IReadOnlyList<string> liveEndpointNames,
         Func<string, PeripheralDeviceKind, PeripheralDeviceKind>? rememberKind = null,
-        StringComparer? sortComparer = null)
+        StringComparer? sortComparer = null,
+        IReadOnlyDictionary<string, bool?>? bluetoothConnections = null,
+        DateTimeOffset? nowUtc = null)
     {
         ArgumentNullException.ThrowIfNull(batteryNodes);
         ArgumentNullException.ThrowIfNull(namesByContainer);
@@ -537,7 +551,7 @@ public static partial class PeripheralBatteryClassificationRules
         ArgumentNullException.ThrowIfNull(liveEndpointNames);
 
         var devices = new List<PeripheralDevice>();
-        var seenKeys = new HashSet<string>(StringComparer.Ordinal);
+        var now = nowUtc ?? DateTimeOffset.UtcNow;
 
         foreach (var group in batteryNodes.GroupBy(node => node.ContainerKey, StringComparer.Ordinal))
         {
@@ -549,21 +563,22 @@ public static partial class PeripheralBatteryClassificationRules
             var names = namesByContainer.TryGetValue(group.Key, out var collected) ? collected : null;
             var displayName = SelectDisplayName(newest.Name, names);
 
+            nodesByContainer.TryGetValue(group.Key, out var containerNodes);
+            bool? connected = null;
+            var bluetooth = bluetoothConnections?.TryGetValue(group.Key, out connected) == true
+                || IsBluetoothGroup(group.Key, containerNodes)
+                || IsBluetoothNode(group.Key, newest.InstanceId);
+            var inferred = bluetooth && !connected.HasValue;
+            if (connected == false || (inferred && !HasBluetoothActivity(
+                displayName, containerNodes, liveEndpointNames, newest.UpdatedUtc, now)))
+            {
+                continue;
+            }
+
             var className = classesByContainer.TryGetValue(group.Key, out var cls) ? cls : string.Empty;
             var combinedNames = names is { Count: > 0 } ? string.Join(' ', names) : displayName;
             var classified = ClassifyKind(combinedNames, className);
             var kind = rememberKind is not null ? rememberKind(group.Key, classified) : classified;
-
-            nodesByContainer.TryGetValue(group.Key, out var containerNodes);
-            if (!IsConnected(group.Key, displayName, containerNodes, liveEndpointNames))
-            {
-                continue;
-            }
-
-            if (!seenKeys.Add(group.Key))
-            {
-                continue;
-            }
 
             devices.Add(new PeripheralDevice(
                 group.Key,
@@ -573,7 +588,7 @@ public static partial class PeripheralBatteryClassificationRules
                 newest.Percent,
                 group.Any(node => node.Charging),
                 Asleep: false,
-                Connected: true));
+                Connected: true) { ConnectionInferred = inferred });
         }
 
         var comparer = sortComparer ?? StringComparer.CurrentCulture;

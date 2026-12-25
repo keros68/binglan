@@ -17,7 +17,7 @@
                         DragOver="Window_DragOver"
                         Drop="Window_Drop"
                         FontFamily="{StaticResource UiFont}"
-                        Foreground="{DynamicResource PrimaryTextBrush}">
+                        Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource Self}}">
     <local:WidgetWindowBase.Resources>
         <!-- 图标大小档位的默认值（标准）；实际数值由 ApplyViewMode 按所选档位写入。 -->
         <sys:Double x:Key="FileTileIconSize">43</sys:Double>
@@ -45,12 +45,7 @@
         <Style x:Key="FramelessIconNameTextStyle" TargetType="TextBlock">
             <Setter Property="Foreground"
                     Value="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"/>
-            <Style.Triggers>
-                <DataTrigger Binding="{Binding IsFramelessVisual, RelativeSource={RelativeSource AncestorType={x:Type local:FileBoxWindow}}}" Value="True">
-                    <Setter Property="Foreground" Value="#FFFFFFFF"/>
-                    <Setter Property="Effect" Value="{StaticResource FramelessIconTextShadow}"/>
-                </DataTrigger>
-            </Style.Triggers>
+            <Setter Property="Effect" Value="{DynamicResource FileLabelContrastShadow}"/>
         </Style>
 
         <!-- Shared by every tile; the menu targets whichever tile right-clicked it, and a
@@ -394,7 +389,7 @@
                                    Text="{Binding Name}"/>
                         <TextBlock x:Name="InvalidLabel"
                                    HorizontalAlignment="Center"
-                                   Foreground="{DynamicResource WidgetSecondaryTextBrush}"
+                                   Foreground="{Binding WidgetSecondaryTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
                                    FontSize="{StaticResource CardFont.Caption}"
                                    Text="已失效"
                                    Visibility="Collapsed"/>
@@ -497,7 +492,7 @@
                                Stretch="Uniform"/>
                         <TextBlock x:Name="RowInvalidLabel"
                                    DockPanel.Dock="Right"
-                                   Foreground="{DynamicResource WidgetSecondaryTextBrush}"
+                                   Foreground="{Binding WidgetSecondaryTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
                                    FontSize="{StaticResource CardFont.Caption}"
                                    Text="已失效"
                                    VerticalAlignment="Center"

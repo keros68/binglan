@@ -26,10 +26,7 @@ public static class OctansBattery
                 || !Number(root, "count", out var count) || count != devices.GetArrayLength() || count > 128)
                 return Unavailable(windows);
 
-            var merged = windows.Devices.ToList();
-            var nativeIndexes = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-            for (var i = 0; i < merged.Count; i++)
-                nativeIndexes.TryAdd($"{merged[i].Kind}:{merged[i].Name}", i);
+            var receivers = new List<PeripheralDevice>();
             var keys = new HashSet<string>(StringComparer.Ordinal);
             var expired = false;
             foreach (var item in devices.EnumerateArray())
@@ -60,16 +57,31 @@ public static class OctansBattery
                     _ => PeripheralDeviceKind.Other
                 };
                 var id = Text(item, "id");
-                var identity = $"{kind}:{name}";
-                var key = "octans:" + (string.IsNullOrWhiteSpace(id) ? identity : id);
+                // Older exports can omit id. Keep distinct slots within this snapshot in that case.
+                var key = string.IsNullOrWhiteSpace(id)
+                    ? $"octans:slot:{receivers.Count}:{kind}:{name}"
+                    : "octans:" + id;
                 if (!keys.Add(key)) continue;
 
-                var device = new PeripheralDevice(key, name, kind, "2.4G", (int)percent,
-                    power == "charging", power == "sleeping", Connected: true);
-                if (!nativeIndexes.TryGetValue(identity, out var index))
-                    merged.Add(device);
-                else if (merged[index].Percent < 0 || !merged[index].Connected)
-                    merged[index] = device;
+                receivers.Add(new PeripheralDevice(key, name, kind, "2.4G", (int)percent,
+                    power == "charging", power == "sleeping", Connected: true));
+            }
+
+            // A model name is usable only for a one-to-one match across the two sources.
+            var merged = windows.Devices.Where(device => device.Connected).ToList();
+            var nativeIndexes = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            for (var i = 0; i < merged.Count; i++)
+            {
+                var identity = Identity(merged[i]);
+                if (!nativeIndexes.TryAdd(identity, i)) nativeIndexes[identity] = -1;
+            }
+            foreach (var group in receivers.GroupBy(Identity, StringComparer.OrdinalIgnoreCase))
+            {
+                if (!nativeIndexes.TryGetValue(group.Key, out var index) || index < 0 || group.Count() != 1)
+                    merged.AddRange(group);
+                else if (windows.Status != PeripheralBatteryStatus.Fresh || merged[index].ConnectionInferred
+                    || merged[index].Percent is < 0 or > 100)
+                    merged[index] = group.First();
             }
 
             if (merged.Count == windows.Devices.Count && merged.SequenceEqual(windows.Devices))
@@ -81,6 +93,8 @@ public static class OctansBattery
             return Unavailable(windows);
         }
     }
+
+    private static string Identity(PeripheralDevice device) => $"{device.Kind}:{device.Name}";
 
     private static JsonDocument? ParseLastComplete(ReadOnlySpan<byte> lines)
     {

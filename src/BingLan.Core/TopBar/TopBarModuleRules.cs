@@ -739,10 +739,14 @@ public static class TopBarModuleRules
     public static string FormatPeripheralPercent(int percent) =>
         percent is >= 0 and <= 100 ? $"{percent}%" : "—";
 
-    public static string PeripheralConnectionLabel(PeripheralDevice device) =>
-        !device.Connected
-            ? "已断开"
-            : device.Asleep ? "休眠" : device.Charging ? "充电中" : "已连接";
+    public static string PeripheralConnectionLabel(PeripheralDevice device) => device switch
+    {
+        { Connected: false } => "已断开",
+        { ConnectionInferred: true } => "连接未确认",
+        { Asleep: true } => "休眠",
+        { Charging: true } => "充电中",
+        _ => "已连接"
+    };
 
     public static string FormatPeripheralBatteryTooltip(PeripheralBatterySnapshot? snapshot)
     {

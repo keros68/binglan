@@ -51,6 +51,74 @@ internal static class WallpaperFrostTests
         Check(JsonSerializer.Deserialize<DesktopStyleState>("{}")!.CardBacking == CardBacking.Translucent, "旧配置应保持半透明");
         Check(LocalStateStore.CreateDefault().Style.CardBacking == CardBacking.Frosted, "新安装默认磨砂");
         Check(new DesktopStyleState { CardBacking = CardBacking.Frosted }.Clone().CardBacking == CardBacking.Frosted, "复制外观应包含卡片背景");
+        TestWallpaperInk();
+    }
+
+    private static void TestWallpaperInk()
+    {
+        var picture = new byte[200 * 100 * 4];
+        for (var y = 0; y < 100; y++)
+            Array.Fill(picture, byte.MaxValue, y * 200 * 4, 100 * 4);
+        var screen = WallpaperFrost.Create(picture, 200, 100, 1d, WallpaperFit.Stretch,
+            1600, 800, (0, 0, 1600, 800), (0, 0, 0), blur: false);
+        Check(!screen.IsBlurred && screen.Width == 100 && screen.Height == 50,
+            "只需要字色时不应生成磨砂图");
+        var bright = screen.SampleBackdrop(-120, 80, 520, 360);
+        var dark = screen.SampleBackdrop(1000, 100, 480, 380);
+        Check(bright is { R: 1d, G: 1d, B: 1d } && dark is { R: 0d, G: 0d, B: 0d }
+            && screen.SampleBackdrop(-500, 0, 300, 200) is null,
+            "应单独取每张卡片与显示器相交的部分");
+        var laptop = WallpaperFrost.Create(picture, 200, 100, 1d, WallpaperFit.Stretch,
+            1366, 768, (0, 0, 1366, 768), (0, 0, 0), blur: false);
+        Check(laptop.SampleBackdrop(1362, 0, 200, 200) is { R: 0d },
+            "分辨率不是缩图倍数时，最右侧的可见区域仍应映射到屏幕内");
+        var style = new DesktopStyleState { Glass = GlassMode.Clear, TextInk = TextInk.Auto };
+        var appearance = new WidgetAppearanceState();
+        DesktopStyleRules.ApplySharedCardLook(appearance, new DesktopStyleState(), style);
+        WallpaperCardInk? Ink(ColorContrastRules.SrgbColor? backdrop) =>
+            DesktopStyleRules.ResolveWallpaperInk(appearance, style,
+                DesktopStyleRules.ResolveRenderedCard(appearance, style), backdrop);
+        var saved = JsonSerializer.Serialize(appearance);
+        Check(Ink(bright) is { IsDark: true, SecondaryAlpha: 1d }
+            && Ink(dark) is { IsDark: false, Color: "#FFFFFF" } && Ink(null) is null,
+            "透明卡片随所在区域选字色，读不到壁纸时沿用材质");
+        Check(JsonSerializer.Serialize(appearance) == saved && appearance.TextColor == "#FFFFFF",
+            "运行时字色不能写回卡片");
+        for (int channel = 0; channel <= 255; channel++)
+        {
+            var v = channel / 255d;
+            var sample = new ColorContrastRules.SrgbColor(v, v, v);
+            var composite = ColorContrastRules.CompositeOver(
+                ColorContrastRules.WithAlpha(appearance.BackgroundColor, appearance.BackgroundOpacity), sample);
+            var ink = Ink(sample)!.Value;
+            var contrast = ColorContrastRules.ContrastRatio(ColorContrastRules.ParseHex(ink.Color), composite);
+            Check(contrast >= ColorContrastRules.MinimumNormalTextContrast, $"灰阶 {channel} 的文字对比度不足，实际 {contrast}");
+        }
+        foreach (var manual in new[] { TextInk.Dark, TextInk.White, TextInk.Custom })
+        {
+            style.TextInk = manual;
+            appearance.TextColor = DesktopStyleRules.Appearance(style).TextColor;
+            Check(Ink(bright) is null && Ink(dark) is null, "手动全局字色应优先");
+        }
+        style.TextInk = TextInk.Auto;
+        appearance.TextColor = "#328C5A";
+        Check(Ink(bright) is null && Ink(dark) is null, "单卡自定字色应优先");
+
+        style.Glass = GlassMode.Dark;
+        appearance.BackgroundColor = DesktopStyleRules.Appearance(style).BackgroundColor;
+        appearance.TextColor = "#FFFFFF";
+        appearance.BackgroundOpacity = 0.9d;
+        Check(Ink(bright) is { IsDark: false },
+            "高浓度深色背景应保留白字，不能只看壁纸");
+        var frosted = WallpaperFrost.Create(null, 0, 0, 1d, WallpaperFit.Fill, 800, 400, (0, 0, 800, 400), (255, 255, 255));
+        var frostInk = Ink(frosted.SampleBackdrop(0, 0, 400, 200))!.Value;
+        var tint = Pixel(frosted.Crop(0, 0, 400, 200, appearance.BackgroundColor, appearance.BackgroundOpacity, frostInk.Color));
+        Check(!frostInk.IsDark && ColorContrastRules.ContrastRatio(ColorContrastRules.ParseHex(frostInk.Color),
+            new ColorContrastRules.SrgbColor(tint.R / 255d, tint.G / 255d, tint.B / 255d)) >= 4.5d,
+            "深色磨砂卡片上的自动字色与合成底图应有足够的对比度");
+        appearance.BackgroundOpacity = 0.08d;
+        Check(Ink(bright) is { IsDark: true } && Ink(dark) is { IsDark: false },
+            "低浓度的深色玻璃需考虑透出的壁纸");
     }
 
     private static (double, double, double, double) Place(WallpaperFit fit) =>

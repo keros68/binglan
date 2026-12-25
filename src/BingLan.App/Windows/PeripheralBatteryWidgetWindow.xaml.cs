@@ -8,6 +8,7 @@ using System.Windows.Shapes;
 using BingLan.App.Services;
 using BingLan.Core.Models;
 using BingLan.Core.Services;
+using BingLan.Core.TopBar;
 using Brush = System.Windows.Media.Brush;
 using Brushes = System.Windows.Media.Brushes;
 using Color = System.Windows.Media.Color;
@@ -407,6 +408,8 @@ public sealed partial class PeripheralBatteryWidgetWindow : WidgetWindowBase
             : device.Charging
                 ? $"{device.Name}（{kindText}）{percent}% 充电中"
                 : $"{device.Name}（{kindText}）{percent}%";
+        if (device.ConnectionInferred)
+            tooltip += $" · {TopBarModuleRules.PeripheralConnectionLabel(device)}";
         item.ToolTip = tooltip;
         AutomationProperties.SetName(item, tooltip);
         return item;

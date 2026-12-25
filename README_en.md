@@ -6,7 +6,7 @@
 
 **A messy desktop, tidy and good-looking in one click.** For Windows 11, free for personal use.
 
-[Website & Demo](https://binglan.win) · [Download v1.6.22](https://github.com/keros68/binglan/releases/tag/v1.6.22) · [User Guide (ZH)](docs/USER-GUIDE.md) · [Development (ZH)](docs/DEVELOPMENT.md) · [简体中文](README.md)
+[Website & Demo](https://binglan.win) · [Download v1.6.23](https://github.com/keros68/binglan/releases/tag/v1.6.23) · [User Guide (ZH)](docs/USER-GUIDE.md) · [Development (ZH)](docs/DEVELOPMENT.md) · [简体中文](README.md)
 
 </div>
 
@@ -33,9 +33,9 @@ BingLan Desktop (冰蓝桌面) is a .NET 10 / WPF app that provides desktop card
 - **Top bar & taskbar**: the top bar shows volume, battery, network, IME, peripheral battery, and optional now-playing information. Select **+** in the to-do list on the top bar to add a task for today. Text and icons on the full-width bar adapt to the background by default. You can also set them to white or dark in **顶部信息条 → 外观与高度 → 文字与图标颜色**. The layout editor lets you show or hide the BingLan menu button on the left. The taskbar can be transparent, blurred, smart-hidden, or fully hidden. To fully hide it, keep either the Dock Control Center or the top bar tray enabled. In the Dock Control Center, select Edit to add a shortcut to Windows Notification Center. You can hide the top bar when desktop icons are visible. BingLan pauses full taskbar hiding during that time to keep the Windows tray accessible. On Windows 11 x64, the top bar and Dock Control Center share a tray panel for pinned and hidden apps. For the classic tray, BingLan lists available items by name. Choose **打开 Windows 托盘** to access any missing items.
 - **Window switching** lets each Dock show windows from its own monitor. An optional Recent Windows button previews up to six windows. The Dock restores WeChat, QQ, TIM, Feishu, WeCom and DingTalk from the tray. It opens the account with an alert, then falls back to the last account you used. If neither is clear, you can choose a tray icon. To start another instance, right-click the app icon and select **启动新实例** (Start new instance).
 - **Timer reminders** support check-ins and independent cycles of up to 30 days per reminder. Automatic starts are optional and respect quiet hours.
-- **Appearance & settings**: light glass, dark glass, and clear materials, frosted or translucent cards, the one-column Snow layout, a one-click author's look that can be undone, per-monitor layouts, theme export without personal data, and settings search (`Ctrl+F`).
+- **Appearance & settings**: light glass, dark glass, and clear materials, frosted or translucent cards, the one-column Snow layout, a one-click author's look that can be undone, per-monitor layouts, theme export without personal data, and settings search (`Ctrl+F`). With text color set to Auto, file boxes, to-do cards, and notes adjust their text and borders to the static wallpaper beneath each card and the card background.
 
-The top bar and battery card can optionally read a local [Octans file](docs/USER-GUIDE.md#octans-外设电量) for 2.4 GHz peripherals. This is off by default. See the [User Guide (Chinese)](docs/USER-GUIDE.md) for full details.
+The top bar and battery card hide Bluetooth devices that Windows reports as disconnected. They can optionally read a local [Octans file](docs/USER-GUIDE.md#octans-外设电量) for 2.4 GHz peripherals. This is off by default. See the [User Guide (Chinese)](docs/USER-GUIDE.md) for full details.
 
 <p align="center">
   <img src="docs/images/settings.png" width="760" alt="BingLan Desktop settings: desktop scheme page">
@@ -48,7 +48,7 @@ The top bar and battery card can optionally read a local [Octans file](docs/USER
 ## Download & quick start
 
 - **Website**: **[binglan.win](https://binglan.win)** (direct mirror downloads for installer and portable builds).
-- **GitHub Releases**: [v1.6.22](https://github.com/keros68/binglan/releases/tag/v1.6.22) · [Installer](https://github.com/keros68/binglan/releases/download/v1.6.22/BingLan-Setup-1.6.22.exe) · [Portable](https://github.com/keros68/binglan/releases/download/v1.6.22/BingLan-1.6.22-portable.zip) · [Online installer](https://github.com/keros68/binglan/releases/download/v1.6.22/BingLan-OnlineSetup-1.6.22.exe) · `SHA256SUMS.txt`
+- **GitHub Releases**: [v1.6.23](https://github.com/keros68/binglan/releases/tag/v1.6.23) · [Installer](https://github.com/keros68/binglan/releases/download/v1.6.23/BingLan-Setup-1.6.23.exe) · [Portable](https://github.com/keros68/binglan/releases/download/v1.6.23/BingLan-1.6.23-portable.zip) · [Online installer](https://github.com/keros68/binglan/releases/download/v1.6.23/BingLan-OnlineSetup-1.6.23.exe) · `SHA256SUMS.txt`
 
 1. **Install or extract**: the installer installs per-user without admin rights; the portable ZIP runs directly via `BingLan.exe`. Both bundle the .NET runtime and are not code-signed yet, so Windows prompts on first run. From 1.2.0 there is also a small online installer, `BingLan-OnlineSetup-x.y.z.exe` (no bundled .NET runtime): if the .NET 10 Desktop Runtime is missing, it downloads it from Microsoft and asks once for administrator rights to install it.
 2. **Configure**: on first launch, a short guide sets the desktop scheme, card material, and weather city; open Settings later from the tray icon or any card's right-click menu.
@@ -70,7 +70,7 @@ Requires the .NET 10 SDK and PowerShell 7; packaging also needs Inno Setup 6 and
 ```powershell
 dotnet build .\BingLan.slnx -c Release
 dotnet run --project .\tests\BingLan.SmokeTests\BingLan.SmokeTests.csproj -c Release
-pwsh -NoProfile -File .\installer\build.ps1 -Version 1.6.22
+pwsh -NoProfile -File .\installer\build.ps1 -Version 1.6.23
 ```
 
 See [Development notes (Chinese)](docs/DEVELOPMENT.md) and [Installer guide (Chinese)](docs/INSTALLER.md) for details.

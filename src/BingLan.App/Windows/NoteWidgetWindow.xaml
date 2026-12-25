@@ -13,7 +13,7 @@
                         Background="Transparent"
                         ShowInTaskbar="False"
                         FontFamily="{StaticResource UiFont}"
-                        Foreground="{DynamicResource PrimaryTextBrush}">
+                        Foreground="{Binding WidgetTextBrush, RelativeSource={RelativeSource Self}}">
     <Grid x:Name="BodySurface"
           Background="{Binding WidgetBackgroundBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
           ClipToBounds="True">
@@ -253,7 +253,7 @@
                          TextWrapping="Wrap"
                          HorizontalScrollBarVisibility="Disabled"
                          VerticalScrollBarVisibility="Auto"
-                         CaretBrush="{Binding WidgetTextBrush, RelativeSource={RelativeSource AncestorType={x:Type local:WidgetWindowBase}}}"
+                         CaretBrush="{Binding Foreground, RelativeSource={RelativeSource Self}}"
                          FontSize="{StaticResource CardFont.Body}"
                          TextChanged="BodyEditor_TextChanged"
                          LostFocus="BodyEditor_LostFocus">

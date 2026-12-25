@@ -6,6 +6,15 @@ namespace BingLan.App;
 
 public sealed partial class WidgetCoordinator
 {
+    private void UpdateWallpaperService()
+    {
+        if (_isExiting) return;
+        var frosted = _state.Style is { CardBacking: CardBacking.Frosted, Glass: not GlassMode.Clear };
+        Services.WallpaperFrostService.SetEnabled(frosted,
+            sampleInk: _state.Style.TextInk == TextInk.Auto
+                && (frosted || _windows.Any(window => window.SupportsWallpaperInk && window.IsLoaded)));
+    }
+
     // Card spacing, grid alignment and dock motion are read when a card is dragged or an
     // icon hovered, so they take effect at once; the card shadow is redrawn on every open card.
     private void ApplyStyleSettings()
@@ -13,8 +22,7 @@ public sealed partial class WidgetCoordinator
         WidgetWindowBase.CardSpacingDip = _state.Style.CardSpacing;
         WidgetWindowBase.GridSnapEnabled = _state.Style.GridSnap;
         WidgetWindowBase.LitRimEnabled = _state.Style.LitRim;
-        Services.WallpaperFrostService.SetEnabled(
-            _state.Style is { CardBacking: CardBacking.Frosted, Glass: not GlassMode.Clear });
+        UpdateWallpaperService();
         ApplyItemSurface();
         IceBlueDockWindow.Motion = _state.Style.Motion;
         CardMotionAnimator.Motion = _state.Style.Motion;

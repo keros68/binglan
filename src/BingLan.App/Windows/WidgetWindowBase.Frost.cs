@@ -21,6 +21,51 @@ public partial class WidgetWindowBase
     private ImageBrush? _frostBrush;
     private (string Color, double Opacity, string Text) _frostTint;
     private PixelRect _frostBounds;
+    private PixelRect _inkBounds;
+    private WallpaperCardInk? _wallpaperInk;
+
+    internal bool SupportsWallpaperInk => this is FileBoxWindow or TodoWidgetWindow or NoteWidgetWindow;
+    protected string EffectiveWidgetTextColor => _wallpaperInk?.Color ?? WidgetAppearance.TextColor;
+
+    private bool CanSampleInk => SupportsWallpaperInk && CurrentStyle.TextInk == TextInk.Auto
+        && !AccessibilityThemeManager.IsHighContrastEnabled
+        && (WallpaperFrostService.IsAvailable || this is FileBoxWindow { IsFramelessVisual: true });
+
+    private WallpaperCardInk? ReadWallpaperInk(RenderedCardLook rendered, PixelRect bounds)
+    {
+        _inkBounds = bounds;
+        if (!bounds.HasArea) return null;
+        var backdrop = WallpaperFrostService.For(bounds) is { } screen
+            ? screen.Frost.SampleBackdrop(bounds.Left - screen.Bounds.Left, bounds.Top - screen.Bounds.Top,
+                bounds.Width, bounds.Height)
+            : null;
+        return DesktopStyleRules.ResolveWallpaperInk(WidgetAppearance, CurrentStyle, rendered, backdrop,
+            this is FileBoxWindow { IsFramelessVisual: true });
+    }
+
+    // Keep the frost following a drag, but change the ink only once the card has landed.
+    protected void RefreshWallpaper(bool force)
+    {
+        if (_isClosing) return;
+        // A wallpaper change during a drag matters even if the user returns to the starting point.
+        if (force && _drag is not null) _inkBounds = default;
+        if (_drag is null && (CanSampleInk || _wallpaperInk.HasValue))
+        {
+            var bounds = CanSampleInk ? MultiScreenHost.TryReadWindowPixelBounds(this) ?? default : default;
+            if (force || bounds != _inkBounds)
+            {
+                var rendered = DesktopStyleRules.ResolveRenderedCard(WidgetAppearance, CurrentStyle);
+                var ink = ReadWallpaperInk(rendered, bounds);
+                if (ink != _wallpaperInk)
+                {
+                    _wallpaperInk = ink;
+                    ApplyCardBrushes(rendered);
+                    return;
+                }
+            }
+        }
+        RefreshFrost(force);
+    }
 
     /// <summary>The brush behind a card's content: frosted when chosen, otherwise its translucent colour.</summary>
     protected Brush CardBackingBrush(string color, double opacity, string textColor)
@@ -57,7 +102,7 @@ public partial class WidgetWindowBase
         _frostBounds = bounds;
 
         var (color, opacity, text) = _frostTint;
-        if (bounds.HasArea && WallpaperFrostService.For(bounds) is { } screen)
+        if (bounds.HasArea && WallpaperFrostService.For(bounds) is { Frost.IsBlurred: true } screen)
         {
             var crop = screen.Frost.Crop(bounds.Left - screen.Bounds.Left, bounds.Top - screen.Bounds.Top,
                 bounds.Width, bounds.Height, color, opacity, text);
@@ -81,9 +126,9 @@ public partial class WidgetWindowBase
     /// <summary>Follows the card and the wallpaper for as long as the window exists.</summary>
     private void HookFrost()
     {
-        void OnWallpaperChanged() => RefreshFrost(force: true);
+        void OnWallpaperChanged() => RefreshWallpaper(force: true);
         WallpaperFrostService.Changed += OnWallpaperChanged;
         Closed += (_, _) => WallpaperFrostService.Changed -= OnWallpaperChanged;
-        SourceInitialized += (_, _) => RefreshFrost(force: false);
+        SourceInitialized += (_, _) => RefreshWallpaper(force: false);
     }
 }

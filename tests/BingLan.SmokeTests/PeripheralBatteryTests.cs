@@ -25,10 +25,66 @@ internal static class PeripheralBatteryTests
         TestModuleDefaultsAndFormatting();
         TestClassificationRulesBugFixesAndKinds();
         TestBluetoothAddressContextAndGrouping();
+        TestDualModeMouse();
         TestNameCleaningTruncationConnectionAndGrouping();
         TestPeripheralBatteryFitScaleAndComponentDefaults();
         TestOctans();
         TestWindowsNativeSourceAndServiceBehavior().GetAwaiter().GetResult();
+    }
+
+    private static void TestDualModeMouse()
+    {
+        const string key = "bt:112233445566";
+        const string gatt = @"BTHLEDEVICE\{0000180f}_DEV_112233445566\1";
+        const string radio = @"BTHLE\DEV_112233445566\1";
+        const string hid = @"HID\DEV_112233445566\1";
+        var now = new DateTimeOffset(2026, 12, 24, 10, 0, 0, TimeSpan.Zero);
+        var cached = new PeripheralBatteryNodeSample(key, gatt, "MCHOSE G3 V2", 34, false, now.AddDays(-10));
+        var fresh = cached with { UpdatedUtc = now.AddMinutes(-1) };
+        PeripheralBatterySnapshot Read(PeripheralBatteryNodeSample sample, bool? connected, params List<string> nodes)
+        {
+            var devices = PeripheralBatteryClassificationRules.BuildDevices(
+                [sample], new Dictionary<string, List<string>>(),
+                new Dictionary<string, string> { [sample.ContainerKey] = "Mouse" },
+                new Dictionary<string, List<string>> { [sample.ContainerKey] = nodes }, [],
+                bluetoothConnections: connected is null ? null : new Dictionary<string, bool?> { [sample.ContainerKey] = connected },
+                nowUtc: now);
+            return new PeripheralBatterySnapshot(PeripheralBatteryStatus.Fresh, devices, now);
+        }
+        static PeripheralBatterySnapshot WithReceiver(PeripheralBatterySnapshot windows, long uptime = 707050) =>
+            OctansBattery.Merge(windows,
+                """{"api_version":3,"count":1,"devices":[{"name":"MCHOSE G3 V2","kind":"mouse","conn":"2.4g","power_state":"discharging","battery_percent":54,"updated_ms":707046}]}"""u8,
+                uptime);
+        var windows = Read(cached, null, radio, gatt);
+        Check(!PeripheralBatteryClassificationRules.IsConnected(key, cached.Name, [radio, gatt, hid], []),
+            "没有连接状态和时间信息时，蓝牙服务和 HID 节点不足以证明在线");
+        Check(WithReceiver(windows).Devices is [{ Percent: 54, Via: "2.4G" }],
+            "切换接收器后，残留的蓝牙节点和 34% 缓存不得盖过 Octans 的 54%");
+        Check(windows.Devices.Count == 0, "仅有残留节点的蓝牙鼠标不应显示");
+        Check(Read(fresh, false, radio, gatt, hid).Devices.Count == 0,
+            "明确断开时即使刚刚上报过电量且仍有 HID 节点也不能显示");
+        Check(Read(cached, true, gatt).Devices is [{ Percent: 34, ConnectionInferred: false }]
+            && WithReceiver(Read(cached, true, gatt)).Devices is [{ Via: "蓝牙", Percent: 34 }],
+            "重新连上后保留明确在线、上报缓慢的蓝牙电量");
+        Check(Read(fresh, null, gatt).Devices.Count == 0
+            && Read(cached, null, hid).Devices.Count == 0
+            && Read(cached with { UpdatedUtc = null }, null, radio).Devices.Count == 0
+            && Read(cached with { UpdatedUtc = now.AddHours(1) }, null, radio).Devices.Count == 0,
+            "连接状态未知时，孤立的 GATT 节点、陈旧或无效时间戳都不能确认在线");
+        var inferred = Read(fresh, null, radio, gatt);
+        Check(TopBarModuleRules.FormatPeripheralBatteryTooltip(inferred).Contains("连接未确认")
+            && !TopBarModuleRules.FormatPeripheralBatteryTooltip(inferred).Contains("已连接"),
+            "只有近期活动的设备不能在详情中声称已连接");
+        Check(inferred.Devices is [{ ConnectionInferred: true }]
+            && WithReceiver(inferred).Devices is [{ Via: "2.4G", Percent: 54 }]
+            && WithReceiver(inferred, 1007047).Devices is [{ Via: "蓝牙", Percent: 34 }],
+            "近期活动推断的蓝牙连接让位于有效接收器读数，过期的 Octans 数据不参与合并");
+        Check(Read(cached with { ContainerKey = "container:nomac", InstanceId = @"BTHLE\PAIRING\1" },
+                null, @"BTHLE\PAIRING\1").Devices.Count == 0,
+            "缺少蓝牙地址的配对节点不能当作有线设备");
+        Check(Read(cached with { ContainerKey = "container:wired", InstanceId = @"USB\VID_1234\1" },
+                null, @"USB\VID_1234\1").Devices is [{ Via: "USB", ConnectionInferred: false }],
+            "有线设备仍按即插即用状态显示");
     }
 
     private static void TestOctans()
@@ -63,6 +119,22 @@ internal static class PeripheralBatteryTests
         var unknown = same with { Devices = [same.Devices[0] with { Percent = -1 }] };
         Check(OctansBattery.Merge(unknown, Encoding.UTF8.GetBytes(sample), 707050).Devices is [{ Percent: 54 }],
             "系统电量未知时补充 Octans 读数");
+        Check(OctansBattery.Merge(same with { Status = PeripheralBatteryStatus.Stale }, Encoding.UTF8.GetBytes(sample), 707050)
+            .Devices is [{ Percent: 54 }], "系统快照失效时使用有效的 Octans 读数");
+        var twoNative = same with { Devices = [same.Devices[0], same.Devices[0] with { Key = "second" }] };
+        Check(OctansBattery.Merge(twoNative, Encoding.UTF8.GetBytes(sample), 707050).Devices.Count == 3,
+            "两台同名的系统设备不能按名称吞掉接收器");
+        var receivers = """
+            {"api_version":3,"count":2,"devices":[
+            {"id":"a","name":"MCHOSE G3 V2","kind":"mouse","conn":"2.4g","power_state":"sleeping","battery_percent":50,"updated_ms":707046},
+            {"id":"b","name":"MCHOSE G3 V2","kind":"mouse","conn":"2.4g","power_state":"charging","battery_percent":80,"updated_ms":707046}]}
+            """.ReplaceLineEndings("");
+        var pair = OctansBattery.Merge(same, Encoding.UTF8.GetBytes(receivers), 707050);
+        Check(pair.Devices is [_, { Key: "octans:a", Asleep: true }, { Key: "octans:b", Charging: true }],
+            "同名的两台接收器设备各自保留身份和电量");
+        var withoutIds = receivers.Replace("\"id\":\"a\",", "").Replace("\"id\":\"b\",", "");
+        Check(OctansBattery.Merge(same, Encoding.UTF8.GetBytes(withoutIds), 707050).Devices.Count == 3,
+            "没有设备标识的两条同名记录也不能被合并为一台");
     }
 
     private static async Task TestCadenceAndForce()
@@ -454,20 +526,30 @@ internal static class PeripheralBatteryTests
             $"含代理对字符的名称截断不得撕裂 UTF-16 代理对，实际：{emojiTruncated}");
 
         // Connection filtering.
-        Check(PeripheralBatteryClassificationRules.IsConnected("container:abc", "USB 鼠标", null, null),
-            "非蓝牙有线/接收器设备存在即视为已连接");
-        Check(!PeripheralBatteryClassificationRules.IsConnected(
-                "bt:aabbccddeeff", "WH-1000XM5", [@"BTHENUM\DEV_AABBCCDDEEFF\1"], []),
+        static bool Headset(string name, string[] endpoints, bool? connected = null, DateTimeOffset? updated = null)
+        {
+            const string key = "bt:aabbccddeeff";
+            const string instance = @"BTHENUM\DEV_AABBCCDDEEFF\1";
+            return PeripheralBatteryClassificationRules.BuildDevices(
+                [new PeripheralBatteryNodeSample(key, instance, name, 60, false, updated)],
+                new Dictionary<string, List<string>>(), new Dictionary<string, string>(),
+                new Dictionary<string, List<string>> { [key] = [instance] }, endpoints,
+                bluetoothConnections: new Dictionary<string, bool?> { [key] = connected }).Count == 1;
+        }
+        Check(!Headset("WH-1000XM5", []),
             "仅剩 BTHENUM 且无活跃音频端点的离线蓝牙耳机应过滤");
-        Check(PeripheralBatteryClassificationRules.IsConnected(
-                "bt:aabbccddeeff", "WH-1000XM5", [@"BTHENUM\DEV_AABBCCDDEEFF\1"], ["WH-1000XM5 Stereo"]),
+        Check(Headset("WH-1000XM5", ["WH-1000XM5 Stereo"])
+            && Headset("WH-1000XM5", ["耳机 (WH-1000XM5)"]),
             "具备匹配活跃音频端点的蓝牙耳机应判定已连接");
-        Check(!PeripheralBatteryClassificationRules.IsConnected(
-                "bt:aabbccddeeff", "AB", [@"BTHENUM\DEV_AABBCCDDEEFF\1"], ["AB Stereo"]),
-            "过短设备名（<3 字符）不凭端点子串误判在线");
-        Check(PeripheralBatteryClassificationRules.IsConnected(
-                "bt:112233445566", "MX Master 3S", [@"BTHLEDEVICE\{0000180f}_DEV_112233445566\1"], []),
-            "具备 BTHLEDEVICE 活跃节点的 BLE 设备应判定已连接");
+        Check(Headset("WH-1000XM5", [], true) && !Headset("WH-1000XM5", ["WH-1000XM5 Stereo"], false),
+            "耳机休眠或音频端点残留时优先按系统连接状态判断");
+        var oldLevel = DateTimeOffset.UtcNow.AddHours(-2);
+        Check(Headset("WH-1000XM5", ["耳机 (WH-1000XM5)"], updated: oldLevel)
+            && !Headset("WH-1000XM5", [], updated: oldLevel)
+            && !Headset("WH-1000XM5", ["耳机 (WH-1000XM5)"], false, oldLevel),
+            "连接状态未知时，活跃音频端点可独立佐证耳机在线，旧电量本身不能证明在线或推翻明确断开的状态");
+        Check(!Headset("AB", ["AB Stereo"]) && !Headset("WH-1000", ["WH-1000XM5 Stereo"]),
+            "过短设备名或同系型号子串不应误匹配");
 
         // Full grouping & filtering pipeline.
         var t1 = new DateTimeOffset(2026, 12, 7, 10, 0, 0, TimeSpan.Zero);
@@ -520,7 +602,8 @@ internal static class PeripheralBatteryTests
                 }
                 return remembered.TryGetValue(key, out var prev) ? prev : kind;
             },
-            StringComparer.Ordinal);
+            StringComparer.Ordinal,
+            nowUtc: t2);
 
         Check(built.Count == 3, $"应过滤离线蓝牙设备并输出 3 台在线设备，实际：{built.Count}");
         var mic = built.Single(d => d.Key == "container:usbmic1");
