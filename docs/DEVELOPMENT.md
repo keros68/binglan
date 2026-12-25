@@ -8,7 +8,7 @@
 | --- | --- |
 | `src/BingLan.Core` | 核心状态模型、业务规则、主题导出/导入、持久化迁移与离线服务（无 WPF/Win32 依赖） |
 | `src/BingLan.App` | WPF 界面、Win32/Shell/AppBar 适配、托盘面板、窗口协调、应用生命周期，以及内置原生辅件（`TrayContextNative`、`TaskbarGuard`、`ElevatedWindowHelper`） |
-| `src/BingLan.Composition` | 自有轻量 C++/WinRT 组件，调用 Windows Composition 绘制 Dock、把手与浮层的实时毛玻璃和圆角裁剪，并承载事件驱动的本地 SMTC 媒体状态桥接（专用 MTA 线程、扁平 C ABI、退出前显式注销） |
+| `src/BingLan.Composition` | 自有轻量 C++/WinRT 组件，调用 Windows Composition 绘制 Dock、把手与浮层的实时毛玻璃和圆角裁剪，并提供无线电开关的原生接口 |
 | `src/BingLan.Taskbar.Xaml` | Windows 11 原生任务栏背景适配 DLL（静态链接 `/MT`，采用跨 Build 运行时节点结构校验、已知坏版本小黑名单与六项持久化崩溃熔断保护 `taskbar-xaml-guard.json`，支持手动重试、禁用与异常恢复；对每个 Explorer 进程只加载一次，加载后常驻，宿主重启或模式切回时经命名共享内存重连） |
 | `tests/BingLan.SmokeTests` | 核心模型、迁移、规则与离线服务的无窗口烟雾测试 |
 | `tests/BingLan.DockTests` | Dock 窗口分组、AppBar 几何、智能隐藏与交互规则测试 |
@@ -31,7 +31,7 @@
 - **配置版本 83**　`WindowPlacement.DisplayLayouts` 按显示环境记录位置。`Source` 保存来源屏幕标识的哈希、工作区和 DPI，仅用于本机恢复。`IsAutomatic` 区分自动记录和用户调整。旧版位置按原排列逐条迁移到能识别的本地屏幕，同一条记录只迁移一次。远程桌面和无法识别的屏幕不参与迁移。主题包不含屏幕标识或布局历史。
 - **配置版本 82**　`AutomaticGameModeEnabled` 缺省开启。运行中的免打扰状态不持久化。`DockWidgetRules.ClockDisplayMode` 将日期与时间解析为单一模式。`ShowTrayClockWidget` 仅从旧配置读取，加载时由 `DockWidgetRules.RetireTrayClock` 按字段值改为时间和日期；顶栏没有托盘入口时同时打开控制中心按钮。顶栏与 Dock 的月历共用 `CalendarPanel`。`DockPinRules.Normalize` 统一保存为互斥选项。上述偏好不参与主题导出。
 - **计时卡片**　每条循环提醒用本地日期和周期天数推进进度，间隔多日按经过的天数计算。待打卡时间用于结算漏打卡，早晨的开始提示不计次数。手动开始为默认值，自动开始仍受夜间静默、暂停和「今天不再提醒」限制。使用记录只保存在本地。
-- **模块边界**：可选桌面卡片与系统控制浮层的准入与媒体边界以 `AGENTS.md` §2 与 `docs/MVP-PRODUCT-DESIGN.md` §§6.2–6.4 为准；可选外设电量卡片（`PeripheralBatteryWidgetWindow`）、计时卡片（`FocusWidgetWindow`）、常驻总览卡（`ResidentLauncherWindow`，复用总览卡快照与图标缓存，只读启动应用）及顶栏正在播放模块均默认关闭且以独立窗口/分部文件实现，不向 `InformationWidgetWindow` 追加新卡片代码；当前生产代码仍未内置在线曲库抓取型音乐播放器或剪贴板历史。
+- **模块边界**：可选桌面卡片与系统控制浮层的准入与媒体边界以 `AGENTS.md` §2 与 `docs/MVP-PRODUCT-DESIGN.md` §§6.2–6.4 为准；可选外设电量卡片（`PeripheralBatteryWidgetWindow`）、计时卡片（`FocusWidgetWindow`）、常驻总览卡（`ResidentLauncherWindow`，复用总览卡快照与图标缓存，只读启动应用）均默认关闭且以独立窗口/分部文件实现，不向 `InformationWidgetWindow` 追加新卡片代码；冰蓝不接入播放器的曲目信息、歌词或播放控制。系统音量和桌面音频频谱独立工作。
 - **设置中心与首次引导**：设置中心采用四项一级导航（`桌面方案`、`桌面模块`、`外观主题`、`通用设置`）+「桌面模块」卡片网格 + 单层模块子页（带顶部返回面包屑）+ 水平分段标签结构，路由与兼容映射集中在 `BingLan.Core/Models/SettingsNavigationRules.cs`、`SettingsTabRules.cs`，界面与标签联动在 `SettingsWindow.ModulesHub.cs`、`SettingsWindow.Tabs.cs`；新安装（`OnboardingCompleted == false`）经 `OnboardingFlowRules` 与 `WidgetCoordinator.StartDesktopRuntime()` 先走完四步强制新人引导（默认「苹果式」，未完成前不提前铺开桌面表面，提前关闭需确认退出且不标记已完成），老用户升级不打断，可在「通用设置 → 常规 → 重新运行引导」重开（重开时只应用改动过的选项，保持默认走完不改现有桌面）；首次引导不提供主题导入，导入在引导完成后从「外观主题」或重开引导进行。
 - **隐私与安全约束**：
   - 核心功能不需要管理员权限；
@@ -59,7 +59,7 @@
   - 额外编号取自系统提供的 `HKCU\Control Panel\NotifyIconSettings`。没有这些记录时仍查 0、1，其他编号和仅用 GUID 注册的图标由用户在原生托盘选择。已核实的提醒进程有唯一默认图标时，额外编号只查该进程。查询超时不凭部分结果自动点击。
   - 传统和 XAML 托盘共用消息窗口枚举。遇到失效句柄时，在 250 毫秒内从头重读一次。无法完成时停止跨进程推断账号归属。传统托盘自动收起时，准备阶段最多尝试三次。回到面板或在面板内点击会取消待重试的外部点击。系统开关已触发时不自动重复操作，收到隐藏事件立即结束本次跟踪。
   - Windows 11 x64 使用 XAML 托盘时，顶栏和 Dock 控制中心共用 `TrayPanelWindow` 与 `TrayReader`。打开或刷新时合并两个区域的实时按钮。折叠区尚无可用按钮、读取出错、实时注册图标数多于按钮数或有注册图标未匹配时，前台面板按需调用 `TrayOverflowController.BootstrapAsync`，收起原生折叠区后重新读取。同名按钮与注册项按一对一核对数量，不改变点击目标。重读后按钮已齐、仅个别身份未确认时，不重复展开或提示加载失败。仅缺缩略图时不自动展开。自动补齐失败后，同一批图标可用「加载隐藏图标」重试。完全隐藏时，`TaskbarVisibilityMask` 仅对未分层且未穿透的 Windows 11 任务栏增加透明穿透。写入前在对应窗口上标记原本未设置的两个样式位。临时显示、正常退出及守护进程触发的恢复只撤销冰蓝添加的样式位。预设分层、穿透或不支持时沿用窗口隐藏。
-  - Dock 小组件（`IceBlueDockWindow.Widgets.cs`、`IceBlueDockWindow.InfoWidgets.cs`，占格与文字规则在 `DockWidgetRules`）按格计入 Dock 长度；音乐跟随共享 SMTC 服务事件，天气与日期跟随小组件自己的整分钟计时，CPU 与网速监听共享性能采样（`WidgetCoordinator.UpdateSamplingMode` 在它们开启时运行采样）；
+  - Dock 小组件（`IceBlueDockWindow.Widgets.cs`、`IceBlueDockWindow.InfoWidgets.cs`，占格与文字规则在 `DockWidgetRules`）按格计入 Dock 长度；天气与日期共用整分钟计时，CPU 与网速监听共享性能采样（`WidgetCoordinator.UpdateSamplingMode` 在它们开启时运行采样）；
   - 卡片格子（尺寸、样式、每屏卡片大小）的规则在 `CardTileRules`，卡片右键菜单与设置中心共用 `SetTile` / `SetStyle`，格子视图在 `Windows/TileCards/`；
   - “晴雪”布局（`SnowLayoutRules`）除位置外还设置卡片开关、格子尺寸和样式，应用前的状态存入 `DesktopExperienceState.BeforeSnow`，换布局时恢复。顶栏显示同类信息时，晴雪的卡片仍显示。布局编号按数字保存，`DesktopLayoutPreset` 只在末尾追加；
   - “作者同款”（`AuthorLookRules`，数据在 `Assets/author-look.json`）只含卡片、Dock、顶栏和时钟的外观与位置，不含应用、文件、城市或显示器。应用前的外观存入可空字段 `AppState.BeforeAuthorLook`，撤销时写回；添加的收纳盒按编号移除。多屏独立桌面开启时不可应用；
@@ -71,7 +71,8 @@
   - 默认无遥测；待办、文件路径、应用列表、窗口标题，以及剪贴板内容、正在播放的媒体元数据等本机敏感用户内容默认不上传（涉及联网的可选功能须由用户主动启用并在启用前说明发送范围），其中窗口标题、剪贴板内容、正在播放的媒体元数据等运行期敏感内容默认不明文保存到本地；若未来涉及剪贴板功能，须遵守密码管理器的排除标记（如 `ExcludeClipboardContentFromMonitorProcessing`、`CanIncludeInClipboardHistory`）；
   - 桌面组件默认停留在桌面层，不无条件 `Topmost` 压盖其他程序；待办仅做临期行底淡染，计时卡片的提示音（`-6 dBFS` 内存音频，不写磁盘）与短时非抢焦置顶提醒均默认关闭，且在全屏应用、免打扰（游戏模式）及 Windows 专注助手/勿扰（经 `SHQueryUserNotificationState` 检查 `QUNS_BUSY` / `QUNS_RUNNING_D3D_FULL_SCREEN` / `QUNS_PRESENTATION_MODE` / `QUNS_QUIET_TIME`）期间自动抑制（详见 `AGENTS.md` §5 与 `HOST-04`）；
   - 任务栏与桌面图标适配支持禁用、正常退出与异常崩溃恢复：Windows 11 在任务栏恢复常显后仍可能保留注册表 `StuckRects3` 中的自动隐藏位，清除失败时留下待清理标记（`taskbar-autohide-cleanup.flag`，规则在 `TaskbarStoredAutoHideCleanup`），在之后启动或切换模式时补清，用户自己重新开启自动隐藏则不改动，且不阻止切换其他模式；Windows 11 原生 XAML 透明不设 Build/UBR 白名单，由跨 Build 运行时节点结构校验、已知坏版本小黑名单与六项持久化崩溃熔断保护兜底；发版前须完成 `AGENTS.md` §7 (f) 故障注入真机验收（运行缓存 `taskbar-xaml-guard.json`：注入前原子写入尝试记录、15 秒稳定窗口内 Explorer 退出即熔断、按 `Build + UBR + Explorer/任务栏模块版本 + 自有 DLL 哈希` 命中 1 次即回退模糊直至键变化或设置页手动「重试透明」、单 Explorer PID 最多调用一次 `InitializeXamlDiagnosticsEx`；组件加载后在该 Explorer 进程内常驻并只订阅一次可视树变化，宿主重启或模式切走再切回时经命名共享内存 `Local\BingLan.Taskbar.Xaml.Resident.<explorerPid>` 握手重连而不再次加载，重连前同样写入尝试记录；Explorer 内已有无法重连的组件（如旧版本留下的映像）时回退模糊直至 Explorer 重启）；自动隐藏关闭与异常恢复时同步清理 Windows 11 `StuckRects3` 持久化位，并持续检测用户在 Windows 设置中的手动接管；
-  - 顶栏可选能力约束：电源模块默认关闭，重启/关机走两步确认与非强制 Win32 链路（共用 `SeShutdownPrivilege` 作用域），睡眠调用 `SetSuspendState` 并在不支持时提供原生电源对话框回退；“显示桌面图标时隐藏顶栏”通过 Explorer 的 WinEvent 和冰蓝的图标切换操作触发，按实际图标状态决定是否收起顶栏。启用完全隐藏时，先恢复 Windows 任务栏及原有触边行为，再收起顶栏。图标隐藏后先打开顶栏，再按当前设置启用完全隐藏；外设电量使用 Windows 原生 CfgMgr32（`WindowsPeripheralBatteryReader`），与外设电量卡片共用 60 秒刷新和 `WM_DEVICECHANGE` 防抖。蓝牙设备按物理容器查询 `System.Devices.Connected`，每轮每个容器只查一次。明确断开的设备不显示，明确在线的设备不按电量时间过期。状态未知时，最近五分钟的电量记录须有蓝牙 LE 主节点或 HID 节点佐证，音频设备还可匹配同名音频端点。仅有配对或 GATT 服务节点不能证明在线。配置版本 89 的本机设置 `TopBar.OctansBatteryPath` 默认空，选定文件后每次刷新最多读取末尾 64 KiB，按本次开机的采样时间过滤 Octans v3 的 2.4G 读数。仅在名称和类型一对一匹配时合并，优先使用确认在线的 Windows 有效电量。推断在线或读数失效时采用新鲜的接收器读数。路径不进入主题，旧版第三方程序字段保持未启用；顶栏正在播放模块默认关闭，仅在启用后通过 `BingLan.Composition` 原生事件驱动桥监听本地 SMTC 播放状态（不读封面流），只显示曲目信息与基础播控，不联网。
+  - 顶栏可选能力约束：电源模块默认关闭，重启/关机走两步确认与非强制 Win32 链路（共用 `SeShutdownPrivilege` 作用域），睡眠调用 `SetSuspendState` 并在不支持时提供原生电源对话框回退；“显示桌面图标时隐藏顶栏”通过 Explorer 的 WinEvent 和冰蓝的图标切换操作触发，按实际图标状态决定是否收起顶栏。启用完全隐藏时，先恢复 Windows 任务栏及原有触边行为，再收起顶栏。图标隐藏后先打开顶栏，再按当前设置启用完全隐藏；外设电量使用 Windows 原生 CfgMgr32（`WindowsPeripheralBatteryReader`），与外设电量卡片共用 60 秒刷新和 `WM_DEVICECHANGE` 防抖。蓝牙设备按物理容器查询 `System.Devices.Connected`，每轮每个容器只查一次。明确断开的设备不显示，明确在线的设备不按电量时间过期。状态未知时，最近五分钟的电量记录须有蓝牙 LE 主节点或 HID 节点佐证，音频设备还可匹配同名音频端点。仅有配对或 GATT 服务节点不能证明在线。配置版本 89 的本机设置 `TopBar.OctansBatteryPath` 默认空，选定文件后每次刷新最多读取末尾 64 KiB，按本次开机的采样时间过滤 Octans v3 的 2.4G 读数。仅在名称和类型一对一匹配时合并，优先使用确认在线的 Windows 有效电量。推断在线或读数失效时采用新鲜的接收器读数。路径不进入主题，旧版第三方程序字段保持未启用。
+  - 配置版本 90 保留顶栏菜单编号 14。读取旧配置、同款撤销快照和主题时，忽略播放模块的编号 13 和旧名称，保留其他模块的次序。菜单索引按原位置之前的有效模块数调整。
 
 ### 代码组织
 
@@ -196,6 +197,8 @@ GitHub Actions 工作流说明：
 
 每个满宽信息条在唤醒、解锁、显示器或 DPI 变化以及临时回退智能隐藏后，借用前台检查计时器核对工作区。依次等待 1.5、3、6 秒，确认预留后停止。恢复时重新识别显示器及被占用的屏幕边缘。手动选择智能隐藏会取消检查。
 
+主屏底部 Dock 成功预留工作区后，显示器或 DPI 改变、唤醒、解锁及预留丢失都可触发副屏检查。两次采样间隔 1.5 秒，显示器布局、窗口身份、最大化状态及边界须保持不变。仅处理高度与主屏 Dock 内边缘按两屏缩放比换算后吻合的过矮窗口。左右边界对齐时仅修正高度。两边同时偏移，且偏移量符合副屏横坐标重复缩放时，按副屏工作区恢复位置与高度。
+
 双屏回归时，主屏用 100% 缩放、副屏用 125% 缩放，底部 Dock 预留空间并完全隐藏系统任务栏。浏览器最大化后休眠再唤醒，检查顶栏恢复、主屏工作区上边界与最大化窗口可见顶边对齐，副屏工作区不变。切换为智能隐藏再重复，确认顶边没有新增预留。
 
 在 125% 缩放下，从全屏游戏切回最大化的资源管理器，再打开文件夹右键菜单。窗口贴合当前工作区、上沿仅伸入系统边框宽度时，常显顶栏应保持可见（`reason=explorer-frame`）。切回全屏游戏或将普通窗口拖入顶栏时，顶栏应退让。
@@ -240,11 +243,11 @@ $preview = .\scripts\Start-Preview.ps1 | Where-Object { $_ -is [System.Diagnosti
 - Windows 11 23H2 单屏 200% 下，先隐藏顶栏托盘，再从设置中心或首次引导选择苹果式。核对托盘和完全隐藏同时启用，其他模块开关不变。手动关闭托盘后重启，确认设置保留，按提示恢复托盘后核对完全隐藏状态。分别测试键盘 Win 键和 Dock 开始按钮。
 - Windows 11 上从完全隐藏的苹果式分别切到冰蓝混合和 Windows 原生，检查任务栏可见性、点击、托盘和原有自动隐藏状态。启用「显示桌面图标时隐藏顶栏」，通过桌面右键菜单、双击和设置切换图标，检查顶栏与任务栏的恢复顺序。覆盖快速反向切换、Explorer 重启和恢复失败重试，确认恢复期间保留顶栏入口。
 - 在单屏及不同缩放的双屏上切换最大化、还原和最小化。核对工作区与底部预留条，切换智能隐藏后预留释放。分别检查原生任务栏自动隐藏和完全隐藏，确认最小化不会意外唤出。Explorer 重启及退出后核对恢复情况。
-- Windows 11 23H2 双屏，主屏 3440×1440、100%，竖屏 1080×1920、125%。开启底部 Dock 预留和任务栏完全隐藏。关闭再打开主屏，保持冰蓝进程不变。确认 Dock 回到主屏底部，原窗口与新窗口最大化后都贴合工作区。在副屏同时保留最大化的微信和资源管理器、贴靠窗口及普通窗口。显示器恢复后等待 5 秒，确认前两者铺满副屏工作区、其余窗口大小与前台焦点不变。恢复期间手动还原微信或再次切屏，确认旧的恢复请求失效。再将 QQ 分别留在常显区和折叠区，从 Dock 唤回，检查目标账号、窗口焦点和任务栏收起情况。
+- Windows 11 23H2 双屏，主屏 3440×1440、100%，竖屏 1080×1920、125%。开启底部 Dock 预留和任务栏完全隐藏。分别关闭再打开主屏、休眠后唤醒及锁屏后解锁，保持冰蓝进程不变。确认 Dock 回到主屏底部，原窗口与新窗口最大化后都贴合工作区。在副屏同时保留最大化的微信和资源管理器、贴靠窗口及普通窗口。显示器恢复后等待 5 秒，检查半高及半高同时向右偏移 860 像素两种情况。确认前两者铺满副屏工作区，贴靠窗口、普通窗口及前台焦点不变。恢复期间手动还原微信或再次切屏，确认旧的恢复请求失效。再将 QQ 分别留在常显区和折叠区，从 Dock 唤回，检查目标账号、窗口焦点和任务栏收起情况。
 - 在 Windows 10 和 11 上分别切换桌面与 Dock 的「显示秒」。检查 12/24 小时制、数字与指针表盘、顶栏月历和横竖 Dock。双屏混合缩放、全屏返回及 Explorer 重启后，确认时间与系统同步、数字完整，关闭开关后恢复原格式。
 - 在独占全屏和无边框游戏中沿屏幕底边连续点击，切出再切回，确认没有打开 Dock 应用。打开最近窗口后切入游戏，检查面板收起。对比开关前后空闲 CPU、工作集、GPU 和动画回调间隔。
 - 原生任务栏放在顶部时，记录游戏名、全屏模式和任务栏隐藏方式。保持系统自动隐藏设置一致，对比冰蓝运行和正常退出后从顶边下拉的结果。详细录制中的 `Taskbar.Edge` 记录全屏状态变化时的全屏屏幕数、完全隐藏状态和底边防误触条数量。
-- 浏览器最大化时从顶边中间唤出顶栏，停留一秒，再快速移向关闭按钮。首次点击应送达浏览器。沿顶边移回后检查日历和音量。顶边空闲的测试机可运行 `dotnet run --project tests/BingLan.UiSmokeTests -c Release -- --topbar-reserved-flyout-tests`，测试会使用真实窗口和鼠标。
+- 浏览器最大化时从顶边中间唤出顶栏，停留一秒，再快速移向关闭按钮。首次点击应送达浏览器。沿顶边移回后检查日历和音量。顶边空闲的测试机可运行 `dotnet run --project tests/BingLan.UiSmokeTests -c Release -- --topbar-reserved-flyout-tests`，测试使用真实窗口和鼠标，同时核对跨进程最大化窗口的位置与高度恢复，以及移动后旧请求失效。
 - 运行 `dotnet run --project tests/BingLan.UiSmokeTests -c Release -- --fullscreen-hotkey-tests`，验证普通无边框窗口铺满工作区与真正全屏两种状态的区别，并检查快捷键不会抢走全屏焦点。仅铺满工作区时另行识别《英雄联盟》对局进程，以及 `HKCU\System\GameConfigStore` 中 Windows 记录的游戏（按完整路径匹配，后台读取，不上传也不保存）。不按商店安装目录判断，其中也有普通软件。
 - 分别测试微信与 QQ 音乐同时驻留、微信多账号、YY 最小化和关闭到托盘。核对目标窗口、歌词状态和进程数量。对旧版配置检查文件收纳盒新建入口及原文件路径。
 - Windows 10 原生任务栏自动隐藏时，分别测试收到微信消息后不操作、点击 Dock 上有未读提醒的微信。记录首次弹出时间、读完后是否收回，退出冰蓝后保持系统自动隐藏再对照。详细日志中核对 `Dock.Attention` 的提醒和点击顺序、`Tray` 是否展开原生折叠区。点击提醒后切换失败时，`Dock.Focus` 不应出现 `action=flash-taskbar`。覆盖单屏 100%、双屏混合缩放、全屏退出及 Explorer 重启。
@@ -259,7 +262,7 @@ $preview = .\scripts\Start-Preview.ps1 | Where-Object { $_ -is [System.Diagnosti
 应用内更新以当前可执行文件同目录的卸载程序识别安装版。免安装版也可检查更新，从发布页下载 ZIP 后手动覆盖原目录。两种版本使用同一默认个人数据目录。
 
 ```powershell
-pwsh -NoProfile -File .\installer\build.ps1 -Version 1.6.24
+pwsh -NoProfile -File .\installer\build.ps1 -Version 1.6.25
 ```
 
 完整打包选项（含小安装包与轻量框架依赖便携包）、安装卸载行为与第三方依赖详见 [安装包说明](INSTALLER.md) 与 [NOTICE](../NOTICE.md)。

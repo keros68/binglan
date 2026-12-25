@@ -572,6 +572,32 @@ internal static class ThemeStyleTests
             && result.Icons!.Count == 1, "无效图标应被丢弃，有效图标保留");
     }
 
+    internal static void TestLegacyPlaybackOrder()
+    {
+        var result = Read(Manifest(), """
+            { "TopBarModules": { "Lyrics": true, "Volume": false }, "TopBarLyricAlignment": "Center",
+              "TopBarLeftOrder": ["Weather", "Lyrics", "Clock"], "TopBarRightOrder": [5, 13, 6] }
+            """);
+        Check(result.Succeeded, $"带有旧播放模块的主题应可导入：{result.Error}");
+        var bar = new TopBarState();
+        ThemeRules.ApplyTopBar(result.Package!, bar);
+        var (left, right) = TopBarRules.ResolveOrder(bar);
+        Check(!bar.Modules.Volume && left.Take(2).SequenceEqual([TopBarModuleKind.Weather, TopBarModuleKind.Clock])
+            && right.Take(2).SequenceEqual([TopBarModuleKind.Volume, TopBarModuleKind.Network])
+            && left.Concat(right).All(kind => Enum.IsDefined(kind) && kind != TopBarModuleKind.AppMenu),
+            "旧主题应只略过播放模块并保留顺序与音量开关");
+        using var stream = new MemoryStream();
+        ThemeArchive.Write(stream, result.Package!);
+        stream.Position = 0;
+        using var archive = new ZipArchive(stream, ZipArchiveMode.Read);
+        using var reader = new StreamReader(archive.GetEntry("bindings.json")!.Open());
+        var bindings = reader.ReadToEnd();
+        Check(!bindings.Contains("Lyric", StringComparison.OrdinalIgnoreCase) && bindings.Contains("\"Clock\""),
+            "重新导出的主题按名称保存有效模块");
+        Check(!Read(Manifest(), """{"TopBarLeftOrder":["InvalidModule"]}""").Succeeded,
+            "未知的模块名仍应拒绝");
+    }
+
     internal static void TestManifestIsValidated()
     {
         Check(!Read(Manifest(id: "../bad")).Succeeded, "非法主题 ID 应被拒绝");
@@ -1325,7 +1351,7 @@ internal static class ThemeStyleTests
         }
     }
 
-    private static ThemeReadResult Read(string manifest)
+    private static ThemeReadResult Read(string manifest, string? bindings = null)
     {
         using var stream = new MemoryStream();
         using (var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
@@ -1334,6 +1360,11 @@ internal static class ThemeStyleTests
             {
                 using var writer = new StreamWriter(archive.CreateEntry(name).Open(), Encoding.UTF8);
                 writer.Write(content);
+            }
+            if (bindings is not null)
+            {
+                using var writer = new StreamWriter(archive.CreateEntry("bindings.json").Open(), Encoding.UTF8);
+                writer.Write(bindings);
             }
         }
         stream.Position = 0;

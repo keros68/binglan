@@ -5,7 +5,7 @@ using BingLan.Core.Dock;
 namespace BingLan.App.Dock;
 
 internal sealed record SecondaryWindowRecovery(
-    nint Window, uint ProcessId, uint ThreadId, nint Monitor, PixelRect Bounds, int Height)
+    nint Window, uint ProcessId, uint ThreadId, nint Monitor, PixelRect Bounds, PixelRect Target)
 {
     internal static List<SecondaryWindowRecovery> Capture(
         IReadOnlyList<MonitorSnapshot> monitors, int primaryDockOffset, uint primaryDpi)
@@ -17,11 +17,14 @@ internal sealed record SecondaryWindowRecovery(
             var handle = DockNativeMethods.MonitorFromWindow(window, 0);
             var screen = monitors.FirstOrDefault(m => m.MonitorHandle == handle && !m.IsPrimary);
             if (screen is null || !TryRead(window, out var pid, out var tid, out var bounds)) return true;
-            var height = AppBarWorkAreaCheck.RecoveredHeight(screen.WorkingArea, bounds,
+            var recovery = AppBarWorkAreaCheck.RecoveredBounds(screen.WorkingArea, bounds,
                 DockNativeMethods.IsZoomed(window), primaryDockOffset, primaryDpi, screen.Dpi,
-                TopBarNativeMethods.GetResizeFrameHeight(screen.Dpi));
-            if (height is { } target)
+                TopBarNativeMethods.GetResizeFrameHeight(screen.Dpi), screen.Bounds.Left);
+            if (recovery is { } target)
                 candidates.Add(new(window, pid, tid, handle, bounds, target));
+            else if (bounds.Left > screen.WorkingArea.Left || bounds.Right < screen.WorkingArea.Right)
+                RuntimeDiagnostics.RecordDetail("Display",
+                    $"Secondary maximized skip bounds={bounds} work={screen.WorkingArea} dpi={primaryDpi}/{screen.Dpi} dock={primaryDockOffset}");
             return true;
         }, 0);
         return candidates;
@@ -34,11 +37,13 @@ internal sealed record SecondaryWindowRecovery(
             || DockNativeMethods.MonitorFromWindow(Window, 0) != Monitor || !DockNativeMethods.IsZoomed(Window))
             return;
 
-        const uint flags = NativeMethods.SwpNoMove | NativeMethods.SwpNoZOrder
+        var flags = NativeMethods.SwpNoZOrder
             | NativeMethods.SwpNoActivate | NativeMethods.SwpAsyncWindowPos;
-        var queued = NativeMethods.SetWindowPos(Window, 0, 0, 0, Bounds.Width, Height, flags);
-        RuntimeDiagnostics.RecordDetail("Display",
-            $"Secondary maximized height={Bounds.Height} target={Height} queued={queued}");
+        if (Target.Left == Bounds.Left)
+            flags |= NativeMethods.SwpNoMove;
+        var queued = NativeMethods.SetWindowPos(Window, 0, Target.Left, Target.Top, Target.Width, Target.Height, flags);
+        RuntimeDiagnostics.Record("Display",
+            $"Secondary maximized bounds={Bounds} target={Target} queued={queued}");
     }
 
     private static bool TryRead(nint window, out uint pid, out uint tid, out PixelRect bounds)

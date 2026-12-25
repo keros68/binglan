@@ -246,7 +246,6 @@
   "ShowQuickSettingsButton": false,
   "ShowControlCenterButton": true,
   "ControlCenterOnLeft": false,
-  "ShowMusicWidget": false,
   "ShowClockWidget": false,
   "ShowClockSeconds": false,
   "ShowWeatherWidget": false,
@@ -282,15 +281,13 @@
    "Search": true,
    "TrayOverflow": true,
    "PeripheralBattery": false,
-   "Power": false,
-   "Lyrics": false
+   "Power": false
   },
   "LeftOrder": [
    0,
    7,
    1,
-   2,
-   13
+   2
   ],
   "RightOrder": [
    3,

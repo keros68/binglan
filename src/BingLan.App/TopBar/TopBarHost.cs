@@ -64,11 +64,6 @@ internal sealed class TopBarHost : IDisposable
         foreach (var window in _windows.Values.ToArray()) window.RenderPeripheralModule();
     }
 
-    internal void RefreshLyrics()
-    {
-        foreach (var window in _windows.Values.ToArray()) window.RenderLyricsModule();
-    }
-
     internal void RefreshSystemModules()
     {
         foreach (var window in _windows.Values.ToArray()) window.RefreshSystemModules();
@@ -259,11 +254,6 @@ internal sealed class TopBarHost : IDisposable
             if (_windows.Count == 0)
             {
                 _environment.StopPeripheralBattery();
-                _environment.StopMediaService();
-            }
-            else
-            {
-                _environment.UpdateMediaService();
             }
             AvailabilityChanged?.Invoke();
         }
@@ -349,10 +339,6 @@ internal sealed class TopBarHost : IDisposable
         TeardownIsolation.RunStep(
             "PeripheralBattery",
             _environment.StopPeripheralBattery,
-            static (step, exception) => Services.StartupLog.WriteCrash($"TopBarHost.Close.{step}", exception));
-        TeardownIsolation.RunStep(
-            "MediaService",
-            _environment.StopMediaService,
             static (step, exception) => Services.StartupLog.WriteCrash($"TopBarHost.Close.{step}", exception));
         foreach (var window in windows)
         {

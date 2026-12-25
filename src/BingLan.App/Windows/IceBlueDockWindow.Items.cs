@@ -131,10 +131,6 @@ public partial class IceBlueDockWindow
         {
             ItemPanel.Children.Add(BuildDivider());
         }
-        if (commands.Music)
-        {
-            ItemPanel.Children.Add(BuildMusicWidget());
-        }
         AddInfoWidgets();
         if (commands.Clock)
         {

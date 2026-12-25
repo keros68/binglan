@@ -58,7 +58,6 @@ public static class ThemeRules
                 TopBarPerformanceStyle = TopBarRules.EffectivePerformanceStyle(state.TopBar),
                 TopBarClockStyle = TopBarRules.EffectiveClockStyle(state.TopBar),
                 TopBarAttentionStyle = TopBarRules.EffectiveAttentionStyle(state.TopBar),
-                TopBarLyricAlignment = TopBarRules.EffectiveLyricAlignment(state.TopBar),
                 TopBarTrayIconOnly = TopBarRules.EffectiveTrayIconOnly(state.TopBar),
                 TopBarFollowCardLook = state.TopBar.FollowCardLook,
                 TopBarSurfaceColor = state.TopBar.SurfaceColor,
@@ -399,9 +398,10 @@ public static class ThemeRules
         {
             package.Bindings.TopBarAttentionStyle = null;
         }
-        if (package.Bindings.TopBarLyricAlignment is { } lyricAlignment && !Enum.IsDefined(lyricAlignment))
+        if (package.Bindings.TopBarModules?.ExtensionData is { } extra)
         {
-            package.Bindings.TopBarLyricAlignment = null;
+            foreach (var key in extra.Keys.Where(key => key.Equals("Lyrics", StringComparison.OrdinalIgnoreCase)).ToArray())
+                extra.Remove(key);
         }
         if (package.Bindings.TopBarLeftOrder is not null || package.Bindings.TopBarRightOrder is not null)
         {
@@ -531,10 +531,6 @@ public static class ThemeRules
         {
             topBar.TrayIconOnly = trayIconOnly;
         }
-        if (package.Bindings.TopBarLyricAlignment is { } lyricAlignment && Enum.IsDefined(lyricAlignment))
-        {
-            topBar.LyricAlignment = lyricAlignment;
-        }
         if (package.Bindings.TopBarLeftOrder is not null || package.Bindings.TopBarRightOrder is not null)
         {
             topBar.LeftOrder = package.Bindings.TopBarLeftOrder is { } left ? [.. left] : null;
@@ -658,8 +654,7 @@ public static class ThemeRules
         TrayOverflow = source.TrayOverflow,
         Clock = source.Clock,
         PeripheralBattery = source.PeripheralBattery,
-        Power = source.Power,
-        Lyrics = source.Lyrics
+        Power = source.Power
     };
 
     private static string CleanName(string? name) =>

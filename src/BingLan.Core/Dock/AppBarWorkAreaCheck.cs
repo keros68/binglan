@@ -33,9 +33,9 @@ public sealed class AppBarWorkAreaCheck
 
     // A taller secondary can retain the primary dock's inner edge scaled to its
     // own DPI. Match that signature, not an arbitrary fraction of the screen.
-    public static int? RecoveredHeight(
+    public static PixelRect? RecoveredBounds(
         PixelRect work, PixelRect window, bool maximized, int primaryDockOffset,
-        uint primaryDpi, uint secondaryDpi, int frame)
+        uint primaryDpi, uint secondaryDpi, int frame, int monitorLeft)
     {
         if (!maximized || !work.HasArea || !window.HasArea || primaryDockOffset <= 0
             || primaryDpi == 0 || secondaryDpi <= primaryDpi || frame is < 0 or > 64
@@ -44,9 +44,7 @@ public sealed class AppBarWorkAreaCheck
 
         // GetWindowRect includes the invisible resize border of a maximized window.
         var border = work.Top - window.Top;
-        if (border < 0 || border > frame || Math.Abs(work.Left - window.Left - border) > 1
-            || Math.Abs(window.Right - work.Right - border) > 1)
-            return null;
+        if (border < 0 || border > frame) return null;
 
         var staleHeight = Math.Round(primaryDockOffset * (double)primaryDpi / secondaryDpi);
         var visibleHeight = window.Height - 2 * border;
@@ -54,6 +52,21 @@ public sealed class AppBarWorkAreaCheck
             || work.Height - visibleHeight < work.Height / 5)
             return null;
 
-        return work.Height + 2 * border;
+        var left = work.Left - border;
+        var right = work.Right + border;
+        bool AlignedAt(double dx) => Math.Abs((double)window.Left - left - dx) <= 1
+            && Math.Abs((double)window.Right - right - dx) <= 1;
+        if (AlignedAt(0))
+            return window with { Bottom = work.Bottom + border };
+
+        // On wake the monitor origin can also be scaled a second time, e.g.
+        // x=3440 at 125% moves both edges 860 px to the right. Require the
+        // same short height and an exact translation, never just an off-screen edge.
+        var shift = Math.Round(monitorLeft * ((double)secondaryDpi / primaryDpi - 1));
+        if (Math.Abs(shift) <= frame + 1 || Math.Abs(shift) >= work.Width
+            || !work.Intersects(window) || !AlignedAt(shift))
+            return null;
+
+        return new PixelRect(left, window.Top, right, work.Bottom + border);
     }
 }

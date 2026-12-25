@@ -92,8 +92,6 @@ public sealed class DockState
     public bool ShowControlCenterButton { get; set; }
     /// <summary>Place the control center at the left (top for a vertical Dock). Machine-local.</summary>
     public bool ControlCenterOnLeft { get; set; }
-    /// <summary>Whether the music widget shows at the Dock's trailing end while something plays. Machine-local, off by default.</summary>
-    public bool ShowMusicWidget { get; set; }
     /// <summary>Read from older settings only; loading turns it into <see cref="ShowClockWidget"/>.</summary>
     public bool ShowTrayClockWidget { get; set; }
     /// <summary>Whether time and date show at the Dock's trailing end. Machine-local, off by default.</summary>

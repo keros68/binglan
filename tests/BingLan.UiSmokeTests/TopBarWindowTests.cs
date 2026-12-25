@@ -244,6 +244,7 @@ internal static class TopBarWindowTests
                 Click(window, appRect.Left + (appRect.Right - appRect.Left) * 3 / 4, (appRect.Top + appRect.Bottom) / 2);
                 Assert(WaitUntil(pump, () => GetForegroundWindow() == window), "测试应用未获得前台");
             }
+            CheckMaximizedWindowRecovery();
             CheckFlyouts("正常最大化");
             CheckSmartHide();
 
@@ -386,6 +387,40 @@ internal static class TopBarWindowTests
                 // This part of the button clears the shorter bar and the window edge in the overlap scenario.
                 var point = button.PointToScreen(new Point(button.ActualWidth / 2, button.ActualHeight * 0.72));
                 Click(barHandle, (int)point.X, (int)point.Y);
+            }
+
+            // Use only our probe process. The mixed-DPI geometry is covered in
+            // DockTests; this checks the actual asynchronous cross-process move.
+            void CheckMaximizedWindowRecovery()
+            {
+                PixelRect Bounds()
+                {
+                    Assert(GetWindowRect(window, out var rect), "无法读取跨进程测试窗口位置");
+                    return new PixelRect(rect.Left, rect.Top, rect.Right, rect.Bottom);
+                }
+
+                var thread = GetWindowThreadProcessId(window, out var process);
+                Assert(thread != 0 && process == probe.Id, "测试窗口必须属于探针进程");
+                var full = Bounds();
+                var dx = full.Width / 3;
+                Assert(NativeMethods.SetWindowPos(window, 0, full.Left + dx, full.Top, full.Width, full.Height / 2,
+                    NativeMethods.SwpNoZOrder | NativeMethods.SwpNoActivate), "无法设置偏移的半高窗口");
+                var shifted = Bounds();
+                Assert(DockNativeMethods.IsZoomed(window) && shifted.Left > full.Left && shifted.Height < full.Height,
+                    $"测试窗口应保持最大化且偏移、变矮：{full} → {shifted}");
+                var candidate = new SecondaryWindowRecovery(window, process, thread, monitor.MonitorHandle, shifted, full);
+                Assert(NativeMethods.SetWindowPos(window, 0, shifted.Left - 20, shifted.Top, 0, 0,
+                    NativeMethods.SwpNoSize | NativeMethods.SwpNoZOrder | NativeMethods.SwpNoActivate),
+                    "无法在恢复前移动测试窗口");
+                var moved = Bounds();
+                candidate.TryRecover();
+                Hold(TimeSpan.FromMilliseconds(150));
+                Assert(moved != shifted && Bounds() == moved, "恢复前已移动的窗口应留在新位置");
+                var foreground = GetForegroundWindow();
+                (candidate with { Bounds = moved }).TryRecover();
+                Assert(WaitUntil(pump, () => Bounds() == full) && DockNativeMethods.IsZoomed(window)
+                    && GetForegroundWindow() == foreground, "跨进程恢复应同时校正位置与高度，保持最大化和前台焦点");
+                Console.WriteLine("通过：跨进程恢复偏移的最大化窗口，移动后丢弃旧请求");
             }
 
             void CheckFlyouts(string scenario)
@@ -2326,14 +2361,6 @@ internal static class TopBarWindowTests
 
     internal sealed class FakeEnvironment : ITopBarEnvironment
     {
-        internal SmtcMediaSnapshot Media { get; set; } = SmtcMediaSnapshot.Empty;
-        internal List<SmtcCommand> MediaCommands { get; } = [];
-        public SmtcMediaSnapshot ReadMediaSnapshot() => Media;
-        public bool SendMediaCommand(SmtcCommand command)
-        {
-            MediaCommands.Add(command);
-            return true;
-        }
         internal int Todos { get; set; }
         internal WeatherSnapshot? Weather { get; set; }
         internal TopBarTodoList? TodoList { get; set; }

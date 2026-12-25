@@ -58,7 +58,7 @@ public partial class IceBlueDockWindow : Window
     private bool _bounceRequested;
     private string _lastSignature = string.Empty;
     private string _lastStructureKey = string.Empty;
-    private (bool Start, bool Launcher, bool Desktop, bool TaskView, bool Recent, bool QuickSettings, bool ControlCenter, bool Music, bool Clock) _renderedCommandButtons;
+    private (bool Start, bool Launcher, bool Desktop, bool TaskView, bool Recent, bool QuickSettings, bool ControlCenter, bool Clock) _renderedCommandButtons;
     private RecentDockWindows? _recentWindows;
     private Button? _recentButton;
     private bool _renderedControlCenterOnLeft;
@@ -686,6 +686,10 @@ public partial class IceBlueDockWindow : Window
 
     private nint PreventActivation(nint hwnd, int message, nint wParam, nint lParam, ref bool handled)
     {
+        if (!_closing && message == TaskbarNativeMethods.WmPowerBroadcast
+            && wParam == TaskbarNativeMethods.PbtApmResumeAutomatic)
+            _appBar?.OnResume();
+
         if (message == WmMouseActivate)
         {
             handled = true;
@@ -779,7 +783,6 @@ public partial class IceBlueDockWindow : Window
         _closing = true;
         CancelQuickLinkWatch();
         ResetWidgets();
-        _musicLingerTimer?.Stop();
         PerformanceSampler = null;
         InvalidatePendingInvocations();
         if (_openMenu is { } menu)
@@ -1010,11 +1013,10 @@ public partial class IceBlueDockWindow : Window
                + (DividerCount(_items) * DockLayoutMetrics.DividerDip);
     }
 
-    private (bool Start, bool Launcher, bool Desktop, bool TaskView, bool Recent, bool QuickSettings, bool ControlCenter, bool Music, bool Clock) VisibleCommands =>
+    private (bool Start, bool Launcher, bool Desktop, bool TaskView, bool Recent, bool QuickSettings, bool ControlCenter, bool Clock) VisibleCommands =>
         (_state.ShowStartMenuButton, LauncherEnabled && _state.ShowLauncherButton && LauncherRequested is not null,
             _state.ShowDesktopButton, _state.ShowTaskViewButton, _state.ShowRecentWindowsButton, _state.ShowQuickSettingsButton,
             _state.ShowControlCenterButton && ControlCenterServices is not null,
-            _musicShown && _state.ShowMusicWidget && ControlCenterServices is not null,
             DockWidgetRules.ClockDisplayMode(_state) == DockClockDisplayMode.TimeAndDate
                 && ControlCenterServices is not null);
 
@@ -1022,7 +1024,7 @@ public partial class IceBlueDockWindow : Window
     {
         get
         {
-            var (start, launcher, desktop, taskView, recent, quickSettings, controlCenter, _, _) = VisibleCommands;
+            var (start, launcher, desktop, taskView, recent, quickSettings, controlCenter, _) = VisibleCommands;
             return (start ? 1 : 0) + (launcher ? 1 : 0) + (desktop ? 1 : 0) + (taskView ? 1 : 0)
                 + (recent ? 1 : 0)
                 + (quickSettings ? 1 : 0) + (controlCenter && _state.ControlCenterOnLeft ? 1 : 0);
@@ -1030,15 +1032,15 @@ public partial class IceBlueDockWindow : Window
     }
 
     /// <summary>
-    /// Cells taken at the trailing end of the row: the music and the tray and time widgets,
-    /// then the control center button.
+    /// Cells taken at the trailing end of the row by information widgets, time and date,
+    /// and the control center button.
     /// </summary>
     private int TrailingButtonCount
     {
         get
         {
             var commands = VisibleCommands;
-            return DockWidgetRules.TrailingCells(IsVertical, commands.Music, commands.Clock,
+            return DockWidgetRules.TrailingCells(IsVertical, commands.Clock,
                 commands.ControlCenter && !_state.ControlCenterOnLeft, InfoWidgetCount);
         }
     }

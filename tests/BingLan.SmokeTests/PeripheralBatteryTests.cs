@@ -758,7 +758,7 @@ internal static class PeripheralBatteryTests
                 "\"TopBar\": {\n    \"PeripheralBatterySource\": 1,\n    \"BatteryHubExecutablePath\": \"C:\\\\Tools\\\\BatteryHub.exe\",",
                 StringComparison.Ordinal);
             Check(json.Contains("BatteryHubExecutablePath", StringComparison.Ordinal), "测试应写入旧版外设电量字段");
-            File.WriteAllText(path, json.Replace("\"SchemaVersion\": 89", "\"SchemaVersion\": 88"));
+            File.WriteAllText(path, json.Replace($"\"SchemaVersion\": {AppState.CurrentSchemaVersion}", "\"SchemaVersion\": 88"));
             var reloaded = store.Load();
             Check(reloaded.TopBar.OctansBatteryPath == null, "升级旧配置时不得自动读取外部电量文件");
             Check(reloaded.TopBar.ExtensionData?.ContainsKey("PeripheralBatterySource") == true

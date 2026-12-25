@@ -94,7 +94,6 @@ public sealed partial class WidgetCoordinator
         _deferredGameModeTaskbarRestore = false;
         SyncUnclaimedDesktopWindow();
         _topBarEnvironment.UpdatePeripheralBatterySource();
-        _topBarEnvironment.UpdateMediaService();
         if (!active)
         {
             _topBarEnvironment.RefreshPeripheralBatteryIfDue();

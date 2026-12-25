@@ -81,8 +81,7 @@ public partial class TopBarWindow
         || _todoFlyout?.IsOpen == true
         || _clockFlyout?.IsOpen == true
         || _inputMethodFlyout?.IsOpen == true
-        || _peripheralFlyout?.IsOpen == true
-        || _lyricsFlyout?.IsOpen == true;
+        || _peripheralFlyout?.IsOpen == true;
 
     private void CloseAllHoverToolTips()
     {

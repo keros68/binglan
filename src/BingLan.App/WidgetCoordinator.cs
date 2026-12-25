@@ -300,7 +300,6 @@ public sealed partial class WidgetCoordinator : IDisposable
 
     private void OnDockApplied()
     {
-        _topBarEnvironment.UpdateMediaService();
         UpdateSamplingMode();
     }
 

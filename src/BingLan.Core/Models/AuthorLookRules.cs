@@ -70,7 +70,7 @@ public static class AuthorLookRules
         nameof(DockState.IsEnabled), nameof(DockState.Edge), nameof(DockState.VisibilityMode), nameof(DockState.ReleaseWhenMaximized),
         nameof(DockState.ShowStartMenuButton), nameof(DockState.ShowLauncherButton), nameof(DockState.ShowDesktopButton),
         nameof(DockState.ShowTaskViewButton), nameof(DockState.ShowRecentWindowsButton), nameof(DockState.ShowQuickSettingsButton),
-        nameof(DockState.ShowControlCenterButton), nameof(DockState.ControlCenterOnLeft), nameof(DockState.ShowMusicWidget),
+        nameof(DockState.ShowControlCenterButton), nameof(DockState.ControlCenterOnLeft),
         nameof(DockState.ShowClockWidget), nameof(DockState.ShowClockSeconds), nameof(DockState.ShowWeatherWidget),
         nameof(DockState.ShowDateWidget), nameof(DockState.ShowCpuWidget), nameof(DockState.ShowNetSpeedWidget),
         nameof(DockState.IconSize), nameof(DockState.AutoIconSize), nameof(DockState.BottomGapDip),

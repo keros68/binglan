@@ -1946,9 +1946,6 @@
                                             <ComboBoxItem x:Name="DockControlCenterLeadingItem" Content="左侧"/>
                                         </ComboBox>
                                     </local:SettingsRow>
-                                    <local:SettingsRow x:Name="DockMusicWidgetRow" Header="音乐小组件" Description="有歌在播放时在 Dock 右端显示歌名和播放控制" local:SettingsSearch.Keywords="音乐 正在播放 歌名 上一首 下一首 暂停 小组件">
-                                        <CheckBox x:Name="DockMusicWidgetCheckBox" AutomationProperties.Name="显示音乐小组件" Style="{StaticResource ToggleSwitchStyle}" Checked="DockSetting_Changed" Unchecked="DockSetting_Changed"/>
-                                    </local:SettingsRow>
                                     <local:SettingsRow x:Name="DockWeatherWidgetRow" Header="天气小组件" Description="在 Dock 右端显示天气和温度，点开看逐小时预报" local:SettingsSearch.Keywords="天气 温度 预报 小组件">
                                         <CheckBox x:Name="DockWeatherWidgetCheckBox" AutomationProperties.Name="显示天气小组件" Style="{StaticResource ToggleSwitchStyle}" Checked="DockSetting_Changed" Unchecked="DockSetting_Changed"/>
                                     </local:SettingsRow>
@@ -2118,7 +2115,7 @@
                             </local:SettingsGroup>
                             <Border x:Name="TopBarVisualEditorPanel" Style="{StaticResource SettingsPanelStyle}" Padding="16,14"
                                     local:SettingsSearch.EntryName="顶栏模块编排"
-                                    local:SettingsSearch.Keywords="模块 排序 拖拽 音量 网络 WLAN Wi-Fi 电量 输入法 天气 性能 托盘 搜索 媒体 正在播放">
+                                    local:SettingsSearch.Keywords="模块 排序 拖拽 音量 网络 WLAN Wi-Fi 电量 输入法 天气 性能 托盘 搜索">
                                 <StackPanel>
                                     <Grid Margin="0,0,0,10">
                                         <Grid.ColumnDefinitions>

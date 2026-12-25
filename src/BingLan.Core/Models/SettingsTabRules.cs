@@ -93,8 +93,6 @@ public static class SettingsTabRules
         ["DockQuickSettingsButtonCheckBox"] = DockAdvancedTab,
         ["DockControlCenterButtonRow"] = DockAdvancedTab,
         ["DockControlCenterButtonCheckBox"] = DockAdvancedTab,
-        ["DockMusicWidgetRow"] = DockAdvancedTab,
-        ["DockMusicWidgetCheckBox"] = DockAdvancedTab,
         ["DockClockDisplayRow"] = DockAdvancedTab,
         ["DockClockDisplayComboBox"] = DockAdvancedTab,
         ["DockClockSecondsRow"] = DockAdvancedTab,

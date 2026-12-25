@@ -94,13 +94,6 @@ public enum TopBarNetworkDisplayMode
     IconAndWifiName
 }
 
-public enum TopBarLyricAlignment
-{
-    Left,
-    Center,
-    Right
-}
-
 /// <summary>The top bar's read-only modules, in display order. The search box sits in
 /// the bar's centre regardless of this order; its kind is here so it shares the module
 /// switch machinery with the rest.</summary>
@@ -121,10 +114,8 @@ public enum TopBarModuleKind
     PeripheralBattery,
     // 电源按钮追加在末尾以免既有枚举值漂移。
     Power,
-    // 正在播放（成员名沿用 Lyrics）追加在末尾以免既有枚举值漂移。
-    Lyrics,
-    // 菜单参与顶栏编排，开关和位置由 TopBarState 单独保存在本机。
-    AppMenu
+    // 13 是旧配置的保留编号。菜单开关和位置由 TopBarState 单独保存在本机。
+    AppMenu = 14
 }
 
 public sealed class TopBarModuleSwitches
@@ -144,8 +135,6 @@ public sealed class TopBarModuleSwitches
     public bool PeripheralBattery { get; set; }
     // 电源按钮默认关闭，由用户按需开启。
     public bool Power { get; set; }
-    // 正在播放模块默认关闭，由用户按需开启。
-    public bool Lyrics { get; set; }
 
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? ExtensionData { get; set; }
@@ -278,9 +267,6 @@ public sealed class TopBarState
     /// <summary>Whether the search entry sits centered as a pill bar or joins left/right modules as a compact icon.</summary>
     public TopBarSearchPlacement? SearchPlacement { get; set; }
 
-    /// <summary>Alignment of the now-playing text within its fixed-width slot; null defaults to Left.</summary>
-    public TopBarLyricAlignment? LyricAlignment { get; set; }
-
     /// <summary>
     /// Whether the BingLan menu button is visible; null means shown. Machine-local,
     /// not part of a theme.
@@ -302,6 +288,8 @@ public sealed class TopBarState
 
 public static class TopBarRules
 {
+    internal const TopBarModuleKind LegacyPlaybackModule = (TopBarModuleKind)13;
+
     public static IReadOnlyList<TopBarModuleKind> ModuleOrder { get; } =
         Enum.GetValues<TopBarModuleKind>();
 
@@ -314,7 +302,6 @@ public static class TopBarRules
 
     public static IReadOnlyList<TopBarModuleKind> DefaultRightOrder { get; } =
     [
-        TopBarModuleKind.Lyrics,
         TopBarModuleKind.Battery,
         TopBarModuleKind.PeripheralBattery,
         TopBarModuleKind.Network,
@@ -432,14 +419,6 @@ public static class TopBarRules
         var (left, right) = ArrangeOrder(state, includeSearch: true);
         state.SearchPlacement = placement;
         StoreArrangedOrder(state, left, right, includeSearch: true);
-    }
-
-    public static TopBarLyricAlignment EffectiveLyricAlignment(TopBarState state)
-    {
-        ArgumentNullException.ThrowIfNull(state);
-        return state.LyricAlignment is { } alignment && Enum.IsDefined(alignment)
-            ? alignment
-            : TopBarLyricAlignment.Left;
     }
 
     public static TopBarNetworkDisplayMode EffectiveNetworkDisplayMode(TopBarState state)
@@ -608,7 +587,6 @@ public static class TopBarRules
         TopBarModuleKind.TrayOverflow => "系统托盘",
         TopBarModuleKind.PeripheralBattery => "外设电量",
         TopBarModuleKind.Power => "电源",
-        TopBarModuleKind.Lyrics => "正在播放",
         TopBarModuleKind.AppMenu => "冰蓝菜单",
         _ => kind.ToString()
     };
@@ -960,7 +938,6 @@ public static class TopBarRules
         TopBarModuleKind.TrayOverflow => switches.TrayOverflow,
         TopBarModuleKind.PeripheralBattery => switches.PeripheralBattery,
         TopBarModuleKind.Power => switches.Power,
-        TopBarModuleKind.Lyrics => switches.Lyrics,
         _ => false
     };
 
@@ -981,7 +958,6 @@ public static class TopBarRules
             case TopBarModuleKind.TrayOverflow: switches.TrayOverflow = on; break;
             case TopBarModuleKind.PeripheralBattery: switches.PeripheralBattery = on; break;
             case TopBarModuleKind.Power: switches.Power = on; break;
-            case TopBarModuleKind.Lyrics: switches.Lyrics = on; break;
         }
     }
 
@@ -1040,10 +1016,6 @@ public static class TopBarRules
         if (state.SearchPlacement is { } searchPlacement && !Enum.IsDefined(searchPlacement))
         {
             state.SearchPlacement = null;
-        }
-        if (state.LyricAlignment is { } lyricAlignment && !Enum.IsDefined(lyricAlignment))
-        {
-            state.LyricAlignment = null;
         }
         if (state.AppMenuSide is { } appMenuSide && !Enum.IsDefined(appMenuSide))
         {

@@ -100,7 +100,6 @@ public partial class SettingsWindow
             DockControlCenterButtonCheckBox.IsChecked = _dockState.ShowControlCenterButton;
             DockControlCenterPositionComboBox.SelectedIndex = _dockState.ControlCenterOnLeft ? 1 : 0;
             DockControlCenterPositionRow.IsEnabled = _dockState.ShowControlCenterButton;
-            DockMusicWidgetCheckBox.IsChecked = _dockState.ShowMusicWidget;
             DockWeatherWidgetCheckBox.IsChecked = _dockState.ShowWeatherWidget;
             SelectByTag(DockClockDisplayComboBox, DockWidgetRules.ClockDisplayMode(_dockState).ToString());
             DockClockSecondsCheckBox.IsChecked = _dockState.ShowClockSeconds;
@@ -295,7 +294,6 @@ public partial class SettingsWindow
         _dockState.ShowControlCenterButton = DockControlCenterButtonCheckBox.IsChecked == true;
         _dockState.ControlCenterOnLeft = DockControlCenterPositionComboBox.SelectedIndex == 1;
         DockControlCenterPositionRow.IsEnabled = _dockState.ShowControlCenterButton;
-        _dockState.ShowMusicWidget = DockMusicWidgetCheckBox.IsChecked == true;
         _dockState.ShowWeatherWidget = DockWeatherWidgetCheckBox.IsChecked == true;
         if (DockClockDisplayComboBox.SelectedItem is ComboBoxItem { Tag: string clockTag }
             && Enum.TryParse<DockClockDisplayMode>(clockTag, out var clockMode))

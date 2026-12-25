@@ -1,6 +1,7 @@
 using System.Runtime.ExceptionServices;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using BingLan.Core.Dock;
 using BingLan.Core.Models;
@@ -1502,6 +1503,8 @@ public sealed class LocalStateStore
         FocusAssistantRules.Normalize(state.FocusAssistant);
         state.Dock ??= new DockState();
         state.TopBar ??= new TopBarState();
+        if (state.SchemaVersion < 90)
+            MigratePlaybackSettings(state);
         TopBarRules.Normalize(state.TopBar);
         DockWidgetRules.RetireTrayClock(state.Dock, state.TopBar.IsEnabled
             && TopBarRules.IsModuleOn(state.TopBar.Modules, TopBarModuleKind.TrayOverflow)
@@ -1631,7 +1634,7 @@ public sealed class LocalStateStore
         }
         if (state.SchemaVersion < 78)
         {
-            // Opt-in desktop cards (peripheral battery, focus timer) and the TopBar now-playing module stay
+            // Opt-in desktop cards (peripheral battery, focus timer) stay
             // strictly off when upgrading from pre-v78 configs; never auto-create new visible cards
             // or opt existing users into audible/topmost alerts.
             state.DesktopExperience.GetComponent(DesktopComponentKind.PeripheralBattery).IsVisible = false;
@@ -1646,7 +1649,6 @@ public sealed class LocalStateStore
             }
             state.FocusAssistant.AlertSound = false;
             state.FocusAssistant.AlertTopMost = false;
-            state.TopBar.Modules.Lyrics = false;
         }
         if (state.SchemaVersion < 79)
         {
@@ -1658,20 +1660,6 @@ public sealed class LocalStateStore
                 foreach (var screen in state.MultiScreen.Screens.Values)
                 {
                     ResetToDefault(screen.Experience, DesktopComponentKind.ResidentLauncher, state.Style);
-                }
-            }
-        }
-        if (state.SchemaVersion < 80)
-        {
-            // Lyrics left the now-playing module in v80: drop the saved lyric folder (an absolute
-            // path) and the online-lyrics switch instead of carrying them along unread.
-            if (state.TopBar.ExtensionData is { } topBarExtra)
-            {
-                foreach (var key in topBarExtra.Keys.Where(key =>
-                    key.Equals("LocalLyricsDirectory", StringComparison.OrdinalIgnoreCase)
-                    || key.Equals("OnlineLyricsEnabled", StringComparison.OrdinalIgnoreCase)).ToArray())
-                {
-                    topBarExtra.Remove(key);
                 }
             }
         }
@@ -1693,6 +1681,49 @@ public sealed class LocalStateStore
         // Missing preferences use model defaults, including v87 Dock.InnerPaddingDip (5)
         // and v88 Dock.FlushWithMaximizedWindows (false). Preserve explicit round-tripped values.
         state.SchemaVersion = AppState.CurrentSchemaVersion;
+    }
+
+    private static void MigratePlaybackSettings(AppState state)
+    {
+        // Menu indices include disabled modules, but not a centered search. Adjust
+        // before NormalizeOrder discards the reserved module number.
+        var bar = state.TopBar;
+        if (bar.AppMenuIndex is int menuIndex && menuIndex > 0)
+        {
+            var right = bar.AppMenuSide == TopBarModuleSide.Right;
+            var order = right ? bar.RightOrder : bar.LeftOrder;
+            var defaultOrder = bar.LeftOrder is null && bar.RightOrder is null;
+            var sideSearch = TopBarRules.EffectiveSearchPlacement(bar) == TopBarSearchPlacement.SideIcon;
+            if ((defaultOrder && right) || (order is not null && order
+                .Where(kind => sideSearch || kind != TopBarModuleKind.Search)
+                .Take(menuIndex).Contains(TopBarRules.LegacyPlaybackModule)))
+                bar.AppMenuIndex = menuIndex - 1;
+        }
+
+        RemoveKeys(state.Dock.ExtensionData, "ShowMusicWidget");
+        RemoveKeys(bar.Modules?.ExtensionData, "Lyrics");
+        RemoveKeys(bar.ExtensionData, "LyricAlignment", "LocalLyricsDirectory", "OnlineLyricsEnabled");
+
+        // Undoing the author's look restores these fields directly from JSON.
+        if (state.BeforeAuthorLook?.Look is { } look)
+        {
+            look.Dock?.Remove("ShowMusicWidget");
+            if (look.TopBar?["Modules"] is JsonObject modules) modules.Remove("Lyrics");
+            foreach (var name in new[] { "LeftOrder", "RightOrder" })
+            {
+                if (look.TopBar?[name] is not JsonArray order) continue;
+                for (var i = order.Count - 1; i >= 0; i--)
+                    if (order[i] is JsonValue value && value.TryGetValue<int>(out var id) && id == (int)TopBarRules.LegacyPlaybackModule)
+                        order.RemoveAt(i);
+            }
+        }
+
+        static void RemoveKeys(Dictionary<string, JsonElement>? extra, params string[] names)
+        {
+            if (extra is null) return;
+            foreach (var key in extra.Keys.Where(key => names.Contains(key, StringComparer.OrdinalIgnoreCase)).ToArray())
+                extra.Remove(key);
+        }
     }
 
     private static void ResetToDefault(DesktopExperienceState experience, DesktopComponentKind kind, DesktopStyleState style)

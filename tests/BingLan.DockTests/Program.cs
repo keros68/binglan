@@ -22,7 +22,7 @@ Run("每屏 Dock 按窗口归属分组并共享固定项", TestMonitorWindowGrou
 Run("每屏 Dock 在移动、最小化与关闭快照之间不串屏", CompatibilityRegressionTests.MonitorTransitions);
 Run("顶栏在 150% 与 175% 之间切换时更新预留和遮挡判断", CompatibilityRegressionTests.TopBarScalingTransitions);
 Run("常显顶栏区分最大化资源管理器边框与实际遮挡", CompatibilityRegressionTests.MaximizedExplorerFrame);
-Run("切屏后副屏最大化窗口残留主屏预留高度", CompatibilityRegressionTests.SecondaryMaximizedHeight);
+Run("切屏后恢复副屏最大化窗口的高度与位置", CompatibilityRegressionTests.SecondaryMaximizedHeight);
 Run("Windows 应用目录按包应用标识去重并保留同名应用", CompatibilityRegressionTests.PackagedApps);
 Run("传统托盘在任务栏隐藏、切换应用与 Explorer 重建时按本次展开状态收起", CompatibilityRegressionTests.ClassicTrayLifecycle);
 Run("传统托盘只唤回有未读提醒的微信账号", CompatibilityRegressionTests.ClassicUnreadAccount);
@@ -127,7 +127,7 @@ Run("Steam 跨模块归属一致性：SameApp、先隐藏后固定、隐藏过�
 Run("Dock 悬停预览高 DPI 最小化标题栏存根阈值过滤", TestDockPreviewHighDpiMinimizedStubThreshold);
 Run("Dock 后台进程扫描退避规则：无变化递增至 10 秒，有活动立即回落 2 秒", TestDockBackgroundScanBackoffRules);
 Run("Dock 控制中心磁贴：默认 7 项、可选通知中心、增删排序与上限、未知项丢弃", TestDockControlCenterTiles);
-Run("Dock 小组件：占格、音乐收起延迟、歌名与时间文字", TestDockWidgets);
+Run("Dock 小组件：占格、天气与时间文字", TestDockWidgets);
 Run("游戏防误触：工作区覆盖需核验游戏身份，Dock 刚弹出时不接点击", TestGameGuards);
 
 if (failures.Count > 0)
@@ -3317,7 +3317,7 @@ static void TestStartMenuMigration()
         Assert(!state.Dock.ShowQuickSettingsButton, "旧配置的快速设置按钮应默认关闭");
         Assert(!state.Dock.ShowControlCenterButton && state.Dock.ControlCenterLargeTiles is null, "旧配置升级后不出现控制中心按钮，磁贴用默认布局");
         Assert(!state.Dock.ControlCenterOnLeft, "旧配置控制中心保留右端位置");
-        Assert(!state.Dock.ShowMusicWidget && !state.Dock.ShowTrayClockWidget && DockWidgetRules.InfoWidgetCount(state.Dock) == 0,
+        Assert(!state.Dock.ShowTrayClockWidget && DockWidgetRules.InfoWidgetCount(state.Dock) == 0,
             "旧配置升级后不出现 Dock 小组件");
         Assert(state.Dock.ReleaseForBackgroundMaximizedWindow, "没有后台最大化设置的配置应使用默认开启");
         Assert(!state.Dock.ShowRunningPinsSeparately, "旧配置应保留固定应用在原位亮点的布局");
@@ -3348,7 +3348,6 @@ static void TestDockStateRoundTrip()
         state.Dock.ShowQuickSettingsButton = true;
         state.Dock.ShowControlCenterButton = true;
         state.Dock.ControlCenterOnLeft = true;
-        state.Dock.ShowMusicWidget = true;
         state.Dock.ShowClockWidget = true;
         state.Dock.ShowWeatherWidget = true;
         state.Dock.ShowNetSpeedWidget = true;
@@ -3391,7 +3390,7 @@ static void TestDockStateRoundTrip()
         Assert(loaded.Dock.ShowQuickSettingsButton, "开启快速设置按钮的个人设置应保留");
         Assert(loaded.Dock.ShowControlCenterButton, "开启控制中心按钮的个人设置应保留");
         Assert(loaded.Dock.ControlCenterOnLeft, "控制中心左端位置应保存并恢复");
-        Assert(loaded.Dock.ShowMusicWidget && loaded.Dock.ShowClockWidget && loaded.Dock.ShowWeatherWidget
+        Assert(loaded.Dock.ShowClockWidget && loaded.Dock.ShowWeatherWidget
             && loaded.Dock.ShowNetSpeedWidget && !loaded.Dock.ShowDateWidget && !loaded.Dock.ShowCpuWidget, "开启的 Dock 小组件应保留");
         AssertEqual("wifi,volume,shutdown-timer", string.Join(",", loaded.Dock.ControlCenterLargeTiles!), "控制中心磁贴布局应保留");
         Assert(loaded.Dock.ShowRunningPinsSeparately, "运行中的固定应用分组应保留");
@@ -3405,7 +3404,6 @@ static void TestDockStateRoundTrip()
             && !themeJson.Contains(nameof(DockState.ShowControlCenterButton), StringComparison.Ordinal)
             && !themeJson.Contains(nameof(DockState.ControlCenterOnLeft), StringComparison.Ordinal)
             && !themeJson.Contains(nameof(DockState.ControlCenterLargeTiles), StringComparison.Ordinal)
-            && !themeJson.Contains(nameof(DockState.ShowMusicWidget), StringComparison.Ordinal)
             && !themeJson.Contains(nameof(DockState.ShowTrayClockWidget), StringComparison.Ordinal)
             && !themeJson.Contains(nameof(DockState.ShowClockWidget), StringComparison.Ordinal)
             && !themeJson.Contains(nameof(DockState.ShowDateWidget), StringComparison.Ordinal)
@@ -6022,12 +6020,12 @@ static void TestDockWidgets()
         AssertEqual(mode == DockClockDisplayMode.Off ? 0 : 1,
             (loadedClock.ShowDateWidget ? 1 : 0) + (loadedClock.ShowClockWidget ? 1 : 0), "日期与时间只启用所选的一种样式");
     }
-    AssertEqual(6, DockWidgetRules.TrailingCells(vertical: false, music: true, clock: true, controlCenter: true),
-        "横向 Dock：音乐 3 格、时间和日期 2 格、控制中心 1 格");
-    AssertEqual(3, DockWidgetRules.TrailingCells(vertical: true, music: true, clock: true, controlCenter: true),
+    AssertEqual(3, DockWidgetRules.TrailingCells(vertical: false, clock: true, controlCenter: true),
+        "横向 Dock：时间和日期 2 格、控制中心 1 格");
+    AssertEqual(2, DockWidgetRules.TrailingCells(vertical: true, clock: true, controlCenter: true),
         "竖向 Dock 每个小组件只占 1 格");
-    AssertEqual(0, DockWidgetRules.TrailingCells(false, false, false, false), "都关闭时不占位");
-    AssertEqual(4, DockWidgetRules.TrailingCells(false, false, false, false, infoWidgets: 4), "天气、日期、CPU、网速各占 1 格");
+    AssertEqual(0, DockWidgetRules.TrailingCells(false, false, false), "都关闭时不占位");
+    AssertEqual(4, DockWidgetRules.TrailingCells(false, false, false, infoWidgets: 4), "天气、日期、CPU、网速各占 1 格");
     var widgets = new DockState { ShowWeatherWidget = true, ShowCpuWidget = true };
     AssertEqual(2, DockWidgetRules.InfoWidgetCount(widgets), "只数开启的信息小组件");
     Assert(DockWidgetRules.NeedsPerformance(widgets), "CPU 小组件需要共享性能采样");
@@ -6042,16 +6040,6 @@ static void TestDockWidgets()
     AssertEqual("102M", DockWidgetRules.CompactRate(102.4 * 1024 * 1024), "10 MB 以上取整");
     AssertEqual("0K", DockWidgetRules.CompactRate(double.NaN), "异常读数按 0 显示");
     AssertEqual("12月", DockWidgetRules.DateMonth(new DateTime(2026, 12, 11)), "日期小组件的月份");
-    var now = new DateTimeOffset(2026, 12, 11, 20, 0, 0, TimeSpan.Zero);
-    Assert(DockWidgetRules.ShowMusic(true, true, null, now), "有播放会话时显示音乐小组件");
-    Assert(!DockWidgetRules.ShowMusic(false, true, null, now), "关闭开关时不显示");
-    Assert(DockWidgetRules.ShowMusic(true, false, now.AddSeconds(-3), now), "刚停止播放的几秒内仍显示，切歌不会让 Dock 跳动");
-    Assert(!DockWidgetRules.ShowMusic(true, false, now.AddSeconds(-30), now), "停止播放较久后收起");
-    Assert(!DockWidgetRules.ShowMusic(true, false, null, now), "从未播放时不显示");
-    AssertEqual("富士山下 · 陈奕迅", DockWidgetRules.MusicLine(" 富士山下 ", "陈奕迅"), "歌名与歌手");
-    AssertEqual("富士山下", DockWidgetRules.MusicLine("富士山下", ""), "没有歌手时只显示歌名");
-    AssertEqual("陈奕迅", DockWidgetRules.MusicLine(null, "陈奕迅"), "没有歌名时显示歌手");
-    AssertEqual("正在播放", DockWidgetRules.MusicLine(null, null), "都没有时显示正在播放");
     AssertEqual("12/11 周五", DockWidgetRules.ClockDate(new DateTime(2026, 12, 11)), "日期带星期");
     // The built-in zh-CN short time pattern differs between Windows versions (H:mm or
     // HH:mm), so the test sets the pattern and checks that it is followed.

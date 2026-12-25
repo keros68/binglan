@@ -68,18 +68,6 @@ internal interface ITopBarEnvironment
     /// <summary>Cancels pending reads when no information bar is running.</summary>
     void StopPeripheralBattery() { }
 
-    /// <summary>Latest local Windows SMTC session snapshot from the shared media service.</summary>
-    SmtcMediaSnapshot ReadMediaSnapshot() => SmtcMediaSnapshot.Empty;
-
-    /// <summary>Queues a basic SMTC transport command (play/pause, next, previous) on the native bridge.</summary>
-    bool SendMediaCommand(SmtcCommand command) => false;
-
-    /// <summary>Starts or stops the shared SMTC media bridge based on active TopBar state.</summary>
-    void UpdateMediaService() { }
-
-    /// <summary>Shuts down the shared SMTC media bridge.</summary>
-    void StopMediaService() { }
-
     int CountIncompleteTodos();
 
     /// <summary>The first to-do card's live items, for the to-do flyout.</summary>
@@ -439,7 +427,6 @@ public sealed partial class TopBarWindow : Window
             if (!IsVisible) CloseTrayPanel();
             if (IsVisible && !_closing) RefreshClock();
             else _clockTimer.Stop();
-            OnLyricsWindowVisibilityChanged(IsVisible);
             UpdateBackdropSampling(immediate: IsVisible);
         };
         AccessibilityThemeManager.HighContrastChanged += OnHighContrastChanged;
@@ -497,7 +484,6 @@ public sealed partial class TopBarWindow : Window
         }
 
         _monitor = ResolveMonitor();
-        ApplyLyricAlignment();
         if (_monitor is null)
         {
             Close();
@@ -934,7 +920,6 @@ public sealed partial class TopBarWindow : Window
             searchPopup.RequestClose();
         }
         _foregroundTimer.Stop();
-        CleanupLyricsModule();
         _ambientTimer.Stop();
         _clockTimer.Stop();
         _backdropTimer.Stop();
@@ -1189,7 +1174,6 @@ public sealed partial class TopBarWindow : Window
         CloseInputMethodFlyout();
         CloseSystemFlyouts();
         ClosePeripheralBatteryFlyout();
-        CleanupLyricsModule();
 
         CapsuleHeader.Children.Clear();
         CapsuleHeader.Visibility = IsCapsule ? Visibility.Visible : Visibility.Collapsed;
@@ -1388,9 +1372,6 @@ public sealed partial class TopBarWindow : Window
                 break;
             case TopBarModuleKind.Power:
                 AddPowerModule(panel);
-                break;
-            case TopBarModuleKind.Lyrics:
-                AddLyricsModule(panel);
                 break;
         }
     }

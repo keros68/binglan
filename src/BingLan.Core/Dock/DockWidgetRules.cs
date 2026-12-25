@@ -11,20 +11,14 @@ public enum DockClockDisplayMode
 }
 
 /// <summary>
-/// The widgets at the Dock's trailing end (music; weather, date, CPU and network speed; time
-/// and date; the control center button) and how many icon cells each takes, so the Dock's length and icon fitting count them like
+/// The widgets at the Dock's trailing end (weather, date, CPU, network speed, time and date,
+/// and the control center button) and how many icon cells each takes, so the Dock's length and icon fitting count them like
 /// app icons. A horizontal Dock gives the wide widgets several cells; a vertical Dock keeps
 /// every widget to one cell.
 /// </summary>
 public static class DockWidgetRules
 {
-    public const int MusicCellsHorizontal = 3;
     public const int ClockCellsHorizontal = 2;
-
-    /// <summary>How long the music widget stays after playback ends, so a track change does not make the Dock jump.</summary>
-    public static readonly TimeSpan MusicLinger = TimeSpan.FromSeconds(8);
-
-    public static int MusicCells(bool vertical) => vertical ? 1 : MusicCellsHorizontal;
 
     public static int ClockCells(bool vertical) => vertical ? 1 : ClockCellsHorizontal;
 
@@ -60,11 +54,11 @@ public static class DockWidgetRules
     }
 
     /// <summary>
-    /// Cells the trailing group takes: the music widget when shown, the one-cell information
-    /// widgets, time and date, and the control center button.
+    /// Cells the trailing group takes for one-cell information widgets, time and date,
+    /// and the control center button.
     /// </summary>
-    public static int TrailingCells(bool vertical, bool music, bool clock, bool controlCenter, int infoWidgets = 0) =>
-        (music ? MusicCells(vertical) : 0) + Math.Max(0, infoWidgets) + (clock ? ClockCells(vertical) : 0)
+    public static int TrailingCells(bool vertical, bool clock, bool controlCenter, int infoWidgets = 0) =>
+        Math.Max(0, infoWidgets) + (clock ? ClockCells(vertical) : 0)
         + (controlCenter ? 1 : 0);
 
     /// <summary>The one-cell information widgets the user turned on.</summary>
@@ -109,25 +103,6 @@ public static class DockWidgetRules
 
     /// <summary>The month on top of the date widget's calendar page, such as "12月".</summary>
     public static string DateMonth(DateTime now) => $"{now.Month}月";
-
-    /// <summary>
-    /// Whether the music widget shows: something is playing or paused, or playback ended less
-    /// than <see cref="MusicLinger"/> ago.
-    /// </summary>
-    public static bool ShowMusic(bool enabled, bool hasSession, DateTimeOffset? sessionEndedAt, DateTimeOffset now) =>
-        enabled && (hasSession || (sessionEndedAt is { } ended && now - ended < MusicLinger));
-
-    /// <summary>One line for the music widget: "title · artist", or what is known of them.</summary>
-    public static string MusicLine(string? title, string? artist)
-    {
-        var name = title?.Trim() ?? string.Empty;
-        var by = artist?.Trim() ?? string.Empty;
-        if (name.Length == 0)
-        {
-            return by.Length == 0 ? "正在播放" : by;
-        }
-        return by.Length == 0 ? name : $"{name} · {by}";
-    }
 
     /// <summary>Use the Windows time format, including the local AM/PM position.</summary>
     public static string ClockTime(DateTime now, CultureInfo culture, bool showSeconds = false)

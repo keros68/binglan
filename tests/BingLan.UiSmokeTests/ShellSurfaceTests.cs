@@ -265,30 +265,18 @@ internal static class ShellSurfaceTests
     {
         var services = new FakeControlCenterServices();
         var environment = (TopBarWindowTests.FakeEnvironment)services.Environment;
-        environment.Media = new SmtcMediaSnapshot(true, "music", "富士山下", "陈奕迅", "", TimeSpan.Zero, TimeSpan.Zero,
-            default, SmtcPlaybackStatus.Playing);
         dock.ControlCenterServices = services;
-        state.ShowMusicWidget = true;
         state.ShowClockWidget = true;
         try
         {
-            dock.RefreshMusicWidget();
             apply.Invoke(dock, [apps]);
             pump();
             FrameworkElement? Named(string name) =>
                 Descendants(panel).FirstOrDefault(element => AutomationProperties.GetName(element) == name);
-            Assert(Named("正在播放：富士山下 · 陈奕迅") is not null, "有歌在播放时 Dock 应显示音乐小组件和歌名");
             Assert(Named("时间和日期") is not null, "开启后 Dock 应显示时间和日期小组件");
             Assert((double)length.Invoke(dock, null)!
-                    == DockLayoutMetrics.ContentLengthForItems(apps.Count + 5, state.IconSize) + DockLayoutMetrics.DividerDip,
-                "音乐占 3 格、时间和日期占 2 格，都计入 Dock 宽度");
-            ((Button)Named("播放或暂停")!).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Assert(environment.MediaCommands.SequenceEqual([SmtcCommand.TogglePlayPause]), "播放键应发出播放或暂停");
-            environment.Media = environment.Media with { Title = "红豆", Artist = "王菲" };
-            var before = panel.Children.Count;
-            dock.RefreshMusicWidget();
-            Assert(Named("正在播放：红豆 · 王菲") is not null && panel.Children.Count == before,
-                "切歌只更新文字，不重建 Dock");
+                    == DockLayoutMetrics.ContentLengthForItems(apps.Count + 2, state.IconSize) + DockLayoutMetrics.DividerDip,
+                "时间和日期占 2 格，计入 Dock 宽度");
             var clock = Descendants(panel).OfType<TextBlock>()
                 .Any(text => text.Text == BingLan.Core.Dock.DockWidgetRules.ClockDate(DateTime.Now));
             Assert(clock, "时间和日期小组件应显示今天的日期");
@@ -306,7 +294,7 @@ internal static class ShellSurfaceTests
             apply.Invoke(dock, [apps]);
             pump();
             Assert((double)length.Invoke(dock, null)!
-                    == DockLayoutMetrics.ContentLengthForItems(apps.Count + 8, state.IconSize) + DockLayoutMetrics.DividerDip,
+                    == DockLayoutMetrics.ContentLengthForItems(apps.Count + 5, state.IconSize) + DockLayoutMetrics.DividerDip,
                 "显示时间时不重复显示日期格，天气、CPU、网速各占 1 格");
             Assert(Named("天气：杭州 晴 12°") is not null, "天气小组件应显示城市缓存的天气");
             Assert(Named($"日期：{BingLan.Core.Dock.DockWidgetRules.ClockDate(DateTime.Now)}") is null, "同时开启时只显示时间和日期，不重复日历");
@@ -394,11 +382,6 @@ internal static class ShellSurfaceTests
                                     OnLine(prefix, (FrameworkElement)Descendants(panel).OfType<Button>()
                                         .Single(button => AutomationProperties.GetName(button).StartsWith(prefix, StringComparison.Ordinal)).Content);
                                 }
-                                if (edge == DockEdge.Bottom)
-                                {
-                                    OnLine("音乐", panel.Children.OfType<Grid>()
-                                        .Single(tile => AutomationProperties.GetName(tile).StartsWith("正在播放", StringComparison.Ordinal)));
-                                }
                                 Assert(Math.Abs(page.ActualHeight - appIcon.Height) <= 0.5d, $"日历应与程序图标一样大：{page.ActualHeight:0.##} 与 {appIcon.Height:0.##}");
                             }
                         }
@@ -415,13 +398,11 @@ internal static class ShellSurfaceTests
         }
         finally
         {
-            state.ShowMusicWidget = false;
             state.ShowClockWidget = false;
             state.ShowWeatherWidget = false;
             state.ShowDateWidget = false;
             state.ShowCpuWidget = false;
             state.ShowNetSpeedWidget = false;
-            dock.RefreshMusicWidget();
             dock.ControlCenterServices = null;
             apply.Invoke(dock, [apps]);
         }

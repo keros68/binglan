@@ -602,9 +602,7 @@ public sealed partial class WidgetCoordinator
         }
         _topBar.Apply();
         _topBarEnvironment.UpdatePeripheralBatterySource();
-        _topBarEnvironment.UpdateMediaService();
         _topBar.RefreshPeripheralBattery();
-        _topBar.RefreshLyrics();
         RefreshPeripheralBatteryCards();
         if ((HasEnabledTopBarTarget() && TopBarRules.IsModuleOn(_state.TopBar.Modules, TopBarModuleKind.PeripheralBattery))
             || HasActivePeripheralBatteryCard())

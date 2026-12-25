@@ -2,36 +2,22 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Threading;
-using BingLan.App.Interop;
 using BingLan.App.Windows.TileCards;
 using BingLan.Core.Dock;
 using BingLan.Core.Models;
 using Brush = System.Windows.Media.Brush;
 using Color = System.Windows.Media.Color;
-using FontFamily = System.Windows.Media.FontFamily;
 using HorizontalAlignment = System.Windows.HorizontalAlignment;
-using Orientation = System.Windows.Controls.Orientation;
 
 namespace BingLan.App.Windows;
 
 /// <summary>
-/// The music and the tray and time widgets at the Dock's trailing end. Music follows the
-/// shared SMTC service's events. The time, date and weather widgets share one aligned timer.
+/// The time, date and weather widgets at the Dock's trailing end share one aligned timer.
 /// </summary>
 public partial class IceBlueDockWindow
 {
-    private static readonly FontFamily WidgetIconFont = new("Segoe Fluent Icons, Segoe MDL2 Assets");
-
-    private bool _musicShown;
-    private DateTimeOffset? _musicEndedAt;
-    private DispatcherTimer? _musicLingerTimer;
-    private TextBlock? _musicLine;
-    private TextBlock? _musicPlayGlyph;
-    private FrameworkElement? _musicWidget;
-
     private DispatcherTimer? _clockTimer;
     private bool _minuteWidgets;
     private TextBlock? _clockTime;
@@ -40,138 +26,6 @@ public partial class IceBlueDockWindow
     private long _lastWidgetMinute;
 
     private double WidgetCellLength => _effectiveIconSize + 24;
-
-    /// <summary>Re-reads what plays and updates the music widget in place, or shows or hides it.</summary>
-    internal void RefreshMusicWidget()
-    {
-        if (_closing)
-        {
-            return;
-        }
-        var enabled = _state.ShowMusicWidget && ControlCenterServices is not null;
-        var snapshot = enabled ? ControlCenterServices!.Environment.ReadMediaSnapshot() : SmtcMediaSnapshot.Empty;
-        var hasSession = snapshot.HasSession && snapshot.Status is not SmtcPlaybackStatus.Closed;
-        var now = DateTimeOffset.UtcNow;
-        if (hasSession)
-        {
-            _musicEndedAt = null;
-        }
-        else if (_musicShown && _musicEndedAt is null)
-        {
-            _musicEndedAt = now;
-        }
-        var shown = DockWidgetRules.ShowMusic(enabled, hasSession, _musicEndedAt, now);
-        if (shown && !hasSession)
-        {
-            ArmMusicLinger();
-        }
-        if (shown != _musicShown)
-        {
-            _musicShown = shown;
-            // The Dock's length changes with the widget; rebuild the row and its reserved area.
-            _lastSignature = string.Empty;
-            ApplyItems(_items);
-            return;
-        }
-        UpdateMusicTexts(snapshot, hasSession);
-    }
-
-    private void ArmMusicLinger()
-    {
-        _musicLingerTimer ??= new DispatcherTimer(DockWidgetRules.MusicLinger, DispatcherPriority.Background, (_, _) =>
-        {
-            _musicLingerTimer?.Stop();
-            RefreshMusicWidget();
-        }, Dispatcher);
-        if (!_musicLingerTimer.IsEnabled)
-        {
-            _musicLingerTimer.Start();
-        }
-    }
-
-    private void UpdateMusicTexts(SmtcMediaSnapshot snapshot, bool hasSession)
-    {
-        if (_musicLine is null || _musicPlayGlyph is null || _musicWidget is null)
-        {
-            return;
-        }
-        var line = hasSession ? DockWidgetRules.MusicLine(snapshot.Title, snapshot.Artist) : "已停止播放";
-        _musicLine.Text = line;
-        _musicPlayGlyph.Text = snapshot.Status == SmtcPlaybackStatus.Playing ? "" : "";
-        _musicWidget.ToolTip = line;
-        AutomationProperties.SetName(_musicWidget, $"正在播放：{line}");
-    }
-
-    private FrameworkElement BuildMusicWidget()
-    {
-        var vertical = IsVertical;
-        var playGlyph = WidgetGlyph("", _effectiveIconSize * 0.34);
-        _musicPlayGlyph = playGlyph;
-        FrameworkElement widget;
-        if (vertical)
-        {
-            var button = BuildDockCommandButton(WidgetGlyph("", 16), "正在播放", "正在播放");
-            button.Click += (_, _) => SendMedia(SmtcCommand.TogglePlayPause);
-            _musicLine = new TextBlock();
-            widget = button;
-        }
-        else
-        {
-            var line = new TextBlock
-            {
-                FontSize = Math.Clamp(_effectiveIconSize * 0.3, 10, 14),
-                TextTrimming = TextTrimming.CharacterEllipsis,
-                VerticalAlignment = VerticalAlignment.Center
-            };
-            line.SetResourceReference(TextBlock.ForegroundProperty, "DockRunningDotBrush");
-            _musicLine = line;
-            var controls = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 0) };
-            controls.Children.Add(WidgetIconButton("", "上一首", () => SendMedia(SmtcCommand.Previous)));
-            controls.Children.Add(WidgetIconButton(playGlyph, "播放或暂停", () => SendMedia(SmtcCommand.TogglePlayPause)));
-            controls.Children.Add(WidgetIconButton("", "下一首", () => SendMedia(SmtcCommand.Next)));
-            var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 4, 0) };
-            text.Children.Add(line);
-            text.Children.Add(controls);
-
-            var cover = new Border
-            {
-                Width = _effectiveIconSize,
-                Height = _effectiveIconSize,
-                CornerRadius = new CornerRadius(_effectiveIconSize * 0.24),
-                Background = new LinearGradientBrush(Color.FromRgb(0x5A, 0xA9, 0xE6), Color.FromRgb(0x1E, 0x6F, 0xD6), 45),
-                Child = new TextBlock
-                {
-                    Text = "",
-                    FontFamily = WidgetIconFont,
-                    FontSize = _effectiveIconSize * 0.42,
-                    Foreground = System.Windows.Media.Brushes.White,
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    VerticalAlignment = VerticalAlignment.Center
-                }
-            };
-            var row = new DockPanel { LastChildFill = true };
-            DockPanel.SetDock(cover, System.Windows.Controls.Dock.Left);
-            row.Children.Add(cover);
-            row.Children.Add(text);
-            widget = WidgetFrame(row, DockWidgetRules.MusicCells(vertical: false));
-        }
-        _musicWidget = widget;
-        AutomationProperties.SetName(widget, "正在播放");
-        if (ControlCenterServices is { } services)
-        {
-            var snapshot = services.Environment.ReadMediaSnapshot();
-            UpdateMusicTexts(snapshot, snapshot.HasSession && snapshot.Status is not SmtcPlaybackStatus.Closed);
-        }
-        return widget;
-    }
-
-    private void SendMedia(SmtcCommand command)
-    {
-        if (ControlCenterServices?.Environment.SendMediaCommand(command) != true)
-        {
-            CommandFailed?.Invoke("播放器没有响应，请在播放器里操作。");
-        }
-    }
 
     private FrameworkElement BuildClockWidget()
     {
@@ -269,9 +123,6 @@ public partial class IceBlueDockWindow
         ResetInfoWidgets();
         _clockTime = null;
         _clockDate = null;
-        _musicLine = null;
-        _musicPlayGlyph = null;
-        _musicWidget = null;
     }
 
     private NonActivatingPopupMenu? _widgetMenu;
@@ -375,38 +226,5 @@ public partial class IceBlueDockWindow
         frame.Children.Add(edge);
         frame.Children.Add(content);
         return frame;
-    }
-
-    private Button WidgetIconButton(string glyph, string name, Action action) =>
-        WidgetIconButton(WidgetGlyph(glyph, Math.Clamp(_effectiveIconSize * 0.3, 10, 15)), name, action);
-
-    private Button WidgetIconButton(TextBlock glyph, string name, Action action)
-    {
-        var button = new Button
-        {
-            Content = glyph,
-            Width = Math.Clamp(_effectiveIconSize * 0.55, 18, 28),
-            Height = Math.Clamp(_effectiveIconSize * 0.5, 16, 24),
-            Style = (Style)Resources["DockItemButtonStyle"],
-            Focusable = true,
-            ToolTip = name
-        };
-        AutomationProperties.SetName(button, name);
-        button.Click += (_, _) => action();
-        return button;
-    }
-
-    private static TextBlock WidgetGlyph(string glyph, double size)
-    {
-        var text = new TextBlock
-        {
-            Text = glyph,
-            FontFamily = WidgetIconFont,
-            FontSize = size,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center
-        };
-        text.SetResourceReference(TextBlock.ForegroundProperty, "DockRunningDotBrush");
-        return text;
     }
 }

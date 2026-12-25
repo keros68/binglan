@@ -74,7 +74,6 @@ public sealed partial class WidgetCoordinator
             });
             RunTeardownStep("WidgetCoordinator.FinalizeSessionEnd", "Dock", _dock.Dispose);
             RunTeardownStep("WidgetCoordinator.FinalizeSessionEnd", "TopBar", _topBar.Dispose);
-            RunTeardownStep("WidgetCoordinator.FinalizeSessionEnd", "MediaService", _topBarEnvironment.StopMediaService);
             RunTeardownStep("WidgetCoordinator.FinalizeSessionEnd", "PeripheralBattery", _topBarEnvironment.StopPeripheralBattery);
             RunTeardownStep("WidgetCoordinator.FinalizeSessionEnd", "FocusRuntime", () => StopFocusRuntime(disposing: true));
         }
@@ -154,7 +153,6 @@ public sealed partial class WidgetCoordinator
         RunTeardownStep("WidgetCoordinator.Dispose", "CleanDesktop", _cleanDesktop.Dispose);
         RunTeardownStep("WidgetCoordinator.Dispose", "Updater", _updater.Dispose);
         RunTeardownStep("WidgetCoordinator.Dispose", "TopBar", _topBar.Dispose);
-        RunTeardownStep("WidgetCoordinator.Dispose", "MediaService", _topBarEnvironment.StopMediaService);
         RunTeardownStep("WidgetCoordinator.Dispose", "PeripheralBattery", _topBarEnvironment.StopPeripheralBattery);
         RunTeardownStep("WidgetCoordinator.Dispose", "FocusRuntime", () => StopFocusRuntime(disposing: true));
         RunTeardownStep("WidgetCoordinator.Dispose", "TrayOverflow", () => _trayOverflow?.Dispose());

@@ -99,11 +99,6 @@ internal sealed class DockHost : IDisposable
     internal bool HasTrayEntry => !IsCloseDeferred && _state.ShowControlCenterButton
         && _windows.Values.Any(window => window.HasTrayEntry);
 
-    /// <summary>Updates every Dock's music widget after what plays changed.</summary>
-    internal void RefreshMusicWidgets()
-    {
-        foreach (var window in _windows.Values.ToArray()) window.RefreshMusicWidget();
-    }
     internal Func<IReadOnlyDictionary<string, ScreenSurfacePreferences>?>? ReadScreenPreferences { get; set; }
     internal Func<string, ScreenSurfacePreferences?>? GetOrCreateScreenPreferences { get; set; }
 
@@ -172,7 +167,6 @@ internal sealed class DockHost : IDisposable
         finally
         {
             Applied?.Invoke();
-            RefreshMusicWidgets();
         }
     }
 

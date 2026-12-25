@@ -650,9 +650,6 @@ public partial class SettingsWindow
                 TopBarSelectedModuleNote.Text = "显示电源图标，点击弹出睡眠、重启、关机与更多电源选项（重启与关机需二次确认）。";
                 TopBarSelectedModuleNote.Visibility = Visibility.Visible;
                 break;
-            case TopBarModuleKind.Lyrics:
-                LoadLyricsModuleDetails(state);
-                break;
             case TopBarModuleKind.InputMethod:
                 PopulateStyleCombo(
                     "输入法显示方式",
@@ -872,14 +869,6 @@ public partial class SettingsWindow
             case TopBarModuleKind.TrayOverflow:
                 state.TrayIconOnly = tag == "IconOnly";
                 break;
-            case TopBarModuleKind.Lyrics:
-                state.LyricAlignment = tag switch
-                {
-                    "Center" => TopBarLyricAlignment.Center,
-                    "Right" => TopBarLyricAlignment.Right,
-                    _ => TopBarLyricAlignment.Left
-                };
-                break;
         }
 
         LoadTopBarVisualEditor();
@@ -926,7 +915,6 @@ public partial class SettingsWindow
         TopBarModuleKind.TrayOverflow => "托盘",
         TopBarModuleKind.PeripheralBattery => "外设",
         TopBarModuleKind.Power => "电源",
-        TopBarModuleKind.Lyrics => "正在播放",
         _ => kind.ToString()
     };
 
@@ -945,7 +933,6 @@ public partial class SettingsWindow
         TopBarModuleKind.TrayOverflow => "\uE70E",
         TopBarModuleKind.PeripheralBattery => "\uE83F",
         TopBarModuleKind.Power => "\uE7E8",
-        TopBarModuleKind.Lyrics => "\uE8D6",
         _ => "\uE713"
     };
 

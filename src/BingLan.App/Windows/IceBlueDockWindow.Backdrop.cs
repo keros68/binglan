@@ -71,6 +71,7 @@ public partial class IceBlueDockWindow
             return;
         }
         _sessionLocked = locked;
+        _appBar?.SetSessionLocked(locked);
         _watcher.SetPaused(locked);
         if (locked)
         {

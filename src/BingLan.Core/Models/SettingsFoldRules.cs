@@ -151,8 +151,6 @@ public static class SettingsFoldRules
         ["DockQuickSettingsButtonCheckBox"] = DockAdvancedFold,
         ["DockControlCenterButtonRow"] = DockAdvancedFold,
         ["DockControlCenterButtonCheckBox"] = DockAdvancedFold,
-        ["DockMusicWidgetRow"] = DockAdvancedFold,
-        ["DockMusicWidgetCheckBox"] = DockAdvancedFold,
         ["DockClockDisplayRow"] = DockAdvancedFold,
         ["DockClockDisplayComboBox"] = DockAdvancedFold,
         ["DockClockSecondsRow"] = DockAdvancedFold,

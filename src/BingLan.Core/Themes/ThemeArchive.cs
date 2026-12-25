@@ -2,6 +2,7 @@ using System.IO.Compression;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using BingLan.Core.Models;
 
 namespace BingLan.Core.Themes;
 
@@ -50,8 +51,24 @@ public static class ThemeArchive
         PropertyNameCaseInsensitive = true,
         // Theme files are meant to stay readable when opened by hand.
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-        Converters = { new JsonStringEnumConverter() }
+        Converters = { new TopBarModuleConverter(), new JsonStringEnumConverter() }
     };
+
+    // Theme orders use names, while local orders use numbers. Both go through
+    // NormalizeOrder, which ignores reserved values and preserves the other slots.
+    private sealed class TopBarModuleConverter : JsonConverter<TopBarModuleKind>
+    {
+        private static readonly JsonConverter<TopBarModuleKind> Names = (JsonConverter<TopBarModuleKind>)
+            new JsonStringEnumConverter<TopBarModuleKind>().CreateConverter(typeof(TopBarModuleKind), JsonSerializerOptions.Default);
+
+        public override TopBarModuleKind Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+            reader.TokenType == JsonTokenType.String && string.Equals(reader.GetString(), "Lyrics", StringComparison.OrdinalIgnoreCase)
+                ? TopBarRules.LegacyPlaybackModule
+                : Names.Read(ref reader, typeToConvert, options);
+
+        public override void Write(Utf8JsonWriter writer, TopBarModuleKind value, JsonSerializerOptions options) =>
+            Names.Write(writer, value, options);
+    }
 
     /// <summary>
     /// Writes the package, plus an optional schematic preview PNG (never a screenshot) and

@@ -19,6 +19,7 @@ internal sealed class DockAppBarController : AppBarController
     private readonly DispatcherTimer _displaySettleTimer;
     private int _windowRecoveryGeneration;
     private bool _windowRecoveryPending;
+    private bool _sessionLocked;
     private int? _topBarReservedBottomPx;
     private double _contentLengthDip = DockLayoutMetrics.EmptyLengthDip;
     private double _thicknessDip = DockLayoutMetrics.DockThicknessDip;
@@ -40,7 +41,7 @@ internal sealed class DockAppBarController : AppBarController
                 _displaySettleTimer!.Stop();
                 // 切换中途纠正过的工作区偏差，等系统稳定后允许再纠正一次。
                 _workAreaCheck.Reset();
-                _windowRecoveryPending = true;
+                _windowRecoveryPending = !_sessionLocked;
                 NotifyEnvironmentChanged();
             },
             window.Dispatcher);
@@ -242,9 +243,27 @@ internal sealed class DockAppBarController : AppBarController
         _displaySettleTimer.Start();
     }
 
+    internal void SetSessionLocked(bool locked)
+    {
+        _sessionLocked = locked;
+        if (locked)
+        {
+            _windowRecoveryGeneration++;
+            _windowRecoveryPending = false;
+        }
+        else OnResume();
+    }
+
+    // Some monitors retain their resolution and DPI throughout sleep.
+    internal void OnResume()
+    {
+        if (_reserveWorkArea && _edge == DockEdge.Bottom && _monitor?.IsPrimary == true)
+            OnDisplayChanged();
+    }
+
     private async Task RecoverSecondaryWindowsAsync(int generation, MonitorSnapshot primary, PixelRect strip)
     {
-        bool Current() => !_disposed && generation == _windowRecoveryGeneration && IsReserved
+        bool Current() => !_disposed && !_sessionLocked && generation == _windowRecoveryGeneration && IsReserved
             && !_shellProbePending && _reservedStrip == strip && _monitor?.MonitorHandle == primary.MonitorHandle;
 
         try
@@ -447,7 +466,7 @@ internal sealed class DockAppBarController : AppBarController
             if (!stripChanged)
             {
                 // Explorer can lose a strip without a WM_DISPLAYCHANGE.
-                if (_edge == DockEdge.Bottom && workAreaEdge > stripInnerEdge)
+                if (!_sessionLocked && _edge == DockEdge.Bottom && workAreaEdge > stripInnerEdge)
                     _windowRecoveryPending = true;
                 StartupLog.Write($"Dock 预留与工作区不一致，重新提交：{monitor.DeviceName} 工作区边 {workAreaEdge}，预留内边 {stripInnerEdge}");
             }

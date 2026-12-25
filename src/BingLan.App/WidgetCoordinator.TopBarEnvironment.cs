@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.IO;
-using System.Windows.Threading;
 using BingLan.App.Dock;
 using BingLan.App.Interop;
 using BingLan.App.Services;
@@ -30,8 +29,6 @@ public sealed partial class WidgetCoordinator
         private Task? _peripheralRefresh;
         private CancellationTokenSource? _peripheralCancellation;
         private int _peripheralSourceGeneration;
-        private readonly Dispatcher _dispatcher = Dispatcher.CurrentDispatcher;
-        private SmtcMediaService? _mediaService;
         // Kept while paused (e.g. game mode) so cards keep their last reading instead of flashing unconfigured.
         private PeripheralBatterySnapshot? _peripheralLastSnapshot;
 
@@ -169,74 +166,6 @@ public sealed partial class WidgetCoordinator
             {
             }
             _peripheralCancellation = null;
-        }
-
-        public SmtcMediaSnapshot ReadMediaSnapshot()
-        {
-            UpdateMediaService();
-            return _mediaService?.CurrentSnapshot ?? SmtcMediaSnapshot.Empty;
-        }
-
-        public bool SendMediaCommand(SmtcCommand command) =>
-            _mediaService?.SendCommand(command) == true;
-
-        public void UpdateMediaService()
-        {
-            var settings = owner._state.TopBar;
-            var active = !owner._isExiting
-                && !owner._sessionEndedHandled
-                && !owner.IsManualGameMode
-                && ((owner._topBar.HasWindow && TopBarRules.IsModuleOn(settings.Modules, TopBarModuleKind.Lyrics))
-                    || (owner._state.Dock.ShowMusicWidget && owner._dock.HasWindows));
-            if (!active)
-            {
-                if (_mediaService is not null)
-                {
-                    StopMediaService();
-                }
-                return;
-            }
-
-            if (_mediaService is null)
-            {
-                var service = new SmtcMediaService();
-                service.Changed += OnMediaServiceChanged;
-                _mediaService = service;
-            }
-
-            _mediaService.EnsureStarted();
-        }
-
-        public void StopMediaService()
-        {
-            var service = _mediaService;
-            _mediaService = null;
-            if (service is null)
-            {
-                return;
-            }
-
-            service.Changed -= OnMediaServiceChanged;
-            service.Dispose();
-        }
-
-        private void OnMediaServiceChanged()
-        {
-            if (owner._isExiting || _dispatcher.HasShutdownStarted || _dispatcher.HasShutdownFinished)
-            {
-                return;
-            }
-
-            _ = _dispatcher.BeginInvoke(
-                DispatcherPriority.Background,
-                () =>
-                {
-                    if (!owner._isExiting)
-                    {
-                        owner._topBar.RefreshLyrics();
-                        owner._dock.RefreshMusicWidgets();
-                    }
-                });
         }
 
         private bool RefreshPeripheralBattery(bool force)

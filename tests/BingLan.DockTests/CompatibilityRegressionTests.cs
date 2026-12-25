@@ -93,25 +93,38 @@ internal static class CompatibilityRegressionTests
     {
         var work = new PixelRect(3440, 0, 4520, 1920);
         var shortWindow = work with { Bottom = 1088 };
-        int? Height(PixelRect bounds, bool maximized = true, uint dpi = 120) =>
-            AppBarWorkAreaCheck.RecoveredHeight(work, bounds, maximized, 1360, 96, dpi, 10);
+        PixelRect? Recover(PixelRect bounds, bool maximized = true, uint dpi = 120) =>
+            AppBarWorkAreaCheck.RecoveredBounds(work, bounds, maximized, 1360, 96, dpi, 10, work.Left);
 
-        Check(Height(shortWindow) == 1920 && Height(shortWindow with { Bottom = 1090 }) == 1920,
+        Check(Recover(shortWindow) == work && Recover(shortWindow with { Bottom = 1090 }) == work,
             "主屏 1360 像素的预留内边按 125% 换算为 1088，竖屏应使用本屏物理高度");
-        Check(Height(new PixelRect(3430, -10, 4530, 1098)) == 1940
-            && Height(new PixelRect(3431, -10, 4530, 1099)) == 1940
-            && Height(new PixelRect(3432, -10, 4530, 1099)) is null,
+        Check(Recover(new PixelRect(3430, -10, 4530, 1098)) == new PixelRect(3430, -10, 4530, 1930)
+            && Recover(new PixelRect(3431, -10, 4530, 1099)) == new PixelRect(3431, -10, 4530, 1930)
+            && Recover(new PixelRect(3432, -10, 4530, 1099)) is null,
             "最大化窗口保留上下不可见边框，左右边缘只容许一个像素的缩放取整误差");
-        Check(Height(work) is null && Height(shortWindow, false) is null
-            && Height(shortWindow with { Right = 3980 }) is null
-            && Height(shortWindow with { Top = 60 }) is null
-            && Height(shortWindow with { Bottom = 960 }) is null
-            && Height(shortWindow with { Bottom = 1880 }) is null
-            && Height(shortWindow, dpi: 96) is null && Height(shortWindow, dpi: 0) is null,
+        Check(Recover(work) is null && Recover(shortWindow, false) is null
+            && Recover(shortWindow with { Right = 3980 }) is null
+            && Recover(shortWindow with { Top = 60 }) is null
+            && Recover(shortWindow with { Bottom = 960 }) is null
+            && Recover(shortWindow with { Bottom = 1880 }) is null
+            && Recover(shortWindow, dpi: 96) is null && Recover(shortWindow, dpi: 0) is null,
             "已恢复、贴靠、普通窗口和无关的高度或缩放不应被调整");
+        var shifted = new PixelRect(4291, -9, 5389, 1089);
+        var target = new PixelRect(3431, -9, 4529, 1929);
+        Check(Recover(shifted) == target && Recover(shifted with { Left = 4290, Right = 5390 }) == target
+            && Recover(new PixelRect(4300, 0, 5380, 1088)) == work && Recover(target) is null,
+            "主屏宽 3440、副屏 125% 时，半高窗口右移 860 像素应同时恢复位置和高度，且只恢复一次");
+        Check(Recover(shifted, false) is null && Recover(shifted with { Bottom = 1929 }) is null
+            && Recover(shifted with { Right = 5391 }) is null && Recover(shifted with { Left = 4289 }) is null
+            && Recover(shifted with { Left = 4171, Right = 5269 }) is null
+            && Recover(shifted with { Top = 12 }) is null && Recover(shifted, dpi: 96) is null,
+            "仅有偏移或仅有一边匹配、位置改变、非最大化及同缩放窗口均保留原位");
         var left = new PixelRect(-1080, -450, 0, 1380);
-        Check(AppBarWorkAreaCheck.RecoveredHeight(left, left with { Bottom = 750 },
-            true, 1440, 120, 144, 12) == 1830, "负坐标副屏保留本屏工作区上下留白");
+        Check(AppBarWorkAreaCheck.RecoveredBounds(left, left with { Bottom = 750 },
+            true, 1440, 120, 144, 12, -1080) == left
+            && AppBarWorkAreaCheck.RecoveredBounds(left, new PixelRect(-1296, -450, -216, 750),
+                true, 1440, 120, 144, 12, -1080) == left,
+            "负坐标副屏按实际缩放比向右恢复，保留本屏工作区上下留白");
     }
 
     internal static void MonitorTransitions()

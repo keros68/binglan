@@ -36,7 +36,6 @@ public sealed partial class TopBarWindow
         if (_inputMethodFlyout?.IsOpen == true) CloseInputMethodFlyout();
         if (HasOpenSystemFlyout) CloseSystemFlyouts();
         if (_peripheralFlyout?.IsOpen == true) ClosePeripheralBatteryFlyout();
-        if (_lyricsFlyout?.IsOpen == true) CloseLyricsFlyout();
         _flyoutPointerLeftSinceTick = null;
         _flyoutOpenedForegroundWindow = 0;
     }
@@ -48,7 +47,6 @@ public sealed partial class TopBarWindow
         : _networkFlyout is { IsOpen: true } n ? n
         : _inputMethodFlyout is { IsOpen: true } im ? im
         : _peripheralFlyout is { IsOpen: true } peripheral ? peripheral
-        : _lyricsFlyout is { IsOpen: true } lyrics ? lyrics
         : _clockFlyout is { IsOpen: true } c ? c
         : _todoFlyout is { IsOpen: true } t ? t
         : null;
@@ -109,7 +107,6 @@ public sealed partial class TopBarWindow
             TryCloseOnOutsideClick(_clockFlyout, cursor);
             TryCloseOnOutsideClick(_inputMethodFlyout, cursor);
             TryCloseOnOutsideClick(_peripheralFlyout, cursor);
-            TryCloseOnOutsideClick(_lyricsFlyout, cursor);
             TryCloseSystemFlyoutsOnOutsideClick(cursor);
             return;
         }
@@ -160,7 +157,6 @@ public sealed partial class TopBarWindow
             : flyout == _clockFlyout ? TopBarModuleKind.Clock
             : flyout == _inputMethodFlyout ? TopBarModuleKind.InputMethod
             : flyout == _peripheralFlyout ? TopBarModuleKind.PeripheralBattery
-            : flyout == _lyricsFlyout ? TopBarModuleKind.Lyrics
             : ResolveSystemFlyoutOwner(flyout);
         if (owner is { } kind
             && _modules.TryGetValue(kind, out var element)
@@ -209,7 +205,6 @@ public sealed partial class TopBarWindow
             : flyout == _clockFlyout ? TopBarModuleKind.Clock
             : flyout == _inputMethodFlyout ? TopBarModuleKind.InputMethod
             : flyout == _peripheralFlyout ? TopBarModuleKind.PeripheralBattery
-            : flyout == _lyricsFlyout ? TopBarModuleKind.Lyrics
             : ResolveSystemFlyoutOwner(flyout);
         if (owner is { } kind
             && _modules.TryGetValue(kind, out var element)

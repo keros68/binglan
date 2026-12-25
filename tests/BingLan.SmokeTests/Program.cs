@@ -212,7 +212,8 @@ Run("文件收纳盒单盒整理范围、未设规则仅清理与启动延迟重
 Run("文件收纳盒重命名原文件：名称规则、磁盘改名、同名保护与映射跟随", OriginalFileRenameTests.Run);
 Run("本机文件搜索规则（Everything/Windows 索引与提示）与托盘双开/Defender 菜单放置规则", SearchAndTrayFixesTests.Run);
 Run("频谱逐屏暂停与不透明度、天气宽高自适应缩放与收纳盒紧凑标题组共享", PrCardsBatchTests.Run);
-Run("顶栏正在播放：标题格式、默认关闭、主题对齐与升级时清除歌词设置", NowPlayingTests.Run);
+Run("旧版播放设置迁移保留菜单、顶栏顺序、其余 Dock 设置及同款撤销", Step3IntegrationTests.PlaybackMigration);
+Run("旧版主题中播放模块的名称与编号兼容", ThemeStyleTests.TestLegacyPlaybackOrder);
 Run("卡片格子：三档尺寸、拖动选档、样式、卡片大小、旧卡保持自由尺寸与主题", CardTileTests.Run);
 Run("时间卡月历的待办圆点：到期、过期、已完成与跨卡汇总", TodoCalendarMarksTests.Run);
 Run("天气逐小时：同一次请求、从当前小时起取 6 小时、缺值与旧回复", WeatherHourlyTests.Run);
