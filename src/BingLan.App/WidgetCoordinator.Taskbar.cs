@@ -176,6 +176,7 @@ public sealed partial class WidgetCoordinator
         if (_interactiveQa) return;
         _fullHideRequest++;
         _fullHideTransientFailures = 0;
+        _fullHideGuardRecovery.Reset();
         _fullHideFailed = false;
         _fullHideProblem = null;
         _state.Taskbar.FullHide = enabled;
@@ -220,8 +221,50 @@ public sealed partial class WidgetCoordinator
         _settingsWindow?.RefreshTaskbarSettings();
     }
 
-    private void OnTaskbarFullHideFailed(string reason) =>
-        OnTaskbarFullHideFailed(reason, retryable: false, request: _fullHideRequest);
+    private void OnTaskbarFullHideFailed(TaskbarFullHideFailure failure)
+    {
+        if (failure.Kind != TaskbarFullHideFailureKind.GuardExited)
+        {
+            OnTaskbarFullHideFailed(failure.Reason, retryable: false, request: _fullHideRequest);
+            return;
+        }
+
+        // Keep the normal apply path blocked until restoration and the retry delay finish.
+        _fullHideFailed = true;
+        var retry = !_isExiting && !_exitRequested && !_sessionEndedHandled
+            && _state.Taskbar.FullHide && CanRunTaskbarFullHide()
+            && _fullHideGuardRecovery.ReserveRestart(_fullHideRequest);
+        _fullHideProblem = retry ? "任务栏恢复后将自动重试完全隐藏。"
+            : failure.Reason + "可关闭后重新开启完全隐藏。";
+        RuntimeDiagnostics.Record("Taskbar.FullHide", $"guard recovery queued={retry}");
+        _settingsWindow?.RefreshTaskbarSettings();
+    }
+
+    private void OnTaskbarFullHideRestored()
+    {
+        if (_fullHideGuardRecovery.TakeRestartAfterRestore(_fullHideRequest))
+            _ = RestartTaskbarGuardAsync(_fullHideRequest);
+        else
+            _ = ApplyTaskbarModeAsync();
+    }
+
+    private async Task RestartTaskbarGuardAsync(int request)
+    {
+        await Task.Delay(Core.Taskbar.TaskbarGuardRecovery.RestartDelayMs);
+        if (request != _fullHideRequest || _isExiting || _exitRequested || _sessionEndedHandled
+            || !_state.Taskbar.FullHide || !CanRunTaskbarFullHide()
+            || _taskbarFullHide.NeedsRestore || _taskbarFullHide.IsActive)
+        {
+            RuntimeDiagnostics.Record("Taskbar.FullHide", "guard recovery cancelled");
+            return;
+        }
+
+        _fullHideFailed = false;
+        _fullHideTransientFailures = 0;
+        _fullHideProblem = null;
+        await ApplyTaskbarModeAsync();
+        RuntimeDiagnostics.Record("Taskbar.FullHide", $"guard recovery active={_taskbarFullHide.IsActive}");
+    }
 
     private void OnTaskbarFullHideFailed(string reason, bool retryable, int request)
     {

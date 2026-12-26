@@ -48,6 +48,7 @@ public sealed partial class WidgetCoordinator : IDisposable
     private bool _fullHideAvailable;
     private bool _fullHideFailed;
     private int _fullHideTransientFailures;
+    private readonly Core.Taskbar.TaskbarGuardRecovery _fullHideGuardRecovery = new();
     private bool _fullHideRecoveryPending = true;
     private int _fullHideRequest;
     private string? _fullHideProblem;
@@ -216,7 +217,7 @@ public sealed partial class WidgetCoordinator : IDisposable
             () => _taskbarFullHide.IsActive);
         _taskbar.StatusChanged += OnTaskbarStatusChanged;
         _taskbarFullHide.Failed += OnTaskbarFullHideFailed;
-        _taskbarFullHide.Restored += () => _ = ApplyTaskbarModeAsync();
+        _taskbarFullHide.Restored += OnTaskbarFullHideRestored;
         _taskbarFullHide.EdgeBlockingChanged += _cornerReveal.SetFullHideBlocking;
         _taskbarFullHide.SwitchRevealChanged += () => _dock.RefreshForegroundStates();
         ShellSurfaceService.PrepareTaskbar = _taskbarFullHide.RevealAsync;

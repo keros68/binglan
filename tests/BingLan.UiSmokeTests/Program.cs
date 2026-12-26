@@ -102,6 +102,13 @@ internal static class Program
         if (Environment.GetCommandLineArgs().Contains("--tray-read-probe"))
             return TrayOverflowExperimentTests.ReadLiveSnapshot();
 
+        if (Environment.GetCommandLineArgs().Contains("--classic-tray-click-tests"))
+        {
+            ClassicTrayClickTests.Run();
+            Console.WriteLine("通过：传统托盘工具栏左右键、目标校验与取消");
+            return 0;
+        }
+
         if (Environment.GetCommandLineArgs().Contains("--tray-action-tests"))
         {
             TrayOverflowExperimentTests.ActionLifetime();
@@ -127,6 +134,13 @@ internal static class Program
         // synchronization context to resume on this thread; the harness drives the message
         // loop manually via Pump() instead of Application.Run(), so it must be installed here.
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
+
+        if (Environment.GetCommandLineArgs().Contains("--taskbar-guard-tests"))
+        {
+            TaskbarGuardRecoveryTests.Run(Pump, PumpUntil);
+            Console.WriteLine("通过：完全隐藏守护退出事件、安全恢复与旧会话隔离");
+            return 0;
+        }
 
         if (Environment.GetCommandLineArgs().Contains("--taskbar-notification-tests"))
         {
@@ -399,6 +413,7 @@ internal static class Program
         Run("窗口动态资源在整套配色就绪后更新", TestWindowPaletteUpdatesTogether, failures);
         Run("小工作区下设置窗口不越界且各页底部控件可滚动可见", TestSettingsWindowSmallWorkAreaScrollsAllPages, failures);
         Run("系统入口选择与 Dock 开始菜单开关", () => ShellSurfaceTests.Run(ShowAndPump, Pump, PumpUntil), failures);
+        Run("传统托盘工具栏左右键、目标校验与取消", ClassicTrayClickTests.Run, failures);
         Run("托盘调用门控、迟到会话与宿主清理", () => TrayOverflowExperimentTests.Run(Pump), failures);
         Run("待办按 Enter 提交后文字写入状态", TestTodoEnterCommitsText, failures);
         Run("待办勾选后各行仍可被辅助技术访问", TestTodoRowsStayAccessible, failures);
@@ -411,6 +426,7 @@ internal static class Program
         Run("显示桌面判定每次事件突发只执行一次，不遗留计时器", TestDesktopSurfaceWatcherChecksOncePerBurst, failures);
         Run("桌面层级诊断区分未统计和实际为零", TestDesktopDiagnosticCounts, failures);
         Run("桌面回落诊断只在录制时采样并按时停止", DesktopLayerDiagnosticTests.Run, failures);
+        Run("完全隐藏守护退出事件、安全恢复与旧会话隔离", () => TaskbarGuardRecoveryTests.Run(Pump, PumpUntil), failures);
         Run("PR-2 回归：后台 WinEvent 泵、总览卡回收、坏目录容错与混合 DPI 坐标", () => BugFixRegressionTests.Run(ShowAndPump, Pump, PumpUntil), failures);
         Run("组件恢复默认位置", TestResetComponentPlacement, failures);
         Run("被占用屏幕边缘推开的卡片不改写保存位置，边缘空出后回到原位", TestReservedEdgeDisplacementReturns, failures);

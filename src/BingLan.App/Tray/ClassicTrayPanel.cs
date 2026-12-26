@@ -149,26 +149,59 @@ internal static class ClassicTrayPanel
         }
     }
 
-    internal static string Invoke(TrayPanelEntry displayed, bool contextMenu, CancellationToken token)
+    internal static TrayRegisteredIcon? SelectMenuRegistration(Rect slot, IReadOnlyList<TrayRegisteredIcon> registrations)
     {
-        const string stale = "element-unavailable";
+        TrayIconBounds[] button = [TrayAccessibleIcons.ToIconBounds(slot)];
+        var matches = registrations.Where(icon =>
+            TrayAccessibleFilterRules.FindClassicButton(TrayAccessibleIcons.ToIconBounds(icon.Bounds), button) == 0)
+            .DistinctBy(icon => icon.Key).Take(2).ToArray();
+        return matches is [{ Owner: not 0, ProcessId: not 0 } match] ? match : null;
+    }
+
+    internal static Task<string> InvokeAsync(TrayPanelEntry displayed, bool contextMenu, TrayMenuAnchor? anchor,
+        CancellationToken token)
+    {
+        var stale = Task.FromResult("element-unavailable");
         var pid = displayed.Identity.ExplorerProcessId;
-        if (token.IsCancellationRequested || !TryGetToolbars(out var bars) || bars.ExplorerPid != pid
+        if (token.IsCancellationRequested || displayed.Source is not ("taskbar" or "existing-overflow")
+            || !TryGetToolbars(out var bars) || bars.ExplorerPid != pid
             || TaskbarFullHideWindows.ReadExplorerStart(pid) is not { } started) return stale;
         var toolbar = displayed.Source == "taskbar" ? bars.Pinned : bars.Overflow;
+        if (toolbar == 0) return stale;
         var dpi = TrayIconArtwork.SetThreadDpiAwarenessContext(-4);
         try
         {
+            // A closed overflow can report the chevron for every registration. Match only
+            // direct slots, and only for menu observation. Dispatch always uses the live button.
+            var registered = contextMenu && anchor.HasValue && (toolbar == bars.Pinned || Native.IsWindowVisible(toolbar))
+                ? ReadMenuRegistrations(token) : [];
+            token.ThrowIfCancellationRequested();
             foreach (var button in ReadButtons(toolbar, pid, started))
             {
                 if (button.Identity != displayed.Identity) continue;
-                if (button.Name != displayed.Name || !TryGetToolbars(out var current) || current != bars
-                    || TaskbarFullHideWindows.ReadExplorerStart(pid) != started) return stale;
-                return TrayAccessibleIcons.InvokeClassicButton(toolbar, pid, button.Name, button.Bounds, contextMenu, token);
+                if (button.Name != displayed.Name) return stale;
+                string Dispatch()
+                {
+                    // Taking the pre-menu window snapshot can outlive a toolbar reorder.
+                    if (token.IsCancellationRequested || (contextMenu && !ReadButtons(toolbar, pid, started).Contains(button))
+                        || !TryGetToolbars(out var current) || current != bars
+                        || TaskbarFullHideWindows.ReadExplorerStart(pid) != started) return "element-unavailable";
+                    return TrayAccessibleIcons.InvokeClassicButton(toolbar, pid, button.Name, button.Bounds, contextMenu, token);
+                }
+                if (!contextMenu) return Task.FromResult(Dispatch());
+                TrayContextMenuOwner? owner = null;
+                if (SelectMenuRegistration(button.Bounds, registered) is { } match
+                    && TaskbarFullHideWindows.PidOf(match.Owner) == match.ProcessId
+                    && TrayIconArtwork.ReadRegisteredBounds(match.Owner, match.IconId, match.IconGuid) is { } live
+                    && TrayIconArtwork.MatchBounds(match.Bounds, live))
+                    owner = new TrayContextMenuOwner(match.Owner, match.ProcessId);
+                RuntimeDiagnostics.RecordDetail("Tray", $"classic=true area={displayed.Source} menuOwner={owner is not null}");
+                ShellLauncher.AllowLaunchedForeground();
+                return TrayContextMenuPlacement.InvokeAsync(owner, anchor, Dispatch, token);
             }
             return stale;
         }
-        catch (Exception error) when (IsProviderFailure(error)) { return "invoke-unavailable"; }
+        catch (Exception error) when (IsProviderFailure(error)) { return Task.FromResult("invoke-unavailable"); }
         finally { if (dpi != 0) TrayIconArtwork.SetThreadDpiAwarenessContext(dpi); }
     }
 

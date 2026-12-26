@@ -83,6 +83,7 @@ Run("桌面信息持久化与 v7-v9 状态迁移", TestInformationPersistenceAnd
 Run("三套布局与内置组件状态持久化及 v9-v12 迁移", TestDesktopExperiencePersistence);
 Run("任务栏兼容性按模式判定", TestTaskbarCompatibility);
 Run("完全隐藏任务栏的开启条件、显隐、焦点和恢复记录", TestTaskbarFullHide);
+Run("完全隐藏守护异常退出后的有限重启、请求失效和手动复位", TaskbarGuardRecoveryTests.Run);
 Run("完全隐藏任务栏的配置迁移与预设隔离", TestTaskbarFullHidePersistence);
 Run("任务栏检查点与恢复计划", TestTaskbarRecovery);
 Run("任务栏连续失败熔断", TestTaskbarBreaker);

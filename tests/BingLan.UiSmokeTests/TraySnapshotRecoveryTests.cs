@@ -1,7 +1,10 @@
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media.Imaging;
+using BingLan.App.Services;
+using BingLan.App.Taskbar;
 using BingLan.App.Tray;
 using BingLan.Core.Dock;
 using BingLan.Core.TopBar;
@@ -19,6 +22,7 @@ internal static class TraySnapshotRecoveryTests
         ClassicPinnedRecovery();
         EmptyClassicPanelRecovery();
         ClassicButtonArtwork();
+        ClassicInputUnavailable();
         ClassicExecutableArtwork();
         MessageWindowRecovery();
         AccessibleSourceRecovery();
@@ -75,6 +79,37 @@ internal static class TraySnapshotRecoveryTests
                 "现代托盘应保留紧凑的首字图标");
         }
         finally { panel.Close(); }
+    }
+
+    private static void ClassicInputUnavailable()
+    {
+        var previous = ShellSurfaceService.PrepareHiddenTaskbarInput;
+        var attempts = 0;
+        var releases = 0;
+        var panel = new TrayPanelWindow(anchored: true) { OpenWindowsTray = () => throw new InvalidOperationException() };
+        try
+        {
+            ShellSurfaceService.PrepareHiddenTaskbarInput = () =>
+            {
+                attempts++;
+                return Task.FromResult<TaskbarFullHideController.Reveal?>(new(() => releases++, ready: false));
+            };
+            panel.ShowEntries([new TrayPanelEntry(new TrayIdentity(123, "classic:test"), "Example", "taskbar", null)]);
+            var button = (Button)panel.Entries.Children[0];
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(attempts == 1 && releases == 1 && panel.Status.Text.Contains("任务栏暂不可用"),
+                "左键应在发送操作前确认隐藏任务栏输入可用，失败时释放准备状态");
+            button.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Right)
+                { RoutedEvent = UIElement.PreviewMouseRightButtonUpEvent });
+            Check(attempts == 2 && releases == 2 && !panel.IsRequestingContextMenu
+                && panel.NativeTrayLink.Visibility == Visibility.Visible && panel.Status.Text.Contains("任务栏暂不可用"),
+                "右键准备失败不能继续等待菜单或自动展开 Windows 托盘，应保留手动入口");
+        }
+        finally
+        {
+            ShellSurfaceService.PrepareHiddenTaskbarInput = previous;
+            panel.Close();
+        }
     }
 
     private static void ClassicExecutableArtwork()

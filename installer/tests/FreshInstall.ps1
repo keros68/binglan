@@ -70,6 +70,13 @@ function Stop-BingLanTestDesktop {
     try { $null = $event.Set() } finally { $event.Dispose() }
     if (!$app.WaitForExit(20000)) { throw '冰蓝未能正常退出。' }
 }
+function Wait-BingLanTestFullHide {
+    Wait-BingLanTestCondition {
+        $bar = Get-BingLanTestTaskbar
+        !$bar.Visible -and !$bar.Enabled -and (Test-Path -LiteralPath $journal) -and
+            (Get-Process -Name BingLan.TaskbarGuard -ErrorAction SilentlyContinue | Where-Object Path -eq $guardExe)
+    } '未确认完全隐藏、恢复记录和安装目录中的守护程序。'
+}
 
 $originalTaskbar = Get-BingLanTestTaskbar
 if (!$originalTaskbar.Visible -or !$originalTaskbar.Enabled) { throw '测试前任务栏必须可见且可交互。' }
@@ -109,14 +116,45 @@ try {
     if ('卸载保留这条便签' -notin $state.NoteWidgets.Content) { throw '首次启动未保存便签。' }
     $state.Taskbar.FullHide = $true
     $state | ConvertTo-Json -Depth 64 | Set-Content -LiteralPath $statePath -Encoding utf8
+    $guardExe = Join-Path $appDir 'BingLan.TaskbarGuard.exe'
     Start-Process -FilePath $exe -WindowStyle Hidden
     Wait-BingLanTestDesktop
-    Wait-BingLanTestCondition {
-        $bar = Get-BingLanTestTaskbar
-        !$bar.Visible -and !$bar.Enabled -and (Test-Path -LiteralPath $journal) -and
-            (Get-Process -Name BingLan.TaskbarGuard -ErrorAction SilentlyContinue)
-    } '未确认完全隐藏和恢复守护，不能验证卸载恢复。'
+    Wait-BingLanTestFullHide
     Write-Host 'PASS installed app full hide, recovery journal and guard'
+
+    # Only the candidate guard in this disposable installation may be interrupted.
+    $desktop = Get-Process -Name BingLan | Where-Object Path -eq $exe
+    $runs = [Collections.Generic.HashSet[guid]]::new()
+    foreach ($attempt in 1..3) {
+        $record = Get-Content -LiteralPath $journal -Raw | ConvertFrom-Json
+        $guards = @(Get-Process -Name BingLan.TaskbarGuard | Where-Object Path -eq $guardExe)
+        if ($desktop.HasExited -or $record.HostPid -ne $desktop.Id -or !$runs.Add([guid]$record.RunId) -or
+            $guards.Count -ne 1) { throw '宿主、守护或恢复会话不符合预期。' }
+        Stop-Process -InputObject $guards[0] -Force
+        Wait-BingLanTestCondition {
+            $bar = Get-BingLanTestTaskbar
+            $bar.Visible -and $bar.Enabled -and !(Test-Path -LiteralPath $journal)
+        } '守护退出后没有先恢复可交互的 Windows 任务栏并清理旧记录。'
+        if ($attempt -le 2) {
+            Wait-BingLanTestFullHide
+            Write-Host "PASS guard exit $attempt, native taskbar restored before automatic full hide"
+        }
+    }
+    # Stay past the two-second backoff. A successful start must not reset the exit budget.
+    foreach ($sample in 1..10) {
+        Start-Sleep -Milliseconds 500
+        $bar = Get-BingLanTestTaskbar
+        if ($desktop.HasExited -or !$bar.Visible -or !$bar.Enabled -or (Test-Path -LiteralPath $journal) -or
+            (Get-Process -Name BingLan.TaskbarGuard -ErrorAction SilentlyContinue)) {
+            throw '守护连续退出后应停止重启并保留可交互的 Windows 任务栏。'
+        }
+    }
+    Write-Host 'PASS guard restart limit, original host alive and native taskbar available'
+    Stop-BingLanTestDesktop
+    Start-Process -FilePath $exe -WindowStyle Hidden
+    Wait-BingLanTestDesktop
+    Wait-BingLanTestFullHide
+    Write-Host 'PASS full hide restored in a new desktop session'
 
     $uninstallLog = Join-Path $logs 'uninstall.log'
     Invoke-BingLanTestSetup (Join-Path $appDir 'unins000.exe') "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=`"$uninstallLog`""

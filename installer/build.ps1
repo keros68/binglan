@@ -1,7 +1,7 @@
 ﻿# Builds the self-contained installer and portable archive, the framework-dependent archive,
 # or (-Online) the small installer that installs the .NET 10 Desktop Runtime when it is missing.
 param(
-    [string]$Version = "1.6.28",
+    [string]$Version = "1.6.29",
     [switch]$FrameworkDependentPortable,
     [switch]$Online
 )

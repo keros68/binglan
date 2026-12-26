@@ -154,7 +154,7 @@ internal static class ClassicTrayOverflow
                 && TrayIconArtwork.MatchBounds(bounds, icon.Bounds)
                 && TrayReader.ReadExplorerProcessId() == pid && CanOpen(token);
 
-            var invoke = button.TryGetCurrentPattern(InvokePattern.Pattern, out var pattern)
+            var invoke = pinned is not null && button.TryGetCurrentPattern(InvokePattern.Pattern, out var pattern)
                 ? pattern as InvokePattern : null;
 
             // The account or Explorer can change during a long registration scan.
@@ -178,9 +178,8 @@ internal static class ClassicTrayOverflow
                 invoke.Invoke();
                 return "invoked";
             }
-            // Classic toolbar children expose their default action through MSAA even
-            // when the UIA provider offers no InvokePattern. Use the same verified
-            // action as the classic picker, with a final slot/name check at dispatch.
+            // Both classic surfaces use the same checked toolbar action. UIA's Win32
+            // proxy can fall back to a physical mouse click on the original tray.
             if (string.IsNullOrWhiteSpace(name)) return "element-unavailable";
             return InvokeClassicButton(toolbar, pid, name, slot,
                 contextMenu: false, token, markIssued);
@@ -210,16 +209,27 @@ internal static class ClassicTrayOverflow
         return match;
     }
 
-    private static List<TrayRegisteredIcon> ReadRegistrations(IReadOnlySet<uint> processIds, uint[] iconIds,
+    internal static IReadOnlyList<TrayRegisteredIcon> ReadMenuRegistrations(CancellationToken token)
+    {
+        if (TrayIconArtwork.ReadRegisteredIcons() is { Length: > 0 } registered) return registered;
+        // Older shells may have no NotifyIconSettings snapshots. Bound the on-click
+        // lookup of the two common IDs and discard incomplete lists on timeout.
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
+        limit.CancelAfter(200);
+        return ReadRegistrations(null, [0, 1], limit.Token, 0, static () => { });
+    }
+
+    private static List<TrayRegisteredIcon> ReadRegistrations(IReadOnlySet<uint>? processIds, uint[] iconIds,
         CancellationToken token, uint targetPid, Action progress)
     {
-        if (processIds.Count == 0 || iconIds.Length < 2) return [];
+        if (processIds is { Count: 0 } || iconIds.Length < 2) return [];
         var found = new List<TrayRegisteredIcon>();
         var windows = new List<(nint Window, uint Owner)>();
         bool CheckOwner(nint window)
         {
             if (token.IsCancellationRequested) return false;
-            if (Native.GetWindowThreadProcessId(window, out var owner) != 0 && processIds.Contains(owner))
+            if (Native.GetWindowThreadProcessId(window, out var owner) != 0
+                && (processIds is null || processIds.Contains(owner)))
                 windows.Add((window, owner));
             return true;
         }

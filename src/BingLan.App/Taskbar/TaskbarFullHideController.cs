@@ -8,6 +8,9 @@ using BingLan.Core.Taskbar;
 
 namespace BingLan.App.Taskbar;
 
+internal enum TaskbarFullHideFailureKind { StateChange, GuardExited }
+internal readonly record struct TaskbarFullHideFailure(string Reason, TaskbarFullHideFailureKind Kind);
+
 internal sealed class TaskbarFullHideController : IDisposable
 {
     private const int RevealGraceMs = 750;
@@ -19,6 +22,7 @@ internal sealed class TaskbarFullHideController : IDisposable
     private readonly Dispatcher _dispatcher = Dispatcher.CurrentDispatcher;
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private readonly TaskbarFullHideWindows _windows = new();
+    private readonly Func<TaskbarFullHideJournal, Task<bool>> _restore;
     private readonly List<BackgroundWinEventPump.WinEventSubscription> _hooks = [];
     private readonly List<BackgroundWinEventPump.WinEventSubscription> _barHooks = [];
     private HashSet<nint> _observedBars = [];
@@ -30,7 +34,6 @@ internal sealed class TaskbarFullHideController : IDisposable
     private volatile bool _requestedInput;
     private TaskbarFullHideJournal? _journal;
     private Process? _guard;
-    private volatile Process? _exitedGuard;
     private Task<bool>? _stopTask;
     private Task<bool>? _restoreWorker;
     private CancellationTokenSource? _switchRevealCts;
@@ -50,17 +53,21 @@ internal sealed class TaskbarFullHideController : IDisposable
     private bool _initial, _panelSession, _quickLinkSession, _startMenuSession, _nativeTraySession, _hiddenInputSession, _readyToUse, _quickLinkInputReady, _startMenuInputReady, _nativeTrayInputReady, _hiddenInputReady, _disposed;
     private int _revealCount, _quickLinkCount, _startMenuCount, _nativeTrayCount, _hiddenInputCount, _queued;
 
-    internal TaskbarFullHideController() => _timer.Tick += (_, _) =>
+    internal TaskbarFullHideController(Func<TaskbarFullHideJournal, Task<bool>>? restore = null)
     {
-        _verifiedFlags = null;
-        Reconcile();
-    };
+        _restore = restore ?? (journal => Task.Run(() => TaskbarFullHideRecovery.Restore(journal, attempts: 6)));
+        _timer.Tick += (_, _) =>
+        {
+            _verifiedFlags = null;
+            Reconcile();
+        };
+    }
 
     internal bool IsActive { get; private set; }
     internal bool NeedsRestore => _journal is not null;
     internal bool IsRestoring => _stopTask is { IsCompleted: false };
     internal bool IsTemporarySwitchRevealActive => _switchRevealCts is not null;
-    internal event Action<string>? Failed;
+    internal event Action<TaskbarFullHideFailure>? Failed;
     internal event Action? Restored;
     internal event Action<bool>? EdgeBlockingChanged;
     internal event Action? SwitchRevealChanged;
@@ -98,9 +105,7 @@ internal sealed class TaskbarFullHideController : IDisposable
             _guard = Process.Start(start);
             if (_guard is { } guard)
             {
-                // Told once when it ends, instead of asking Windows on every check.
-                guard.Exited += (_, _) => _exitedGuard = guard;
-                guard.EnableRaisingEvents = true;
+                ObserveGuard(guard, journal.RunId);
             }
             var deadline = Environment.TickCount64 + 2000;
             while (_guard is { HasExited: false } && !ready.WaitOne(0) && Environment.TickCount64 < deadline && mayStart())
@@ -168,7 +173,29 @@ internal sealed class TaskbarFullHideController : IDisposable
     // never a continuation that needs this dispatcher to run.
     private Task<bool> RestoreWorker(TaskbarFullHideJournal journal) =>
         _restoreWorker is { } pending && (IsRestoring || !pending.IsCompleted) ? pending
-            : _restoreWorker = Task.Run(() => TaskbarFullHideRecovery.Restore(journal, attempts: 6));
+            : _restoreWorker = _restore(journal);
+
+    private void ObserveGuard(Process guard, Guid run)
+    {
+        var startedAt = Environment.TickCount64;
+        guard.Exited += (_, _) =>
+        {
+            int? exitCode = null;
+            try { exitCode = guard.ExitCode; }
+            catch (Exception error) when (error is InvalidOperationException or Win32Exception) { }
+            var elapsed = Math.Max(0, Environment.TickCount64 - startedAt);
+            if (_dispatcher.HasShutdownStarted) return;
+            _dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+            {
+                // Stop and a later start may complete before this callback reaches the dispatcher.
+                if (_disposed || _journal?.RunId != run || !ReferenceEquals(_guard, guard)) return;
+                RuntimeDiagnostics.Record("Taskbar.FullHide",
+                    $"guard exit active={IsActive} stopping={IsRestoring} code={exitCode?.ToString() ?? "unknown"} elapsedMs={elapsed}");
+                if (IsActive) Fail("恢复守护进程已退出。", TaskbarFullHideFailureKind.GuardExited);
+            });
+        };
+        guard.EnableRaisingEvents = true;
+    }
 
     private void Suspend()
     {
@@ -248,7 +275,7 @@ internal sealed class TaskbarFullHideController : IDisposable
 
     private async Task RetryRecoveryAsync()
     {
-        if (await StopAsync() && !_disposed) Restored?.Invoke();
+        if (await StopAsync() && !_disposed && _journal is null) Restored?.Invoke();
     }
 
     private void Reconcile()
@@ -267,9 +294,9 @@ internal sealed class TaskbarFullHideController : IDisposable
         _hiddenInputReady = false;
         try
         {
-            if (_guard is null || ReferenceEquals(_exitedGuard, _guard))
+            if (_guard is null)
             {
-                Fail("恢复守护进程已退出。");
+                Fail("恢复守护进程不可用。");
                 return;
             }
             var (primary, pid, started, bars) = _windows.Read();
@@ -771,11 +798,12 @@ internal sealed class TaskbarFullHideController : IDisposable
         Fail("Windows 任务栏未能切换显示状态。");
     }
 
-    private void Fail(string reason)
+    private void Fail(string reason, TaskbarFullHideFailureKind kind = TaskbarFullHideFailureKind.StateChange)
     {
         RuntimeDiagnostics.Record("Taskbar.FullHide", $"failed reason={reason}");
-        _ = RetryRecoveryAsync();
-        Failed?.Invoke(reason);
+        // A fast restore can complete synchronously. Block reapplication before publishing Restored.
+        try { Failed?.Invoke(new TaskbarFullHideFailure(reason, kind)); }
+        finally { _ = RetryRecoveryAsync(); }
     }
 
     /// <summary>

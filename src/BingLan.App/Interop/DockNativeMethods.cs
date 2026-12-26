@@ -319,16 +319,37 @@ internal static partial class DockNativeMethods
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool ScreenToClient(nint window, ref NativePoint point);
 
-    // Deliver one NM_RCLICK through the verified toolbar, without moving the pointer
-    // or sending input to the window covering the hidden notification area.
-    internal static bool RequestToolbarMenu(nint toolbar, int screenX, int screenY)
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetClientRect(nint window, out NativeRect bounds);
+
+    // A toolbar's MSAA default action may move the physical cursor. Keep both messages
+    // on the verified control, even if its parent is hidden or on a negative-origin monitor.
+    internal static bool RequestToolbarClick(nint toolbar, uint processId, int screenX, int screenY,
+        bool contextMenu, Action? markIssued)
     {
-        const uint wmRightButtonUp = 0x0205;
+        const uint wmLeftDown = 0x0201, wmLeftUp = 0x0202, wmRightDown = 0x0204, wmRightUp = 0x0205;
+        const uint wmCancelMode = 0x001F, smtoErrorOnExit = 0x0020;
+        const int mkLeftButton = 1, mkRightButton = 2;
+        var thread = NativeMethods.GetWindowThreadProcessId(toolbar, out var owner);
         var point = new NativePoint { X = screenX, Y = screenY };
-        if (!ScreenToClient(toolbar, ref point)
-            || point.X is < 0 or > short.MaxValue || point.Y is < 0 or > short.MaxValue) return false;
-        return SendMessageTimeoutW(toolbar, wmRightButtonUp, 0, point.X | (point.Y << 16),
-            SmtoAbortIfHung, 500, out _) != 0;
+        if (thread == 0 || owner != processId || !IsWindowEnabled(toolbar) || !IsWindowEnabled(GetAncestor(toolbar, GaRoot))
+            || !ScreenToClient(toolbar, ref point) || !GetClientRect(toolbar, out var client)
+            || !client.ContainsPoint(point.X, point.Y) || point.X > short.MaxValue || point.Y > short.MaxValue)
+            return false;
+        var location = point.X | (point.Y << 16);
+        bool SameToolbar() => NativeMethods.GetWindowThreadProcessId(toolbar, out var pid) == thread && pid == processId
+            && ReadClassName(toolbar, stackalloc char[32]).SequenceEqual("ToolbarWindow32");
+        bool Send(uint message, int keys) => SendMessageTimeoutW(toolbar, message, keys, location,
+            SmtoAbortIfHung | smtoErrorOnExit, 500, out _) != 0;
+        if (!SameToolbar()) return false;
+        markIssued?.Invoke();
+        // Finish an issued press even when the panel closes on focus transfer. Never replay
+        // a timed-out click. Cancel any capture the control may have taken instead.
+        if (Send(contextMenu ? wmRightDown : wmLeftDown, contextMenu ? mkRightButton : mkLeftButton)
+            && SameToolbar() && Send(contextMenu ? wmRightUp : wmLeftUp, 0)) return true;
+        if (SameToolbar()) PostMessageW(toolbar, wmCancelMode, 0, 0);
+        return false;
     }
 
     [DllImport("user32.dll", EntryPoint = "GetClassLongPtrW")]

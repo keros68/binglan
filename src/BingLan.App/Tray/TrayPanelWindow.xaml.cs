@@ -729,7 +729,15 @@ internal sealed partial class TrayPanelWindow : Window
             Task<string> InvokeIconAsync() =>
                 TrayReader.InvokeAsync(identity, contextMenu, _lifetime.Token, _activateApp, displayedEntry, anchor);
 
-            result = await InvokeIconAsync();
+            // Classic toolbar messages can be accepted while the shell's input is disabled
+            // without reaching an app. Prepare input before issuing the single click.
+            if (identity.IsClassic)
+            {
+                using var input = await Services.ShellSurfaceService.PrepareHiddenTaskbarInputAsync();
+                if (_closed) return;
+                result = input is { Ready: false } ? "taskbar-unavailable" : await InvokeIconAsync();
+            }
+            else result = await InvokeIconAsync();
             // A missing element or pattern has done no work. First retry with taskbar input
             // enabled silently (keeping a fully hidden taskbar off screen); only reveal the
             // taskbar window if the silent retry still cannot invoke the item.

@@ -618,10 +618,7 @@ internal static class TrayReader
                 if (identity.IsClassic)
                 {
                     if (displayedEntry?.Identity != identity || verify is not null) return "element-unavailable";
-                    string InvokeClassic() => ClassicTrayPanel.Invoke(displayedEntry, contextMenu, token);
-                    if (!contextMenu) return InvokeClassic();
-                    Services.ShellLauncher.AllowLaunchedForeground();
-                    return await TrayContextMenuPlacement.InvokeAsync(null, menuAnchor, InvokeClassic, token);
+                    return await ClassicTrayPanel.InvokeAsync(displayedEntry, contextMenu, menuAnchor, token);
                 }
                 var currentEntries = Read().Entries;
                 var fresh = currentEntries.SingleOrDefault(entry => entry.Identity == identity);
