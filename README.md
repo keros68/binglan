@@ -6,7 +6,7 @@
 
 **乱桌面，一键变整洁好看。** Windows 11 桌面整理与美化，个人使用免费。
 
-[官方网站与演示](https://binglan.win) · [下载 v1.6.26](https://github.com/keros68/binglan/releases/tag/v1.6.26) · [使用说明](docs/USER-GUIDE.md) · [开发说明](docs/DEVELOPMENT.md) · [English](README_en.md)
+[官方网站与演示](https://binglan.win) · [下载 v1.6.27](https://github.com/keros68/binglan/releases/tag/v1.6.27) · [使用说明](docs/USER-GUIDE.md) · [开发说明](docs/DEVELOPMENT.md) · [English](README_en.md)
 
 </div>
 
@@ -26,7 +26,7 @@
 - **待办与便签**：今日列表与 1–5 周农历周历，支持截止提醒、关联文件和未完成跨天保留，可复制周报或按日期范围导出。展开顶栏待办清单，点「＋」可添加今天的待办。
 - **文件收纳盒**：按类型归类桌面文件和程序，文档可按 Word、Excel、PPT、TXT、PDF 等分别收纳。开启删除原文件后，可按住 Ctrl 逐个点选或按住 Shift 连选，再按 Delete 确认移到回收站。盒子可折叠、贴边隐藏，多个盒子可合成分区或标签页，图片显示缩略图；可实时显示文件夹内容，右键子文件夹选“在盒内打开”逐级浏览；右键可换程序打开文件；可隐藏原生桌面图标。在「未归类」里把文件拖到文件夹中央，等出现“移动到此文件夹”后松手，确认后移动原文件。移动前发现同名项会整批停止，移动过程中才出现同名文件会保留两份并提示新文件名。
 - **Dock 与总览卡**　可固定应用和文件夹、查看运行状态与窗口缩略图，支持智能隐藏。总览卡和「添加到 Dock」也能找到没有开始菜单快捷方式的 Microsoft Store 应用。微信、QQ、TIM、飞书、企业微信和钉钉收进托盘后，点击 Dock 可恢复窗口。多账号时优先打开有提醒的账号，其次是最近使用的账号，无法确定时可手动选择。右键应用图标可选择「启动新实例」，固定的桌面程序还可选择「以管理员身份运行」。右键固定的回收站可选择「清空回收站…」，由 Windows 提示确认。控制中心和小组件默认关闭。控制中心位置可选，支持 WLAN、蓝牙、实时音量、亮度、定时关机和托盘图标。点「编辑」可添加「通知中心」，直接查看 Windows 通知。小组件可显示天气、日期与时间、CPU 和网速。日期可单独显示，也可搭配时间，点击打开月历。Dock 时钟可单独开启「显示秒」。总览卡（`Ctrl+Alt+F`）汇总应用分类、常用文件夹和本机搜索，可选择将图标板常驻桌面。在「应用」页点击「用途分类」旁的「管理」，可新建、重命名、排序、删除分类或恢复默认分类。右键应用可更改类别。按住 Ctrl 逐个点选或按住 Shift 连选后，可批量更改类别、隐藏或恢复应用。可在「冰蓝总览卡」设置中关闭侧栏的「已隐藏」入口。删除分类后，应用仍可搜索，原文件和快捷方式不受影响。在「我的分组」选中一个分组，点击「添加应用…」可从本机选择绿色软件或应用快捷方式。直接打开分组时，可用的本地入口会先显示，其余项目在扫描完成后补齐。
-- **顶部信息条与任务栏**　顶栏显示音量、电量、网络、输入法和外设电量。在「模块编排」中拖动「冰蓝菜单」可换边或排序，点击「×」可隐藏，点击「未启用模块」中的「冰蓝菜单」可恢复。任务栏可设为透明、模糊、智能隐藏或完全隐藏。在支持完全隐藏的系统上，开启 Dock 控制中心或顶栏托盘即可使用完全隐藏。选择「苹果式」会同时启用顶栏托盘。可让顶栏在显示桌面图标时收起，期间暂停完全隐藏，保留 Windows 托盘入口。Windows 11 x64 上，从顶栏或 Dock 控制中心打开冰蓝托盘面板，可同时查看常显和隐藏的应用。使用传统托盘时，面板按应用名称列出可读取的项目。若有遗漏，可点「打开 Windows 托盘」。
+- **顶部信息条与任务栏**　顶栏显示音量、电量、网络、输入法和外设电量。在「模块编排」中拖动「冰蓝菜单」可换边或排序，点击「×」可隐藏，点击「未启用模块」中的「冰蓝菜单」可恢复。任务栏可设为透明、模糊、智能隐藏或完全隐藏。在支持完全隐藏的系统上，开启 Dock 控制中心或顶栏托盘即可使用完全隐藏。选择「苹果式」会同时启用顶栏托盘。可让顶栏在显示桌面图标时收起，期间暂停完全隐藏，保留 Windows 托盘入口。Windows 11 x64 上，从顶栏或 Dock 控制中心打开冰蓝托盘面板，可同时查看常显和隐藏的应用。使用传统托盘时，面板在应用名称旁显示图标，无法获取图标时显示名称首字。若有遗漏，可点「打开 Windows 托盘」。
 - **外观与设置**　可选浅色玻璃、深色玻璃和纯透明材质，卡片背景可选磨砂或半透明。文字颜色选「自动」后，收纳盒、待办和便签会根据各自位置的静态壁纸和卡片底色调整字色与边框。“晴雪”布局把时间、天气、性能和待办在右侧排成一列，“作者同款”可一键换成演示视频里的桌面并随时撤销。冰蓝分别记住笔记本屏、外接屏、多屏组合和 Windows 远程桌面的卡片位置与大小。临时更改分辨率或缩放后，切回原来的设置即可恢复原位。多屏时还可为每块显示器单独布局，让 Dock 只显示本屏窗口。同屏顶栏已显示时间时，仍可手动开启这块屏幕的「时间日期」卡片。主题导出时去除个人信息，设置支持搜索（`Ctrl+F`）。
 
 顶栏和桌面卡片会过滤 Windows 确认已断开的蓝牙设备。使用 2.4G 接收器的外设还可在顶栏或桌面卡片中[选择 Octans 电量文件](docs/USER-GUIDE.md#octans-外设电量)，默认关闭。各项设置的详细用法见 [使用说明](docs/USER-GUIDE.md)。
@@ -58,7 +58,7 @@
 ## 下载与快速开始
 
 - 打开官网 **[binglan.win](https://binglan.win)** 下载安装版或免安装版。镜像下载较慢时，也可选「夸克网盘下载」。
-- **GitHub Releases**：[v1.6.26 发布页](https://github.com/keros68/binglan/releases/tag/v1.6.26) · [安装版](https://github.com/keros68/binglan/releases/download/v1.6.26/BingLan-Setup-1.6.26.exe) · [免安装版](https://github.com/keros68/binglan/releases/download/v1.6.26/BingLan-1.6.26-portable.zip) · [小安装包](https://github.com/keros68/binglan/releases/download/v1.6.26/BingLan-OnlineSetup-1.6.26.exe) · `SHA256SUMS.txt`
+- **GitHub Releases**：[v1.6.27 发布页](https://github.com/keros68/binglan/releases/tag/v1.6.27) · [安装版](https://github.com/keros68/binglan/releases/download/v1.6.27/BingLan-Setup-1.6.27.exe) · [免安装版](https://github.com/keros68/binglan/releases/download/v1.6.27/BingLan-1.6.27-portable.zip) · [小安装包](https://github.com/keros68/binglan/releases/download/v1.6.27/BingLan-OnlineSetup-1.6.27.exe) · `SHA256SUMS.txt`
 
 1. **安装或解压**：安装版按当前用户安装，无需管理员权限；免安装版解压后运行 `BingLan.exe`。两者均自带 .NET 运行时，尚未加入代码签名，首次运行需按 Windows 提示放行。从 1.2.0 起另有小安装包 `BingLan-OnlineSetup-x.y.z.exe`（不含 .NET 运行时）：电脑缺少 .NET 10 桌面运行库时会从微软下载，并请求一次管理员权限安装。
 2. **首次设置**：按引导选择桌面方案、卡片材质和天气城市。首次引导保留 Windows 中已有的开机启动选择。没有权限修改时仍可完成引导。可从托盘图标或卡片右键菜单打开设置，在「通用设置 → 常规」重试或重新运行引导。
@@ -81,7 +81,7 @@
 ```powershell
 dotnet build .\BingLan.slnx -c Release
 dotnet run --project .\tests\BingLan.SmokeTests\BingLan.SmokeTests.csproj -c Release
-pwsh -NoProfile -File .\installer\build.ps1 -Version 1.6.26
+pwsh -NoProfile -File .\installer\build.ps1 -Version 1.6.27
 ```
 
 架构说明与测试命令见 [开发说明](docs/DEVELOPMENT.md)，打包选项见 [安装包说明](docs/INSTALLER.md)。

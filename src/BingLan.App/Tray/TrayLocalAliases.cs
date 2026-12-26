@@ -236,6 +236,17 @@ internal static class TrayLocalAliases
         return text is null ? "" : text.TrimEnd('\0').Trim();
     }
 
+    // The classic panel needs names even on systems without NotifyIconSettings.
+    // Reuse Windows' name cache and already-read PE metadata without opening every running executable.
+    internal static IEnumerable<string> ClassicNames(string path)
+    {
+        if (ReadMuiFriendlyNames().TryGetValue(path, out var friendly)) yield return friendly;
+        if (!PeMetadataCache.TryGetValue(path, out var metadata)) yield break;
+        yield return metadata.Product;
+        yield return metadata.Description;
+        foreach (var name in metadata.LocalizedNames) yield return name;
+    }
+
     private static Dictionary<string, string> ReadMuiFriendlyNames()
     {
         var now = Environment.TickCount64;

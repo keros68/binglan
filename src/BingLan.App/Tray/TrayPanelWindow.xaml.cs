@@ -206,9 +206,14 @@ internal sealed partial class TrayPanelWindow : Window
             if (_closed) return false;
             if (snapshot?.IsClassic == true || snapshot?.HasReadableOverflow == true) _offerHiddenIconRetry = false;
             else if (snapshot?.HasOverflowReadError == true) _offerHiddenIconRetry = true;
-            ShowEntries(snapshot is { IsClassic: true, Entries.Length: > 0 }
-                ? Windows.IceBlueDockWindow.WithClassicTrayArtwork(snapshot.Entries)
-                : snapshot?.Entries);
+            if (snapshot is { IsClassic: true, Entries.Length: > 0 })
+            {
+                var entries = Windows.IceBlueDockWindow.WithClassicTrayArtwork(snapshot.Entries);
+                ShowEntries(entries);
+                if (entries.Any(ClassicTrayPanel.NeedsArtwork))
+                    _ = LoadClassicArtworkAsync(entries, version, token);
+            }
+            else ShowEntries(snapshot?.Entries);
             if (checkHiddenIcons && snapshot is { IsClassic: false }
                 && (snapshot.ShouldCheckHiddenIcons || snapshot.HasUnresolvedOverflowArtwork)
                 && LoadHiddenIconsAsync is { } load)
@@ -279,6 +284,24 @@ internal sealed partial class TrayPanelWindow : Window
             if (!_closed) UpdateStatus();
         }
         return false;
+    }
+
+    private async Task LoadClassicArtworkAsync(TrayPanelEntry[] entries, int version, CancellationToken token)
+    {
+        try
+        {
+            var decorated = await Task.Run(() => ClassicTrayPanel.WithApplicationArtwork(
+                entries, Dock.WindowCatalog.CaptureRunningProcesses(), token), token);
+            if (_closed || version != _refreshVersion || !ReferenceEquals(_shown, entries)
+                || ReferenceEquals(decorated, entries)
+                || entries[0].Identity.ExplorerProcessId != TrayReader.ReadExplorerProcessId()) return;
+            ShowEntries(decorated);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception error)
+        {
+            Services.RuntimeDiagnostics.RecordDetail("Tray", $"classicArtwork error={error.GetType().Name}");
+        }
     }
 
     private async Task ApplyLateHiddenIconResultAsync(int version,
@@ -579,23 +602,7 @@ internal sealed partial class TrayPanelWindow : Window
         {
             visual = new TextBlock { Text = glyph, FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 19 };
         }
-        if (entry.Identity.IsClassic)
-        {
-            button.Width = 104;
-            var content = new StackPanel { Orientation = Orientation.Horizontal };
-            if (visual is not null) content.Children.Add(visual);
-            content.Children.Add(new TextBlock
-            {
-                Text = Core.TopBar.TrayArtworkMatchRules.FirstLine(name),
-                VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(visual is null ? 0 : 5, 0, 0, 0),
-                MaxWidth = visual is null ? 90 : 63,
-                FontSize = 12,
-                TextTrimming = TextTrimming.CharacterEllipsis
-            });
-            visual = content;
-        }
-        else if (visual is null)
+        if (visual is null)
         {
             var initial = new TextBlock { Text = StringInfo.GetNextTextElement(name),
                 FontSize = 12, FontWeight = FontWeights.SemiBold,
@@ -603,6 +610,22 @@ internal sealed partial class TrayPanelWindow : Window
             var tile = new Border { Width = 21, Height = 21, CornerRadius = new CornerRadius(6), Child = initial };
             tile.SetResourceReference(BackgroundProperty, "Hover");
             visual = tile;
+        }
+        if (entry.Identity.IsClassic)
+        {
+            button.Width = 104;
+            var content = new StackPanel { Orientation = Orientation.Horizontal };
+            content.Children.Add(visual);
+            content.Children.Add(new TextBlock
+            {
+                Text = Core.TopBar.TrayArtworkMatchRules.FirstLine(name),
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(5, 0, 0, 0),
+                MaxWidth = 63,
+                FontSize = 12,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            });
+            visual = content;
         }
 
         if (hasAttention)

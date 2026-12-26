@@ -494,7 +494,7 @@ public static class TrayArtworkMatchRules
         return text;
     }
 
-    private static string TrimTrailingVersionToken(string text)
+    internal static string TrimTrailingVersionToken(string text)
     {
         var space = text.LastIndexOf(' ');
         if (space < 2 || space >= text.Length - 1) return text;

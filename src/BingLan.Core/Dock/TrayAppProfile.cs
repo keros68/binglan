@@ -109,6 +109,9 @@ public sealed class TrayAppProfile
     internal static TrayAppProfile? ForAlias(string name) =>
         Apps.FirstOrDefault(app => app._aliases.Contains(name, StringComparer.OrdinalIgnoreCase));
 
+    internal static TrayAppProfile? ForTrayLabel(string label) =>
+        Apps.FirstOrDefault(app => app.MatchesTrayLabel(label));
+
     public bool MatchesTrayLabel(string? label)
     {
         if (string.IsNullOrWhiteSpace(label)) return false;

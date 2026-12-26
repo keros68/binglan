@@ -1,7 +1,11 @@
+using System.IO;
 using System.Windows;
 using System.Windows.Automation;
+using System.Windows.Media.Imaging;
+using BingLan.App.Dock;
 using BingLan.App.Services;
 using BingLan.App.Taskbar;
+using BingLan.Core.Dock;
 using BingLan.Core.TopBar;
 using static BingLan.App.Tray.ClassicTrayOverflow;
 
@@ -29,6 +33,57 @@ internal static class ClassicTrayPanel
             && modern.ExplorerProcessId == classic.ExplorerProcessId
             && modern.Entries.All(entry => entry.Identity.ExplorerProcessId == modern.ExplorerProcessId
                 && !entry.Identity.IsClassic) ? modern : null;
+    }
+
+    internal static bool NeedsArtwork(TrayPanelEntry entry) =>
+        entry.Identity.IsClassic && entry.Thumbnail is null && entry.Name.Trim() != "冰蓝桌面"
+        && !TrayArtworkMatchRules.IsKnownSystemGlyphLabel(entry.Name);
+
+    internal static TrayPanelEntry[] WithArtwork(TrayPanelEntry[] entries, ClassicTrayArtworkIndex index,
+        Func<string, BitmapSource?> getImage)
+    {
+        var result = entries;
+        for (var i = 0; i < entries.Length; i++)
+        {
+            var entry = entries[i];
+            if (!NeedsArtwork(entry) || index.Find(entry.Name) is not { } source
+                || getImage(source) is not { } image) continue;
+            if (ReferenceEquals(result, entries)) result = entries.ToArray();
+            result[i] = entry with { Thumbnail = image };
+        }
+        return result;
+    }
+
+    internal static TrayPanelEntry[] WithApplicationArtwork(TrayPanelEntry[] entries,
+        IReadOnlyList<RunningAppProcess> processes, CancellationToken token)
+    {
+        var index = new ClassicTrayArtworkIndex();
+        var windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows) + Path.DirectorySeparatorChar;
+        var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var process in processes)
+        {
+            token.ThrowIfCancellationRequested();
+            if (process.ExecutablePath is not { } path || !path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
+                || path.StartsWith(windows, StringComparison.OrdinalIgnoreCase) || DockAppResolver.IsPackagedPath(path)
+                || !TrayLocalAliases.IsLocalFilePath(path) || !paths.Add(path)) continue;
+            index.Add(Path.GetFileNameWithoutExtension(path), path);
+            index.Add(AppDisplayNameRules.TryResolveCanonicalName(path), path);
+        }
+
+        if (entries.Any(entry => NeedsArtwork(entry) && index.Find(entry.Name) is null))
+        {
+            foreach (var path in paths)
+            {
+                token.ThrowIfCancellationRequested();
+                foreach (var name in TrayLocalAliases.ClassicNames(path)) index.Add(name, path);
+            }
+        }
+        return WithArtwork(entries, index, path =>
+        {
+            token.ThrowIfCancellationRequested();
+            return LauncherIconCache.GetOrLoadSync("classic-tray\0" + path,
+                () => TrayIconArtwork.ExtractApplicationIcon(path)) as BitmapSource;
+        });
     }
 
     private static TraySnapshot? Read()

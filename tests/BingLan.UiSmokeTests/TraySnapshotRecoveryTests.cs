@@ -1,6 +1,10 @@
 using System.Windows;
 using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Media.Imaging;
 using BingLan.App.Tray;
+using BingLan.Core.Dock;
+using BingLan.Core.TopBar;
 
 internal static class TraySnapshotRecoveryTests
 {
@@ -14,11 +18,81 @@ internal static class TraySnapshotRecoveryTests
         SourceRecovery();
         ClassicPinnedRecovery();
         EmptyClassicPanelRecovery();
+        ClassicButtonArtwork();
+        ClassicExecutableArtwork();
         MessageWindowRecovery();
         AccessibleSourceRecovery();
         UnnamedRegistration();
         CacheRecovery();
         ExplorerReplacement();
+    }
+
+    private static void ClassicButtonArtwork()
+    {
+        var panel = new TrayPanelWindow(anchored: true);
+        try
+        {
+            var entry = new TrayPanelEntry(new TrayIdentity(1, "classic:1:10:0:Item 1"),
+                "华为控制中心", "taskbar", null);
+            var overflow = entry with { Identity = new TrayIdentity(1, "classic:1:20:0:Item 1"),
+                Name = "Snipaste 2.9.2", Source = "existing-overflow" };
+            var bluetooth = entry with { Identity = new TrayIdentity(1, "classic:1:10:1:Item 2"), Name = "蓝牙设备" };
+            panel.ShowEntries([entry, overflow, bluetooth]);
+            var buttons = panel.Entries.Children.Cast<Button>().ToArray();
+            static bool HasInitial(Button button, string initial, string name) =>
+                button.Content is StackPanel { Children.Count: 2 } row
+                && row.Children[0] is Border { Child: TextBlock letter } && letter.Text == initial
+                && row.Children[1] is TextBlock text && text.Text == name
+                && AutomationProperties.GetName(button) == name;
+            Check(HasInitial(buttons[0], "华", entry.Name) && HasInitial(buttons[1], "S", overflow.Name),
+                "传统托盘常显区和折叠区缺图时应保留首字徽标和完整名称");
+            Check(buttons[2].Content is StackPanel { Children.Count: 2 } system
+                && system.Children[0] is TextBlock { Text: "\uE702" }, "蓝牙应继续使用系统图形");
+
+            var index = new ClassicTrayArtworkIndex();
+            index.Add("Snipaste", "capture");
+            index.Add("蓝牙设备", "duplicate");
+            var bitmap = (BitmapSource)panel.FindResource("BingLanMark");
+            TrayPanelEntry[] original = [entry, overflow, bluetooth];
+            var decorated = ClassicTrayPanel.WithArtwork(original, index, key =>
+                key == "capture" ? bitmap : throw new InvalidOperationException("不应覆盖系统图形"));
+            Check(ReferenceEquals(original[1], overflow) && overflow.Thumbnail is null
+                && decorated[1] == (overflow with { Thumbnail = bitmap })
+                && ReferenceEquals(decorated[0], entry) && ReferenceEquals(decorated[2], bluetooth),
+                "补图只应改变缩略图，不能变更原始按钮、名称、顺序或点击身份");
+            panel.ShowEntries(decorated);
+            Check(buttons.SequenceEqual(panel.Entries.Children.Cast<Button>())
+                && buttons[1].Content is StackPanel { Children.Count: 2 } updated
+                && (updated.Children[0] is Image || updated.Children[0] is Border { Child: Image })
+                && AutomationProperties.GetName(buttons[1]) == overflow.Name,
+                "图标到达后应原位替换占位图，不重建按钮");
+            Check(ReferenceEquals(decorated, ClassicTrayPanel.WithArtwork(decorated, index,
+                _ => throw new InvalidOperationException("不应重复提取已有图标"))), "已补图的按钮不重复加载");
+            var modern = entry with { Identity = new TrayIdentity(1, "modern") };
+            panel.ShowEntries([modern]);
+            Check(!ClassicTrayPanel.NeedsArtwork(modern)
+                && ((Button)panel.Entries.Children[0]).Content is Border { Child: TextBlock { Text: "华" } },
+                "现代托盘应保留紧凑的首字图标");
+        }
+        finally { panel.Close(); }
+    }
+
+    private static void ClassicExecutableArtwork()
+    {
+        var path = System.IO.Path.ChangeExtension(typeof(TrayPanelWindow).Assembly.Location, ".exe");
+        var item = new TrayPanelEntry(new TrayIdentity(1, "classic:1:20:0:Item 1"), "BingLan 1.2.3",
+            "existing-overflow", null);
+        TrayPanelEntry[] entries = [item];
+        RunningAppProcess[] processes = [new(path, null), new(path, null)];
+        TrayPanelEntry[] Load() => ClassicTrayPanel.WithApplicationArtwork(entries, processes, CancellationToken.None);
+        var first = Task.Run(Load).GetAwaiter().GetResult()[0];
+        var second = Task.Run(Load).GetAwaiter().GetResult()[0];
+        Check(first.Thumbnail is { IsFrozen: true } && ReferenceEquals(first.Thumbnail, second.Thumbnail)
+            && first == (item with { Thumbnail = first.Thumbnail }) && item.Thumbnail is null,
+            "未固定到 Dock 的应用可从本地程序读取并复用冻结图标，保留原始工具栏身份");
+        RunningAppProcess[] invalid = [new(@"\\server\share\BingLan.exe", null), new("BingLan.exe", null)];
+        Check(ReferenceEquals(entries, ClassicTrayPanel.WithApplicationArtwork(entries, invalid, CancellationToken.None)),
+            "缺少可信的本地运行路径时不得根据标签或旧缓存补图");
     }
 
     private static void EmptyClassicPanelRecovery()

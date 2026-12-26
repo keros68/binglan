@@ -1330,7 +1330,7 @@ internal static class TrayIconArtwork
         finally { if (large[0] != 0) DockNativeMethods.DestroyIcon(large[0]); }
     }
 
-    private static BitmapSource? ExtractApplicationIcon(string path)
+    internal static BitmapSource? ExtractApplicationIcon(string path)
     {
         // Packaged app executable resources commonly expose only a generic icon.
         // Their current-install tray snapshot remains preferable to that resource.

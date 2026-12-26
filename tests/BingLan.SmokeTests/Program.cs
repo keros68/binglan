@@ -99,6 +99,7 @@ Run("退出与会话收尾单步异常隔离不阻断后续任务栏恢复", Tes
 Run("托盘孤儿消息角标消除法与词边界匹配规则", TestTrayAttentionOrphanMatching);
 Run("Win11 原生托盘折叠区重定位几何与跨屏重夹紧规则", TrayOverflowPlacementTests.Run);
 Run("托盘图标标签、动态提示、中文短名与版本信息匹配", TestTrayArtworkMatching);
+Run("传统托盘图标按唯一应用名称补齐，账号、版本号和相近名称不串图", TestClassicTrayArtwork);
 Run("顶栏搜索匹配、热键与 v29 迁移", TopBarSearchTests.Run);
 Run("顶栏内联搜索的行组成与浏览器兜底", TopBarSearchRowTests.Run);
 Run("补充搜索结果剔除已不存在的本机路径", SupplementalSearchRulesTests.Run);
@@ -2684,6 +2685,30 @@ static void TestTrayButtonRules()
     Assert(TrayButtonRules.LeftClickSurface(canShowTrayPanel: false, classicTray: false) == TrayButtonSurface.NativeOverflow
         && TrayButtonRules.LeftClickSurface(canShowTrayPanel: false, classicTray: true) == TrayButtonSurface.NativeOverflow,
         "Win10 和不支持冰蓝面板的架构仍走原生入口");
+}
+
+static void TestClassicTrayArtwork()
+{
+    var icons = new ClassicTrayArtworkIndex();
+    icons.Add("QQ", "qq");
+    icons.Add("QQ", "qq");
+    icons.Add("Snipaste", "capture");
+    icons.Add("GCC", "control-center");
+    icons.Add("ToDesk", "remote");
+    icons.Add("华为控制中心", "control");
+    Assert(icons.Find("QQ: 12345") == "qq" && icons.Find("QQ：67890\r\n新消息") == "qq"
+        && icons.Find("腾讯QQ（在线）") == "qq", "账号和状态后缀应通过已知应用别名识别");
+    Assert(icons.Find("Snipaste 2.9.2") == "capture" && icons.Find("Snipaste v2.9.2 #100") == "capture"
+        && icons.Find("GCC Ver24.06.20.01") == "control-center"
+        && icons.Find("todesk\n在线") == "remote" && icons.Find(" 华为控制中心 ") == "control",
+        "首行、大小写和版本号应兼容");
+    Assert(icons.Find("QQ音乐") is null && icons.Find("QQ 浏览器") is null
+        && icons.Find("ToDesk Lite") is null && icons.Find("Snipaste 2") is null
+        && icons.Find("华为") is null, "不能按普通前缀或相似名称套用应用图标");
+    icons.Add("Snipaste", "other");
+    icons.Add("Snipaste", "capture");
+    Assert(icons.Find("Snipaste") is null && icons.Find("Snipaste 2.9.2") is null,
+        "不同应用同名时，不能取先出现的图标");
 }
 
 static void TestTrayArtworkMatching()
