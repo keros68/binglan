@@ -34,6 +34,7 @@ internal sealed class TaskbarFullHideController : IDisposable
     private volatile bool _requestedInput;
     private TaskbarFullHideJournal? _journal;
     private Process? _guard;
+    private bool _notifyWhenRestored;
     private Task<bool>? _stopTask;
     private Task<bool>? _restoreWorker;
     private CancellationTokenSource? _switchRevealCts;
@@ -166,7 +167,20 @@ internal sealed class TaskbarFullHideController : IDisposable
     private async Task<bool> RestoreAsync(TaskbarFullHideJournal journal)
     {
         var restored = await RestoreWorker(journal);
-        return _disposed || _journal != journal ? !NeedsRestore : FinishStop(restored);
+        if (_disposed || _journal != journal) return !NeedsRestore;
+        if (!FinishStop(restored))
+        {
+            _notifyWhenRestored = true;
+            return false;
+        }
+
+        // A mode apply can finish a failed restore before the timer gets another turn.
+        if (_notifyWhenRestored)
+        {
+            _notifyWhenRestored = false;
+            Restored?.Invoke();
+        }
+        return true;
     }
 
     // Dispose may run before the UI continuation of StopAsync. Join the native work only,
@@ -273,16 +287,11 @@ internal sealed class TaskbarFullHideController : IDisposable
         });
     }
 
-    private async Task RetryRecoveryAsync()
-    {
-        if (await StopAsync() && !_disposed && _journal is null) Restored?.Invoke();
-    }
-
     private void Reconcile()
     {
         if (!IsActive)
         {
-            if (NeedsRestore && !IsRestoring) _ = RetryRecoveryAsync();
+            if (NeedsRestore && !IsRestoring) _ = StopAsync();
             return;
         }
 
@@ -802,8 +811,9 @@ internal sealed class TaskbarFullHideController : IDisposable
     {
         RuntimeDiagnostics.Record("Taskbar.FullHide", $"failed reason={reason}");
         // A fast restore can complete synchronously. Block reapplication before publishing Restored.
+        _notifyWhenRestored = true;
         try { Failed?.Invoke(new TaskbarFullHideFailure(reason, kind)); }
-        finally { _ = RetryRecoveryAsync(); }
+        finally { _ = StopAsync(); }
     }
 
     /// <summary>

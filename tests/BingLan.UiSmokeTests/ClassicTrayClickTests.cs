@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Interop;
 using BingLan.App.Interop;
 using BingLan.App.Tray;
@@ -7,7 +8,7 @@ using BingLan.App.Tray;
 /// <summary>Exercise the Windows toolbar itself without showing a window or sending desktop input.</summary>
 internal static class ClassicTrayClickTests
 {
-    private const int WmCommand = 0x111, WmNotify = 0x4e;
+    private const int WmGetText = 0x0d, WmCommand = 0x111, WmNotify = 0x4e;
     private const uint WmLeftDown = 0x201, WmLeftUp = 0x202, WmRightDown = 0x204, WmRightUp = 0x205;
     private const uint TbButtonStructSize = 0x41e, TbAddButtonsW = 0x444, TbGetItemRect = 0x41d;
     private const int NmRightClick = -5;
@@ -15,6 +16,7 @@ internal static class ClassicTrayClickTests
     internal static void Run()
     {
         MenuOwnerMustHaveAnExclusiveSlot();
+        MenuDispatchFailure();
         Check(TrayAccessibleIcons.ClassicClickResult(ToolbarClickResult.ReleasePending, true) == "context-requested"
             && TrayAccessibleIcons.ClassicClickResult(ToolbarClickResult.PressPending, true) == "context-unconfirmed",
             "右键松开后应用可能正在同步显示菜单，应继续观察菜单。仅发出按下时不能确认菜单");
@@ -25,6 +27,7 @@ internal static class ClassicTrayClickTests
         var events = new List<uint>();
         var commands = new List<int>();
         var menus = new List<int>();
+        var localTitleReads = 0;
         nint toolbar = 0;
         nint Observe(nint window, uint message, nint wParam, nint lParam, nuint id, nuint data)
         {
@@ -33,6 +36,7 @@ internal static class ClassicTrayClickTests
         }
         nint Host(nint window, int message, nint wParam, nint lParam, ref bool handled)
         {
+            if (message == WmGetText) localTitleReads++;
             if (message == WmCommand && lParam == toolbar) commands.Add((int)(wParam & 0xffff));
             if (message == WmNotify && lParam != 0 && Marshal.ReadInt32(lParam, IntPtr.Size * 2) == NmRightClick)
             {
@@ -52,6 +56,10 @@ internal static class ClassicTrayClickTests
             WindowStyle = unchecked((int)0x80000000), PositionX = -400, PositionY = 200
         });
         host.AddHook(Host);
+        var localProcesses = new Dictionary<uint, string> { [(uint)Environment.ProcessId] = Environment.ProcessPath! };
+        _ = TrayIconArtwork.LocateRegisteredIcons([], localProcesses, out var titles);
+        Check(localTitleReads == 0 && titles.Count == 0,
+            "查找托盘图标归属时不能向本进程窗口同步请求标题，窗口线程可能没有处理消息");
         var init = new CommonControls { Size = 8, Classes = 4 }; // ICC_BAR_CLASSES
         Check(InitCommonControlsEx(ref init), "初始化原生工具栏");
         toolbar = CreateWindowExW(0, "ToolbarWindow32", "", 0x5000080C, 0, 0, 330, 64,
@@ -95,6 +103,29 @@ internal static class ClassicTrayClickTests
                 && events.Count == 0 && issued == 1, "父窗口输入禁用时不能向工具栏发出消息");
         }
         finally { RemoveWindowSubclass(toolbar, monitor, 1); }
+    }
+
+    private static void MenuDispatchFailure()
+    {
+        var calls = 0;
+        var anchor = new TrayMenuAnchor(new Rect(-155, 64, 36, 36), 1);
+        string Dispatch(Exception error, CancellationToken token = default) =>
+            ClassicTrayPanel.InvokeMenuAsync(null, anchor, () =>
+            {
+                calls++;
+                throw error;
+            }, token).GetAwaiter().GetResult();
+        Check(Dispatch(new ElementNotAvailableException()) == "element-unavailable"
+            && Dispatch(new COMException()) == "invoke-unavailable"
+            && Dispatch(new System.ComponentModel.Win32Exception()) == "invoke-unavailable"
+            && calls == 3, "菜单等待中的旧按钮和提供程序故障应分别返回，不能重发右键");
+        try
+        {
+            Dispatch(new COMException(), new CancellationToken(canceled: true));
+            throw new InvalidOperationException("取消应传给调用者");
+        }
+        catch (OperationCanceledException) { }
+        Check(calls == 3, "取消后不得发送菜单请求");
     }
 
     private static void MenuOwnerMustHaveAnExclusiveSlot()

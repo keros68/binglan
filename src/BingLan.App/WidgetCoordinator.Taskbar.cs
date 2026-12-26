@@ -15,6 +15,8 @@ public sealed partial class WidgetCoordinator
 
     private void ApplyTaskbar()
     {
+        // A desktop preset can switch full hide off without changing the active mode.
+        if (!_state.Taskbar.FullHide) _fullHideGuardRecovery.Reset();
         // A restore in progress reads the latest requested mode after StopAsync completes.
         var restoring = _isApplyingTaskbar && _taskbarFullHide.IsRestoring;
         var needsApply = WantsTaskbarFullHide()
@@ -36,6 +38,7 @@ public sealed partial class WidgetCoordinator
     private async Task ApplyTaskbarModeAsync()
     {
         if (!_taskbarSettingsReady || _isExiting || _exitRequested || _sessionEndedHandled) return;
+        if (!_state.Taskbar.FullHide) _fullHideGuardRecovery.Reset();
         await _taskbarModeGate.WaitAsync();
         _isApplyingTaskbar = true;
         try
@@ -129,7 +132,7 @@ public sealed partial class WidgetCoordinator
 
     private bool WantsTaskbarFullHide() =>
         !_isExiting && !_exitRequested && !_sessionEndedHandled
-        && _state.Taskbar.FullHide && !_fullHideFailed && CanRunTaskbarFullHide();
+        && _state.Taskbar.FullHide && !_fullHideFailed && !_fullHideGuardRecovery.BlocksStart && CanRunTaskbarFullHide();
 
     private (bool CanChange, string Status) ReadTaskbarFullHideStatus()
     {
@@ -144,6 +147,10 @@ public sealed partial class WidgetCoordinator
         if (IsManualGameMode) return (_state.Taskbar.FullHide, "免打扰模式期间暂停完全隐藏。");
         if (DesktopIconsBarPlan.PauseFullHide) return (true, "桌面图标显示期间暂停完全隐藏。");
         if (TaskbarFullHideUnavailable() is { } reason) return (!_interactiveQa && _state.Taskbar.FullHide, reason);
+        if (_state.Taskbar.FullHide && _fullHideGuardRecovery.BlocksStart)
+            return (true, _fullHideGuardRecovery.Stopped
+                ? "恢复守护程序多次退出。可关闭后重新开启完全隐藏。"
+                : "任务栏恢复后将自动重试完全隐藏。");
         if (_taskbarFullHide.IsActive)
             return (true, $"已开启。关闭后恢复「{DesktopModeRules.GetTaskbarName(_state.Taskbar.Mode)}」。");
         if (_state.Taskbar.FullHide) return (true, _fullHideProblem ?? "正在启用完全隐藏。");
@@ -229,39 +236,37 @@ public sealed partial class WidgetCoordinator
             return;
         }
 
-        // Keep the normal apply path blocked until restoration and the retry delay finish.
-        _fullHideFailed = true;
+        // The guard's restore, delay and restart limit also apply across temporary tray changes.
         var retry = !_isExiting && !_exitRequested && !_sessionEndedHandled
-            && _state.Taskbar.FullHide && CanRunTaskbarFullHide()
-            && _fullHideGuardRecovery.ReserveRestart(_fullHideRequest);
-        _fullHideProblem = retry ? "任务栏恢复后将自动重试完全隐藏。"
-            : failure.Reason + "可关闭后重新开启完全隐藏。";
+            && _state.Taskbar.FullHide && _fullHideGuardRecovery.ReserveRestart();
         RuntimeDiagnostics.Record("Taskbar.FullHide", $"guard recovery queued={retry}");
         _settingsWindow?.RefreshTaskbarSettings();
     }
 
     private void OnTaskbarFullHideRestored()
     {
-        if (_fullHideGuardRecovery.TakeRestartAfterRestore(_fullHideRequest))
-            _ = RestartTaskbarGuardAsync(_fullHideRequest);
-        else
+        if (_fullHideGuardRecovery.BeginDelayAfterRestore() is { } delayId)
+        {
+            _settingsWindow?.RefreshTaskbarSettings();
+            _ = RestartTaskbarGuardAsync(delayId);
+        }
+        else if (!_isApplyingTaskbar)
             _ = ApplyTaskbarModeAsync();
     }
 
-    private async Task RestartTaskbarGuardAsync(int request)
+    private async Task RestartTaskbarGuardAsync(int delayId)
     {
         await Task.Delay(Core.Taskbar.TaskbarGuardRecovery.RestartDelayMs);
-        if (request != _fullHideRequest || _isExiting || _exitRequested || _sessionEndedHandled
-            || !_state.Taskbar.FullHide || !CanRunTaskbarFullHide()
+        if (!_fullHideGuardRecovery.FinishDelay(delayId) || _isExiting || _exitRequested || _sessionEndedHandled
+            || !_state.Taskbar.FullHide
             || _taskbarFullHide.NeedsRestore || _taskbarFullHide.IsActive)
         {
             RuntimeDiagnostics.Record("Taskbar.FullHide", "guard recovery cancelled");
             return;
         }
 
-        _fullHideFailed = false;
-        _fullHideTransientFailures = 0;
-        _fullHideProblem = null;
+        // If the delay ended in game mode or with no tray, let availability resume hiding.
+        _fullHideAvailable = CanRunTaskbarFullHide();
         await ApplyTaskbarModeAsync();
         RuntimeDiagnostics.Record("Taskbar.FullHide", $"guard recovery active={_taskbarFullHide.IsActive}");
     }

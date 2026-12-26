@@ -589,7 +589,8 @@ internal static class ShellSurfaceNativeMethods
 
     internal static SystemSurfaceKind ReadSystemSurface(nint window, string name, string processName)
     {
-        if (!ShellSurfaceWindows.IsSharedShellWindow(name, processName))
+        var overflow = ShellSurfaceWindows.IsTrayOverflow(name);
+        if (!overflow && !ShellSurfaceWindows.IsSharedShellWindow(name, processName))
             return ClassifySystemMenu(name, processName);
 
         if (!NativeMethods.IsWindowVisible(window) || NativeMethods.IsWindowCloaked(window)
@@ -597,6 +598,7 @@ internal static class ShellSurfaceNativeMethods
             || rect.Right <= rect.Left || rect.Bottom <= rect.Top)
             return ShellSurfaceWindows.ClassifySystemMenu(name, processName, isPresented: false);
 
+        if (overflow) return ClassifySystemMenu(name, processName);
         var caption = new StringBuilder(64);
         DockNativeMethods.GetWindowTextW(window, caption, caption.Capacity);
         return ShellSurfaceWindows.ClassifySystemMenu(name, processName, caption.ToString());

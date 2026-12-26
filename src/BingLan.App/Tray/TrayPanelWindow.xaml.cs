@@ -506,7 +506,7 @@ internal sealed partial class TrayPanelWindow : Window
         {
             e.Handled = true;
             SuppressHoverToolTip(button);
-            await InvokeAsync(identity, contextMenu: true, button);
+            await InvokeAsync(identity, contextMenu: true, button, e.GetPosition(button));
         };
         button.PreviewKeyDown += async (_, e) =>
         {
@@ -698,7 +698,8 @@ internal sealed partial class TrayPanelWindow : Window
         return darkSurface ? Brushes.WhiteSmoke : Brushes.DarkSlateGray;
     }
 
-    private async Task InvokeAsync(TrayIdentity identity, bool contextMenu = false, Button? source = null)
+    private async Task InvokeAsync(TrayIdentity identity, bool contextMenu = false, Button? source = null,
+        Point? rightClick = null)
     {
         if (_invoking || _closed || _loadingHiddenIcons) return;
         _invoking = true;
@@ -724,7 +725,10 @@ internal sealed partial class TrayPanelWindow : Window
                 var topLeft = source.PointToScreen(new Point(0, 0));
                 var bottomRight = source.PointToScreen(new Point(source.ActualWidth, source.ActualHeight));
                 anchor = new TrayMenuAnchor(new Rect(topLeft, bottomRight),
-                    PresentationSource.FromVisual(source)?.CompositionTarget?.TransformToDevice.M22 ?? 1, PreferMenuAbove);
+                    PresentationSource.FromVisual(source)?.CompositionTarget?.TransformToDevice.M22 ?? 1, PreferMenuAbove)
+                {
+                    RightClick = rightClick is { } point ? source.PointToScreen(point) : null
+                };
             }
             Task<string> InvokeIconAsync() =>
                 TrayReader.InvokeAsync(identity, contextMenu, _lifetime.Token, _activateApp, displayedEntry, anchor);
@@ -783,6 +787,7 @@ internal sealed partial class TrayPanelWindow : Window
             _actionMessage = result switch
             {
                 "invoked" or "context-opened" => null,
+                "invoke-pending" => "点击已发出，请稍候确认应用是否响应。",
                 "context-unconfirmed" => "未能确认应用菜单的位置。",
                 "action-in-progress" => "已有托盘操作正在处理。",
                 "taskbar-unavailable" => "Windows 任务栏暂不可用，可稍后重试。",

@@ -8,7 +8,10 @@ using Microsoft.Win32.SafeHandles;
 
 namespace BingLan.App.Tray;
 
-internal readonly record struct TrayMenuAnchor(Rect Bounds, double Scale, bool PreferAbove = false);
+internal readonly record struct TrayMenuAnchor(Rect Bounds, double Scale, bool PreferAbove = false)
+{
+    internal Point? RightClick { get; init; }
+}
 
 internal static class TrayContextMenuPlacement
 {
@@ -245,7 +248,8 @@ internal static class TrayContextMenuPlacement
                             && GetMonitorInfoW(monitor, ref screen)
                             && DockNativeMethods.GetForegroundWindow() == window && !stop.IsCancellationRequested
                             && Volatile.Read(ref _requestVersion) == version
-                            && IsObservationMenuPosition(anchor.Bounds, bounds.ToRect(), screen.WorkArea.ToRect(), anchor.Scale)
+                            && IsObservationMenuPosition(anchor.Bounds, bounds.ToRect(), screen.WorkArea.ToRect(),
+                                anchor.Scale, anchor.RightClick)
                             && TrayIconArtwork.IsCurrentGuidMenuObservation(owner)
                             && IsObservationWindow(window, owner.ObservationExecutablePath!)
                             && DockNativeMethods.GetForegroundWindow() == window && !stop.IsCancellationRequested
@@ -282,13 +286,27 @@ internal static class TrayContextMenuPlacement
             && (extendedStyle & WsExAppWindow) == 0;
     }
 
-    internal static bool IsObservationMenuPosition(Rect tile, Rect menu, Rect workArea, double scale)
+    internal static bool IsObservationMenuPosition(Rect tile, Rect menu, Rect workArea, double scale,
+        Point? sourcePoint = null)
     {
         if (tile.IsEmpty || tile.Width <= 0 || tile.Height <= 0 || !double.IsFinite(scale) || scale <= 0) return false;
-        // The verified Chrome popup includes a transparent shadow: at 150% its
-        // HWND corner is 8 physical pixels outside the tile. Allow at most 8 DIPs.
-        tile.Inflate(8 * scale, 8 * scale);
-        return IsNativeMenuPosition(tile, menu, workArea);
+        var tolerance = 8 * scale;
+        var nearby = tile;
+        nearby.Inflate(tolerance, tolerance);
+        if (IsNativeMenuPosition(nearby, menu, workArea)) return true;
+
+        // Only this verified, observation-only Chrome popup has the measured shadow:
+        // 24 DIPs on each side, 12 above and 36 below. Match its visible corner
+        // to the invocation point without moving the window or widening the tile.
+        var shadow = 24 * scale;
+        if (sourcePoint is not { } point || !tile.Contains(point) || !workArea.Contains(menu)
+            || menu.Width <= 2 * shadow || menu.Height <= 2 * shadow) return false;
+        menu.Inflate(-shadow, -shadow);
+        menu.Offset(0, -12 * scale);
+        var atPointer = new Rect(point, point);
+        atPointer.Inflate(tolerance, tolerance);
+        atPointer.Intersect(tile);
+        return IsNativeMenuPosition(atPointer, menu, workArea);
     }
 
     private static async Task<nint> WatchAsync(

@@ -2918,6 +2918,7 @@ static void TestTaskbarFullHide()
         ("NotificationCenterWindow", "ShellHost"),
         ("NotificationCenterWindow", "ShellExperienceHost"),
         ("TopLevelWindowForOverflowXamlIsland", "Explorer"),
+        ("NotifyIconOverflowWindow", "Explorer"),
         ("LauncherTipContextMenu", "Explorer")
     })
     {
@@ -2943,6 +2944,10 @@ static void TestTaskbarFullHide()
     {
         TaskbarFullHideRules.Classify("Progman", "explorer"),
         TaskbarFullHideRules.Classify("WorkerW", "explorer"),
+        TaskbarFullHideRules.Classify("TopLevelWindowForOverflowXamlIsland",
+            ShellSurfaceWindows.ClassifySystemMenu("TopLevelWindowForOverflowXamlIsland", "explorer", isPresented: false)),
+        TaskbarFullHideRules.Classify("NotifyIconOverflowWindow",
+            ShellSurfaceWindows.ClassifySystemMenu("NotifyIconOverflowWindow", "explorer", isPresented: false)),
         TaskbarFullHideRules.Classify(shellWindow,
             ShellSurfaceWindows.ClassifySystemMenu(shellWindow, "ShellExperienceHost", "新通知")),
         TaskbarFullHideRules.Classify(shellWindow,
@@ -2952,7 +2957,7 @@ static void TestTaskbarFullHide()
         Assert(!TaskbarFullHideRules.Decide(foreground, false, false, 0, false).Show
             && TaskbarFullHideRules.Decide(foreground, menu.PanelSession, false, 0, false)
                 == new TaskbarFullHideDecision(false, false, true),
-            "最小化后桌面或普通通知持有前台时，任务栏应保持隐藏或结束已打开的面板会话");
+            "桌面、已隐藏的托盘浮窗或普通通知持有前台时，任务栏应保持隐藏或结束已打开的面板会话");
     }
     Assert(TaskbarFullHideRules.Decide(app, false, true, 0, false).Show, "冰蓝调用期间临时显示");
     Assert(TaskbarFullHideRules.IsStillHidden(false, false, false, false)

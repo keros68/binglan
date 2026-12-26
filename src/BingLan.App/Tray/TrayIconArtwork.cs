@@ -507,7 +507,7 @@ internal static class TrayIconArtwork
         try
         {
             var snapshots = ReadSnapshots().Where(icon => TrayAppProfile.ForExecutable(icon.Path) == request.Profile).ToArray();
-            var located = LocateRegisteredIcons(snapshots, ReadRunningProcesses(snapshots), out _, requireComplete: true);
+            var located = LocateRegisteredIcons(snapshots, ReadRunningProcesses(snapshots), requireComplete: true);
             var sameInstallation = located.Count > 0 && located.All(icon =>
                 TrayAppProfile.SameInstallation(request.ExecutablePath, icon.Icon.Path));
             var buttons = new List<TrayPanelEntry>();
@@ -713,7 +713,8 @@ internal static class TrayIconArtwork
             // Overflow registrations may share the chevron's rectangle.
             var snapshots = ReadSnapshots();
             var running = ReadRunningProcesses(snapshots);
-            var locations = LocateRegisteredIcons(snapshots, running, out var processWindowTitlesByPath);
+            var locations = LocateRegisteredIcons(snapshots, running, out var processWindowTitlesByPath,
+                readTitles: entry.Source == "existing-overflow" && tooltip.Length != 0);
             var named = tooltip.Length == 0 ? [] : locations.Where(icon => icon.Icon.Tooltip == tooltip).ToArray();
             // Prefer direct taskbar bounds or cached overflow binding before tooltip matching so
             // multi-instance apps sharing one tooltip (e.g. dual WeChat) do not collide or cross-assign PIDs.
@@ -919,14 +920,15 @@ internal static class TrayIconArtwork
     }
 
     private static List<LocatedIcon> LocateRegisteredIcons(
-        IReadOnlyList<Snapshot> snapshots, Dictionary<uint, string> running) =>
-        LocateRegisteredIcons(snapshots, running, out _);
+        IReadOnlyList<Snapshot> snapshots, Dictionary<uint, string> running, bool requireComplete = false) =>
+        LocateRegisteredIcons(snapshots, running, out _, requireComplete, readTitles: false);
 
-    private static List<LocatedIcon> LocateRegisteredIcons(
+    internal static List<LocatedIcon> LocateRegisteredIcons(
         IReadOnlyList<Snapshot> snapshots,
         Dictionary<uint, string> running,
         out Dictionary<string, List<string>> processWindowTitlesByPath,
-        bool requireComplete = false)
+        bool requireComplete = false,
+        bool readTitles = true)
     {
         var locations = new List<LocatedIcon>();
         var windowTitlesByPath = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
@@ -934,11 +936,11 @@ internal static class TrayIconArtwork
         var dpi = SetThreadDpiAwarenessContext(-4); // UI Automation supplies physical screen coordinates.
         try
         {
-            void Locate(Snapshot icon, nint owner, uint processId)
+            void Locate(Snapshot icon, nint owner, uint processId, bool readTitle)
             {
                 if (ReadRegisteredBounds(owner, icon.Uid.GetValueOrDefault(), icon.IconGuid) is { } bounds)
                 {
-                    var ownerTitle = owner != 0
+                    var ownerTitle = readTitle && owner != 0
                         && !TrayArtworkMatchRules.IsMultiDocumentProcessName(Path.GetFileName(icon.Path))
                         ? ReadUsableWindowTitle(owner)
                         : "";
@@ -983,18 +985,21 @@ internal static class TrayIconArtwork
                 }
             }
 
-            void CheckOwner(nint window, bool collectWindowTitle)
+            void CheckOwner(nint window, bool topLevel)
             {
                 Native.GetWindowThreadProcessId(window, out var pid);
                 if (!running.TryGetValue(pid, out var path)) return;
-                if (collectWindowTitle) RecordProcessWindowTitle(path, window);
+                // GetWindowTextW sends synchronous WM_GETTEXT to our own windows.
+                // A worker's hidden window may not pump messages while resolving an icon.
+                var readTitle = readTitles && pid != Environment.ProcessId;
+                if (readTitle && topLevel) RecordProcessWindowTitle(path, window);
                 foreach (var icon in byPath[path])
-                    if (icon.IconGuid == Guid.Empty && icon.Uid.HasValue) Locate(icon, window, pid);
+                    if (icon.IconGuid == Guid.Empty && icon.Uid.HasValue) Locate(icon, window, pid, readTitle);
             }
-            var topLevelComplete = Native.EnumWindows((window, _) => { CheckOwner(window, collectWindowTitle: true); return true; }, 0);
+            var topLevelComplete = Native.EnumWindows((window, _) => { CheckOwner(window, topLevel: true); return true; }, 0);
             var messagesComplete = Native.VisitMessageWindows(window =>
             {
-                CheckOwner(window, collectWindowTitle: false);
+                CheckOwner(window, topLevel: false);
                 return true;
             });
             // Artwork may use partial metadata. Automatic activation needs an unambiguous owner.

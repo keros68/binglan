@@ -17,9 +17,11 @@ public static class ShellSurfaceWindows
 
     public static bool IsTaskbarPopup(string className) => IsTaskbarPopup(className.AsSpan());
 
+    public static bool IsTrayOverflow(ReadOnlySpan<char> className) =>
+        className is "TopLevelWindowForOverflowXamlIsland" or "NotifyIconOverflowWindow";
+
     public static bool IsTaskbarPopup(ReadOnlySpan<char> className) =>
-        className is "Xaml_WindowedPopupClass" or "TopLevelWindowForOverflowXamlIsland"
-            or "NotifyIconOverflowWindow" or "LauncherTipContextMenu";
+        className is "Xaml_WindowedPopupClass" or "LauncherTipContextMenu" || IsTrayOverflow(className);
 
     public static bool IsExplorer(string? processName) =>
         string.Equals(processName, "explorer", StringComparison.OrdinalIgnoreCase);
@@ -57,6 +59,8 @@ public static class ShellSurfaceWindows
         if (IsExplorer(processName))
         {
             if (IsTaskbar(className)) return SystemSurfaceKind.Taskbar;
+            // Explorer can leave focus on the invisible overflow after another window closes.
+            if (!isPresented && IsTrayOverflow(className)) return SystemSurfaceKind.PassiveShellWindow;
             if (IsTaskbarPopup(className)) return SystemSurfaceKind.TaskbarPopup;
         }
 

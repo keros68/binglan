@@ -251,7 +251,7 @@ internal sealed class TaskbarFullHideWindows
 
     internal static bool IsTrayOverflowForeground(nint foreground, uint explorerPid) =>
         foreground != 0 && explorerPid != 0 && PidOf(foreground) == explorerPid
-        && ShellSurfaceNativeMethods.ClassNameOf(foreground) == TrayOverflowClass;
+        && ShellSurfaceNativeMethods.ClassNameOf(foreground) == TrayOverflowClass && IsVisibleNonEmpty(foreground);
 
     internal static bool IsTrayContextMenuForeground(nint foreground, nint[] bars, uint explorerPid, nint overflowWindow = 0)
     {

@@ -463,6 +463,26 @@ internal static class TrayOverflowExperimentTests
             && !TrayContextMenuPlacement.IsObservationMenuPosition(Rect.Empty, observedPopup, observedWorkArea, 1.5)
             && !TrayContextMenuPlacement.IsObservationMenuPosition(observedTile, observedPopup, observedWorkArea, double.NaN),
             "观察路径必须拒绝超过阴影容差、仅遮挡图标、越屏、空锚点及无效缩放");
+        var bottomTile = new Rect(2096, 1283, 57, 57);
+        var bottomPopup = new Rect(1299, 578, 861, 787);
+        var bottomClick = new Point(2124, 1310);
+        Assert(TrayContextMenuPlacement.IsObservationMenuPosition(bottomTile, bottomPopup, observedWorkArea, 1.5, bottomClick)
+            && TrayContextMenuPlacement.IsObservationMenuPosition(bottomTile, bottomPopup, observedWorkArea, 1.5,
+                new Point(2130, 1310))
+            && TrayContextMenuPlacement.IsObservationMenuPosition(new Rect(439, 1283, 57, 57),
+                new Rect(419, 591, 862, 786), observedWorkArea, 1.5, new Point(455, 1324)),
+            "已核验的上弹菜单应按可见角点关联实际点击位置，覆盖图标两侧及非居中点击");
+        Assert(TrayContextMenuPlacement.IsObservationMenuPosition(new Rect(-1490, 865, 48, 48),
+                new Rect(-1500, 365, 680, 580), new Rect(-1920, 0, 1920, 1080), 1.25, new Point(-1470, 900)),
+            "副屏负坐标上的点击和菜单角点必须按所在屏缩放匹配");
+        Assert(!TrayContextMenuPlacement.IsObservationMenuPosition(bottomTile, bottomPopup, observedWorkArea, 1.5)
+            && !TrayContextMenuPlacement.IsObservationMenuPosition(bottomTile, bottomPopup, observedWorkArea, 1.5,
+                new Point(2144, 1310))
+            && !TrayContextMenuPlacement.IsObservationMenuPosition(new Rect(2130, 1283, 57, 57), bottomPopup,
+                observedWorkArea, 1.5, bottomClick)
+            && !TrayContextMenuPlacement.IsObservationMenuPosition(bottomTile, bottomPopup,
+                new Rect(0, 40, 2560, 1300), 1.5, bottomClick),
+            "没有落在图标内的匹配点击、弹窗偏移或阴影越界时不能扩大原有识别范围");
         var unverifiedCalls = 0;
         var unverifiedObservation = new TrayContextMenuOwner(0, 0,
             ObservationExecutablePath: @"C:\Apps\ChatGPT.exe", ObservationIconGuid: Guid.NewGuid());

@@ -197,12 +197,23 @@ internal static class ClassicTrayPanel
                     owner = new TrayContextMenuOwner(match.Owner, match.ProcessId);
                 RuntimeDiagnostics.RecordDetail("Tray", $"classic=true area={displayed.Source} menuOwner={owner is not null}");
                 ShellLauncher.AllowLaunchedForeground();
-                return TrayContextMenuPlacement.InvokeAsync(owner, anchor, Dispatch, token);
+                return InvokeMenuAsync(owner, anchor, Dispatch, token);
             }
             return stale;
         }
+        catch (ElementNotAvailableException) { return stale; }
         catch (Exception error) when (IsProviderFailure(error)) { return Task.FromResult("invoke-unavailable"); }
         finally { if (dpi != 0) TrayIconArtwork.SetThreadDpiAwarenessContext(dpi); }
+    }
+
+    // The menu task captures errors from its final button check. Await it outside the
+    // synchronous DPI scope so the original thread always restores its own context.
+    internal static async Task<string> InvokeMenuAsync(TrayContextMenuOwner? owner, TrayMenuAnchor? anchor,
+        Func<string> dispatch, CancellationToken token)
+    {
+        try { return await TrayContextMenuPlacement.InvokeAsync(owner, anchor, dispatch, token).ConfigureAwait(false); }
+        catch (ElementNotAvailableException) { return "element-unavailable"; }
+        catch (Exception error) when (IsProviderFailure(error)) { return "invoke-unavailable"; }
     }
 
     private static bool IsProviderFailure(Exception error) => error is ElementNotAvailableException
