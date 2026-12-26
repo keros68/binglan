@@ -17,6 +17,7 @@ Run("卡片让出任务栏与 Dock 占用的屏幕边缘", TestKeepOutOfReserved
 Run("拖动卡片在预留边停住、中心离屏时按最近的显示器约束且结果稳定", TestKeepDragOutOfReservedEdges);
 Run("组件拖动吸附与参考线", TestSnapRules);
 Run("窗口身份优先级", TestIdentityPriority);
+Run("Dock 使用进程注册图标时保留独立窗口分组和启动标识", TestProcessIconFallback);
 Run("同应用多窗口稳定分组", TestStableGrouping);
 Run("每屏 Dock 按窗口归属分组并共享固定项", TestMonitorWindowGrouping);
 Run("每屏 Dock 在移动、最小化与关闭快照之间不串屏", CompatibilityRegressionTests.MonitorTransitions);
@@ -1401,6 +1402,34 @@ static void TestTrayAppRevealRules()
     Assert(cooldown.TryAcquire(@"D:\App\QQ\QQ.exe"), "不同应用互不阻塞");
     now += DockLaunchCooldown.CooldownMs;
     Assert(cooldown.TryAcquire(@"D:\App\Weixin\Weixin.exe"), "冷却期结束后应重新放行");
+}
+
+static void TestProcessIconFallback()
+{
+    const string windowId = "OpenAI.Skydive.session";
+    const string registeredId = "OpenAI.Codex_2p2nqsd0c76g0!Skydive";
+    const string appId = "OpenAI.Codex_2p2nqsd0c76g0!App";
+    var child = Window(41, 301, "Skydive", windowId, @"C:\Program Files\WindowsApps\Sample\Skydive.exe")
+        with { ProcessAppUserModelId = registeredId };
+    var main = Window(42, 302, "ChatGPT", appId, @"C:\Program Files\WindowsApps\Sample\ChatGPT.exe")
+        with { ProcessAppUserModelId = appId };
+    var items = DockItemComposer.Compose([], WindowGrouping.Group([child, main]));
+    var separate = items.Single(item => item.Key == "aumid:" + windowId);
+    Assert(items.Count == 2 && separate.FallbackIconAppUserModelId == registeredId
+        && items.Single(item => item.Key == "aumid:" + appId).FallbackIconAppUserModelId is null,
+        "独立窗口可使用对应的进程图标，主应用相同标识不重复解析");
+    var pin = DockPinRules.CreateFromGroup(separate.Group!, separate.DisplayName)!;
+    Assert(pin.AppUserModelId == windowId && pin.ExecutablePath == child.ExecutablePath,
+        "图标来源不能影响固定项的启动目标");
+    var second = child with { Handle = 43, ProcessId = 303 };
+    DockItem Together(TrackedWindow other) =>
+        DockItemComposer.Compose([pin], WindowGrouping.Group([child, other])).Single();
+    Assert(Together(second).FallbackIconAppUserModelId == registeredId
+        && Together(second with { ProcessAppUserModelId = appId }).FallbackIconAppUserModelId is null
+        && Together(second with { ProcessAppUserModelId = null }).FallbackIconAppUserModelId is null,
+        "同一组内进程登记不一致或缺失时不能借用其他窗口的图标");
+    Assert(DockItemComposer.Compose([pin], []).Single().FallbackIconAppUserModelId is null,
+        "关闭应用后不保留运行时图标来源");
 }
 
 static void TestUntitledWindowDisplayName()

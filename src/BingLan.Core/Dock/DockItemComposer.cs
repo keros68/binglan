@@ -24,6 +24,24 @@ public sealed record DockItem(
     public bool IsPinned => Pinned is not null;
     public bool IsRunning => Group is not null || IsRunningInBackground || TrayApp is not null;
     public DockPinnedApp? LaunchTarget => Pinned ?? TrayApp;
+
+    // Only use a shared process registration for artwork. Window grouping and activation
+    // keep their own ID, even when it has no entry in the Windows apps folder.
+    public string? FallbackIconAppUserModelId
+    {
+        get
+        {
+            if (Group?.Windows is not { Count: > 0 } windows
+                || windows[0].ProcessAppUserModelId is not { Length: > 0 } id
+                || id.Equals(LaunchTarget?.AppUserModelId ?? windows[0].AppUserModelId, StringComparison.OrdinalIgnoreCase))
+                return null;
+
+            for (var i = 1; i < windows.Count; i++)
+                if (!id.Equals(windows[i].ProcessAppUserModelId, StringComparison.OrdinalIgnoreCase)) return null;
+            return id;
+        }
+    }
+
     public string RunningOrderKey
     {
         get

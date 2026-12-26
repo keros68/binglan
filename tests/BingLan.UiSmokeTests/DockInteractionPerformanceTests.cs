@@ -131,6 +131,7 @@ internal static class DockInteractionPerformanceTests
         until(() => Volatile.Read(ref scans) == 2, "缓存到期后应启动第二次后台扫描");
 
         TestVisualCachePinTransitions();
+        TestProcessIconCache();
         TestUnpinnedTrayScan(until);
     }
 
@@ -153,6 +154,26 @@ internal static class DockInteractionPerformanceTests
         runtime.GetBackgroundPins([]);
         until(() => changes == 2, "微信退出也应通知没有固定项的 Dock");
         Check(runtime.RunningTrayExecutables.Count == 0 && scans == 2, "退出后清除托盘项");
+    }
+
+    private static void TestProcessIconCache()
+    {
+        const string id = "Example.Session";
+        const string package = "Example.Package_1234567890123!Child";
+        var pin = new DockPinnedApp { AppUserModelId = id, DisplayName = "Child" };
+        var child = new TrackedWindow(71, 710, "Child", id, null, false, false)
+            { ProcessAppUserModelId = package };
+        var runtime = new DockRuntime(resolveVisual: item => new DockAppVisual(null, item.FallbackIconAppUserModelId));
+        var closed = DockItemComposer.Compose([pin], []).Single();
+        var running = DockItemComposer.Compose([pin], WindowGrouping.Group([child])).Single();
+        var before = runtime.ResolveVisualAsync(closed);
+        var after = runtime.ResolveVisualAsync(running);
+        Check(closed.Key == running.Key && before.GetAwaiter().GetResult().DisplayName is null
+            && after.GetAwaiter().GetResult().DisplayName == package,
+            "固定项启动后同一个键应重新解析进程注册图标");
+        Check(ReferenceEquals(after, runtime.ResolveVisualAsync(running))
+            && runtime.ResolveVisualAsync(closed).GetAwaiter().GetResult().DisplayName is null,
+            "多屏共享同一份图标，窗口退出后清掉进程来源");
     }
 
     private static void TestVisualCachePinTransitions()

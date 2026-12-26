@@ -46,6 +46,14 @@ internal static class DockAppResolver
             }
         }
 
+        // Runtime window IDs may have no AppsFolder entry. The process registration
+        // supplies artwork without changing the name or identity of this window group.
+        if (item.FallbackIconAppUserModelId is { } registeredId
+            && FromAppsFolder(registeredId).Icon is { } registeredIcon)
+        {
+            return new DockAppVisual(registeredIcon, null);
+        }
+
         var executablePath = item.LaunchTarget?.ExecutablePath
             ?? item.Group?.Windows
                 .Select(window => window.ExecutablePath)

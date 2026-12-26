@@ -5,11 +5,12 @@ using System.Collections.Frozen;
 namespace BingLan.App.Dock;
 
 internal readonly record struct DockVisualPinState(
-    bool IsPinned, string? ExecutablePath, string? AppUserModelId, string? TargetPath, string? IconFile)
+    bool IsPinned, string? ExecutablePath, string? AppUserModelId, string? TargetPath, string? IconFile,
+    string? FallbackIconAppUserModelId)
 {
-    internal static DockVisualPinState Of(DockItem item) => item.Pinned is { } pin
-        ? new(true, pin.ExecutablePath, pin.AppUserModelId, pin.TargetPath, pin.IconFile)
-        : default;
+    internal static DockVisualPinState Of(DockItem item) =>
+        new(item.IsPinned, item.Pinned?.ExecutablePath, item.Pinned?.AppUserModelId,
+            item.Pinned?.TargetPath, item.Pinned?.IconFile, item.FallbackIconAppUserModelId);
 
     internal DockPinnedApp? CreatePinSnapshot() => IsPinned
         ? new DockPinnedApp

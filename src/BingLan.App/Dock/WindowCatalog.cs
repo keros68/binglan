@@ -109,6 +109,7 @@ internal sealed class WindowCatalog
                         || GetRootOwnerOrSelf(window) == foregroundRootOwner,
                     NativeMethods.IsIconic(window))
                 {
+                    ProcessAppUserModelId = identity.AppUserModelId,
                     // MonitorFromWindow uses the pre-minimize rectangle for minimized windows.
                     MonitorHandle = includeMonitors
                         ? DockNativeMethods.MonitorFromWindow(window, DockNativeMethods.MonitorDefaultToNearest)

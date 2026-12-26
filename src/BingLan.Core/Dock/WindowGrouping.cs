@@ -13,6 +13,9 @@ public sealed record TrackedWindow(
 {
     // Valid for this snapshot only. Screen preferences use the persistent display identity.
     public nint MonitorHandle { get; init; }
+
+    // A window can override its package's registered ID to form an independent taskbar group.
+    public string? ProcessAppUserModelId { get; init; }
 }
 
 public sealed record WindowGroup(
