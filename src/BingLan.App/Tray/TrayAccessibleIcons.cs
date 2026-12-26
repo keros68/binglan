@@ -2,6 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 using System.Windows;
 using Accessibility;
+using BingLan.App.Interop;
 using BingLan.Core.TopBar;
 using Microsoft.Win32.SafeHandles;
 
@@ -178,16 +179,8 @@ internal static class TrayAccessibleIcons
             if (!TrayAccessibleFilterRules.MatchesSameSlot(ToIconBounds(slot), new TrayIconBounds(x, y, w, h))
                 || Native.GetWindowThreadProcessId(toolbar, out pid) == 0 || pid != explorerPid) return stale;
             token.ThrowIfCancellationRequested();
-            var issued = false;
-            var delivered = Interop.DockNativeMethods.RequestToolbarClick(toolbar, explorerPid,
-                (int)point.X, (int)point.Y, contextMenu, () =>
-                {
-                    markIssued?.Invoke();
-                    issued = true;
-                });
-            if (!issued) return "invoke-unavailable";
-            if (contextMenu) return delivered ? "context-requested" : "context-unconfirmed";
-            return delivered ? "invoked" : "invoke-pending";
+            return ClassicClickResult(DockNativeMethods.RequestToolbarClick(toolbar, explorerPid,
+                (int)point.X, (int)point.Y, contextMenu, markIssued), contextMenu);
         }
         finally
         {
@@ -195,6 +188,16 @@ internal static class TrayAccessibleIcons
             Marshal.ReleaseComObject(client);
         }
     }
+
+    // A menu still needs independent confirmation from TrayContextMenuPlacement when
+    // the app is processing the release. A slow press alone cannot open that menu.
+    internal static string ClassicClickResult(ToolbarClickResult result, bool contextMenu) => result switch
+    {
+        ToolbarClickResult.Unavailable => "invoke-unavailable",
+        ToolbarClickResult.PressPending => contextMenu ? "context-unconfirmed" : "invoke-pending",
+        ToolbarClickResult.ReleasePending => contextMenu ? "context-requested" : "invoke-pending",
+        _ => contextMenu ? "context-requested" : "invoked"
+    };
 
     private static bool TryOpenClient(nint tray, uint explorerPid,
         [NotNullWhen(true)] out IAccessible? client, out nint inputSite)

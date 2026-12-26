@@ -15,6 +15,13 @@ internal static class ClassicTrayClickTests
     internal static void Run()
     {
         MenuOwnerMustHaveAnExclusiveSlot();
+        Check(TrayAccessibleIcons.ClassicClickResult(ToolbarClickResult.ReleasePending, true) == "context-requested"
+            && TrayAccessibleIcons.ClassicClickResult(ToolbarClickResult.PressPending, true) == "context-unconfirmed",
+            "右键松开后应用可能正在同步显示菜单，应继续观察菜单。仅发出按下时不能确认菜单");
+        Check(TrayAccessibleIcons.ClassicClickResult(ToolbarClickResult.ReleasePending, false) == "invoke-pending"
+            && TrayAccessibleIcons.ClassicClickResult(ToolbarClickResult.PressPending, false) == "invoke-pending"
+            && TrayAccessibleIcons.ClassicClickResult(ToolbarClickResult.Unavailable, false) == "invoke-unavailable",
+            "已发出的左键事件即使超时也不能当作尚未发送的操作重试");
         var events = new List<uint>();
         var commands = new List<int>();
         var menus = new List<int>();

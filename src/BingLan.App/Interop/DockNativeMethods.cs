@@ -3,6 +3,8 @@ using System.Text;
 
 namespace BingLan.App.Interop;
 
+internal enum ToolbarClickResult { Unavailable, PressPending, ReleasePending, Delivered }
+
 internal static partial class DockNativeMethods
 {
     internal const long WsExNoActivate = 0x08000000L;
@@ -325,7 +327,7 @@ internal static partial class DockNativeMethods
 
     // A toolbar's MSAA default action may move the physical cursor. Keep both messages
     // on the verified control, even if its parent is hidden or on a negative-origin monitor.
-    internal static bool RequestToolbarClick(nint toolbar, uint processId, int screenX, int screenY,
+    internal static ToolbarClickResult RequestToolbarClick(nint toolbar, uint processId, int screenX, int screenY,
         bool contextMenu, Action? markIssued)
     {
         const uint wmLeftDown = 0x0201, wmLeftUp = 0x0202, wmRightDown = 0x0204, wmRightUp = 0x0205;
@@ -336,20 +338,24 @@ internal static partial class DockNativeMethods
         if (thread == 0 || owner != processId || !IsWindowEnabled(toolbar) || !IsWindowEnabled(GetAncestor(toolbar, GaRoot))
             || !ScreenToClient(toolbar, ref point) || !GetClientRect(toolbar, out var client)
             || !client.ContainsPoint(point.X, point.Y) || point.X > short.MaxValue || point.Y > short.MaxValue)
-            return false;
+            return ToolbarClickResult.Unavailable;
         var location = point.X | (point.Y << 16);
         bool SameToolbar() => NativeMethods.GetWindowThreadProcessId(toolbar, out var pid) == thread && pid == processId
             && ReadClassName(toolbar, stackalloc char[32]).SequenceEqual("ToolbarWindow32");
         bool Send(uint message, int keys) => SendMessageTimeoutW(toolbar, message, keys, location,
             SmtoAbortIfHung | smtoErrorOnExit, 500, out _) != 0;
-        if (!SameToolbar()) return false;
+        if (!SameToolbar()) return ToolbarClickResult.Unavailable;
         markIssued?.Invoke();
-        // Finish an issued press even when the panel closes on focus transfer. Never replay
-        // a timed-out click. Cancel any capture the control may have taken instead.
-        if (Send(contextMenu ? wmRightDown : wmLeftDown, contextMenu ? mkRightButton : mkLeftButton)
-            && SameToolbar() && Send(contextMenu ? wmRightUp : wmLeftUp, 0)) return true;
-        if (SameToolbar()) PostMessageW(toolbar, wmCancelMode, 0, 0);
-        return false;
+        if (!Send(contextMenu ? wmRightDown : wmLeftDown, contextMenu ? mkRightButton : mkLeftButton))
+        {
+            if (SameToolbar()) PostMessageW(toolbar, wmCancelMode, 0, 0);
+            return ToolbarClickResult.PressPending;
+        }
+        // Always finish the press after a focus transfer. A synchronous popup may hold
+        // the release handler until dismissal, so never cancel or replay that request.
+        if (!SameToolbar()) return ToolbarClickResult.PressPending;
+        return Send(contextMenu ? wmRightUp : wmLeftUp, 0)
+            ? ToolbarClickResult.Delivered : ToolbarClickResult.ReleasePending;
     }
 
     [DllImport("user32.dll", EntryPoint = "GetClassLongPtrW")]
