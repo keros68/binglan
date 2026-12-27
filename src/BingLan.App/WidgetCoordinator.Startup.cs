@@ -91,6 +91,7 @@ public sealed partial class WidgetCoordinator
         _fullScreenWatcher.Start();
         _edgeDock.ApplyAll();
         _desktopSurfaceWatcher.Changed += OnDesktopSurfaceChanged;
+        _desktopSurfaceWatcher.CardOrderInvalidated += () => WidgetWindowBase.RestoreRestingOrder(_windows);
         _desktopSurfaceWatcher.Start();
         _taskbarMinimizeFocusGuard.Start();
         SyncGlobalHotkeys();

@@ -19,7 +19,10 @@ internal sealed class DesktopSurfaceWatcher : IDisposable
     private const long MaxBurstDebounceMs = 200;
     private const int ObjidWindow = 0;
 
-    private readonly Func<IReadOnlyList<nint>> _cardHandles;
+    private readonly Action<HashSet<nint>, HashSet<nint>?> _collectHandles;
+    private readonly HashSet<nint> _restingCards = [];
+    private readonly HashSet<nint> _protectedSurfaces = [];
+    private nint[]? _desktopBand;
     private readonly Dispatcher _dispatcher;
     private readonly BackgroundWinEventPump _pump;
     private readonly List<BackgroundWinEventPump.WinEventSubscription> _subscriptions = [];
@@ -46,10 +49,10 @@ internal sealed class DesktopSurfaceWatcher : IDisposable
     private bool _disposed;
 
     internal DesktopSurfaceWatcher(
-        Func<IReadOnlyList<nint>> cardHandles,
+        Action<HashSet<nint>, HashSet<nint>?> collectHandles,
         BackgroundWinEventPump? pump = null)
     {
-        _cardHandles = cardHandles;
+        _collectHandles = collectHandles;
         _pump = pump ?? BackgroundWinEventPump.Shared;
         var dispatcher = Dispatcher.CurrentDispatcher;
         _dispatcher = dispatcher;
@@ -78,6 +81,9 @@ internal sealed class DesktopSurfaceWatcher : IDisposable
     /// and Explorer raised the desktop surface above a monitored window.
     /// </summary>
     internal event Action? Changed;
+
+    // A reordering alone must not end a peek or change the state of the bars.
+    internal event Action? CardOrderInvalidated;
 
     internal bool IsDesktopShown { get; private set; }
 
@@ -110,6 +116,12 @@ internal sealed class DesktopSurfaceWatcher : IDisposable
             DockNativeMethods.EventObjectCloaked,
             DockNativeMethods.EventObjectUncloaked,
             static e => BackgroundWinEventPump.IsTopLevelWindowEvent(e));
+        // A top-level application can move below the cards without taking focus.
+        // Keep SHOW/HIDE process-scoped in normal mode. Only root reorders pass here.
+        Hook(
+            DockNativeMethods.EventObjectReorder,
+            DockNativeMethods.EventObjectReorder,
+            ShouldForwardReorder);
         _ = FindDesktopSurfaceWindow(out var shellProcess);
         RefreshShellShowHook(shellProcess);
         ScheduleCheck();
@@ -317,26 +329,29 @@ internal sealed class DesktopSurfaceWatcher : IDisposable
         }
     }
 
-    internal static bool ShouldForwardShellObjectEvent(in WinEventMessage message)
+    internal bool ShouldForwardReorder(WinEventMessage message)
     {
-        if (message.ChildId != 0)
+        if (message.ChildId != 0 || (message.Window != 0 && message.Window != DockNativeMethods.GetDesktopWindow()))
         {
             return false;
         }
-        if (message.EventType == DockNativeMethods.EventObjectReorder)
+        // The root event doesn't identify the moved window. Compare only the links
+        // from the wallpaper to the highest resting card, on the WinEvent thread.
+        // Foreground, restore and uncloak events bypass this filter (order can stay put).
+        var band = Volatile.Read(ref _desktopBand);
+        if (band is null) return true;
+        for (var i = 1; i < band.Length; i++)
         {
-            return message.Window == 0 || message.Window == DockNativeMethods.GetDesktopWindow();
+            if (NativeMethods.GetWindow(band[i - 1], NativeMethods.GwHwndPrev) != band[i]) return true;
         }
-        return BackgroundWinEventPump.IsTopLevelWindowEvent(message);
+        return false;
     }
+
+    internal static bool ShouldForwardShellObjectEvent(in WinEventMessage message) =>
+        BackgroundWinEventPump.IsTopLevelWindowEvent(message);
 
     internal static bool ShouldForwardRaisedObjectEvent(in WinEventMessage message, uint shellProcessId)
     {
-        if (message.EventType == DockNativeMethods.EventObjectReorder)
-        {
-            // A window can move above the desktop with SWP_NOACTIVATE and no show event.
-            return ShouldForwardShellObjectEvent(message);
-        }
         if (message.EventType != DockNativeMethods.EventObjectShow
             || !BackgroundWinEventPump.IsTopLevelWindowEvent(message))
         {
@@ -428,11 +443,10 @@ internal sealed class DesktopSurfaceWatcher : IDisposable
         _shellShowHook?.Dispose();
         _shellShowHook = null;
         Volatile.Write(ref _shellProcessId, shellProcessId);
-        // Scope EVENT_OBJECT_SHOW..EVENT_OBJECT_REORDER strictly to Explorer in normal mode
-        // so high-frequency non-Explorer UIA show bursts (e.g. Task Manager) never reach us.
+        // Keep high-frequency non-Explorer UIA show bursts off the normal path.
         var subscription = _pump.Subscribe(
             DockNativeMethods.EventObjectShow,
-            DockNativeMethods.EventObjectReorder,
+            DockNativeMethods.EventObjectHide,
             static message => ShouldForwardShellObjectEvent(message),
             ForwardBackgroundEvent,
             processId: shellProcessId,
@@ -461,11 +475,10 @@ internal sealed class DesktopSurfaceWatcher : IDisposable
             return;
         }
 
-        // While raised, also watch top-level Z-order changes initiated outside Explorer.
-        // ForwardBackgroundEvent coalesces these notifications with the shell reorders.
+        // Top-level reorders are covered in both states by the root subscription.
         var subscription = _pump.Subscribe(
             DockNativeMethods.EventObjectShow,
-            DockNativeMethods.EventObjectReorder,
+            DockNativeMethods.EventObjectShow,
             message => ShouldForwardRaisedObjectEvent(message, Volatile.Read(ref _shellProcessId)),
             ForwardBackgroundEvent);
         if (subscription.IsActive)
@@ -580,7 +593,7 @@ internal sealed class DesktopSurfaceWatcher : IDisposable
                 return;
             }
             EvaluateImmediate();
-            if (IsDesktopShown)
+            if (IsDesktopShown || _desktopBand is null)
             {
                 ScheduleCheck();
             }
@@ -699,6 +712,11 @@ internal sealed class DesktopSurfaceWatcher : IDisposable
             }
             return;
         }
+        if (eventType == DockNativeMethods.EventSystemMinimizeEnd)
+        {
+            // A non-activating restore may retain the minimized window's bottom slot.
+            EvaluateImmediate();
+        }
         if (eventType == DockNativeMethods.EventSystemMinimizeStart)
         {
             if (!IsDesktopShown)
@@ -750,96 +768,12 @@ internal sealed class DesktopSurfaceWatcher : IDisposable
             || (TransientForegroundResolver.TryResolveBackingWindow(foreground, 0, out var backing)
                 && IsApplicationWindowBlocking(backing.Handle, shellProcess))
             || IsApplicationWindowBlocking(_restoringWindow, shellProcess, isRestoring: true);
-        var blockers = 0;
-        var surfaces = _cardHandles()
-            .Where(handle => handle != 0
-                && DockNativeMethods.IsWindow(handle)
-                && NativeMethods.IsWindowVisible(handle)
-                && !NativeMethods.IsIconic(handle))
-            .ToHashSet();
-        var surfacesAbove = 0;
-        var reachedDesktop = false;
-        if (found && !hasActiveApplication)
-        {
-            NativeMethods.EnumWindows((window, _) =>
-            {
-                if (window == desktopSurface)
-                {
-                    reachedDesktop = true;
-                    return false;
-                }
-                if (!NativeMethods.IsWindowVisible(window) || NativeMethods.IsIconic(window))
-                {
-                    return true;
-                }
-                if (surfaces.Contains(window))
-                {
-                    surfacesAbove++;
-                    return true;
-                }
-                if (NativeMethods.IsWindowCloaked(window))
-                {
-                    return true;
-                }
-                var exStyle = NativeMethods.GetExStyleOf(window);
-                if ((exStyle & NativeMethods.WsExTopmost) != 0)
-                {
-                    return true;
-                }
-
-                var isAppWindow = (exStyle & NativeMethods.WsExAppWindow) != 0;
-                var isToolWindow = (exStyle & NativeMethods.WsExToolWindow) != 0;
-                var isNoActivate = (exStyle & NativeMethods.WsExNoActivate) != 0;
-                var isLayeredClickThrough = (exStyle & NativeMethods.WsExLayered) != 0
-                    && (exStyle & NativeMethods.WsExTransparent) != 0;
-                var isDisabled = !DockNativeMethods.IsWindowEnabled(window);
-                var width = 100;
-                var height = 100;
-                var hasTitle = true;
-                if (!isAppWindow && !isToolWindow && !isNoActivate)
-                {
-                    if (DockNativeMethods.GetWindowRect(window, out var rect))
-                    {
-                        width = rect.Right - rect.Left;
-                        height = rect.Bottom - rect.Top;
-                    }
-                    else
-                    {
-                        width = 0;
-                        height = 0;
-                    }
-
-                    if (isDisabled)
-                    {
-                        hasTitle = DockNativeMethods.GetWindowTextLengthW(window) > 0;
-                    }
-                }
-
-                NativeMethods.GetWindowThreadProcessId(window, out var process);
-                var isShellWindow = shellProcess != 0 && process == shellProcess;
-                var className = ClassNameOf(window);
-                if (DesktopSurfaceRules.CountsAsOrdinaryBlocker(
-                        isShellWindow,
-                        className,
-                        isAppWindow,
-                        isToolWindow,
-                        isNoActivate,
-                        isCloaked: false,
-                        isMinimized: false,
-                        isLayeredClickThrough,
-                        isDisabled,
-                        hasTitle,
-                        width,
-                        height))
-                {
-                    blockers++;
-                }
-                // A few are enough to prove ordinary windows are still around.
-                return blockers < 3;
-            }, 0);
-        }
+        CollectHandles(includeProtectedSurfaces: !hasActiveApplication || RuntimeDiagnostics.IsDetailedRecordingEnabled);
+        var (blockers, surfacesAbove, reachedDesktop) = found && !hasActiveApplication
+            ? CountWindowsAboveDesktop(desktopSurface, shellProcess)
+            : (0, 0, false);
         var shown = DesktopSurfaceRules.IsDesktopShown(found, blockers, hasActiveApplication);
-        var covered = surfacesAbove < surfaces.Count;
+        var covered = surfacesAbove < _protectedSurfaces.Count;
         var topmost = shown && NativeMethods.IsTopmostWindow(desktopSurface);
         if (RuntimeDiagnostics.IsDetailedRecordingEnabled)
         {
@@ -862,12 +796,194 @@ internal sealed class DesktopSurfaceWatcher : IDisposable
                     _ => "other"
                 };
                 // A foreground app skips enumeration; three blockers can also end it early.
-                var counts = FormatDesktopCounts(reachedDesktop, blockers, surfacesAbove, surfaces.Count);
+                var counts = FormatDesktopCounts(reachedDesktop, blockers, surfacesAbove, _protectedSurfaces.Count);
                 RuntimeDiagnostics.RecordDetail("Desktop.State",
                     $"surface={surface} shown={shown} topmost={topmost} activeApplication={hasActiveApplication} {counts} action={DesktopSurfaceRules.ActionFor(IsDesktopShown, shown, covered || IsTopmostLayerRequired != topmost)}");
             }
         }
+        if (shown || IsDesktopShown)
+        {
+            Volatile.Write(ref _desktopBand, null);
+        }
+        else if (HasApplicationBelowCard(desktopSurface, shellProcess, foreground))
+        {
+            CardOrderInvalidated?.Invoke();
+        }
         UpdateDesktopState(shown, anySurfaceCovered: covered, topmostLayerRequired: topmost);
+    }
+
+    private (int Blockers, int SurfacesAbove, bool ReachedDesktop) CountWindowsAboveDesktop(
+        nint desktopSurface, uint shellProcess)
+    {
+        var blockers = 0;
+        var surfacesAbove = 0;
+        var reachedDesktop = false;
+        NativeMethods.EnumWindows((window, _) =>
+        {
+            if (window == desktopSurface)
+            {
+                reachedDesktop = true;
+                return false;
+            }
+            if (!NativeMethods.IsWindowVisible(window) || NativeMethods.IsIconic(window))
+            {
+                return true;
+            }
+            if (_protectedSurfaces.Contains(window))
+            {
+                surfacesAbove++;
+                return true;
+            }
+            if (IsOrdinaryBlocker(window, shellProcess))
+            {
+                blockers++;
+            }
+            // A few are enough to prove ordinary windows are still around.
+            return blockers < 3;
+        }, 0);
+        return (blockers, surfacesAbove, reachedDesktop);
+    }
+
+    private void CollectHandles(bool includeProtectedSurfaces)
+    {
+        _restingCards.Clear();
+        _protectedSurfaces.Clear();
+        _collectHandles(_restingCards, includeProtectedSurfaces ? _protectedSurfaces : null);
+        _protectedSurfaces.RemoveWhere(static handle => handle == 0
+            || !DockNativeMethods.IsWindow(handle)
+            || !NativeMethods.IsWindowVisible(handle)
+            || NativeMethods.IsIconic(handle));
+    }
+
+    // Walk upward only through the desktop band. Stop at the last resting card.
+    // A live Z-order can change during the walk, so bound the extra hops through
+    // IME helpers and minimized windows even if a card closes mid-scan.
+    private bool HasApplicationBelowCard(nint desktop, uint shellProcess, nint foreground)
+    {
+        if (desktop == 0 || NativeMethods.IsTopmostWindow(desktop))
+        {
+            Volatile.Write(ref _desktopBand, null);
+            return false;
+        }
+        if (_restingCards.Count == 0)
+        {
+            // Remember the wallpaper's neighbour even when only the bars are shown.
+            // A newly shown card takes the bottom slot and invalidates this pair.
+            var above = NativeMethods.GetWindow(desktop, NativeMethods.GwHwndPrev);
+            if (_desktopBand is not [var previousDesktop, var previousAbove]
+                || previousDesktop != desktop || previousAbove != above)
+                Volatile.Write(ref _desktopBand, [desktop, above]);
+            return false;
+        }
+        Span<nint> band = stackalloc nint[257];
+        band[0] = desktop;
+        var count = 1;
+        var applicationSeen = false;
+        for (var window = NativeMethods.GetWindow(desktop, NativeMethods.GwHwndPrev);
+            window != 0 && count < band.Length;
+            window = NativeMethods.GetWindow(window, NativeMethods.GwHwndPrev))
+        {
+            band[count++] = window;
+            if (_restingCards.Remove(window))
+            {
+                if (applicationSeen)
+                {
+                    Volatile.Write(ref _desktopBand, null);
+                    return true;
+                }
+                if (_restingCards.Count == 0)
+                {
+                    if (!band[..count].SequenceEqual(_desktopBand))
+                        Volatile.Write(ref _desktopBand, band[..count].ToArray());
+                    return false;
+                }
+            }
+            else if (!applicationSeen && !NativeMethods.IsIconic(window))
+            {
+                // Some apps choose their slot before showing the main frame. A late
+                // non-activating show can retain it without another root reorder.
+                var visible = NativeMethods.IsWindowVisible(window);
+                applicationSeen = IsOrdinaryBlocker(window, shellProcess, requireAppFrame: !visible)
+                    || (visible && window == foreground && IsApplicationWindowBlocking(window, shellProcess));
+            }
+        }
+        Volatile.Write(ref _desktopBand, null);
+        return false;
+    }
+
+    private static bool HasApplicationFrame(nint window, long exStyle)
+    {
+        const long appFrame = NativeMethods.WsCaption | NativeMethods.WsThickFrame;
+        return (exStyle & NativeMethods.WsExAppWindow) != 0
+            || ((exStyle & NativeMethods.WsExToolWindow) == 0
+                && ((long)NativeMethods.GetWindowLongPtr(window, NativeMethods.GwlStyle) & appFrame) == appFrame);
+    }
+
+    private static bool IsOrdinaryBlocker(nint window, uint shellProcess, bool requireAppFrame = false)
+    {
+        NativeMethods.GetWindowThreadProcessId(window, out var process);
+        // WPF gives taskbar-hidden tools an invisible owner with a full frame.
+        // Other desktop tools can have the same arrangement as our own cards.
+        if (requireAppFrame && process == CurrentProcessId) return false;
+        var exStyle = NativeMethods.GetExStyleOf(window);
+        if ((exStyle & NativeMethods.WsExTopmost) != 0 || (requireAppFrame && !HasApplicationFrame(window, exStyle)))
+        {
+            return false;
+        }
+        if (requireAppFrame)
+        {
+            var above = NativeMethods.GetWindow(window, NativeMethods.GwHwndPrev);
+            if (above != 0 && NativeMethods.GetWindow(above, NativeMethods.GwOwner) == window)
+                return false;
+        }
+
+        var isAppWindow = (exStyle & NativeMethods.WsExAppWindow) != 0;
+        var isToolWindow = (exStyle & NativeMethods.WsExToolWindow) != 0;
+        var isNoActivate = (exStyle & NativeMethods.WsExNoActivate) != 0;
+        if ((!isAppWindow && (isToolWindow || isNoActivate)) || NativeMethods.IsWindowCloaked(window))
+        {
+            return false;
+        }
+        var isLayeredClickThrough = (exStyle & NativeMethods.WsExLayered) != 0
+            && (exStyle & NativeMethods.WsExTransparent) != 0;
+        var isDisabled = !DockNativeMethods.IsWindowEnabled(window);
+        var width = 100;
+        var height = 100;
+        var hasTitle = true;
+        if (!isAppWindow)
+        {
+            if (DockNativeMethods.GetWindowRect(window, out var rect))
+            {
+                width = rect.Right - rect.Left;
+                height = rect.Bottom - rect.Top;
+            }
+            else
+            {
+                width = 0;
+                height = 0;
+            }
+
+            if (isDisabled)
+            {
+                hasTitle = DockNativeMethods.GetWindowTextLengthW(window) > 0;
+            }
+        }
+
+        var isShellWindow = shellProcess != 0 && process == shellProcess;
+        var className = isShellWindow ? ClassNameOf(window) : string.Empty;
+        return DesktopSurfaceRules.CountsAsOrdinaryBlocker(
+            isShellWindow,
+            className,
+            isAppWindow,
+            isToolWindow,
+            isNoActivate,
+            isCloaked: false,
+            isMinimized: false,
+            isLayeredClickThrough,
+            isDisabled,
+            hasTitle,
+            width,
+            height);
     }
 
     internal static string FormatDesktopCounts(bool reachedDesktop, int blockers, int above, int total) =>
@@ -922,9 +1038,8 @@ internal sealed class DesktopSurfaceWatcher : IDisposable
             return;
         }
         var desktop = FindDesktopSurfaceWindow(out _);
-        var surfaces = _cardHandles().Where(handle => handle != 0
-                && DockNativeMethods.IsWindow(handle) && NativeMethods.IsWindowVisible(handle)
-                && !NativeMethods.IsIconic(handle)).ToHashSet();
+        CollectHandles(includeProtectedSurfaces: true);
+        var surfaces = _protectedSurfaces;
         var above = 0;
         var reachedDesktop = false;
         if (desktop != 0)
@@ -965,21 +1080,13 @@ internal sealed class DesktopSurfaceWatcher : IDisposable
 
         var exStyle = NativeMethods.GetExStyleOf(window);
         var isTopmost = (exStyle & NativeMethods.WsExTopmost) != 0;
-        var isTopmostApplication = false;
-        if (isTopmost)
-        {
-            const long appFrame = NativeMethods.WsCaption | NativeMethods.WsThickFrame;
-            var style = (long)NativeMethods.GetWindowLongPtr(window, NativeMethods.GwlStyle);
-            isTopmostApplication = (exStyle & NativeMethods.WsExAppWindow) != 0
-                || ((exStyle & NativeMethods.WsExToolWindow) == 0
-                    && (style & appFrame) == appFrame);
-        }
+        var isTopmostApplication = isTopmost && HasApplicationFrame(window, exStyle);
         return DesktopSurfaceRules.CountsAsForegroundBlocker(
             hasWindow: true,
             isOwnProcess: false,
             isMonitoredDesktopSurface: false,
             shellProcess != 0 && process == shellProcess,
-            ClassNameOf(window),
+            process == shellProcess ? ClassNameOf(window) : string.Empty,
             isVisible: true,
             NativeMethods.IsIconic(window),
             NativeMethods.IsWindowCloaked(window),

@@ -167,7 +167,7 @@ public sealed partial class WidgetCoordinator : IDisposable
         _saveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
         _saveTimer.Tick += (_, _) => SaveDeferred();
         _trayIcon = BuildTrayIcon(interactiveQa);
-        _desktopSurfaceWatcher = new DesktopSurfaceWatcher(GetDesktopProtectedHandles);
+        _desktopSurfaceWatcher = new DesktopSurfaceWatcher(CollectDesktopHandles);
         _desktopIconsWatcher = new DesktopIconsVisibilityWatcher(dispatcher: Dispatcher.CurrentDispatcher);
         _desktopIconsWatcher.VisibilityMaybeChanged += () => _ = SyncTopBarDesktopIconsSuppressionAsync();
         _hotkeys.HotkeyPressed += OnGlobalHotkeyPressed;

@@ -129,7 +129,7 @@ internal static class BugFixRegressionTests
         Action pump)
     {
         using var bgPump = new BackgroundWinEventPump();
-        var watcher = new DesktopSurfaceWatcher(() => [], bgPump);
+        var watcher = new DesktopSurfaceWatcher((_, _) => { }, bgPump);
         var host = new Window
         {
             Width = 240,
@@ -147,19 +147,17 @@ internal static class BugFixRegressionTests
 
         try
         {
-            watcher.Start();
-            pump();
-
-            // Normal mode listens for Explorer object events through its process-scoped hook.
-            Check(!watcher.HasRaisedGlobalObjectHook, "常态不得安装显示桌面专用的全局窗口钩子");
-
             var desktopReorder = new WinEventMessage(
                 DockNativeMethods.EventObjectReorder, DockNativeMethods.GetDesktopWindow(), -4, 0, 0, 0);
             var childReorder = new WinEventMessage(DockNativeMethods.EventObjectReorder, hwnd, -4, 0, 0, 0);
-            Check(DesktopSurfaceWatcher.ShouldForwardRaisedObjectEvent(desktopReorder, 0),
-                "卡片提升期间应检查桌面根窗口的 Z 序变化，即使外部应用未激活");
-            Check(!DesktopSurfaceWatcher.ShouldForwardRaisedObjectEvent(childReorder, 0),
+            Check(watcher.ShouldForwardReorder(desktopReorder),
+                "初次检查前应接收桌面根窗口的 Z 序变化，即使外部应用未激活");
+            Check(!watcher.ShouldForwardReorder(childReorder),
                 "应用内部控件的排序事件不应触发桌面层检查");
+
+            watcher.Start();
+            pump();
+            Check(!watcher.HasRaisedGlobalObjectHook, "常态不得安装显示桌面专用的全局窗口钩子");
 
             // Simulate 5,000 high-frequency Taskmgr-style child/UIA EVENT_OBJECT_SHOW notifications:
             // every single one must be dropped on the background filter before touching UI.

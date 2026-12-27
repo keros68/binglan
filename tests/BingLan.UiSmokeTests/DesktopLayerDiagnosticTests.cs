@@ -25,11 +25,7 @@ internal static class DesktopLayerDiagnosticTests
                 recording.SetValue(null, enabled);
                 var reads = 0;
                 var changed = 0;
-                using var watcher = new DesktopSurfaceWatcher(() =>
-                {
-                    reads++;
-                    return [];
-                });
+                using var watcher = new DesktopSurfaceWatcher((_, _) => reads++);
                 watcher.Changed += () => changed++;
                 shown.SetValue(watcher, true);
                 update.Invoke(watcher, [false, false, false]);

@@ -262,25 +262,25 @@ public sealed partial class WidgetCoordinator
         window.MarqueeFileBoxRequested += () => RunWhenDesktopReady(StartMarqueeFileBox);
     }
 
-    private IReadOnlyList<nint> GetDesktopProtectedHandles()
+    private void CollectDesktopHandles(HashSet<nint> restingCards, HashSet<nint>? protectedSurfaces)
     {
-        var handles = new List<nint>(_windows.Count + 4);
         foreach (var window in _windows)
         {
             if (window.IsVisible && window.WindowHandle is var handle && handle != 0)
             {
-                handles.Add(handle);
+                if (window.IsRestingOnDesktop) restingCards.Add(handle);
+                protectedSurfaces?.Add(handle);
             }
         }
+        if (protectedSurfaces is null) return;
         if (_topBar is not null)
         {
-            handles.AddRange(_topBar.ActiveDesktopHandles());
+            protectedSurfaces.UnionWith(_topBar.ActiveDesktopHandles());
         }
         if (_dock is not null)
         {
-            handles.AddRange(_dock.ActiveDesktopHandles());
+            protectedSurfaces.UnionWith(_dock.ActiveDesktopHandles());
         }
-        return handles;
     }
 
     /// <summary>

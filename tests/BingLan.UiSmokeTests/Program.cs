@@ -423,6 +423,7 @@ internal static class Program
         Run("格子卡回到记住的位置时保持格子尺寸", () => TileRestoreTests.Run(ShowAndPump, Pump), failures);
         Run("Shell 隐藏或最小化组件后自动恢复显示", TestShellHideAndMinimizeRecovery, failures);
         Run("显示桌面时组件提升到任务栏下方、恢复后回落", TestDesktopSurfaceRaiseAndLower, failures);
+        Run("普通窗口静默恢复或重排后桌面组件自动回落", TestDesktopCardOrderRecovery, failures);
         Run("显示桌面判定每次事件突发只执行一次，不遗留计时器", TestDesktopSurfaceWatcherChecksOncePerBurst, failures);
         Run("桌面层级诊断区分未统计和实际为零", TestDesktopDiagnosticCounts, failures);
         Run("桌面回落诊断只在录制时采样并按时停止", DesktopLayerDiagnosticTests.Run, failures);
@@ -6177,11 +6178,7 @@ internal static class Program
     private static void TestDesktopSurfaceWatcherChecksOncePerBurst()
     {
         var checks = 0;
-        var watcher = new DesktopSurfaceWatcher(() =>
-        {
-            checks++;
-            return [];
-        });
+        var watcher = new DesktopSurfaceWatcher((_, _) => checks++);
         const System.Reflection.BindingFlags Private =
             System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
         var onWinEvent = typeof(DesktopSurfaceWatcher).GetMethod("OnWinEvent", Private)!;
@@ -6210,6 +6207,105 @@ internal static class Program
         finally
         {
             watcher.Dispose();
+        }
+    }
+
+    private static void TestDesktopCardOrderRecovery()
+    {
+        var card = new WidgetWindowBase { Width = 180, Height = 100, Left = 80, Top = 80, CanClose = true };
+        var peek = new WidgetWindowBase { Width = 100, Height = 80, Left = 420, Top = 80, CanClose = true };
+        var app = new Window
+        {
+            Title = "静默恢复测试窗口", Width = 280, Height = 180,
+            Left = 80, Top = 80, ShowActivated = false
+        };
+        ShowAndPump(card);
+        ShowAndPump(app);
+        ShowAndPump(peek);
+        peek.RaiseAboveDesktop(DockNativeMethods.HwndTopmost);
+        var handle = card.WindowHandle;
+        var appHandle = new WindowInteropHelper(app).Handle;
+        var checks = 0;
+        var repairs = 0;
+        WidgetWindowBase[] cards = [card, peek];
+        using var watcher = new DesktopSurfaceWatcher((resting, all) =>
+        {
+            checks++;
+            foreach (var window in cards)
+            {
+                if (window.IsRestingOnDesktop) resting.Add(window.WindowHandle);
+                all?.Add(window.WindowHandle);
+            }
+        });
+        try
+        {
+            watcher.CardOrderInvalidated += () =>
+            {
+                repairs++;
+                WidgetWindowBase.RestoreRestingOrder(cards);
+            };
+            Assert(IsAbove(appHandle, handle), "新建窗口应在组件上方");
+            watcher.ScheduleCheck();
+            PumpUntil(() => checks == 1, "初次层级检查未执行");
+            Assert(repairs == 0 && !watcher.IsDesktopShown, "正常层级和主动浮起的组件不应触发回落");
+            var reorder = new WinEventMessage(
+                DockNativeMethods.EventObjectReorder, DockNativeMethods.GetDesktopWindow(), -4, 0, 0, 0);
+            Assert(!watcher.ShouldForwardReorder(reorder), "组件以下层级未变时应在后台过滤排序事件");
+            app.WindowState = WindowState.Minimized;
+            PumpUntil(() => IsIconic(appHandle), "测试窗口未最小化");
+            ShowWindow(appHandle, NativeMethods.SwShowNoActivate);
+            PumpUntil(() => !IsIconic(appHandle) && IsWindowVisible(appHandle), "测试窗口未恢复");
+            // Windows can retain the minimized window's bottom slot on a silent restore.
+            // Recreate that order explicitly on shells which moved it to the front.
+            const uint flags = NativeMethods.SwpNoActivate | NativeMethods.SwpNoMove | NativeMethods.SwpNoSize;
+            if (!IsAbove(handle, appHandle))
+                Assert(NativeMethods.SetWindowPos(appHandle, handle, 0, 0, 0, 0, flags), "未能复现后台窗口顺序");
+            Assert(IsAbove(handle, appHandle), "恢复时应能观察到组件遮挡");
+            Assert(watcher.ShouldForwardReorder(reorder), "窗口插入组件下方时不能漏掉排序事件");
+            watcher.ScheduleCheck();
+            PumpUntil(() => IsAbove(appHandle, handle), "未离开普通窗口状态时，组件仍然盖住已恢复的程序");
+            Assert(!watcher.IsDesktopShown && IsWindowVisible(handle) && !NativeMethods.IsTopmostWindow(handle)
+                && DockNativeMethods.GetForegroundWindow() != handle, "修正层级应保持组件可见且不抢焦点");
+            Assert(NativeMethods.IsTopmostWindow(peek.WindowHandle) && !peek.IsRestingOnDesktop,
+                "修正层级不能打断主动临时浮起");
+            watcher.ScheduleCheck();
+            PumpUntil(() => checks == 3, "回落后复核未执行");
+            Assert(repairs == 1, "顺序稳定后不得重复移动组件或将不可见的 WPF 所有者当成应用");
+
+            // The real WinEvent hook skips our process. Ask a separate ordinary
+            // window to change its own order without a foreground or restore event.
+            using var probe = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
+                Path.Combine(AppContext.BaseDirectory, "BingLan.UiSmokeTests.exe"), "--fullscreen-hotkey-probe")
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true
+            })!;
+            try
+            {
+                PumpUntil(() => { probe.Refresh(); return probe.MainWindowHandle != 0; }, "跨进程测试窗口未启动");
+                var external = probe.MainWindowHandle;
+                watcher.Start();
+                PumpUntil(() => checks >= 4, "未完成跨进程窗口的初次检查");
+                Assert(IsAbove(external, handle) && repairs == 1, "正常显示的外部窗口无需调整");
+                Assert(NativeMethods.SetWindowPos(external, handle, 0, 0, 0, 0,
+                    flags | NativeMethods.SwpAsyncWindowPos), "未能请求外部窗口静默重排");
+                PumpUntil(() => repairs == 2 && IsAbove(external, handle), "外部窗口静默重排后未自动恢复层级");
+                Assert(NativeMethods.IsTopmostWindow(peek.WindowHandle) && !watcher.IsDesktopShown,
+                    "跨进程回落不能打断临时浮起或误判为显示桌面");
+            }
+            finally
+            {
+                if (!probe.HasExited && (!probe.CloseMainWindow() || !probe.WaitForExit(2000)))
+                    probe.Kill();
+            }
+        }
+        finally
+        {
+            watcher.Dispose();
+            peek.Close();
+            app.Close();
+            card.Close();
+            Pump();
         }
     }
 

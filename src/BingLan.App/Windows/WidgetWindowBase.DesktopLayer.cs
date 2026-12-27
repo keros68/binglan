@@ -4,6 +4,12 @@ namespace BingLan.App.Windows;
 
 public partial class WidgetWindowBase
 {
+    // Explicit lifts (peek, edge boxes and reminders) own their order until they end.
+    internal bool IsRestingOnDesktop => !_raisedAboveDesktop && IsVisible && WindowHandle != 0;
+
+    internal static void RestoreRestingOrder(IReadOnlyList<WidgetWindowBase> windows) =>
+        ReturnBelowOrdinaryWindows(windows.Where(window => window.IsRestingOnDesktop).ToArray());
+
     /// <summary>
     /// Puts the card behind all ordinary windows without activating it. Does nothing
     /// while the card is raised for "show desktop": the bottom of the ordinary band
