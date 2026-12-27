@@ -176,25 +176,25 @@ public static class TaskbarXamlGuardRules
     public static readonly TimeSpan StabilityWindow = TimeSpan.FromSeconds(15);
 
     public const string TrippedUserMessage =
-        "此 Windows 环境的任务栏透明已触发保护并回退模糊；可点下方“重试透明”清除记录（若资源管理器未重启，将在重启资源管理器或重新登录后生效）";
+        "此 Windows 环境的任务栏外观已触发保护。可点下方“重试”清除记录（当前会话无法连接时，需重启资源管理器或重新登录）";
 
     public const string ExplorerPidExhaustedUserMessage =
-        "当前资源管理器会话无法重新连接任务栏透明组件，暂用模糊；重启资源管理器或重新登录后可再次启用透明";
+        "当前资源管理器会话无法连接任务栏外观组件。重启资源管理器或重新登录后可再次启用";
 
     public const string RetryClearedAwaitingExplorerRestartUserMessage =
-        "已清除保护记录，但当前资源管理器会话无法重新连接任务栏透明组件，暂保持模糊；重启资源管理器或重新登录后将自动恢复透明";
+        "已清除保护记录，当前资源管理器会话仍无法连接任务栏外观组件。重启资源管理器或重新登录后将自动重试";
 
     public const string LoadNotStartedUserMessage =
-        "任务栏透明这次没有启用，暂用模糊；可重新选择透明再试";
+        "任务栏外观未能启用。可重新选择外观再试";
 
     public const string PersistenceFailedUserMessage =
-        "无法写入任务栏透明保护记录，暂用模糊以保证稳定";
+        "无法写入任务栏外观保护记录";
 
     public const string CorruptGuardFileUserMessage =
-        "任务栏透明保护记录已损坏，暂用模糊；可点下方“重试透明”备份损坏文件并重建记录";
+        "任务栏外观保护记录已损坏。可点下方“重试”备份损坏文件并重建记录";
 
     public const string FutureSchemaGuardFileUserMessage =
-        "任务栏透明保护记录来自更新版本的冰蓝桌面，未覆盖并暂用模糊；请更新应用后再启用透明";
+        "任务栏外观保护记录来自更新版本的冰蓝桌面。请更新应用后再启用";
 
     public static bool IsTrippedForKey(TaskbarXamlGuardState state, string currentFingerprintKey)
     {
@@ -288,14 +288,14 @@ public static class TaskbarXamlGuardRules
     /// Determines whether startup guard reconciliation needs the full SHA-256 fingerprint.
     /// A residual <see cref="TaskbarXamlGuardState.PendingAttempt"/> MUST always compute
     /// the fingerprint and reconcile; skipping is only allowed when no pending attempt
-    /// exists and the requested mode is not Transparent.
+    /// exists and the requested mode uses no XAML material.
     /// </summary>
     public static bool ShouldComputeFingerprintOnStartup(
         Models.TaskbarMode requestedMode,
         TaskbarXamlGuardState state)
     {
         ArgumentNullException.ThrowIfNull(state);
-        return requestedMode == Models.TaskbarMode.Transparent || state.PendingAttempt is not null;
+        return requestedMode is Models.TaskbarMode.Transparent or Models.TaskbarMode.Blur || state.PendingAttempt is not null;
     }
 
     /// <summary>

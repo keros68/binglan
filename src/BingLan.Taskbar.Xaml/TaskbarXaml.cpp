@@ -3,9 +3,11 @@
 #include <xamlom.h>
 #undef GetCurrentTime
 #include <winrt/Windows.Foundation.h>
+#include <winrt/Windows.UI.h>
 #include <winrt/Windows.UI.Core.h>
 #include <winrt/Windows.UI.Xaml.h>
 #include <winrt/Windows.UI.Xaml.Media.h>
+#include <winrt/Windows.UI.Xaml.Shapes.h>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -20,7 +22,10 @@ namespace
 {
     constexpr GUID TapClass = { 0x561329cb, 0x595c, 0x4cd3, { 0xa8, 0x4f, 0x22, 0xa7, 0xe2, 0x91, 0x44, 0x81 } };
     constexpr LONG Protocol = 0x424c0001;
-    constexpr LONG ResidentProtocol = 0x424c5201;
+    constexpr LONG BlurProtocol = 0x424c0002;
+    // Expected template or ownership changes are not a crash of the shared component.
+    constexpr HRESULT BlurUnavailable = MAKE_HRESULT(SEVERITY_ERROR, FACILITY_ITF, 0x201);
+    constexpr LONG ResidentProtocol = 0x424c5202;
     constexpr ULONGLONG LeaseMilliseconds = 5000;
     constexpr ULONGLONG RestoreWaitTimeoutMilliseconds = 3000;
     constexpr DWORD LeasePollMilliseconds = 250;
@@ -74,6 +79,7 @@ namespace
         HANDLE mapping = nullptr;
         HANDLE owner = nullptr;
         State* state = nullptr;
+        bool blur = false;
 
         ~Session()
         {
@@ -104,11 +110,13 @@ namespace
                 result = HRESULT_FROM_WIN32(GetLastError());
                 return nullptr;
             }
-            if (session->state->protocol != Protocol)
+            const auto protocol = session->state->protocol;
+            if (protocol != Protocol && protocol != BlurProtocol)
             {
                 result = E_INVALIDARG;
                 return nullptr;
             }
+            session->blur = protocol == BlurProtocol;
             session->owner = OpenProcess(SYNCHRONIZE, FALSE, session->state->owner);
             if (!session->IsRequested())
             {
@@ -242,6 +250,22 @@ namespace
         return false;
     }
 
+    Shapes::Rectangle BackgroundFill(const DependencyObject& parent, int depth = 3)
+    {
+        const auto count = Media::VisualTreeHelper::GetChildrenCount(parent);
+        for (int i = 0; i < count; ++i)
+        {
+            auto child = Media::VisualTreeHelper::GetChild(parent, i);
+            auto rect = child.try_as<Shapes::Rectangle>();
+            if (rect && rect.Name() == L"BackgroundFill") return rect;
+            if (depth > 1)
+            {
+                if (auto nested = BackgroundFill(child, depth - 1)) return nested;
+            }
+        }
+        return nullptr;
+    }
+
     // One taskbar background element. Created, armed, restored and released on the XAML
     // thread that owns the element; other threads only reach it through that thread.
     struct Target : std::enable_shared_from_this<Target>
@@ -252,26 +276,55 @@ namespace
         FrameworkElement element{ nullptr };
         std::shared_ptr<Session> session;
         Windows::Foundation::IInspectable original{ nullptr };
+        Shapes::Rectangle fill{ nullptr };
+        Media::AcrylicBrush glass{ nullptr };
+        ElementTheme glassTheme = ElementTheme::Default;
         DispatcherTimer timer{ nullptr };
         event_token tick{};
         bool wasUnset = false;
         bool applied = false;
+        bool counted = false;
         bool finished = true;
         bool unrestored = false;
         int restoreAttempts = 0;
         volatile LONG removed = 0;
+
+        void UpdateGlassTheme()
+        {
+            const auto theme = element.ActualTheme();
+            if (theme == glassTheme) return;
+            const auto tint = theme == ElementTheme::Dark ? Windows::UI::Colors::Black() : Windows::UI::Colors::White();
+            glass.TintColor(tint);
+            glass.FallbackColor(tint);
+            glassTheme = theme;
+        }
+
+        void GiveBack(const FrameworkElement& live)
+        {
+            // Never overwrite a brush or opacity supplied later by the shell.
+            if (glass)
+            {
+                if (fill.Fill() == glass)
+                {
+                    if (wasUnset) fill.ClearValue(Shapes::Shape::FillProperty());
+                    else fill.SetValue(Shapes::Shape::FillProperty(), original);
+                }
+                fill = nullptr;
+                glass = nullptr;
+            }
+            else if (live.Opacity() == 0)
+            {
+                if (wasUnset) live.ClearValue(UIElement::OpacityProperty());
+                else live.SetValue(UIElement::OpacityProperty(), original);
+            }
+        }
 
         void Restore() noexcept
         {
             if (finished) return;
             try
             {
-                // Another writer's nonzero opacity wins. Our only written value is zero.
-                if (applied && element.Opacity() == 0)
-                {
-                    if (wasUnset) element.ClearValue(UIElement::OpacityProperty());
-                    else element.SetValue(UIElement::OpacityProperty(), original);
-                }
+                if (applied) GiveBack(element);
                 Finish();
             }
             catch (...)
@@ -281,8 +334,7 @@ namespace
                 if (++restoreAttempts >= 3)
                 {
                     InterlockedExchange(&session->state->stopped, 2);
-                    // The saved value is kept: the element may still be at zero, and a later
-                    // lease must not take that zero for the original.
+                    // Keep ownership information until the next successful restore.
                     unrestored = true;
                     Finish();
                 }
@@ -295,11 +347,7 @@ namespace
             if (!unrestored) return true;
             try
             {
-                if (live.Opacity() == 0)
-                {
-                    if (wasUnset) live.ClearValue(UIElement::OpacityProperty());
-                    else live.SetValue(UIElement::OpacityProperty(), original);
-                }
+                GiveBack(live);
                 unrestored = false;
                 original = nullptr;
                 return true;
@@ -324,12 +372,18 @@ namespace
                 InterlockedExchange(&session->state->stopped, 2);
             }
             timer = nullptr;
-            if (applied)
+            applied = false;
+            if (counted)
             {
-                applied = false;
+                counted = false;
                 InterlockedDecrement(&session->state->activeTargets);
             }
-            if (!unrestored) original = nullptr;
+            if (!unrestored)
+            {
+                original = nullptr;
+                fill = nullptr;
+                glass = nullptr;
+            }
             element = nullptr;
             session.reset();
         }
@@ -371,6 +425,8 @@ namespace
                     // The object is gone; what it could not be given back is gone with it.
                     unrestored = false;
                     original = nullptr;
+                    fill = nullptr;
+                    glass = nullptr;
                 }
                 return live || !finished;
             }
@@ -417,8 +473,25 @@ namespace
                 session = lease;
                 finished = false;
                 restoreAttempts = 0;
-                original = element.ReadLocalValue(UIElement::OpacityProperty());
-                wasUnset = original == DependencyProperty::UnsetValue();
+                if (lease->blur)
+                {
+                    fill = BackgroundFill(element);
+                    if (!fill || element.Opacity() == 0) throw hresult_error(BlurUnavailable);
+                    original = fill.ReadLocalValue(Shapes::Shape::FillProperty());
+                    wasUnset = original == DependencyProperty::UnsetValue();
+                    if (!wasUnset && original && !original.try_as<Media::Brush>()) throw hresult_error(BlurUnavailable);
+                    glass = Media::AcrylicBrush();
+                    glass.BackgroundSource(Media::AcrylicBackgroundSource::Backdrop);
+                    glassTheme = ElementTheme::Default;
+                    UpdateGlassTheme();
+                    glass.TintOpacity(0.12);
+                    glass.TintLuminosityOpacity(0.10);
+                }
+                else
+                {
+                    original = element.ReadLocalValue(UIElement::OpacityProperty());
+                    wasUnset = original == DependencyProperty::UnsetValue();
+                }
                 timer = DispatcherTimer();
                 timer.Interval(std::chrono::milliseconds(500));
                 auto self = shared_from_this();
@@ -430,21 +503,38 @@ namespace
                     }
                     try
                     {
-                        // A theme transition may rewrite this value. No brushes, resources,
-                        // styles or input properties are replaced.
-                        if (self->element.Opacity() != 0) self->element.Opacity(0);
+                        if (self->glass)
+                        {
+                            if (self->fill.Fill() != self->glass || self->element.Opacity() == 0
+                                || !self->fill.IsLoaded()) throw hresult_error(BlurUnavailable);
+                            self->UpdateGlassTheme();
+                        }
+                        else if (self->element.Opacity() != 0) self->element.Opacity(0);
                     }
                     catch (...) { self->session->Fail(to_hresult()); self->Restore(); }
                 });
                 // Establish rollback before the first write.
                 timer.Start();
                 applied = true;
+                if (glass)
+                {
+                    fill.Fill(glass);
+                    if (fill.Fill() != glass) throw hresult_error(BlurUnavailable);
+                }
+                else element.Opacity(0);
+                counted = true;
                 InterlockedIncrement(&session->state->activeTargets);
-                element.Opacity(0);
             }
             catch (...)
             {
                 lease->Fail(to_hresult());
+                // A failed write can still need asynchronous rollback. EndLease must
+                // wait for it even though this target never reported a usable brush.
+                if (applied && !counted)
+                {
+                    counted = true;
+                    InterlockedIncrement(&lease->state->activeTargets);
+                }
                 Restore();
             }
         }
@@ -859,7 +949,7 @@ extern "C" __declspec(dllexport) HRESULT __stdcall BingLanConnect(LPCWSTR mappin
         if (initialize)
         {
             // One call per Explorer process (AGENTS.md section 7 (d)): if this endpoint is
-            // unavailable the host falls back to blur instead of trying further endpoints.
+            // unavailable the host keeps the default instead of trying further endpoints.
             result = initialize(L"VisualDiagConnection1", processId, L"", physicalPath, TapClass, mappingName);
         }
         FreeLibrary(xaml);

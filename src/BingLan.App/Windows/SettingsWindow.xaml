@@ -2379,7 +2379,7 @@
                                                      Checked="TaskbarMode_Checked" local:SettingsSearch.Keywords="毛玻璃 模糊">
                                             <StackPanel Margin="2,0,18,0">
                                                 <TextBlock FontWeight="SemiBold" Text="模糊"/>
-                                                <TextBlock Margin="0,3,0,0" Style="{StaticResource CaptionStyle}" Text="系统磨砂模糊材质"/>
+                                                <TextBlock Margin="0,3,0,0" Style="{StaticResource CaptionStyle}" Text="模糊任务栏背后的内容"/>
                                             </StackPanel>
                                         </RadioButton>
                                         <RadioButton x:Name="TaskbarSmartHideRadio" Grid.Column="3" Margin="6,0,0,0" GroupName="TaskbarMode"
@@ -2393,7 +2393,7 @@
                                     </Grid>
                                     <TextBlock x:Name="TaskbarStatusText" Margin="2,10,0,0" AutomationProperties.LiveSetting="Polite" Style="{StaticResource CaptionStyle}"/>
                                     <WrapPanel Margin="2,8,0,0">
-                                        <Button x:Name="TaskbarRetryTransparentButton" Margin="0,0,8,0" Visibility="Collapsed" Content="重试透明" Click="TaskbarRetryTransparent_Click"/>
+                                        <Button x:Name="TaskbarRetryTransparentButton" Margin="0,0,8,0" Visibility="Collapsed" Content="重试" Click="TaskbarRetryTransparent_Click"/>
                                         <Button x:Name="OpenWindowsTaskbarSettingsButton" Content="打开系统任务栏设置" Click="OpenWindowsTaskbarSettings_Click"/>
                                     </WrapPanel>
                                     <TextBlock x:Name="TaskbarPositionText" Margin="2,6,0,0" Visibility="Collapsed" Style="{StaticResource CaptionStyle}"/>

@@ -49,12 +49,18 @@ internal static class BugFixRegressionTests
         TestTaskbarAdapterSmartHideTakeoverViaKeepAlive(pump, pumpUntil);
         TestTaskbarAdapterSmartHideResume(pump, pumpUntil);
         TestTaskbarAdapterSmartHideCompetitorRestoresAutoHide(pump, pumpUntil);
+        RunTaskbarXamlTests(pump, pumpUntil);
+        TestBackgroundWinEventPumpRetiringThreadDoesNotConsumeNewThreadQueue();
+    }
+
+    internal static void RunTaskbarXamlTests(Action pump, Action<Func<bool>, string> pumpUntil)
+    {
+        TestTaskbarAdapterXamlBlurSwitchAndExplorerReconnect(pump, pumpUntil);
         TestTaskbarAdapterXamlFailFastZeroCrashLoop(pump, pumpUntil);
         TestTaskbarAdapterXamlCleanCancelDuringConnectDoesNotFalseTrip(pump, pumpUntil);
         TestTaskbarAdapterXamlExplorerExitWithinStabilityWindowTripsWithoutReconnect(pump, pumpUntil);
         TestTaskbarAdapterXamlGuardFailClosedRetryAndNullStartTime(pump, pumpUntil);
         TestTaskbarAdapterSystemDefaultLazyFingerprintAndPendingReconcile(pump, pumpUntil);
-        TestBackgroundWinEventPumpRetiringThreadDoesNotConsumeNewThreadQueue();
     }
 
     internal static void TestDesktopVisibilityTimeoutKeepsShellSerialized()
@@ -1544,6 +1550,175 @@ internal static class BugFixRegressionTests
         }
     }
 
+    private static void TestTaskbarAdapterXamlBlurSwitchAndExplorerReconnect(
+        Action pump,
+        Action<Func<bool>, string> pumpUntil)
+    {
+        var temp = Path.Combine(Path.GetTempPath(), $"BingLan-tb-xaml-blur-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(temp);
+        var mappings = new List<System.IO.MemoryMappedFiles.MemoryMappedFile>();
+        var views = new List<System.IO.MemoryMappedFiles.MemoryMappedViewAccessor>();
+        try
+        {
+            var checkpoint = Path.Combine(temp, "taskbar-recovery.json");
+            var guardPath = BingLan.Core.Taskbar.TaskbarXamlGuardStore.PathForDataDirectory(temp);
+            uint explorerPid = 8801;
+            long explorerStart = 980_000;
+            var residentPid = 0u;
+            var connectCalls = 0;
+            var rebindCalls = 0;
+            var nonDefaultAccentCalls = 0;
+            var nowTicks = new DateTime(2026, 12, 27, 11, 0, 0, DateTimeKind.Utc).Ticks;
+            var fingerprint = new BingLan.Core.Taskbar.TaskbarXamlFingerprint(
+                26300, 10251, "10.0.26100.1710", "2610.27000.0.0", "1234ABCD");
+            var requestedProtocols = new List<int>();
+            var missingFill = false;
+
+            void Attach(string mappingName)
+            {
+                var pending = new BingLan.Core.Taskbar.TaskbarXamlGuardStore(guardPath).Load().PendingAttempt;
+                Check(pending is not null && pending.ExplorerPid == explorerPid,
+                    "透明与模糊在加载或重连之前均须写入持久化尝试记录");
+                var mapping = System.IO.MemoryMappedFiles.MemoryMappedFile.OpenExisting(mappingName);
+                var view = mapping.CreateViewAccessor(0, 32);
+                mappings.Add(mapping);
+                views.Add(view);
+                requestedProtocols.Add(view.ReadInt32(0));
+                if (missingFill && requestedProtocols[^1] == 0x424c0002)
+                {
+                    view.Write(20, TaskbarXamlSession.BlurUnavailable);
+                    view.Write(8, 0);
+                    view.Write(16, 1);
+                    return;
+                }
+                view.Write(12, 1);
+                _ = Task.Run(() =>
+                {
+                    try
+                    {
+                        while (view.ReadInt32(8) == 1) Thread.Sleep(10);
+                        view.Write(12, 0);
+                        view.Write(16, 1);
+                    }
+                    catch (ObjectDisposedException)
+                    {
+                    }
+                });
+            }
+
+            var ops = new TaskbarPlatformOps
+            {
+                GetAutoHide = () => false,
+                SetAutoHide = _ => true,
+                HasTaskbarWindow = () => true,
+                ReadTaskbarIdentity = () => ((nint)18801, explorerPid),
+                IsTaskbarResponsive = () => true,
+                IsProcessRunning = pid => pid == explorerPid,
+                ReadExplorerStartUtcTicks = pid => pid == explorerPid ? explorerStart : null,
+                ReadXamlFingerprint = _ => fingerprint,
+                CanRebindXamlResident = pid => pid == residentPid,
+                IsXamlComponentLoaded = _ => false,
+                UtcNowTicks = () => nowTicks,
+                CurrentHostPid = () => 7801,
+                IsSystemTransparencyEnabled = () => true,
+                TryWriteSystemTransparency = _ => true,
+                ReadEnvironment = _ => new BingLan.Core.Taskbar.TaskbarEnvironment(26300, false, false, true, null, 10251),
+                FindTaskbars = () => [(nint)18801],
+                TrySetAccent = (IReadOnlyList<nint> _, int accent, out string error) =>
+                {
+                    if (accent != TaskbarNativeMethods.AccentDisabled) nonDefaultAccentCalls++;
+                    error = string.Empty;
+                    return true;
+                },
+                ConnectXamlForTests = session =>
+                {
+                    connectCalls++;
+                    Attach(session.MappingName);
+                    residentPid = explorerPid;
+                    return 0;
+                },
+                RebindXamlResident = (_, mappingName, _) =>
+                {
+                    rebindCalls++;
+                    Attach(mappingName);
+                    return 0;
+                }
+            };
+            using var adapter = new TaskbarAdapter(checkpoint, ops: ops);
+            var blur = adapter.ApplyAsync(TaskbarMode.Blur);
+            pumpUntil(() => blur.IsCompleted, "XAML 模糊启用完成");
+            blur.GetAwaiter().GetResult();
+            Check(adapter.ActiveMode == TaskbarMode.Blur && requestedProtocols.SequenceEqual([0x424c0002])
+                && connectCalls == 1 && nonDefaultAccentCalls == 0,
+                "Windows 11 模糊须请求原生 XAML 模糊协议，不能通过旧窗口模糊接口报告生效");
+
+            var transparent = adapter.ApplyAsync(TaskbarMode.Transparent);
+            pumpUntil(() => transparent.IsCompleted, "模糊切换透明完成");
+            transparent.GetAwaiter().GetResult();
+            Check(adapter.ActiveMode == TaskbarMode.Transparent && requestedProtocols[^1] == 0x424c0001
+                && connectCalls == 1 && rebindCalls == 1,
+                "同一 Explorer 从模糊切换透明应重连常驻组件并使用透明协议");
+
+            var blurAgain = adapter.ApplyAsync(TaskbarMode.Blur);
+            pumpUntil(() => blurAgain.IsCompleted, "透明切换模糊完成");
+            blurAgain.GetAwaiter().GetResult();
+            Check(adapter.ActiveMode == TaskbarMode.Blur && requestedProtocols[^1] == 0x424c0002
+                && connectCalls == 1 && rebindCalls == 2 && nonDefaultAccentCalls == 0,
+                "同一 Explorer 从透明切换模糊应重连常驻组件并保持单次加载");
+            nowTicks += TimeSpan.FromSeconds(16).Ticks;
+            adapter.RunKeepAliveForTests();
+            pumpUntil(() => new BingLan.Core.Taskbar.TaskbarXamlGuardStore(guardPath).Load().PendingAttempt is null,
+                "模糊稳定窗口确认完成");
+
+            explorerPid++;
+            explorerStart += 10_000;
+            adapter.RunKeepAliveForTests();
+            pumpUntil(() => connectCalls == 2 && adapter.ActiveMode == TaskbarMode.Blur,
+                "Explorer 重启后重连模糊完成");
+            pump();
+            Check(adapter.ActiveMode == TaskbarMode.Blur && requestedProtocols[^1] == 0x424c0002
+                && nonDefaultAccentCalls == 0,
+                "模糊稳定后 Explorer 重启应重新请求模糊，不得切换成透明或旧窗口模糊");
+            views[^1].Write(20, TaskbarXamlSession.BlurUnavailable);
+            adapter.RunKeepAliveForTests();
+            pumpUntil(() => adapter.WaitForPendingXamlFallbackForTests().IsCompleted, "外壳接管背景后停止模糊");
+            Check(adapter.ActiveMode == TaskbarMode.SystemDefault && !adapter.IsXamlTransparentTripped
+                && !File.Exists(checkpoint) && new BingLan.Core.Taskbar.TaskbarXamlGuardStore(guardPath).Load().PendingAttempt is null,
+                "外壳改写画刷应清理尝试记录且不触发崩溃保护");
+
+            missingFill = true;
+            var before = rebindCalls;
+            var unavailable = adapter.ApplyAsync(TaskbarMode.Blur);
+            pumpUntil(() => unavailable.IsCompleted, "背景模板缺少填充时限次重连");
+            Check(rebindCalls == before + 2 && connectCalls == 2 && !adapter.IsXamlTransparentTripped
+                && adapter.ActiveMode == TaskbarMode.SystemDefault && adapter.Problem.Contains("模糊")
+                && new BingLan.Core.Taskbar.TaskbarXamlGuardStore(guardPath).Load().PendingAttempt is null,
+                "模糊模板不匹配时仅重试一次且不熔断透明");
+            var stillTransparent = adapter.ApplyAsync(TaskbarMode.Transparent);
+            pumpUntil(() => stillTransparent.IsCompleted, "背景填充不匹配后仍可使用透明");
+            Check(adapter.ActiveMode == TaskbarMode.Transparent && connectCalls == 2,
+                "模糊不可用不应影响透明或重复加载组件");
+            var restore = adapter.ApplyAsync(TaskbarMode.SystemDefault);
+            pumpUntil(() => restore.IsCompleted, "XAML 模糊恢复系统默认完成");
+            restore.GetAwaiter().GetResult();
+            Check(adapter.ActiveMode == TaskbarMode.SystemDefault && !File.Exists(checkpoint),
+                "离开模糊应确认恢复原背景并清理恢复记录");
+            residentPid = 0;
+            var blockedBlur = adapter.ApplyAsync(TaskbarMode.Blur);
+            pumpUntil(() => blockedBlur.IsCompleted, "无法重连模糊时保持系统默认完成");
+            blockedBlur.GetAwaiter().GetResult();
+            Check(adapter.ActiveMode == TaskbarMode.SystemDefault && connectCalls == 2
+                && nonDefaultAccentCalls == 0 && adapter.Problem.Length > 0,
+                "模糊无法重连时应保持系统默认并给出提示，不得调用旧模糊接口或再次加载组件");
+        }
+        finally
+        {
+            foreach (var view in views) view.Dispose();
+            foreach (var mapping in mappings) mapping.Dispose();
+            try { Directory.Delete(temp, true); } catch (IOException) { }
+        }
+    }
+
     private static void TestTaskbarAdapterXamlFailFastZeroCrashLoop(
         Action pump,
         Action<Func<bool>, string> pumpUntil)
@@ -1660,14 +1835,14 @@ internal static class BugFixRegressionTests
                     pumpUntil(() => first.IsCompleted, "故障注入首次透明应用完成");
 
                     Check(connectCalls == 1, $"首次故障注入必须只调用 1 次原生连接（实际={connectCalls}）");
-                    Check(adapter1.ActiveMode == TaskbarMode.Blur, $"故障注入后必须回退 Blur（实际={adapter1.ActiveMode}）");
+                    Check(adapter1.ActiveMode == TaskbarMode.SystemDefault, $"故障注入后必须保持系统默认（实际={adapter1.ActiveMode}）");
                     Check(adapter1.IsXamlTransparentTripped, "故障注入后熔断标记必须为 true");
 
                     // Subsequent ApplyAsync(Transparent) calls 0 additional times.
                     var second = adapter1.ApplyAsync(TaskbarMode.Transparent);
                     pumpUntil(() => second.IsCompleted, "同实例再次申请透明完成");
-                    Check(connectCalls == 1 && adapter1.ActiveMode == TaskbarMode.Blur,
-                        "熔断后同实例再次申请透明必须 0 次额外注入并维持 Blur");
+                    Check(connectCalls == 1 && adapter1.ActiveMode == TaskbarMode.SystemDefault,
+                        "熔断后同实例再次申请透明必须 0 次额外注入并维持系统默认");
 
                     // Explorer restart + KeepAlive calls 0 additional times.
                     aliveExplorers.Remove(explorerPid);
@@ -1678,16 +1853,16 @@ internal static class BugFixRegressionTests
                     explorerStarts[explorerPid] = explorerStart;
                     adapter1.RunKeepAliveForTests();
                     pump();
-                    Check(connectCalls == 1 && adapter1.ActiveMode == TaskbarMode.Blur,
-                        "熔断后 Explorer 重启必须 0 次额外注入并维持 Blur");
+                    Check(connectCalls == 1 && adapter1.ActiveMode == TaskbarMode.SystemDefault,
+                        "熔断后 Explorer 重启必须 0 次额外注入并维持系统默认");
                 }
 
                 // New TaskbarAdapter instance (simulated restart) calls 0 additional times.
                 using var adapter2 = new TaskbarAdapter(cp, ops: CreateOps(hostPid: 7002));
                 var third = adapter2.ApplyAsync(TaskbarMode.Transparent);
                 pumpUntil(() => third.IsCompleted, "新实例读取持久化熔断完成");
-                Check(connectCalls == 1 && adapter2.ActiveMode == TaskbarMode.Blur && adapter2.IsXamlTransparentTripped,
-                    "新实例跨重启必须读取 taskbar-xaml-guard.json，0 次额外注入并维持 Blur");
+                Check(connectCalls == 1 && adapter2.ActiveMode == TaskbarMode.SystemDefault && adapter2.IsXamlTransparentTripped,
+                    "新实例跨重启必须读取 taskbar-xaml-guard.json，0 次额外注入并维持系统默认");
 
                 // Manual reset allows retry on the new Explorer PID (now healthy).
                 failFastMode = false;
@@ -1704,15 +1879,15 @@ internal static class BugFixRegressionTests
                     "已清洁处于透明状态时再次调用 ApplyAsync(Transparent) 不得拆会话重注入");
 
                 // Switching away and back on the SAME Explorer PID while its component cannot be
-                // reached -> Blur, no second load and no hand-over.
+                // reached -> SystemDefault, no second load and no hand-over.
                 residentReachable = false;
-                var toBlur = adapter2.ApplyAsync(TaskbarMode.Blur);
-                pumpUntil(() => toBlur.IsCompleted, "切至 Blur 完成");
+                var toDefault = adapter2.ApplyAsync(TaskbarMode.SystemDefault);
+                pumpUntil(() => toDefault.IsCompleted, "切至系统默认完成");
                 var backToTransparent = adapter2.ApplyAsync(TaskbarMode.Transparent);
                 pumpUntil(() => backToTransparent.IsCompleted, "同 PID 切回透明完成");
-                Check(connectCalls == 2 && rebindCalls == 0 && adapter2.ActiveMode == TaskbarMode.Blur
+                Check(connectCalls == 2 && rebindCalls == 0 && adapter2.ActiveMode == TaskbarMode.SystemDefault
                     && adapter2.Problem == BingLan.Core.Taskbar.TaskbarXamlGuardRules.ExplorerPidExhaustedUserMessage,
-                    "组件无法重连时，同 Explorer PID 切走再切回透明不得第二次调用 InitializeXamlDiagnosticsEx，应回退 Blur 并给出提示");
+                    "组件无法重连时，同 Explorer PID 切走再切回透明不得第二次调用 InitializeXamlDiagnosticsEx，应保持系统默认并给出提示");
                 residentReachable = true;
 
                 // Restarting Explorer after ExplorerPidExhausted fallback must automatically re-enable Transparent on the new PID.
@@ -1726,12 +1901,12 @@ internal static class BugFixRegressionTests
                 pumpUntil(() => adapter2.WaitForPendingXamlFallbackForTests().IsCompleted, "Explorer 重启后自动重连透明完成");
                 pump();
                 Check(connectCalls == 3 && adapter2.ActiveMode == TaskbarMode.Transparent && adapter2.Problem.Length == 0,
-                    $"因无法重连回退模糊后，Explorer 重启必须自动恢复透明（connectCalls={connectCalls}, mode={adapter2.ActiveMode}, problem={adapter2.Problem}）");
+                    $"因无法重连保持系统默认后，Explorer 重启必须自动恢复透明（connectCalls={connectCalls}, mode={adapter2.ActiveMode}, problem={adapter2.Problem}）");
 
                 // The component of this Explorer PID can be reached: switching away and back hands it
                 // a new session, with no second load.
-                var awayWithResident = adapter2.ApplyAsync(TaskbarMode.Blur);
-                pumpUntil(() => awayWithResident.IsCompleted, "组件可重连时切至 Blur 完成");
+                var awayWithResident = adapter2.ApplyAsync(TaskbarMode.SystemDefault);
+                pumpUntil(() => awayWithResident.IsCompleted, "组件可重连时切至系统默认完成");
                 var backWithResident = adapter2.ApplyAsync(TaskbarMode.Transparent);
                 pumpUntil(() => backWithResident.IsCompleted, "组件可重连时同 PID 切回透明完成");
                 Check(connectCalls == 3 && rebindCalls == 1 && adapter2.ActiveMode == TaskbarMode.Transparent && adapter2.Problem.Length == 0,
@@ -1752,16 +1927,16 @@ internal static class BugFixRegressionTests
                 Check(connectCalls == 3 && rebindCalls == 2 && adapter3.ActiveMode == TaskbarMode.Transparent && adapter3.Problem.Length == 0,
                     $"宿主重启后应重连同一 Explorer PID 内的组件且不再加载（connectCalls={connectCalls}, rebindCalls={rebindCalls}, mode={adapter3.ActiveMode}, problem={adapter3.Problem}）");
 
-                // A hand-over that fails while Explorer keeps running falls back to blur without tripping the breaker.
+                // A hand-over that fails while Explorer keeps running keeps the system default without tripping the breaker.
                 rebindFails = true;
-                var awayBeforeFailure = adapter3.ApplyAsync(TaskbarMode.Blur);
-                pumpUntil(() => awayBeforeFailure.IsCompleted, "重连失败前切至 Blur 完成");
+                var awayBeforeFailure = adapter3.ApplyAsync(TaskbarMode.SystemDefault);
+                pumpUntil(() => awayBeforeFailure.IsCompleted, "重连失败前切至系统默认完成");
                 var failedRebind = adapter3.ApplyAsync(TaskbarMode.Transparent);
                 pumpUntil(() => failedRebind.IsCompleted, "重连失败回退完成");
-                Check(connectCalls == 3 && rebindCalls == 3 && adapter3.ActiveMode == TaskbarMode.Blur
+                Check(connectCalls == 3 && rebindCalls == 3 && adapter3.ActiveMode == TaskbarMode.SystemDefault
                     && !adapter3.IsXamlTransparentTripped
                     && adapter3.Problem == BingLan.Core.Taskbar.TaskbarXamlGuardRules.ExplorerPidExhaustedUserMessage,
-                    $"重连失败且 Explorer 仍在时应回退 Blur、不熔断、不加载（connectCalls={connectCalls}, rebindCalls={rebindCalls}, mode={adapter3.ActiveMode}, tripped={adapter3.IsXamlTransparentTripped}, problem={adapter3.Problem}）");
+                    $"重连失败且 Explorer 仍在时应保持系统默认、不熔断、不加载（connectCalls={connectCalls}, rebindCalls={rebindCalls}, mode={adapter3.ActiveMode}, tripped={adapter3.IsXamlTransparentTripped}, problem={adapter3.Problem}）");
                 var afterFailedRebind = new BingLan.Core.Taskbar.TaskbarXamlGuardStore(guardPath).Load();
                 Check(afterFailedRebind.PendingAttempt is null && afterFailedRebind.TrippedFingerprintKey is null,
                     "重连失败后不得残留 PendingAttempt 或熔断键");
@@ -1999,8 +2174,8 @@ internal static class BugFixRegressionTests
                 pump();
 
                 Check(connectCalls == 1, $"15 秒稳定窗口内 Explorer 退出不得重连新 PID（实际注入次数={connectCalls}）");
-                Check(adapter.ActiveMode == TaskbarMode.Blur && adapter.IsXamlTransparentTripped,
-                    "15 秒稳定窗口内 Explorer 退出必须立即熔断并回退 Blur");
+                Check(adapter.ActiveMode == TaskbarMode.SystemDefault && adapter.IsXamlTransparentTripped,
+                    "15 秒稳定窗口内 Explorer 退出必须立即熔断并保持系统默认");
             }
             finally
             {
@@ -2094,8 +2269,8 @@ internal static class BugFixRegressionTests
                 using var adapter = new TaskbarAdapter(cp1, ops: ops);
                 var first = adapter.ApplyAsync(TaskbarMode.Transparent);
                 pumpUntil(() => first.IsCompleted, "同 PID 首次连接失败回退完成");
-                Check(connectCalls == 1 && adapter.ActiveMode == TaskbarMode.Blur && adapter.IsXamlTransparentTripped,
-                    "连接失败后应触发熔断并回退模糊");
+                Check(connectCalls == 1 && adapter.ActiveMode == TaskbarMode.SystemDefault && adapter.IsXamlTransparentTripped,
+                    "连接失败后应触发熔断并保持系统默认");
                 Check(adapter.Problem == BingLan.Core.Taskbar.TaskbarXamlGuardRules.TrippedUserMessage,
                     $"熔断提示应使用更新后的准确文案（实际={adapter.Problem}）");
 
@@ -2109,8 +2284,8 @@ internal static class BugFixRegressionTests
 
                 var reapplySamePid = adapter.ApplyAsync(TaskbarMode.Transparent);
                 pumpUntil(() => reapplySamePid.IsCompleted, "同 PID 重试应用完成");
-                Check(connectCalls == 1 && adapter.ActiveMode == TaskbarMode.Blur && !adapter.IsXamlTransparentTripped,
-                    "同 PID 手动重试后不得再次调用 InitializeXamlDiagnosticsEx，应保持模糊且不再显示熔断状态");
+                Check(connectCalls == 1 && adapter.ActiveMode == TaskbarMode.SystemDefault && !adapter.IsXamlTransparentTripped,
+                    "同 PID 手动重试后不得再次调用 InitializeXamlDiagnosticsEx，应保持系统默认且不再显示熔断状态");
                 Check(adapter.Problem == BingLan.Core.Taskbar.TaskbarXamlGuardRules.RetryClearedAwaitingExplorerRestartUserMessage,
                     $"同 PID 重试后应给出清晰等待 Explorer 重启提示（实际={adapter.Problem}）");
 
@@ -2133,7 +2308,7 @@ internal static class BugFixRegressionTests
                 adapter.RunKeepAliveForTests();
                 pump();
                 Check(adapter.ActiveMode == TaskbarMode.Transparent && !adapter.IsXamlTransparentTripped,
-                    "存活 Explorer 的瞬时 null 启动时间不得误触发熔断回退模糊");
+                    "存活 Explorer 的瞬时 null 启动时间不得误触发熔断保持系统默认");
 
                 // Start-time read recovers past 15s -> confirms stability cleanly.
                 explorerStarts[explorerPid] = explorerStart;
@@ -2180,9 +2355,9 @@ internal static class BugFixRegressionTests
             using (var corruptAdapter = new TaskbarAdapter(corruptCp, ops: corruptOps))
             {
                 var applyCorrupt = corruptAdapter.ApplyAsync(TaskbarMode.Transparent);
-                pumpUntil(() => applyCorrupt.IsCompleted, "损坏保护记录回退模糊完成");
-                Check(corruptConnects == 0 && corruptAdapter.ActiveMode == TaskbarMode.Blur && corruptAdapter.CanRetryXamlTransparent,
-                    "损坏保护记录必须 fail-closed 回退模糊（0 次注入）且允许手动重试恢复");
+                pumpUntil(() => applyCorrupt.IsCompleted, "损坏保护记录保持系统默认完成");
+                Check(corruptConnects == 0 && corruptAdapter.ActiveMode == TaskbarMode.SystemDefault && corruptAdapter.CanRetryXamlTransparent,
+                    "损坏保护记录必须 fail-closed 保持系统默认（0 次注入）且允许手动重试恢复");
                 Check(File.ReadAllText(corruptGuard) == "{corrupt", "回退期间不得覆盖损坏文件");
 
                 var recoverTask = corruptAdapter.ResetXamlBreakerForCurrentKeyAsync();
@@ -2200,9 +2375,9 @@ internal static class BugFixRegressionTests
             using (var futureAdapter = new TaskbarAdapter(futureCp, ops: corruptOps))
             {
                 var applyFuture = futureAdapter.ApplyAsync(TaskbarMode.Transparent);
-                pumpUntil(() => applyFuture.IsCompleted, "未来版本保护记录回退模糊完成");
-                Check(corruptConnects == 0 && futureAdapter.ActiveMode == TaskbarMode.Blur && !futureAdapter.CanRetryXamlTransparent,
-                    "未来 SchemaVersion 必须 fail-closed 回退模糊（0 次注入）且不得显示重试按钮");
+                pumpUntil(() => applyFuture.IsCompleted, "未来版本保护记录保持系统默认完成");
+                Check(corruptConnects == 0 && futureAdapter.ActiveMode == TaskbarMode.SystemDefault && !futureAdapter.CanRetryXamlTransparent,
+                    "未来 SchemaVersion 必须 fail-closed 保持系统默认（0 次注入）且不得显示重试按钮");
                 var futureReset = futureAdapter.ResetXamlBreakerForCurrentKeyAsync();
                 pumpUntil(() => futureReset.IsCompleted, "未来版本保护记录拒绝重置完成");
                 var futureOutcome = futureReset.GetAwaiter().GetResult();

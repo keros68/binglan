@@ -9,7 +9,7 @@ public enum TaskbarXamlAttachPlan
     /// <summary>The component already lives in Explorer: hand it a new session.</summary>
     Rebind,
 
-    /// <summary>Explorer was used before and cannot be reached again: stay on blur.</summary>
+    /// <summary>Explorer was used before and cannot be reached again: keep the system default.</summary>
     Unavailable
 }
 
@@ -19,7 +19,7 @@ public enum TaskbarXamlAttachPlan
 /// </summary>
 public static class TaskbarXamlResidentRules
 {
-    public const int Protocol = 0x424c5201;
+    public const int Protocol = 0x424c5202;
     public const int MappingSize = 224;
     public const int ExplorerOffset = 4;
     public const int StateOffset = 8;

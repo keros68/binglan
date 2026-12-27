@@ -89,24 +89,24 @@ public static class TaskbarCompatibility
             return new(false, "对比度主题开启时保持系统默认外观");
         }
 
-        if (mode == TaskbarMode.Transparent && !UsesWin32Taskbar(environment.WindowsBuild))
+        if (mode is (TaskbarMode.Transparent or TaskbarMode.Blur) && !UsesWin32Taskbar(environment.WindowsBuild))
         {
             if (IsKnownBadTransparentVersion(
                     environment.WindowsBuild,
                     environment.WindowsUpdateRevision,
                     knownBadVersions))
             {
-                return new(true, "此 Windows 版本存在已知任务栏透明兼容问题，暂用模糊代替", TaskbarMode.Blur);
+                return new(true, "此 Windows 版本存在已知任务栏外观兼容问题", TaskbarMode.SystemDefault);
             }
 
             if (environment.IsXamlKeyTripped)
             {
-                return new(true, TaskbarXamlGuardRules.TrippedUserMessage, TaskbarMode.Blur);
+                return new(true, TaskbarXamlGuardRules.TrippedUserMessage, TaskbarMode.SystemDefault);
             }
 
             if (environment.IsExplorerPidExhausted)
             {
-                return new(true, TaskbarXamlGuardRules.ExplorerPidExhaustedUserMessage, TaskbarMode.Blur);
+                return new(true, TaskbarXamlGuardRules.ExplorerPidExhaustedUserMessage, TaskbarMode.SystemDefault);
             }
         }
 

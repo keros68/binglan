@@ -165,15 +165,13 @@ public sealed partial class WidgetCoordinator
             _settingsWindow?.RefreshTaskbarSettings();
             return BingLan.Core.Taskbar.TaskbarXamlGuardRules.FutureSchemaGuardFileUserMessage;
         }
-        if (RequestedTaskbarMode == TaskbarMode.Transparent && !WantsTaskbarFullHide() && !_taskbarFullHide.NeedsRestore)
+        if (RequestedTaskbarMode is TaskbarMode.Transparent or TaskbarMode.Blur
+            && !WantsTaskbarFullHide() && !_taskbarFullHide.NeedsRestore)
         {
             await ApplyTaskbarModeAsync();
         }
         _settingsWindow?.RefreshTaskbarSettings();
-        if (outcome.Cleared && outcome.CurrentExplorerPidExhausted && _taskbar.ActiveMode == TaskbarMode.Blur)
-        {
-            return $"当前：模糊（{BingLan.Core.Taskbar.TaskbarXamlGuardRules.RetryClearedAwaitingExplorerRestartUserMessage}）";
-        }
+        // The settings page reads the actual apply result, including any new compatibility restriction.
         return null;
     }
 

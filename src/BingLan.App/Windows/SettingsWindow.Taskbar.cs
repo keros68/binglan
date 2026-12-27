@@ -55,14 +55,15 @@ public partial class SettingsWindow
         };
         TaskbarStatusText.Text = problem.Length == 0
             ? !_taskbarState.FullHide && _taskbarState.Mode == TaskbarMode.SmartHide && activeMode == TaskbarMode.SmartHide
-                ? "当前：自动隐藏（如需任务栏始终显示，请在上方改选“系统默认”或“透明”）"
+                ? "当前：自动隐藏（如需任务栏始终显示，请在上方改选“系统默认”、“透明”或“模糊”）"
                 : $"当前：{activeName}"
             : activeMode == TaskbarMode.SystemDefault
                 ? $"当前保持系统默认：{problem}"
                 : $"当前：{activeName}（{problem}）";
 
         TaskbarRetryTransparentButton.Visibility = !_taskbarState.FullHide
-            && _taskbarState.Mode == TaskbarMode.Transparent
+            && OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000)
+            && _taskbarState.Mode is TaskbarMode.Transparent or TaskbarMode.Blur
             && _maintenance.IsTaskbarTransparentTripped?.Invoke() == true
                 ? Visibility.Visible
                 : Visibility.Collapsed;

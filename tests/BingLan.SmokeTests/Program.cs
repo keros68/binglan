@@ -3091,23 +3091,44 @@ static void TestTaskbarCompatibility()
     var knownBad = new HashSet<(int Build, int? Ubr)> { (26300, 9975), (25999, null) };
     Assert(TaskbarCompatibility.Assess(TaskbarMode.Transparent,
         ready with { WindowsBuild = 26300, WindowsUpdateRevision = 9975 }, knownBad)
-        is { IsSupported: true, SubstituteMode: TaskbarMode.Blur },
-        "命中已知坏版本黑名单的 Build+UBR 应回退窗口模糊");
+        is { IsSupported: true, SubstituteMode: TaskbarMode.SystemDefault },
+        "命中已知坏版本黑名单的 Build+UBR 应保持系统默认");
     Assert(TaskbarCompatibility.Assess(TaskbarMode.Transparent,
         ready with { WindowsBuild = 25999, WindowsUpdateRevision = 1 }, knownBad)
-        is { IsSupported: true, SubstituteMode: TaskbarMode.Blur },
-        "命中已知坏版本整 Build 黑名单应回退窗口模糊");
+        is { IsSupported: true, SubstituteMode: TaskbarMode.SystemDefault },
+        "命中已知坏版本整 Build 黑名单应保持系统默认");
     Assert(TaskbarCompatibility.Assess(TaskbarMode.Transparent, ready with { IsXamlKeyTripped = true })
-        is { IsSupported: true, SubstituteMode: TaskbarMode.Blur },
-        "已触发 XAML 熔断的指纹应回退窗口模糊");
+        is { IsSupported: true, SubstituteMode: TaskbarMode.SystemDefault },
+        "已触发 XAML 熔断的指纹应保持系统默认");
     Assert(TaskbarCompatibility.Assess(TaskbarMode.Transparent, ready with { IsExplorerPidExhausted = true })
-        is { IsSupported: true, SubstituteMode: TaskbarMode.Blur },
-        "该 Explorer 已加载过组件且无法重连时应回退窗口模糊");
+        is { IsSupported: true, SubstituteMode: TaskbarMode.SystemDefault },
+        "该 Explorer 已加载过组件且无法重连时应保持系统默认");
     Assert(TaskbarCompatibility.Assess(TaskbarMode.SmartHide, ready with { WindowsBuild = 26300, WindowsUpdateRevision = 9975 }, knownBad).SubstituteMode is null
         && TaskbarCompatibility.Assess(TaskbarMode.SystemDefault, ready with { WindowsBuild = 26300, WindowsUpdateRevision = 9975 }, knownBad).SubstituteMode is null,
         "原生任务栏的其他模式不需要 XAML 会话");
-    Assert(TaskbarCompatibility.Assess(TaskbarMode.Blur, ready with { WindowsBuild = 26100 }).SubstituteMode is null,
-        "模糊不应被替换");
+    foreach (var mode in new[] { TaskbarMode.Transparent, TaskbarMode.Blur })
+    {
+        foreach (var build in new[] { 22000, 22621, 26100, 26300 })
+        {
+            var environment = ready with { WindowsBuild = build };
+            Assert(TaskbarCompatibility.Assess(mode, environment) is { IsSupported: true, SubstituteMode: null },
+                $"Windows 11 {build} 应通过 XAML 支持 {mode}");
+            Assert(TaskbarCompatibility.Assess(mode, environment with { IsXamlKeyTripped = true })
+                is { IsSupported: true, SubstituteMode: TaskbarMode.SystemDefault },
+                $"Windows 11 {build} 的 {mode} 触发 XAML 熔断时应保持系统默认");
+            Assert(TaskbarCompatibility.Assess(mode, environment with { IsExplorerPidExhausted = true })
+                is { IsSupported: true, SubstituteMode: TaskbarMode.SystemDefault },
+                $"Windows 11 {build} 的 {mode} 无法重连组件时应保持系统默认");
+        }
+        Assert(TaskbarCompatibility.Assess(mode,
+            ready with { WindowsBuild = 26300, WindowsUpdateRevision = 9975 }, knownBad)
+            is { IsSupported: true, SubstituteMode: TaskbarMode.SystemDefault },
+            $"{mode} 命中 XAML 黑名单时应保持系统默认");
+        Assert(TaskbarCompatibility.Assess(mode,
+            ready with { WindowsBuild = 19045, IsXamlKeyTripped = true, IsExplorerPidExhausted = true }, knownBad)
+            is { IsSupported: true, SubstituteMode: null },
+            $"Windows 10 {mode} 不依赖 XAML 会话");
+    }
     foreach (var mode in new[] { TaskbarMode.Transparent, TaskbarMode.Blur, TaskbarMode.SmartHide })
     {
         var windows10 = TaskbarCompatibility.Assess(mode, ready with { WindowsBuild = 19045 });
@@ -3122,7 +3143,7 @@ static void TestTaskbarCompatibility()
     Assert(!TaskbarCompatibility.Assess(TaskbarMode.Blur, ready with { WindowsBuild = 26100, IsRemoteSession = true })
         .IsSupported, "远程桌面中透明替换前仍先拒绝");
     Assert(!TaskbarCompatibility.Assess(TaskbarMode.Transparent, ready with { WindowsBuild = 26100, IsHighContrast = true, IsXamlKeyTripped = true })
-        .IsSupported, "对比度主题下透明应先保持系统默认，不被替换为模糊");
+        .IsSupported, "对比度主题下应优先保持系统默认");
     Assert(TaskbarCompatibility.UsesWin32Taskbar(19045) && !TaskbarCompatibility.UsesWin32Taskbar(22000),
         "Build 22000 起为 XAML 任务栏");
     Assert(TaskbarCompatibility.Assess(TaskbarMode.SmartHide, ready with { WindowsBuild = 30000 }).IsSupported,

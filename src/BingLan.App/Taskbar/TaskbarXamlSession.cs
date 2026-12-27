@@ -20,6 +20,8 @@ internal sealed class TaskbarXamlSession : IDisposable
     internal const string MappingPrefix = @"Local\BingLan.Taskbar.Xaml.";
     private const string ComponentFileName = "BingLan.Taskbar.Xaml.dll";
     private const int Protocol = 0x424c0001;
+    private const int BlurProtocol = 0x424c0002;
+    internal const int BlurUnavailable = unchecked((int)0x80040201);
     private const int LoadNotStarted = 0;
     private const int LoadStarted = 1;
     private const int LoadAbandoned = 2;
@@ -51,7 +53,8 @@ internal sealed class TaskbarXamlSession : IDisposable
     internal TaskbarXamlSession(
         string dataDirectory,
         uint explorerProcessId = 0,
-        Func<(nint Window, uint ProcessId)>? readTaskbarIdentity = null)
+        Func<(nint Window, uint ProcessId)>? readTaskbarIdentity = null,
+        bool blur = false)
     {
         MappingName = MappingPrefix + Guid.NewGuid().ToString("N");
         _explorerProcessId = explorerProcessId;
@@ -59,7 +62,7 @@ internal sealed class TaskbarXamlSession : IDisposable
         _cacheDirectory = Path.Combine(dataDirectory, "Native");
         _mapping = MemoryMappedFile.CreateNew(MappingName, 32);
         _view = _mapping.CreateViewAccessor(0, 32);
-        _view.Write(0, Protocol);
+        _view.Write(0, blur ? BlurProtocol : Protocol);
         _view.Write(4, Environment.ProcessId);
         _view.Write(HeartbeatOffset, ReadUnbiasedNowMilliseconds());
         _view.Write(RequestedOffset, 1);
@@ -114,13 +117,13 @@ internal sealed class TaskbarXamlSession : IDisposable
         }
     }
 
-    internal bool HasNativeError
+    internal int NativeError
     {
         get
         {
             lock (_sync)
             {
-                return !_disposed && _view.ReadInt32(ErrorOffset) != 0;
+                return _disposed ? 0 : _view.ReadInt32(ErrorOffset);
             }
         }
     }
@@ -347,7 +350,7 @@ internal sealed class TaskbarXamlSession : IDisposable
         {
             using var mapping = MemoryMappedFile.OpenExisting(mappingName);
             using var view = mapping.CreateViewAccessor(0, 32);
-            if (view.ReadInt32(0) != Protocol) return TaskbarXamlRestoreResult.Unconfirmed;
+            if (view.ReadInt32(0) is not (Protocol or BlurProtocol)) return TaskbarXamlRestoreResult.Unconfirmed;
             view.Write(RequestedOffset, 0);
             var watch = Stopwatch.StartNew();
             while (watch.Elapsed < RestoreTimeout)

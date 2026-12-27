@@ -142,6 +142,13 @@ internal static class Program
             return 0;
         }
 
+        if (Environment.GetCommandLineArgs().Contains("--taskbar-xaml-tests"))
+        {
+            BugFixRegressionTests.RunTaskbarXamlTests(Pump, PumpUntil);
+            Console.WriteLine("通过：XAML 透明与模糊协议、重连、恢复和持久化崩溃保护");
+            return 0;
+        }
+
         if (Environment.GetCommandLineArgs().Contains("--taskbar-notification-tests"))
         {
             TestRepeatedTaskbarCreatedDoesNotReconnectXaml();

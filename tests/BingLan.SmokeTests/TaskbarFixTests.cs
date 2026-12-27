@@ -527,8 +527,8 @@ internal static class TaskbarFixTests
             TaskbarMode.Transparent,
             ready with { WindowsBuild = 26300, WindowsUpdateRevision = 9999 },
             blocklist);
-        Check(badUbr is { IsSupported: true, SubstituteMode: TaskbarMode.Blur } && badUbr.Reason.Length > 0,
-            "命中黑名单的 Build+UBR 应回退到 Blur");
+        Check(badUbr is { IsSupported: true, SubstituteMode: TaskbarMode.SystemDefault } && badUbr.Reason.Length > 0,
+            "命中黑名单的 Build+UBR 应保持系统默认");
 
         var goodSiblingUbr = TaskbarCompatibility.Assess(
             TaskbarMode.Transparent,
@@ -541,27 +541,27 @@ internal static class TaskbarFixTests
             TaskbarMode.Transparent,
             ready with { WindowsBuild = 25999, WindowsUpdateRevision = 1234 },
             blocklist);
-        Check(badWholeBuild is { IsSupported: true, SubstituteMode: TaskbarMode.Blur },
-            "命中整 Build 黑名单时任意 UBR 均应回退到 Blur");
+        Check(badWholeBuild is { IsSupported: true, SubstituteMode: TaskbarMode.SystemDefault },
+            "命中整 Build 黑名单时任意 UBR 均应保持系统默认");
 
-        // Tripped & PID-exhausted flags in TaskbarEnvironment also cleanly substitute Blur on Win11.
+        // Tripped & PID-exhausted flags in TaskbarEnvironment also cleanly substitute SystemDefault on Win11.
         var tripped = TaskbarCompatibility.Assess(TaskbarMode.Transparent, ready with { IsXamlKeyTripped = true });
-        Check(tripped is { IsSupported: true, SubstituteMode: TaskbarMode.Blur }
+        Check(tripped is { IsSupported: true, SubstituteMode: TaskbarMode.SystemDefault }
             && tripped.Reason == TaskbarXamlGuardRules.TrippedUserMessage,
-            "IsXamlKeyTripped=true 应回退到 Blur 并提示可重试透明");
+            "IsXamlKeyTripped=true 应保持系统默认并提示可重试透明");
 
         var pidExhausted = TaskbarCompatibility.Assess(TaskbarMode.Transparent, ready with { IsExplorerPidExhausted = true });
-        Check(pidExhausted is { IsSupported: true, SubstituteMode: TaskbarMode.Blur }
+        Check(pidExhausted is { IsSupported: true, SubstituteMode: TaskbarMode.SystemDefault }
             && pidExhausted.Reason == TaskbarXamlGuardRules.ExplorerPidExhaustedUserMessage,
-            "IsExplorerPidExhausted=true 应回退到 Blur 并给出对应提示");
+            "IsExplorerPidExhausted=true 应保持系统默认并给出对应提示");
 
-        // Non-transparent modes are unaffected by blocklist / tripped / pid-exhausted.
+        // Modes without XAML sessions remain available when XAML is blocked.
         Check(TaskbarCompatibility.Assess(TaskbarMode.SmartHide, ready with { IsXamlKeyTripped = true, IsExplorerPidExhausted = true }, blocklist)
             is { IsSupported: true, SubstituteMode: null },
             "SmartHide 不受 XAML 熔断或黑名单影响");
-        Check(TaskbarCompatibility.Assess(TaskbarMode.Blur, ready with { IsXamlKeyTripped = true, IsExplorerPidExhausted = true }, blocklist)
+        Check(TaskbarCompatibility.Assess(TaskbarMode.SystemDefault, ready with { IsXamlKeyTripped = true, IsExplorerPidExhausted = true }, blocklist)
             is { IsSupported: true, SubstituteMode: null },
-            "Blur 模式不受 XAML 熔断或黑名单影响");
+            "系统默认不受 XAML 熔断或黑名单影响");
     }
 
     private static void TestXamlFailFastFaultInjectionZeroCrashLoopStateMachine()
@@ -591,15 +591,15 @@ internal static class TaskbarFixTests
                         IsXamlKeyTripped = TaskbarXamlGuardRules.IsTrippedForKey(state, key),
                         IsExplorerPidExhausted = TaskbarXamlGuardRules.HasAttemptedExplorer(state, explorerPid, explorerStartTicks)
                     });
-                if (decision.SubstituteMode == TaskbarMode.Blur)
+                if (decision.SubstituteMode == TaskbarMode.SystemDefault)
                 {
-                    return TaskbarMode.Blur;
+                    return TaskbarMode.SystemDefault;
                 }
 
                 var pending = new TaskbarXamlPendingAttempt(key, explorerPid, explorerStartTicks, hostPid, nowTicks);
                 if (!store.TryRecordPreInjectionAttempt(pending, out _))
                 {
-                    return TaskbarMode.Blur;
+                    return TaskbarMode.SystemDefault;
                 }
 
                 initCalls++;
@@ -607,13 +607,13 @@ internal static class TaskbarFixTests
                 if (!ok)
                 {
                     store.Trip(key, "ExplorerFailFast", nowTicks);
-                    return TaskbarMode.Blur;
+                    return TaskbarMode.SystemDefault;
                 }
 
                 return TaskbarMode.Transparent;
             }
 
-            // Attempt 1: Native connect triggers immediate Explorer fail-fast death -> count == 1, falls back to Blur.
+            // Attempt 1: Native connect triggers immediate Explorer fail-fast death -> count == 1, falls back to SystemDefault.
             var store1 = new TaskbarXamlGuardStore(guardPath);
             var mode1 = SimulateApplyTransparent(store1, 5001, 500_000, hostPid: 9001, t0, () =>
             {
@@ -623,19 +623,19 @@ internal static class TaskbarFixTests
                     "故障注入点触发时 PendingAttempt 必须已在磁盘上");
                 return false;
             });
-            Check(initCalls == 1 && mode1 == TaskbarMode.Blur,
-                "故障注入首次失败后调用次数应为 1 且立即回退 Blur");
+            Check(initCalls == 1 && mode1 == TaskbarMode.SystemDefault,
+                "故障注入首次失败后调用次数应为 1 且立即回退 SystemDefault");
 
             // Attempt 2: Retry Apply(Transparent) on same Explorer / new Explorer PID -> 0 additional calls.
             var mode2 = SimulateApplyTransparent(store1, 5002, 501_000, hostPid: 9001, t0 + 1000, () => true);
-            Check(initCalls == 1 && mode2 == TaskbarMode.Blur,
-                "Explorer 重启后仍必须保持 Blur 且 0 次额外注入（不形成崩溃循环）");
+            Check(initCalls == 1 && mode2 == TaskbarMode.SystemDefault,
+                "Explorer 重启后仍必须保持 SystemDefault 且 0 次额外注入（不形成崩溃循环）");
 
             // Attempt 3: Brand new process / store instance reading taskbar-xaml-guard.json -> 0 additional calls.
             var store2 = new TaskbarXamlGuardStore(guardPath);
             var mode3 = SimulateApplyTransparent(store2, 5003, 502_000, hostPid: 9002, t0 + 2000, () => true);
-            Check(initCalls == 1 && mode3 == TaskbarMode.Blur,
-                "重新启动后读取持久化熔断记录仍必须 0 次额外注入并回退 Blur");
+            Check(initCalls == 1 && mode3 == TaskbarMode.SystemDefault,
+                "重新启动后读取持久化熔断记录仍必须 0 次额外注入并回退 SystemDefault");
         }
         finally
         {
@@ -924,6 +924,8 @@ internal static class TaskbarFixTests
                 "无残留 PendingAttempt 且为 SystemDefault 时不应计算指纹");
             Check(TaskbarXamlGuardRules.ShouldComputeFingerprintOnStartup(TaskbarMode.Transparent, cleanState),
                 "请求 Transparent 时必须计算指纹");
+            Check(TaskbarXamlGuardRules.ShouldComputeFingerprintOnStartup(TaskbarMode.Blur, cleanState),
+                "XAML 模糊启动时应计算指纹并执行安全保护");
 
             // (2) Residual PendingAttempt on disk + SystemDefault -> MUST compute fingerprint and trip.
             var guardPath = TaskbarXamlGuardStore.PathForDataDirectory(temp);
