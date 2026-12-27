@@ -61,7 +61,8 @@ public partial class SettingsWindow
                 ? $"当前保持系统默认：{problem}"
                 : $"当前：{activeName}（{problem}）";
 
-        TaskbarRetryTransparentButton.Visibility = !_taskbarState.FullHide
+        var fullHideHoldingOrRestoring = _maintenance.IsTaskbarFullHideActiveOrRestoring?.Invoke() == true;
+        TaskbarRetryTransparentButton.Visibility = !_taskbarState.FullHide && !fullHideHoldingOrRestoring
             && OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000)
             && _taskbarState.Mode is TaskbarMode.Transparent or TaskbarMode.Blur
             && _maintenance.IsTaskbarTransparentTripped?.Invoke() == true
@@ -85,7 +86,6 @@ public partial class SettingsWindow
 
         // The app owns auto-hide only in the auto-hide mode; anywhere else it is Windows' own.
         // Skip while SmartHide/FullHide is still restoring asynchronously to avoid a transient flash.
-        var fullHideHoldingOrRestoring = _maintenance.IsTaskbarFullHideActiveOrRestoring?.Invoke() == true;
         var showResidualWindowsAutoHide = !_taskbarState.FullHide
             && !fullHideHoldingOrRestoring
             && _taskbarState.Mode != TaskbarMode.SmartHide

@@ -1368,14 +1368,19 @@ internal sealed class TaskbarAdapter : IDisposable
                 _ops.RunStoredAutoHideCleanup();
                 if (pending is not null && ReferenceEquals(_pendingXamlAttempt, pending))
                 {
-                    _pendingXamlAttempt = null;
-                    Interlocked.CompareExchange(ref _confirmingXamlAttempt, null, pending);
                     var explorerAlive = IsSameExplorerAlive(pending.ExplorerPid, pending.ExplorerStartUtcTicks);
-                    if (_xamlGuardStore.CancelPendingOnCleanStop(pending, explorerAlive, _ops.UtcNowTicks(), out var tripped)
-                        && tripped)
+                    // A timeout leaves the lease unconfirmed. Keep the attempt until
+                    // a later restore succeeds or the recorded Explorer exits.
+                    if (restored || !explorerAlive)
                     {
-                        _trippedFingerprintKey = pending.FingerprintKey;
-                        _isXamlTransparentTripped = true;
+                        _pendingXamlAttempt = null;
+                        Interlocked.CompareExchange(ref _confirmingXamlAttempt, null, pending);
+                        if (_xamlGuardStore.CancelPendingOnCleanStop(pending, explorerAlive, _ops.UtcNowTicks(), out var tripped)
+                            && tripped)
+                        {
+                            _trippedFingerprintKey = pending.FingerprintKey;
+                            _isXamlTransparentTripped = true;
+                        }
                     }
                 }
                 if (!restored)
@@ -1384,6 +1389,7 @@ internal sealed class TaskbarAdapter : IDisposable
                     if (_xamlGuardStore.TryLoad(out var guardState)
                         && TaskbarXamlGuardRules.IsTrippedForKey(guardState, key))
                     {
+                        _pendingXamlAttempt = null;
                         _trippedFingerprintKey = key;
                         _isXamlTransparentTripped = true;
                     }

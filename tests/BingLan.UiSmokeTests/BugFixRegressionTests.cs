@@ -1573,6 +1573,7 @@ internal static class BugFixRegressionTests
                 26300, 10251, "10.0.26100.1710", "2610.27000.0.0", "1234ABCD");
             var requestedProtocols = new List<int>();
             var missingFill = false;
+            var delayStopConfirmation = false;
 
             void Attach(string mappingName)
             {
@@ -1592,6 +1593,7 @@ internal static class BugFixRegressionTests
                     return;
                 }
                 view.Write(12, 1);
+                if (delayStopConfirmation) return;
                 _ = Task.Run(() =>
                 {
                     try
@@ -1703,6 +1705,24 @@ internal static class BugFixRegressionTests
             restore.GetAwaiter().GetResult();
             Check(adapter.ActiveMode == TaskbarMode.SystemDefault && !File.Exists(checkpoint),
                 "离开模糊应确认恢复原背景并清理恢复记录");
+
+            missingFill = false;
+            delayStopConfirmation = true;
+            var delayed = adapter.ApplyAsync(TaskbarMode.Blur);
+            pumpUntil(() => delayed.IsCompleted, "启用延迟确认恢复的模糊会话");
+            Check(adapter.ActiveMode == TaskbarMode.Blur, "延迟恢复前应处于模糊模式");
+            views[^1].Write(20, TaskbarXamlSession.BlurUnavailable);
+            adapter.RunKeepAliveForTests();
+            pumpUntil(() => adapter.WaitForPendingXamlFallbackForTests().IsCompleted, "等待模糊恢复超时");
+            var guard = new BingLan.Core.Taskbar.TaskbarXamlGuardStore(guardPath);
+            var retained = File.Exists(checkpoint) && guard.Load().PendingAttempt?.ExplorerPid == explorerPid;
+            views[^1].Write(12, 0);
+            views[^1].Write(16, 1);
+            Check(retained, "恢复超时后应同时保留恢复记录和未确认的崩溃保护记录");
+            var confirmed = adapter.ApplyAsync(TaskbarMode.SystemDefault);
+            pumpUntil(() => confirmed.IsCompleted, "补收模糊恢复确认");
+            Check(!File.Exists(checkpoint) && guard.Load().PendingAttempt is null && !adapter.IsXamlTransparentTripped,
+                "同一 Explorer 补发恢复确认后应清理记录且不触发保护");
             residentPid = 0;
             var blockedBlur = adapter.ApplyAsync(TaskbarMode.Blur);
             pumpUntil(() => blockedBlur.IsCompleted, "无法重连模糊时保持系统默认完成");
@@ -1710,6 +1730,24 @@ internal static class BugFixRegressionTests
             Check(adapter.ActiveMode == TaskbarMode.SystemDefault && connectCalls == 2
                 && nonDefaultAccentCalls == 0 && adapter.Problem.Length > 0,
                 "模糊无法重连时应保持系统默认并给出提示，不得调用旧模糊接口或再次加载组件");
+
+            explorerPid++;
+            explorerStart += 10_000;
+            var beforeExit = adapter.ApplyAsync(TaskbarMode.Blur);
+            pumpUntil(() => beforeExit.IsCompleted, "新 Explorer 启用模糊");
+            Check(adapter.ActiveMode == TaskbarMode.Blur, "退出前应处于模糊模式");
+            views[^1].Write(20, TaskbarXamlSession.BlurUnavailable);
+            adapter.RunKeepAliveForTests();
+            pumpUntil(() => adapter.WaitForPendingXamlFallbackForTests().IsCompleted, "等待 Explorer 退出前恢复超时");
+            views[^1].Dispose();
+            mappings[^1].Dispose();
+            explorerPid++;
+            explorerStart += 10_000;
+            var afterExit = adapter.ApplyAsync(TaskbarMode.Transparent);
+            pumpUntil(() => afterExit.IsCompleted, "恢复未确认时 Explorer 退出后检查保护");
+            Check(adapter.IsXamlTransparentTripped && guard.Load().TrippedFingerprintKey == fingerprint.ToKey()
+                && adapter.ActiveMode == TaskbarMode.SystemDefault && connectCalls == 3,
+                "恢复超时后 Explorer 退出必须持久化熔断并阻止再次加载");
         }
         finally
         {
