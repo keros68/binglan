@@ -645,7 +645,7 @@ public static class TopBarTests
             Assert(TopBarModuleRules.FormatBatteryGlyph(percent, TopBarBatteryStatus.OnBattery) == normal, $"使用电池 {percent}%");
             Assert(TopBarModuleRules.FormatBatteryGlyph(percent, TopBarBatteryStatus.Unknown) == normal, $"电源未知 {percent}%");
             Assert(TopBarModuleRules.FormatBatteryGlyph(percent, TopBarBatteryStatus.Charging) == charging, $"充电 {percent}%");
-            Assert(TopBarModuleRules.FormatBatteryGlyph(percent, TopBarBatteryStatus.PluggedIn) == charging, $"插电未充电 {percent}%");
+            Assert(TopBarModuleRules.FormatBatteryGlyph(percent, TopBarBatteryStatus.PluggedIn) == normal, $"插电未充电 {percent}%");
         }
         Assert(
             TopBarModuleRules.FormatBatteryGlyph(-1, TopBarBatteryStatus.Unknown) == TopBarModuleRules.BatteryUnknownGlyph

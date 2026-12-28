@@ -739,9 +739,7 @@ public static class TopBarModuleRules
         "\uE85A\uE85B\uE85C\uE85D\uE85E\uE85F\uE860\uE861\uE862\uE83E\uEA93";
 
     /// <summary>
-    /// 顶栏与电量浮层使用的电池字形：接通电源（充电中、插电未充电或已充满）显示带闪电
-    /// 的充电系字形，使用电池时显示普通电池字形，电量未知显示 <see cref="BatteryUnknownGlyph"/>。
-    /// 字形表没有“电池+插头”专用图标，插电状态因此复用充电系字形。
+    /// 顶栏与电量浮层仅在充电时显示闪电。电量未知时显示 <see cref="BatteryUnknownGlyph"/>。
     /// </summary>
     public static string FormatBatteryGlyph(int percent, TopBarBatteryStatus status)
     {
@@ -752,8 +750,8 @@ public static class TopBarModuleRules
 
         // 电量已知时为 0~100，除以 10 正好落在字形表的 0~10 格上。
         var level = percent / 10;
-        var externallyPowered = status is TopBarBatteryStatus.Charging or TopBarBatteryStatus.PluggedIn;
-        return (externallyPowered ? BatteryChargingGlyphsByLevel : BatteryGlyphsByLevel)[level].ToString();
+        var glyphs = status == TopBarBatteryStatus.Charging ? BatteryChargingGlyphsByLevel : BatteryGlyphsByLevel;
+        return glyphs[level].ToString();
     }
 
     // ---- 外设电量 ----
