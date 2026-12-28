@@ -14,13 +14,17 @@ internal readonly record struct TaskbarFullHideFailure(string Reason, TaskbarFul
 internal sealed class TaskbarFullHideController : IDisposable
 {
     private const int RevealGraceMs = 750;
+    private const long FlagsSanityRecheckMs = 30_000;
+    private const long FastPollBurstMs = 5_000;
+    private static readonly TimeSpan FastPollInterval = TimeSpan.FromMilliseconds(500);
+    private static readonly TimeSpan SettledPollInterval = TimeSpan.FromMilliseconds(5000);
     private static readonly TimeSpan ShellWaitLimit = TimeSpan.FromMilliseconds(1500);
     private Task? _menuFocus;
     private const uint EventSystemMenuPopupStart = 0x0006;
     private const uint EventSystemMenuPopupEnd = 0x0007;
     private const uint EventObjectLocationChange = 0x800B;
     private readonly Dispatcher _dispatcher = Dispatcher.CurrentDispatcher;
-    private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(500) };
+    private readonly DispatcherTimer _timer = new() { Interval = FastPollInterval };
     private readonly TaskbarFullHideWindows _windows = new();
     private readonly Func<TaskbarFullHideJournal, Task<bool>> _restore;
     private readonly List<BackgroundWinEventPump.WinEventSubscription> _hooks = [];
@@ -31,6 +35,12 @@ internal sealed class TaskbarFullHideController : IDisposable
     private Task? _settingsCheck;
     private Task? _shellUpdate;
     private TaskbarFullHideJournal? _verifiedFlags;
+    private long _flagsGeneration;
+    private long _lastFlagsVerifiedAt;
+    private long _fastPollUntil;
+    private nint _cachedClassifiedWindow;
+    private string _cachedClassifiedClass = string.Empty;
+    private TaskbarFullHideForeground _cachedClassifiedKind;
     private volatile bool _requestedInput;
     private TaskbarFullHideJournal? _journal;
     private Process? _guard;
@@ -57,11 +67,31 @@ internal sealed class TaskbarFullHideController : IDisposable
     internal TaskbarFullHideController(Func<TaskbarFullHideJournal, Task<bool>>? restore = null)
     {
         _restore = restore ?? (journal => Task.Run(() => TaskbarFullHideRecovery.Restore(journal, attempts: 6)));
-        _timer.Tick += (_, _) =>
+        _timer.Tick += (_, _) => Reconcile();
+    }
+
+    private void InvalidateVerifiedFlags()
+    {
+        Interlocked.Increment(ref _flagsGeneration);
+        _verifiedFlags = null;
+    }
+
+    private void SetTimerInterval(TimeSpan desired)
+    {
+        if (_timer.Interval != desired)
         {
-            _verifiedFlags = null;
-            Reconcile();
-        };
+            _timer.Interval = desired;
+        }
+    }
+
+    internal void NotifyEnvironmentOrDisplayChanged()
+    {
+        if (_disposed) return;
+        _windows.ForceNextFullScan();
+        InvalidateVerifiedFlags();
+        _fastPollUntil = Environment.TickCount64 + FastPollBurstMs;
+        SetTimerInterval(FastPollInterval);
+        if (IsActive) Queue();
     }
 
     internal bool IsActive { get; private set; }
@@ -134,6 +164,11 @@ internal sealed class TaskbarFullHideController : IDisposable
             Interlocked.Exchange(ref _minimizedAt, -1000);
             _hideTimeout.Reset();
             _explorer = default;
+            _cachedClassifiedWindow = 0;
+            _cachedClassifiedClass = string.Empty;
+            InvalidateVerifiedFlags();
+            _fastPollUntil = Environment.TickCount64 + FastPollBurstMs;
+            SetTimerInterval(FastPollInterval);
             Subscribe(DockNativeMethods.EventSystemMinimizeStart, minimize: true);
             Subscribe(DockNativeMethods.EventSystemForeground, minimize: false);
             _timer.Start();
@@ -214,7 +249,9 @@ internal sealed class TaskbarFullHideController : IDisposable
     private void Suspend()
     {
         IsActive = false;
-        _verifiedFlags = null;
+        InvalidateVerifiedFlags();
+        _cachedClassifiedWindow = 0;
+        _cachedClassifiedClass = string.Empty;
         _maskChange = null;
         _settingsCheck = null;
         _shellUpdate = null;
@@ -252,6 +289,7 @@ internal sealed class TaskbarFullHideController : IDisposable
         {
             // The bar may still be hidden with input off, so keep the edge from revealing it.
             EdgeBlockingChanged?.Invoke(true);
+            SetTimerInterval(FastPollInterval);
             if (!_disposed) _timer.Start();
             return false;
         }
@@ -308,7 +346,13 @@ internal sealed class TaskbarFullHideController : IDisposable
                 Fail("恢复守护进程不可用。");
                 return;
             }
-            var (primary, pid, started, bars) = _windows.Read();
+            TaskbarFullHideSnapshotResult desktop;
+            using (UiDiagnostics.Measure("任务栏完全隐藏读取窗口"))
+            {
+                var read = _windows.Read();
+                desktop = new TaskbarFullHideSnapshotResult(read.Primary, read.Pid, read.Start, read.Bars);
+            }
+            var (primary, pid, started, bars) = (desktop.Primary, desktop.Pid, desktop.Start, desktop.Bars);
             if (primary == 0)
             {
                 _readyToUse = false;
@@ -316,16 +360,23 @@ internal sealed class TaskbarFullHideController : IDisposable
                 _startMenuInputReady = false;
                 _nativeTrayInputReady = false;
                 _hiddenInputReady = false;
+                SetTimerInterval(FastPollInterval);
                 return; // Explorer is rebuilding; keep the journal and wait for its new primary.
             }
 
             Volatile.Write(ref _observedBars, bars.ToHashSet());
             // Every visibility mode must record newly discovered bars before touching them.
             // The recovery mutex can be held by a worker waiting on the old Explorer.
-            if (_shellUpdate is { IsCompleted: false }) return;
+            if (_shellUpdate is { IsCompleted: false })
+            {
+                SetTimerInterval(FastPollInterval);
+                return;
+            }
             var handles = bars.Select(bar => (long)bar).ToArray();
             if (!_journal!.MatchesShell(pid, started, handles))
             {
+                InvalidateVerifiedFlags();
+                SetTimerInterval(FastPollInterval);
                 _shellUpdate = UpdateShellAsync(_journal, new TaskbarFullHideShell(pid, started, handles));
                 return;
             }
@@ -341,6 +392,8 @@ internal sealed class TaskbarFullHideController : IDisposable
                     _ => Queue(), processId: pid));
                 _lastSettledShow = null;
                 _explorer = (pid, started);
+                InvalidateVerifiedFlags();
+                _fastPollUntil = Environment.TickCount64 + FastPollBurstMs;
                 if (_nativeTrayExplorer != (pid, started))
                 {
                     _nativeTraySession = false;
@@ -352,6 +405,10 @@ internal sealed class TaskbarFullHideController : IDisposable
             }
 
             var now = Environment.TickCount64;
+            if (_verifiedFlags == _journal && now - _lastFlagsVerifiedAt >= FlagsSanityRecheckMs)
+            {
+                InvalidateVerifiedFlags();
+            }
             var kind = ObserveForeground(now, bars, pid);
             var revealing = _revealCount > 0 || now < _revealUntil;
             var quickLinkRequested = _quickLinkCount > 0 || now < _quickLinkUntil;
@@ -386,6 +443,7 @@ internal sealed class TaskbarFullHideController : IDisposable
                     {
                         RepairMenuFocusForPopup(quickLinkPopup);
                     }
+                    SetTimerInterval(FastPollInterval);
                     TrackResult(settledQuickLink);
                     return;
                 }
@@ -432,6 +490,7 @@ internal sealed class TaskbarFullHideController : IDisposable
                         _lastSettledShow = false;
                         TaskbarEdgeGuard.InvalidateNativeTaskbarLayouts();
                     }
+                    SetTimerInterval(FastPollInterval);
                     TrackResult(settledStart);
                     return;
                 }
@@ -495,6 +554,7 @@ internal sealed class TaskbarFullHideController : IDisposable
                         _lastSettledShow = false;
                         TaskbarEdgeGuard.InvalidateNativeTaskbarLayouts();
                     }
+                    SetTimerInterval(FastPollInterval);
                     TrackResult(settledNativeTray);
                     return;
                 }
@@ -542,6 +602,7 @@ internal sealed class TaskbarFullHideController : IDisposable
                         _lastSettledShow = false;
                         TaskbarEdgeGuard.InvalidateNativeTaskbarLayouts();
                     }
+                    SetTimerInterval(FastPollInterval);
                     TrackResult(settledSilent);
                     return;
                 }
@@ -579,7 +640,12 @@ internal sealed class TaskbarFullHideController : IDisposable
             _initial = false;
             _panelSession = decision.PanelSession;
 
-            var settled = Apply(primary, pid, bars, decision.Show, out var phase);
+            bool settled;
+            TaskbarHidePhase phase;
+            using (UiDiagnostics.Measure("任务栏完全隐藏应用状态"))
+            {
+                settled = Apply(primary, pid, bars, decision.Show, out phase);
+            }
             _readyToUse = decision.Show && settled;
             if (settled && _lastSettledShow != decision.Show)
             {
@@ -592,6 +658,17 @@ internal sealed class TaskbarFullHideController : IDisposable
                 TaskbarEdgeGuard.InvalidateNativeTaskbarLayouts();
             }
             if (decision.Show && settled && kind == TaskbarFullHideForeground.Taskbar) RepairMenuFocus(pid);
+            var hasActiveLease = revealing
+                || quickLinkRequested
+                || startMenuRequested
+                || nativeTrayRequested
+                || hiddenInputRequested
+                || _switchRevealCts is not null
+                || now < _fastPollUntil
+                || _settingsCheck is { IsCompleted: false }
+                || _maskChange is { IsCompleted: false };
+            var calmHidden = settled && !decision.Show && !_panelSession && !hasActiveLease && _verifiedFlags == _journal;
+            SetTimerInterval(calmHidden ? SettledPollInterval : FastPollInterval);
             // Explorer can refuse input changes while a shell panel is up; showing is retried
             // and only a taskbar that cannot be hidden ends the mode.
             TrackResult(settled || decision.Show, phase);
@@ -599,6 +676,7 @@ internal sealed class TaskbarFullHideController : IDisposable
         catch (Exception exception) when (exception is Win32Exception or InvalidOperationException or ArgumentException)
         {
             Debug.WriteLine(exception);
+            SetTimerInterval(FastPollInterval);
             TrackResult(false);
         }
     }
@@ -616,7 +694,9 @@ internal sealed class TaskbarFullHideController : IDisposable
         _journal = updated;
         _lastSettledShow = null;
         _hideTimeout.Reset();
-        _verifiedFlags = null;
+        InvalidateVerifiedFlags();
+        _fastPollUntil = Environment.TickCount64 + FastPollBurstMs;
+        SetTimerInterval(FastPollInterval);
         _settingsCheck = null;
         _maskChange = null;
         Queue();
@@ -640,10 +720,22 @@ internal sealed class TaskbarFullHideController : IDisposable
         _barHooks.Clear();
     }
 
+    private readonly record struct TaskbarFullHideSnapshotResult(nint Primary, uint Pid, long Start, nint[] Bars);
+
     private void SubscribeBars(uint first, uint last, uint pid) =>
         _barHooks.Add(BackgroundWinEventPump.Shared.Subscribe(first, last,
-            e => e.ObjectId == 0 && e.ChildId == 0 && Volatile.Read(ref _observedBars).Contains(e.Window),
-            _ => Queue(), processId: pid));
+            e => e.ObjectId == 0 && e.ChildId == 0 && e.Window != 0
+                && (Volatile.Read(ref _observedBars).Contains(e.Window)
+                    || (e.EventType == TaskbarNativeMethods.EventObjectShow
+                        && Core.Dock.ShellSurfaceWindows.IsTaskbar(ShellSurfaceNativeMethods.ClassNameOf(e.Window)))),
+            e =>
+            {
+                if (!Volatile.Read(ref _observedBars).Contains(e.Window))
+                {
+                    InvalidateVerifiedFlags();
+                }
+                Queue();
+            }, processId: pid));
 
     private bool EnsureMask(uint pid, nint[] bars, bool show)
     {
@@ -740,6 +832,7 @@ internal sealed class TaskbarFullHideController : IDisposable
 
     private async Task CheckSettingsAsync(TaskbarFullHideJournal journal, nint primary, uint pid, nint[] bars, bool enableInput)
     {
+        var generation = Volatile.Read(ref _flagsGeneration);
         var flags = journal.OriginalAppBarFlags | TaskbarNativeMethods.AbsAutoHide;
         var flagsReady = false;
         var ready = await Task.Run(() =>
@@ -765,8 +858,17 @@ internal sealed class TaskbarFullHideController : IDisposable
             });
         });
         if (!IsActive || _journal != journal) return;
+        if (Volatile.Read(ref _flagsGeneration) != generation)
+        {
+            Queue();
+            return;
+        }
         var newlyVerified = flagsReady && _verifiedFlags != journal;
         _verifiedFlags = flagsReady ? journal : null;
+        if (flagsReady)
+        {
+            _lastFlagsVerifiedAt = Environment.TickCount64;
+        }
         // Persistent failures retry on the next external event, menu poll or timer tick.
         if (ready || newlyVerified || _requestedInput != enableInput) Queue();
     }
@@ -787,7 +889,25 @@ internal sealed class TaskbarFullHideController : IDisposable
             _foreground = window;
             _foregroundAt = now;
         }
-        var kind = ClassifyForeground(window);
+
+        TaskbarFullHideForeground kind;
+        var currentClass = window != 0 ? ShellSurfaceNativeMethods.ClassNameOf(window) : string.Empty;
+        if (window != 0
+            && window == _cachedClassifiedWindow
+            && _cachedClassifiedKind != TaskbarFullHideForeground.Unknown
+            && currentClass.Length > 0
+            && currentClass == _cachedClassifiedClass)
+        {
+            kind = _cachedClassifiedKind;
+        }
+        else
+        {
+            kind = ClassifyForeground(window);
+            _cachedClassifiedWindow = kind == TaskbarFullHideForeground.Unknown ? 0 : window;
+            _cachedClassifiedClass = kind == TaskbarFullHideForeground.Unknown ? string.Empty : currentClass;
+            _cachedClassifiedKind = kind;
+        }
+
         return kind is TaskbarFullHideForeground.Ordinary or TaskbarFullHideForeground.Popup
             && TaskbarFullHideWindows.IsTaskbarMenuWindow(window, bars, explorerPid)
             ? TaskbarFullHideForeground.Panel
@@ -1136,8 +1256,10 @@ internal sealed class TaskbarFullHideController : IDisposable
     private void EndReveal(Guid run)
     {
         if (!IsActive || _journal?.RunId != run) return;
-        _revealCount--;
+        _revealCount = Math.Max(0, _revealCount - 1);
         _revealUntil = Environment.TickCount64 + RevealGraceMs;
+        SetTimerInterval(FastPollInterval);
+        Queue();
     }
 
     internal sealed class Reveal(Action? release, bool ready) : IDisposable

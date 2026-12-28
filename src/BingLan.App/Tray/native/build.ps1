@@ -1,5 +1,6 @@
 param(
-    [string]$OutputDirectory = (Join-Path $PSScriptRoot '..\bin\Release\net10.0-windows')
+    [string]$OutputDirectory = (Join-Path $PSScriptRoot '..\bin\Release\net10.0-windows'),
+    [string]$Version = ''
 )
 $ErrorActionPreference = 'Stop'
 $OutputDirectory = [IO.Path]::GetFullPath($OutputDirectory)
@@ -25,11 +26,13 @@ try {
     $env:INCLUDE = "$vc\include;$sdk\Include\$sdkVersion\ucrt;$sdk\Include\$sdkVersion\shared;$sdk\Include\$sdkVersion\um;$sdk\Include\$sdkVersion\winrt"
     $env:LIB = "$vc\lib\x64;$sdk\Lib\$sdkVersion\ucrt\x64;$sdk\Lib\$sdkVersion\um\x64"
     $compiler = Join-Path $vc 'bin\Hostx64\x64\cl.exe'
+    $rcExe = Join-Path $sdk "bin\$sdkVersion\x64\rc.exe"
+    $versionRes = & (Join-Path $PSScriptRoot '..\..\..\Build-NativeVersionRes.ps1') -IntermediateDir $intermediate -OriginalFilename 'BingLan.TrayContextNative.dll' -FileDescription 'BingLan Native UI Automation Tray Bridge' -RcPath $rcExe -Version $Version
     $source = Join-Path $PSScriptRoot 'TrayContextNative.cpp'
     $object = Join-Path $intermediate 'TrayContextNative.obj'
     $dll = Join-Path $OutputDirectory 'BingLan.TrayContextNative.dll'
     $importLibrary = Join-Path $intermediate 'BingLan.TrayContextNative.lib'
-    & $compiler /nologo /EHsc /std:c++17 /W4 /O2 /MT /LD /DUNICODE /D_UNICODE $source "/Fo$object" /link "/OUT:$dll" "/IMPLIB:$importLibrary" ole32.lib oleaut32.lib oleacc.lib user32.lib uiautomationcore.lib
+    & $compiler /nologo /EHsc /std:c++17 /W4 /O2 /MT /Brepro /guard:cf /LD /DUNICODE /D_UNICODE $source "/Fo$object" /link /Brepro /GUARD:CF /CETCOMPAT /DYNAMICBASE /HIGHENTROPYVA /NXCOMPAT "/OUT:$dll" "/IMPLIB:$importLibrary" $versionRes ole32.lib oleaut32.lib oleacc.lib user32.lib uiautomationcore.lib
     if ($LASTEXITCODE -ne 0) { throw "Native UIA bridge compilation failed ($LASTEXITCODE)." }
     Write-Output "Built x64 UI Automation tray bridge: $dll"
 }

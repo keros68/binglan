@@ -72,6 +72,10 @@ internal static class MemoryOptimizationTests
             Check(ShellIconProvider.LoadRasterImageFile(path, 32, false)
                 is BitmapSource { IsFrozen: true, PixelWidth: 32, PixelHeight: 192 },
                 "悬停预览和自定义图标应保留原图比例");
+            SaveSolidPng(path, 384, 64);
+            Check(ShellIconProvider.LoadRasterImageFile(path, 32, true)
+                is BitmapSource { IsFrozen: true, PixelWidth: 32, PixelHeight: 32 } and not CroppedBitmap,
+                "宽横幅图片裁方缩略图也应保持完整的目标像素尺寸而非被压成窄条");
             SaveSolidPng(path, 64, 64);
             Check(ShellIconProvider.LoadRasterImageFile(path, 32, true)
                 is BitmapImage { IsFrozen: true, PixelWidth: 32, PixelHeight: 32 },

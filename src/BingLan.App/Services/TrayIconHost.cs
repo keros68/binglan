@@ -120,6 +120,8 @@ internal sealed class TrayIconHost : IDisposable
     /// <summary>Raised on WM_ENDSESSION: true when the session is ending, false when shutdown was cancelled.</summary>
     internal event Action<bool>? SessionEndingResolved;
     internal event Action? DeviceNodesChanged;
+    internal event Action? EnvironmentSettingsChanged;
+    internal event Action? ShellSettingsOrDisplayChanged;
 
     internal IReadOnlyList<TrayMenuItem> Items => _items;
 
@@ -271,6 +273,19 @@ internal sealed class TrayIconHost : IDisposable
             if (!_disposed && message == NativeMethods.WmDeviceChange && wParam == NativeMethods.DbtDevNodesChanged)
             {
                 DeviceNodesChanged?.Invoke();
+            }
+            if (!_disposed && message == TaskbarNativeMethods.WmSettingChange)
+            {
+                var area = lParam != 0 ? Marshal.PtrToStringUni(lParam) : null;
+                if (lParam == 0 || string.Equals(area, "Environment", StringComparison.OrdinalIgnoreCase))
+                {
+                    EnvironmentSettingsChanged?.Invoke();
+                }
+                ShellSettingsOrDisplayChanged?.Invoke();
+            }
+            else if (!_disposed && message == DockNativeMethods.WmDisplayChange)
+            {
+                ShellSettingsOrDisplayChanged?.Invoke();
             }
             if (message == WmQueryEndSession)
             {

@@ -16,6 +16,16 @@ public sealed partial class TopBarWindow
     private (int Session, nint Window, nint Monitor, int Top, int BarBottom, bool Reserved, bool Visible,
         bool Maximized, bool SameScreen, bool Topmost, string Reason)? _lastTopGap;
     private long _nextTopGapTrace;
+    private PixelRect _lastBackdropForegroundBounds;
+    private bool _hasLastBackdropForegroundBounds;
+
+    private static bool IntersectsBackdropZone(PixelRect barBounds, PixelRect windowBounds, int marginPixels = 48) =>
+        barBounds.HasArea
+        && windowBounds.HasArea
+        && windowBounds.Right > barBounds.Left - marginPixels
+        && windowBounds.Left < barBounds.Right + marginPixels
+        && windowBounds.Bottom > barBounds.Top - marginPixels
+        && windowBounds.Top < barBounds.Bottom + marginPixels;
 
     private void OnForegroundTick()
     {
@@ -76,10 +86,21 @@ public sealed partial class TopBarWindow
         if (foregroundWindow != 0 && foregroundWindow != _lastBackdropForeground)
         {
             _lastBackdropForeground = foregroundWindow;
-            if (CanSampleBackdrop)
+            var affectsBackdrop = !_hasLastBackdropForegroundBounds
+                || IntersectsBackdropZone(bounds, _lastBackdropForegroundBounds)
+                || !foreground
+                || IntersectsBackdropZone(bounds, foregroundBounds);
+            _lastBackdropForegroundBounds = foreground ? foregroundBounds : default;
+            _hasLastBackdropForegroundBounds = foreground;
+            if (affectsBackdrop && CanSampleBackdrop)
             {
                 ResetBackdropSamplingInterval();
             }
+        }
+        else if (foreground)
+        {
+            _lastBackdropForegroundBounds = foregroundBounds;
+            _hasLastBackdropForegroundBounds = true;
         }
         var hasBacking = TransientForegroundResolver.TryResolveBackingWindow(foregroundWindow, _handle, out var backing);
         // The keyboard layout follows the focused window, and the IME's own

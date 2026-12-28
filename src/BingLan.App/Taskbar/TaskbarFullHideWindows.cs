@@ -19,8 +19,12 @@ internal sealed class TaskbarFullHideWindows
     private const uint GuiInMenuMode = 0x00000004;
     private const uint GuiPopupMenuMode = 0x00000010;
     private const int MinimumXamlMenuHeightPixels = 120;
+    private const long FullDesktopEnumFallbackMs = 30_000;
     private readonly Dictionary<nint, (uint Pid, string Class)> _known = [];
     private (uint Pid, long Start) _explorer;
+    private long _lastFullEnumAt = -FullDesktopEnumFallbackMs;
+
+    internal void ForceNextFullScan() => _lastFullEnumAt = -FullDesktopEnumFallbackMs;
 
     internal TaskbarFullHideWindows(TaskbarFullHideShell? shell = null)
     {
@@ -43,43 +47,100 @@ internal sealed class TaskbarFullHideWindows
                 _known.Remove(window);
         }
 
-        var primary = NativeMethods.FindWindowExW(0, 0, PrimaryClass, null);
-        if (primary == 0) primary = TaskbarNativeMethods.FindWindowW(PrimaryClass, null);
-        if (primary == 0) primary = _known.FirstOrDefault(pair => pair.Value.Class == PrimaryClass).Key;
+        nint primary = 0;
+        uint pid = 0;
+        long explorerStart = 0;
+        var visitedPrimary = new HashSet<nint>();
+        for (nint candidate = NativeMethods.FindWindowExW(0, 0, PrimaryClass, null);
+             candidate != 0 && visitedPrimary.Count < 32 && visitedPrimary.Add(candidate);
+             candidate = NativeMethods.FindWindowExW(0, candidate, PrimaryClass, null))
+        {
+            var candidatePid = PidOf(candidate);
+            if (candidatePid == 0) continue;
+            if (_explorer.Pid == candidatePid && _known.Any(pair => pair.Value.Pid == candidatePid))
+            {
+                primary = candidate;
+                pid = candidatePid;
+                explorerStart = _explorer.Start;
+                break;
+            }
+            if (ReadExplorerStart(candidatePid) is { } started)
+            {
+                primary = candidate;
+                pid = candidatePid;
+                explorerStart = started;
+                break;
+            }
+        }
+
+        if (primary == 0)
+        {
+            primary = _known.FirstOrDefault(pair => pair.Value.Class == PrimaryClass).Key;
+            if (primary != 0)
+            {
+                var knownPid = PidOf(primary);
+                if (knownPid != 0 && (_explorer.Pid == knownPid || ReadExplorerStart(knownPid) is not null))
+                {
+                    pid = knownPid;
+                    explorerStart = _explorer.Pid == knownPid ? _explorer.Start : ReadExplorerStart(knownPid) ?? 0;
+                }
+                else
+                {
+                    primary = 0;
+                }
+            }
+        }
+
         if (primary == 0)
         {
             NativeMethods.EnumWindows((window, _) =>
             {
                 if (ShellSurfaceNativeMethods.ClassNameOf(window) != PrimaryClass) return true;
+                var candidatePid = PidOf(window);
+                if (candidatePid == 0 || ReadExplorerStart(candidatePid) is not { } started) return true;
                 primary = window;
+                pid = candidatePid;
+                explorerStart = started;
                 return false;
             }, 0);
         }
-        var pid = PidOf(primary);
-        if (pid == 0) return (0, 0, 0, []);
-        if (_explorer.Pid != pid || !_known.Any(pair => pair.Value.Pid == pid))
+
+        if (primary == 0 || pid == 0 || explorerStart == 0)
         {
-            if (ReadExplorerStart(pid) is not { } started) return (0, 0, 0, []);
-            _explorer = (pid, started);
+            return (0, 0, 0, []);
         }
 
-        // FindWindowEx complements EnumWindows, which can omit bars during shell panels.
+        var explorerChanged = _explorer != (pid, explorerStart);
+        _explorer = (pid, explorerStart);
+
+        // FindWindowEx traverses top-level taskbar windows directly without per-window managed callbacks;
+        // a bounded visited set guards against transient Z-order churn while EnumWindows runs only on
+        // shell transitions or a slow 30s sanity cadence.
         foreach (var name in new[] { PrimaryClass, "Shell_SecondaryTrayWnd" })
         {
-            for (nint window = NativeMethods.FindWindowExW(0, 0, name, null); window != 0;
+            var visited = new HashSet<nint>();
+            for (nint window = NativeMethods.FindWindowExW(0, 0, name, null);
+                 window != 0 && visited.Count < 64 && visited.Add(window);
                  window = NativeMethods.FindWindowExW(0, window, name, null))
+            {
                 Remember(window, name);
+            }
         }
 
-        NativeMethods.EnumWindows((window, _) =>
+        var now = Environment.TickCount64;
+        if (explorerChanged || now - _lastFullEnumAt >= FullDesktopEnumFallbackMs)
         {
-            if (!_known.ContainsKey(window) && PidOf(window) == pid)
+            _lastFullEnumAt = now;
+            NativeMethods.EnumWindows((window, _) =>
             {
-                var name = ShellSurfaceNativeMethods.ClassNameOf(window);
-                if (ShellSurfaceWindows.IsTaskbar(name)) Remember(window, name);
-            }
-            return true;
-        }, 0);
+                if (!_known.ContainsKey(window) && PidOf(window) == pid)
+                {
+                    var name = ShellSurfaceNativeMethods.ClassNameOf(window);
+                    if (ShellSurfaceWindows.IsTaskbar(name)) Remember(window, name);
+                }
+                return true;
+            }, 0);
+        }
 
         void Remember(nint window, string name)
         {

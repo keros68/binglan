@@ -5113,12 +5113,14 @@ static void TestTaskbarPassiveFocusRules()
         SystemPopupOpen: false);
     Assert(TaskbarPassiveFocusRules.ShouldRestoreDesktopFocus(valid),
         "满足全部门禁时应将最小化后被动落到任务栏的焦点归还桌面");
-    Assert(!TaskbarPassiveFocusRules.ShouldRestoreDesktopFocus(valid with { ElapsedSinceMinimizeMs = 600 }),
+    Assert(TaskbarPassiveFocusRules.ShouldRestoreDesktopFocus(valid with { ElapsedSinceMinimizeMs = TaskbarPassiveFocusRules.MinimizeGraceWindowMs }),
+        "宽限窗口上界内仍应允许焦点归还");
+    Assert(!TaskbarPassiveFocusRules.ShouldRestoreDesktopFocus(valid with { ElapsedSinceMinimizeMs = TaskbarPassiveFocusRules.MinimizeGraceWindowMs + 1 }),
         "超过最小化宽限窗口后不得干预任务栏焦点");
     Assert(!TaskbarPassiveFocusRules.ShouldRestoreDesktopFocus(valid with { MinimizedWindowStillIconic = false }),
         "应用开始还原后不得将焦点归还桌面");
     Assert(!TaskbarPassiveFocusRules.ShouldRestoreDesktopFocus(valid with { HasNewUserInput = true }),
-        "最小化后收到新的键鼠输入不得接管前台");
+        "最小化后收到明确的新主动输入标记时不得接管前台");
     Assert(!TaskbarPassiveFocusRules.ShouldRestoreDesktopFocus(valid with { HasVisibleApplicationWindow = true }),
         "仍有窗口可见时不得将焦点切回桌面");
     Assert(!TaskbarPassiveFocusRules.ShouldRestoreDesktopFocus(valid with { AutoHideEnabled = false }),
@@ -5126,13 +5128,96 @@ static void TestTaskbarPassiveFocusRules()
     Assert(!TaskbarPassiveFocusRules.ShouldRestoreDesktopFocus(valid with { PointerInTaskbarOrEdge = true }),
         "光标靠近任务栏或屏幕边缘时不得夺走焦点");
     Assert(!TaskbarPassiveFocusRules.ShouldRestoreDesktopFocus(valid with { AnyModifierHeld = true }),
-        "按下修饰键（如 Win+B）时不得夺走焦点");
+        "按下修饰键期间暂不立即夺走焦点");
     Assert(!TaskbarPassiveFocusRules.ShouldRestoreDesktopFocus(valid with { AnyMouseButtonDown = true }),
         "鼠标按键按下期间不得夺走焦点");
     Assert(!TaskbarPassiveFocusRules.ShouldRestoreDesktopFocus(valid with { HasAttentionFlash = true }),
         "存在应用闪烁提醒时不得压制任务栏");
     Assert(!TaskbarPassiveFocusRules.ShouldRestoreDesktopFocus(valid with { SystemPopupOpen = true }),
         "开始菜单或快速设置已打开时不得干预");
+
+    Assert(TaskbarPassiveFocusRules.HasStationaryPostMinimizeInput(
+            hadModifierAtMinimizeStart: false,
+            inputTickAtMinimize: 1000,
+            currentInputTick: 1080,
+            originCursorX: 1850,
+            originCursorY: 18,
+            currentCursorX: 1850,
+            currentCursorY: 18),
+        "鼠标最小化后光标未动而输入时间戳推进（如按下并松开 Win+T/Win+B）应识别为主动新输入");
+    Assert(!TaskbarPassiveFocusRules.HasStationaryPostMinimizeInput(
+            hadModifierAtMinimizeStart: false,
+            inputTickAtMinimize: 1000,
+            currentInputTick: 1080,
+            originCursorX: 1850,
+            originCursorY: 18,
+            currentCursorX: 1848,
+            currentCursorY: 20),
+        "鼠标最小化后手部远离任务栏的自然位移不应误判为主动放弃");
+    Assert(!TaskbarPassiveFocusRules.HasStationaryPostMinimizeInput(
+            hadModifierAtMinimizeStart: true,
+            inputTickAtMinimize: 1000,
+            currentInputTick: 1080,
+            originCursorX: 960,
+            originCursorY: 540,
+            currentCursorX: 960,
+            currentCursorY: 540),
+        "键盘快捷键（如 Win+M / Win+Down）发起的最小化在松键刷新时间戳时不应自取消");
+
+    Assert(TaskbarPassiveFocusRules.ShouldDeferWhileInputHeld(
+            isTaskbarForeground: true,
+            autoHideEnabled: true,
+            elapsedMs: 120,
+            targetGoneOrIconic: true,
+            pointerInTaskbarOrEdge: false,
+            anyModifierHeld: true,
+            anyMouseButtonDown: false,
+            systemPopupOpen: false),
+        "快捷键（如 Win+M / Alt+F4）尚未松开时应延后复核而非永久放弃");
+    Assert(!TaskbarPassiveFocusRules.ShouldDeferWhileInputHeld(
+            isTaskbarForeground: true,
+            autoHideEnabled: true,
+            elapsedMs: 120,
+            targetGoneOrIconic: true,
+            pointerInTaskbarOrEdge: true,
+            anyModifierHeld: true,
+            anyMouseButtonDown: false,
+            systemPopupOpen: false),
+        "指针已靠近任务栏时不得延后抢焦点");
+
+    var vanishValid = new TaskbarPassiveVanishInput(
+        IsTaskbarForeground: true,
+        AutoHideEnabled: true,
+        ElapsedSinceVanishMs: 90,
+        TrackedWindowGoneOrHidden: true,
+        CameFromTaskbarNavigation: false,
+        HasVisibleApplicationWindow: false,
+        PointerInTaskbarOrEdge: false,
+        AnyModifierHeld: false,
+        AnyMouseButtonDown: false,
+        HasAttentionFlash: false,
+        SystemPopupOpen: false);
+    Assert(TaskbarPassiveFocusRules.ShouldRestoreAfterWindowVanished(vanishValid),
+        "空桌面最后一个应用关闭或隐藏到托盘被动落焦任务栏时应归还桌面焦点");
+    Assert(!TaskbarPassiveFocusRules.ShouldRestoreAfterWindowVanished(vanishValid with { CameFromTaskbarNavigation = true }),
+        "从 Win+B 任务栏键盘导航进入托盘菜单返回时不得打断任务栏焦点");
+    Assert(!TaskbarPassiveFocusRules.ShouldRestoreAfterWindowVanished(vanishValid with { HasVisibleApplicationWindow = true }),
+        "桌面仍有可见普通窗口时关闭子对话框不得把焦点拉回桌面");
+    Assert(!TaskbarPassiveFocusRules.ShouldRestoreAfterWindowVanished(vanishValid with { TrackedWindowGoneOrHidden = false }),
+        "活动窗口仍可见时（如按 Win+T）不得干预任务栏焦点");
+    Assert(!TaskbarPassiveFocusRules.ShouldRestoreAfterWindowVanished(vanishValid with { HasNewUserInput = true }),
+        "关闭最后一个窗口后若光标静止而收到新键盘输入（如按 Win+T/Win+B），不得抢回桌面焦点");
+    var altF4ReleaseStationary = TaskbarPassiveFocusRules.HasStationaryPostMinimizeInput(
+        hadModifierAtMinimizeStart: true,
+        inputTickAtMinimize: 2000,
+        currentInputTick: 2055,
+        originCursorX: 960,
+        originCursorY: 540,
+        currentCursorX: 960,
+        currentCursorY: 540);
+    Assert(!altF4ReleaseStationary
+        && TaskbarPassiveFocusRules.ShouldRestoreAfterWindowVanished(vanishValid with { HasNewUserInput = altF4ReleaseStationary }),
+        "Alt+F4 或 Esc 关闭最后一个窗口后松开触发键刷新时间戳时，不应误判为静止新输入而取消焦点归还");
 
     var monitor = new PixelRect(0, 0, 1920, 1080);
     var bottomBar = new PixelRect(0, 1032, 1920, 1080);

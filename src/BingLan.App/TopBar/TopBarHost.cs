@@ -236,6 +236,11 @@ internal sealed class TopBarHost : IDisposable
                 _window = nextOwner;
                 _window?.SetGlobalEventOwner(true);
             }
+            var sharedIme = _window?.HasOwnedInputMethodSubscription == true;
+            foreach (var bar in _windows.Values)
+            {
+                bar.HasSharedInputMethodSubscription = sharedIme;
+            }
             if (_desktopShown)
             {
                 SetDesktopShown(true, _desktopTopmost ? DockNativeMethods.HwndTopmost : DockNativeMethods.HwndTop,

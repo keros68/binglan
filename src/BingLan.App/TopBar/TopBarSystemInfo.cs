@@ -16,8 +16,11 @@ namespace BingLan.App.TopBar;
 internal static class TopBarSystemInfo
 {
     private const long ActiveAdapterMs = 30_000;
+    private const long ActiveWifiMs = 15_000;
     private sealed record ActiveAdapter(bool Connected, bool IsWireless, long ReadAt);
+    private sealed record ActiveWifi(string? Ssid, int? SignalQuality, long ReadAt, bool Valid);
     private static ActiveAdapter? _activeAdapter;
+    private static ActiveWifi? _activeWifi;
 
     internal static (int Percent, TopBarBatteryStatus Status) ReadBattery()
     {
@@ -86,7 +89,11 @@ internal static class TopBarSystemInfo
 
     /// <summary>Call when Windows reports an address change, so the next read looks again.</summary>
     // A fresh entry rather than null, so a read already under way cannot store its older answer.
-    internal static void ForgetActiveAdapter() => Volatile.Write(ref _activeAdapter, new ActiveAdapter(false, false, 0));
+    internal static void ForgetActiveAdapter()
+    {
+        Volatile.Write(ref _activeAdapter, new ActiveAdapter(false, false, 0));
+        Volatile.Write(ref _activeWifi, new ActiveWifi(null, null, 0, Valid: false));
+    }
 
     // Listing every adapter with its addresses is the slow part and changes rarely: address
     // changes clear it, and the interval covers anything Windows does not report.
@@ -130,6 +137,22 @@ internal static class TopBarSystemInfo
     }
 
     internal static (string? Ssid, int? SignalQuality) ReadActiveWifiInfo()
+    {
+        var known = Volatile.Read(ref _activeWifi);
+        if (known is { Valid: true } && Environment.TickCount64 - known.ReadAt < ActiveWifiMs)
+        {
+            return (known.Ssid, known.SignalQuality);
+        }
+
+        var current = QueryActiveWifiInfoUncached();
+        Interlocked.CompareExchange(
+            ref _activeWifi,
+            new ActiveWifi(current.Ssid, current.SignalQuality, Environment.TickCount64, Valid: true),
+            known);
+        return current;
+    }
+
+    private static (string? Ssid, int? SignalQuality) QueryActiveWifiInfoUncached()
     {
         nint clientHandle = 0;
         nint listPtr = 0;

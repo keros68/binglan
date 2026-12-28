@@ -346,9 +346,9 @@ internal sealed class WasapiLoopbackCapture : IDisposable
 
             while (!_stopEvent.IsSet)
             {
-                // Idle streams use longer timeout checks; audio and device notifications still wake immediately.
+                // Idle streams use longer timeout checks once spectrum decay settles; audio, device and stop handles wake immediately.
                 var waitMs = eventDriven
-                    ? (silentConsecutiveWaits > 20 ? 150u : 33u)
+                    ? (silentConsecutiveWaits > 20 ? 2000u : 33u)
                     : (silentConsecutiveWaits > 75 ? 100u : 16u);
 
                 var waitResult = WaitForMultipleObjects((uint)handles.Length, handles, false, waitMs);

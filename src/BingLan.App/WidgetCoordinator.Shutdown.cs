@@ -131,6 +131,9 @@ public sealed partial class WidgetCoordinator
         {
             SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
             _trayIcon.DeviceNodesChanged -= CheckDisplayIdentity;
+            _trayIcon.EnvironmentSettingsChanged -= OnEnvironmentSettingsChanged;
+            _trayIcon.ShellSettingsOrDisplayChanged -= OnShellSettingsOrDisplayChanged;
+            EnvironmentSyncService.Stop();
             SystemEvents.SessionSwitch -= OnSessionSwitch;
             WindowScreenRecovery.LayoutChanged -= OnDisplayLayoutChanged;
             AccessibilityThemeManager.HighContrastChanged -= OnHighContrastChanged;

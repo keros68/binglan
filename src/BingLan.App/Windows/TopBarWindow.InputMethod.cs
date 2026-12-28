@@ -65,21 +65,62 @@ public sealed partial class TopBarWindow
         ApplyInputMethodSnapshot(TopBarSystemInfo.ReadInputMethod(TopBarNativeMethods.IsCapsLockOn()));
     }
 
-    private const long InputProfileRefreshIntervalMs = 1000;
+    private const long SubscribedInputProfileRefreshIntervalMs = 15_000;
+    private const long FallbackInputProfileRefreshIntervalMs = 2_000;
+    private const long IdleImeRecheckIntervalMs = 10_000;
+    private const uint PostInputSettleWindowMs = 1_500;
+    private nint _lastPolledImeForeground;
+    private bool _lastPolledCapsLock;
+    private uint? _lastPolledInputTick;
+    private long _lastActualImePollAt = -IdleImeRecheckIntervalMs;
+    private int _forceInputProfileRefresh = 1;
+
+    internal bool HasSharedInputMethodSubscription { get; set; }
 
     /// <summary>
     /// Re-reads the input method on the fast focus tick off the UI thread so a busy or
     /// hung foreground IME window cannot stall the bar; Caps Lock is read on the UI thread
-    /// before dispatching so GetKeyState queries a thread with a message queue.
+    /// before dispatching so GetKeyState queries a thread with a message queue. When the
+    /// foreground window, Caps Lock, and user input have settled for 1.5s, skips spawning
+    /// background cross-process IME probes until the next input or 10s fallback cadence.
     /// </summary>
     private void PollInputMethod(bool forceProfileRefresh = false)
     {
+        var capsLock = TopBarNativeMethods.IsCapsLockOn();
+        var currentForeground = DockNativeMethods.GetForegroundWindow();
+        var inputTick = ShellSurfaceNativeMethods.GetLastInputTick();
+        var now = Environment.TickCount64;
+        var profileInterval = (_inputMethodSubscription is not null || HasSharedInputMethodSubscription)
+            ? SubscribedInputProfileRefreshIntervalMs
+            : FallbackInputProfileRefreshIntervalMs;
+        var profileRefreshDue = forceProfileRefresh
+            || Volatile.Read(ref _forceInputProfileRefresh) != 0
+            || currentForeground != _lastInputForeground
+            || now - Interlocked.Read(ref _lastInputProfileCheckAt) >= profileInterval;
+        var inputSettled = inputTick is { } tick
+            && tick == _lastPolledInputTick
+            && unchecked((int)((uint)now - tick)) >= (int)PostInputSettleWindowMs;
+
+        if (!profileRefreshDue
+            && currentForeground != 0
+            && currentForeground == _lastPolledImeForeground
+            && capsLock == _lastPolledCapsLock
+            && inputSettled
+            && now - _lastActualImePollAt < IdleImeRecheckIntervalMs)
+        {
+            return;
+        }
+
         if (Interlocked.CompareExchange(ref _imeReadInFlight, 1, 0) != 0)
         {
             return;
         }
 
-        var capsLock = TopBarNativeMethods.IsCapsLockOn();
+        _lastPolledImeForeground = currentForeground;
+        _lastPolledCapsLock = capsLock;
+        _lastPolledInputTick = inputTick;
+        _lastActualImePollAt = now;
+        var forcedFlag = Interlocked.Exchange(ref _forceInputProfileRefresh, 0) != 0;
         var previousState = _inputMethodState;
         var lastForeground = _lastInputForeground;
 
@@ -91,11 +132,12 @@ public sealed partial class TopBarWindow
                 var snapshot = TopBarSystemInfo.ReadInputMethod(capsLock);
                 if (_closing) return;
                 var foreground = DockNativeMethods.GetForegroundWindow();
-                var now = Environment.TickCount64;
+                var tickNow = Environment.TickCount64;
                 var shouldRefreshProfile = forceProfileRefresh
+                    || forcedFlag
                     || snapshot.Layout != previousState.Layout
                     || foreground != lastForeground
-                    || now - Interlocked.Read(ref _lastInputProfileCheckAt) >= InputProfileRefreshIntervalMs;
+                    || tickNow - Interlocked.Read(ref _lastInputProfileCheckAt) >= profileInterval;
                 var nextState = TopBarModuleRules.ResolveInputMethodState(
                     previousState,
                     snapshot.Layout,
@@ -119,6 +161,7 @@ public sealed partial class TopBarWindow
 
     private void RefreshActiveInputMethodName()
     {
+        Interlocked.Exchange(ref _forceInputProfileRefresh, 0);
         Interlocked.Exchange(ref _lastInputProfileCheckAt, Environment.TickCount64);
         var active = TopBarSystemInfo.ReadActiveInputMethod();
         var displayName = TopBarModuleRules.ResolveInputMethodDisplayName(

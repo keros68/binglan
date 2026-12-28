@@ -11,9 +11,11 @@ namespace BingLan.App.Services;
 public sealed class WindowsPerformanceSamplingService : IPerformanceSamplingService
 {
     private const int MaxConsecutivePdhFailures = 3;
+    private const long SubscriberErrorLogThrottleMs = 60_000;
 
     private readonly object _gate = new();
     private readonly object _pdhGate = new();
+    private long _lastSubscriberErrorLogTick = -SubscriberErrorLogThrottleMs;
     private Timer? _timer;
     private PerformanceSamplingMode _mode = PerformanceSamplingMode.Normal;
     private long _sessionGeneration;
@@ -142,7 +144,34 @@ public sealed class WindowsPerformanceSamplingService : IPerformanceSamplingServ
         {
             Volatile.Write(ref _captureInFlight, 0);
         }
-        Sampled?.Invoke(snapshot);
+        PublishSample(snapshot);
+    }
+
+    private void PublishSample(PerformanceSnapshot snapshot)
+    {
+        var handlers = Sampled;
+        if (handlers is null)
+        {
+            return;
+        }
+
+        foreach (var handler in Delegate.EnumerateInvocationList(handlers))
+        {
+            try
+            {
+                handler(snapshot);
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                var now = Environment.TickCount64;
+                var last = Interlocked.Read(ref _lastSubscriberErrorLogTick);
+                if (now - last >= SubscriberErrorLogThrottleMs
+                    && Interlocked.CompareExchange(ref _lastSubscriberErrorLogTick, now, last) == last)
+                {
+                    StartupLog.Write($"性能采样订阅回调异常：{exception.GetType().Name}: {exception.Message}");
+                }
+            }
+        }
     }
 
     private PerformanceSnapshot Capture(double? pdhPercent)

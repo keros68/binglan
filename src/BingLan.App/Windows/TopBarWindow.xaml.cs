@@ -686,6 +686,8 @@ public sealed partial class TopBarWindow : Window
 
     internal Action? SearchRequested { get; set; }
 
+    internal bool HasOwnedInputMethodSubscription => _inputMethodSubscription is not null;
+
     private void SubscribeInputMethodChanges()
     {
         _inputMethodSubscription?.Dispose();
@@ -1019,29 +1021,50 @@ public sealed partial class TopBarWindow : Window
         {
             return;
         }
-        // System facts are read off the UI thread: network enumeration and the volume COM
-        // call are not free. The tick counter keeps them on their slower cadence.
-        TopBarSystemFacts? facts = null;
-        var factsVersion = Volatile.Read(ref _systemFactsVersion);
+
+        // System facts run asynchronously under a single-flight gate so wlanapi and audio COM
+        // queries never stall the shared performance sampling broadcast thread.
         var needsBattery = TopBarRules.IsModuleOn(_state.Modules, TopBarModuleKind.Battery);
         var needsVolume = TopBarRules.IsModuleOn(_state.Modules, TopBarModuleKind.Volume);
         var needsNetwork = TopBarRules.IsModuleOn(_state.Modules, TopBarModuleKind.Network);
         if (_ownsGlobalEvents
             && (needsBattery || needsVolume || needsNetwork)
-            && Interlocked.Increment(ref _tick) % SystemInfoTickDivisor == 0)
+            && Interlocked.Increment(ref _tick) % SystemInfoTickDivisor == 0
+            && Interlocked.CompareExchange(ref _periodicFactsInFlight, 1, 0) == 0)
         {
-            facts = ReadSystemFacts(needsBattery, needsVolume, needsNetwork);
+            var factsVersion = Volatile.Read(ref _systemFactsVersion);
+            _ = Task.Run(() =>
+            {
+                try
+                {
+                    if (_closing || _sessionLocked || !_ownsGlobalEvents)
+                    {
+                        return;
+                    }
+
+                    var facts = ReadSystemFacts(needsBattery, needsVolume, needsNetwork);
+                    Dispatcher.BeginInvoke(() =>
+                    {
+                        if (_closing || _sessionLocked || !_ownsGlobalEvents || factsVersion != Volatile.Read(ref _systemFactsVersion))
+                        {
+                            return;
+                        }
+                        ApplySharedSystemFacts(facts);
+                        SystemFactsChanged?.Invoke(facts);
+                    });
+                }
+                finally
+                {
+                    Volatile.Write(ref _periodicFactsInFlight, 0);
+                }
+            });
         }
+
         Dispatcher.BeginInvoke(() =>
         {
             if (_closing || _sessionLocked) return;
             if (_ownsGlobalEvents)
             {
-                if (facts is not null && factsVersion == Volatile.Read(ref _systemFactsVersion))
-                {
-                    ApplySharedSystemFacts(facts);
-                    SystemFactsChanged?.Invoke(facts);
-                }
                 _environment.RefreshWeatherIfDue();
             }
             // A smart-hidden bar is not on screen; its projection waits until it shows.
@@ -1056,6 +1079,7 @@ public sealed partial class TopBarWindow : Window
     // A read only fills the modules that were on when it started. Changing the modules starts a
     // new version, so a read begun under the old switches cannot overwrite a newer result.
     private int _systemFactsVersion;
+    private int _periodicFactsInFlight;
 
     private static TopBarSystemFacts ReadSystemFacts(bool readBattery, bool readVolume, bool readNetwork) => new(
         readBattery ? TopBarSystemInfo.ReadBattery() : (-1, TopBarBatteryStatus.Unknown),

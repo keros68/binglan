@@ -251,7 +251,7 @@ public partial class IceBlueDockWindow : Window
         {
             if (!_closing)
             {
-                ResetBackdropSamplingInterval();
+                OnForegroundChangedForBackdrop();
                 UpdateForForeground();
             }
         };

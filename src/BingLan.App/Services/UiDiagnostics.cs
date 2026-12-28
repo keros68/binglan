@@ -67,6 +67,7 @@ internal static class UiDiagnostics
     private static int _powerEventsAttached;
     private static int _powerResetPending;
     private static volatile bool _stopping;
+    private static readonly Action RecordProbeAnswer = () => Volatile.Write(ref _answeredAt, NowMilliseconds());
 
     internal static string? LogPath => _path;
 
@@ -273,8 +274,9 @@ internal static class UiDiagnostics
         var windowBegan = NowMilliseconds();
         var lastLoopTick = windowBegan;
         long lastFloodLog = -FloodLogIntervalMs;
+        using var watchProcess = Process.GetCurrentProcess();
         var cpuAt = windowBegan;
-        var cpuTime = CpuTime();
+        var cpuTime = ReadCpuTime(watchProcess);
         Write($"监测启动：冰蓝 {StartupLog.BuildVersion}，Windows {Environment.OSVersion.Version}（{(_hooksAttached ? "调度追踪已开启" : "调度追踪未开启")}）");
 
         while (!_stopping && !dispatcher.HasShutdownStarted)
@@ -291,7 +293,7 @@ internal static class UiDiagnostics
                 }
                 windowBegan = now;
                 cpuAt = now;
-                cpuTime = CpuTime();
+                cpuTime = ReadCpuTime(watchProcess);
                 lastLoopTick = now;
                 continue;
             }
@@ -307,13 +309,11 @@ internal static class UiDiagnostics
             {
                 sentAt = now;
                 detector.Sent(now);
-                dispatcher.BeginInvoke(
-                    DispatcherPriority.Send,
-                    () => Volatile.Write(ref _answeredAt, NowMilliseconds()));
+                dispatcher.BeginInvoke(DispatcherPriority.Send, RecordProbeAnswer);
             }
             else if (detector.Check(now) is { } started)
             {
-                var cpu = CpuTime();
+                var cpu = ReadCpuTime(watchProcess);
                 var cpuShare = (cpu - cpuTime).TotalMilliseconds / Math.Max(1, now - cpuAt) / Environment.ProcessorCount;
                 Write($"界面卡住 {started.ElapsedMilliseconds / 1000.0:0.0} 秒：{Describe()}；"
                     + $"进程 CPU {cpuShare:P0}（占全部核心）；前台 {Foreground()}；{Counters(now - windowBegan)}；"
@@ -335,7 +335,7 @@ internal static class UiDiagnostics
                 }
                 windowBegan = now;
                 cpuAt = now;
-                cpuTime = CpuTime();
+                cpuTime = ReadCpuTime(watchProcess);
             }
         }
     }
@@ -438,10 +438,17 @@ internal static class UiDiagnostics
         }
     }
 
-    private static TimeSpan CpuTime()
+    private static TimeSpan ReadCpuTime(Process process)
     {
-        using var process = Process.GetCurrentProcess();
-        return process.TotalProcessorTime;
+        try
+        {
+            process.Refresh();
+            return process.TotalProcessorTime;
+        }
+        catch (InvalidOperationException)
+        {
+            return TimeSpan.Zero;
+        }
     }
 
     private static void Write(string message)

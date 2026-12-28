@@ -340,24 +340,36 @@ internal static class ShellIconProvider
     }
 
     /// <summary>
-    /// Reads an image file as a picture, scaled down to <paramref name="decodePixelWidth"/> while
-    /// decoding so a huge photo never lands in memory at full size. Returns null when the file is
-    /// not an image, is locked by another writer, or cannot be decoded.
+    /// Reads an image file as a picture, scaled down during WIC decode so a huge photo never lands
+    /// in memory at full size while wide banners and EXIF-rotated portrait photos keep crisp
+    /// <paramref name="decodePixelWidth"/> resolution. Returns null when the file is not an image,
+    /// is locked by another writer, or cannot be decoded.
     /// </summary>
     internal static ImageSource? LoadRasterImageFile(string imagePath, int decodePixelWidth, bool cropToSquare)
     {
+        if (decodePixelWidth <= 0)
+        {
+            return null;
+        }
+
         try
         {
             using var stream = new FileStream(imagePath, FileMode.Open, FileAccess.Read,
                 FileShare.ReadWrite | FileShare.Delete);
-            var bitmap = new BitmapImage();
-            bitmap.BeginInit();
-            bitmap.CacheOption = BitmapCacheOption.OnLoad;
-            bitmap.DecodePixelWidth = decodePixelWidth;
-            bitmap.StreamSource = stream;
-            bitmap.EndInit();
-            bitmap.Freeze();
-            BitmapSource upright = ApplyOrientation(bitmap, ReadExifOrientation(stream));
+            TryProbeRasterHeader(stream, out var rawWidth, out var rawHeight, out var exifOrientation);
+            var (targetWidth, targetHeight) = ImageOrientationRules.ComputeDecodeDimensions(
+                rawWidth,
+                rawHeight,
+                exifOrientation,
+                decodePixelWidth,
+                cropToSquare);
+            if (targetWidth is null && targetHeight is null)
+            {
+                return null;
+            }
+
+            var bitmap = DecodeRasterBitmap(stream, targetWidth, targetHeight, rawWidth > 0 && rawHeight > 0);
+            var upright = ApplyOrientation(bitmap, exifOrientation, materialize: !cropToSquare);
             return cropToSquare ? CenterSquare(upright) : upright;
         }
         catch
@@ -366,34 +378,101 @@ internal static class ShellIconProvider
         }
     }
 
-    // WPF decodes the stored pixels and ignores the EXIF orientation tag, so phone photos taken
-    // upright would show sideways. Only JPEG and TIFF are read; other formats stay as decoded.
-    private static int? ReadExifOrientation(Stream stream)
+    private static BitmapImage DecodeRasterBitmap(
+        Stream stream,
+        int? targetWidth,
+        int? targetHeight,
+        bool retryIgnoringColorProfile)
     {
+        try
+        {
+            return DecodeRasterBitmapCore(stream, targetWidth, targetHeight, BitmapCreateOptions.None);
+        }
+        catch when (retryIgnoringColorProfile && stream.CanSeek)
+        {
+            // Retry ignoring a malformed embedded ICC color profile before giving up on a valid raster file.
+            return DecodeRasterBitmapCore(stream, targetWidth, targetHeight, BitmapCreateOptions.IgnoreColorProfile);
+        }
+    }
+
+    private static BitmapImage DecodeRasterBitmapCore(
+        Stream stream,
+        int? targetWidth,
+        int? targetHeight,
+        BitmapCreateOptions createOptions)
+    {
+        stream.Position = 0;
+        var bitmap = new BitmapImage();
+        bitmap.BeginInit();
+        bitmap.CreateOptions = createOptions;
+        bitmap.CacheOption = BitmapCacheOption.OnLoad;
+        if (targetWidth is { } dw)
+        {
+            bitmap.DecodePixelWidth = dw;
+        }
+        else if (targetHeight is { } dh)
+        {
+            bitmap.DecodePixelHeight = dh;
+        }
+
+        bitmap.StreamSource = stream;
+        bitmap.EndInit();
+        bitmap.Freeze();
+        return bitmap;
+    }
+
+    // Probes pixel dimensions and EXIF orientation without decoding full-resolution image data.
+    // Metadata errors are isolated from dimension probing so corrupt EXIF tags fall back to
+    // upright orientation without discarding an otherwise decodable image.
+    private static void TryProbeRasterHeader(
+        Stream stream,
+        out int rawWidth,
+        out int rawHeight,
+        out int? exifOrientation)
+    {
+        rawWidth = 0;
+        rawHeight = 0;
+        exifOrientation = null;
         try
         {
             stream.Position = 0;
             var decoder = BitmapDecoder.Create(stream, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None);
-            var query = decoder switch
+            if (decoder.Frames.Count == 0)
             {
-                JpegBitmapDecoder => "/app1/ifd/{ushort=274}",
-                TiffBitmapDecoder => "/ifd/{ushort=274}",
-                _ => null
-            };
-            return query is not null
-                && decoder.Frames[0].Metadata is BitmapMetadata metadata
-                && metadata.ContainsQuery(query)
-                && metadata.GetQuery(query) is ushort orientation
-                    ? orientation
-                    : null;
+                return;
+            }
+
+            var frame = decoder.Frames[0];
+            rawWidth = frame.PixelWidth;
+            rawHeight = frame.PixelHeight;
+            try
+            {
+                var query = decoder switch
+                {
+                    JpegBitmapDecoder => "/app1/ifd/{ushort=274}",
+                    TiffBitmapDecoder => "/ifd/{ushort=274}",
+                    _ => null
+                };
+                if (query is not null
+                    && frame.Metadata is BitmapMetadata metadata
+                    && metadata.ContainsQuery(query)
+                    && metadata.GetQuery(query) is ushort orientation)
+                {
+                    exifOrientation = orientation;
+                }
+            }
+            catch
+            {
+                // Corrupt or unsupported metadata falls back to upright orientation.
+            }
         }
         catch
         {
-            return null;
+            // Dimension probe failure falls back to target width decoding.
         }
     }
 
-    private static BitmapSource ApplyOrientation(BitmapSource source, int? exifOrientation)
+    private static BitmapSource ApplyOrientation(BitmapSource source, int? exifOrientation, bool materialize = false)
     {
         var orientation = ImageOrientationRules.FromExif(exifOrientation);
         if (orientation.IsUpright)
@@ -413,7 +492,12 @@ internal static class ShellIconProvider
 
         var turned = new TransformedBitmap(source, transform);
         turned.Freeze();
-        return turned;
+        if (!materialize || turned.PixelWidth <= 0 || turned.PixelHeight <= 0)
+        {
+            return turned;
+        }
+
+        return MaterializeRegion(turned, new Int32Rect(0, 0, turned.PixelWidth, turned.PixelHeight));
     }
 
     internal static BitmapSource CenterSquare(BitmapSource source)
@@ -426,12 +510,30 @@ internal static class ShellIconProvider
 
         // A CroppedBitmap keeps the entire decoded source alive for as long as the tile is cached.
         var rect = new Int32Rect((source.PixelWidth - side) / 2, (source.PixelHeight - side) / 2, side, side);
-        var stride = checked((side * source.Format.BitsPerPixel + 7) / 8);
-        var pixels = ArrayPool<byte>.Shared.Rent(checked(stride * side));
+        return MaterializeRegion(source, rect);
+    }
+
+    private static BitmapSource MaterializeRegion(BitmapSource source, Int32Rect rect)
+    {
+        if (rect.Width <= 0 || rect.Height <= 0)
+        {
+            return source;
+        }
+
+        var stride = checked((rect.Width * source.Format.BitsPerPixel + 7) / 8);
+        var pixels = ArrayPool<byte>.Shared.Rent(checked(stride * rect.Height));
         try
         {
             source.CopyPixels(rect, pixels, stride, 0);
-            var tile = BitmapSource.Create(side, side, source.DpiX, source.DpiY, source.Format, source.Palette, pixels, stride);
+            var tile = BitmapSource.Create(
+                rect.Width,
+                rect.Height,
+                source.DpiX,
+                source.DpiY,
+                source.Format,
+                source.Palette,
+                pixels,
+                stride);
             tile.Freeze();
             return tile;
         }

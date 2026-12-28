@@ -1446,6 +1446,88 @@ static void TestImageOrientationRules()
     Assert(ImageOrientationRules.FromExif(2).FlipHorizontal && ImageOrientationRules.FromExif(4).FlipVertical, "方向 2、4 应分别水平、垂直镜像");
     Assert(ImageOrientationRules.FromExif(5) == new ImageOrientation(270, true, false)
         && ImageOrientationRules.FromExif(7) == new ImageOrientation(90, true, false), "方向 5、7 应先镜像再旋转");
+
+    Assert(ImageOrientationRules.ComputeDecodeDimensions(2400, 320, 1, 160, cropToSquare: true) == (null, 160),
+        "宽横幅裁方缩略图应按短边高度解码，避免裁出模糊小方块");
+    Assert(ImageOrientationRules.ComputeDecodeDimensions(320, 2400, 1, 160, cropToSquare: true) == (160, null),
+        "竖长图裁方缩略图应按短边宽度解码");
+    Assert(ImageOrientationRules.ComputeDecodeDimensions(4000, 1800, 6, 160, cropToSquare: true) == (null, 160),
+        "手机 EXIF 6 竖拍图裁方应按原始短边解码到目标分辨率");
+    Assert(ImageOrientationRules.ComputeDecodeDimensions(4000, 1800, 6, 160, cropToSquare: false) == (null, 160),
+        "非裁方 EXIF 6 竖拍图应限制旋转后的显示宽度");
+    Assert(ImageOrientationRules.ComputeDecodeDimensions(4000, 1800, 3, 160, cropToSquare: false) == (160, null),
+        "180 度旋转不交换宽高轴，非裁方应限制原始宽度");
+    Assert(ImageOrientationRules.ComputeDecodeDimensions(20000, 100, 1, 160, cropToSquare: true) == (null, 100),
+        "短边小于目标像素的长条图不应放大，且在像素预算内保持原始短边清晰度");
+    Assert(ImageOrientationRules.ComputeDecodeDimensions(50000, 1, 1, 160, cropToSquare: true) == (null, 1),
+        "1 像素极窄长图应保持 1 像素短边而不被取整为 0");
+    var capped = ImageOrientationRules.ComputeDecodeDimensions(500_000, 200, 1, 160, cropToSquare: true);
+    Assert(capped.DecodePixelWidth is > 0 and < 500_000 && capped.DecodePixelHeight is null,
+        "超过 16MP 解码预算的极端大图应按总像素预算安全封顶且只设置单轴");
+    Assert(ImageOrientationRules.ComputeDecodeDimensions(2400, 320, 1, 0, cropToSquare: true) == (null, null)
+        && ImageOrientationRules.ComputeDecodeDimensions(2400, 320, 1, -5, cropToSquare: false) == (null, null),
+        "非法目标尺寸不得返回零或负的 WPF 解码参数");
+
+    var rawBlock = "=C:=C:\\work\0USERNAME=alice\0SPLM_LICENSE_SERVER=28000@lic-new\0DOTNET_ROOT=D:\\dotnet10\0Path=C:\\Windows;D:\\jdk21\\bin\0\0";
+    var parsedEnv = EnvironmentBlockRules.ParseUnicodeBlock(rawBlock.AsSpan());
+    Assert(parsedEnv.Count == 4
+        && !parsedEnv.ContainsKey("=C:")
+        && parsedEnv["SPLM_LICENSE_SERVER"] == "28000@lic-new",
+        "环境块解析应跳过驱动器伪变量并保留真实键值");
+    var currentEnv = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+    {
+        ["USERNAME"] = "alice",
+        ["SPLM_LICENSE_SERVER"] = "28000@lic-old",
+        ["DOTNET_ROOT"] = "D:\\dotnet8",
+        ["STALE_DELETED_VAR"] = "legacy",
+        ["BINGLAN_PREVIEW_ISOLATED"] = "1",
+        ["LOCALAPPDATA"] = "C:\\Users\\alice\\AppData\\Local"
+    };
+    var delta = EnvironmentBlockRules.ComputeDelta(currentEnv, parsedEnv);
+    Assert(delta.Upserts.Any(pair => pair.Key == "SPLM_LICENSE_SERVER" && pair.Value == "28000@lic-new")
+        && delta.Upserts.Any(pair => pair.Key == "DOTNET_ROOT" && pair.Value == "D:\\dotnet10")
+        && delta.Upserts.Any(pair => pair.Key == "Path")
+        && delta.Removals.Contains("STALE_DELETED_VAR", StringComparer.OrdinalIgnoreCase)
+        && !delta.Removals.Contains("BINGLAN_PREVIEW_ISOLATED", StringComparer.OrdinalIgnoreCase)
+        && !delta.Removals.Contains("LOCALAPPDATA", StringComparer.OrdinalIgnoreCase),
+        "应用内更新重拉起全量同步应更新 DOTNET_ROOT 等开发变量、移除旧残留，并保留 BINGLAN_ 前缀与核心身份键");
+
+    var previousOs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+    {
+        ["USERNAME"] = "alice",
+        ["DOTNET_ROOT"] = "D:\\dotnet8",
+        ["REMOVED_IN_SETTINGS"] = "1",
+        ["Path"] = "C:\\Windows"
+    };
+    var terminalProcessEnv = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+    {
+        ["USERNAME"] = "alice",
+        ["DOTNET_ROOT"] = "D:\\dotnet8",
+        ["REMOVED_IN_SETTINGS"] = "1",
+        ["HTTPS_PROXY"] = "http://127.0.0.1:7890",
+        ["Path"] = "D:\\custom-cli;C:\\Windows"
+    };
+    var nextOs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+    {
+        ["USERNAME"] = "alice",
+        ["DOTNET_ROOT"] = "D:\\dotnet10",
+        ["Path"] = "C:\\Windows"
+    };
+    var incremental = EnvironmentBlockRules.ComputeIncrementalDelta(previousOs, nextOs, terminalProcessEnv);
+    Assert(incremental.Upserts.Count == 1
+        && incremental.Upserts[0].Key == "DOTNET_ROOT"
+        && incremental.Upserts[0].Value == "D:\\dotnet10"
+        && incremental.Removals.Count == 1
+        && incremental.Removals[0] == "REMOVED_IN_SETTINGS",
+        "运行期差量同步应保留父终端临时注入的 HTTPS_PROXY 与未变动的自定义 Path，只更新/删除系统实际变更的键");
+    Assert(!EnvironmentBlockRules.ComputeDelta(currentEnv, new Dictionary<string, string>()).HasChanges
+        && !EnvironmentBlockRules.ComputeIncrementalDelta(previousOs, new Dictionary<string, string>(), terminalProcessEnv).HasChanges,
+        "空快照回退时不得误删现有进程环境变量");
+
+    var fallbackLive = EnvironmentBlockRules.ComputeLiveBroadcastDelta(previousOsEnv: null, nextOs, terminalProcessEnv);
+    Assert(fallbackLive.Upserts.Any(pair => pair.Key == "DOTNET_ROOT" && pair.Value == "D:\\dotnet10")
+        && fallbackLive.Removals.Count == 0,
+        "启动基线尚未就绪时收到环境变更广播应只做新增/更新，不得误删父终端注入的 HTTPS_PROXY");
 }
 
 static void TestFileBoxThumbnailRules()
@@ -2981,8 +3063,9 @@ static void TestTaskbarFullHide()
         "开始右键等任务栏菜单打开期间不得因鼠标移入菜单而超时收起，切到普通应用仍应收回");
     Assert(!TaskbarFullHideRules.ShouldReleaseFocus(false, false, null, true)
         && TaskbarFullHideRules.ShouldReleaseFocus(true, false, null, false)
-        && TaskbarFullHideRules.ShouldReleaseFocus(false, false, 450, false)
-        && !TaskbarFullHideRules.ShouldReleaseFocus(false, false, 451, false)
+        && TaskbarFullHideRules.ShouldReleaseFocus(false, false, TaskbarPassiveFocusRules.MinimizeGraceWindowMs, false)
+        && !TaskbarFullHideRules.ShouldReleaseFocus(false, false, TaskbarPassiveFocusRules.MinimizeGraceWindowMs + 1, false)
+        && !TaskbarFullHideRules.ShouldReleaseFocus(false, false, 300, true)
         && TaskbarFullHideRules.ShouldReleaseFocus(false, true, null, false)
         && !TaskbarFullHideRules.ShouldReleaseFocus(false, true, null, true),
         "启动、最小化边界和面板结束可交还焦点，Win 键过渡不抢焦点");

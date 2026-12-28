@@ -158,7 +158,18 @@ internal static class ShellSurfaceNativeMethods
     }
 
     internal static bool HasHeldModifier() =>
-        new[] { 0x10, 0x11, 0x12, 0x5B, 0x5C }.Any(key => (GetAsyncKeyState(key) & 0x8000) != 0);
+        (GetAsyncKeyState(0x10) & 0x8000) != 0
+        || (GetAsyncKeyState(0x11) & 0x8000) != 0
+        || (GetAsyncKeyState(0x12) & 0x8000) != 0
+        || (GetAsyncKeyState(0x5B) & 0x8000) != 0
+        || (GetAsyncKeyState(0x5C) & 0x8000) != 0;
+
+    internal static bool HasHeldWindowCloseKey() =>
+        HasHeldModifier()
+        || (GetAsyncKeyState(0x1B) & 0x8000) != 0
+        || (GetAsyncKeyState(0x0D) & 0x8000) != 0
+        || (GetAsyncKeyState(0x20) & 0x8000) != 0
+        || (GetAsyncKeyState(0x73) & 0x8000) != 0;
 
     internal static bool IsAnyMouseButtonPressed() =>
         (GetAsyncKeyState(VkLButton) & 0x8000) != 0

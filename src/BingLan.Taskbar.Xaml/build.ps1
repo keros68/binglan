@@ -1,4 +1,7 @@
-param([string]$OutputDirectory = "$PSScriptRoot\bin\Release")
+param(
+    [string]$OutputDirectory = "$PSScriptRoot\bin\Release",
+    [string]$Version = ''
+)
 $ErrorActionPreference = 'Stop'
 $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
 $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
@@ -6,8 +9,11 @@ if (-not $vs) { throw 'Visual Studio C++ x64 build tools and Windows SDK are req
 Import-Module "$vs\Common7\Tools\Microsoft.VisualStudio.DevShell.dll"
 Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64' | Out-Null
 New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
-Push-Location (Resolve-Path -LiteralPath $OutputDirectory).Path
+$resolvedOutput = (Resolve-Path -LiteralPath $OutputDirectory).Path
+$intermediate = Join-Path $resolvedOutput 'native-obj'
+$versionRes = & "$PSScriptRoot\..\Build-NativeVersionRes.ps1" -IntermediateDir $intermediate -OriginalFilename 'BingLan.Taskbar.Xaml.dll' -FileDescription 'BingLan Taskbar Background Adapter' -Version $Version
+Push-Location $resolvedOutput
 try {
-    & cl.exe /nologo /std:c++20 /EHsc /W4 /WX /O2 /MT /DUNICODE /D_UNICODE /LD "$PSScriptRoot\TaskbarXaml.cpp" /link /WX /OUT:BingLan.Taskbar.Xaml.dll /EXPORT:DllGetClassObject,PRIVATE /EXPORT:DllCanUnloadNow,PRIVATE windowsapp.lib ole32.lib oleaut32.lib user32.lib
+    & cl.exe /nologo /std:c++20 /EHsc /W4 /WX /O2 /MT /Brepro /guard:cf /DUNICODE /D_UNICODE /LD "$PSScriptRoot\TaskbarXaml.cpp" /link /WX /Brepro /GUARD:CF /CETCOMPAT /DYNAMICBASE /HIGHENTROPYVA /NXCOMPAT /OUT:BingLan.Taskbar.Xaml.dll /EXPORT:DllGetClassObject,PRIVATE /EXPORT:DllCanUnloadNow,PRIVATE $versionRes windowsapp.lib ole32.lib oleaut32.lib user32.lib
     if ($LASTEXITCODE -ne 0) { throw 'Taskbar XAML component build failed.' }
 } finally { Pop-Location }

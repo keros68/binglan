@@ -76,6 +76,11 @@
   - 任务栏与桌面图标适配支持禁用、正常退出与异常崩溃恢复：Windows 11 在任务栏恢复常显后仍可能保留注册表 `StuckRects3` 中的自动隐藏位，清除失败时留下待清理标记（`taskbar-autohide-cleanup.flag`，规则在 `TaskbarStoredAutoHideCleanup`），在之后启动或切换模式时补清，用户自己重新开启自动隐藏则不改动，且不阻止切换其他模式；Windows 11 透明和模糊共用 XAML 组件。透明仅调整背景控件的不透明度，模糊仅替换该控件内的背景填充，退出时恢复仍由冰蓝控制的属性。两种模式不设 Build/UBR 白名单，由跨 Build 运行时节点结构校验、已知坏版本小黑名单与六项持久化崩溃熔断保护兜底；发版前须完成 `AGENTS.md` §7 (f) 故障注入真机验收（运行缓存 `taskbar-xaml-guard.json`：注入前原子写入尝试记录、15 秒稳定窗口内 Explorer 退出即熔断、按 `Build + UBR + Explorer/任务栏模块版本 + 自有 DLL 哈希` 命中 1 次即保持系统默认直至键变化或设置页手动「重试」、单 Explorer PID 最多调用一次 `InitializeXamlDiagnosticsEx`；组件加载后在该 Explorer 进程内常驻并只订阅一次可视树变化，宿主重启或模式切走再切回时经命名共享内存 `Local\BingLan.Taskbar.Xaml.Resident.<explorerPid>` 握手重连而不再次加载，重连前同样写入尝试记录；Explorer 内已有无法重连的组件（如旧版本留下的映像）时保持系统默认直至 Explorer 重启）；自动隐藏关闭与异常恢复时同步清理 Windows 11 `StuckRects3` 持久化位，并持续检测用户在 Windows 设置中的手动接管；
   - 顶栏可选能力约束：电源模块默认关闭，重启/关机走两步确认与非强制 Win32 链路（共用 `SeShutdownPrivilege` 作用域），睡眠调用 `SetSuspendState` 并在不支持时提供原生电源对话框回退；“显示桌面图标时隐藏顶栏”通过 Explorer 的 WinEvent 和冰蓝的图标切换操作触发，按实际图标状态决定是否收起顶栏。启用完全隐藏时，先恢复 Windows 任务栏及原有触边行为，再收起顶栏。图标隐藏后先打开顶栏，再按当前设置启用完全隐藏；外设电量使用 Windows 原生 CfgMgr32（`WindowsPeripheralBatteryReader`），与外设电量卡片共用 60 秒刷新和 `WM_DEVICECHANGE` 防抖。蓝牙设备按物理容器查询 `System.Devices.Connected`，每轮每个容器只查一次。明确断开的设备不显示，明确在线的设备不按电量时间过期。状态未知时，最近五分钟的电量记录须有蓝牙 LE 主节点或 HID 节点佐证，音频设备还可匹配同名音频端点。仅有配对或 GATT 服务节点不能证明在线。配置版本 89 的本机设置 `TopBar.OctansBatteryPath` 默认空，选定文件后每次刷新最多读取末尾 64 KiB，按本次开机的采样时间过滤 Octans v3 的 2.4G 读数。仅在名称和类型一对一匹配时合并，优先使用确认在线的 Windows 有效电量。推断在线或读数失效时采用新鲜的接收器读数。路径不进入主题，旧版第三方程序字段保持未启用。
   - 配置版本 90 保留顶栏菜单编号 14。读取旧配置、同款撤销快照和主题时，忽略播放模块的编号 13 和旧名称，保留其他模块的次序。菜单索引按原位置之前的有效模块数调整。
+  - 完全隐藏空闲巡检：`TaskbarFullHideController` 通过代次号维护 AppBar 标志校验缓存，过渡期保持 500 毫秒核对、稳定隐藏后降频至 5 秒（保留 30 秒兜底复核并在 Shell/显示器变化及新建副任务栏 `EVENT_OBJECT_SHOW` 时立即重验），`TaskbarFullHideWindows` 优先按 `FindWindowExW` 结合资源管理器进程校验发现主/副任务栏。
+  - 缩略图与旋转位图生成：`ShellIconProvider.LoadRasterImageFile` 解码前预读宽高与 EXIF 方向（隔离损坏元数据并在色彩配置异常时自动忽略 ICC 重试），裁方缩略图按原始短边对齐目标像素并受 16MP 解码像素预算约束，非裁方旋转图生成独立的冻结位图。
+  - 被动任务栏焦点守卫：`TaskbarMinimizeFocusGuard` 在 600 毫秒窗口内忽略远离任务栏的指针微动、延后未松开的快捷键复核，并覆盖空桌面最后一个应用关闭或隐藏到托盘后被动落入任务栏的焦点归还（保留光标静止下的新键盘输入取消与 `Win+T` / `Win+B` 导航）。
+  - 启动工作目录与环境变量同步：`ShellLauncher` 在后台线程为无附加参数的本机盘符程序/脚本补齐所在目录（排除快捷方式、普通文档与 UNC 网络路径），并在启动前限时等待在途 `EnvironmentSyncService` 刷新；普通启动仅记录 `userenv.dll!CreateEnvironmentBlock` 基线快照、收到 `WM_SETTINGCHANGE("Environment")` 时按前后系统快照差量更新与删除（保留父终端临时变量），仅在应用内更新重拉起（`--update-ready-event=`）时执行一次全量对齐清理旧残留。
+  - 原生二进制构建：5 个原生 C++ 二进制统一附带跟随 `$(Version)` 的 `VERSIONINFO`、`/Brepro` 确定性编译及 `/GUARD:CF /CETCOMPAT`。
 
 ### 代码组织
 
@@ -271,7 +276,7 @@ $preview = .\scripts\Start-Preview.ps1 | Where-Object { $_ -is [System.Diagnosti
 应用内更新以当前可执行文件同目录的卸载程序识别安装版。镜像安装包达到 8 MiB 时最多分成 8 段、两路并发下载。相同下载任务中可在短暂中断后续传，切换至 GitHub 时继续校验字节范围。下载界面显示平均速度并允许取消。免安装版也可检查更新，从发布页下载 ZIP 后手动覆盖原目录。两种版本使用同一默认个人数据目录。
 
 ```powershell
-pwsh -NoProfile -File .\installer\build.ps1 -Version 1.7.3
+pwsh -NoProfile -File .\installer\build.ps1 -Version 1.7.4
 ```
 
 完整打包选项（含小安装包与轻量框架依赖便携包）、安装卸载行为与第三方依赖详见 [安装包说明](INSTALLER.md) 与 [NOTICE](../NOTICE.md)。

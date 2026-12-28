@@ -6,7 +6,7 @@
 
 **乱桌面，一键变整洁好看。** Windows 11 桌面整理与美化，个人使用免费。
 
-[官方网站与演示](https://binglan.win) · [下载 v1.7.3](https://github.com/keros68/binglan/releases/tag/v1.7.3) · [使用说明](docs/USER-GUIDE.md) · [开发说明](docs/DEVELOPMENT.md) · [English](README_en.md)
+[官方网站与演示](https://binglan.win) · [下载 v1.7.4](https://github.com/keros68/binglan/releases/tag/v1.7.4) · [使用说明](docs/USER-GUIDE.md) · [开发说明](docs/DEVELOPMENT.md) · [English](README_en.md)
 
 </div>
 
@@ -58,7 +58,7 @@
 ## 下载与快速开始
 
 - 打开官网 **[binglan.win](https://binglan.win)** 下载安装版或免安装版。镜像下载较慢时，也可选「夸克网盘下载」。
-- **GitHub Releases**：[v1.7.3 发布页](https://github.com/keros68/binglan/releases/tag/v1.7.3) · [安装版](https://github.com/keros68/binglan/releases/download/v1.7.3/BingLan-Setup-1.7.3.exe) · [免安装版](https://github.com/keros68/binglan/releases/download/v1.7.3/BingLan-1.7.3-portable.zip) · [小安装包](https://github.com/keros68/binglan/releases/download/v1.7.3/BingLan-OnlineSetup-1.7.3.exe) · `SHA256SUMS.txt`
+- **GitHub Releases**：[v1.7.4 发布页](https://github.com/keros68/binglan/releases/tag/v1.7.4) · [安装版](https://github.com/keros68/binglan/releases/download/v1.7.4/BingLan-Setup-1.7.4.exe) · [免安装版](https://github.com/keros68/binglan/releases/download/v1.7.4/BingLan-1.7.4-portable.zip) · [小安装包](https://github.com/keros68/binglan/releases/download/v1.7.4/BingLan-OnlineSetup-1.7.4.exe) · `SHA256SUMS.txt`
 
 1. **安装或解压**：安装版按当前用户安装，无需管理员权限；免安装版解压后运行 `BingLan.exe`。两者均自带 .NET 运行时，尚未加入代码签名，首次运行需按 Windows 提示放行。从 1.2.0 起另有小安装包 `BingLan-OnlineSetup-x.y.z.exe`（不含 .NET 运行时）：电脑缺少 .NET 10 桌面运行库时会从微软下载，并请求一次管理员权限安装。
 2. **首次设置**：按引导选择桌面方案、卡片材质和天气城市。首次引导保留 Windows 中已有的开机启动选择。没有权限修改时仍可完成引导。可从托盘图标或卡片右键菜单打开设置，在「通用设置 → 常规」重试或重新运行引导。
@@ -69,7 +69,7 @@
 
 ## 隐私与边界
 
-- **本地存储**：无遥测；待办、便签、计时记录、文件路径、应用列表与窗口标题只保存在 `%LOCALAPPDATA%\BingLanWidgets`。
+- **本地存储**：无遥测；待办、便签、计时记录、文件路径与固定的应用入口只保存在 `%LOCALAPPDATA%\BingLanWidgets`，运行期窗口标题不保存到本地，也不写入诊断日志。
 - **手动选城**：不使用 IP 或设备定位，天气城市由用户手动搜索选择（[城市数据来源与许可](docs/CITY-DATA.md#在线搜索数据)）。
 - **原文件**：收纳盒的添加、排序与移除只改映射。文件夹被替换时，请核对收纳盒中的原映射，必要时移除后重新添加。重命名原文件（F2）是单独的菜单操作；删除原文件默认关闭，每次都要确认。
 - **可选检查更新**：每天检查一次版本号（优先 `dl.binglan.win`，不可用时回退 GitHub），可在通用设置关闭。
@@ -81,7 +81,7 @@
 ```powershell
 dotnet build .\BingLan.slnx -c Release
 dotnet run --project .\tests\BingLan.SmokeTests\BingLan.SmokeTests.csproj -c Release
-pwsh -NoProfile -File .\installer\build.ps1 -Version 1.7.3
+pwsh -NoProfile -File .\installer\build.ps1 -Version 1.7.4
 ```
 
 架构说明与测试命令见 [开发说明](docs/DEVELOPMENT.md)，打包选项见 [安装包说明](docs/INSTALLER.md)。

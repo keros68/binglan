@@ -98,7 +98,7 @@ public static class TaskbarFullHideRules
     }
 
     public static bool ShouldReleaseFocus(bool initial, bool sessionEnded, long? sinceMinimizeMs, bool modifierHeld) =>
-        initial || sinceMinimizeMs is >= 0 and <= 450 || (sessionEnded && !modifierHeld);
+        initial || (sinceMinimizeMs is >= 0 and <= TaskbarPassiveFocusRules.MinimizeGraceWindowMs && !modifierHeld) || (sessionEnded && !modifierHeld);
 
     public static bool CanChangeVisibility(bool show, bool inputEnabled) => show == inputEnabled;
 

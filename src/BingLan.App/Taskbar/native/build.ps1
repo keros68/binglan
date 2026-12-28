@@ -1,5 +1,6 @@
 param(
-    [string]$OutputDirectory = (Join-Path $PSScriptRoot '..\..\bin\Release\net10.0-windows')
+    [string]$OutputDirectory = (Join-Path $PSScriptRoot '..\..\bin\Release\net10.0-windows'),
+    [string]$Version = ''
 )
 $ErrorActionPreference = 'Stop'
 $OutputDirectory = [IO.Path]::GetFullPath($OutputDirectory)
@@ -25,10 +26,12 @@ try {
     $env:INCLUDE = "$vc\include;$sdk\Include\$sdkVersion\ucrt;$sdk\Include\$sdkVersion\shared;$sdk\Include\$sdkVersion\um"
     $env:LIB = "$vc\lib\x64;$sdk\Lib\$sdkVersion\ucrt\x64;$sdk\Lib\$sdkVersion\um\x64"
     $compiler = Join-Path $vc 'bin\Hostx64\x64\cl.exe'
+    $rcExe = Join-Path $sdk "bin\$sdkVersion\x64\rc.exe"
+    $versionRes = & (Join-Path $PSScriptRoot '..\..\..\Build-NativeVersionRes.ps1') -IntermediateDir $intermediate -OriginalFilename 'BingLan.TaskbarGuard.exe' -FileDescription 'BingLan Taskbar Recovery Guard' -IsExe -RcPath $rcExe -Version $Version
     $source = Join-Path $PSScriptRoot 'TaskbarGuard.cpp'
     $object = Join-Path $intermediate 'TaskbarGuard.obj'
     $exe = Join-Path $OutputDirectory 'BingLan.TaskbarGuard.exe'
-    & $compiler /nologo /EHsc /std:c++17 /W4 /WX /O2 /MT /DUNICODE /D_UNICODE $source "/Fo$object" /link /SUBSYSTEM:WINDOWS "/OUT:$exe" kernel32.lib shell32.lib ole32.lib
+    & $compiler /nologo /EHsc /std:c++17 /W4 /WX /O2 /MT /Brepro /guard:cf /DUNICODE /D_UNICODE $source "/Fo$object" /link /Brepro /GUARD:CF /CETCOMPAT /DYNAMICBASE /HIGHENTROPYVA /NXCOMPAT /SUBSYSTEM:WINDOWS "/OUT:$exe" $versionRes kernel32.lib shell32.lib ole32.lib
     if ($LASTEXITCODE -ne 0) { throw "Native taskbar guard compilation failed ($LASTEXITCODE)." }
     Write-Output "Built x64 native taskbar guard: $exe"
 }

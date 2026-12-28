@@ -49,12 +49,9 @@ internal static class StartupLog
     /// app version, thread metadata and stack trace; never uploaded). Works even if startup
     /// fails before <see cref="Open"/> has run.
     /// </summary>
-    internal static void WriteCrash(string source, object? exceptionObject)
+    public static void WriteCrash(string source, object? exceptionObject)
     {
-        var crashPath = _crashPath ?? Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "BingLanWidgets",
-            "crash.log");
+        var crashPath = _crashPath ?? ResolveDefaultCrashPath();
         var thread = Thread.CurrentThread;
         var summary = exceptionObject is Exception ex
             ? $"{ex.GetType().FullName}: {ex.Message}"
@@ -66,5 +63,30 @@ internal static class StartupLog
             $"{detail}\n";
         LocalLogFile.Append(crashPath, entry, MaximumCrashBytes);
         Write($"异常({source})：{summary}");
+    }
+
+    private static string ResolveDefaultCrashPath()
+    {
+        var entryName = Assembly.GetEntryAssembly()?.GetName().Name;
+        if (!string.IsNullOrEmpty(entryName)
+            && !string.Equals(entryName, "BingLan", StringComparison.OrdinalIgnoreCase))
+        {
+            var safeName = string.Concat(entryName.Select(ch => Path.GetInvalidFileNameChars().Contains(ch) ? '_' : ch));
+            var testDir = Path.Combine(Path.GetTempPath(), "BingLanWidgets-Test");
+            try
+            {
+                Directory.CreateDirectory(testDir);
+            }
+            catch
+            {
+                // LocalLogFile.Append handles write errors quietly if temp folder creation is restricted.
+            }
+            return Path.Combine(testDir, $"crash-{safeName}-{Environment.ProcessId}.log");
+        }
+
+        return Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "BingLanWidgets",
+            "crash.log");
     }
 }

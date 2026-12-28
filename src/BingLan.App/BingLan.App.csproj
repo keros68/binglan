@@ -40,28 +40,39 @@
     <Content Include="$(TaskbarGuardNativeOutput)/BingLan.TaskbarGuard.exe"
              Link="BingLan.TaskbarGuard.exe" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
+  <Target Name="WriteNativeVersionStamp"
+          BeforeTargets="BuildTaskbarXaml;BuildComposition;BuildTrayContextNative;BuildElevatedWindowHelper;BuildTaskbarGuardNative"
+          Condition="'$(DesignTimeBuild)' != 'true'">
+    <MakeDir Directories="$(BaseIntermediateOutputPath)" />
+    <WriteLinesToFile File="$(BaseIntermediateOutputPath)native-version.stamp"
+                      Lines="$(Version)"
+                      Overwrite="true"
+                      WriteOnlyWhenDifferent="true" />
+  </Target>
   <Target Name="BuildTaskbarXaml" BeforeTargets="PrepareForBuild"
-          Inputs="..\BingLan.Taskbar.Xaml\TaskbarXaml.cpp;..\BingLan.Taskbar.Xaml\build.ps1"
+          Condition="'$(DesignTimeBuild)' != 'true'"
+          Inputs="$(BaseIntermediateOutputPath)native-version.stamp;..\..\Directory.Build.props;..\NativeVersion.rc;..\Build-NativeVersionRes.ps1;..\BingLan.Taskbar.Xaml\TaskbarXaml.cpp;..\BingLan.Taskbar.Xaml\build.ps1"
           Outputs="..\BingLan.Taskbar.Xaml\bin\Release\BingLan.Taskbar.Xaml.dll">
-    <Exec Command="pwsh -NoProfile -File &quot;$(MSBuildProjectDirectory)\..\BingLan.Taskbar.Xaml\build.ps1&quot;" />
+    <Exec Command="pwsh -NoProfile -File &quot;$(MSBuildProjectDirectory)\..\BingLan.Taskbar.Xaml\build.ps1&quot; -Version &quot;$(Version)&quot;" />
   </Target>
   <Target Name="BuildComposition" BeforeTargets="PrepareForBuild"
-          Inputs="..\BingLan.Composition\BackdropComposition.cpp;..\BingLan.Composition\RadioBridge.cpp;..\BingLan.Composition\build.ps1"
+          Condition="'$(DesignTimeBuild)' != 'true'"
+          Inputs="$(BaseIntermediateOutputPath)native-version.stamp;..\..\Directory.Build.props;..\NativeVersion.rc;..\Build-NativeVersionRes.ps1;..\BingLan.Composition\BackdropComposition.cpp;..\BingLan.Composition\RadioBridge.cpp;..\BingLan.Composition\build.ps1"
           Outputs="..\BingLan.Composition\bin\Release\BingLan.Composition.dll">
-    <Exec Command="pwsh -NoProfile -File &quot;$(MSBuildProjectDirectory)\..\BingLan.Composition\build.ps1&quot;" />
+    <Exec Command="pwsh -NoProfile -File &quot;$(MSBuildProjectDirectory)\..\BingLan.Composition\build.ps1&quot; -Version &quot;$(Version)&quot;" />
   </Target>
   <Target Name="BuildTrayContextNative" BeforeTargets="PrepareForBuild"
           Condition="'$(DesignTimeBuild)' != 'true'"
-          Inputs="Tray/native/TrayContextNative.cpp;Tray/native/TrayContextNative.h;Tray/native/build.ps1"
+          Inputs="$(BaseIntermediateOutputPath)native-version.stamp;../../Directory.Build.props;../NativeVersion.rc;../Build-NativeVersionRes.ps1;Tray/native/TrayContextNative.cpp;Tray/native/TrayContextNative.h;Tray/native/build.ps1"
           Outputs="$(TrayContextNativeOutput)/BingLan.TrayContextNative.dll">
-    <Exec Command="pwsh -NoProfile -File &quot;$(MSBuildProjectDirectory)/Tray/native/build.ps1&quot; -OutputDirectory &quot;$(TrayContextNativeOutput)&quot;"
+    <Exec Command="pwsh -NoProfile -File &quot;$(MSBuildProjectDirectory)/Tray/native/build.ps1&quot; -OutputDirectory &quot;$(TrayContextNativeOutput)&quot; -Version &quot;$(Version)&quot;"
           WorkingDirectory="$(MSBuildProjectDirectory)" />
   </Target>
   <Target Name="BuildElevatedWindowHelper" BeforeTargets="PrepareForBuild"
           Condition="'$(DesignTimeBuild)' != 'true'"
-          Inputs="Dock/native/ElevatedWindowHelper.cpp;Dock/native/build.ps1"
+          Inputs="$(BaseIntermediateOutputPath)native-version.stamp;../../Directory.Build.props;../NativeVersion.rc;../Build-NativeVersionRes.ps1;Dock/native/ElevatedWindowHelper.cpp;Dock/native/build.ps1"
           Outputs="$(ElevatedWindowHelperOutput)/BingLan.ElevatedWindowHelper.exe;$(ElevatedWindowHelperOutput)/BingLan.ElevatedWindowHelper.sha256">
-    <Exec Command="pwsh -NoProfile -File &quot;$(MSBuildProjectDirectory)/Dock/native/build.ps1&quot; -OutputDirectory &quot;$(ElevatedWindowHelperOutput)&quot;"
+    <Exec Command="pwsh -NoProfile -File &quot;$(MSBuildProjectDirectory)/Dock/native/build.ps1&quot; -OutputDirectory &quot;$(ElevatedWindowHelperOutput)&quot; -Version &quot;$(Version)&quot;"
           WorkingDirectory="$(MSBuildProjectDirectory)" />
   </Target>
   <Target Name="GenerateElevatedWindowHelperMetadata" BeforeTargets="CoreCompile" DependsOnTargets="BuildElevatedWindowHelper"
@@ -82,9 +93,9 @@
   <!-- Lightweight native Win32 taskbar guard avoids a second .NET runtime resident process while full-hide is active. -->
   <Target Name="BuildTaskbarGuardNative" BeforeTargets="PrepareForBuild"
           Condition="'$(DesignTimeBuild)' != 'true'"
-          Inputs="Taskbar/native/TaskbarGuard.cpp;Taskbar/native/build.ps1"
+          Inputs="$(BaseIntermediateOutputPath)native-version.stamp;../../Directory.Build.props;../NativeVersion.rc;../Build-NativeVersionRes.ps1;Taskbar/native/TaskbarGuard.cpp;Taskbar/native/build.ps1"
           Outputs="$(TaskbarGuardNativeOutput)/BingLan.TaskbarGuard.exe">
-    <Exec Command="pwsh -NoProfile -File &quot;$(MSBuildProjectDirectory)/Taskbar/native/build.ps1&quot; -OutputDirectory &quot;$(TaskbarGuardNativeOutput)&quot;"
+    <Exec Command="pwsh -NoProfile -File &quot;$(MSBuildProjectDirectory)/Taskbar/native/build.ps1&quot; -OutputDirectory &quot;$(TaskbarGuardNativeOutput)&quot; -Version &quot;$(Version)&quot;"
           WorkingDirectory="$(MSBuildProjectDirectory)" />
   </Target>
 </Project>

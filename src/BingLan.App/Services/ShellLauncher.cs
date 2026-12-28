@@ -67,6 +67,8 @@ internal static class ShellLauncher
         {
             try
             {
+                await EnvironmentSyncService.EnsureFreshBeforeLaunchAsync().ConfigureAwait(false);
+                ApplyDefaultWorkingDirectoryIfEligible(start, fileExists);
                 try
                 {
                     launch(start);
@@ -94,6 +96,19 @@ internal static class ShellLauncher
                 return exception;
             }
         });
+    }
+
+    private static void ApplyDefaultWorkingDirectoryIfEligible(ProcessStartInfo start, Func<string, bool> fileExists)
+    {
+        var hasArguments = start.Arguments.Length > 0 || start.ArgumentList.Count > 0;
+        if (ShortcutLaunchRules.TryResolveDefaultWorkingDirectory(
+                start.FileName,
+                start.WorkingDirectory,
+                hasArguments,
+                fileExists) is { } resolvedDirectory)
+        {
+            start.WorkingDirectory = resolvedDirectory;
+        }
     }
 
     internal static bool CanRetryShortcutDefaultAction(ProcessStartInfo start, int nativeErrorCode) =>

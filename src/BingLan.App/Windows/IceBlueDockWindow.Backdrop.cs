@@ -116,6 +116,70 @@ public partial class IceBlueDockWindow
         }
     }
 
+    private nint _lastBackdropForegroundWindow;
+    private PixelRect _lastBackdropForegroundRect;
+    private bool _hasLastBackdropForegroundRect;
+
+    private static bool IntersectsDockBackdropZone(PixelRect dockBounds, PixelRect windowBounds, int marginPixels = 48) =>
+        dockBounds.HasArea
+        && windowBounds.HasArea
+        && windowBounds.Right > dockBounds.Left - marginPixels
+        && windowBounds.Left < dockBounds.Right + marginPixels
+        && windowBounds.Bottom > dockBounds.Top - marginPixels
+        && windowBounds.Top < dockBounds.Bottom + marginPixels;
+
+    private static bool TryReadVisibleForegroundRect(nint window, out PixelRect rect)
+    {
+        rect = default;
+        if (window != 0
+            && NativeMethods.IsWindowVisible(window)
+            && !NativeMethods.IsIconic(window)
+            && DockNativeMethods.GetWindowRect(window, out var raw)
+            && raw.Right > raw.Left
+            && raw.Bottom > raw.Top)
+        {
+            rect = new PixelRect(raw.Left, raw.Top, raw.Right, raw.Bottom);
+            return true;
+        }
+
+        return false;
+    }
+
+    private void SyncBackdropForegroundBounds(nint activeWindow)
+    {
+        if (activeWindow != 0
+            && activeWindow == _lastBackdropForegroundWindow
+            && TryReadVisibleForegroundRect(activeWindow, out var currentRect))
+        {
+            _lastBackdropForegroundRect = currentRect;
+            _hasLastBackdropForegroundRect = true;
+        }
+    }
+
+    private void OnForegroundChangedForBackdrop()
+    {
+        var dockBounds = GetDockSurfacePixelRect();
+        if (!dockBounds.HasArea)
+        {
+            ResetBackdropSamplingInterval();
+            return;
+        }
+
+        var foreground = DockNativeMethods.GetForegroundWindow();
+        var hasRect = TryReadVisibleForegroundRect(foreground, out var currentRect);
+        var affectsDock = !_hasLastBackdropForegroundRect
+            || IntersectsDockBackdropZone(dockBounds, _lastBackdropForegroundRect)
+            || !hasRect
+            || IntersectsDockBackdropZone(dockBounds, currentRect);
+        _lastBackdropForegroundWindow = foreground;
+        _lastBackdropForegroundRect = currentRect;
+        _hasLastBackdropForegroundRect = hasRect;
+        if (affectsDock)
+        {
+            ResetBackdropSamplingInterval();
+        }
+    }
+
     private void ResetBackdropSamplingInterval()
     {
         _backdropUnchangedStreak = 0;

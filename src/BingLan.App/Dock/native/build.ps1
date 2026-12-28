@@ -1,5 +1,6 @@
 param(
-    [string]$OutputDirectory = (Join-Path $PSScriptRoot '..\..\bin\Release\net10.0-windows')
+    [string]$OutputDirectory = (Join-Path $PSScriptRoot '..\..\bin\Release\net10.0-windows'),
+    [string]$Version = ''
 )
 $ErrorActionPreference = 'Stop'
 $OutputDirectory = [IO.Path]::GetFullPath($OutputDirectory)
@@ -25,10 +26,12 @@ try {
     $env:INCLUDE = "$vc\include;$sdk\Include\$sdkVersion\ucrt;$sdk\Include\$sdkVersion\shared;$sdk\Include\$sdkVersion\um"
     $env:LIB = "$vc\lib\x64;$sdk\Lib\$sdkVersion\ucrt\x64;$sdk\Lib\$sdkVersion\um\x64"
     $compiler = Join-Path $vc 'bin\Hostx64\x64\cl.exe'
+    $rcExe = Join-Path $sdk "bin\$sdkVersion\x64\rc.exe"
+    $versionRes = & (Join-Path $PSScriptRoot '..\..\..\Build-NativeVersionRes.ps1') -IntermediateDir $intermediate -OriginalFilename 'BingLan.ElevatedWindowHelper.exe' -FileDescription 'BingLan Elevated Window Helper' -IsExe -RcPath $rcExe -Version $Version
     $source = Join-Path $PSScriptRoot 'ElevatedWindowHelper.cpp'
     $object = Join-Path $intermediate 'ElevatedWindowHelper.obj'
     $exe = Join-Path $OutputDirectory 'BingLan.ElevatedWindowHelper.exe'
-    & $compiler /nologo /EHsc /std:c++17 /W4 /WX /O2 /MT /DUNICODE /D_UNICODE $source "/Fo$object" /link /SUBSYSTEM:WINDOWS "/OUT:$exe" user32.lib kernel32.lib advapi32.lib shell32.lib
+    & $compiler /nologo /EHsc /std:c++17 /W4 /WX /O2 /MT /Brepro /guard:cf /DUNICODE /D_UNICODE $source "/Fo$object" /link /Brepro /GUARD:CF /CETCOMPAT /DYNAMICBASE /HIGHENTROPYVA /NXCOMPAT /SUBSYSTEM:WINDOWS "/OUT:$exe" $versionRes user32.lib kernel32.lib advapi32.lib shell32.lib
     if ($LASTEXITCODE -ne 0) { throw "Native elevated window helper compilation failed ($LASTEXITCODE)." }
     $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToUpperInvariant()
     Set-Content -LiteralPath (Join-Path $OutputDirectory 'BingLan.ElevatedWindowHelper.sha256') -Value $hash -NoNewline -Encoding Ascii

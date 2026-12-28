@@ -18,6 +18,9 @@ public sealed partial class WidgetCoordinator
 {
     public void Start()
     {
+        EnvironmentSyncService.Start(fullSyncOnStartup: EnvironmentSyncService.IsPostUpdateRelaunch(Environment.GetCommandLineArgs()));
+        _trayIcon.EnvironmentSettingsChanged += OnEnvironmentSettingsChanged;
+        _trayIcon.ShellSettingsOrDisplayChanged += OnShellSettingsOrDisplayChanged;
         _startup.UpgradeLegacyCommandIfEnabled();
         _trayIcon.Visible = true;
         if (File.Exists(_store.PendingRestorePath))
@@ -33,6 +36,7 @@ public sealed partial class WidgetCoordinator
         _taskbar.ExplorerRestarted += () =>
         {
             ClearProcessIconCachesOnExplorerRestart();
+            _taskbarFullHide.NotifyEnvironmentOrDisplayChanged();
             _cornerReveal.Update();
             _edgeDock.ApplyAll();
             _desktopIconsWatcher.Rebind();
@@ -59,6 +63,10 @@ public sealed partial class WidgetCoordinator
         }
         action();
     }
+
+    private static void OnEnvironmentSettingsChanged() => EnvironmentSyncService.NotifyEnvironmentBroadcast();
+
+    private void OnShellSettingsOrDisplayChanged() => _taskbarFullHide.NotifyEnvironmentOrDisplayChanged();
 
     private Task _shellModules = Task.CompletedTask;
 

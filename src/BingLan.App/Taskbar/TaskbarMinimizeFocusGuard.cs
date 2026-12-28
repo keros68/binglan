@@ -31,6 +31,15 @@ internal sealed class TaskbarMinimizeFocusGuard : IDisposable
     private nint _minimizingWindow;
     private long _lastMinimizeTick;
     private uint? _inputTickAtMinimize;
+    private (int X, int Y) _cursorAtMinimize;
+    private bool _hadModifierAtMinimize;
+    private nint _trackedAppWindow;
+    private bool _lastForegroundWasTaskbarNavigation;
+    private nint _vanishedWindow;
+    private long _lastVanishTick;
+    private uint? _inputTickAtVanish;
+    private (int X, int Y) _cursorAtVanish;
+    private bool _hadTriggerKeyAtVanish;
     private int _desktopFocusPending;
     private int _disposed;
     private volatile bool _suspended;
@@ -38,7 +47,12 @@ internal sealed class TaskbarMinimizeFocusGuard : IDisposable
     internal void SetSuspended(bool suspended)
     {
         _suspended = suspended;
-        if (suspended) CancelPendingMinimize("suspended");
+        if (suspended)
+        {
+            CancelPendingMinimize("suspended");
+            CancelPendingVanish("suspended");
+            _trackedAppWindow = 0;
+        }
     }
 
     internal TaskbarMinimizeFocusGuard(
@@ -126,9 +140,20 @@ internal sealed class TaskbarMinimizeFocusGuard : IDisposable
         }
 
         var receivedAt = Environment.TickCount64;
-        var inputTick = message.EventType == DockNativeMethods.EventSystemMinimizeStart
-            ? ShellSurfaceNativeMethods.GetLastInputTick()
-            : null;
+        uint? inputTick = null;
+        (int X, int Y)? cursorAtEvent = null;
+        var triggerKeyAtEvent = false;
+        if (message.EventType is DockNativeMethods.EventSystemMinimizeStart or DockNativeMethods.EventSystemForeground)
+        {
+            inputTick = ShellSurfaceNativeMethods.GetLastInputTick();
+            if (DockNativeMethods.GetCursorPos(out var pt))
+            {
+                cursorAtEvent = (pt.X, pt.Y);
+            }
+            triggerKeyAtEvent = message.EventType == DockNativeMethods.EventSystemMinimizeStart
+                ? ShellSurfaceNativeMethods.HasHeldModifier()
+                : ShellSurfaceNativeMethods.HasHeldWindowCloseKey();
+        }
         _dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
         {
             if (Volatile.Read(ref _disposed) != 0)
@@ -138,7 +163,7 @@ internal sealed class TaskbarMinimizeFocusGuard : IDisposable
 
             if (message.EventType == DockNativeMethods.EventSystemMinimizeStart)
             {
-                OnMinimizeStarted(message.Window, receivedAt, inputTick);
+                OnMinimizeStarted(message.Window, receivedAt, inputTick, cursorAtEvent ?? default, triggerKeyAtEvent);
                 return;
             }
 
@@ -149,33 +174,119 @@ internal sealed class TaskbarMinimizeFocusGuard : IDisposable
                 return;
             }
 
-            if (_minimizingWindow != 0 && message.EventType == DockNativeMethods.EventSystemForeground)
+            if (message.EventType == DockNativeMethods.EventSystemForeground)
             {
-                var foregroundClass = ClassNameOf(message.Window);
-                if (TaskbarCornerReveal.IsTaskbarClass(foregroundClass))
-                {
-                    if (!_settleTimer.IsEnabled)
-                    {
-                        _settleTimer.Start();
-                    }
-                }
-                else if (message.Window != _minimizingWindow)
-                {
-                    CancelPendingMinimize(ShellSurfaceWindows.IsShellSurface(foregroundClass)
-                        ? "shell-foreground" : "foreground-changed");
-                }
+                OnForegroundChanged(message.Window, receivedAt, inputTick, cursorAtEvent, triggerKeyAtEvent);
             }
         });
     }
 
-    private void OnMinimizeStarted(nint window, long receivedAt, uint? inputTick)
+    private void OnForegroundChanged(
+        nint window,
+        long receivedAt,
+        uint? inputTickAtEvent,
+        (int X, int Y)? cursorAtEvent,
+        bool triggerKeyAtEvent)
     {
-        if (_suspended || !inputTick.HasValue || Environment.TickCount64 - receivedAt > TaskbarPassiveFocusRules.MinimizeGraceWindowMs)
+        var foregroundClass = ClassNameOf(window);
+        var isTaskbar = TaskbarCornerReveal.IsTaskbarClass(foregroundClass);
+        var isTaskbarNavSurface = isTaskbar
+            || foregroundClass is "NotifyIconOverflowWindow" or "TopLevelWindowForOverflowXamlIsland";
+
+        if (isTaskbar)
+        {
+            if (_minimizingWindow != 0)
+            {
+                if (!_settleTimer.IsEnabled)
+                {
+                    _settleTimer.Start();
+                }
+            }
+            else if (!_suspended
+                && _trackedAppWindow != 0
+                && !_lastForegroundWasTaskbarNavigation
+                && !IsPointerInAnyTaskbar()
+                && IsWindowGoneOrHidden(_trackedAppWindow))
+            {
+                _vanishedWindow = _trackedAppWindow;
+                _lastVanishTick = receivedAt;
+                _inputTickAtVanish = inputTickAtEvent ?? ShellSurfaceNativeMethods.GetLastInputTick();
+                _cursorAtVanish = cursorAtEvent
+                    ?? (DockNativeMethods.GetCursorPos(out var vanishCursor) ? (vanishCursor.X, vanishCursor.Y) : default);
+                _hadTriggerKeyAtVanish = triggerKeyAtEvent || ShellSurfaceNativeMethods.HasHeldWindowCloseKey();
+                _trackedAppWindow = 0;
+                if (RuntimeDiagnostics.IsDetailedRecordingEnabled)
+                {
+                    RuntimeDiagnostics.RecordDetail("Taskbar.Minimize", "action=observe-vanish");
+                }
+                if (!_settleTimer.IsEnabled)
+                {
+                    _settleTimer.Start();
+                }
+            }
+
+            _lastForegroundWasTaskbarNavigation = true;
+            return;
+        }
+
+        if (_minimizingWindow != 0 && window != _minimizingWindow)
+        {
+            CancelPendingMinimize(ShellSurfaceWindows.IsShellSurface(foregroundClass)
+                ? "shell-foreground" : "foreground-changed");
+        }
+
+        if (_vanishedWindow != 0 && window != _vanishedWindow)
+        {
+            CancelPendingVanish(ShellSurfaceWindows.IsShellSurface(foregroundClass)
+                ? "shell-foreground" : "foreground-changed");
+        }
+
+        if (isTaskbarNavSurface)
+        {
+            _trackedAppWindow = 0;
+            _lastForegroundWasTaskbarNavigation = true;
+            return;
+        }
+
+        if (ShellSurfaceWindows.IsShellSurface(foregroundClass))
+        {
+            _trackedAppWindow = 0;
+            _lastForegroundWasTaskbarNavigation = false;
+            return;
+        }
+
+        // Classify while the window is alive so a later close/destroy never relies on
+        // querying a dead or recycled HWND.
+        var shellWindow = DockNativeMethods.GetShellWindow();
+        var normalApp = WindowCatalog.ShouldInclude(window, shellWindow);
+        var externalTraySurface = !normalApp
+            && !_lastForegroundWasTaskbarNavigation
+            && !IsPointerInAnyTaskbar()
+            && IsExternalNonExplorerWindow(window, foregroundClass);
+        if (normalApp || externalTraySurface)
+        {
+            _trackedAppWindow = window;
+            _lastForegroundWasTaskbarNavigation = false;
+        }
+        else
+        {
+            _trackedAppWindow = 0;
+        }
+    }
+
+    private void OnMinimizeStarted(
+        nint window,
+        long receivedAt,
+        uint? inputTick,
+        (int X, int Y) cursorAtEvent,
+        bool modifierAtEvent)
+    {
+        if (_suspended || Environment.TickCount64 - receivedAt > TaskbarPassiveFocusRules.MinimizeGraceWindowMs)
         {
             if (RuntimeDiagnostics.IsDetailedRecordingEnabled)
             {
                 RuntimeDiagnostics.RecordDetail("Taskbar.Minimize", $"action=ignored suspended={_suspended} "
-                    + $"inputKnown={inputTick.HasValue} eventAgeMs={Environment.TickCount64 - receivedAt}");
+                    + $"eventAgeMs={Environment.TickCount64 - receivedAt}");
             }
             return;
         }
@@ -196,9 +307,12 @@ internal sealed class TaskbarMinimizeFocusGuard : IDisposable
             return;
         }
 
+        CancelPendingVanish();
         _minimizingWindow = window;
         _lastMinimizeTick = receivedAt;
         _inputTickAtMinimize = inputTick;
+        _cursorAtMinimize = cursorAtEvent;
+        _hadModifierAtMinimize = modifierAtEvent;
         _settleTimer.Stop();
         _settleTimer.Start();
     }
@@ -210,21 +324,41 @@ internal sealed class TaskbarMinimizeFocusGuard : IDisposable
             RuntimeDiagnostics.RecordDetail("Taskbar.Minimize", $"action=cancel reason={reason} elapsedMs={Environment.TickCount64 - _lastMinimizeTick}");
         }
         _minimizingWindow = 0;
-        _settleTimer.Stop();
+        if (_vanishedWindow == 0)
+        {
+            _settleTimer.Stop();
+        }
+    }
+
+    private void CancelPendingVanish(string? reason = null)
+    {
+        if (_vanishedWindow != 0 && reason is not null && RuntimeDiagnostics.IsDetailedRecordingEnabled)
+        {
+            RuntimeDiagnostics.RecordDetail("Taskbar.Minimize", $"action=cancel-vanish reason={reason} elapsedMs={Environment.TickCount64 - _lastVanishTick}");
+        }
+        _vanishedWindow = 0;
+        if (_minimizingWindow == 0)
+        {
+            _settleTimer.Stop();
+        }
     }
 
     private void TryRecoverPassiveTaskbarFocus()
     {
         if (_suspended) return;
-        if (_minimizingWindow == 0)
+        var isMinimize = _minimizingWindow != 0;
+        var targetWindow = isMinimize ? _minimizingWindow : _vanishedWindow;
+        if (targetWindow == 0)
         {
             return;
         }
 
-        var elapsedMs = Environment.TickCount64 - _lastMinimizeTick;
+        var originTick = isMinimize ? _lastMinimizeTick : _lastVanishTick;
+        var elapsedMs = Environment.TickCount64 - originTick;
         if (elapsedMs > TaskbarPassiveFocusRules.MinimizeGraceWindowMs)
         {
-            CancelPendingMinimize("expired");
+            if (isMinimize) CancelPendingMinimize("expired");
+            else CancelPendingVanish("expired");
             return;
         }
 
@@ -248,49 +382,150 @@ internal sealed class TaskbarMinimizeFocusGuard : IDisposable
             return;
         }
 
-        var shellWindow = DockNativeMethods.GetShellWindow();
-        var inputTick = _inputTickAtMinimize;
-        var hasNewInput = !inputTick.HasValue || inputTick != ShellSurfaceNativeMethods.GetLastInputTick();
-        var isIconic = NativeMethods.IsIconic(_minimizingWindow);
-        if (!isIconic && !hasNewInput)
+        var pointerNearBar = IsPointerNearTaskbar(foreground);
+        var modifierHeld = isMinimize
+            ? ShellSurfaceNativeMethods.HasHeldModifier()
+            : ShellSurfaceNativeMethods.HasHeldWindowCloseKey();
+        var mouseDown = ShellSurfaceNativeMethods.IsAnyMouseButtonPressed();
+        var systemPopup = ShellSurfaceNativeMethods.IsStartMenuForeground()
+            || ShellSurfaceNativeMethods.IsQuickSettingsVisible()
+            || HasActiveTaskbarMenuOnExplorer(foreground);
+        var targetGoneOrIconic = isMinimize
+            ? NativeMethods.IsIconic(targetWindow)
+            : IsWindowGoneOrHidden(targetWindow);
+
+        // Wait out slow DWM minimize animations or a still-held shortcut key (Win+M, Win+Down, Alt+F4)
+        // within the bounded grace window instead of permanently aborting on 1px mouse drift.
+        if ((!targetGoneOrIconic && isMinimize && !pointerNearBar && !systemPopup)
+            || TaskbarPassiveFocusRules.ShouldDeferWhileInputHeld(
+                isTaskbarForeground: true,
+                autoHideEnabled: autoHideOn,
+                elapsedMs,
+                targetGoneOrIconic,
+                pointerNearBar,
+                modifierHeld,
+                mouseDown,
+                systemPopup))
         {
             _settleTimer.Start();
+            return;
         }
-        var input = new TaskbarPassiveFocusInput(
-            IsTaskbarForeground: true,
-            AutoHideEnabled: autoHideOn,
-            ElapsedSinceMinimizeMs: elapsedMs,
-            MinimizedWindowStillIconic: isIconic,
-            HasNewUserInput: hasNewInput,
-            HasVisibleApplicationWindow: isIconic && !hasNewInput && HasVisibleApplicationWindow(shellWindow),
-            PointerInTaskbarOrEdge: IsPointerNearTaskbar(foreground),
-            AnyModifierHeld: ShellSurfaceNativeMethods.HasHeldModifier(),
-            AnyMouseButtonDown: ShellSurfaceNativeMethods.IsAnyMouseButtonPressed(),
-            HasAttentionFlash: _hasAttentionFlash(),
-            SystemPopupOpen: ShellSurfaceNativeMethods.IsStartMenuForeground()
-                || ShellSurfaceNativeMethods.IsQuickSettingsVisible());
-        var restore = TaskbarPassiveFocusRules.ShouldRestoreDesktopFocus(input);
+
+        var shellWindow = DockNativeMethods.GetShellWindow();
+        var hasVisibleApp = targetGoneOrIconic && HasVisibleApplicationWindow(shellWindow);
+        var attention = _hasAttentionFlash();
+        var originCursor = isMinimize ? _cursorAtMinimize : _cursorAtVanish;
+        var originInputTick = isMinimize ? _inputTickAtMinimize : _inputTickAtVanish;
+        var hadTriggerKeyAtStart = isMinimize ? _hadModifierAtMinimize : _hadTriggerKeyAtVanish;
+        var hasStationaryNewInput = HasStationaryNewInputSince(originInputTick, originCursor, hadTriggerKeyAtStart);
+
+        bool restore;
+        if (isMinimize)
+        {
+            var input = new TaskbarPassiveFocusInput(
+                IsTaskbarForeground: true,
+                AutoHideEnabled: autoHideOn,
+                ElapsedSinceMinimizeMs: elapsedMs,
+                MinimizedWindowStillIconic: targetGoneOrIconic,
+                HasNewUserInput: hasStationaryNewInput,
+                HasVisibleApplicationWindow: hasVisibleApp,
+                PointerInTaskbarOrEdge: pointerNearBar,
+                AnyModifierHeld: modifierHeld,
+                AnyMouseButtonDown: mouseDown,
+                HasAttentionFlash: attention,
+                SystemPopupOpen: systemPopup);
+            restore = TaskbarPassiveFocusRules.ShouldRestoreDesktopFocus(input);
+        }
+        else
+        {
+            var vanishInput = new TaskbarPassiveVanishInput(
+                IsTaskbarForeground: true,
+                AutoHideEnabled: autoHideOn,
+                ElapsedSinceVanishMs: elapsedMs,
+                TrackedWindowGoneOrHidden: targetGoneOrIconic,
+                CameFromTaskbarNavigation: false,
+                HasVisibleApplicationWindow: hasVisibleApp,
+                PointerInTaskbarOrEdge: pointerNearBar,
+                AnyModifierHeld: modifierHeld,
+                AnyMouseButtonDown: mouseDown,
+                HasAttentionFlash: attention,
+                SystemPopupOpen: systemPopup,
+                HasNewUserInput: hasStationaryNewInput);
+            restore = TaskbarPassiveFocusRules.ShouldRestoreAfterWindowVanished(vanishInput);
+        }
+
         if (RuntimeDiagnostics.IsDetailedRecordingEnabled)
         {
-            var visibleApp = isIconic && !hasNewInput ? input.HasVisibleApplicationWindow.ToString() : "unchecked";
-            RuntimeDiagnostics.RecordDetail("Taskbar.Minimize", $"action=check taskbarForeground=True autoHide=True "
-                + $"restore={restore} elapsedMs={elapsedMs} iconic={isIconic} newInput={hasNewInput} visibleApp={visibleApp} "
-                + $"pointerNearBar={input.PointerInTaskbarOrEdge} modifier={input.AnyModifierHeld} "
-                + $"mouseDown={input.AnyMouseButtonDown} attention={input.HasAttentionFlash} systemPopup={input.SystemPopupOpen}");
+            var visibleApp = targetGoneOrIconic ? hasVisibleApp.ToString() : "unchecked";
+            RuntimeDiagnostics.RecordDetail("Taskbar.Minimize", $"action=check mode={(isMinimize ? "minimize" : "vanish")} taskbarForeground=True autoHide=True "
+                + $"restore={restore} elapsedMs={elapsedMs} targetGone={targetGoneOrIconic} visibleApp={visibleApp} "
+                + $"pointerNearBar={pointerNearBar} modifier={modifierHeld} "
+                + $"mouseDown={mouseDown} attention={attention} systemPopup={systemPopup} stationaryNewInput={hasStationaryNewInput}");
         }
-        if (!restore || inputTick is not { } recordedInput)
+        if (!restore)
         {
-            if (hasNewInput)
+            if (pointerNearBar || systemPopup || hasVisibleApp || hasStationaryNewInput)
             {
-                CancelPendingMinimize("new-input");
+                var cancelReason = hasStationaryNewInput ? "stationary-new-input" : "active-surface";
+                if (isMinimize) CancelPendingMinimize(cancelReason);
+                else CancelPendingVanish(cancelReason);
             }
             return;
         }
 
-        var minimizedWindow = _minimizingWindow;
-        var deadline = _lastMinimizeTick + TaskbarPassiveFocusRules.MinimizeGraceWindowMs;
+        var deadline = originTick + TaskbarPassiveFocusRules.MinimizeGraceWindowMs;
         CancelPendingMinimize();
-        TryReturnFocusToDesktop(foreground, shellWindow, minimizedWindow, recordedInput, deadline);
+        CancelPendingVanish();
+        _trackedAppWindow = 0;
+        TryReturnFocusToDesktop(
+            foreground,
+            shellWindow,
+            targetWindow,
+            isMinimize,
+            deadline,
+            originInputTick,
+            originCursor,
+            hadTriggerKeyAtStart);
+    }
+
+    private static bool IsWindowGoneOrHidden(nint window) =>
+        window == 0
+        || !DockNativeMethods.IsWindow(window)
+        || !NativeMethods.IsWindowVisible(window)
+        || NativeMethods.IsIconic(window)
+        || NativeMethods.IsWindowCloaked(window);
+
+    private static bool IsExternalNonExplorerWindow(nint window, string className)
+    {
+        if (window == 0 || NativeMethods.GetWindowThreadProcessId(window, out var pid) == 0 || pid == 0)
+        {
+            return false;
+        }
+        if (pid == (uint)Environment.ProcessId)
+        {
+            return false;
+        }
+
+        var processName = ShellSurfaceNativeMethods.ProcessNameOf(window);
+        if (string.IsNullOrEmpty(processName)
+            || ShellSurfaceWindows.IsExplorer(processName)
+            || processName.Equals("TextInputHost", StringComparison.OrdinalIgnoreCase)
+            || processName.Equals("LockApp", StringComparison.OrdinalIgnoreCase)
+            || ShellSurfaceWindows.ClassifySystemMenu(className, processName) != SystemSurfaceKind.None)
+        {
+            return false;
+        }
+
+        return true;
+    }
+
+    private static bool HasActiveTaskbarMenuOnExplorer(nint taskbarWindow)
+    {
+        if (taskbarWindow == 0 || NativeMethods.GetWindowThreadProcessId(taskbarWindow, out var explorerPid) == 0 || explorerPid == 0)
+        {
+            return false;
+        }
+        return TaskbarFullHideWindows.HasActiveTaskbarMenu([taskbarWindow], explorerPid, DockNativeMethods.GetForegroundWindow(), sessionOrRevealing: false);
     }
 
     private static bool HasVisibleApplicationWindow(nint shellWindow)
@@ -306,7 +541,15 @@ internal sealed class TaskbarMinimizeFocusGuard : IDisposable
         return found;
     }
 
-    private void TryReturnFocusToDesktop(nint taskbarWindow, nint shellWindow, nint minimizedWindow, uint inputTick, long deadline)
+    private void TryReturnFocusToDesktop(
+        nint taskbarWindow,
+        nint shellWindow,
+        nint targetWindow,
+        bool requireIconic,
+        long deadline,
+        uint? originInputTick,
+        (int X, int Y) originCursor,
+        bool hadTriggerKeyAtStart)
     {
         if (shellWindow == 0)
         {
@@ -314,8 +557,7 @@ internal sealed class TaskbarMinimizeFocusGuard : IDisposable
         }
         if (shellWindow != 0 && shellWindow != taskbarWindow
             && !ShellSurfaceNativeMethods.IsWindowElevated(taskbarWindow)
-            && DockNativeMethods.GetForegroundWindow() == taskbarWindow
-            && inputTick == ShellSurfaceNativeMethods.GetLastInputTick())
+            && StillWaitingForDesktop(taskbarWindow, targetWindow, requireIconic, deadline, originInputTick, originCursor, hadTriggerKeyAtStart))
         {
             var focused = DockNativeMethods.SetForegroundWindow(shellWindow);
             if (RuntimeDiagnostics.IsDetailedRecordingEnabled)
@@ -324,16 +566,32 @@ internal sealed class TaskbarMinimizeFocusGuard : IDisposable
             }
             if (!focused && Interlocked.CompareExchange(ref _desktopFocusPending, 1, 0) == 0)
             {
-                _ = Task.Run(() => TryFocusDesktopViewAsync(taskbarWindow, shellWindow, minimizedWindow, inputTick, deadline));
+                _ = Task.Run(() => TryFocusDesktopViewAsync(
+                    taskbarWindow,
+                    shellWindow,
+                    targetWindow,
+                    requireIconic,
+                    deadline,
+                    originInputTick,
+                    originCursor,
+                    hadTriggerKeyAtStart));
             }
         }
     }
 
-    private async Task TryFocusDesktopViewAsync(nint taskbarWindow, nint shellWindow, nint minimizedWindow, uint inputTick, long deadline)
+    private async Task TryFocusDesktopViewAsync(
+        nint taskbarWindow,
+        nint shellWindow,
+        nint targetWindow,
+        bool requireIconic,
+        long deadline,
+        uint? originInputTick,
+        (int X, int Y) originCursor,
+        bool hadTriggerKeyAtStart)
     {
         try
         {
-            if (!StillWaitingForDesktop(taskbarWindow, minimizedWindow, inputTick, deadline))
+            if (!StillWaitingForDesktop(taskbarWindow, targetWindow, requireIconic, deadline, originInputTick, originCursor, hadTriggerKeyAtStart))
             {
                 return;
             }
@@ -356,10 +614,10 @@ internal sealed class TaskbarMinimizeFocusGuard : IDisposable
             // Explorer's desktop view remains visible when the native icon list is hidden.
             // A stalled provider keeps this one attempt pending without blocking the UI.
             var element = AutomationElement.FromHandle(focusWindow);
-            if (StillWaitingForDesktop(taskbarWindow, minimizedWindow, inputTick, deadline)
+            if (StillWaitingForDesktop(taskbarWindow, targetWindow, requireIconic, deadline, originInputTick, originCursor, hadTriggerKeyAtStart)
                 && !HasVisibleApplicationWindow(shellWindow)
                 && !await _dispatcher.InvokeAsync(_hasAttentionFlash, DispatcherPriority.Input)
-                && StillWaitingForDesktop(taskbarWindow, minimizedWindow, inputTick, deadline))
+                && StillWaitingForDesktop(taskbarWindow, targetWindow, requireIconic, deadline, originInputTick, originCursor, hadTriggerKeyAtStart))
             {
                 element.SetFocus();
                 if (RuntimeDiagnostics.IsDetailedRecordingEnabled)
@@ -382,18 +640,40 @@ internal sealed class TaskbarMinimizeFocusGuard : IDisposable
         }
     }
 
-    private bool StillWaitingForDesktop(nint taskbarWindow, nint minimizedWindow, uint inputTick, long deadline) =>
+    private bool StillWaitingForDesktop(
+        nint taskbarWindow,
+        nint targetWindow,
+        bool requireIconic,
+        long deadline,
+        uint? originInputTick,
+        (int X, int Y) originCursor,
+        bool hadTriggerKeyAtStart) =>
         Volatile.Read(ref _disposed) == 0
         && !_suspended
         && Environment.TickCount64 <= deadline
         && DockNativeMethods.GetForegroundWindow() == taskbarWindow
-        && NativeMethods.IsIconic(minimizedWindow)
-        && inputTick == ShellSurfaceNativeMethods.GetLastInputTick()
+        && (requireIconic ? NativeMethods.IsIconic(targetWindow) : IsWindowGoneOrHidden(targetWindow))
         && !IsPointerNearTaskbar(taskbarWindow)
-        && !ShellSurfaceNativeMethods.HasHeldModifier()
+        && !(requireIconic ? ShellSurfaceNativeMethods.HasHeldModifier() : ShellSurfaceNativeMethods.HasHeldWindowCloseKey())
         && !ShellSurfaceNativeMethods.IsAnyMouseButtonPressed()
+        && !HasStationaryNewInputSince(originInputTick, originCursor, hadTriggerKeyAtStart)
         && !ShellSurfaceNativeMethods.IsStartMenuForeground()
-        && !ShellSurfaceNativeMethods.IsQuickSettingsVisible();
+        && !ShellSurfaceNativeMethods.IsQuickSettingsVisible()
+        && !HasActiveTaskbarMenuOnExplorer(taskbarWindow);
+
+    private static bool HasStationaryNewInputSince(
+        uint? originInputTick,
+        (int X, int Y) originCursor,
+        bool hadTriggerKeyAtStart) =>
+        DockNativeMethods.GetCursorPos(out var nowCursor)
+        && TaskbarPassiveFocusRules.HasStationaryPostMinimizeInput(
+            hadTriggerKeyAtStart,
+            originInputTick,
+            ShellSurfaceNativeMethods.GetLastInputTick(),
+            originCursor.X,
+            originCursor.Y,
+            nowCursor.X,
+            nowCursor.Y);
 
     private static bool IsPointerNearTaskbar(nint taskbarWindow)
     {

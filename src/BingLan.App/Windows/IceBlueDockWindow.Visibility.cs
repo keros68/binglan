@@ -24,6 +24,7 @@ public partial class IceBlueDockWindow
         }
 
         using var measurement = UiDiagnostics.Measure("Dock 前台判定");
+        SyncBackdropForegroundBounds(activeWindow);
 
         if (_attention.Count > 0)
         {
