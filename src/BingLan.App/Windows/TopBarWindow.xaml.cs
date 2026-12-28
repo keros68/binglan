@@ -1140,20 +1140,8 @@ public sealed partial class TopBarWindow : Window
     private const string GlyphVolume1 = "\uE993";
     private const string GlyphVolume2 = "\uE994";
     private const string GlyphVolume3 = "\uE995";
-    private const string GlyphBatteryUnknown = "\uE996";
+    private const string GlyphBatteryUnknown = TopBarModuleRules.BatteryUnknownGlyph;
     private const string GlyphPower = "\uE7E8";
-
-    // Battery0..Battery10 sit at E850..E859 plus E83F; the charging variants follow the
-    // same order from E85A, with BatteryCharging10 at EA93.
-    private static string BatteryGlyph(int percent, bool charging)
-    {
-        var level = Math.Clamp(percent / 10, 0, 10);
-        if (level == 10)
-        {
-            return charging ? "\uEA93" : "\uE83F";
-        }
-        return Convert.ToChar((charging ? 0xE85A : 0xE850) + level).ToString();
-    }
 
     private void BuildModules()
     {
@@ -1897,9 +1885,7 @@ public sealed partial class TopBarWindow : Window
             ApplyIconTextModule(TopBarModuleKind.Battery, battery, label, tooltip);
             if (ModuleIcon(TopBarModuleKind.Battery) is { } batteryIcon)
             {
-                batteryIcon.Text = percent < 0
-                    ? GlyphBatteryUnknown
-                    : BatteryGlyph(percent, status == TopBarBatteryStatus.Charging);
+                batteryIcon.Text = TopBarModuleRules.FormatBatteryGlyph(percent, status);
             }
         }
         if (ModuleText(TopBarModuleKind.Volume) is { } volume)

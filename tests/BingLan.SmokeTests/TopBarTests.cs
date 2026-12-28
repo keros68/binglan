@@ -614,8 +614,17 @@ public static class TopBarTests
             TopBarModuleRules.ClassifyBattery(1, 8) == TopBarBatteryStatus.Charging,
             "AC 接入且充电标志为充电");
         Assert(
+            TopBarModuleRules.ClassifyBattery(1, 9) == TopBarBatteryStatus.Charging,
+            "AC 接入且高电量+充电位为充电");
+        Assert(
+            TopBarModuleRules.ClassifyBattery(1, 2 | 8) == TopBarBatteryStatus.Charging,
+            "AC 接入且低电量+充电位为充电");
+        Assert(
             TopBarModuleRules.ClassifyBattery(1, 1) == TopBarBatteryStatus.PluggedIn,
             "AC 接入无充电标志为已接电源");
+        Assert(
+            TopBarModuleRules.ClassifyBattery(1, 255) == TopBarBatteryStatus.PluggedIn,
+            "电池标志未知（255）时不得因位掩码全 1 误判为充电");
         Assert(
             TopBarModuleRules.ClassifyBattery(255, 255) == TopBarBatteryStatus.Unknown,
             "未知 AC 状态");
@@ -623,6 +632,25 @@ public static class TopBarTests
         Assert(TopBarModuleRules.IsBatteryPercentKnown(0), "0% 是已知电量");
         Assert(!TopBarModuleRules.IsBatteryPercentKnown(128), "128 表示未知");
         Assert(!TopBarModuleRules.IsBatteryPercentKnown(255), "255 表示未知");
+
+        // 电池字形（微软字形表）：普通 0~9 格 E850..E859、10 格 E83F；充电 0~8 格 E85A..E862、9 格 E83E、10 格 EA93。
+        // E863..E86B / EA94 / EA95 是 BatterySaver（省电模式），不应出现在电池电源状态图标里。
+        const string normalGlyphs = "\uE850\uE851\uE852\uE853\uE854\uE855\uE856\uE857\uE858\uE859\uE83F";
+        const string chargingGlyphs = "\uE85A\uE85B\uE85C\uE85D\uE85E\uE85F\uE860\uE861\uE862\uE83E\uEA93";
+        for (var percent = 0; percent <= 100; percent++)
+        {
+            var level = Math.Min(percent / 10, 10);
+            var normal = normalGlyphs[level].ToString();
+            var charging = chargingGlyphs[level].ToString();
+            Assert(TopBarModuleRules.FormatBatteryGlyph(percent, TopBarBatteryStatus.OnBattery) == normal, $"使用电池 {percent}%");
+            Assert(TopBarModuleRules.FormatBatteryGlyph(percent, TopBarBatteryStatus.Unknown) == normal, $"电源未知 {percent}%");
+            Assert(TopBarModuleRules.FormatBatteryGlyph(percent, TopBarBatteryStatus.Charging) == charging, $"充电 {percent}%");
+            Assert(TopBarModuleRules.FormatBatteryGlyph(percent, TopBarBatteryStatus.PluggedIn) == charging, $"插电未充电 {percent}%");
+        }
+        Assert(
+            TopBarModuleRules.FormatBatteryGlyph(-1, TopBarBatteryStatus.Unknown) == TopBarModuleRules.BatteryUnknownGlyph
+            && TopBarModuleRules.FormatBatteryGlyph(128, TopBarBatteryStatus.OnBattery) == TopBarModuleRules.BatteryUnknownGlyph,
+            "未知电量显示 BatteryUnknown");
 
         var network = TopBarModuleRules.ClassifyNetwork([(true, true), (true, false)]);
         Assert(network is { Connected: true, Label: "WLAN" }, "无线优先命名");
