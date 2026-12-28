@@ -501,7 +501,7 @@ internal sealed partial class TrayPanelWindow : Window
         var button = new Button();
         UpdateEntry(button, entry, hasAttention);
         var identity = entry.Identity;
-        button.Click += async (_, _) => await InvokeAsync(identity);
+        button.Click += async (_, _) => await InvokeAsync(identity, source: button);
         button.PreviewMouseRightButtonUp += async (_, e) =>
         {
             e.Handled = true;
@@ -702,6 +702,13 @@ internal sealed partial class TrayPanelWindow : Window
         Point? rightClick = null)
     {
         if (_invoking || _closed || _loadingHiddenIcons) return;
+        // 蓝牙图标的左键默认动作会把系统菜单弹到隐藏任务栏（开始菜单附近）的位置，
+        // 左键直接沿用右键的菜单路径，菜单就开在被点的图标旁边。
+        if (!contextMenu && _shown?.FirstOrDefault(entry => entry.Identity == identity) is { } bluetoothCandidate
+            && TrayIconArtwork.IsBluetoothContextMenuLabel(bluetoothCandidate.Name))
+        {
+            contextMenu = true;
+        }
         _invoking = true;
         _requestingContextMenu = contextMenu;
         _offerNativeTrayAfterAction = false;
