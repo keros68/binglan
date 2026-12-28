@@ -309,9 +309,12 @@ internal static class TrayIconArtwork
                 {
                     directMatches = MatchLocatedForEntry(entry, located);
                 }
+                // A hidden Bluetooth button needs a visible registration match before its left click
+                // can open a menu. Keep the registration pending for the normal bounded overflow load.
+                var needsBinding = NeedsBluetoothOverflowBinding(entry, directMatches);
                 // The Bluetooth button has a system glyph and no stored tooltip. Count only
                 // a unique shell registration after confirming its live Explorer owner.
-                if (directMatches.Length == 0 && IsBluetoothContextMenuLabel(entry.Name))
+                if (!needsBinding && directMatches.Length == 0 && IsBluetoothContextMenuLabel(entry.Name))
                 {
                     var shell = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
                     var candidates = located.Where(item => item.Icon.IconGuid != Guid.Empty
@@ -440,7 +443,7 @@ internal static class TrayIconArtwork
                     }
                 }
 
-                if (!registrationCandidates.TryGetValue(entry.Key, out var directKeys) || directKeys.Length > 1)
+                if (!needsBinding && (!registrationCandidates.TryGetValue(entry.Key, out var directKeys) || directKeys.Length > 1))
                     RecordMatch(entry, located.Where(item => best.Any(snapshot => item.Icon.SubKeyName == snapshot.SubKeyName)));
 
                 if (ResolveImageFromSnapshots(best, resolvedPid) is { } image)
@@ -824,6 +827,43 @@ internal static class TrayIconArtwork
     internal static bool IsBluetoothContextMenuLabel(string tooltip) =>
         tooltip.Trim().Equals("蓝牙设备", StringComparison.Ordinal)
         || tooltip.Trim().Equals("Bluetooth Devices", StringComparison.OrdinalIgnoreCase);
+
+    internal static bool NeedsBluetoothOverflowBinding(TrayEntry entry, IReadOnlyList<LocatedIcon> matches) =>
+        entry.Source == "existing-overflow" && matches.Count == 0 && IsBluetoothContextMenuLabel(entry.Name);
+
+    internal static TrayContextMenuOwner? ResolveBluetoothLeftClickOwner(TrayEntry entry, TrayPanelEntry? displayed,
+        IReadOnlyList<TrayEntry> currentEntries)
+    {
+        if (displayed is null || displayed.Identity != entry.Identity || displayed.Source != entry.Source
+            || !IsBluetoothContextMenuLabel(displayed.Name) || !IsBluetoothContextMenuLabel(entry.Name)
+            || currentEntries.Any(other => other.Identity != entry.Identity && IsBluetoothContextMenuLabel(other.Name)))
+            return null;
+
+        try
+        {
+            // UI Automation reports Explorer for every tray icon. Require the button's own live
+            // registration, not just the presence of a Bluetooth window somewhere in Explorer.
+            var snapshots = ReadSnapshots();
+            var located = LocateRegisteredIcons(snapshots, ReadRunningProcesses(snapshots), requireComplete: true);
+            var matches = entry.Source == "existing-overflow" && !TrayReader.IsVisibleOverflowWindow(entry.ExplorerProcessId)
+                ? ResolveCachedOverflowMatches(entry, Normalize(FirstLine(entry.Name)), located, null)
+                : MatchLocatedForEntry(entry, located, allowVisibleOverflowGuidArtwork: true);
+            return IsShellBluetoothRegistration(displayed, matches) ? ResolveBluetoothContextMenuOwner(entry) : null;
+        }
+        catch (Exception exception) when (IsReadFailure(exception)) { return null; }
+    }
+
+    internal static bool IsShellBluetoothRegistration(TrayPanelEntry displayed, IReadOnlyList<LocatedIcon> matches)
+    {
+        var shell = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+        return (displayed.OwnerProcessId == 0 || displayed.OwnerProcessId == displayed.Identity.ExplorerProcessId)
+            && displayed.ActivationOwner is null
+            && (string.IsNullOrEmpty(displayed.ExecutablePath) || displayed.ExecutablePath.Equals(shell, StringComparison.OrdinalIgnoreCase))
+            && matches.Count > 0 && matches[0].Icon.IconGuid != Guid.Empty
+            && matches.All(match => match.Icon.IconGuid == matches[0].Icon.IconGuid
+                && (match.ProcessId == 0 || match.ProcessId == displayed.Identity.ExplorerProcessId)
+                && match.Icon.Path.Equals(shell, StringComparison.OrdinalIgnoreCase));
+    }
 
     private static TrayContextMenuOwner? ResolveBluetoothContextMenuOwner(TrayEntry entry)
     {

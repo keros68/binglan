@@ -505,7 +505,6 @@ internal sealed partial class TrayPanelWindow : Window
         button.PreviewMouseRightButtonUp += async (_, e) =>
         {
             e.Handled = true;
-            SuppressHoverToolTip(button);
             await InvokeAsync(identity, contextMenu: true, button, e.GetPosition(button));
         };
         button.PreviewKeyDown += async (_, e) =>
@@ -702,15 +701,12 @@ internal sealed partial class TrayPanelWindow : Window
         Point? rightClick = null)
     {
         if (_invoking || _closed || _loadingHiddenIcons) return;
-        // 蓝牙图标的左键默认动作会把系统菜单弹到隐藏任务栏（开始菜单附近）的位置，
-        // 左键直接沿用右键的菜单路径，菜单就开在被点的图标旁边。
-        if (!contextMenu && _shown?.FirstOrDefault(entry => entry.Identity == identity) is { } bluetoothCandidate
-            && TrayIconArtwork.IsBluetoothContextMenuLabel(bluetoothCandidate.Name))
-        {
-            contextMenu = true;
-        }
+        var displayedEntry = _shown?.FirstOrDefault(entry => entry.Identity == identity);
+        // A Bluetooth label only prepares the anchor. TrayReader verifies the live icon before changing the action.
+        var mayOpenMenu = contextMenu || (!identity.IsClassic && displayedEntry is not null
+            && TrayIconArtwork.IsBluetoothContextMenuLabel(displayedEntry.Name));
         _invoking = true;
-        _requestingContextMenu = contextMenu;
+        _requestingContextMenu = mayOpenMenu;
         _offerNativeTrayAfterAction = false;
         _actionMessage = null;
         UpdateStatus();
@@ -725,10 +721,10 @@ internal sealed partial class TrayPanelWindow : Window
         string? result = null;
         try
         {
-            var displayedEntry = _shown?.FirstOrDefault(entry => entry.Identity == identity);
             TrayMenuAnchor? anchor = null;
-            if (contextMenu && source is { IsVisible: true })
+            if (mayOpenMenu && source is { IsVisible: true })
             {
+                SuppressHoverToolTip(source);
                 var topLeft = source.PointToScreen(new Point(0, 0));
                 var bottomRight = source.PointToScreen(new Point(source.ActualWidth, source.ActualHeight));
                 anchor = new TrayMenuAnchor(new Rect(topLeft, bottomRight),
@@ -810,7 +806,8 @@ internal sealed partial class TrayPanelWindow : Window
             _requestingContextMenu = false;
             if (!_closed)
             {
-                _offerNativeTrayAfterAction = contextMenu && result != "element-unavailable" && _actionMessage is not null;
+                _offerNativeTrayAfterAction = (contextMenu || result == "context-unconfirmed")
+                    && result != "element-unavailable" && _actionMessage is not null;
                 UpdateStatus();
             }
         }

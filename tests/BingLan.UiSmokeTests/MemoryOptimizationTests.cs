@@ -30,10 +30,66 @@ internal static class MemoryOptimizationTests
         TestDynamicDragBitmapCacheAndFrozenShadows(show, pump, until);
         TestDragReportsPlacementOnceOnRelease(show, pump);
         TestShellIconDeduplicationWeakCacheArrayPoolAndCacheEviction();
+        TestThumbnailSourceLifetime();
         TestRemovedFileBoxIconLifetime();
         TestTodoSharedContextMenuDisconnectedViewsAndSelectionRoundTrip(show, pump, until);
         TestLazySettingsFontPreservationOverlaysBackdropAndGcPolicy(show, pump, until);
         TestFileBoxDragCacheLazyNoteFontsAndDeselectionEvent(show, pump, until);
+    }
+
+    internal static void TestThumbnailSourceLifetime()
+    {
+        var (tile, source) = CropTallImage();
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+        Check(!source.IsAlive, "收纳盒缩略图仍然持有完整长图");
+        Check(tile.IsFrozen && tile.PixelWidth == 3 && tile.PixelHeight == 3
+            && tile.Format == PixelFormats.Bgra32 && tile.DpiX == 144 && tile.DpiY == 144,
+            "独立缩略图应保留像素格式、分辨率和跨线程读取能力");
+        var pixels = new byte[3 * 3 * 4];
+        tile.CopyPixels(pixels, 12, 0);
+        Check(pixels.SequenceEqual(Enumerable.Range(12 * 13, pixels.Length).Select(i => (byte)i)),
+            "奇数高度差应向下取整居中裁剪，保留原图的颜色和透明度");
+
+        var indexed = BitmapSource.Create(7, 3, 96, 96, PixelFormats.Indexed1, BitmapPalettes.BlackAndWhite,
+            new byte[] { 0b00101000, 0b00010000, 0b00111000 }, 1);
+        indexed.Freeze();
+        var square = ShellIconProvider.CenterSquare(indexed);
+        var packed = new byte[3];
+        square.CopyPixels(packed, 1, 0);
+        Check(square.Format == PixelFormats.Indexed1 && square.Palette?.Colors.Count == 2
+            && packed.Select(b => b >> 5).SequenceEqual(new[] { 5, 2, 7 }),
+            "横图裁剪应保留调色板，并处理起点和行宽不足整字节的像素");
+
+        var path = Path.Combine(Path.GetTempPath(), $"binglan-tile-test-{Guid.NewGuid():N}.png");
+        try
+        {
+            SaveSolidPng(path, 64, 384);
+            Check(ShellIconProvider.LoadRasterImageFile(path, 32, true)
+                is BitmapSource { IsFrozen: true, PixelWidth: 32, PixelHeight: 32 } and not CroppedBitmap,
+                "实际文件缩略图应是独立方图");
+            Check(ShellIconProvider.LoadRasterImageFile(path, 32, false)
+                is BitmapSource { IsFrozen: true, PixelWidth: 32, PixelHeight: 192 },
+                "悬停预览和自定义图标应保留原图比例");
+            SaveSolidPng(path, 64, 64);
+            Check(ShellIconProvider.LoadRasterImageFile(path, 32, true)
+                is BitmapImage { IsFrozen: true, PixelWidth: 32, PixelHeight: 32 },
+                "方图应直接复用已冻结的解码结果");
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static (BitmapSource Tile, WeakReference Source) CropTallImage()
+    {
+        var pixels = Enumerable.Range(0, 12 * 30).Select(i => (byte)i).ToArray();
+        var source = BitmapSource.Create(3, 30, 144, 144, PixelFormats.Bgra32, null, pixels, 12);
+        source.Freeze();
+        return (ShellIconProvider.CenterSquare(source), new WeakReference(source));
     }
 
     internal static void TestRemovedFileBoxIconLifetime()

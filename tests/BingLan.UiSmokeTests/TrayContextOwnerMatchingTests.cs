@@ -6,6 +6,7 @@ internal static class TrayContextOwnerMatchingTests
     internal static void Run()
     {
         BluetoothContextMenuOwner();
+        BluetoothLeftClick();
         GuidMenuObservation();
         foreach (var tooltip in new[]
                  {
@@ -96,6 +97,41 @@ internal static class TrayContextOwnerMatchingTests
                 ObservationExecutablePath: currentPath, ObservationIconGuid: guid,
                 ObservationTrayBounds: new Rect(0, 0, 0, 72))),
             "观察复核须在调用 SNI 前拒绝空 GUID、callback 身份和缺少来源矩形");
+    }
+
+    private static void BluetoothLeftClick()
+    {
+        var guid = Guid.NewGuid();
+        var tile = new Rect(100, 20, 24, 24);
+        var shell = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+        var icon = new TrayIconArtwork.Snapshot("bt", "", "", "explorer", shell, null, guid);
+        var registered = new TrayIconArtwork.LocatedIcon(icon, tile, 0, 0);
+        var displayed = new TrayPanelEntry(new TrayIdentity(101, "button"), "蓝牙设备", "taskbar", null);
+        var vendor = registered with { Icon = icon with { Path = System.IO.Path.Combine("Vendor", "explorer.exe") } };
+        Check(!TrayIconArtwork.IsShellBluetoothRegistration(displayed, [vendor])
+            && !TrayIconArtwork.IsShellBluetoothRegistration(displayed, [registered with { ProcessId = 202 }])
+            && !TrayIconArtwork.IsShellBluetoothRegistration(displayed with { OwnerProcessId = 202 }, [registered])
+            && !TrayIconArtwork.IsShellBluetoothRegistration(displayed with { ExecutablePath = vendor.Icon.Path }, [registered]),
+            "同名第三方图标必须保留左键默认动作，即使按钮由 Explorer 托管");
+        Check(!TrayIconArtwork.IsShellBluetoothRegistration(displayed, [])
+            && !TrayIconArtwork.IsShellBluetoothRegistration(displayed, [registered, vendor])
+            && !TrayIconArtwork.IsShellBluetoothRegistration(displayed, [registered, registered with { Icon = icon with { IconGuid = Guid.NewGuid() } }])
+            && !TrayIconArtwork.IsShellBluetoothRegistration(displayed, [registered with { Icon = icon with { IconGuid = Guid.Empty } }]),
+            "缺少注册或归属有歧义时不能把左键改成菜单");
+        Check(TrayIconArtwork.IsShellBluetoothRegistration(displayed, [registered, registered]),
+            "同一 Explorer GUID 注册的重复记录应允许继续校验蓝牙菜单窗口");
+
+        var fresh = new TrayEntry("button", "蓝牙设备", "taskbar", 101, null);
+        var overflow = fresh with { Source = "existing-overflow" };
+        Check(TrayIconArtwork.NeedsBluetoothOverflowBinding(overflow, [])
+            && !TrayIconArtwork.NeedsBluetoothOverflowBinding(overflow, [registered])
+            && !TrayIconArtwork.NeedsBluetoothOverflowBinding(fresh, [])
+            && !TrayIconArtwork.NeedsBluetoothOverflowBinding(overflow with { Name = "other" }, []),
+            "仅未绑定的折叠区蓝牙按钮需要通过加载隐藏图标核对注册");
+        Check(TrayIconArtwork.ResolveBluetoothLeftClickOwner(fresh, displayed, [fresh, fresh with { Key = "other", Name = "Bluetooth Devices" }]) is null
+            && TrayIconArtwork.ResolveBluetoothLeftClickOwner(fresh with { Name = "other" }, displayed, [fresh]) is null
+            && TrayIconArtwork.ResolveBluetoothLeftClickOwner(fresh with { ExplorerProcessId = 102 }, displayed, [fresh]) is null,
+            "重名、图标变更和 Explorer 重启后不能沿用旧按钮的蓝牙菜单动作");
     }
 
     private static void BluetoothContextMenuOwner()

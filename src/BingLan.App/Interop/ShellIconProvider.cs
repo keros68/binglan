@@ -416,18 +416,29 @@ internal static class ShellIconProvider
         return turned;
     }
 
-    private static ImageSource CenterSquare(BitmapSource source)
+    internal static BitmapSource CenterSquare(BitmapSource source)
     {
         var side = Math.Min(source.PixelWidth, source.PixelHeight);
-        if (side <= 0)
+        if (side <= 0 || source.PixelWidth == source.PixelHeight)
         {
             return source;
         }
 
-        var cropped = new CroppedBitmap(source,
-            new Int32Rect((source.PixelWidth - side) / 2, (source.PixelHeight - side) / 2, side, side));
-        cropped.Freeze();
-        return cropped;
+        // A CroppedBitmap keeps the entire decoded source alive for as long as the tile is cached.
+        var rect = new Int32Rect((source.PixelWidth - side) / 2, (source.PixelHeight - side) / 2, side, side);
+        var stride = checked((side * source.Format.BitsPerPixel + 7) / 8);
+        var pixels = ArrayPool<byte>.Shared.Rent(checked(stride * side));
+        try
+        {
+            source.CopyPixels(rect, pixels, stride, 0);
+            var tile = BitmapSource.Create(side, side, source.DpiX, source.DpiY, source.Format, source.Palette, pixels, stride);
+            tile.Freeze();
+            return tile;
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(pixels);
+        }
     }
 
     private static ImageSource? TryExtractIndexedIcon(string modulePath, int iconIndex)

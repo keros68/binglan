@@ -168,6 +168,13 @@ internal static class Program
         var app = new BingLan.App.App();
         app.InitializeComponent();
         BingLan.App.App.UseSoftwareRendering();
+        if (Environment.GetCommandLineArgs().Contains("--memory-tests"))
+        {
+            Run("分组盒重建列表时图标仍走后台提取", TestFileBoxReloadIconsOffUiThread, failures);
+            Run("内存优化回归", () => MemoryOptimizationTests.Run(ShowAndPump, Pump, PumpUntil), failures);
+            failures.ForEach(Console.Error.WriteLine);
+            return failures.Count == 0 ? 0 : 1;
+        }
         if (Environment.GetCommandLineArgs().Contains("--topbar-reserved-flyout-probe"))
         {
             return TopBarWindowTests.RunReservedFlyoutProbe(app);

@@ -7,7 +7,8 @@ param(
     [Parameter(Mandatory)][string]$ExpectedExecutable,
     [ValidateRange(1, 28800)][int]$DurationSeconds = 1800,
     [ValidateRange(1, 60)][int]$IntervalSeconds = 5,
-    [string]$OutputDirectory = (Join-Path $env:TEMP ('BingLan-Verify\process-' + [Guid]::NewGuid().ToString('N')))
+    [string]$OutputDirectory = (Join-Path $env:TEMP ('BingLan-Verify\process-' + [Guid]::NewGuid().ToString('N'))),
+    [ValidateSet('A', 'B')][string]$Variant
 )
 $ErrorActionPreference = 'Stop'
 if (![OperatingSystem]::IsWindows()) { throw 'This collector requires Windows and PowerShell 7.' }
@@ -133,7 +134,12 @@ try {
             ReadBytesPerSecond = [Math]::Round(($sample.ReadBytes - $previous.ReadBytes) / $delta, 3)
             WriteBytesPerSecond = [Math]::Round(($sample.WriteBytes - $previous.WriteBytes) / $delta, 3)
         }
-        $csv = @($row | ConvertTo-Csv)
+        # Keep numeric fields readable when collection and comparison use different locales.
+        $fields = [ordered]@{}
+        foreach ($property in $row.PSObject.Properties) {
+            $fields[$property.Name] = [Convert]::ToString($property.Value, [Globalization.CultureInfo]::InvariantCulture)
+        }
+        $csv = @([pscustomobject]$fields | ConvertTo-Csv)
         if ($rows.Count -eq 0) { $writer.WriteLine($csv[0]) }
         $writer.WriteLine($csv[1])
         $writer.Flush()
@@ -159,6 +165,7 @@ try {
     if ($writer) {
         [ordered]@{
             Completed = $completed; Failure = $failure; ProcessId = $AttachProcessId
+            Variant = $Variant
             ProcessStartedUtc = $reader.StartedUtc.ToString('O'); CollectorStartedUtc = $startedUtc.ToString('O')
             EndedUtc = [DateTime]::UtcNow.ToString('O'); DurationSeconds = $DurationSeconds
             ActualSeconds = $clock.Elapsed.TotalSeconds; IntervalSeconds = $IntervalSeconds; LogicalProcessors = $processors

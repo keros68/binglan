@@ -632,10 +632,13 @@ internal static class TrayReader
                     if (element.Current.ProcessId != identity.ExplorerProcessId || string.Join(".", runtimeId) != identity.RuntimeId)
                         return "element-unavailable";
                 }
-                if (contextMenu)
+                var contextOwner = !menuAnchor.HasValue ? null : contextMenu
+                    ? TrayIconArtwork.ResolveContextMenuOwner(fresh, displayedEntry, currentEntries)
+                    : TrayIconArtwork.ResolveBluetoothLeftClickOwner(fresh, displayedEntry, currentEntries);
+                if (contextMenu || contextOwner is not null)
                 {
-                    Services.ShellLauncher.AllowLaunchedForeground();
-                    var contextOwner = menuAnchor.HasValue ? TrayIconArtwork.ResolveContextMenuOwner(fresh, displayedEntry, currentEntries) : null;
+                    if (contextMenu) Services.ShellLauncher.AllowLaunchedForeground();
+                    else if (!token.IsCancellationRequested) _ = Interop.DockNativeMethods.AllowSetForegroundWindow(identity.ExplorerProcessId);
                     return await TrayContextMenuPlacement.InvokeAsync(contextOwner, menuAnchor, () =>
                     {
                         if (token.IsCancellationRequested) return "cancelled-before-context";

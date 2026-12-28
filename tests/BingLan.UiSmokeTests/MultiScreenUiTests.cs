@@ -325,8 +325,7 @@ internal static class MultiScreenUiTests
     private static void TestDualMonitorLifecycleSettingsAndHotUnplug(Action<Window> show, Action pump)
     {
         var primaryOnly = CreatePrimaryOnlyMonitors();
-        var dualMonitors = CreateDualMonitors(@"\\.\DISPLAY1");
-        var repluggedDualMonitors = CreateDualMonitors(@"\\.\DISPLAY9");
+        var (dualMonitors, repluggedDualMonitors) = CreateLifecycleMonitors();
         var activeMonitors = dualMonitors;
         MonitorIdentityResolver.ResolveOverrideForTests = () => activeMonitors;
 
@@ -657,8 +656,7 @@ internal static class MultiScreenUiTests
     private static void TestMultiScreenHostLifecycleAndHotUnplug(Action<Window> show, Action pump)
     {
         var primaryOnly = CreatePrimaryOnlyMonitors();
-        var dualMonitors = CreateDualMonitors(@"\\.\DISPLAY1");
-        var repluggedDualMonitors = CreateDualMonitors(@"\\.\DISPLAY9");
+        var (dualMonitors, repluggedDualMonitors) = CreateLifecycleMonitors();
         var activeMonitors = dualMonitors;
         MonitorIdentityResolver.ResolveOverrideForTests = () => activeMonitors;
 
@@ -1127,7 +1125,16 @@ internal static class MultiScreenUiTests
             Dpi: 120) { IdentityKind = MonitorIdentityKind.DeviceInterfacePath }
     ];
 
-    internal static IReadOnlyList<ResolvedMonitor> CreateDualMonitors(string secondaryGdiName) =>
+    private static (IReadOnlyList<ResolvedMonitor> Connected, IReadOnlyList<ResolvedMonitor> Replugged)
+        CreateLifecycleMonitors()
+    {
+        // The simulated topology cannot change WPF's native minimum size. At 175%, a 226 DIP
+        // minimum needs 396 physical pixels. Allow for any host display the real HWND can land on.
+        var dpi = MonitorCatalog.GetAll().Select(m => m.Dpi).DefaultIfEmpty(96u).Max();
+        return (CreateDualMonitors(@"\\.\DISPLAY1", dpi), CreateDualMonitors(@"\\.\DISPLAY9", dpi));
+    }
+
+    internal static IReadOnlyList<ResolvedMonitor> CreateDualMonitors(string secondaryGdiName, uint secondaryDpi = 96) =>
     [
         new ResolvedMonitor(
             MonitorKey: PrimaryHardwareKey,
@@ -1152,7 +1159,7 @@ internal static class MultiScreenUiTests
             Bounds: new PixelRect(2048, -50, 3755, 1017),
             WorkingArea: new PixelRect(2048, -50, 3755, 977),
             IsPrimary: false,
-            Dpi: 96) { IdentityKind = MonitorIdentityKind.DeviceInterfacePath }
+            Dpi: secondaryDpi) { IdentityKind = MonitorIdentityKind.DeviceInterfacePath }
     ];
 
     private sealed class CountingHttpHandler(
