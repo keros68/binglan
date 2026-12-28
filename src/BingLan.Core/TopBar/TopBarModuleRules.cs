@@ -47,6 +47,7 @@ public readonly record struct InputMethodBadgeState(
 public static class TopBarModuleRules
 {
     private const int BatteryChargingFlag = 8;
+    private const int BatteryFlagUnknown = 255;
 
     /// <summary>
     /// Full-height NetworkOffline glyph in Segoe Fluent Icons / Segoe MDL2 Assets (14pt
@@ -87,9 +88,11 @@ public static class TopBarModuleRules
         acLineStatus switch
         {
             0 => TopBarBatteryStatus.OnBattery,
-            1 => batteryFlag == BatteryChargingFlag
-                ? TopBarBatteryStatus.Charging
-                : TopBarBatteryStatus.PluggedIn,
+            // BatteryFlag 是位掩码（1 高电量、2 低电量、4 严重不足、8 充电中、255 未知），
+            // 充电时通常还带着电量位；255 所有位都置 1，要先排除，不能当成正在充电。
+            1 when batteryFlag != BatteryFlagUnknown && (batteryFlag & BatteryChargingFlag) != 0
+                => TopBarBatteryStatus.Charging,
+            1 => TopBarBatteryStatus.PluggedIn,
             _ => TopBarBatteryStatus.Unknown
         };
 
@@ -720,6 +723,35 @@ public static class TopBarModuleRules
             TopBarBatteryStatus.PluggedIn => $"电量：{percent}%（已接通电源）",
             _ => $"电量：{percent}%"
         };
+    }
+
+    /// <summary>电量未知时显示的字形（BatteryUnknown）。</summary>
+    public const string BatteryUnknownGlyph = "\uE996";
+
+    // Segoe Fluent Icons / Segoe MDL2 Assets 电池字形的 0~10 格对照：
+    // Battery0..9 = E850..E859，Battery10 = E83F；
+    // BatteryCharging0..8 = E85A..E862，BatteryCharging9 = E83E，BatteryCharging10 = EA93。
+    // 注意 E863..E86B / EA94 / EA95 是 BatterySaver（省电模式）0~10，不是充电字形。
+    private const string BatteryGlyphsByLevel =
+        "\uE850\uE851\uE852\uE853\uE854\uE855\uE856\uE857\uE858\uE859\uE83F";
+
+    private const string BatteryChargingGlyphsByLevel =
+        "\uE85A\uE85B\uE85C\uE85D\uE85E\uE85F\uE860\uE861\uE862\uE83E\uEA93";
+
+    /// <summary>
+    /// 顶栏与电量浮层仅在充电时显示闪电。电量未知时显示 <see cref="BatteryUnknownGlyph"/>。
+    /// </summary>
+    public static string FormatBatteryGlyph(int percent, TopBarBatteryStatus status)
+    {
+        if (!IsBatteryPercentKnown(percent))
+        {
+            return BatteryUnknownGlyph;
+        }
+
+        // 电量已知时为 0~100，除以 10 正好落在字形表的 0~10 格上。
+        var level = percent / 10;
+        var glyphs = status == TopBarBatteryStatus.Charging ? BatteryChargingGlyphsByLevel : BatteryGlyphsByLevel;
+        return glyphs[level].ToString();
     }
 
     // ---- 外设电量 ----

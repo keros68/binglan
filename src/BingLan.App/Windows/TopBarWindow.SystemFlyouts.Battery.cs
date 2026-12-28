@@ -121,7 +121,7 @@ public partial class TopBarWindow
             var percentRow = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
             var glyph = new TextBlock
             {
-                Text = BatteryGlyph(snapshot.Percent, snapshot.Status == TopBarBatteryStatus.Charging),
+                Text = TopBarModuleRules.FormatBatteryGlyph(snapshot.Percent, snapshot.Status),
                 FontFamily = StatusIconFont,
                 FontSize = 20,
                 Foreground = inkBrush,
