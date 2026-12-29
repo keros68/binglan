@@ -1,13 +1,17 @@
 namespace BingLan.Core.Taskbar;
 
-/// <summary>Bounds guard restarts during one user-requested full-hide session.</summary>
+/// <summary>Serializes full-hide restarts after confirmed restoration of the native taskbar.</summary>
 public sealed class TaskbarGuardRecovery
 {
     public const int MaximumRestarts = 2;
     public const int RestartDelayMs = 2000;
+    private const int DisplayRecoveryWindowMs = 30_000;
+    private const int MaximumDisplayRestarts = 2;
     private enum Phase { Ready, Restoring, Waiting, Stopped }
     private Phase _phase;
     private int _exits;
+    private long? _lastDisplayChange;
+    private int _displayRestarts;
     private int _delayId;
 
     public bool BlocksStart => _phase != Phase.Ready;
@@ -18,6 +22,23 @@ public sealed class TaskbarGuardRecovery
         if (BlocksStart) return false;
         _phase = ++_exits <= MaximumRestarts ? Phase.Restoring : Phase.Stopped;
         return !Stopped;
+    }
+
+    // Monitor broadcasts during a single wake share a retry budget, even across restarts.
+    public void NoteDisplayChangeOrResume(long now)
+    {
+        if (_lastDisplayChange is not { } last || now - last >= DisplayRecoveryWindowMs)
+            _displayRestarts = 0;
+        _lastDisplayChange = now;
+    }
+
+    public bool ReserveDisplayRestart(long now)
+    {
+        if (BlocksStart || _lastDisplayChange is not { } last || now - last >= DisplayRecoveryWindowMs
+            || _displayRestarts >= MaximumDisplayRestarts) return false;
+        _displayRestarts++;
+        _phase = Phase.Restoring;
+        return true;
     }
 
     public int? BeginDelayAfterRestore()
@@ -40,6 +61,8 @@ public sealed class TaskbarGuardRecovery
     public void Reset()
     {
         _exits = 0;
+        _lastDisplayChange = null;
+        _displayRestarts = 0;
         _phase = Phase.Ready;
     }
 }

@@ -8,7 +8,7 @@ using BingLan.Core.Taskbar;
 
 namespace BingLan.App.Taskbar;
 
-internal enum TaskbarFullHideFailureKind { StateChange, GuardExited }
+internal enum TaskbarFullHideFailureKind { StateChange, GuardExited, HideTimeout }
 internal readonly record struct TaskbarFullHideFailure(string Reason, TaskbarFullHideFailureKind Kind);
 
 internal sealed class TaskbarFullHideController : IDisposable
@@ -924,7 +924,8 @@ internal sealed class TaskbarFullHideController : IDisposable
         if (!_hideTimeout.HasExpired(Environment.TickCount64, phase)) return;
         RuntimeDiagnostics.Record("Taskbar.FullHide", $"timeout bars={_observedBars.Count} phase={phase} "
             + $"maskPending={_maskChange is { IsCompleted: false }} settingsPending={_settingsCheck is { IsCompleted: false }}");
-        Fail("Windows 任务栏未能切换显示状态。");
+        Fail("Windows 任务栏未能切换显示状态。", phase == TaskbarHidePhase.Auxiliary
+            ? TaskbarFullHideFailureKind.StateChange : TaskbarFullHideFailureKind.HideTimeout);
     }
 
     private void Fail(string reason, TaskbarFullHideFailureKind kind = TaskbarFullHideFailureKind.StateChange)

@@ -4,6 +4,7 @@ using System.Windows.Threading;
 using BingLan.App.Dock;
 using BingLan.App.Interop;
 using BingLan.App.Services;
+using BingLan.App.Taskbar;
 using BingLan.App.Themes;
 using BingLan.Core.Dock;
 using Microsoft.Win32;
@@ -66,7 +67,16 @@ public sealed partial class WidgetCoordinator
 
     private static void OnEnvironmentSettingsChanged() => EnvironmentSyncService.NotifyEnvironmentBroadcast();
 
-    private void OnShellSettingsOrDisplayChanged() => _taskbarFullHide.NotifyEnvironmentOrDisplayChanged();
+    private void OnShellSettingsOrDisplayChanged(bool displayChangedOrResumed)
+    {
+        if (displayChangedOrResumed && _state.Taskbar.FullHide)
+        {
+            _fullHideGuardRecovery.NoteDisplayChangeOrResume(Environment.TickCount64);
+            if (_fullHideFailure == TaskbarFullHideFailureKind.HideTimeout)
+                TryQueueDisplayRecovery();
+        }
+        _taskbarFullHide.NotifyEnvironmentOrDisplayChanged();
+    }
 
     private Task _shellModules = Task.CompletedTask;
 

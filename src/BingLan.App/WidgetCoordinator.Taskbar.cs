@@ -78,7 +78,7 @@ public sealed partial class WidgetCoordinator
                         && await _taskbarFullHide.StartAsync(MayStart))
                     {
                         _fullHideTransientFailures = 0;
-                        _fullHideFailed = false;
+                        _fullHideFailure = null;
                         _fullHideProblem = null;
                         return;
                     }
@@ -132,7 +132,7 @@ public sealed partial class WidgetCoordinator
 
     private bool WantsTaskbarFullHide() =>
         !_isExiting && !_exitRequested && !_sessionEndedHandled
-        && _state.Taskbar.FullHide && !_fullHideFailed && !_fullHideGuardRecovery.BlocksStart && CanRunTaskbarFullHide();
+        && _state.Taskbar.FullHide && _fullHideFailure is null && !_fullHideGuardRecovery.BlocksStart && CanRunTaskbarFullHide();
 
     private (bool CanChange, string Status) ReadTaskbarFullHideStatus()
     {
@@ -182,7 +182,7 @@ public sealed partial class WidgetCoordinator
         _fullHideRequest++;
         _fullHideTransientFailures = 0;
         _fullHideGuardRecovery.Reset();
-        _fullHideFailed = false;
+        _fullHideFailure = null;
         _fullHideProblem = null;
         _state.Taskbar.FullHide = enabled;
         if (!enabled && _taskbarFullHide.NeedsRestore) _ = _taskbarFullHide.StopAsync();
@@ -218,7 +218,7 @@ public sealed partial class WidgetCoordinator
             if (_state.Taskbar.FullHide || release)
             {
                 _fullHideTransientFailures = 0;
-                _fullHideFailed = false;
+                _fullHideFailure = null;
                 _fullHideProblem = null;
                 _ = ApplyTaskbarModeAsync();
             }
@@ -226,11 +226,26 @@ public sealed partial class WidgetCoordinator
         _settingsWindow?.RefreshTaskbarSettings();
     }
 
+    private bool TryQueueDisplayRecovery()
+    {
+        if (_isExiting || _exitRequested || _sessionEndedHandled || !_state.Taskbar.FullHide
+            || !_fullHideGuardRecovery.ReserveDisplayRestart(Environment.TickCount64)) return false;
+
+        _fullHideFailure = null;
+        _fullHideProblem = null;
+        RuntimeDiagnostics.Record("Taskbar.FullHide", "display recovery queued");
+        // A late wake notification can arrive after StopAsync has already published Restored.
+        if (!_taskbarFullHide.NeedsRestore) OnTaskbarFullHideRestored();
+        else _settingsWindow?.RefreshTaskbarSettings();
+        return true;
+    }
+
     private void OnTaskbarFullHideFailed(TaskbarFullHideFailure failure)
     {
+        if (failure.Kind == TaskbarFullHideFailureKind.HideTimeout && TryQueueDisplayRecovery()) return;
         if (failure.Kind != TaskbarFullHideFailureKind.GuardExited)
         {
-            OnTaskbarFullHideFailed(failure.Reason, retryable: false, request: _fullHideRequest);
+            OnTaskbarFullHideFailed(failure.Reason, retryable: false, request: _fullHideRequest, kind: failure.Kind);
             return;
         }
 
@@ -259,17 +274,18 @@ public sealed partial class WidgetCoordinator
             || !_state.Taskbar.FullHide
             || _taskbarFullHide.NeedsRestore || _taskbarFullHide.IsActive)
         {
-            RuntimeDiagnostics.Record("Taskbar.FullHide", "guard recovery cancelled");
+            RuntimeDiagnostics.Record("Taskbar.FullHide", "restart cancelled");
             return;
         }
 
         // If the delay ended in game mode or with no tray, let availability resume hiding.
         _fullHideAvailable = CanRunTaskbarFullHide();
         await ApplyTaskbarModeAsync();
-        RuntimeDiagnostics.Record("Taskbar.FullHide", $"guard recovery active={_taskbarFullHide.IsActive}");
+        RuntimeDiagnostics.Record("Taskbar.FullHide", $"restart active={_taskbarFullHide.IsActive}");
     }
 
-    private void OnTaskbarFullHideFailed(string reason, bool retryable, int request)
+    private void OnTaskbarFullHideFailed(string reason, bool retryable, int request,
+        TaskbarFullHideFailureKind kind = TaskbarFullHideFailureKind.StateChange)
     {
         _fullHideProblem = reason;
         if (retryable
@@ -283,7 +299,7 @@ public sealed partial class WidgetCoordinator
             _ = RetryFullHideStartAsync(request);
             return;
         }
-        _fullHideFailed = true;
+        _fullHideFailure = kind;
         _settingsWindow?.RefreshTaskbarSettings();
         if (!_isApplyingTaskbar && !_taskbarFullHide.NeedsRestore) _ = ApplyTaskbarModeAsync();
     }

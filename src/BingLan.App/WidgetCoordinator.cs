@@ -46,7 +46,7 @@ public sealed partial class WidgetCoordinator : IDisposable
     private readonly bool _interactiveQa;
     private bool _taskbarSettingsReady;
     private bool _fullHideAvailable;
-    private bool _fullHideFailed;
+    private TaskbarFullHideFailureKind? _fullHideFailure;
     private int _fullHideTransientFailures;
     private readonly Core.Taskbar.TaskbarGuardRecovery _fullHideGuardRecovery = new();
     private bool _fullHideRecoveryPending = true;

@@ -13,11 +13,82 @@ internal static class TaskbarGuardRecoveryTests
 
     internal static void Run(Action pump, Action<Func<bool>, string> pumpUntil)
     {
+        DisplayTimeoutRecovery();
         RestoreBeforeRestart(pumpUntil);
         FailedRestoreKeepsRecoveryPending(pumpUntil);
         DirectRestoreCompletesGuardRecovery(pumpUntil);
         IgnoreStoppedAndReplacedGuards(pump);
         RecheckAfterDelay(pumpUntil);
+    }
+
+    private static void DisplayTimeoutRecovery()
+    {
+        foreach (var (displayChanged, phase, exhausted) in new[]
+        {
+            (true, TaskbarHidePhase.Preparing, false),
+            (true, TaskbarHidePhase.Confirming, false),
+            (false, TaskbarHidePhase.Preparing, false),
+            (false, TaskbarHidePhase.Confirming, false),
+            (true, TaskbarHidePhase.Preparing, true),
+            (true, TaskbarHidePhase.Auxiliary, false)
+        })
+        {
+            var retry = displayChanged && !exhausted && phase != TaskbarHidePhase.Auxiliary;
+            var recovery = new TaskbarGuardRecovery();
+            var restored = false;
+            using var controller = new TaskbarFullHideController(_ =>
+            {
+                Check(recovery.BlocksStart == retry, "必须在恢复开始前决定是否等待重试");
+                return Task.FromResult(true);
+            });
+            var coordinator = (WidgetCoordinator)RuntimeHelpers.GetUninitializedObject(typeof(WidgetCoordinator));
+            var type = typeof(WidgetCoordinator);
+            var state = new AppState();
+            state.Taskbar.FullHide = true;
+            type.GetField("_state", Instance)!.SetValue(coordinator, state);
+            type.GetField("_taskbarFullHide", Instance)!.SetValue(coordinator, controller);
+            type.GetField("_fullHideGuardRecovery", Instance)!.SetValue(coordinator, recovery);
+            controller.Failed += type.GetMethod("OnTaskbarFullHideFailed", Instance, [typeof(TaskbarFullHideFailure)])!
+                .CreateDelegate<Action<TaskbarFullHideFailure>>(coordinator);
+            controller.Restored += () => restored = true;
+            Set(controller, "_journal", Journal(Guid.NewGuid()));
+            var notify = type.GetMethod("OnShellSettingsOrDisplayChanged", Instance)!;
+            notify.Invoke(coordinator, [displayChanged]);
+            if (exhausted)
+            {
+                for (var i = 0; i < 2; i++)
+                    Check(recovery.ReserveDisplayRestart(Environment.TickCount64)
+                        && recovery.BeginDelayAfterRestore() is { } id && recovery.FinishDelay(id),
+                        "同一轮唤醒应允许两次重试");
+            }
+            var timeout = (TaskbarHideTimeout)typeof(TaskbarFullHideController).GetField("_hideTimeout", Instance)!
+                .GetValue(controller)!;
+            timeout.HasExpired(Environment.TickCount64 - 5000, phase);
+            typeof(TaskbarFullHideController).GetMethod("TrackResult", Instance)!.Invoke(controller, [false, phase]);
+            var failure = type.GetField("_fullHideFailure", Instance)!;
+            Check(restored && !controller.NeedsRestore && recovery.BeginDelayAfterRestore().HasValue == retry
+                && (failure.GetValue(coordinator) is null) == retry,
+                "只有唤醒或显示变化后的隐藏超时应在安全恢复后重启，普通设置通知和菜单超时除外");
+            if (!retry)
+            {
+                notify.Invoke(coordinator, [false]);
+                Check(!recovery.BlocksStart, "设置广播不能重新启用已失败的会话");
+                if (exhausted)
+                {
+                    notify.Invoke(coordinator, [true]);
+                    Check(!recovery.BlocksStart, "同一轮显示变化不能绕过重试上限");
+                    typeof(TaskbarGuardRecovery).GetField("_lastDisplayChange", Instance)!
+                        .SetValue(recovery, Environment.TickCount64 - 31000);
+                }
+                notify.Invoke(coordinator, [true]);
+                Check(recovery.BlocksStart == (phase != TaskbarHidePhase.Auxiliary)
+                    && (failure.GetValue(coordinator) is null) == recovery.BlocksStart
+                    && recovery.BeginDelayAfterRestore() is null,
+                    "恢复完成后才收到的唤醒通知应重试隐藏超时，但不能重试菜单失败");
+                // Cancel the pending delay before it can start the real taskbar adapter.
+                recovery.Reset();
+            }
+        }
     }
 
     private static void RestoreBeforeRestart(Action<Func<bool>, string> pumpUntil)

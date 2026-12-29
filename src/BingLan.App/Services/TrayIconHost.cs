@@ -121,7 +121,7 @@ internal sealed class TrayIconHost : IDisposable
     internal event Action<bool>? SessionEndingResolved;
     internal event Action? DeviceNodesChanged;
     internal event Action? EnvironmentSettingsChanged;
-    internal event Action? ShellSettingsOrDisplayChanged;
+    internal event Action<bool>? ShellSettingsOrDisplayChanged;
 
     internal IReadOnlyList<TrayMenuItem> Items => _items;
 
@@ -281,11 +281,13 @@ internal sealed class TrayIconHost : IDisposable
                 {
                     EnvironmentSettingsChanged?.Invoke();
                 }
-                ShellSettingsOrDisplayChanged?.Invoke();
+                // Our own AppBar writes can broadcast settings changes.
+                ShellSettingsOrDisplayChanged?.Invoke(false);
             }
-            else if (!_disposed && message == DockNativeMethods.WmDisplayChange)
+            else if (!_disposed && (message == DockNativeMethods.WmDisplayChange
+                || (message == TaskbarNativeMethods.WmPowerBroadcast && wParam == TaskbarNativeMethods.PbtApmResumeAutomatic)))
             {
-                ShellSettingsOrDisplayChanged?.Invoke();
+                ShellSettingsOrDisplayChanged?.Invoke(true);
             }
             if (message == WmQueryEndSession)
             {
