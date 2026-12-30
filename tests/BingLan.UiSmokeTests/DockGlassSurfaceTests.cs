@@ -14,6 +14,7 @@ internal static class DockGlassSurfaceTests
 {
     internal static void Run(Action<Window> show, Action pump, Action<Func<bool>, string> until)
     {
+        RepeatedNormalModeKeepsDockBrush();
         var surface = new Border { CornerRadius = new CornerRadius(18), BorderThickness = new Thickness(1), Child = new TextBlock { Text = "玻璃形变验证", Foreground = Brushes.White } };
         surface.SetResourceReference(Border.BackgroundProperty, "DockSurfaceBrush");
         surface.SetResourceReference(Border.BorderBrushProperty, "DockSurfaceBorderBrush");
@@ -75,6 +76,31 @@ internal static class DockGlassSurfaceTests
         {
             if (window.IsLoaded) window.Close();
             AccessibilityThemeManager.RestoreSystemModeForTesting();
+        }
+    }
+
+    private static void RepeatedNormalModeKeepsDockBrush()
+    {
+        AccessibilityThemeManager.EnsureInitialized();
+        var resources = Application.Current.Resources;
+        var original = resources["DockSurfaceBrush"];
+        var custom = new SolidColorBrush(Color.FromArgb(0x0D, 0xFF, 0xFF, 0xFF));
+        try
+        {
+            AccessibilityThemeManager.SetHighContrastForTesting(false);
+            resources["DockSurfaceBrush"] = custom;
+            AccessibilityThemeManager.SetHighContrastForTesting(false);
+            Assert(ReferenceEquals(resources["DockSurfaceBrush"], custom),
+                "高对比度仍关闭时，重复的系统通知不能覆盖 Dock 自定义底色");
+
+            AccessibilityThemeManager.SetHighContrastForTesting(true);
+            Assert(resources["DockSurfaceBrush"] == SystemColors.WindowBrush,
+                "开启高对比度时 Dock 必须切换到系统背景");
+        }
+        finally
+        {
+            AccessibilityThemeManager.RestoreSystemModeForTesting();
+            resources["DockSurfaceBrush"] = original;
         }
     }
 

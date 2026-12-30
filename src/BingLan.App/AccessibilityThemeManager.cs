@@ -78,7 +78,7 @@ internal static class AccessibilityThemeManager
             SystemParameters.StaticPropertyChanged += SystemParameters_StaticPropertyChanged;
             _subscribed = true;
         }
-        Apply(resources, SystemParameters.HighContrast);
+        Apply(resources, SystemParameters.HighContrast, initialize: true);
     }
 
     internal static void SetHighContrastForTesting(bool enabled)
@@ -109,8 +109,16 @@ internal static class AccessibilityThemeManager
         }
     }
 
-    private static void Apply(ResourceDictionary resources, bool highContrast)
+    private static void Apply(ResourceDictionary resources, bool highContrast, bool initialize = false)
     {
+        // WPF can invalidate HighContrast without changing its value. In normal mode
+        // the coordinator owns the custom brushes. In high contrast the system colours
+        // can change even while the mode stays on.
+        if (!initialize && !highContrast && !IsHighContrastEnabled)
+        {
+            return;
+        }
+
         if (highContrast)
         {
             ApplyHighContrastPalette(resources);
