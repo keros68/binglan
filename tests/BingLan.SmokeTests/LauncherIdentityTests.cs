@@ -279,6 +279,23 @@ internal static class LauncherIdentityTests
         Check(prefs.ToggleFavoriteKey("app:three"), "切换新收藏键应加入并返回 true");
         Check(prefs.IsIndependentFavorite(["app:three"]), "加入后应命中收藏");
 
+        prefs.FavoriteKeys = ["a", "offline", "b", "alias-a", "c"];
+        string[][] apps = [["c"], ["a", "alias-a"], ["unstarred"], ["b"]];
+        string[] Order() => prefs.OrderedFavorites(apps, keys => keys).Select(keys => keys[0]).ToArray();
+        Check(Order().SequenceEqual(["a", "b", "c"]), "固定应用应按收藏顺序显示，合并入口只显示一次");
+        Check(prefs.MoveFavorite(apps[1], apps[0]) && Order().SequenceEqual(["b", "c", "a"]),
+            "向后拖动应移到目标位置");
+        Check(prefs.MoveFavorite(apps[1], apps[3]) && Order().SequenceEqual(["a", "b", "c"]),
+            "向前拖动应移到目标位置");
+        Check(!prefs.MoveFavorite(["a"], ["a"]) && !prefs.MoveFavorite(["b"], ["missing"])
+            && prefs.FavoriteKeys.Count == 5 && prefs.FavoriteKeys.Contains("offline"),
+            "无效拖放不应改变顺序或丢弃暂不可用的收藏");
+        Check(Order().SequenceEqual(["a", "b", "c"]) && !prefs.ToggleFavoriteKey("a", apps[1])
+            && !prefs.IsIndependentFavorite(["alias-a"]), "取消固定应同时移除合并入口");
+        prefs.FavoriteKeys = Enumerable.Range(0, LauncherPreferencesState.MaxFavoriteKeys).Select(i => i.ToString()).ToList();
+        Check(!prefs.ToggleFavoriteKey("overflow") && prefs.FavoriteKeys[0] == "0",
+            "收藏满时不能挤掉用户排在首位的应用");
+
         // UniformToFill wallpaper crop: 1920x1080 wallpaper on 1920x1080 monitor -> 1:1 crop.
         var exactCrop = LauncherBackdropRules.ComputeWallpaperCrop(1920, 1080, 0, 0, 1920, 1080, 460, 220, 1000, 640);
         Check(exactCrop == new WallpaperCropRect(460, 220, 1000, 640),

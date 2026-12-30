@@ -507,8 +507,12 @@
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
-            <!-- 顶栏：搜索框 + 一级三主入口 + 材质快切 + 保持打开 + 关闭 -->
+            <!-- 顶栏：搜索框 + 主入口 + 材质快切 + 保持打开 + 关闭 -->
             <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
@@ -530,12 +534,20 @@
                     </Grid>
                 </Border>
 
-                <Border Grid.Column="1" Margin="10,0,0,0" Padding="3" CornerRadius="8" Height="40"
+                <Border x:Name="MainTabs" Grid.Column="1" Margin="10,0,0,0" Padding="3" CornerRadius="8" Height="40"
+                        HorizontalAlignment="Left"
                         Background="{DynamicResource FloatingGlassNavigationBrush}">
                     <StackPanel Orientation="Horizontal">
                         <Button x:Name="TabAllButton" Style="{StaticResource MainTabButtonStyle}" Click="OnTabAllClick"
                                 Visibility="Collapsed" Margin="0,0,2,0" AutomationProperties.Name="全部" ToolTip="全部结果">
                             <TextBlock Text="全部" VerticalAlignment="Center" />
+                        </Button>
+                        <Button x:Name="TabPinnedButton" Style="{StaticResource MainTabButtonStyle}" Click="OnTabPinnedClick"
+                                Margin="0,0,2,0" AutomationProperties.Name="已固定" ToolTip="已固定（Ctrl+4）">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE718;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12" VerticalAlignment="Center" Margin="0,0,5,0" />
+                                <TextBlock Text="已固定" VerticalAlignment="Center" />
+                            </StackPanel>
                         </Button>
                         <Button x:Name="TabAppsButton" Style="{StaticResource MainTabButtonStyle}" Click="OnTabAppsClick"
                                 AutomationProperties.Name="应用" ToolTip="应用（Ctrl+1）">
@@ -803,6 +815,7 @@
                              VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
                              ItemTemplate="{StaticResource TileItemTemplate}"
                              AutomationProperties.Name="冰蓝总览卡项目" ScrollViewer.ScrollChanged="OnResultScrollChanged"
+                             PreviewDragOver="OnPinnedDragOver" PreviewDrop="OnPinnedDrop"
                              PreviewMouseLeftButtonDown="OnResultMouseDown" PreviewMouseMove="OnResultMouseMove"
                              PreviewMouseLeftButtonUp="OnResultMouseUp" PreviewMouseRightButtonDown="OnResultRightClick">
                         <ListBox.Template>

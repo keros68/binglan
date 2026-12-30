@@ -25,6 +25,21 @@ public static class LauncherLayoutRules
     public const double MinPortraitHeight = 520d;
     public const double MaxPortraitHeight = 820d;
 
+    public const double StackedTabsWidth = 740d;
+    public const double CompactMarginWidth = 680d;
+
+    public static double PinnedHeight(double width, double maxHeight, int count, IconSizeLevel iconSize)
+    {
+        // Match the full-width grid before a scrollbar is needed. The empty state gets one row.
+        var compact = width < CompactMarginWidth;
+        var gridWidth = width - 2 - (compact ? 32 : 52);
+        var columns = Math.Max(1, (int)(gridWidth / IconSizeRules.LauncherTileWidth(iconSize)));
+        var rows = Math.Max(1, Math.Ceiling((double)count / columns));
+        // Border, vertical margins, toolbar, section heading and room for a transient status.
+        var chrome = 2 + (compact ? 28 : 38) + 40 + 44 + 36 + (width < StackedTabsWidth ? 48 : 0);
+        return Math.Min(maxHeight, chrome + rows * IconSizeRules.LauncherTileHeight(iconSize));
+    }
+
     public static LauncherPanelBounds ComputeBounds(
         int workLeft, int workTop, int workWidth, int workHeight, double dpi)
     {

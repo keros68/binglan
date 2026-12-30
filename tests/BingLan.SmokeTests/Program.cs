@@ -444,6 +444,18 @@ static void TestLauncherLayoutBounds()
         "小屏应留出合理上下呼吸空间，大屏应按比例放大至舒适上限");
     Assert(portrait.DipHeight > smallLaptop.DipHeight && portrait.DipWidth <= 900,
         "竖屏应采用纵向比例而不是扁平横条");
+
+    double Pinned(int count, IconSizeLevel size = IconSizeLevel.Standard) =>
+        LauncherLayoutRules.PinnedHeight(fourK.DipWidth, fourK.DipHeight, count, size);
+    Assert(Pinned(0) == Pinned(1) && Pinned(1) == Pinned(9)
+        && Pinned(10) - Pinned(9) == IconSizeRules.LauncherTileHeight(IconSizeLevel.Standard)
+        && Pinned(11) == Pinned(10) && Pinned(11) < fourK.DipHeight,
+        "已固定页应按实际图标行数收起留白，空页保留一行提示空间");
+    Assert(Pinned(9, IconSizeLevel.Large) > Pinned(9) && Pinned(10, IconSizeLevel.Small) < Pinned(10)
+        && Pinned(64) == fourK.DipHeight, "图标尺寸应影响固定页高度，多行时不超出标准面板");
+    Assert(LauncherLayoutRules.PinnedHeight(520, 600, 5, IconSizeLevel.Standard) > Pinned(5)
+        && LauncherLayoutRules.PinnedHeight(520, 300, 11, IconSizeLevel.Standard) == 300,
+        "窄屏固定页要留出换行标签并服从工作区高度");
 }
 
 static void TestTodo()

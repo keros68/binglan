@@ -21,6 +21,7 @@ public partial class LauncherPanelWindow
     private ScrollViewer? ResultViewport => ResultsList.Template?.FindName("ResultViewport", ResultsList) as ScrollViewer;
     private bool IsOverview => _queryWasEmpty && _activeTab == LauncherMainTab.Apps && _purpose is null && !_showingHiddenApps;
     private bool IsHiddenAppsView => _queryWasEmpty && _activeTab == LauncherMainTab.Apps && _showingHiddenApps;
+    private bool IsPinnedPage => _queryWasEmpty && _activeTab == LauncherMainTab.Pinned;
 
     private bool IsHiddenApp(PanelRow row) =>
         row.Entry.Candidate.Kind == TopBarSearchItemKind.App && _preferences.IsAppHidden(row.Keys);
@@ -58,6 +59,7 @@ public partial class LauncherPanelWindow
         if (!_queryWasEmpty) SelectSearchFilter(PanelFilter.All);
     }
 
+    private void OnTabPinnedClick(object sender, RoutedEventArgs args) => SwitchMainTab(LauncherMainTab.Pinned);
     private void OnTabAppsClick(object sender, RoutedEventArgs args) => SwitchMainTab(LauncherMainTab.Apps);
     private void OnTabFilesClick(object sender, RoutedEventArgs args) => SwitchMainTab(LauncherMainTab.Files);
     private void OnTabGroupsClick(object sender, RoutedEventArgs args) => SwitchMainTab(LauncherMainTab.Groups);
@@ -156,7 +158,8 @@ public partial class LauncherPanelWindow
             _purpose = null;
             _showingHiddenApps = false;
             CancelDirectoryLoad();
-            EnsureGroupSelected();
+            if (tab == LauncherMainTab.Groups) EnsureGroupSelected();
+            else _category = null;
         }
         if (persist && _preferences.LastTab != tab)
         {
@@ -172,17 +175,22 @@ public partial class LauncherPanelWindow
     {
         if (TabAppsButton is null) return;
         TabAllButton.Visibility = _queryWasEmpty ? Visibility.Collapsed : Visibility.Visible;
+        TabPinnedButton.Visibility = _queryWasEmpty ? Visibility.Visible : Visibility.Collapsed;
+        BrowseNavigation.Visibility = _queryWasEmpty && !IsPinnedPage ? Visibility.Visible : Visibility.Collapsed;
+        ResultsList.AllowDrop = IsPinnedPage && _saveOrganizer is not null;
         var allSelected = !_queryWasEmpty && _filter == PanelFilter.All;
         var appsSelected = _queryWasEmpty ? _activeTab == LauncherMainTab.Apps : _filter == PanelFilter.Apps;
         var filesSelected = _queryWasEmpty ? _activeTab == LauncherMainTab.Files : _filter == PanelFilter.Files;
         var groupsSelected = _queryWasEmpty ? _activeTab == LauncherMainTab.Groups : _filter == PanelFilter.Groups;
 
         TabAllButton.Tag = allSelected ? "Selected" : null;
+        TabPinnedButton.Tag = IsPinnedPage ? "Selected" : null;
         TabAppsButton.Tag = appsSelected ? "Selected" : null;
         TabFilesButton.Tag = filesSelected ? "Selected" : null;
         TabGroupsButton.Tag = groupsSelected ? "Selected" : null;
 
         System.Windows.Automation.AutomationProperties.SetItemStatus(TabAllButton, allSelected ? "已选择" : "");
+        System.Windows.Automation.AutomationProperties.SetItemStatus(TabPinnedButton, IsPinnedPage ? "已选择" : "");
         System.Windows.Automation.AutomationProperties.SetItemStatus(TabAppsButton, appsSelected ? "已选择" : "");
         System.Windows.Automation.AutomationProperties.SetItemStatus(TabFilesButton, filesSelected ? "已选择" : "");
         System.Windows.Automation.AutomationProperties.SetItemStatus(TabGroupsButton, groupsSelected ? "已选择" : "");
@@ -410,7 +418,10 @@ public partial class LauncherPanelWindow
         var common = new List<PanelRow>();
         if (_preferences.FavoriteMode != LauncherFavoriteMode.Off)
         {
-            common.AddRange(_rows.Where(row => row.IsFavorite).Take(pinnedLimit));
+            var favorites = _preferences.FavoriteMode == LauncherFavoriteMode.Independent
+                ? _preferences.OrderedFavorites(_rows, row => row.Keys)
+                : _rows.Where(row => row.IsFavorite);
+            common.AddRange(favorites.Take(pinnedLimit));
             if (_preferences.AutoFrequentApps)
             {
                 // Free slots go to what the user opens most, so the row is useful before
@@ -551,6 +562,7 @@ public partial class LauncherPanelWindow
 
     private (string Title, string Subtitle) ResolveHeaderTitle(string? scope)
     {
+        if (IsPinnedPage) return ("已固定", _rows.Count > 1 ? "拖动图标排序" : "");
         if (_activeTab == LauncherMainTab.Apps)
         {
             if (_showingHiddenApps)
@@ -576,6 +588,7 @@ public partial class LauncherPanelWindow
 
     private string ResolveEmptyHint()
     {
+        if (IsPinnedPage) return "在「应用」或搜索结果中右键应用，选择「固定到总览卡」";
         if (!_queryWasEmpty) return _filter == PanelFilter.Groups ? "我的分组中没有匹配项目" : "没有匹配项目";
         if (_activeTab == LauncherMainTab.Apps)
         {
@@ -678,7 +691,7 @@ public partial class LauncherPanelWindow
                 }
                 _saveOrganizer();
                 Render(_unfilteredRows, preserveSelection: false);
-                var location = _preferences.ShowHiddenAppsInSidebar ? "左侧「已隐藏」" : "「设置 → 冰蓝总览卡」";
+                var location = _preferences.ShowHiddenAppsInSidebar ? "「应用 → 已隐藏」" : "「设置 → 冰蓝总览卡」";
                 SetStatusText($"已隐藏{subject}，可在{location}恢复");
             };
             menu.Items.Add(hide);

@@ -2483,12 +2483,13 @@
                                 </ComboBox>
                             </local:SettingsRow>
                             <local:SettingsRow x:Name="LauncherDefaultTabRow" Header="默认打开页"
-                                               local:SettingsSearch.Keywords="默认页 我的分组 应用 文件 上次停留">
+                                               local:SettingsSearch.Keywords="默认页 已固定 我的分组 应用 文件 上次停留">
                                 <ComboBox x:Name="LauncherDefaultTabComboBox" Width="180" AutomationProperties.Name="冰蓝总览卡默认打开的页" SelectionChanged="LauncherDefaultTab_Changed">
                                     <ComboBoxItem Content="上次停留的页"/>
                                     <ComboBoxItem Content="应用"/>
                                     <ComboBoxItem Content="文件"/>
                                     <ComboBoxItem Content="我的分组"/>
+                                    <ComboBoxItem Content="已固定"/>
                                 </ComboBox>
                             </local:SettingsRow>
                             <local:SettingsRow x:Name="LauncherIconSizeRow" Header="图标尺寸" local:SettingsSearch.Keywords="图标大小 缩放">
@@ -2518,7 +2519,8 @@
                                 <CheckBox x:Name="LauncherAutoFrequentCheckBox" AutomationProperties.Name="冰蓝总览卡常用自动补齐"
                                           Style="{StaticResource ToggleSwitchStyle}" Checked="LauncherAutoFrequent_Changed" Unchecked="LauncherAutoFrequent_Changed"/>
                             </local:SettingsRow>
-                            <local:SettingsRow x:Name="LauncherFavoriteModeRow" Header="常用星标来源" local:SettingsSearch.Keywords="星标 常用 收藏">
+                            <local:SettingsRow x:Name="LauncherFavoriteModeRow" Header="常用星标来源" local:SettingsSearch.Keywords="星标 常用 收藏"
+                                               Description="此设置只影响「常用」和星标。「已固定」始终显示独立收藏的应用。">
                                 <ComboBox x:Name="LauncherFavoriteModeComboBox" Width="210" AutomationProperties.Name="冰蓝总览卡常用星标来源" SelectionChanged="LauncherFavoriteMode_Changed">
                                     <ComboBoxItem Content="跟随 Dock 固定"/>
                                     <ComboBoxItem Content="独立收藏（总览内自选）"/>

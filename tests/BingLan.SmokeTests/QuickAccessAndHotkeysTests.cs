@@ -265,6 +265,10 @@ internal static class QuickAccessAndHotkeysTests
             "默认页未指定时回到上次停留的页");
         prefs.DefaultTab = LauncherDefaultTab.Groups;
         Assert(prefs.ResolveStartTab() == LauncherMainTab.Groups, "指定默认页后不再看上次停留");
+        prefs.DefaultTab = LauncherDefaultTab.Pinned;
+        prefs.Normalize();
+        Assert(prefs.ResolveStartTab() == LauncherMainTab.Pinned && prefs.LastTab == LauncherMainTab.Files,
+            "已固定可作为默认页，不覆盖上次停留页");
         prefs.DefaultTab = (LauncherDefaultTab)99;
         prefs.Normalize();
         Assert(prefs.DefaultTab == LauncherDefaultTab.Last, "无效的默认页回到上次停留");

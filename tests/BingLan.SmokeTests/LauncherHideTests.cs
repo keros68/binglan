@@ -187,6 +187,10 @@ internal static class LauncherHideTests
             var state = LocalStateStore.CreateDefault();
             state.LauncherPreferences.HideSystemToolsInOverview = true;
             state.LauncherPreferences.ShowHiddenAppsInSidebar = false;
+            state.LauncherPreferences.DefaultTab = LauncherDefaultTab.Pinned;
+            state.LauncherPreferences.LastTab = LauncherMainTab.Files;
+            state.LauncherPreferences.FavoriteKeys = ["app:a", "app:b", "app:c"];
+            Check(state.LauncherPreferences.MoveFavorite(["app:c"], ["app:a"]), "移动固定应用应成功");
             state.LauncherPreferences.HiddenAppKeys =
             [
                 "  exe:C:\\Windows\\System32\\notepad.exe  ",
@@ -198,6 +202,10 @@ internal static class LauncherHideTests
             store.Save(state);
 
             var reloaded = new LocalStateStore(tempDir).Load();
+            Check(reloaded.LauncherPreferences.ResolveStartTab() == LauncherMainTab.Pinned
+                && reloaded.LauncherPreferences.LastTab == LauncherMainTab.Files
+                && reloaded.LauncherPreferences.FavoriteKeys.SequenceEqual(["app:c", "app:a", "app:b"]),
+                "重新读取后应保留已固定默认页、上次停留页和拖动后的顺序");
             Check(!reloaded.LauncherPreferences.ShowHiddenAppsInSidebar, "重新读取后侧栏入口应保持关闭");
             Check(reloaded.LauncherPreferences.HideSystemToolsInOverview,
                 "LocalStateStore 往返后应保留 HideSystemToolsInOverview=true");
@@ -224,6 +232,8 @@ internal static class LauncherHideTests
         state.LauncherPreferences.ShowHiddenAppsInSidebar = false;
         state.LauncherPreferences.HideApp(@"exe:C:\PrivateApps\SecretUtility.exe");
         state.LauncherPreferences.HideApp("aumid:PrivateVendor.HiddenApp_12345!App");
+        state.LauncherPreferences.DefaultTab = LauncherDefaultTab.Pinned;
+        state.LauncherPreferences.FavoriteKeys = ["aumid:PrivateVendor.PinnedApp_12345!App"];
 
         var package = ThemeRules.Export(
             state, "隐私隔离验证主题", new ThemeArea(0, 0, 1920, 1040), new Version(0, 9, 0));
@@ -247,6 +257,8 @@ internal static class LauncherHideTests
         string[] forbidden =
         [
             "HiddenAppKeys",
+            "FavoriteKeys",
+            "PrivateVendor.PinnedApp",
             "HideSystemToolsInOverview",
             "ShowHiddenAppsInSidebar",
             "SecretUtility",

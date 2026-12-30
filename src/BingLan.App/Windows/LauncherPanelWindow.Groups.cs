@@ -39,6 +39,15 @@ public partial class LauncherPanelWindow
         var available = rows.Where(row => !row.Entry.IsSavedFallback
             || row.Keys.Any(savedKeys.Contains)).ToList();
 
+        if (IsPinnedPage)
+        {
+            SearchScope.Visibility = Visibility.Collapsed;
+            SourceFilter.Visibility = Visibility.Collapsed;
+            var apps = available.Where(row => row.Entry.Candidate.Kind == TopBarSearchItemKind.App && !IsHiddenApp(row));
+            _rows = _preferences.OrderedFavorites(apps, row => row.Keys).ToList();
+            return null;
+        }
+
         if (_queryWasEmpty && _activeTab == LauncherMainTab.Apps)
         {
             if (_showingHiddenApps && (!_preferences.ShowHiddenAppsInSidebar || !available.Any(IsHiddenApp)))

@@ -86,6 +86,7 @@ internal static class LauncherPanelWindowTests
             ContinuousGridAndIcons(ShowFromUser, pump, until);
             SendToFileBox(ShowFromUser, pump, until);
             RunAsAdministratorMenuAndShortcut(ShowFromUser, pump, until);
+            PinnedApplications(ShowFromUser, pump, until);
             FavoriteModesAndFileBrowseEnhancements(ShowFromUser, pump, until);
             MissingAndValidTargets(ShowFromUser, pump, until);
             ClosedLoadCannotRepopulate(ShowFromUser, pump, until);
@@ -1524,6 +1525,85 @@ internal static class LauncherPanelWindowTests
         Assert(!panel.IsVisible && panel.VisibleEntries.Count == 0, "关闭后异步候选不得回填窗口");
     }
 
+    private static void PinnedApplications(Action<Window> show, Action pump, Action<Func<bool>, string> until)
+    {
+        LauncherPanelEntry App(string name) => new(
+            new TopBarSearchCandidate(TopBarSearchItemKind.App, name, name + ".exe", $@"C:\Apps\{name}.exe"), "开始菜单");
+        var apps = Enumerable.Range(0, 12).Select(i => App($"PinnedTest{i:D2}")).ToArray();
+        var dock = App("OnlyOnDock");
+        var preferences = new LauncherPreferencesState
+        {
+            DefaultTab = LauncherDefaultTab.Pinned,
+            FavoriteKeys = apps.Reverse().Select(app => app.Key).ToList(),
+            HiddenAppKeys = [apps[0].Key]
+        };
+        var saves = 0;
+        var snapshot = new LauncherPanelSnapshot(apps, [dock, apps[11]], false);
+        var panel = new LauncherPanelWindow(() => Task.FromResult(snapshot),
+            (_, _) => throw new InvalidOperationException("排序不应启动应用"),
+            () => [], (_, _) => Task.FromResult("完成"), 0, MonitorCatalog.GetAll().First(),
+            saveOrganizer: () => saves++, preferences: preferences);
+        try
+        {
+            show(panel);
+            var list = Require<ListBox>(panel, "ResultsList");
+            until(() => panel.VisibleEntries.Count == 11 && list.ItemContainerGenerator.ContainerFromIndex(1) is ListBoxItem,
+                "默认已固定页应展示超过一行的独立收藏，排除隐藏应用和 Dock 固定项");
+            Assert(panel.VisibleEntries.Select(entry => entry.Key).SequenceEqual(preferences.FavoriteKeys.Take(11))
+                && list.AllowDrop && !Require<ScrollViewer>(panel, "BrowseNavigation").IsVisible,
+                "已固定页按收藏顺序显示，使用整行宽度");
+            var pinnedHeight = panel.Height;
+            bool HasVisibleStar() => Visuals<TextBlock>(list).Any(t => t.IsVisible && t.Text is "\uE735" or "\uE734");
+            Assert(!HasVisibleStar(), "已固定页不显示 Dock 星标");
+
+            var target = (ListBoxItem)list.ItemContainerGenerator.ContainerFromIndex(1);
+            var moving = typeof(LauncherPanelWindow).GetField("_movingFavorite", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            DragDropEffects Drop()
+            {
+                var data = new DataObject("BingLan.LauncherPinnedApp", "move");
+                var args = (DragEventArgs)Activator.CreateInstance(typeof(DragEventArgs),
+                    BindingFlags.Instance | BindingFlags.NonPublic, binder: null,
+                    args: [data, DragDropKeyStates.LeftMouseButton, DragDropEffects.Move, target, new Point()], culture: null)!;
+                args.RoutedEvent = DragDrop.PreviewDropEvent;
+                target.RaiseEvent(args);
+                return args.Effects;
+            }
+            Assert(Drop() == DragDropEffects.None && saves == 0, "外部拖入不能触发排序");
+            moving.SetValue(panel, list.Items[0]);
+            try
+            {
+                Assert(Drop() == DragDropEffects.Move && saves == 1
+                    && panel.VisibleEntries[0].Key == apps[10].Key && preferences.FavoriteKeys[1] == apps[11].Key,
+                    "拖放应同步调整显示和收藏顺序并只保存一次");
+            }
+            finally { moving.SetValue(panel, null); }
+
+            var search = Require<TextBox>(panel, "SearchBox");
+            search.Text = "OnlyOnDock";
+            until(() => panel.VisibleEntries.Any(entry => entry.Key == dock.Key) && !list.AllowDrop,
+                "已固定页搜索应覆盖未收藏应用，搜索结果不可排序");
+            search.Text = "";
+            until(() => panel.VisibleEntries.Count == 11 && panel.VisibleEntries[0].Key == apps[10].Key && list.AllowDrop,
+                "清空搜索应回到排序后的已固定页");
+            Assert(Math.Abs(panel.Height - pinnedHeight) < 1, "清空搜索后应恢复已固定页高度");
+            SelectResult(panel, apps[10]);
+            Press(panel, Key.Apps);
+            pump();
+            var menu = OpenMenu(panel);
+            menu.Items.OfType<MenuItem>().Single(item => Equals(item.Header, "从总览卡取消固定"))
+                .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            menu.IsOpen = false;
+            until(() => panel.VisibleEntries.Count == 10 && !preferences.FavoriteKeys.Contains(apps[10].Key),
+                "常用栏跟随 Dock 时也能独立取消固定");
+            Click(panel, "TabAppsButton");
+            until(HasVisibleStar, "切回应用页应恢复常用星标");
+            Assert(panel.Height >= pinnedHeight, "切回应用页应恢复标准高度");
+            Assert(!list.AllowDrop && Require<ScrollViewer>(panel, "BrowseNavigation").IsVisible,
+                "切到应用页应恢复侧栏和原拖出行为");
+        }
+        finally { panel.Close(); }
+    }
+
     private static void FavoriteModesAndFileBrowseEnhancements(Action<Window> show, Action pump, Action<Func<bool>, string> until)
     {
         var rootDir = Path.Combine(Path.GetTempPath(), "BingLan-file-ux-" + Guid.NewGuid().ToString("N"));
@@ -1566,14 +1646,21 @@ internal static class LauncherPanelWindowTests
             Press(panel, Key.Apps);
             pump();
             var menu = OpenMenu(panel);
-            menu.Items.OfType<MenuItem>().Single(item => Equals(item.Header, "加入常用"))
+            menu.Items.OfType<MenuItem>().Single(item => Equals(item.Header, "固定到总览卡"))
                 .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             menu.IsOpen = false;
             until(() => preferences.IsIndependentFavorite([appB.Key]) && dockPins == 0 && saves > 0,
                 "独立星标收藏应写入本机偏好且不改动 Dock 固定");
+            var fullHeight = panel.Height;
+            Click(panel, "TabPinnedButton");
+            pump();
+            Assert(panel.VisibleEntries.Single().Key == appB.Key && panel.Height < fullHeight
+                && !Visuals<TextBlock>(Require<ListBox>(panel, "ResultsList")).Any(t => t.IsVisible && t.Text is "\uE735" or "\uE734"),
+                "独立收藏只有一个应用时应收紧高度并隐藏可点击星标");
 
             // 切换到文件页 → 进入测试目录 → 钻入子目录A → 排序、目录内搜索、Backspace 返回
             Click(panel, "TabFilesButton");
+            Assert(Math.Abs(panel.Height - fullHeight) < 1, "切到文件页应恢复面板高度");
             until(() => Require<ItemsControl>(panel, "FilePlacesBar").IsVisible, "文件总览应展示常用位置卡片");
             Button? placeButton = null;
             until(() => (placeButton = Visuals<Button>(Require<ItemsControl>(panel, "FilePlacesBar"))

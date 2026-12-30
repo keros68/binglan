@@ -105,6 +105,8 @@ public partial class LauncherPanelWindow : Window
     private System.Windows.Point? _dragStartPoint;
     private PanelRow? _dragRow;
     private PixelRect? _panelPixelBounds;
+    private LauncherPanelBounds _fullBounds;
+    private PixelRect _panelWorkArea;
     private MonitorSnapshot? _activeMonitor;
     private bool _hasWallpaperBackdrop;
     private bool _queryWasEmpty = true;
@@ -328,7 +330,7 @@ public partial class LauncherPanelWindow : Window
         {
             var cropped = await LauncherDesktopBackdropService.TryLoadWallpaperCropAsync(
                 monitor.Bounds, panelBounds, _lifetime.Token);
-            if (_closed || _dismissing || cropped is null) return;
+            if (_closed || _dismissing || cropped is null || _panelPixelBounds != panelBounds) return;
             WallpaperBackdropImage.Source = cropped;
             _hasWallpaperBackdrop = true;
             ApplyAppearance();
@@ -591,20 +593,52 @@ public partial class LauncherPanelWindow : Window
         var monitorWork = MonitorCatalog.TryGetWorkingArea(current.MonitorHandle) ?? current.WorkingArea;
         var work = TaskbarEdgeGuard.AvoidNativeTaskbar(monitorWork, current.Bounds);
         var bounds = LauncherLayoutRules.ComputeBounds(work.Left, work.Top, work.Width, work.Height, current.Dpi);
+        _activeMonitor = current;
+        _fullBounds = bounds;
+        _panelWorkArea = work;
         Width = bounds.DipWidth;
-        Height = bounds.DipHeight;
         BrowseNavigation.Width = bounds.NavigationDipWidth;
-        PanelContentGrid.Margin = bounds.DipWidth < 680
+        var stackTabs = bounds.DipWidth < LauncherLayoutRules.StackedTabsWidth;
+        Grid.SetRow(MainTabs, stackTabs ? 1 : 0);
+        Grid.SetColumn(MainTabs, stackTabs ? 0 : 1);
+        Grid.SetColumnSpan(MainTabs, stackTabs ? 5 : 1);
+        MainTabs.Margin = stackTabs ? new Thickness(0, 8, 0, 0) : new Thickness(10, 0, 0, 0);
+        PanelContentGrid.Margin = bounds.DipWidth < LauncherLayoutRules.CompactMarginWidth
             ? new Thickness(16, 14, 16, 14)
             : new Thickness(26, 20, 26, 18);
+        ApplyPanelHeight(center: true);
+    }
+
+    private void ApplyPanelHeight(bool center = false)
+    {
+        if (_handle == 0 || _closed || _dismissing || _activeMonitor is not { } monitor) return;
+        var bounds = _fullBounds;
+        var height = IsPinnedPage
+            ? LauncherLayoutRules.PinnedHeight(bounds.DipWidth, bounds.DipHeight,
+                _snapshot is null ? _preferences.FavoriteKeys.Count : _rows.Count, IconSizeLevel)
+            : bounds.DipHeight;
+        // WPF may round a half-pixel differently from SetWindowPos. Use a single
+        // physical size for both, and don't resize on a same-row reorder.
+        var scale = Math.Max(1d, monitor.Dpi / 96d);
+        var pixelHeight = Math.Clamp((int)Math.Round(height * scale), 1, bounds.PixelHeight);
+        if (!center && _panelPixelBounds?.Height == pixelHeight) return;
+        height = pixelHeight / scale;
+        var left = bounds.PixelLeft;
+        var top = bounds.PixelTop + (bounds.PixelHeight - pixelHeight) / 2;
+        if (!center && _panelPixelBounds is { } previous)
+        {
+            // Keep the user's horizontal position and vertical center after a manual move.
+            left = previous.Left;
+            top = Math.Clamp(previous.Top + (previous.Height - pixelHeight) / 2,
+                _panelWorkArea.Top, Math.Max(_panelWorkArea.Top, _panelWorkArea.Bottom - pixelHeight));
+        }
+        Height = height;
         var radius = PanelSurface.CornerRadius.TopLeft;
-        WallpaperBackdropClip.Rect = new Rect(0, 0, Math.Max(0, bounds.DipWidth - 2), Math.Max(0, bounds.DipHeight - 2));
+        WallpaperBackdropClip.Rect = new Rect(0, 0, Math.Max(0, bounds.DipWidth - 2), Math.Max(0, height - 2));
         WallpaperBackdropClip.RadiusX = radius;
         WallpaperBackdropClip.RadiusY = radius;
-        _activeMonitor = current;
-        _panelPixelBounds = new PixelRect(bounds.PixelLeft, bounds.PixelTop,
-            bounds.PixelLeft + bounds.PixelWidth, bounds.PixelTop + bounds.PixelHeight);
-        NativeMethods.SetWindowPos(_handle, 0, bounds.PixelLeft, bounds.PixelTop, bounds.PixelWidth, bounds.PixelHeight,
+        _panelPixelBounds = new PixelRect(left, top, left + bounds.PixelWidth, top + pixelHeight);
+        NativeMethods.SetWindowPos(_handle, 0, left, top, bounds.PixelWidth, pixelHeight,
             NativeMethods.SwpNoZOrder | NativeMethods.SwpNoActivate);
         if (_preferences.BackdropMode == LauncherBackdropMode.WallpaperCanvas)
         {
@@ -950,7 +984,7 @@ public partial class LauncherPanelWindow : Window
         var canManageGroups = _saveOrganizer is not null;
         foreach (var row in rows)
         {
-            row.RefreshFavorite(_preferences, canManageGroups);
+            row.RefreshFavorite(_preferences, canManageGroups, hideStar: IsPinnedPage);
         }
         foreach (var row in _directoryRows)
         {
@@ -967,6 +1001,7 @@ public partial class LauncherPanelWindow : Window
         }
         var items = BuildDisplayItems();
         _rows = items.OfType<PanelRow>().ToList();
+        ApplyPanelHeight();
         var missingInitial = new List<PanelRow>();
         for (var i = 0; i < _rows.Count; i++)
         {
@@ -1167,7 +1202,6 @@ public partial class LauncherPanelWindow : Window
 
     private void UpdateFilters()
     {
-        BrowseNavigation.Visibility = _queryWasEmpty ? Visibility.Visible : Visibility.Collapsed;
         ContentHeaderBar.Visibility = _queryWasEmpty ? Visibility.Visible : Visibility.Collapsed;
         UpdateMainTabButtons();
     }
@@ -1260,6 +1294,7 @@ public partial class LauncherPanelWindow : Window
             if (args.Key is Key.D1 or Key.NumPad1) { SwitchMainTab(LauncherMainTab.Apps); args.Handled = true; return; }
             if (args.Key is Key.D2 or Key.NumPad2) { SwitchMainTab(LauncherMainTab.Files); args.Handled = true; return; }
             if (args.Key is Key.D3 or Key.NumPad3) { SwitchMainTab(LauncherMainTab.Groups); args.Handled = true; return; }
+            if (_queryWasEmpty && args.Key is (Key.D4 or Key.NumPad4)) { SwitchMainTab(LauncherMainTab.Pinned); args.Handled = true; return; }
             if (args.Key == Key.Tab)
             {
                 if (_queryWasEmpty)
@@ -1268,6 +1303,7 @@ public partial class LauncherPanelWindow : Window
                     {
                         LauncherMainTab.Apps => LauncherMainTab.Files,
                         LauncherMainTab.Files => LauncherMainTab.Groups,
+                        LauncherMainTab.Groups => LauncherMainTab.Pinned,
                         _ => LauncherMainTab.Apps
                     };
                     SwitchMainTab(next);
@@ -1399,6 +1435,8 @@ public partial class LauncherPanelWindow : Window
         _panelPixelBounds = new PixelRect(rect.Left, rect.Top, rect.Right, rect.Bottom);
         _activeMonitor = ResolvePanelMonitor(MonitorCatalog.GetAll(), _monitor,
             DockNativeMethods.MonitorFromWindow(_handle, DockNativeMethods.MonitorDefaultToNearest));
+        _panelWorkArea = TaskbarEdgeGuard.AvoidNativeTaskbar(
+            MonitorCatalog.TryGetWorkingArea(_activeMonitor.MonitorHandle) ?? _activeMonitor.WorkingArea, _activeMonitor.Bounds);
 
         if (_preferences.BackdropMode == LauncherBackdropMode.WallpaperCanvas)
         {
@@ -1492,7 +1530,7 @@ public partial class LauncherPanelWindow : Window
             ResultsList.Tag = true;
             return;
         }
-        if (LocalPath(row.Entry) is not null)
+        if (IsPinnedPage || LocalPath(row.Entry) is not null)
         {
             _dragStartPoint = args.GetPosition(ResultsList);
             _dragRow = row;
@@ -1513,6 +1551,14 @@ public partial class LauncherPanelWindow : Window
         }
         _dragRow = null;
         _dragStartPoint = null;
+        if (IsPinnedPage)
+        {
+            _suppressNextClick = true;
+            args.Handled = true;
+            if (ResultsList.IsMouseCaptured) ResultsList.ReleaseMouseCapture();
+            DragPinnedApp(row);
+            return;
+        }
         if (LocalPath(row.Entry) is not { } path || (!File.Exists(path) && !Directory.Exists(path)))
         {
             return;
@@ -1556,6 +1602,7 @@ public partial class LauncherPanelWindow : Window
 
     private void OnResultMouseUp(object sender, MouseButtonEventArgs args)
     {
+        var pressed = _dragRow;
         _dragRow = null;
         _dragStartPoint = null;
         if (_selectingApps)
@@ -1580,6 +1627,7 @@ public partial class LauncherPanelWindow : Window
             }
             return;
         }
+        if (IsPinnedPage && pressed != row) return;
         ActivateEntry(row.Entry, locate: false);
         args.Handled = true;
     }
@@ -1639,11 +1687,20 @@ public partial class LauncherPanelWindow : Window
 
     private void ToggleIndependentFavorite(PanelRow row)
     {
-        if (_saveOrganizer is null || _preferences.FavoriteMode != LauncherFavoriteMode.Independent) return;
+        if (_saveOrganizer is null) return;
+        var app = row.Entry.Candidate.Kind == TopBarSearchItemKind.App;
+        if (!app && _preferences.FavoriteMode != LauncherFavoriteMode.Independent) return;
+        if (_preferences.FavoriteKeys.Count >= LauncherPreferencesState.MaxFavoriteKeys
+            && !_preferences.IsIndependentFavorite(row.Keys))
+        {
+            SetStatusText("独立收藏已满，请先移除一个收藏");
+            return;
+        }
         var added = _preferences.ToggleFavoriteKey(row.Entry.Key, row.Keys);
         _saveOrganizer();
         Render(_unfilteredRows, preserveSelection: true);
-        SetStatusText(added ? $"已将「{row.Name}」加入常用" : $"已将「{row.Name}」移出常用");
+        if (app) SetStatusText(added ? $"已将「{row.Name}」固定到总览卡" : $"已取消固定「{row.Name}」");
+        else SetStatusText(added ? $"已将「{row.Name}」加入常用" : $"已将「{row.Name}」移出常用");
     }
 
     private void OnResultRightClick(object sender, MouseButtonEventArgs args)
@@ -1734,7 +1791,11 @@ public partial class LauncherPanelWindow : Window
                 menu.Items.Add(togglePinnedFolder);
             }
         }
-        if (_preferences.FavoriteMode == LauncherFavoriteMode.Independent && _saveOrganizer is not null)
+        if (_saveOrganizer is not null && row.Entry.Candidate.Kind == TopBarSearchItemKind.App)
+        {
+            AddPinnedAppMenu(menu, row);
+        }
+        else if (_preferences.FavoriteMode == LauncherFavoriteMode.Independent && _saveOrganizer is not null)
         {
             var toggleFav = new MenuItem { Header = row.IsFavorite ? "移出常用" : "加入常用" };
             toggleFav.Click += (_, _) => ToggleIndependentFavorite(row);
@@ -2123,7 +2184,9 @@ public partial class LauncherPanelWindow : Window
         public bool CanManageGroups => _canManageGroups;
         public bool HasLocalPath => LocalPath(Entry) is not null;
         public string FavoriteGlyph => _isFavorite ? "\uE735" : "\uE734";
-        public string FavoriteToolTip => _isFavorite ? "移出常用" : "加入常用";
+        public string FavoriteToolTip => Entry.Candidate.Kind == TopBarSearchItemKind.App
+            ? (_isFavorite ? "从总览卡取消固定" : "固定到总览卡")
+            : (_isFavorite ? "移出常用" : "加入常用");
         public bool IsSection => false;
         public IReadOnlyList<string> Sources { get; }
         public string? StartMenuFolder { get; }
@@ -2136,11 +2199,12 @@ public partial class LauncherPanelWindow : Window
             ? "\uE71D" : LauncherFileCategoryRules.Glyph(FileCategory);
         public string Location => $"{Name}\n{string.Join("、", Sources)} · {TopBarSearchRules.FormatLocation(Entry.Candidate.Path, 76)}";
 
-        public void RefreshFavorite(LauncherPreferencesState preferences, bool canManageGroups)
+        public void RefreshFavorite(LauncherPreferencesState preferences, bool canManageGroups, bool hideStar = false)
         {
             _canManageGroups = canManageGroups;
-            CanToggleFavorite = preferences.FavoriteMode == LauncherFavoriteMode.Independent && canManageGroups;
-            IsFavorite = preferences.FavoriteMode switch
+            var mode = hideStar ? LauncherFavoriteMode.Off : preferences.FavoriteMode;
+            CanToggleFavorite = mode == LauncherFavoriteMode.Independent && canManageGroups;
+            IsFavorite = mode switch
             {
                 LauncherFavoriteMode.FollowDock => IsDockPinned,
                 LauncherFavoriteMode.Independent => preferences.IsIndependentFavorite(Keys),

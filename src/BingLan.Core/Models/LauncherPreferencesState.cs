@@ -7,7 +7,8 @@ public enum LauncherMainTab
 {
     Apps = 0,
     Files = 1,
-    Groups = 2
+    Groups = 2,
+    Pinned = 3
 }
 
 /// <summary>Which tab the overview card opens on when no hotkey asks for a specific one.</summary>
@@ -17,7 +18,8 @@ public enum LauncherDefaultTab
     Last = 0,
     Apps = 1,
     Files = 2,
-    Groups = 3
+    Groups = 3,
+    Pinned = 4
 }
 
 public enum LauncherFavoriteMode
@@ -199,6 +201,7 @@ public sealed class LauncherPreferencesState
         LauncherDefaultTab.Apps => LauncherMainTab.Apps,
         LauncherDefaultTab.Files => LauncherMainTab.Files,
         LauncherDefaultTab.Groups => LauncherMainTab.Groups,
+        LauncherDefaultTab.Pinned => LauncherMainTab.Pinned,
         _ => LastTab
     };
 
@@ -326,6 +329,40 @@ public sealed class LauncherPreferencesState
         return false;
     }
 
+    public IEnumerable<T> OrderedFavorites<T>(IEnumerable<T> items, Func<T, IReadOnlyList<string>> keys)
+    {
+        if (FavoriteKeys.Count == 0) return [];
+        var positions = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (var i = 0; i < FavoriteKeys.Count; i++)
+            positions.TryAdd(FavoriteKeys[i], i);
+
+        int Position(T item)
+        {
+            var first = int.MaxValue;
+            foreach (var key in keys(item))
+                if (positions.TryGetValue(key, out var index)) first = Math.Min(first, index);
+            return first;
+        }
+
+        return items.Select(item => (Item: item, Index: Position(item)))
+            .Where(pair => pair.Index != int.MaxValue).OrderBy(pair => pair.Index).Select(pair => pair.Item);
+    }
+
+    public bool MoveFavorite(IReadOnlyList<string> source, IReadOnlyList<string> target)
+    {
+        // A single tile may represent several shortcuts. Keep all its keys together,
+        // retaining unmatched keys (e.g. temporarily unavailable apps) in the list.
+        var from = FavoriteKeys.FindIndex(source.Contains);
+        var to = FavoriteKeys.FindIndex(target.Contains);
+        if (from < 0 || to < 0 || source.Any(target.Contains)) return false;
+
+        var moving = FavoriteKeys.Where(source.Contains).ToList();
+        FavoriteKeys.RemoveAll(source.Contains);
+        var insert = FavoriteKeys.FindIndex(target.Contains) + (from < to ? 1 : 0);
+        FavoriteKeys.InsertRange(insert, moving);
+        return true;
+    }
+
     public bool ToggleFavoriteKey(string primaryKey, IEnumerable<string>? allKeys = null)
     {
         FavoriteKeys ??= [];
@@ -335,13 +372,9 @@ public sealed class LauncherPreferencesState
         {
             return false;
         }
-        if (!string.IsNullOrWhiteSpace(primaryKey))
+        if (!string.IsNullOrWhiteSpace(primaryKey) && FavoriteKeys.Count < MaxFavoriteKeys)
         {
             FavoriteKeys.Add(primaryKey);
-            if (FavoriteKeys.Count > MaxFavoriteKeys)
-            {
-                FavoriteKeys.RemoveRange(0, FavoriteKeys.Count - MaxFavoriteKeys);
-            }
             return true;
         }
         return false;
