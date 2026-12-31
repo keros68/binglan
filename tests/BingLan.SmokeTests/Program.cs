@@ -1312,13 +1312,15 @@ static void TestTodoCountdownPersistence()
         var widget = state.TodoWidgets.Single();
         var item = TodoService.Add(widget, "交房租");
         Assert(TodoService.SetKind(widget, item.Id, TodoItemKind.Countdown), "应能设为倒数日");
-        Assert(TodoService.SetDeadline(widget, item.Id, new DateTime(2026, 12, 31)), "应能设置目标日期");
+        // SetKind starts from today, so the target must never equal the day the test runs.
+        var target = DateTime.Today.AddDays(30);
+        Assert(TodoService.SetDeadline(widget, item.Id, target), "应能设置目标日期");
         store.Save(state);
 
         var reloaded = store.Load().TodoWidgets.Single().Items.Single(x => x.Text == "交房租");
-        Assert(reloaded.Kind == TodoItemKind.Countdown && reloaded.Date == new DateTime(2026, 12, 31),
+        Assert(reloaded.Kind == TodoItemKind.Countdown && reloaded.Date == target,
             "倒数日类型与目标日期保存后再加载应保持一致");
-        Assert(TodoService.CountdownLabel(reloaded, new DateTime(2026, 12, 1)) == "还剩 30 天",
+        Assert(TodoService.CountdownLabel(reloaded, target.AddDays(-30)) == "还剩 30 天",
             "重载后应能按目标日期计算剩余天数");
     }
     finally
