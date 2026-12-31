@@ -20,7 +20,9 @@ public static class TopBarSearchTests
     public static void Run()
     {
         TestPinyinInitials();
+        TestAcronymsAndSessionChoices();
         TestMatchingAndRanking();
+        TestBoundedSearch();
         TestHotkeyParsing();
         TestCenteredEntryWidth();
         TestCompactWeatherLocation();
@@ -67,6 +69,60 @@ public static class TopBarSearchTests
             $"网速在闲时与峰值间切换不应改变居中搜索入口宽度：{idleSearch} vs {busySearch}");
         Assert(Math.Abs(TopBarSearchRules.ComputeReservedSideWidth(460d, 310d, 290d) - 460d) < 0.01d,
             "实际文本宽于预留值时应按实际侧宽计算，避免搜索入口压盖模块");
+    }
+
+    private static void TestAcronymsAndSessionChoices()
+    {
+        var code = new TopBarSearchCandidate(TopBarSearchItemKind.App, "Visual Studio Code", "Code.exe", "code");
+        var music = new TopBarSearchCandidate(TopBarSearchItemKind.App, "QQ音乐", "QQMusic.exe", "music");
+        Assert(TopBarSearchRules.Search([code], "vsc").Single() == code, "英文多词应用可用词首缩写搜索");
+        Assert(TopBarSearchRules.Search([music], "qqyy").Single() == music, "音乐使用语境读音");
+        Assert(TopBarSearchRules.Search([music], "qqyl").Single() == music, "保留原拼音首字母兼容");
+        foreach (var (name, natural, legacy) in new[]
+        {
+            ("中国银行", "zgyh", "zgyx"), ("重庆银行", "cqyh", "zqyx"),
+            ("长沙", "cs", "zs"), ("厦门", "xm", "sm"), ("行业报告", "hybg", "xybg")
+        })
+        {
+            var item = new TopBarSearchCandidate(TopBarSearchItemKind.Folder, name, name, name);
+            Assert(TopBarSearchRules.Search([item], natural).SingleOrDefault() == item, $"{name} 采用词组读音");
+            Assert(TopBarSearchRules.Search([item], legacy).SingleOrDefault() == item, $"{name} 保留原首字母");
+        }
+        var plain = new TopBarSearchCandidate(TopBarSearchItemKind.File, "重量", "重量.pdf", "重量.pdf");
+        Assert(TopBarSearchRules.Search([plain], "cl").Count == 0, "词组读音不改变普通词语");
+        var first = new TopBarSearchCandidate(TopBarSearchItemKind.App, "Code Alpha", "Alpha.exe", "alpha");
+        var second = new TopBarSearchCandidate(TopBarSearchItemKind.App, "Code Beta", "Beta.exe", "beta");
+        var exact = new TopBarSearchCandidate(TopBarSearchItemKind.App, "co", "co.exe", "exact");
+        var variants = new[] { (Item: first, Args: "a"), (Item: second, Args: "b"), (Item: first with { }, Args: "c") };
+        var ranked = TopBarSearchRules.SearchRows(variants, row => row.Item, "co", preferredPath: second.Path);
+        Assert(ranked.Select(row => row.Args).SequenceEqual(["b", "a", "c"]),
+            "同名同路径的不同启动参数应保留且顺序稳定");
+        Assert(TopBarSearchRules.SearchRows(variants, row => row.Item, "co", 2).Select(row => row.Item)
+            .SequenceEqual(TopBarSearchRules.Search(variants.Select(row => row.Item), "co", 2)),
+            "有结果上限时常驻图标板、总览与顶栏使用同一排序");
+        var history = new SearchChoiceHistory();
+        Assert(history.PreferredPath("co") is null, "尚未选择时没有偏好");
+        history.Record(" CO  ", second);
+        Assert(history.PreferredPath("co") == "beta", "空白和大小写归并同一输入");
+        Assert(TopBarSearchRules.Search([first, second], "co", preferredPath: history.PreferredPath("co"))[0] == second,
+            "相同匹配优先本次会话选择");
+        Assert(TopBarSearchRules.Search([first, second, exact], "co", preferredPath: "beta")[0] == exact,
+            "选择偏好不越过名称精确匹配");
+        history.Record("co", first);
+        Assert(history.PreferredPath("co") == "alpha", "改变选择立即更新偏好");
+        history.Record(" 中文　Visual \t Studio ", first);
+        Assert(history.PreferredPath("中文 visual studio") == "alpha", "多个分隔符归一，中文和英文可混合");
+        var longest = new string('A', 128);
+        history.Record(longest, second);
+        history.Record(longest + "B", first);
+        Assert(history.PreferredPath(longest.ToLowerInvariant()) == "beta"
+            && history.PreferredPath(longest + "B") is null, "不保存超长输入，不截断成另一个偏好");
+        history.Record("private", new TopBarSearchCandidate(TopBarSearchItemKind.File, "private", "private.txt", "private"));
+        Assert(history.PreferredPath("private") is null, "文件结果不进入选择记录");
+        for (var i = 0; i < SearchChoiceHistory.Capacity; i++) history.Record($"q{i}", first);
+        Assert(history.PreferredPath("co") is null && history.PreferredPath("q127") == "alpha", "会话记录有界且淘汰最早输入");
+        Assert(new SearchChoiceHistory().PreferredPath("q127") is null, "新会话不继承搜索偏好");
+        Parallel.For(0, 256, i => { history.Record($"parallel{i}", first); _ = history.PreferredPath($"parallel{i}"); });
     }
 
     private static void TestPinyinInitials()
@@ -189,6 +245,26 @@ public static class TopBarSearchTests
         var formatted = TopBarSearchRules.FormatLocation(longPath, 42);
         Assert(formatted.Contains("…") && formatted.EndsWith(@"WeChat\微信.lnk", StringComparison.Ordinal),
             "长路径应从中间折叠并保留父目录与文件名");
+    }
+
+    private static void TestBoundedSearch()
+    {
+        // Later, better results must displace lower-ranked rows. Duplicate rows keep their order.
+        var rows = Enumerable.Range(0, 160).Reverse().Select(i => (
+            Candidate: new TopBarSearchCandidate(TopBarSearchItemKind.App,
+                i == 0 ? "Code" : $"Code Runner {i % 50}", "code.exe", $"app-{i % 50}"),
+            Argument: i)).ToArray();
+        var counts = new Dictionary<string, int> { ["app-8"] = 15, ["app-9"] = 43 };
+        foreach (var query in new[] { "code", "cr", "cdoe", "code runner" })
+        {
+            var all = TopBarSearchRules.SearchRows(rows, r => r.Candidate, query, int.MaxValue, counts, "app-3");
+            Assert(all.Count > TopBarSearchRules.MaxResults, "测试词应产生足够多的候选行");
+            foreach (var limit in new[] { 0, 1, 2, 7, TopBarSearchRules.MaxResults, 25, 100 })
+            {
+                var actual = TopBarSearchRules.SearchRows(rows, r => r.Candidate, query, limit, counts, "app-3");
+                Assert(actual.SequenceEqual(all.Take(limit)), $"限制前 {limit} 行时不能改变 {query} 的排序或启动参数");
+            }
+        }
     }
 
     private static void TestHotkeyParsing()

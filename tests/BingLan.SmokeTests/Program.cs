@@ -102,6 +102,9 @@ Run("Win11 原生托盘折叠区重定位几何与跨屏重夹紧规则", TrayOv
 Run("托盘图标标签、动态提示、中文短名与版本信息匹配", TestTrayArtworkMatching);
 Run("传统托盘图标按唯一应用名称补齐，账号、版本号和相近名称不串图", TestClassicTrayArtwork);
 Run("顶栏搜索匹配、热键与 v29 迁移", TopBarSearchTests.Run);
+Run("显式设置搜索与计时命令", LauncherActionTests.Run);
+Run("会话暂存批量添加、去重、移除与上限", LauncherFileStashTests.Run);
+Run("动态信息岛按临时反馈、计时截止与待办切换", TopBarActivityTests.Run);
 Run("顶栏内联搜索的行组成与浏览器兜底", TopBarSearchRowTests.Run);
 Run("补充搜索结果剔除已不存在的本机路径", SupplementalSearchRulesTests.Run);
 Run("应用显示名规范化（电商客户端与控制面板）与固定去重规则", AppDisplayNameAndShortcutsTests.Run);
@@ -456,6 +459,11 @@ static void TestLauncherLayoutBounds()
     Assert(LauncherLayoutRules.PinnedHeight(520, 600, 5, IconSizeLevel.Standard) > Pinned(5)
         && LauncherLayoutRules.PinnedHeight(520, 300, 11, IconSizeLevel.Standard) == 300,
         "窄屏固定页要留出换行标签并服从工作区高度");
+    var portraitTablet = LauncherLayoutRules.ComputeBounds(0, 0, 768, 1280, 192);
+    Assert(LauncherLayoutRules.HeaderRows(portraitTablet.DipWidth) == 3
+        && LauncherLayoutRules.HeaderRows(520) == 2 && LauncherLayoutRules.HeaderRows(840) == 1
+        && LauncherLayoutRules.ToolbarHeight(portraitTablet.DipWidth) == LauncherLayoutRules.ToolbarHeight(520) + 48,
+        "200% 缩放的窄竖屏应给搜索框独立一行，固定页和快捷命令按实际行数留出高度");
 }
 
 static void TestTodo()

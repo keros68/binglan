@@ -1,4 +1,5 @@
 using BingLan.Core.Models;
+using BingLan.Core.Taskbar;
 
 namespace BingLan.Core.Dock;
 
@@ -282,6 +283,22 @@ public static class DockVacateRules
         bool backingMaximizedOnDockMonitor) =>
         (foregroundOverlapsDock || backingOverlapsDock,
             foregroundMaximizedOnDockMonitor || backingMaximizedOnDockMonitor);
+
+    /// <summary>
+    /// A visible native taskbar can expand on hover without becoming foreground.
+    /// Ignore its collapsed edge strip and keep the test local to this monitor.
+    /// </summary>
+    public static bool ShouldYieldToVisibleTaskbar(
+        PixelRect taskbarBounds,
+        PixelRect monitorBounds,
+        PixelRect dockBounds,
+        DockEdge taskbarEdge,
+        bool silentTrayBootstrapActive = false) =>
+        !silentTrayBootstrapActive
+        && taskbarBounds.HasArea && monitorBounds.HasArea && dockBounds.HasArea
+        && taskbarBounds.Intersects(monitorBounds)
+        && taskbarBounds.Intersects(dockBounds)
+        && !TaskbarLayoutRules.IsCollapsedAutoHideTaskbar(taskbarBounds, monitorBounds, taskbarEdge);
 
     /// <summary>
     /// The taskbar and its local popups only need the space they actually occupy.

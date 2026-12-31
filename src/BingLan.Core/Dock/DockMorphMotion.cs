@@ -73,6 +73,17 @@ public static class DockMorphMotion
         return ((pixelX - placement.Left) / scale, (pixelY - placement.Top) / scale);
     }
 
+    /// <summary>Grow from the point touched on the current screen edge, clamping out-of-row handle positions.</summary>
+    public static (double X, double Y) RevealAnchor(PixelRect strip, DockEdge edge, double dpiScale,
+        int cursorX, int cursorY)
+    {
+        if (!strip.HasArea) return default;
+        var (x, y) = ToElementPoint(Math.Clamp(cursorX, strip.Left, strip.Right),
+            Math.Clamp(cursorY, strip.Top, strip.Bottom), strip, dpiScale);
+        var anchor = DockEdgeRules.StripAnchorPointDip(strip, edge, dpiScale);
+        return DockEdgeRules.IsVertical(edge) ? (anchor.X, y) : (x, anchor.Y);
+    }
+
     /// <summary>
     /// The union of the dock's strip rect and the handle: while the strip row shrinks
     /// toward a distant handle, the window itself must cover the whole travel path or

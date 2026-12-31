@@ -82,6 +82,30 @@ public static class WidgetTitleRules
             : NextTitle(committed, otherSameKindTitles);
     }
 
+    /// <summary>Disambiguate menu destinations without renaming any card or reusing an existing title.</summary>
+    public static IReadOnlyList<(Guid Id, string Title)> DestinationLabels(IEnumerable<(Guid Id, string Title)> source)
+    {
+        var targets = source.ToArray();
+        if (targets.Length < 2) return targets;
+        var used = new HashSet<string>(StringComparer.CurrentCultureIgnoreCase);
+        var duplicates = new Dictionary<string, int>(StringComparer.CurrentCultureIgnoreCase);
+        foreach (var (_, title) in targets)
+        {
+            if (!used.Add(title)) duplicates.TryAdd(title, 0);
+        }
+        if (duplicates.Count == 0) return targets;
+        for (var i = 0; i < targets.Length; i++)
+        {
+            var (id, title) = targets[i];
+            if (!duplicates.TryGetValue(title, out var number)) continue;
+            string label;
+            do { label = $"{title}（{++number}）"; } while (!used.Add(label));
+            duplicates[title] = number;
+            targets[i] = (id, label);
+        }
+        return targets;
+    }
+
     private static string StripDisallowedChars(string value)
     {
         var needsFilter = false;

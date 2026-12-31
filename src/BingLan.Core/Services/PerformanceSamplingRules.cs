@@ -30,8 +30,8 @@ public static class PerformanceSamplingRules
 
     // Nobody reads the numbers while a full-screen app is in front or the desktop
     // cards are hidden, so sampling slows down instead of stopping.
-    public static PerformanceSamplingMode ResolveMode(bool fullScreenInFront, bool desktopHidden) =>
-        fullScreenInFront || desktopHidden ? PerformanceSamplingMode.Reduced : PerformanceSamplingMode.Normal;
+    public static PerformanceSamplingMode ResolveMode(bool fullScreenInFront, bool desktopHidden, bool energySaving = false) =>
+        fullScreenInFront || desktopHidden || energySaving ? PerformanceSamplingMode.Reduced : PerformanceSamplingMode.Normal;
 
     public static double ClampPercent(double value)
     {

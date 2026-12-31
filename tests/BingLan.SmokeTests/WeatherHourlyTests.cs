@@ -51,6 +51,14 @@ internal static class WeatherHourlyTests
             recent.Add(value);
         }
         Check(recent.ToList().SequenceEqual([2d, 3d, 4d]), "最近读数只留最后几个，忽略无效值");
+        var minute = new RecentValues(60, TimeSpan.FromMinutes(1));
+        var start = DateTimeOffset.UnixEpoch;
+        for (var i = 0; i <= 4; i++) minute.Add(i, start.AddSeconds(15 * i));
+        Check(minute.ToList().SequenceEqual([1d, 2d, 3d, 4d]), "节能采样只绘制一分钟以内的读数");
+        minute.Add(9, start.AddMinutes(10));
+        Check(minute.ToList().SequenceEqual([9d]), "亮屏后不连接休眠前的曲线");
+        minute.Add(6, start);
+        Check(minute.ToList().SequenceEqual([6d]), "时钟回拨后重新记录曲线");
 
         const string withoutHours = """
             { "current": { "temperature_2m": 3.0, "weather_code": 3 }, "daily": { "temperature_2m_max": [5.0], "temperature_2m_min": [1.0] } }

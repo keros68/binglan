@@ -6,7 +6,32 @@ using BingLan.Core.Taskbar;
 using BingLan.Core.TopBar;
 
 var failures = new List<string>();
+
+static void TestDockSegments()
+{
+    Assert(DockSegmentRules.Fits(420, 100, 320) && DockSegmentRules.Fits(240, 80, null),
+        "正常可见的两段和三段都应保留");
+    Assert(!DockSegmentRules.Fits(180, 12, null) && !DockSegmentRules.Fits(180, 110, 104)
+        && !DockSegmentRules.Fits(180, double.NaN, null), "窄屏或无效分隔点回退完整底板");
+    const double available = 28 + 13 + 6 * 52;
+    Assert(DockSegmentRules.VisibleWidgets(4, 4, 28, 13, available) == 2
+        && DockSegmentRules.VisibleWidgets(4, 6, 28, 13, available) == 0
+        && DockSegmentRules.VisibleWidgets(4, 4, 28, 13, 900) == 4,
+        "先保留应用，再根据空间显示可选信息");
+    var strip = new PixelRect(-2100, -1200, -1800, -1080);
+    AssertEqual((60d, 80d), DockMorphMotion.RevealAnchor(strip, DockEdge.Bottom, 1.5, -2010, -1080),
+        "负坐标副屏沿着实际触边位置展开");
+    AssertEqual((0d, 20d), DockMorphMotion.RevealAnchor(strip, DockEdge.Left, 2, -2200, -1160),
+        "竖向左侧 Dock 应使用指针纵坐标");
+    AssertEqual((150d, 60d), DockMorphMotion.RevealAnchor(strip, DockEdge.Right, 2, -1750, 0),
+        "远端把手应限制在当前条带内");
+}
 Run("Dock 与顶栏显示器目标：旧配置跟随主屏、固定设备、断开恢复", TestSurfaceMonitorTargets);
+Run("性能消费者显隐、节能与恢复间隔", PerformanceDemandTests.DemandTransitions);
+Run("分段布局、紧凑屏幕回退与触边原点", TestDockSegments);
+Run("窗口预览跨屏移动保持 DIP 大小与目标工作区", DockWindowTransferTests.Run);
+Run("Dock 与原生任务栏未前台触边展开及收拢", DockTaskbarCoexistenceTests.HoverExpansion);
+Run("任务栏与 Dock 四边及多屏负坐标共存", DockTaskbarCoexistenceTests.MonitorsAndEdges);
 Run("Dock 四边几何与负坐标", TestDockGeometry);
 Run("Dock 最近窗口按激活顺序筛选，预留模式在现有留白内分配间距", TestRecentDockWindowsAndGap);
 Run("原生任务栏四边占用与顶栏保留预留冲突", TestNativeTaskbarGeometry);
@@ -3017,10 +3042,29 @@ static void TestDockGlassRules()
         var store = new LocalStateStore(folder);
         var state = new AppState();
         Assert(state.Dock.FrostedGlass, "Dock 实时毛玻璃默认开启");
+        Assert(!state.Dock.SegmentGroups, "默认布局不得改变");
+        state.Dock.SegmentGroups = true;
+        state.TopBar.ClockStyle = TopBarClockStyle.Activity;
         state.Dock.FrostedGlass = false;
         store.Save(state);
         var reloaded = store.Load();
         Assert(!reloaded.Dock.FrostedGlass, "关闭 Dock 实时毛玻璃后重载应保持关闭");
+        Assert(reloaded.Dock.SegmentGroups && reloaded.TopBar.ClockStyle == TopBarClockStyle.Activity,
+            "显式启用的分段和信息岛应正常持久化");
+        var json = File.ReadAllText(store.StatePath)
+            .Replace($"\"SchemaVersion\": {AppState.CurrentSchemaVersion}", "\"SchemaVersion\": 90", StringComparison.Ordinal);
+        File.WriteAllText(store.StatePath, json);
+        var legacy = store.Load();
+        Assert(!legacy.Dock.SegmentGroups && legacy.SchemaVersion == AppState.CurrentSchemaVersion,
+            "v90 升级保持完整底板，不隐式开启分段");
+        Assert(TopBarRules.EffectiveClockStyle(legacy.TopBar) != TopBarClockStyle.Activity,
+            "v90 中不识别的时钟枚举不得在升级后隐式开启信息岛");
+        state.TopBar.ClockStyle = TopBarClockStyle.Compact;
+        store.Save(state);
+        File.WriteAllText(store.StatePath, File.ReadAllText(store.StatePath)
+            .Replace($"\"SchemaVersion\": {AppState.CurrentSchemaVersion}", "\"SchemaVersion\": 90", StringComparison.Ordinal));
+        Assert(TopBarRules.EffectiveClockStyle(store.Load().TopBar) == TopBarClockStyle.Compact,
+            "旧版明确选择的时钟样式应保留");
     }
     finally
     {

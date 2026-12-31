@@ -1678,6 +1678,12 @@ public sealed class LocalStateStore
         {
             state.TopBar.OctansBatteryPath = null;
         }
+        if (state.SchemaVersion < 91)
+        {
+            // Keep every existing Dock continuous. The activity clock is an opt-in clock style.
+            state.Dock.SegmentGroups = false;
+            if (state.TopBar.ClockStyle == TopBarClockStyle.Activity) state.TopBar.ClockStyle = null;
+        }
         // Missing preferences use model defaults, including v87 Dock.InnerPaddingDip (5)
         // and v88 Dock.FlushWithMaximizedWindows (false). Preserve explicit round-tripped values.
         state.SchemaVersion = AppState.CurrentSchemaVersion;

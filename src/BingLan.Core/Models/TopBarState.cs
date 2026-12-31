@@ -72,7 +72,8 @@ public enum TopBarClockStyle
 {
     Full,
     DateAndTime,
-    Compact
+    Compact,
+    Activity
 }
 
 public enum TopBarAttentionStyle

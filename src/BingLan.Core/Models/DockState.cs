@@ -219,6 +219,9 @@ public sealed class DockState
     /// </summary>
     public bool FrostedGlass { get; set; } = true;
 
+    /// <summary>Split the existing Dock background at group dividers without changing the reserved area.</summary>
+    public bool SegmentGroups { get; set; }
+
     /// <summary>The dock's own colour, used when it does not follow the card material.</summary>
     public string SurfaceColor { get; set; } = DefaultSurfaceColor;
 

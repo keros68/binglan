@@ -25,8 +25,21 @@ public static class LauncherLayoutRules
     public const double MinPortraitHeight = 520d;
     public const double MaxPortraitHeight = 820d;
 
-    public const double StackedTabsWidth = 740d;
+    // Leave room for the full search prompt, four tabs, a three-digit stash count and the window buttons.
+    private const double SeparateSearchWidth = 496d;
+    public const double StackedTabsWidth = 840d;
     public const double CompactMarginWidth = 680d;
+
+    public static int HeaderRows(double width) => width switch
+    {
+        < SeparateSearchWidth => 3,
+        < StackedTabsWidth => 2,
+        _ => 1
+    };
+
+    // Border, vertical margins, toolbar, a command or section heading and a status line.
+    public static double ToolbarHeight(double width) =>
+        2 + (width < CompactMarginWidth ? 28 : 38) + 40 + 44 + 36 + (HeaderRows(width) - 1) * 48;
 
     public static double PinnedHeight(double width, double maxHeight, int count, IconSizeLevel iconSize)
     {
@@ -35,9 +48,7 @@ public static class LauncherLayoutRules
         var gridWidth = width - 2 - (compact ? 32 : 52);
         var columns = Math.Max(1, (int)(gridWidth / IconSizeRules.LauncherTileWidth(iconSize)));
         var rows = Math.Max(1, Math.Ceiling((double)count / columns));
-        // Border, vertical margins, toolbar, section heading and room for a transient status.
-        var chrome = 2 + (compact ? 28 : 38) + 40 + 44 + 36 + (width < StackedTabsWidth ? 48 : 0);
-        return Math.Min(maxHeight, chrome + rows * IconSizeRules.LauncherTileHeight(iconSize));
+        return Math.Min(maxHeight, ToolbarHeight(width) + rows * IconSizeRules.LauncherTileHeight(iconSize));
     }
 
     public static LauncherPanelBounds ComputeBounds(

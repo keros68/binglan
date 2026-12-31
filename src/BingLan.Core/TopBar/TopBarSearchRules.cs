@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Runtime.CompilerServices;
 
 namespace BingLan.Core.TopBar;
@@ -89,20 +90,16 @@ public static class TopBarSearchRules
     private const int ScoreContains = 3;
     private const int ScoreFuzzy = 1;
     private static readonly char[] QuerySeparators = [' ', '　', '\t'];
-    private static readonly char[] WordSeparators =
-        [' ', '\t', '.', '_', '-', '(', ')', '[', ']', '+', '&', '，', '、', '·'];
+    private static readonly SearchValues<char> WordSeparators = SearchValues.Create(" \t._-()[]+&，、·");
     private static readonly char[] PathSeparators = ['\\', '/'];
-    private static readonly ConditionalWeakTable<TopBarSearchCandidate, CachedCandidateKeys> KeyCache = new();
+    private static readonly ConditionalWeakTable<TopBarSearchCandidate, CandidateKeys> KeyCache = new();
 
-    private sealed record CachedCandidateKeys(
+    private sealed record CandidateKeys(
         string Name,
         string FileName,
-        string Initials);
-
-    private readonly record struct CandidateKeys(
-        string Name,
-        string FileName,
-        string Initials);
+        string Initials,
+        string Acronym,
+        string ReadingInitials);
 
     /// <summary>
     /// Scores candidates against the whitespace-separated query. Every token must hit
@@ -115,8 +112,9 @@ public static class TopBarSearchRules
         IEnumerable<TopBarSearchCandidate> candidates,
         string query,
         int limit = MaxResults,
-        IReadOnlyDictionary<string, int>? openCounts = null) =>
-        SearchCore(candidates, query, allowFuzzy: true, limit, openCounts);
+        IReadOnlyDictionary<string, int>? openCounts = null,
+        string? preferredPath = null) =>
+        SearchRows(candidates, static item => item, query, limit, openCounts, preferredPath);
 
     /// <summary>
     /// Compacts long file paths from the middle so both the root/drive and the immediate
@@ -147,30 +145,44 @@ public static class TopBarSearchRules
         return shortCandidate.Length <= path.Length ? shortCandidate : path;
     }
 
-    private static IReadOnlyList<TopBarSearchCandidate> SearchCore(
-        IEnumerable<TopBarSearchCandidate> candidates,
+    private readonly record struct ScoredRow((int Score, bool Exact, bool Preferred, int Frequency) Rank, int Index);
+
+    /// <summary>Rank the original rows so distinct launch arguments survive without a reverse lookup.</summary>
+    public static List<T> SearchRows<T>(
+        IEnumerable<T> rows,
+        Func<T, TopBarSearchCandidate> candidateFor,
         string query,
-        bool allowFuzzy,
-        int limit = MaxResults,
-        IReadOnlyDictionary<string, int>? openCounts = null)
+        int limit = int.MaxValue,
+        IReadOnlyDictionary<string, int>? openCounts = null,
+        string? preferredPath = null)
     {
-        var tokens = query.Split(QuerySeparators, StringSplitOptions.RemoveEmptyEntries)
-            .Select(token => token.Trim().ToLowerInvariant())
-            .Where(token => token.Length > 0)
-            .ToArray();
-        if (tokens.Length == 0)
-        {
-            return [];
-        }
+        if (limit <= 0) return [];
+        var tokens = query.Split(QuerySeparators, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (tokens.Length == 0) return [];
+        for (var i = 0; i < tokens.Length; i++) tokens[i] = tokens[i].ToLowerInvariant();
 
         // The fallback may need a second pass, including for a one-shot enumerable.
-        var source = candidates as IReadOnlyList<TopBarSearchCandidate> ?? candidates.ToArray();
-        var scored = new List<(int Score, int Frequency, TopBarSearchCandidate Candidate)>();
-        var maxPasses = allowFuzzy ? 2 : 1;
-        for (var pass = 0; pass < maxPasses; pass++)
+        var source = rows as IReadOnlyList<T> ?? rows.ToArray();
+        var exactQuery = query.Trim();
+        var scored = new List<ScoredRow>();
+        IComparer<ScoredRow>? bounded = null;
+        int Compare(ScoredRow left, ScoredRow right)
         {
-            foreach (var candidate in source)
+            var order = right.Rank.CompareTo(left.Rank);
+            if (order != 0) return order;
+            var a = candidateFor(source[left.Index]);
+            var b = candidateFor(source[right.Index]);
+            order = ((int)a.Kind).CompareTo((int)b.Kind);
+            if (order == 0) order = string.Compare(a.DisplayName, b.DisplayName, StringComparison.CurrentCultureIgnoreCase);
+            if (order == 0) order = StringComparer.OrdinalIgnoreCase.Compare(a.Path, b.Path);
+            return order != 0 ? order : left.Index.CompareTo(right.Index);
+        }
+
+        for (var pass = 0; pass < 2; pass++)
+        {
+            for (var i = 0; i < source.Count; i++)
             {
+                var candidate = candidateFor(source[i]);
                 var keys = GetCandidateKeys(candidate);
                 var total = 0;
                 foreach (var token in tokens)
@@ -193,8 +205,26 @@ public static class TopBarSearchRules
                     {
                         total += 2;
                     }
-                    var frequency = ResolveOpenCount(openCounts, candidate);
-                    scored.Add((total, frequency, candidate));
+                    var exact = string.Equals(candidate.DisplayName, exactQuery, StringComparison.OrdinalIgnoreCase);
+                    var preferred = candidate.Kind == TopBarSearchItemKind.App
+                        && string.Equals(candidate.Path, preferredPath, StringComparison.OrdinalIgnoreCase);
+                    var match = new ScoredRow((total, exact, preferred, ResolveOpenCount(openCounts, candidate)), i);
+                    if (scored.Count < limit || limit > MaxResults)
+                    {
+                        scored.Add(match);
+                        continue;
+                    }
+
+                    // The top bar only needs a small prefix. Sort once on overflow, then
+                    // insert only better matches. Index breaks ties, so the insertion is unique.
+                    if (bounded is null)
+                    {
+                        bounded = Comparer<ScoredRow>.Create(Compare);
+                        scored.Sort(bounded);
+                    }
+                    if (Compare(match, scored[^1]) >= 0) continue;
+                    scored.RemoveAt(scored.Count - 1);
+                    scored.Insert(~scored.BinarySearch(match, bounded), match);
                 }
             }
             if (scored.Count > 0 || !tokens.Any(token => token.Length >= 4))
@@ -203,15 +233,13 @@ public static class TopBarSearchRules
             }
         }
 
-        return scored
-            .OrderByDescending(entry => entry.Score)
-            .ThenByDescending(entry => entry.Frequency)
-            .ThenBy(entry => entry.Candidate.Kind)
-            .ThenBy(entry => entry.Candidate.DisplayName, StringComparer.CurrentCultureIgnoreCase)
-            .ThenBy(entry => entry.Candidate.Path, StringComparer.OrdinalIgnoreCase)
-            .Take(limit)
-            .Select(entry => entry.Candidate)
-            .ToArray();
+        if (scored.Count == 0) return [];
+        if (scored.Count == 1) return [source[scored[0].Index]];
+        if (bounded is null) scored.Sort(Compare);
+        var count = Math.Min(limit, scored.Count);
+        var matches = new List<T>(count);
+        for (var i = 0; i < count; i++) matches.Add(source[scored[i].Index]);
+        return matches;
     }
 
     private static int ResolveOpenCount(IReadOnlyDictionary<string, int>? openCounts, TopBarSearchCandidate candidate)
@@ -230,25 +258,28 @@ public static class TopBarSearchRules
         return count;
     }
 
-    private static CandidateKeys GetCandidateKeys(TopBarSearchCandidate candidate)
-    {
-        var cached = KeyCache.GetValue(
-            candidate,
-            static item => new CachedCandidateKeys(
-                item.DisplayName.ToLowerInvariant(),
-                item.FullFileName.ToLowerInvariant(),
-                PinyinInitials(item.DisplayName)));
-        return new CandidateKeys(cached.Name, cached.FileName, cached.Initials);
-    }
+    private static CandidateKeys GetCandidateKeys(TopBarSearchCandidate candidate) =>
+        KeyCache.GetValue(candidate, static item =>
+        {
+            var name = item.DisplayName.ToLowerInvariant();
+            var file = item.FullFileName.ToLowerInvariant();
+            var initials = Initials(item.DisplayName, out var acronym, out var contextual);
+            // A name match always outranks an identical file name or initials.
+            return new CandidateKeys(name, file == name ? string.Empty : file,
+                initials == name ? string.Empty : initials, acronym, contextual);
+        });
 
     private static int TokenScore(CandidateKeys keys, string token)
     {
         // The full file name carries the extension, so its match always scores one
         // step below the same hit on the display name ("微信" over "微信.lnk").
         var nameScore = Quality(keys.Name, token, 0);
+        if (nameScore == ScoreExact) return nameScore;
         var score = Math.Max(
             nameScore,
-            Math.Max(Quality(keys.Initials, token, 0), Quality(keys.FileName, token, -1)));
+            Math.Max(Quality(keys.Initials, token, 0),
+                Math.Max(Quality(keys.Acronym, token, 0),
+                    Math.Max(Quality(keys.ReadingInitials, token, 0), Quality(keys.FileName, token, -1)))));
         if (nameScore > 0 && score < ScoreWordExact)
         {
             foreach (var range in keys.Name.AsSpan().SplitAny(WordSeparators))
@@ -262,7 +293,7 @@ public static class TopBarSearchRules
         return score;
     }
 
-    private static int Quality(string key, string token, int offset) => key.Length == 0
+    private static int Quality(string key, string token, int offset) => key.Length < token.Length
         ? 0
         : key.Equals(token, StringComparison.Ordinal)
             ? ScoreExact + offset
@@ -350,35 +381,62 @@ public static class TopBarSearchRules
 
     /// <summary>
     /// The pinyin initial letters of the text's Chinese characters, with ASCII letters
-    /// and digits kept as-is ("QQ音乐" -> "qqyy"). Everything else is skipped, so the
+    /// and digits kept as-is ("QQ音乐" -> "qqyl"). Everything else is skipped, so the
     /// initials read as one contiguous string that prefix and substring queries match.
     /// </summary>
-    public static string PinyinInitials(string text)
-    {
-        if (string.IsNullOrEmpty(text))
-        {
-            return string.Empty;
-        }
+    public static string PinyinInitials(string text) => Initials(text, out _, out _);
 
-        var builder = new System.Text.StringBuilder(text.Length);
-        foreach (var character in text)
+    private static string Initials(string text, out string acronym, out string contextual)
+    {
+        acronym = contextual = string.Empty;
+        if (string.IsNullOrEmpty(text)) return string.Empty;
+        Span<char> letters = text.Length <= 256 ? stackalloc char[text.Length] : new char[text.Length];
+        // At most every other character can start another word.
+        var capacity = text.Length / 2 + 1;
+        Span<char> heads = capacity <= 128 ? stackalloc char[capacity] : new char[capacity];
+        var wordCount = 0;
+        char[]? alternate = null;
+        var length = 0;
+        for (var index = 0; index < text.Length; index++)
         {
-            if (character >= PinyinInitialsTable.FirstCodePoint
-                && character <= PinyinInitialsTable.LastCodePoint)
+            var character = text[index];
+            char standard, reading;
+            if (character >= PinyinInitialsTable.FirstCodePoint && character <= PinyinInitialsTable.LastCodePoint)
             {
-                var letter = PinyinInitialsTable.Letters[
-                    character - PinyinInitialsTable.FirstCodePoint];
-                if (letter != '-')
+                standard = PinyinInitialsTable.Letters[character - PinyinInitialsTable.FirstCodePoint];
+                if (standard == '-') continue;
+                var before = index > 0 ? text[index - 1] : '\0';
+                var after = index + 1 < text.Length ? text[index + 1] : '\0';
+                reading = character switch
                 {
-                    builder.Append(letter);
-                }
+                    '乐' when before == '音' || after is '器' or '谱' => 'y',
+                    '行' when before == '银' || after == '业' => 'h',
+                    '重' when after == '庆' => 'c',
+                    '长' when after is '沙' or '春' or '安' or '江' or '城' => 'c',
+                    '厦' when after == '门' => 'x',
+                    _ => standard
+                };
             }
             else if (char.IsAsciiLetterOrDigit(character))
             {
-                builder.Append(char.ToLowerInvariant(character));
+                reading = standard = char.ToLowerInvariant(character);
+                if (index == 0 || (!char.IsAsciiLetterOrDigit(text[index - 1]) && WordSeparators.Contains(text[index - 1])))
+                    heads[wordCount++] = standard;
             }
+            else continue;
+
+            // Keep the original key. Allocate a second one only when a known phrase changes it.
+            if (reading != standard && alternate is null)
+            {
+                alternate = new char[text.Length];
+                letters[..length].CopyTo(alternate);
+            }
+            if (alternate is not null) alternate[length] = reading;
+            letters[length++] = standard;
         }
-        return builder.ToString();
+        if (wordCount > 1) acronym = new string(heads[..wordCount]);
+        if (alternate is not null) contextual = new string(alternate, 0, length);
+        return new string(letters[..length]);
     }
 
     /// <summary>

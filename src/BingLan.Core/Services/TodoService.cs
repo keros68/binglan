@@ -25,10 +25,11 @@ public static class TodoService
     }
 
     /// <summary>Adds an entry placed on one calendar day of the weekly view.</summary>
-    public static TodoItemState Add(TodoWidgetState widget, string text, DateTime? date)
+    public static TodoItemState Add(TodoWidgetState widget, string text, DateTime? date, string? linkedPath = null)
     {
         var item = Add(widget, text);
         item.Date = date ?? DateTime.Today;
+        if (linkedPath is not null) AddLinkedPaths(item, [linkedPath]);
         return item;
     }
 
