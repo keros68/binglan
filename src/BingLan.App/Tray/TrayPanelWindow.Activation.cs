@@ -24,6 +24,40 @@ internal sealed partial class TrayPanelWindow
             ? ActivateClashVergeAsync(owner, cancellation)
             : ActivateMainWindowAsync(owner.ProcessId, owner.ExecutablePath, cancellation);
 
+    // Returns false when nothing was started, so the caller can click the icon as usual.
+    private static async Task<bool> TryRelaunchFromTrayAsync(string? iconExecutablePath)
+    {
+        if (DockPinRules.ResolveTrayRelaunchExecutable(iconExecutablePath) is not { } launcher
+            || !await Task.Run(() => IsRunning(launcher)))
+        {
+            return false;
+        }
+
+        var failure = await Services.ShellLauncher.StartAsync(new ProcessStartInfo(launcher)
+        {
+            UseShellExecute = true,
+            WorkingDirectory = Path.GetDirectoryName(launcher)!
+        });
+        Services.RuntimeDiagnostics.Record("Tray",
+            $"relaunch target={Path.GetFileName(launcher)} result={(failure is null ? "ok" : "failed")}");
+        return failure is null;
+    }
+
+    // A leftover icon of an app that has exited must not start it again.
+    private static bool IsRunning(string executablePath)
+    {
+        var running = false;
+        foreach (var process in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(executablePath)))
+        {
+            using (process)
+            {
+                running = running || string.Equals(WindowCatalog.ExecutablePathOf((uint)process.Id), executablePath,
+                    StringComparison.OrdinalIgnoreCase);
+            }
+        }
+        return running;
+    }
+
     private static async Task<bool?> ActivateClashVergeAsync(TrayActivationOwner owner, CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();

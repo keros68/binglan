@@ -735,6 +735,13 @@ internal sealed partial class TrayPanelWindow : Window
                     RightClick = rightClick is { } point ? source.PointToScreen(point) : null
                 };
             }
+            if (!contextMenu && await TryRelaunchFromTrayAsync(displayedEntry?.ExecutablePath))
+            {
+                if (_closed) return;
+                if (_anchored) Close();
+                return;
+            }
+            if (_closed) return;
             Task<string> InvokeIconAsync() =>
                 TrayReader.InvokeAsync(identity, contextMenu, _lifetime.Token, _activateApp, displayedEntry, anchor);
 

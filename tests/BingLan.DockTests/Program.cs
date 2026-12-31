@@ -5953,6 +5953,40 @@ static void TestSteamCrossModuleConsistency()
     var matchedKeys = matcher.Match([], [new RunningAppProcess(@"D:\Games\Steam\bin\cef\cef.win64\steamwebhelper.exe", null)]);
     Assert(matchedKeys.Contains(DockPinRules.IdentityKey(steamPin)),
         "后台小点匹配器应把 steamwebhelper 归属到同目录 steam.exe 固定项");
+
+    // 从运行中的 Steam 固定时记录主程序，关到托盘后才能再次打开。
+    const string steamExe = @"D:\Games\Steam\steam.exe";
+    var fromRunning = DockPinRules.CreateFromGroup(helperGroup, "Steam Client WebHelper")!;
+    AssertEqual(steamExe, fromRunning.ExecutablePath, "从运行项固定 Steam 应记录 steam.exe");
+    AssertEqual("Steam", fromRunning.DisplayName, "不应保留辅助程序的名称");
+    AssertEqual(steamExe, DockPinRules.CreateFromExecutable(helperPin.ExecutablePath!)!.ExecutablePath,
+        "按辅助程序路径创建固定项也应记录 steam.exe");
+    var single = DockItemComposer.Compose([fromRunning], [helperGroup]);
+    Assert(single.Count == 1 && single[0].IsRunning, "改记主程序后仍应认领运行中的 Steam 窗口");
+
+    // 旧配置中已固定的辅助程序在读取时改为主程序，自定义名称和图标保留，重复项合并。
+    var saved = new DockState
+    {
+        PinnedApps =
+        [
+            new DockPinnedApp { DisplayName = "我的 Steam", ExecutablePath = helperPin.ExecutablePath, IconFile = "a.png" },
+            DockPinRules.Copy(steamPin)
+        ]
+    };
+    DockPinRules.Normalize(saved);
+    DockPinRules.Normalize(saved);
+    AssertEqual(1, saved.PinnedApps.Count, "改正后与原有 Steam 重复的固定项应合并");
+    AssertEqual(steamExe, saved.PinnedApps[0].ExecutablePath, "旧配置中的辅助程序应改为 steam.exe");
+    AssertEqual("我的 Steam", saved.PinnedApps[0].DisplayName, "自定义名称应保留");
+    AssertEqual("a.png", saved.PinnedApps[0].IconFile, "自定义图标应保留");
+
+    Assert(DockPinRules.ResolveWindowHostLauncher(@"D:\Tools\steamwebhelper.exe") is null
+        && DockPinRules.ResolveWindowHostLauncher(@"D:\bin\cef\cef.win64\other.exe") is null
+        && DockPinRules.ResolveWindowHostLauncher(null) is null, "目录结构或文件名不符时不应改写");
+    AssertEqual(steamExe, DockPinRules.ResolveTrayRelaunchExecutable(steamExe), "Steam 托盘图标应通过主程序打开");
+    AssertEqual(steamExe, DockPinRules.ResolveTrayRelaunchExecutable(helperPin.ExecutablePath), "辅助程序的托盘图标也应通过主程序打开");
+    Assert(DockPinRules.ResolveTrayRelaunchExecutable(@"C:\Apps\QQ.exe") is null
+        && DockPinRules.ResolveTrayRelaunchExecutable(null) is null, "其他应用的托盘点击不受影响");
 }
 
 static void TestDockPreviewHighDpiMinimizedStubThreshold()

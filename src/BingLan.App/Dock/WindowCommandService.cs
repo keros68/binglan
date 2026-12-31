@@ -645,7 +645,10 @@ internal static class WindowCommandService
             return new WindowCommandResult(false, $"找不到 {app.DisplayName} 的程序文件");
         }
 
-        return await StartAsync(executablePath, app.DisplayName, app.Arguments, launch.WorkingDirectory);
+        var started = await StartAsync(executablePath, app.DisplayName, app.Arguments, launch.WorkingDirectory);
+        RuntimeDiagnostics.Record("Dock.Launch",
+            $"target={Path.GetFileName(executablePath)} result={(started.Succeeded ? "ok" : "failed")}");
+        return started;
     }
 
     internal static async Task<WindowCommandResult> LaunchAsAdministratorAsync(DockPinnedApp app)

@@ -268,6 +268,53 @@ public static class DockPinRules
             ["steam.exe"] = "steamwebhelper.exe"
         };
 
+    /// <summary>
+    /// The program to start for a window host that cannot open the app on its own
+    /// (<c>Steam\bin\cef\cef.win64\steamwebhelper.exe</c> gives <c>Steam\steam.exe</c>),
+    /// or null when the path is not such a host.
+    /// </summary>
+    public static string? ResolveWindowHostLauncher(string? executablePath)
+    {
+        if (string.IsNullOrWhiteSpace(executablePath)
+            || !string.Equals(Path.GetFileName(executablePath), "steamwebhelper.exe", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        var cef = Path.GetDirectoryName(Path.GetDirectoryName(executablePath));
+        var bin = Path.GetDirectoryName(cef);
+        return string.Equals(Path.GetFileName(cef), "cef", StringComparison.OrdinalIgnoreCase)
+            && string.Equals(Path.GetFileName(bin), "bin", StringComparison.OrdinalIgnoreCase)
+            && Path.GetDirectoryName(bin) is { Length: > 0 } root
+                ? Path.Combine(root, "steam.exe")
+                : null;
+    }
+
+    /// <summary>
+    /// The main program whose second launch opens the running app's window. Steam's tray
+    /// icon ignores the single click that the tray panel can send.
+    /// </summary>
+    public static string? ResolveTrayRelaunchExecutable(string? iconExecutablePath) =>
+        string.Equals(Path.GetFileName(iconExecutablePath), "steam.exe", StringComparison.OrdinalIgnoreCase)
+            ? iconExecutablePath
+            : ResolveWindowHostLauncher(iconExecutablePath);
+
+    private static void UseWindowHostLauncher(DockPinnedApp app)
+    {
+        if (ResolveWindowHostLauncher(app.ExecutablePath) is not { } launcher)
+        {
+            return;
+        }
+
+        app.ExecutablePath = launcher;
+        app.WorkingDirectory = null;
+        // Keep a name the user chose, but not the helper's own.
+        if (app.DisplayName?.Contains("webhelper", StringComparison.OrdinalIgnoreCase) == true)
+        {
+            app.DisplayName = "Steam";
+        }
+    }
+
     public static DockPinnedApp Copy(DockPinnedApp app)
     {
         ArgumentNullException.ThrowIfNull(app);
@@ -666,12 +713,14 @@ public static class DockPinRules
             return null;
         }
 
-        return new DockPinnedApp
+        var pin = new DockPinnedApp
         {
             DisplayName = string.IsNullOrWhiteSpace(displayName) ? group.DisplayName : displayName.Trim(),
             AppUserModelId = appUserModelId,
             ExecutablePath = executablePath
         };
+        UseWindowHostLauncher(pin);
+        return pin;
     }
 
     public static DockPinnedApp? CreateFromExecutable(string executablePath)
@@ -683,11 +732,13 @@ public static class DockPinRules
 
         var normalized = WindowGrouping.NormalizeExecutablePath(executablePath);
         var name = Path.GetFileNameWithoutExtension(normalized);
-        return new DockPinnedApp
+        var pin = new DockPinnedApp
         {
             DisplayName = string.IsNullOrWhiteSpace(name) ? normalized : name,
             ExecutablePath = normalized
         };
+        UseWindowHostLauncher(pin);
+        return pin;
     }
 
     public static bool Pin(DockState state, DockPinnedApp app, int? index = null)
@@ -878,6 +929,7 @@ public static class DockPinRules
             app.ExecutablePath = string.IsNullOrWhiteSpace(app.ExecutablePath)
                 ? null
                 : WindowGrouping.NormalizeExecutablePath(app.ExecutablePath);
+            UseWindowHostLauncher(app);
             app.TargetPath = string.IsNullOrWhiteSpace(app.TargetPath)
                 ? null
                 : NormalizeTargetPath(app.TargetPath);
