@@ -14,7 +14,13 @@ public sealed partial class WidgetCoordinator
     private DispatcherTimer? _todoReminderTimer;
     private TodoReminderToastWindow? _todoReminderToast;
     private bool _todoReminderSystemEventsHooked;
-    private readonly Dictionary<Guid, DateTime> _deferredTodoTriggers = [];
+
+    // Triggers currently displayed in the open toast; cleared when the toast closes or items change.
+    private readonly Dictionary<Guid, DateTime> _activeToastTriggers = [];
+
+    // Triggers suppressed while fullscreen, Game Mode, lock screen, or Focus Assist is active;
+    // released automatically when the suppressing condition clears so reminders are not lost.
+    private readonly Dictionary<Guid, DateTime> _suppressedTodoTriggers = [];
 
     private void SyncTodoReminderRuntime(bool evaluateNow)
     {
@@ -24,7 +30,7 @@ public sealed partial class WidgetCoordinator
             return;
         }
 
-        PruneStaleDeferredTodoTriggers();
+        PruneStaleTodoTriggerMaps();
 
         var hasAnyArmed = _state.TodoWidgets.Any(widget =>
             widget.Items.Any(item => TodoReminderRules.GetTargetTriggerTime(item) is not null));
@@ -42,9 +48,19 @@ public sealed partial class WidgetCoordinator
         }
         else
         {
-            CloseToastIfNoLongerRelevant();
+            ReconcileActiveToast();
         }
         ScheduleTodoReminderTimer(now);
+    }
+
+    private void ReleaseSuppressedTodoReminders()
+    {
+        if (_isExiting || _exitRequested || _sessionEndedHandled || _suppressedTodoTriggers.Count == 0)
+        {
+            return;
+        }
+        _suppressedTodoTriggers.Clear();
+        SyncTodoReminderRuntime(evaluateNow: true);
     }
 
     private void EnsureTodoReminderSystemEventsHooked()
@@ -58,12 +74,17 @@ public sealed partial class WidgetCoordinator
         SystemEvents.PowerModeChanged += OnTodoReminderPowerModeChanged;
     }
 
-    private void OnTodoReminderSystemTimeChanged(object? sender, EventArgs e) => DispatchTodoReminderCatchUp();
+    private void OnTodoReminderSystemTimeChanged(object? sender, EventArgs e)
+    {
+        TimeZoneInfo.ClearCachedData();
+        DispatchTodoReminderCatchUp();
+    }
 
     private void OnTodoReminderPowerModeChanged(object? sender, PowerModeChangedEventArgs e)
     {
         if (e.Mode == PowerModes.Resume)
         {
+            TimeZoneInfo.ClearCachedData();
             DispatchTodoReminderCatchUp();
         }
     }
@@ -125,32 +146,39 @@ public sealed partial class WidgetCoordinator
     }
 
     private bool IsTodoTriggerDeferred(Guid itemId, DateTime trigger) =>
-        _deferredTodoTriggers.TryGetValue(itemId, out var deferred) && deferred == trigger;
+        (_activeToastTriggers.TryGetValue(itemId, out var active) && active == trigger)
+        || (_suppressedTodoTriggers.TryGetValue(itemId, out var suppressed) && suppressed == trigger);
 
-    private void PruneStaleDeferredTodoTriggers()
+    private void PruneStaleTodoTriggerMaps()
     {
-        if (_deferredTodoTriggers.Count == 0)
+        if (_activeToastTriggers.Count == 0 && _suppressedTodoTriggers.Count == 0)
         {
             return;
         }
 
-        var activeById = new Dictionary<Guid, DateTime>();
+        var liveById = new Dictionary<Guid, DateTime>();
         foreach (var widget in _state.TodoWidgets)
         {
             foreach (var item in widget.Items)
             {
                 if (TodoReminderRules.GetTargetTriggerTime(item) is { } trigger)
                 {
-                    activeById[item.Id] = trigger;
+                    liveById[item.Id] = trigger;
                 }
             }
         }
 
-        foreach (var entry in _deferredTodoTriggers.ToArray())
+        PruneMap(_activeToastTriggers, liveById);
+        PruneMap(_suppressedTodoTriggers, liveById);
+    }
+
+    private static void PruneMap(Dictionary<Guid, DateTime> map, Dictionary<Guid, DateTime> liveById)
+    {
+        foreach (var entry in map.ToArray())
         {
-            if (!activeById.TryGetValue(entry.Key, out var liveTrigger) || liveTrigger != entry.Value)
+            if (!liveById.TryGetValue(entry.Key, out var liveTrigger) || liveTrigger != entry.Value)
             {
-                _deferredTodoTriggers.Remove(entry.Key);
+                map.Remove(entry.Key);
             }
         }
     }
@@ -165,7 +193,7 @@ public sealed partial class WidgetCoordinator
             return;
         }
 
-        var quiet = IsGameModeActive || _alertsMuted;
+        var quiet = IsGameModeActive || _alertsMuted || _sessionLocked || _displayDisconnected;
         var fullScreenInFront = _fullScreenWatcher.IsFullScreenInFront;
         var trueFullScreenInFront = _fullScreenWatcher.IsTrueFullScreenInFront || IsTrueFullScreenInFront();
         var notificationState = UserNotificationStateInterop.Query();
@@ -178,16 +206,40 @@ public sealed partial class WidgetCoordinator
         {
             foreach (var entry in due)
             {
-                _deferredTodoTriggers[entry.Item.Id] = entry.TriggerTime;
+                _suppressedTodoTriggers[entry.Item.Id] = entry.TriggerTime;
             }
-            DismissTodoReminderToast(acknowledge: false);
+            DismissTodoReminderToast(acknowledge: false, requeueAsSuppressed: true);
             return;
         }
 
-        // Prevent re-firing the same batch while the toast is already visible on screen.
+        // Merge with any currently displayed still-relevant reminders so late arrivals
+        // never drop or overwrite an in-flight toast.
+        var merged = new List<DueTodoReminder>();
+        var seen = new HashSet<Guid>();
+        if (_todoReminderToast is { } openToast)
+        {
+            foreach (var existing in openToast.Reminders)
+            {
+                if (IsEntryStillLive(existing) && seen.Add(existing.Item.Id))
+                {
+                    merged.Add(existing);
+                }
+            }
+        }
         foreach (var entry in due)
         {
-            _deferredTodoTriggers[entry.Item.Id] = entry.TriggerTime;
+            if (seen.Add(entry.Item.Id))
+            {
+                merged.Add(entry);
+            }
+        }
+        merged.Sort((left, right) => left.TriggerTime.CompareTo(right.TriggerTime));
+
+        _activeToastTriggers.Clear();
+        foreach (var entry in merged)
+        {
+            _activeToastTriggers[entry.Item.Id] = entry.TriggerTime;
+            _suppressedTodoTriggers.Remove(entry.Item.Id);
         }
 
         var wantsSound = due.Any(entry => entry.Item.ReminderSound);
@@ -202,15 +254,21 @@ public sealed partial class WidgetCoordinator
             _focusAlertTone.Play();
         }
 
-        ShowTodoReminderToast(due);
+        ShowTodoReminderToast(merged);
     }
 
-    private void ShowTodoReminderToast(IReadOnlyList<DueTodoReminder> due)
+    private bool IsEntryStillLive(DueTodoReminder entry) =>
+        _state.TodoWidgets.Contains(entry.Widget)
+        && entry.Widget.Items.Contains(entry.Item)
+        && TodoReminderRules.GetTargetTriggerTime(entry.Item) is { } live
+        && live == entry.TriggerTime;
+
+    private void ShowTodoReminderToast(IReadOnlyList<DueTodoReminder> batch)
     {
-        var targetMonitor = ResolveReminderTargetMonitor(due[0].Widget);
-        if (_todoReminderToast is { IsLoaded: true } existing)
+        var targetMonitor = ResolveReminderTargetMonitor(batch[0].Widget);
+        if (_todoReminderToast is { } existing)
         {
-            existing.ShowReminders(due, _state.Style, targetMonitor);
+            existing.ShowReminders(batch, _state.Style, targetMonitor);
             return;
         }
 
@@ -223,10 +281,11 @@ public sealed partial class WidgetCoordinator
             if (ReferenceEquals(_todoReminderToast, toast))
             {
                 _todoReminderToast = null;
+                _activeToastTriggers.Clear();
             }
         };
         _todoReminderToast = toast;
-        toast.ShowReminders(due, _state.Style, targetMonitor);
+        toast.ShowReminders(batch, _state.Style, targetMonitor);
     }
 
     private MonitorSnapshot? ResolveReminderTargetMonitor(TodoWidgetState widget)
@@ -259,10 +318,12 @@ public sealed partial class WidgetCoordinator
     private void OnTodoReminderCompleteRequested(DueTodoReminder entry)
     {
         StopTodoChimeIfIdle();
-        var now = DateTime.Now;
-        var changed = TodoService.SetCompleted(entry.Widget, entry.Item.Id, true);
-        changed |= TodoReminderRules.Acknowledge(entry.Item, now);
-        _deferredTodoTriggers.Remove(entry.Item.Id);
+        _activeToastTriggers.Remove(entry.Item.Id);
+        _suppressedTodoTriggers.Remove(entry.Item.Id);
+
+        // Acknowledge BEFORE completing so unchecking later does not re-fire this expired trigger.
+        var changed = TodoReminderRules.Acknowledge(entry.Item, entry.TriggerTime);
+        changed |= TodoService.SetCompleted(entry.Widget, entry.Item.Id, true);
         if (changed)
         {
             RefreshTodoWidgetAfterReminderAction(entry.Widget);
@@ -278,9 +339,10 @@ public sealed partial class WidgetCoordinator
         var touchedWidgets = new HashSet<TodoWidgetState>();
         foreach (var entry in entries)
         {
-            if (TodoReminderRules.Snooze(entry.Item, now) is not null)
+            _activeToastTriggers.Remove(entry.Item.Id);
+            _suppressedTodoTriggers.Remove(entry.Item.Id);
+            if (TodoReminderRules.Snooze(entry.Item, now, expectedTrigger: entry.TriggerTime) is not null)
             {
-                _deferredTodoTriggers.Remove(entry.Item.Id);
                 touchedWidgets.Add(entry.Widget);
             }
         }
@@ -298,12 +360,12 @@ public sealed partial class WidgetCoordinator
     private void OnTodoReminderDismissed(IReadOnlyList<DueTodoReminder> entries, bool timedOut)
     {
         StopTodoChimeIfIdle();
-        var now = DateTime.Now;
         var changed = false;
         foreach (var entry in entries)
         {
-            changed |= TodoReminderRules.Acknowledge(entry.Item, now);
-            _deferredTodoTriggers.Remove(entry.Item.Id);
+            _activeToastTriggers.Remove(entry.Item.Id);
+            _suppressedTodoTriggers.Remove(entry.Item.Id);
+            changed |= TodoReminderRules.Acknowledge(entry.Item, entry.TriggerTime);
         }
         if (changed)
         {
@@ -326,22 +388,29 @@ public sealed partial class WidgetCoordinator
         }
     }
 
-    private void CloseToastIfNoLongerRelevant()
+    private void ReconcileActiveToast()
     {
-        if (_todoReminderToast is not { IsLoaded: true } toast)
+        if (_todoReminderToast is not { } toast)
         {
             return;
         }
-        var stillRelevant = toast.Reminders.Any(entry =>
-            entry.Widget.Items.Contains(entry.Item)
-            && TodoReminderRules.HasArmedReminder(entry.Item));
-        if (!stillRelevant)
+        var remaining = toast.Reminders.Where(IsEntryStillLive).ToList();
+        if (remaining.Count == 0)
         {
-            DismissTodoReminderToast(acknowledge: false);
+            DismissTodoReminderToast(acknowledge: false, requeueAsSuppressed: false);
+        }
+        else if (remaining.Count != toast.Reminders.Count)
+        {
+            _activeToastTriggers.Clear();
+            foreach (var entry in remaining)
+            {
+                _activeToastTriggers[entry.Item.Id] = entry.TriggerTime;
+            }
+            ShowTodoReminderToast(remaining);
         }
     }
 
-    private void DismissTodoReminderToast(bool acknowledge)
+    private void DismissTodoReminderToast(bool acknowledge, bool requeueAsSuppressed = false)
     {
         if (_todoReminderToast is not { } toast)
         {
@@ -349,20 +418,30 @@ public sealed partial class WidgetCoordinator
         }
         var snapshot = toast.Reminders;
         _todoReminderToast = null;
+        _activeToastTriggers.Clear();
         toast.DismissSilently();
         StopTodoChimeIfIdle();
         if (acknowledge && snapshot.Count > 0)
         {
-            var now = DateTime.Now;
             var changed = false;
             foreach (var entry in snapshot)
             {
-                changed |= TodoReminderRules.Acknowledge(entry.Item, now);
-                _deferredTodoTriggers.Remove(entry.Item.Id);
+                changed |= TodoReminderRules.Acknowledge(entry.Item, entry.TriggerTime);
+                _suppressedTodoTriggers.Remove(entry.Item.Id);
             }
             if (changed)
             {
                 ScheduleSave();
+            }
+        }
+        else if (requeueAsSuppressed && snapshot.Count > 0)
+        {
+            foreach (var entry in snapshot)
+            {
+                if (IsEntryStillLive(entry))
+                {
+                    _suppressedTodoTriggers[entry.Item.Id] = entry.TriggerTime;
+                }
             }
         }
     }
@@ -378,7 +457,7 @@ public sealed partial class WidgetCoordinator
     private void StopTodoReminderRuntime(bool disposing)
     {
         _todoReminderTimer?.Stop();
-        DismissTodoReminderToast(acknowledge: false);
+        DismissTodoReminderToast(acknowledge: false, requeueAsSuppressed: false);
         if (_todoReminderSystemEventsHooked)
         {
             _todoReminderSystemEventsHooked = false;
@@ -392,7 +471,8 @@ public sealed partial class WidgetCoordinator
                 _todoReminderTimer.Tick -= OnTodoReminderTimerTick;
                 _todoReminderTimer = null;
             }
-            _deferredTodoTriggers.Clear();
+            _activeToastTriggers.Clear();
+            _suppressedTodoTriggers.Clear();
         }
     }
 }

@@ -54,11 +54,16 @@ public sealed partial class WidgetCoordinator
         if (IsGameModeActive)
         {
             ReleaseActiveFocusAlertLifts();
+            DismissTodoReminderToast(acknowledge: false, requeueAsSuppressed: true);
             _launcherPanel?.Dismiss(restoreForeground: false);
             if (_peek.IsActive)
             {
                 _peek.End(restoreForeground: false);
             }
+        }
+        else
+        {
+            ReleaseSuppressedTodoReminders();
         }
 
         // Full-screen surfaces already yield on their own monitors. Releasing AppBars

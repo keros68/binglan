@@ -410,9 +410,9 @@ public sealed class TodoItemState : INotifyPropertyChanged
     [JsonIgnore]
     public string? DeadlineDateLabel => TodoService.DeadlineDateLabel(this, DateTime.Now);
 
-    /// <summary>Whether this entry currently has an active timed reminder armed.</summary>
+    /// <summary>Whether this entry currently has an unacknowledged timed reminder pending.</summary>
     [JsonIgnore]
-    public bool HasActiveReminder => TodoReminderRules.HasArmedReminder(this);
+    public bool HasActiveReminder => TodoReminderRules.GetTargetTriggerTime(this) is not null;
 
     /// <summary>Whether this entry has any deadline or target date set.</summary>
     [JsonIgnore]

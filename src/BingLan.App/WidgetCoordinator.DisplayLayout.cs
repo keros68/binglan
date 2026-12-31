@@ -24,7 +24,11 @@ public sealed partial class WidgetCoordinator
         if (_fullScreenWatcher.IsFullScreenInFront || _fullScreenWatcher.IsTrueFullScreenInFront)
         {
             ReleaseActiveFocusAlertLifts();
-            DismissTodoReminderToast(acknowledge: false);
+            DismissTodoReminderToast(acknowledge: false, requeueAsSuppressed: true);
+        }
+        else
+        {
+            ReleaseSuppressedTodoReminders();
         }
         _cornerReveal.SetFullScreenState(
             _fullScreenWatcher.IsGameLikeFullScreenInFront,
@@ -141,9 +145,14 @@ public sealed partial class WidgetCoordinator
             return;
         }
         _sessionLocked = locked;
-        if (!locked)
+        if (locked)
+        {
+            DismissTodoReminderToast(acknowledge: false, requeueAsSuppressed: true);
+        }
+        else
         {
             _desktopIconsWatcher.Rebind();
+            ReleaseSuppressedTodoReminders();
         }
         ApplyDisplayDemand();
     }

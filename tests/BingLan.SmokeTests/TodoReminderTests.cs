@@ -116,18 +116,44 @@ internal static class TodoReminderTests
         Check(TodoReminderRules.CollectDueReminders([widget], now.AddMinutes(35)).Count == 0, "贪睡期间不应再次触发");
         Check(TodoReminderRules.CollectDueReminders([widget], now.AddMinutes(40)).Count == 1, "贪睡到点应再次触发");
 
-        // Acknowledge silences current trigger, but changing deadline re-arms cleanly.
+        // Acknowledge silences current trigger, turns off pending bell, and changing deadline re-arms cleanly.
         Check(TodoReminderRules.Acknowledge(item, now.AddMinutes(40)), "确认应记录已处理时刻");
+        Check(!item.HasActiveReminder, "已确认的提醒不应继续显示活跃铃铛");
         Check(TodoReminderRules.CollectDueReminders([widget], now.AddMinutes(45)).Count == 0, "确认后不应重复触发");
 
+        // Rescheduling during an open toast must prevent stale Acknowledge/Snooze from touching the new trigger.
+        var staleTrigger = now.AddMinutes(40);
         TodoService.SetDeadline(widget, item.Id, now.Date, new TimeOnly(15, 0));
-        Check(item.ReminderEnabled && TodoReminderRules.GetTargetTriggerTime(item) == now.AddHours(1),
+        var rescheduledTrigger = now.AddHours(1);
+        Check(item.ReminderEnabled && item.HasActiveReminder
+            && TodoReminderRules.GetTargetTriggerTime(item) == rescheduledTrigger,
             "修改为新截止时间后应自动清除旧确认并重新就绪");
+        Check(!TodoReminderRules.Acknowledge(item, staleTrigger),
+            "旧弹窗的确认不应误确认改期后的新提醒");
+        Check(TodoReminderRules.Snooze(item, now.AddMinutes(41), expectedTrigger: staleTrigger) is null,
+            "旧弹窗的贪睡不应误推迟改期后的新提醒");
+        Check(TodoReminderRules.GetTargetTriggerTime(item) == rescheduledTrigger,
+            "忽略旧弹窗操作后新触发时刻应保持不变");
 
-        // Completing suppresses reminder; clearing deadline disarms reminder completely.
+        // Toggling sound only must preserve active snooze and acknowledgement.
+        var snoozedRescheduled = TodoReminderRules.Snooze(item, rescheduledTrigger);
+        Check(snoozedRescheduled == rescheduledTrigger.AddMinutes(10), "应能对新触发时刻贪睡");
+        Check(TodoReminderRules.GetOriginalDeadline(item) == rescheduledTrigger,
+            "贪睡后 GetOriginalDeadline 仍应返回原截止时间");
+        Check(TodoService.SetReminder(widget, item.Id, enabled: true, sound: false),
+            "仅关闭提示音应报告变化");
+        Check(item.ReminderSnoozeUntil == snoozedRescheduled && !item.ReminderSound,
+            "仅切换提示音不应清除正在生效的贪睡时刻");
+
+        // Acknowledge before SetCompleted prevents re-firing if the user unchecks the expired item.
+        Check(TodoReminderRules.Acknowledge(item, snoozedRescheduled!.Value), "完成前确认当前触发时刻");
         TodoService.SetCompleted(widget, item.Id, true);
         Check(TodoReminderRules.GetTargetTriggerTime(item) is null, "已完成待办不应触发提醒");
         TodoService.SetCompleted(widget, item.Id, false);
+        Check(TodoReminderRules.CollectDueReminders([widget], rescheduledTrigger.AddMinutes(12)).Count == 0,
+            "从提醒弹窗完成后再取消勾选，不应立即重弹已确认的过期提醒");
+
+        // Clearing deadline disarms reminder completely.
         TodoService.SetDeadline(widget, item.Id, null);
         Check(!item.ReminderEnabled && !item.ReminderSound, "清除截止时间应同步关闭提醒与提示音");
     }

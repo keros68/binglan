@@ -40,6 +40,17 @@ public static class TodoReminderRules
         && item.DeadlineTime is not null;
 
     /// <summary>
+    /// Returns the item's original local wall-clock deadline (ignoring any active snooze),
+    /// or null when the item has no timed deadline.
+    /// </summary>
+    public static DateTime? GetOriginalDeadline(TodoItemState item) =>
+        item.Kind != TodoItemKind.Event
+        && item.DeadlineDate is { } date
+        && item.DeadlineTime is { } time
+            ? DateTime.SpecifyKind(date.Date.Add(time.ToTimeSpan()), DateTimeKind.Unspecified)
+            : null;
+
+    /// <summary>
     /// Returns the next unacknowledged local trigger time for <paramref name="item"/>,
     /// accounting for any active snooze; returns null when disarmed or already acknowledged.
     /// </summary>
@@ -150,23 +161,40 @@ public static class TodoReminderRules
         return remaining > MaxTimerInterval ? MaxTimerInterval : remaining;
     }
 
-    /// <summary>Marks the item's current trigger as acknowledged and clears any pending snooze.</summary>
-    public static bool Acknowledge(TodoItemState item, DateTime now)
+    /// <summary>
+    /// Marks <paramref name="expectedTrigger"/> as acknowledged and clears any pending snooze,
+    /// only when the item's current trigger still matches <paramref name="expectedTrigger"/>.
+    /// This prevents a stale toast from accidentally acknowledging a newly rescheduled deadline.
+    /// </summary>
+    public static bool Acknowledge(TodoItemState item, DateTime expectedTrigger)
     {
-        var trigger = GetTargetTriggerTime(item);
-        if (trigger is null && item.ReminderSnoozeUntil is null)
+        var expected = StripKind(expectedTrigger);
+        if (GetTargetTriggerTime(item) is not { } live || live != expected)
         {
             return false;
         }
-        item.ReminderAcknowledgedFor = trigger ?? StripKind(now);
+        item.ReminderAcknowledgedFor = expected;
         item.ReminderSnoozeUntil = null;
         return true;
     }
 
-    /// <summary>Snoozes an armed reminder by <paramref name="duration"/> (default 10 minutes).</summary>
-    public static DateTime? Snooze(TodoItemState item, DateTime now, TimeSpan? duration = null)
+    /// <summary>
+    /// Snoozes an armed reminder by <paramref name="duration"/> (default 10 minutes).
+    /// When <paramref name="expectedTrigger"/> is specified, ignores the request if the item
+    /// has already been rescheduled to a different trigger time.
+    /// </summary>
+    public static DateTime? Snooze(
+        TodoItemState item,
+        DateTime now,
+        TimeSpan? duration = null,
+        DateTime? expectedTrigger = null)
     {
         if (!HasArmedReminder(item))
+        {
+            return null;
+        }
+        if (expectedTrigger is { } expected
+            && (GetTargetTriggerTime(item) is not { } live || live != StripKind(expected)))
         {
             return null;
         }

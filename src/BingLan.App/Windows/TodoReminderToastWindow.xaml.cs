@@ -25,7 +25,9 @@ public partial class TodoReminderToastWindow : Window
 
     private readonly DispatcherTimer _autoCloseTimer = new();
     private IReadOnlyList<DueTodoReminder> _reminders = [];
+    private MonitorSnapshot? _pendingTargetMonitor;
     private bool _actionHandled;
+    private bool _isClosed;
 
     public TodoReminderToastWindow()
     {
@@ -47,31 +49,35 @@ public partial class TodoReminderToastWindow : Window
         DesktopStyleState style,
         MonitorSnapshot? targetMonitor)
     {
-        if (reminders.Count == 0)
+        if (reminders.Count == 0 || _isClosed)
         {
             return;
         }
 
+        var wasVisible = IsVisible;
         _reminders = reminders.ToArray();
+        _pendingTargetMonitor = targetMonitor;
         _actionHandled = false;
         ApplyTheme(style);
         BindContent(_reminders);
 
-        if (!IsVisible)
+        if (!wasVisible)
         {
             Show();
         }
         UpdateLayout();
         PositionInCorner(targetMonitor);
-        EnsureTopMostNoActivate();
-        RestartAutoCloseTimer(TodoReminderRules.AlertDisplayDuration);
+        if (!wasVisible || !IsMouseOver)
+        {
+            RestartAutoCloseTimer(TodoReminderRules.AlertDisplayDuration);
+        }
     }
 
     internal void DismissSilently()
     {
         _actionHandled = true;
         _autoCloseTimer.Stop();
-        if (IsLoaded)
+        if (!_isClosed)
         {
             Close();
         }
@@ -89,15 +95,17 @@ public partial class TodoReminderToastWindow : Window
         var exStyle = (long)NativeMethods.GetWindowLongPtr(handle, NativeMethods.GwlExStyle);
         exStyle |= NativeMethods.WsExNoActivate | NativeMethods.WsExToolWindow;
         NativeMethods.SetWindowLongPtr(handle, NativeMethods.GwlExStyle, new nint(exStyle));
+        PositionInCorner(_pendingTargetMonitor);
     }
 
     private void OnToastLoaded(object sender, RoutedEventArgs e)
     {
-        EnsureTopMostNoActivate();
+        PositionInCorner(_pendingTargetMonitor);
     }
 
     private void OnToastClosed(object? sender, EventArgs e)
     {
+        _isClosed = true;
         _autoCloseTimer.Stop();
         _autoCloseTimer.Tick -= OnAutoCloseTick;
     }
@@ -113,7 +121,9 @@ public partial class TodoReminderToastWindow : Window
                 ? (isCountdown ? "倒数日已到期" : "待办事项已到期")
                 : entry.Item.Text.Trim();
             var prefix = isCountdown ? "目标时间" : "截止时间";
-            SecondaryText.Text = $"{prefix}：{entry.TriggerTime:M月d日 HH:mm}";
+            var originalDeadline = TodoReminderRules.GetOriginalDeadline(entry.Item) ?? entry.TriggerTime;
+            var snoozeTag = entry.TriggerTime > originalDeadline ? "（延后提醒）" : string.Empty;
+            SecondaryText.Text = $"{prefix}：{originalDeadline:M月d日 HH:mm}{snoozeTag}";
             CompleteButton.Visibility = isCountdown ? Visibility.Collapsed : Visibility.Visible;
             AcknowledgeButton.Content = "知道了";
         }
@@ -125,7 +135,8 @@ public partial class TodoReminderToastWindow : Window
                 .Select(entry =>
                 {
                     var title = string.IsNullOrWhiteSpace(entry.Item.Text) ? "未命名待办" : entry.Item.Text.Trim();
-                    return $"· {title}（{entry.TriggerTime:HH:mm}）";
+                    var deadline = TodoReminderRules.GetOriginalDeadline(entry.Item) ?? entry.TriggerTime;
+                    return $"· {title}（{deadline:HH:mm}）";
                 })
                 .ToList();
             if (reminders.Count > 3)
@@ -150,11 +161,24 @@ public partial class TodoReminderToastWindow : Window
             SecondaryText.Foreground = SystemColors.WindowTextBrush;
             BellGlyph.Foreground = SystemColors.HighlightBrush;
             CloseButton.Foreground = SystemColors.WindowTextBrush;
+
+            CompleteButton.Background = SystemColors.HighlightBrush;
+            CompleteButton.Foreground = SystemColors.HighlightTextBrush;
+            CompleteButton.BorderBrush = SystemColors.HighlightBrush;
+
+            SnoozeButton.Background = SystemColors.ControlBrush;
+            SnoozeButton.Foreground = SystemColors.ControlTextBrush;
+            SnoozeButton.BorderBrush = SystemColors.WindowTextBrush;
+
+            AcknowledgeButton.Background = SystemColors.ControlBrush;
+            AcknowledgeButton.Foreground = SystemColors.ControlTextBrush;
+            AcknowledgeButton.BorderBrush = SystemColors.WindowTextBrush;
             return;
         }
 
         var dark = style.Glass == GlassMode.Dark;
         var accent = new SolidColorBrush(dark ? Color.FromRgb(0x63, 0xB3, 0xFF) : Color.FromRgb(0x2F, 0x73, 0xB8));
+        var primaryBtnBg = new SolidColorBrush(dark ? Color.FromRgb(0x1F, 0x6C, 0xC2) : Color.FromRgb(0x2F, 0x73, 0xB8));
         var surfaceBg = new SolidColorBrush(dark ? Color.FromArgb(0xF2, 0x1A, 0x24, 0x33) : Color.FromArgb(0xF5, 0xF5, 0xFA, 0xFF));
         var border = new SolidColorBrush(dark ? Color.FromArgb(0x70, 0x7A, 0xB8, 0xFF) : Color.FromArgb(0x80, 0x4E, 0x8F, 0xCE));
         var primaryInk = new SolidColorBrush(dark ? Color.FromRgb(0xF2, 0xF7, 0xFF) : Color.FromRgb(0x16, 0x2A, 0x42));
@@ -170,9 +194,9 @@ public partial class TodoReminderToastWindow : Window
         SecondaryText.Foreground = mutedInk;
         CloseButton.Foreground = mutedInk;
 
-        CompleteButton.Background = accent;
+        CompleteButton.Background = primaryBtnBg;
         CompleteButton.Foreground = System.Windows.Media.Brushes.White;
-        CompleteButton.BorderBrush = accent;
+        CompleteButton.BorderBrush = primaryBtnBg;
 
         SnoozeButton.Background = secondaryBtnBg;
         SnoozeButton.Foreground = primaryInk;
@@ -185,33 +209,35 @@ public partial class TodoReminderToastWindow : Window
 
     private void PositionInCorner(MonitorSnapshot? targetMonitor)
     {
-        double workLeft;
-        double workTop;
-        double workRight;
-        double workBottom;
-
-        if (targetMonitor is { } monitor)
+        var handle = new WindowInteropHelper(this).Handle;
+        if (handle != 0 && targetMonitor is { } monitor)
         {
+            // Position directly in physical pixels so mixed-DPI secondary monitors never suffer
+            // WPF's cross-monitor DIP-to-pixel drift.
             var area = MonitorCatalog.GetLiveWorkingArea(monitor);
             var scale = Math.Max(0.5d, monitor.Dpi / 96d);
-            workLeft = area.Left / scale;
-            workTop = area.Top / scale;
-            workRight = (area.Left + area.Width) / scale;
-            workBottom = (area.Top + area.Height) / scale;
-        }
-        else
-        {
-            var area = SystemParameters.WorkArea;
-            workLeft = area.Left;
-            workTop = area.Top;
-            workRight = area.Right;
-            workBottom = area.Bottom;
+            var widthPx = (int)Math.Ceiling((ActualWidth > 0 ? ActualWidth : Width) * scale);
+            var heightPx = (int)Math.Ceiling((ActualHeight > 0 ? ActualHeight : 140d) * scale);
+            var marginPx = (int)Math.Round(CornerMarginDip * scale);
+            var leftPx = Math.Max(area.Left + marginPx, area.Left + area.Width - widthPx - marginPx);
+            var topPx = Math.Max(area.Top + marginPx, area.Top + area.Height - heightPx - marginPx);
+            NativeMethods.SetWindowPos(
+                handle,
+                DockNativeMethods.HwndTopmost,
+                leftPx,
+                topPx,
+                0,
+                0,
+                NativeMethods.SwpNoSize | NativeMethods.SwpNoActivate);
+            return;
         }
 
+        var workArea = SystemParameters.WorkArea;
         var width = ActualWidth > 0 ? ActualWidth : Width;
         var height = ActualHeight > 0 ? ActualHeight : 140d;
-        Left = Math.Max(workLeft + CornerMarginDip, workRight - width - CornerMarginDip);
-        Top = Math.Max(workTop + CornerMarginDip, workBottom - height - CornerMarginDip);
+        Left = Math.Max(workArea.Left + CornerMarginDip, workArea.Right - width - CornerMarginDip);
+        Top = Math.Max(workArea.Top + CornerMarginDip, workArea.Bottom - height - CornerMarginDip);
+        EnsureTopMostNoActivate();
     }
 
     private void EnsureTopMostNoActivate()

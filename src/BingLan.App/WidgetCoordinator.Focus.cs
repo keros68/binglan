@@ -541,8 +541,12 @@ public sealed partial class WidgetCoordinator
         if (muted)
         {
             ReleaseActiveFocusAlertLifts();
-            DismissTodoReminderToast(acknowledge: false);
+            DismissTodoReminderToast(acknowledge: false, requeueAsSuppressed: true);
             _focusAlertTone?.StopAndRelease();
+        }
+        else
+        {
+            ReleaseSuppressedTodoReminders();
         }
     }
 

@@ -252,16 +252,13 @@ public static class TodoService
         {
             return false;
         }
+        var wasEnabled = item.ReminderEnabled;
         item.ReminderEnabled = effectiveEnabled;
         item.ReminderSound = effectiveSound;
-        if (!effectiveEnabled)
+        if (wasEnabled != effectiveEnabled)
         {
-            item.ReminderSnoozeUntil = null;
-            item.ReminderAcknowledgedFor = null;
-        }
-        else
-        {
-            // Re-arming clears any previous acknowledgement so a newly re-enabled alarm fires.
+            // Only clear snooze/acknowledgement when toggling the reminder itself on or off,
+            // so changing the sound switch alone preserves an active snooze or prior dismissal.
             item.ReminderSnoozeUntil = null;
             item.ReminderAcknowledgedFor = null;
         }

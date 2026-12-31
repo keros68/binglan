@@ -116,7 +116,7 @@
         <Style x:Key="ReminderBellBadge" TargetType="TextBlock">
             <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets"/>
             <Setter Property="Text" Value="&#xEA8F;"/>
-            <Setter Property="FontSize" Value="10.5"/>
+            <Setter Property="FontSize" Value="11"/>
             <Setter Property="Margin" Value="4,1,0,2"/>
             <Setter Property="VerticalAlignment" Value="Center"/>
             <Setter Property="Foreground" Value="{DynamicResource CardMarkerAccentBrush}"/>
