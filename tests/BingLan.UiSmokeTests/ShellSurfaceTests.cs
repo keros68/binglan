@@ -1250,6 +1250,14 @@ internal static class ShellSurfaceTests
         Assert(Find([Chevron("x", 110), Pinned(100)], 0) == -1, "与固定图标重叠的按钮不能当作箭头");
         Assert(Find(german, -1, remembered: 0) == 0, "关闭时应复用本次已调用的箭头");
         Assert(Find(german, -1, remembered: 4) == -1, "记录的元素若已不是普通托盘按钮则不能调用");
+
+        TrayOverflowController.TrayButtonInfo[] folded =
+            [Chevron("名称已变", 60) with { Glyph = '\uE971' }, Ime(160) with { Glyph = '\uE982' }, Omni(200)];
+        Assert(TrayOverflowController.FindGlyphChevron(folded) == 0, "没有固定图标且名称未知时应按箭头图形识别");
+        Assert(TrayOverflowController.FindGlyphChevron(folded[1..]) == -1, "输入法按钮的图形不能当作箭头");
+        Assert(TrayOverflowController.FindGlyphChevron([Chevron("x", 60), Ime(160)]) == -1, "读不到图形时不能猜测");
+        Assert(TrayOverflowController.FindGlyphChevron([folded[0], folded[0]]) == -1, "出现两个箭头图形时不能猜测");
+        Assert(TrayOverflowController.FindGlyphChevron([Pinned(100) with { Glyph = '\uE971' }]) == -1, "应用图标不能当作箭头");
     }
 
     private static void Assert(bool condition, string message)

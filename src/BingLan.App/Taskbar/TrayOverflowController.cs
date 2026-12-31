@@ -981,8 +981,12 @@ internal sealed class TrayOverflowController : IDisposable
             new PropertyCondition(AutomationElement.AutomationIdProperty, ChevronId),
             new PropertyCondition(AutomationElement.AutomationIdProperty, PinnedIconId));
         var focused = useFocusedElement ? AutomationElement.FocusedElement : null;
+        var roots = 0;
+        var pinnedIcons = 0;
+        var seen = new List<string>();
         foreach (var root in TrayReader.GetAutomationRoots(tray, processId).OrderBy(handle => handle == tray))
         {
+            roots++;
             try
             {
                 var elements = AutomationElement.FromHandle(root).FindAll(TreeScope.Descendants, condition);
@@ -1010,7 +1014,19 @@ internal sealed class TrayOverflowController : IDisposable
                 }
                 var index = FindOverflowChevron(buttons, focusedIndex, rememberedIndex, out match);
                 if (index >= 0) return candidates[index];
+                // Only an unrecognized name costs these extra provider reads.
+                for (var i = 0; i < buttons.Count; i++)
+                    if (buttons[i].AutomationId == ChevronId) buttons[i] = buttons[i] with { Glyph = ReadGlyph(candidates[i]) };
+                index = FindGlyphChevron(buttons);
+                if (index >= 0)
+                {
+                    match = "glyph";
+                    return candidates[index];
+                }
                 if (!probe) continue;
+                pinnedIcons += buttons.Count(button => button.AutomationId == PinnedIconId);
+                seen.AddRange(buttons.Where(button => button.AutomationId == ChevronId)
+                    .Select(button => $"{button.ClassName}:{(button.Glyph == 0 ? "-" : $"{(int)button.Glyph:X4}")}"));
 
                 // An unnamed structural match permits Win+B discovery only.
                 // The toggle still requires Explorer to focus the same candidate.
@@ -1022,19 +1038,44 @@ internal sealed class TrayOverflowController : IDisposable
         }
         if (probe && hasChevron is null && readCompleteTree && sawPinnedIcon && !sawChevronCandidate
             && DockNativeMethods.IsWindowEnabled(tray)) hasChevron = false;
+        if (probe && hasChevron is null)
+        {
+            // Control classes and glyph codes only. Names can carry app or network details.
+            RuntimeDiagnostics.Record("Tray", $"chevron unknown roots={roots} pinned={pinnedIcons} complete={readCompleteTree} "
+                + $"buttons=[{string.Join(",", seen.Take(12))}]");
+        }
         return null;
+    }
+
+    private static char ReadGlyph(AutomationElement button)
+    {
+        try
+        {
+            var walker = TreeWalker.RawViewWalker;
+            var child = walker.GetFirstChild(button);
+            for (var count = 0; child is not null && count < 8; count++)
+            {
+                if (child.Current.Name is [var glyph] && glyph is >= '\uE000' and <= '\uF8FF') return glyph;
+                child = walker.GetNextSibling(child);
+            }
+        }
+        catch (Exception exception) when (IsUiaFailure(exception)) { }
+        return '\0';
     }
 
     private static bool IsUiaFailure(Exception exception) => exception is ElementNotAvailableException
         or ElementNotEnabledException or InvalidOperationException or COMException or TimeoutException or ArgumentException;
 
-    internal readonly record struct TrayButtonInfo(string AutomationId, string ClassName, string Name, double Left, double Right);
+    internal readonly record struct TrayButtonInfo(string AutomationId, string ClassName, string Name, double Left, double Right,
+        char Glyph = '\0');
 
     private const string ChevronId = "SystemTrayIcon";
     private const string ChevronClass = "SystemTray.NormalButton";
     private const string PinnedIconId = "NotifyItemIcon";
     // Verified localized names; other languages use the structural match below.
     private static readonly string[] KnownChevronNames = ["显示隐藏的图标", "Show hidden icons"];
+    // Segoe Fluent Icons up and down chevrons. Windows 11 26300 draws U+E971; the IME button draws U+E982.
+    private const string ChevronGlyphs = "\uE971\uE972\uE70D\uE70E\uE96D\uE96E";
 
     /// <summary>
     /// Index of the "show hidden icons" button in <paramref name="buttons"/> (tree order),
@@ -1062,6 +1103,23 @@ internal sealed class TrayOverflowController : IDisposable
         match = "focus";
         if (focusedIndex < 0 || focusedIndex >= buttons.Count) return -1;
         return FindStructuralChevron(buttons) == focusedIndex ? focusedIndex : -1;
+    }
+
+    /// <summary>
+    /// The only tray button that draws a chevron, or -1. Works in any language and without
+    /// pinned icons, where the name and the position cannot identify the button.
+    /// </summary>
+    internal static int FindGlyphChevron(IReadOnlyList<TrayButtonInfo> buttons)
+    {
+        var match = -1;
+        for (var index = 0; index < buttons.Count; index++)
+        {
+            if (buttons[index].AutomationId != ChevronId || buttons[index].Glyph == 0
+                || !ChevronGlyphs.Contains(buttons[index].Glyph)) continue;
+            if (match >= 0) return -1;
+            match = index;
+        }
+        return match;
     }
 
     private static bool IsChevronCandidate(TrayButtonInfo button) =>
