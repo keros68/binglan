@@ -13,6 +13,7 @@ public sealed partial class WidgetCoordinator
 {
     private DispatcherTimer? _todoReminderTimer;
     private TodoReminderToastWindow? _todoReminderToast;
+    private FocusAlertTone? _todoAlertTone;
     private bool _todoReminderSystemEventsHooked;
 
     // Triggers currently displayed in the open toast; cleared when the toast closes or items change.
@@ -113,9 +114,30 @@ public sealed partial class WidgetCoordinator
         }
 
         var now = DateTime.Now;
+        if (_suppressedTodoTriggers.Count > 0 && !IsTodoAlertSuppressedNow())
+        {
+            // Focus Assist / QUNS cleared without an OS callback; release suppressed reminders for delivery.
+            _suppressedTodoTriggers.Clear();
+        }
         EvaluateDueTodoReminders(now);
         ScheduleTodoReminderTimer(now);
     }
+
+    private bool IsTodoAlertSuppressedNow() =>
+        TodoReminderRules.ShouldSuppressAlert(
+            _fullScreenWatcher.IsFullScreenInFront,
+            _fullScreenWatcher.IsTrueFullScreenInFront || IsTrueFullScreenInFront(),
+            IsGameModeActive || _alertsMuted || _sessionLocked || _displayDisconnected,
+            UserNotificationStateInterop.Query());
+
+    private bool ShouldScheduleSuppressedRecheck() =>
+        _suppressedTodoTriggers.Count > 0
+        && !_sessionLocked
+        && !_displayDisconnected
+        && !IsGameModeActive
+        && !_alertsMuted
+        && !_fullScreenWatcher.IsFullScreenInFront
+        && !_fullScreenWatcher.IsTrueFullScreenInFront;
 
     private void ScheduleTodoReminderTimer(DateTime now)
     {
@@ -128,7 +150,8 @@ public sealed partial class WidgetCoordinator
         var delay = TodoReminderRules.ComputeNextTimerDelay(
             _state.TodoWidgets,
             now,
-            IsTodoTriggerDeferred);
+            IsTodoTriggerDeferred,
+            hasSuppressed: ShouldScheduleSuppressedRecheck());
         if (delay is null)
         {
             _todoReminderTimer?.Stop();
@@ -250,8 +273,8 @@ public sealed partial class WidgetCoordinator
                 quiet,
                 notificationState))
         {
-            _focusAlertTone ??= new FocusAlertTone();
-            _focusAlertTone.Play();
+            _todoAlertTone ??= new FocusAlertTone();
+            _todoAlertTone.Play();
         }
 
         ShowTodoReminderToast(merged);
@@ -446,13 +469,7 @@ public sealed partial class WidgetCoordinator
         }
     }
 
-    private void StopTodoChimeIfIdle()
-    {
-        if (!_focusAlertActive)
-        {
-            _focusAlertTone?.StopAndRelease();
-        }
-    }
+    private void StopTodoChimeIfIdle() => _todoAlertTone?.StopAndRelease();
 
     private void StopTodoReminderRuntime(bool disposing)
     {
@@ -471,6 +488,8 @@ public sealed partial class WidgetCoordinator
                 _todoReminderTimer.Tick -= OnTodoReminderTimerTick;
                 _todoReminderTimer = null;
             }
+            _todoAlertTone?.Dispose();
+            _todoAlertTone = null;
             _activeToastTriggers.Clear();
             _suppressedTodoTriggers.Clear();
         }

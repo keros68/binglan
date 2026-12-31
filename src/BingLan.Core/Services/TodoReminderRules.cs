@@ -25,6 +25,8 @@ public static class TodoReminderRules
 {
     public static readonly TimeSpan SnoozeDuration = TimeSpan.FromMinutes(10);
     public static readonly TimeSpan AlertDisplayDuration = TimeSpan.FromSeconds(15);
+    public static readonly TimeSpan MaxHoverDisplayDuration = TimeSpan.FromSeconds(60);
+    public static readonly TimeSpan SuppressedRecheckInterval = TimeSpan.FromSeconds(60);
     public static readonly TimeSpan MaxTimerInterval = TimeSpan.FromHours(1);
     public static readonly TimeSpan MinTimerInterval = TimeSpan.FromSeconds(1);
 
@@ -142,23 +144,27 @@ public static class TodoReminderRules
     /// <summary>
     /// Computes the next dynamic timer interval until the earliest armed reminder, bounded
     /// between <see cref="MinTimerInterval"/> and <see cref="MaxTimerInterval"/> so idle state
-    /// avoids high-frequency polling while staying resilient to clock changes.
+    /// avoids high-frequency polling while staying resilient to clock changes. When
+    /// <paramref name="hasSuppressed"/> is true (for example suppressed by Windows Focus Assist
+    /// which has no OS unblock event), caps the recheck interval at <see cref="SuppressedRecheckInterval"/>.
     /// </summary>
     public static TimeSpan? ComputeNextTimerDelay(
         IEnumerable<TodoWidgetState> widgets,
         DateTime now,
-        Func<Guid, DateTime, bool>? isDeferred = null)
+        Func<Guid, DateTime, bool>? isDeferred = null,
+        bool hasSuppressed = false)
     {
         if (GetNextTriggerTime(widgets, now, isDeferred) is not { } next)
         {
-            return null;
+            return hasSuppressed ? SuppressedRecheckInterval : null;
         }
         var remaining = next - StripKind(now);
         if (remaining <= MinTimerInterval)
         {
             return MinTimerInterval;
         }
-        return remaining > MaxTimerInterval ? MaxTimerInterval : remaining;
+        var cap = hasSuppressed ? SuppressedRecheckInterval : MaxTimerInterval;
+        return remaining > cap ? cap : remaining;
     }
 
     /// <summary>
@@ -231,7 +237,9 @@ public static class TodoReminderRules
                 item.ReminderSnoozeUntil = null;
                 item.ReminderAcknowledgedFor = null;
             }
-            else if (item.Kind == TodoItemKind.Todo && item.IsCompleted)
+            else if (item.Kind == TodoItemKind.Todo && item.IsCompleted
+                && item.ReminderSnoozeUntil is { } snooze
+                && StripKind(snooze) <= StripKind(DateTime.Now))
             {
                 item.ReminderSnoozeUntil = null;
             }

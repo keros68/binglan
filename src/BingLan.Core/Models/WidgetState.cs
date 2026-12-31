@@ -403,6 +403,7 @@ public sealed class TodoItemState : INotifyPropertyChanged
             _reminderAcknowledgedFor = normalized;
             OnPropertyChanged();
             OnPropertyChanged(nameof(HasActiveReminder));
+            OnPropertyChanged(nameof(DeadlineDescription));
         }
     }
 

@@ -103,12 +103,19 @@ internal static class TodoReminderTests
         Check(due.Count == 1 && due[0].Item.Id == item.Id && due[0].TriggerTime == now.AddMinutes(30),
             "到点应收集到该提醒");
 
-        // Deferred suppression prevents tight polling without mutating persisted acknowledgement.
+        // Deferred suppression prevents tight polling, while hasSuppressed schedules a 60s Focus Assist recheck.
         var deferredDelay = TodoReminderRules.ComputeNextTimerDelay(
             [widget],
             now.AddMinutes(30),
             (id, trigger) => id == item.Id && trigger == now.AddMinutes(30));
-        Check(deferredDelay is null, "当前唯一到期项被静默延后时不应继续空转定时");
+        Check(deferredDelay is null, "当前唯一到期项已在弹窗展示中时不应继续空转定时");
+        var suppressedDelay = TodoReminderRules.ComputeNextTimerDelay(
+            [widget],
+            now.AddMinutes(30),
+            (id, trigger) => id == item.Id && trigger == now.AddMinutes(30),
+            hasSuppressed: true);
+        Check(suppressedDelay == TodoReminderRules.SuppressedRecheckInterval,
+            $"存在专注助手抑制项时应按 {TodoReminderRules.SuppressedRecheckInterval} 低频复核，实际 {suppressedDelay}");
 
         // Snooze moves trigger +10 minutes.
         var snoozedTo = TodoReminderRules.Snooze(item, now.AddMinutes(30));
@@ -116,9 +123,16 @@ internal static class TodoReminderTests
         Check(TodoReminderRules.CollectDueReminders([widget], now.AddMinutes(35)).Count == 0, "贪睡期间不应再次触发");
         Check(TodoReminderRules.CollectDueReminders([widget], now.AddMinutes(40)).Count == 1, "贪睡到点应再次触发");
 
-        // Acknowledge silences current trigger, turns off pending bell, and changing deadline re-arms cleanly.
+        // Acknowledge silences current trigger, turns off pending bell, updates DeadlineDescription, and re-arms on reschedule.
+        var descriptionNotified = false;
+        item.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(TodoItemState.DeadlineDescription)) descriptionNotified = true;
+        };
         Check(TodoReminderRules.Acknowledge(item, now.AddMinutes(40)), "确认应记录已处理时刻");
-        Check(!item.HasActiveReminder, "已确认的提醒不应继续显示活跃铃铛");
+        Check(descriptionNotified, "确认提醒应通知 DeadlineDescription 刷新悬停提示");
+        Check(!item.HasActiveReminder && !(item.DeadlineDescription?.Contains("已开到点提醒") ?? false),
+            "已确认的提醒不应继续显示活跃铃铛或开启提示文案");
         Check(TodoReminderRules.CollectDueReminders([widget], now.AddMinutes(45)).Count == 0, "确认后不应重复触发");
 
         // Rescheduling during an open toast must prevent stale Acknowledge/Snooze from touching the new trigger.
@@ -152,6 +166,41 @@ internal static class TodoReminderTests
         TodoService.SetCompleted(widget, item.Id, false);
         Check(TodoReminderRules.CollectDueReminders([widget], rescheduledTrigger.AddMinutes(12)).Count == 0,
             "从提醒弹窗完成后再取消勾选，不应立即重弹已确认的过期提醒");
+
+        // Direct card completion (StampCompletion without prior toast Acknowledge):
+        // 1) A future snooze survives an accidental tick + immediate untick.
+        // 2) An already-due trigger is acknowledged on tick so unticking does not re-fire it.
+        var directWidget = new TodoWidgetState();
+        var snoozedDirect = TodoService.Add(directWidget, "卡片直接勾贪睡项", now.Date);
+        TodoService.SetDeadline(directWidget, snoozedDirect.Id, now.Date, new TimeOnly(14, 30));
+        TodoService.SetReminder(directWidget, snoozedDirect.Id, enabled: true, sound: true);
+        var futureSnooze = TodoReminderRules.Snooze(snoozedDirect, now.AddMinutes(30))!;
+        snoozedDirect.IsCompleted = true;
+        TodoService.StampCompletion(snoozedDirect, now.AddMinutes(35));
+        Check(TodoReminderRules.GetTargetTriggerTime(snoozedDirect) is null, "完成期间不应触发");
+        snoozedDirect.IsCompleted = false;
+        TodoService.StampCompletion(snoozedDirect, now.AddMinutes(36));
+        Check(TodoReminderRules.GetTargetTriggerTime(snoozedDirect) == futureSnooze,
+            "误勾选再取消后应保留未到点的贪睡时刻而不退回过期截止时间");
+
+        var overdueDirect = TodoService.Add(directWidget, "卡片直接勾已过期项", now.Date);
+        TodoService.SetDeadline(directWidget, overdueDirect.Id, now.Date, new TimeOnly(14, 30));
+        TodoService.SetReminder(directWidget, overdueDirect.Id, enabled: true, sound: true);
+        overdueDirect.IsCompleted = true;
+        TodoService.StampCompletion(overdueDirect, now.AddMinutes(35));
+        overdueDirect.IsCompleted = false;
+        TodoService.StampCompletion(overdueDirect, now.AddMinutes(36));
+        Check(TodoReminderRules.CollectDueReminders([directWidget], now.AddMinutes(36)).Count == 0,
+            "已过期项在卡片直接勾选完成再取消，不应立即重弹过期提醒");
+
+        // Converting a reminder-bearing to-do to Event clears all reminder fields immediately.
+        var eventItem = TodoService.Add(directWidget, "转行程清理提醒", now.Date);
+        TodoService.SetDeadline(directWidget, eventItem.Id, now.Date, new TimeOnly(16, 0));
+        TodoService.SetReminder(directWidget, eventItem.Id, enabled: true, sound: true);
+        Check(TodoService.SetKind(directWidget, eventItem.Id, TodoItemKind.Event), "应能转为行程");
+        Check(!eventItem.ReminderEnabled && !eventItem.ReminderSound
+            && eventItem.ReminderSnoozeUntil is null && eventItem.ReminderAcknowledgedFor is null,
+            "转为行程应立即清理所有提醒字段");
 
         // Clearing deadline disarms reminder completely.
         TodoService.SetDeadline(widget, item.Id, null);

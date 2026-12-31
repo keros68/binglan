@@ -21,11 +21,15 @@ namespace BingLan.App.Windows;
 public partial class TodoReminderToastWindow : Window
 {
     private const double CornerMarginDip = 14d;
+    private const int WmMouseActivate = 0x0021;
+    private static readonly nint MaNoActivate = 3;
     private static readonly TimeSpan HoverLeaveGrace = TimeSpan.FromSeconds(5);
 
     private readonly DispatcherTimer _autoCloseTimer = new();
+    private readonly DispatcherTimer _hardLifetimeTimer = new();
     private IReadOnlyList<DueTodoReminder> _reminders = [];
     private MonitorSnapshot? _pendingTargetMonitor;
+    private HwndSource? _hwndSource;
     private bool _actionHandled;
     private bool _isClosed;
 
@@ -34,6 +38,8 @@ public partial class TodoReminderToastWindow : Window
         InitializeComponent();
         _autoCloseTimer.Interval = TodoReminderRules.AlertDisplayDuration;
         _autoCloseTimer.Tick += OnAutoCloseTick;
+        _hardLifetimeTimer.Interval = TodoReminderRules.MaxHoverDisplayDuration;
+        _hardLifetimeTimer.Tick += OnAutoCloseTick;
         Loaded += OnToastLoaded;
         Closed += OnToastClosed;
     }
@@ -71,12 +77,14 @@ public partial class TodoReminderToastWindow : Window
         {
             RestartAutoCloseTimer(TodoReminderRules.AlertDisplayDuration);
         }
+        RestartHardLifetimeTimer();
     }
 
     internal void DismissSilently()
     {
         _actionHandled = true;
         _autoCloseTimer.Stop();
+        _hardLifetimeTimer.Stop();
         if (!_isClosed)
         {
             Close();
@@ -95,7 +103,19 @@ public partial class TodoReminderToastWindow : Window
         var exStyle = (long)NativeMethods.GetWindowLongPtr(handle, NativeMethods.GwlExStyle);
         exStyle |= NativeMethods.WsExNoActivate | NativeMethods.WsExToolWindow;
         NativeMethods.SetWindowLongPtr(handle, NativeMethods.GwlExStyle, new nint(exStyle));
+        _hwndSource = HwndSource.FromHwnd(handle);
+        _hwndSource?.AddHook(WndProc);
         PositionInCorner(_pendingTargetMonitor);
+    }
+
+    private static nint WndProc(nint hwnd, int msg, nint wParam, nint lParam, ref bool handled)
+    {
+        if (msg == WmMouseActivate)
+        {
+            handled = true;
+            return MaNoActivate;
+        }
+        return 0;
     }
 
     private void OnToastLoaded(object sender, RoutedEventArgs e)
@@ -108,10 +128,15 @@ public partial class TodoReminderToastWindow : Window
         _isClosed = true;
         _autoCloseTimer.Stop();
         _autoCloseTimer.Tick -= OnAutoCloseTick;
+        _hardLifetimeTimer.Stop();
+        _hardLifetimeTimer.Tick -= OnAutoCloseTick;
+        _hwndSource?.RemoveHook(WndProc);
+        _hwndSource = null;
     }
 
     private void BindContent(IReadOnlyList<DueTodoReminder> reminders)
     {
+        var today = DateTime.Today;
         if (reminders.Count == 1)
         {
             var entry = reminders[0];
@@ -129,14 +154,23 @@ public partial class TodoReminderToastWindow : Window
         }
         else
         {
-            HeaderText.Text = $"{reminders.Count} 条待办已到期";
+            var allTodos = reminders.All(entry => entry.Item.Kind == TodoItemKind.Todo);
+            var allCountdowns = reminders.All(entry => entry.Item.Kind == TodoItemKind.Countdown);
+            HeaderText.Text = allTodos
+                ? $"{reminders.Count} 条待办已到期"
+                : allCountdowns
+                    ? $"{reminders.Count} 条倒数日已到期"
+                    : $"{reminders.Count} 条提醒已到期";
             var lines = reminders
                 .Take(3)
                 .Select(entry =>
                 {
-                    var title = string.IsNullOrWhiteSpace(entry.Item.Text) ? "未命名待办" : entry.Item.Text.Trim();
+                    var title = string.IsNullOrWhiteSpace(entry.Item.Text) ? "未命名提醒" : entry.Item.Text.Trim();
                     var deadline = TodoReminderRules.GetOriginalDeadline(entry.Item) ?? entry.TriggerTime;
-                    return $"· {title}（{deadline:HH:mm}）";
+                    var stamp = deadline.Date == today
+                        ? deadline.ToString("HH:mm")
+                        : deadline.ToString("M月d日 HH:mm");
+                    return $"· {title}（{stamp}）";
                 })
                 .ToList();
             if (reminders.Count > 3)
@@ -156,6 +190,8 @@ public partial class TodoReminderToastWindow : Window
         {
             ToastSurface.Background = SystemColors.WindowBrush;
             ToastSurface.BorderBrush = SystemColors.HighlightBrush;
+            ToastSurface.Resources["CardInteractiveHoverBrush"] = SystemColors.HighlightBrush;
+            ToastSurface.Resources["CardInteractivePressedBrush"] = SystemColors.HighlightBrush;
             HeaderText.Foreground = SystemColors.WindowTextBrush;
             PrimaryText.Foreground = SystemColors.WindowTextBrush;
             SecondaryText.Foreground = SystemColors.WindowTextBrush;
@@ -165,6 +201,8 @@ public partial class TodoReminderToastWindow : Window
             CompleteButton.Background = SystemColors.HighlightBrush;
             CompleteButton.Foreground = SystemColors.HighlightTextBrush;
             CompleteButton.BorderBrush = SystemColors.HighlightBrush;
+            CompleteButton.Resources["CardInteractiveHoverBrush"] = SystemColors.HighlightBrush;
+            CompleteButton.Resources["CardInteractivePressedBrush"] = SystemColors.HighlightBrush;
 
             SnoozeButton.Background = SystemColors.ControlBrush;
             SnoozeButton.Foreground = SystemColors.ControlTextBrush;
@@ -178,16 +216,22 @@ public partial class TodoReminderToastWindow : Window
 
         var dark = style.Glass == GlassMode.Dark;
         var accent = new SolidColorBrush(dark ? Color.FromRgb(0x63, 0xB3, 0xFF) : Color.FromRgb(0x2F, 0x73, 0xB8));
-        var primaryBtnBg = new SolidColorBrush(dark ? Color.FromRgb(0x1F, 0x6C, 0xC2) : Color.FromRgb(0x2F, 0x73, 0xB8));
+        var primaryBtnBg = new SolidColorBrush(dark ? Color.FromRgb(0x1F, 0x6C, 0xC2) : Color.FromRgb(0x25, 0x65, 0xA8));
+        var primaryBtnHover = new SolidColorBrush(dark ? Color.FromRgb(0x19, 0x5A, 0xA4) : Color.FromRgb(0x1D, 0x54, 0x8F));
+        var primaryBtnPressed = new SolidColorBrush(dark ? Color.FromRgb(0x14, 0x4A, 0x88) : Color.FromRgb(0x16, 0x44, 0x75));
         var surfaceBg = new SolidColorBrush(dark ? Color.FromArgb(0xF2, 0x1A, 0x24, 0x33) : Color.FromArgb(0xF5, 0xF5, 0xFA, 0xFF));
         var border = new SolidColorBrush(dark ? Color.FromArgb(0x70, 0x7A, 0xB8, 0xFF) : Color.FromArgb(0x80, 0x4E, 0x8F, 0xCE));
         var primaryInk = new SolidColorBrush(dark ? Color.FromRgb(0xF2, 0xF7, 0xFF) : Color.FromRgb(0x16, 0x2A, 0x42));
-        var mutedInk = new SolidColorBrush(dark ? Color.FromRgb(0xB4, 0xC8, 0xDF) : Color.FromRgb(0x46, 0x62, 0x80));
+        var mutedInk = new SolidColorBrush(dark ? Color.FromRgb(0xC2, 0xD4, 0xE8) : Color.FromRgb(0x3A, 0x56, 0x73));
         var secondaryBtnBg = new SolidColorBrush(dark ? Color.FromArgb(0x38, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x20, 0x2F, 0x73, 0xB8));
+        var secondaryBtnHover = new SolidColorBrush(dark ? Color.FromArgb(0x52, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x34, 0x2F, 0x73, 0xB8));
+        var secondaryBtnPressed = new SolidColorBrush(dark ? Color.FromArgb(0x68, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x48, 0x2F, 0x73, 0xB8));
         var secondaryBtnBorder = new SolidColorBrush(dark ? Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x45, 0x2F, 0x73, 0xB8));
 
         ToastSurface.Background = surfaceBg;
         ToastSurface.BorderBrush = border;
+        ToastSurface.Resources["CardInteractiveHoverBrush"] = secondaryBtnHover;
+        ToastSurface.Resources["CardInteractivePressedBrush"] = secondaryBtnPressed;
         BellGlyph.Foreground = accent;
         HeaderText.Foreground = accent;
         PrimaryText.Foreground = primaryInk;
@@ -197,6 +241,8 @@ public partial class TodoReminderToastWindow : Window
         CompleteButton.Background = primaryBtnBg;
         CompleteButton.Foreground = System.Windows.Media.Brushes.White;
         CompleteButton.BorderBrush = primaryBtnBg;
+        CompleteButton.Resources["CardInteractiveHoverBrush"] = primaryBtnHover;
+        CompleteButton.Resources["CardInteractivePressedBrush"] = primaryBtnPressed;
 
         SnoozeButton.Background = secondaryBtnBg;
         SnoozeButton.Foreground = primaryInk;
@@ -258,6 +304,13 @@ public partial class TodoReminderToastWindow : Window
         _autoCloseTimer.Start();
     }
 
+    private void RestartHardLifetimeTimer()
+    {
+        _hardLifetimeTimer.Stop();
+        _hardLifetimeTimer.Interval = TodoReminderRules.MaxHoverDisplayDuration;
+        _hardLifetimeTimer.Start();
+    }
+
     private void Toast_MouseEnter(object sender, System.Windows.Input.MouseEventArgs e) =>
         _autoCloseTimer.Stop();
 
@@ -272,6 +325,7 @@ public partial class TodoReminderToastWindow : Window
     private void OnAutoCloseTick(object? sender, EventArgs e)
     {
         _autoCloseTimer.Stop();
+        _hardLifetimeTimer.Stop();
         if (_actionHandled)
         {
             return;
@@ -290,6 +344,7 @@ public partial class TodoReminderToastWindow : Window
         }
         _actionHandled = true;
         _autoCloseTimer.Stop();
+        _hardLifetimeTimer.Stop();
         var target = _reminders[0];
         Close();
         CompleteRequested?.Invoke(target);
@@ -303,6 +358,7 @@ public partial class TodoReminderToastWindow : Window
         }
         _actionHandled = true;
         _autoCloseTimer.Stop();
+        _hardLifetimeTimer.Stop();
         var snapshot = _reminders;
         Close();
         SnoozeRequested?.Invoke(snapshot);
@@ -316,6 +372,7 @@ public partial class TodoReminderToastWindow : Window
         }
         _actionHandled = true;
         _autoCloseTimer.Stop();
+        _hardLifetimeTimer.Stop();
         var snapshot = _reminders;
         Close();
         Dismissed?.Invoke(snapshot, false);

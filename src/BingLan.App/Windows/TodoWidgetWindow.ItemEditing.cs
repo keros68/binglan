@@ -542,22 +542,13 @@ public partial class TodoWidgetWindow
             timeBox.IsEnabled = timed;
             reminderToggle.IsEnabled = timed;
             soundToggle.IsEnabled = timed && reminderToggle.IsChecked == true;
-            if (!timed)
-            {
-                reminderToggle.IsChecked = false;
-                soundToggle.IsChecked = false;
-            }
-            else if (reminderToggle.IsChecked != true)
-            {
-                soundToggle.IsChecked = false;
-            }
         }
 
         useTime.Checked += (_, _) => SyncReminderControls();
         useTime.Unchecked += (_, _) => SyncReminderControls();
         reminderToggle.Checked += (_, _) =>
         {
-            if (State.DefaultReminderSound && !item.ReminderEnabled)
+            if (State.DefaultReminderSound)
             {
                 soundToggle.IsChecked = true;
             }
@@ -615,17 +606,23 @@ public partial class TodoWidgetWindow
                 };
                 chip.Click += (_, _) =>
                 {
+                    // Recompute relative presets at click time so leaving the popup open never yields stale times.
+                    var (freshTimed, freshDates) = TodoReminderRules.BuildQuickPresets(DateTime.Now);
+                    var livePreset = freshTimed.Concat(freshDates)
+                        .FirstOrDefault(candidate => candidate.Key == captured.Key)
+                        ?? captured;
                     invalidDateInput = false;
                     error.Visibility = Visibility.Collapsed;
-                    datePicker.SelectedDate = captured.Date;
-                    if (captured.Time is { } presetTime)
+                    datePicker.SelectedDate = livePreset.Date;
+                    if (livePreset.Time is { } presetTime)
                     {
+                        var wasReminderOn = reminderToggle.IsChecked == true;
                         useTime.IsChecked = true;
                         timeBox.Text = presetTime.ToString("HH:mm");
-                        if (captured.EnablesReminder)
+                        if (livePreset.EnablesReminder)
                         {
                             reminderToggle.IsChecked = true;
-                            if (State.DefaultReminderSound && !item.ReminderEnabled)
+                            if (!wasReminderOn && State.DefaultReminderSound)
                             {
                                 soundToggle.IsChecked = true;
                             }

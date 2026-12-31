@@ -135,9 +135,31 @@ public static class TodoService
     /// </summary>
     public static void StampCompletion(TodoItemState item)
     {
+        StampCompletion(item, DateTime.Now);
+    }
+
+    public static void StampCompletion(TodoItemState item, DateTime now)
+    {
         if (item.IsCompleted)
         {
-            item.ReminderSnoozeUntil = null;
+            var civilNow = DateTime.SpecifyKind(now, DateTimeKind.Unspecified);
+            if (item.ReminderEnabled && TodoReminderRules.GetOriginalDeadline(item) is { } baseTrigger)
+            {
+                var effectiveTrigger = item.ReminderSnoozeUntil is { } snooze
+                    && DateTime.SpecifyKind(snooze, DateTimeKind.Unspecified) > baseTrigger
+                    ? DateTime.SpecifyKind(snooze, DateTimeKind.Unspecified)
+                    : baseTrigger;
+                if (effectiveTrigger <= civilNow)
+                {
+                    // Acknowledge an already-due trigger so unchecking the item immediately does not re-fire it.
+                    if (item.ReminderAcknowledgedFor is not { } existing
+                        || DateTime.SpecifyKind(existing, DateTimeKind.Unspecified) < effectiveTrigger)
+                    {
+                        item.ReminderAcknowledgedFor = effectiveTrigger;
+                    }
+                    item.ReminderSnoozeUntil = null;
+                }
+            }
             if (item.CompletedDate is null)
             {
                 item.CompletedDate = DateTimeOffset.Now;

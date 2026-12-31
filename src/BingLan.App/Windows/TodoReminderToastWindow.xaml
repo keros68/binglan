@@ -75,8 +75,7 @@
                 <TextBlock x:Name="SecondaryText"
                            Margin="0,4,0,0"
                            FontSize="12"
-                           TextWrapping="Wrap"
-                           Opacity="0.82"/>
+                           TextWrapping="Wrap"/>
             </StackPanel>
 
             <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right">

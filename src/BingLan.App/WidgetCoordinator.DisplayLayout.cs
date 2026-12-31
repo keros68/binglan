@@ -131,10 +131,12 @@ public sealed partial class WidgetCoordinator
         _displayDisconnected = DisplaySession.IsDisconnecting(reason);
         if (_displayDisconnected)
         {
+            DismissTodoReminderToast(acknowledge: false, requeueAsSuppressed: true);
             _displayLayoutGeneration++;
             _displayLayoutDebounceTimer?.Stop();
             return;
         }
+        ReleaseSuppressedTodoReminders();
         OnDisplayLayoutChanged();
     }
 
