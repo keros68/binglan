@@ -6,7 +6,7 @@
 
 **乱桌面，一键变整洁好看。** Windows 11 桌面整理与美化，个人使用免费。
 
-[官方网站与演示](https://binglan.win) · [下载 v1.7.5](https://github.com/keros68/binglan/releases/tag/v1.7.5) · [使用说明](docs/USER-GUIDE.md) · [开发说明](docs/DEVELOPMENT.md) · [English](README_en.md)
+[官方网站与演示](https://binglan.win) · [下载 v1.8.0](https://github.com/keros68/binglan/releases/tag/v1.8.0) · [使用说明](docs/USER-GUIDE.md) · [开发说明](docs/DEVELOPMENT.md) · [English](README_en.md)
 
 </div>
 
@@ -22,10 +22,8 @@
 
 ## 功能
 
-下列功能对应当前开发版。下载版的可用功能请查看随包的「使用说明.md」，部分新功能尚未发布。
-
 - **桌面卡片**：时钟（可显示秒和农历）、天气（彩色昼夜图标）、CPU / 内存 / 网速、可跟随底部 Dock 的音频频谱；时间、天气、性能卡可改成小、标准、大三档格子并选样式；可选外设电量卡片与[计时卡片](docs/USER-GUIDE.md#计时卡片)（倒计时、番茄钟、按天或跨天累计的循环提醒），默认关闭。卡片停留在桌面层，`Win+D` 后仍可见。
-- **待办与便签**：今日列表与 1–5 周农历周历，支持截止提醒、关联文件和未完成跨天保留，可复制周报或按日期范围导出。展开顶栏待办清单，点「＋」可添加今天的待办。
+- **待办与便签**：今日列表与 1–5 周农历周历，支持截止时间和到点提醒（默认关闭）、关联文件和未完成跨天保留，可复制周报或按日期范围导出。展开顶栏待办清单，点「＋」可添加今天的待办。
 - **文件收纳盒**：按类型归类桌面文件和程序，文档可按 Word、Excel、PPT、TXT、PDF 等分别收纳。开启删除原文件后，可按住 Ctrl 逐个点选或按住 Shift 连选，再按 Delete 确认移到回收站。盒子可折叠、贴边隐藏，多个盒子可合成分区或标签页，图片显示缩略图；可实时显示文件夹内容，右键子文件夹选“在盒内打开”逐级浏览；右键可换程序打开文件；可隐藏原生桌面图标。在「未归类」里把文件拖到文件夹中央，等出现“移动到此文件夹”后松手，确认后移动原文件。移动前发现同名项会整批停止，移动过程中才出现同名文件会保留两份并提示新文件名。
 - **Dock 与总览卡**　可固定应用和文件夹、查看运行状态与窗口缩略图，支持智能隐藏。总览卡和「添加到 Dock」也能找到没有开始菜单快捷方式的 Microsoft Store 应用。微信、QQ、TIM、飞书、企业微信和钉钉收进托盘后，点击 Dock 可恢复窗口。多账号时优先打开有提醒的账号，其次是最近使用的账号，无法确定时可手动选择。右键应用图标可选择「启动新实例」，固定的桌面程序还可选择「以管理员身份运行」。右键固定的回收站可选择「清空回收站…」，由 Windows 提示确认。控制中心和小组件默认关闭。控制中心位置可选，支持 WLAN、蓝牙、实时音量、亮度、定时关机和托盘图标。点「编辑」可添加「通知中心」，直接查看 Windows 通知。小组件可显示天气、日期与时间、CPU 和网速。日期可单独显示，也可搭配时间，点击打开月历。Dock 时钟可单独开启「显示秒」。总览卡（`Ctrl+Alt+F`）汇总应用分类、常用文件夹和本机搜索，可选择将图标板常驻桌面。右键应用选择「固定到总览卡」，即可在「已固定」页拖动图标排序。可在「设置 → 冰蓝总览卡 → 默认打开页」选择「已固定」。在「应用」页点击「用途分类」旁的「管理」，可新建、重命名、排序、删除分类或恢复默认分类。右键应用可更改类别。按住 Ctrl 逐个点选或按住 Shift 连选后，可批量更改类别、隐藏或恢复应用。可在「冰蓝总览卡」设置中关闭侧栏的「已隐藏」入口。删除分类后，应用仍可搜索，原文件和快捷方式不受影响。在「我的分组」选中一个分组，点击「添加应用…」可从本机选择绿色软件或应用快捷方式。直接打开分组时，可用的本地入口会先显示，其余项目在扫描完成后补齐。
 - **搜索和文件中转**　总览卡、常驻图标板和顶栏搜索共用应用排序。试试用 `vsc` 找 Visual Studio Code，在总览卡输入 `计时 10` 或 `设置 透明`。拖入「暂存」的文件可批量拖出，退出冰蓝后清空记录。右键文件还能创建关联待办。
@@ -62,7 +60,7 @@
 ## 下载与快速开始
 
 - 打开官网 **[binglan.win](https://binglan.win)** 下载安装版或免安装版。镜像下载较慢时，也可选「夸克网盘下载」。
-- **GitHub Releases**：[v1.7.5 发布页](https://github.com/keros68/binglan/releases/tag/v1.7.5) · [安装版](https://github.com/keros68/binglan/releases/download/v1.7.5/BingLan-Setup-1.7.5.exe) · [免安装版](https://github.com/keros68/binglan/releases/download/v1.7.5/BingLan-1.7.5-portable.zip) · [小安装包](https://github.com/keros68/binglan/releases/download/v1.7.5/BingLan-OnlineSetup-1.7.5.exe) · `SHA256SUMS.txt`
+- **GitHub Releases**：[v1.8.0 发布页](https://github.com/keros68/binglan/releases/tag/v1.8.0) · [安装版](https://github.com/keros68/binglan/releases/download/v1.8.0/BingLan-Setup-1.8.0.exe) · [免安装版](https://github.com/keros68/binglan/releases/download/v1.8.0/BingLan-1.8.0-portable.zip) · [小安装包](https://github.com/keros68/binglan/releases/download/v1.8.0/BingLan-OnlineSetup-1.8.0.exe) · `SHA256SUMS.txt`
 
 1. **安装或解压**：安装版按当前用户安装，无需管理员权限；免安装版解压后运行 `BingLan.exe`。两者均自带 .NET 运行时，尚未加入代码签名，首次运行需按 Windows 提示放行。从 1.2.0 起另有小安装包 `BingLan-OnlineSetup-x.y.z.exe`（不含 .NET 运行时）：电脑缺少 .NET 10 桌面运行库时会从微软下载，并请求一次管理员权限安装。
 2. **首次设置**　点「先体验卡片」可试写待办和便签，离开体验即清空草稿。点「继续选择方案」后，按引导选择桌面方案、卡片材质和天气城市。首次引导保留 Windows 中已有的开机启动选择。没有权限修改时仍可完成引导。可从托盘图标或卡片右键菜单打开设置，在「通用设置 → 常规」重试或重新运行引导。
@@ -85,7 +83,7 @@
 ```powershell
 dotnet build .\BingLan.slnx -c Release
 dotnet run --project .\tests\BingLan.SmokeTests\BingLan.SmokeTests.csproj -c Release
-pwsh -NoProfile -File .\installer\build.ps1 -Version 1.7.5
+pwsh -NoProfile -File .\installer\build.ps1 -Version 1.8.0
 ```
 
 架构说明与测试命令见 [开发说明](docs/DEVELOPMENT.md)，打包选项见 [安装包说明](docs/INSTALLER.md)。
