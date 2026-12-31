@@ -70,7 +70,8 @@ internal static class TodoReminderToastTests
         try
         {
             var quick = Descendants<Button>(window).Single(x => x.Name == "DeadlineQuickButton" && ReferenceEquals(x.DataContext, item));
-            Check(quick.IsVisible && quick.Opacity == 0 && Grid.GetColumn(quick) == 1,
+            var host = (Border)quick.Parent;
+            Check(quick.IsVisible && host.Opacity == 0 && Grid.GetColumn(host) == 1,
                 "日期按钮应始终占位在正文列上方，悬停时只改变透明度");
 
             window.OpenDeadlineEditor(item);

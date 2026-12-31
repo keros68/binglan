@@ -781,45 +781,25 @@
                                         </TextBlock.Style>
                                     </TextBlock>
                                     <!-- Sits over the text on hover or focus, so the row never reflows. -->
-                                    <Button x:Name="DeadlineQuickButton"
-                                            Grid.Column="1"
+                                    <Border Grid.Column="1"
                                             HorizontalAlignment="Right"
-                                            AutomationProperties.Name="设置日期与提醒"
-                                            Width="26"
-                                            Height="26"
-                                            Margin="0,-2,0,-2"
-                                            Padding="0"
                                             VerticalAlignment="Center"
-                                            Background="{DynamicResource CardPopupSurfaceBrush}"
-                                            BorderThickness="0"
-                                            FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
-                                            FontSize="12"
-                                            Foreground="{DynamicResource CardPopupMutedTextBrush}"
-                                            Click="SetTargetDate_Click">
-                                        <Button.Style>
-                                            <Style TargetType="Button">
-                                                <Setter Property="Content" Value="&#xE787;"/>
-                                                <Setter Property="ToolTip" Value="设置日期与提醒"/>
+                                            Margin="0,-2,0,-2"
+                                            CornerRadius="{StaticResource CardRadius.Control}"
+                                            Background="{DynamicResource CardPopupSurfaceBrush}">
+                                        <Border.Style>
+                                            <Style TargetType="Border">
                                                 <Setter Property="Opacity" Value="0"/>
                                                 <Style.Triggers>
                                                     <DataTrigger Binding="{Binding IsMouseOver, ElementName=TodoRowBorder}" Value="True">
-                                                        <Setter Property="Opacity" Value="0.92"/>
+                                                        <Setter Property="Opacity" Value="0.94"/>
                                                     </DataTrigger>
                                                     <!-- Never cover the end of the line while it is being typed. -->
                                                     <DataTrigger Binding="{Binding IsKeyboardFocusWithin, ElementName=TodoRowText}" Value="True">
                                                         <Setter Property="Opacity" Value="0"/>
                                                         <Setter Property="IsHitTestVisible" Value="False"/>
                                                     </DataTrigger>
-                                                    <DataTrigger Binding="{Binding HasDeadline}" Value="True">
-                                                        <Setter Property="ToolTip" Value="{Binding DeadlineDescription}"/>
-                                                    </DataTrigger>
-                                                    <DataTrigger Binding="{Binding HasActiveReminder}" Value="True">
-                                                        <Setter Property="Content" Value="&#xEA8F;"/>
-                                                    </DataTrigger>
-                                                    <Trigger Property="IsKeyboardFocused" Value="True">
-                                                        <Setter Property="Opacity" Value="1"/>
-                                                    </Trigger>
-                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                    <Trigger Property="IsKeyboardFocusWithin" Value="True">
                                                         <Setter Property="Opacity" Value="1"/>
                                                     </Trigger>
                                                     <DataTrigger Binding="{Binding Kind}" Value="Event">
@@ -834,8 +814,34 @@
                                                     </MultiDataTrigger>
                                                 </Style.Triggers>
                                             </Style>
-                                        </Button.Style>
-                                    </Button>
+                                        </Border.Style>
+                                        <Button x:Name="DeadlineQuickButton"
+                                                AutomationProperties.Name="设置日期与提醒"
+                                                Width="26"
+                                                Height="26"
+                                                Padding="0"
+                                                Background="Transparent"
+                                                BorderThickness="0"
+                                                FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                                FontSize="12"
+                                                Foreground="{DynamicResource CardPopupMutedTextBrush}"
+                                                Click="SetTargetDate_Click">
+                                            <Button.Style>
+                                                <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                                    <Setter Property="Content" Value="&#xE787;"/>
+                                                    <Setter Property="ToolTip" Value="设置日期与提醒"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding HasDeadline}" Value="True">
+                                                            <Setter Property="ToolTip" Value="{Binding DeadlineDescription}"/>
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding HasActiveReminder}" Value="True">
+                                                            <Setter Property="Content" Value="&#xEA8F;"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Button.Style>
+                                        </Button>
+                                    </Border>
                                     <!-- The negative margin gives a 32 DIP target without making the row taller. -->
                                     <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
                                         <TextBlock Style="{StaticResource PersistentPinBadge}"
