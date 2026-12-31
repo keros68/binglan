@@ -219,7 +219,15 @@ public partial class FocusWidgetWindow : WidgetWindowBase
         _alertActive = alertActive;
         _startPrompt = startPrompt;
         _alertStartedAt = alertStartedAt;
-        UpdateFocusView(now);
+        if (IsVisible) UpdateFocusView(now);
+    }
+
+    internal void SuspendAlertVisual()
+    {
+        // The coordinator keeps the alert and its original start time. A layout or
+        // appearance change while the display is off must not restart the animation.
+        _alertActive = false;
+        StopBreathing(clearStaticGlow: true);
     }
 
     private void OnWindowLoaded(object sender, RoutedEventArgs e)

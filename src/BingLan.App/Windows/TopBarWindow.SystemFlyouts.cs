@@ -170,13 +170,6 @@ public partial class TopBarWindow
         TryCloseOnOutsideClick(_networkFlyout, cursor);
     }
 
-    private TopBarModuleKind? ResolveSystemFlyoutOwner(Popup flyout) =>
-        flyout == _volumeFlyout ? TopBarModuleKind.Volume
-        : flyout == _batteryFlyout ? TopBarModuleKind.Battery
-        : flyout == _powerFlyout ? TopBarModuleKind.Power
-        : flyout == _networkFlyout ? TopBarModuleKind.Network
-        : null;
-
     private sealed record SystemFlyoutLook(
         TopBarFlyoutPalette Palette,
         Color GlassTint,

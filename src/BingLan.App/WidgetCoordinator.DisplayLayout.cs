@@ -144,10 +144,7 @@ public sealed partial class WidgetCoordinator
         {
             _desktopIconsWatcher.Rebind();
         }
-        _fullScreenWatcher.SetPaused(locked);
-        _dock.SetSessionLocked(locked);
-        _topBar.SetSessionLocked(locked);
-        UpdateSamplingMode();
+        ApplyDisplayDemand();
     }
 
     // Cards go back to where they last sat on the arrangement now in use; an arrangement

@@ -133,6 +133,7 @@ public partial class IceBlueDockWindow
             ItemPanel.Children.Add(trailing = BuildDivider());
         }
         AddInfoWidgets();
+        UpdatePerformanceDemand();
         if (commands.Clock)
         {
             ItemPanel.Children.Add(BuildClockWidget());

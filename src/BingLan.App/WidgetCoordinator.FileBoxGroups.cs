@@ -341,6 +341,14 @@ public sealed partial class WidgetCoordinator
         }
         occluders.AddRange(todos.Select(todo => (todo.Entry.Bounds, (WidgetWindowBase)todo.Window)));
 
+        var demandChanged = false;
+        void ApplyOcclusion(WidgetWindowBase card, bool covered)
+        {
+            if (card.IsOccludedByExpandedBox == covered) return;
+            card.SetOccludedByExpandedBox(covered);
+            demandChanged |= card is InformationWidgetWindow;
+        }
+
         foreach (var window in _windows)
         {
             if (window is FileBoxWindow || !window.CanBeOccludedByExpandedBox)
@@ -356,7 +364,7 @@ public sealed partial class WidgetCoordinator
                 || targetRect.Right <= targetRect.Left
                 || targetRect.Bottom <= targetRect.Top)
             {
-                window.SetOccludedByExpandedBox(false);
+                ApplyOcclusion(window, false);
                 continue;
             }
 
@@ -368,8 +376,9 @@ public sealed partial class WidgetCoordinator
                     target,
                     dpi.DpiScaleX,
                     dpi.DpiScaleY));
-            window.SetOccludedByExpandedBox(covered);
+            ApplyOcclusion(window, covered);
         }
+        if (demandChanged) UpdateSamplingMode();
     }
 
     private void OnFileBoxDragMoveEvaluated(FileBoxWindow dragged, PixelRect bounds, bool altHeld)

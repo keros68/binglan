@@ -19,7 +19,6 @@ public partial class InformationWidgetWindow
     private TimeTileView? _timeTile;
     private PerformanceTileView? _performanceTile;
     private WeatherTileView? _weatherTile;
-    private PerformanceSnapshot? _lastPerformance;
     private WeatherSnapshot? _lastWeather;
 
     /// <summary>Counts of to-dos per day for the calendar tiles; the coordinator supplies it.</summary>
@@ -94,7 +93,7 @@ public partial class InformationWidgetWindow
                     _weatherTile = null;
                     _performanceTile ??= new PerformanceTileView();
                     _performanceTile.Configure(tile, component.TileStyle, primary, secondary, accent, lightAccent, shadow);
-                    if (_lastPerformance is { } sample)
+                    if (_performance?.Latest is { } sample)
                     {
                         _performanceTile.Update(sample);
                     }
@@ -158,12 +157,6 @@ public partial class InformationWidgetWindow
         Grid.SetRowSpan(PerformanceCard, 1);
     }
 
-    private void OnTilePerformance(PerformanceSnapshot snapshot)
-    {
-        _lastPerformance = snapshot;
-        _performanceTile?.Update(snapshot);
-    }
-
     private void OnTileWeather(WeatherSnapshot snapshot)
     {
         _lastWeather = snapshot;
@@ -209,6 +202,7 @@ public partial class InformationWidgetWindow
         TileHost.Content = null;
         TileHost.ClearValue(FrameworkElement.LayoutTransformProperty);
         _timeTile = null;
+        if (_performanceTile is not null && _performance?.Latest is { } sample) UpdateClassicPerformance(sample);
         _performanceTile = null;
         _weatherTile = null;
     }

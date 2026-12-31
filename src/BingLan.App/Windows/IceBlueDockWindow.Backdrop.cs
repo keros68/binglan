@@ -71,16 +71,19 @@ public partial class IceBlueDockWindow
             return;
         }
         _sessionLocked = locked;
+        UpdatePerformanceDemand();
         _appBar?.SetSessionLocked(locked);
         _watcher.SetPaused(locked);
         if (locked)
         {
             _windowPreview.Close();
+            _clockTimer?.Stop();
             _backdropTimer.Stop();
             _foregroundTimer.Stop();
             return;
         }
         _foregroundTimer.Start();
+        if (_minuteWidgets && IsVisible) OnClockTick(this, EventArgs.Empty);
         UpdateBackdropSampling(immediate: true);
         UpdateForForeground();
     }

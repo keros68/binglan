@@ -36,8 +36,10 @@ internal enum UiActivity
 /// </summary>
 internal static class UiDiagnostics
 {
+    internal const string WatchThreadName = "冰蓝界面卡顿监测";
     private const long StallThresholdMs = 2000;
     private const int ProbeIntervalMs = 500;
+    private const int SuspendedProbeIntervalMs = 2000;
     private const long SleepJumpThresholdMs = 3000;
     private const long SpanThresholdMs = 150;
     private const long WindowMs = 10_000;
@@ -66,6 +68,8 @@ internal static class UiDiagnostics
     private static bool _hooksAttached;
     private static int _powerEventsAttached;
     private static int _powerResetPending;
+    private static readonly object ProbeGate = new();
+    private static volatile bool _displaySuspended;
     private static volatile bool _stopping;
     private static readonly Action RecordProbeAnswer = () => Volatile.Write(ref _answeredAt, NowMilliseconds());
 
@@ -149,14 +153,29 @@ internal static class UiDiagnostics
         _thread = new Thread(() => Watch(dispatcher))
         {
             IsBackground = true,
-            Name = "冰蓝界面卡顿监测"
+            Name = WatchThreadName
         };
         _thread.Start();
     }
 
+    // Keep a low-rate probe even when locked. A stalled UI cannot deliver the wake event.
+    internal static void SetDisplaySuspended(bool suspended)
+    {
+        lock (ProbeGate)
+        {
+            if (_displaySuspended == suspended) return;
+            _displaySuspended = suspended;
+            if (!suspended) Monitor.Pulse(ProbeGate);
+        }
+    }
+
     internal static void Stop()
     {
-        _stopping = true;
+        lock (ProbeGate)
+        {
+            _stopping = true;
+            Monitor.Pulse(ProbeGate);
+        }
         DetachPowerModeEvents();
     }
 
@@ -281,7 +300,18 @@ internal static class UiDiagnostics
 
         while (!_stopping && !dispatcher.HasShutdownStarted)
         {
-            Thread.Sleep(ProbeIntervalMs);
+            if (_displaySuspended)
+            {
+                lock (ProbeGate)
+                {
+                    if (_displaySuspended && !_stopping) Monitor.Wait(ProbeGate, SuspendedProbeIntervalMs);
+                }
+            }
+            else
+            {
+                Thread.Sleep(ProbeIntervalMs);
+            }
+            if (_stopping || dispatcher.HasShutdownStarted) return;
             var now = NowMilliseconds();
             var powerReset = Interlocked.Exchange(ref _powerResetPending, 0) != 0;
             if (powerReset || detector.HandleClockJump(lastLoopTick, now, SleepJumpThresholdMs))

@@ -664,6 +664,79 @@ internal static class TopBarWindowTests
         Assert(!host.HasWindow && !host.IsCloseDeferred, "任务栏恢复成功后按新方案关闭顶栏");
     }
 
+    internal static void SearchIndexRefreshPreservesSelection()
+    {
+        var look = TopBarSearchLook.FromPalette(TopBarSearchLookRules.ResolveForTopBar(new DesktopStyleState(), BarState()));
+        var popup = new TopBarSearchWindow(look, TopBarSearchRowRules.BingEngine, 360, 80, null, everythingEnabled: false,
+            openEntry: (_, _) => throw new InvalidOperationException("换序后不应启动任何应用"));
+        try
+        {
+            const BindingFlags fields = BindingFlags.NonPublic | BindingFlags.Instance;
+            var type = typeof(TopBarSearchWindow);
+            var list = (ListBox)type.GetField("_list", fields)!.GetValue(popup)!;
+            var rows = (List<TopBarSearchRow>)type.GetField("_rows", fields)!.GetValue(popup)!;
+            var present = type.GetMethod("PresentResults", fields)!
+                .CreateDelegate<Action<IReadOnlyList<TopBarSearchCandidate>, string, int, bool, LocalFileSearchDiagnostics?>>(popup);
+            var first = new TopBarSearchCandidate(TopBarSearchItemKind.App, "Code", "code.exe", @"C:\Apps\code.exe");
+            var second = first with { };
+            var entries = (Dictionary<TopBarSearchCandidate, LauncherPanelEntry>)type.GetField("_entryLookup", fields)!.GetValue(popup)!;
+            entries.Add(first, new(first, "A"));
+            entries.Add(second, new(second, "B"));
+            var source = new LocalFileSearchDiagnostics(true, EverythingSearchStatus.Available, true, false, true);
+
+            popup.ShowActivated = false;
+            popup.Show();
+            ((TextBox)type.GetField("_input", fields)!.GetValue(popup)!).Text = "co";
+            ((DispatcherTimer)type.GetField("_debounce", fields)!.GetValue(popup)!).Stop();
+            var version = (int)type.GetField("_version", fields)!.GetValue(popup)!;
+            present([first, second], "co", version, true, null);
+            popup.UpdateLayout();
+            list.SelectedIndex = 1;
+            var selected = list.SelectedItem;
+            present([first, second], "co", version, true, source);
+            Assert(ReferenceEquals(list.SelectedItem, selected) && list.SelectedIndex == 1
+                && Equals(type.GetField("_lastDiagnostics", fields)!.GetValue(popup), source),
+                "索引未改变可见结果时只更新来源提示，保留原控件和选择");
+
+            var target = (ListBoxItem)list.Items[0];
+            void Point(RoutedEvent phase) => target.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left)
+                { RoutedEvent = phase });
+            Point(Mouse.PreviewMouseDownEvent);
+            Assert(ReferenceEquals(type.GetField("_pressedRow", fields)!.GetValue(popup), rows[0]), "按下时记住目标行");
+            present([second, first], "co", version, true, source);
+            Assert(ReferenceEquals(list.Items[0], target), "索引更新应复用已有控件");
+            Point(Mouse.PreviewMouseUpEvent);
+            Assert(!popup.IsOpeningResult && type.GetField("_pressedRow", fields)!.GetValue(popup) is null,
+                "按下和松开之间换序不能误启动另一个目标");
+            Assert(list.SelectedIndex == 0 && ReferenceEquals(rows[0].Local, second) && ReferenceEquals(rows[1].Local, first),
+                "同名同路径的快捷方式换序后，回车仍应指向选中的那组启动参数");
+            list.SelectedIndex = 1;
+            present([second, first], "co", ++version, true, null);
+            Assert(list.SelectedIndex == 0, "新的查询不应沿用上次选择");
+            var many = Enumerable.Range(0, 24).Select(i => first with { DisplayName = $"Code {i}" }).ToList();
+            void Layout()
+            {
+                popup.Dispatcher.Invoke(static () => { }, DispatcherPriority.ContextIdle);
+                popup.UpdateLayout();
+            }
+            present(many, "c", ++version, true, null);
+            Layout();
+            list.SelectedIndex = many.Count - 1;
+            list.ScrollIntoView(list.SelectedItem);
+            Layout();
+            present(many.Take(8).ToArray(), "co", ++version, true, source);
+            Layout();
+            var top = (ListBoxItem)list.SelectedItem;
+            Assert(list.SelectedIndex == 0 && top.TranslatePoint(default, list).Y >= 0 && top.IsVisible,
+                "从列表底部缩小搜索范围后应能看到回车将打开的第一项");
+
+            present([], "https://example.org", ++version, false, null);
+            Assert(rows is [{ Kind: TopBarSearchRowKind.Browser }] && list.Items.Count == 1,
+                "无本地命中时仍应显示直接网址入口");
+        }
+        finally { popup.Close(); }
+    }
+
     internal static void SearchPopupIgnoresStaleDeactivation(Action pump)
     {
         var previousForeground = GetForegroundWindow();
@@ -2359,9 +2432,137 @@ internal static class TopBarWindowTests
         return condition();
     }
 
+    internal static void PerformanceProjection(Action<Window> show, Action pump)
+    {
+        using var sampler = new ScriptedSamplingService();
+        var state = BarState();
+        state.VisibilityMode = TopBarVisibilityMode.SmartHide;
+        state.Modules.Performance = true;
+        state.Modules.Weather = true;
+        state.Modules.TodoSummary = true;
+        var environment = new FakeEnvironment { Todos = 1 };
+        var bar = new TopBarWindow(state, new DesktopStyleState(), environment, sampler);
+        try
+        {
+            show(bar);
+            var performance = ButtonByName(bar, "性能模块");
+            var reads = environment.TodoReads;
+            var weather = environment.WeatherRefreshes;
+            var posted = 0;
+            void CountUpdates(object? sender, System.Windows.Threading.DispatcherHookEventArgs e)
+            {
+                if (bar.Dispatcher.CheckAccess()) posted++;
+            }
+            bar.Dispatcher.Hooks.OperationPosted += CountUpdates;
+            try
+            {
+                for (var i = 0; i < 10; i++)
+                    sampler.Emit(new PerformanceSnapshot(i, 40, i == 9 ? 1024 * 1024 * 2 : 0, 0, DateTimeOffset.Now));
+            }
+            finally { bar.Dispatcher.Hooks.OperationPosted -= CountUpdates; }
+            Assert(posted == 1, "已有待绘制的性能读数时，同一轮只应调度一次");
+            pump();
+            Assert(TextOf(performance).Contains("MB/s"), "共享采样更新可见性能模块");
+            Assert(reads == environment.TodoReads && weather == environment.WeatherRefreshes,
+                "性能读数不应连带刷新待办和天气");
+            bar.SetSessionLocked(true);
+            var previous = TextOf(performance);
+            sampler.Emit(new PerformanceSnapshot(0, 0, 0, 0, DateTimeOffset.Now));
+            pump();
+            Assert(previous == TextOf(performance), "息屏时仅记录最新读数");
+            bar.SetSessionLocked(false);
+            Assert(!TextOf(performance).Contains("MB/s"), "亮屏后补上最新读数");
+            bar.Hide();
+            var ambient = typeof(TopBarWindow).GetMethod("OnAmbientTick", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            weather = environment.WeatherRefreshes;
+            ambient.Invoke(bar, null);
+            Assert(environment.WeatherRefreshes == weather, "所有顶栏隐藏时应暂停天气检查");
+            environment.HasVisiblePeer = true;
+            ambient.Invoke(bar, null);
+            Assert(environment.WeatherRefreshes == weather + 1, "次屏仍可见时主屏应继续提供共享数据");
+            sampler.Emit(new PerformanceSnapshot(17, 40, 1024 * 1024 * 2, 0, DateTimeOffset.Now));
+            pump();
+            Assert(!TextOf(performance).Contains("MB/s"), "隐藏时不绘制性能模块");
+            bar.Show();
+            pump();
+            Assert(TextOf(performance).Contains("MB/s"), "顶栏再次可见时应立即补上隐藏期间的新读数");
+        }
+        finally
+        {
+            bar.Close();
+            pump();
+        }
+    }
+
+    internal static void ActivityClock(Action<Window> show, Action pump)
+    {
+        var original = UiText.Culture;
+        var system = System.Globalization.CultureInfo.CurrentUICulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = new("en-US");
+            Assert(UiText.Get("ActivityClock") == "动态信息岛", "界面尚未全部翻译时，英文系统也应统一显示中文");
+            foreach (var culture in new[] { "zh-CN", "en-US", "ja-JP" })
+            {
+                UiText.Culture = new(culture);
+                Assert(UiText.Get("ActivityClock") == (culture == "en-US" ? "Live status" : "动态信息岛"),
+                    "英文卫星资源和未翻译语言的中文回退均应可用");
+                using var sampler = new WindowsPerformanceSamplingService();
+                var state = BarState();
+                state.VisibilityMode = TopBarVisibilityMode.SmartHide;
+                state.ClockStyle = TopBarClockStyle.Activity;
+                state.Modules.TodoSummary = false;
+                var environment = new FakeEnvironment { Todos = 2 };
+                var bar = new TopBarWindow(state, new DesktopStyleState(), environment, sampler);
+                try
+                {
+                    show(bar);
+                    bar.RefreshTodoSummary();
+                    var badge = ButtonByName(bar, UiText.Format("ActivityTodos", 2));
+                    var calendar = ButtonByName(bar, UiText.Get("Calendar"));
+                    bar.UpdateLayout();
+                    var width = badge.ActualWidth;
+                    var left = calendar.TranslatePoint(new Point(0, 0), bar).X;
+                    Assert(width > 0, "应有可见且独立的状态按钮");
+                    environment.ActiveTimer = new FocusAssistantState
+                    {
+                        CountdownRunning = true, CountdownEndsAt = DateTimeOffset.Now.AddHours(20)
+                    };
+                    bar.RefreshClock();
+                    bar.UpdateLayout();
+                    Assert(AutomationProperties.GetName(badge).StartsWith(
+                        UiText.Format("ActivityCountdown", ""), StringComparison.Ordinal)
+                        && badge.ActualWidth == width && calendar.TranslatePoint(new Point(0, 0), bar).X == left,
+                        "从待办切到计时，月历入口和相邻模块不得移位");
+                    Invoke(badge);
+                    pump();
+                    Assert(environment.ComponentRequested == DesktopComponentKind.FocusAssistant,
+                        "点击计时应直接到计时助手");
+                    environment.QuietMode = true;
+                    bar.RefreshClock();
+                    Assert(AutomationProperties.GetName(badge) == DateTime.Now.ToString(
+                        UiText.Get("ActivityDate"), UiText.Culture),
+                        "免打扰期间应只见日期和时钟");
+                }
+                finally
+                {
+                    bar.Close();
+                    pump();
+                }
+            }
+        }
+        finally
+        {
+            UiText.Culture = original;
+            System.Globalization.CultureInfo.CurrentUICulture = system;
+        }
+    }
+
     internal sealed class FakeEnvironment : ITopBarEnvironment
     {
         internal int Todos { get; set; }
+        public FocusAssistantState? ActiveTimer { get; set; }
+        public bool QuietMode { get; set; }
         internal WeatherSnapshot? Weather { get; set; }
         internal TopBarTodoList? TodoList { get; set; }
         internal List<string> AddedTodos { get; } = [];
@@ -2387,11 +2588,17 @@ internal static class TopBarWindowTests
 
         public WeatherSnapshot? ReadWeather() => Weather;
 
-        public void RefreshWeatherIfDue()
-        {
-        }
+        internal int WeatherRefreshes { get; private set; }
+        internal int TodoReads { get; private set; }
+        public bool HasVisiblePeer { get; set; }
 
-        public int CountIncompleteTodos() => Todos;
+        public void RefreshWeatherIfDue() => WeatherRefreshes++;
+
+        public int CountIncompleteTodos()
+        {
+            TodoReads++;
+            return Todos;
+        }
 
         public TopBarTodoList? ReadTodoList() => TodoList;
 
@@ -2583,7 +2790,7 @@ internal static class TopBarWindowTests
     }
 
     /// <summary>A sampling service the test drives by hand, for deterministic ticks.</summary>
-    private sealed class ScriptedSamplingService : IPerformanceSamplingService
+    internal sealed class ScriptedSamplingService : IPerformanceSamplingService
     {
         public event Action<PerformanceSnapshot>? Sampled;
 

@@ -145,6 +145,7 @@ public sealed partial class WidgetCoordinator
         RunTeardownStep("WidgetCoordinator.Dispose", "DesktopSurfaceWatcher", _desktopSurfaceWatcher.Dispose);
         RunTeardownStep("WidgetCoordinator.Dispose", "DesktopIconsWatcher", _desktopIconsWatcher.Dispose);
         RunTeardownStep("WidgetCoordinator.Dispose", "DesktopDoubleClick", StopDesktopDoubleClickWatcher);
+        RunTeardownStep("WidgetCoordinator.Dispose", "PowerMonitor", () => _powerMonitor?.Dispose());
         RunTeardownStep("WidgetCoordinator.Dispose", "Hotkeys", _hotkeys.Dispose);
         RunTeardownStep("WidgetCoordinator.Dispose", "MappingWatcher", _mappingWatcher.Dispose);
         RunTeardownStep("WidgetCoordinator.Dispose", "FolderViewWatcher", _folderViewWatcher.Dispose);
@@ -317,6 +318,7 @@ public sealed partial class WidgetCoordinator
             RunTeardownStep("WidgetCoordinator.ExitAsync", "Peek", _peek.Dispose);
             RunTeardownStep("WidgetCoordinator.ExitAsync", "DesktopIconsWatcher", _desktopIconsWatcher.Dispose);
             RunTeardownStep("WidgetCoordinator.ExitAsync", "DesktopDoubleClick", StopDesktopDoubleClickWatcher);
+            RunTeardownStep("WidgetCoordinator.ExitAsync", "PowerMonitor", () => _powerMonitor?.Dispose());
             RunTeardownStep("WidgetCoordinator.ExitAsync", "Hotkeys", _hotkeys.Dispose);
             RunTeardownStep("WidgetCoordinator.ExitAsync", "MappingWatcher", _mappingWatcher.Dispose);
             RunTeardownStep("WidgetCoordinator.ExitAsync", "FolderViewWatcher", _folderViewWatcher.Dispose);

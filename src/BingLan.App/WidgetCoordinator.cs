@@ -243,6 +243,8 @@ public sealed partial class WidgetCoordinator : IDisposable
                 "顶端信息条",
                 message,
                 TrayTipKind.Info));
+        _dock.SamplingDemandChanged += UpdateSamplingMode;
+        _topBar.SamplingDemandChanged += UpdateSamplingMode;
         _topBar.ShellRecovered += _desktopSurfaceWatcher.ScheduleCheck;
         _topBar.ShellRecovered += _desktopIconsWatcher.Rebind;
         _topBar.ShellRecovered += RetryInitialTaskbarRecovery;
@@ -277,6 +279,7 @@ public sealed partial class WidgetCoordinator : IDisposable
         _cleanDesktop = new CleanDesktopAdapter(
             CleanDesktopCheckpointPath(_store.DataDirectory),
             disableShellMutations: interactiveQa);
+        InitializePowerMonitoring();
         _cleanDesktop.TakenOver += () =>
         {
             SetCleanDesktopPreference(false);
@@ -306,33 +309,52 @@ public sealed partial class WidgetCoordinator : IDisposable
 
     private void UpdateSamplingMode()
     {
-        foreach (var window in _windows.OfType<InformationWidgetWindow>())
+        if (_isExiting || _exitRequested) return;
+        var displaySuspended = IsDisplaySuspended;
+        var saving = _powerMonitor?.EnergySaving == true;
+        var hasPerformanceCard = false;
+        var hasVisiblePerformanceCard = false;
+        var coveredMonitor = _fullScreenWatcher.OpaqueFullScreenMonitorHandle;
+        foreach (var card in _windows)
         {
-            window.SetAudioSpectrumSuspended(ShouldSuspendAudioSpectrum(window));
+            if (card is not InformationWidgetWindow window) continue;
+            var suspended = displaySuspended || _desktopHidden || window.IsOccludedByExpandedBox;
+            if (window.ComponentKind == DesktopComponentKind.AudioVisualizer)
+            {
+                window.SetAudioSpectrumSuspended(suspended || ShouldSuspendAudioSpectrum(window));
+                continue;
+            }
+            // Do not resolve each card's monitor when no opaque full-screen window covers one.
+            suspended |= coveredMonitor != 0 && window.IsVisible && window.WindowHandle != 0
+                && DockNativeMethods.MonitorFromWindow(window.WindowHandle, DockNativeMethods.MonitorDefaultToNearest) == coveredMonitor;
+            window.SetRuntimeSuspended(suspended);
+            // Settings and the tray retain hidden windows for reuse. Unlike an occluded
+            // card, an explicitly hidden one needs no baseline at all.
+            if (!_desktopHidden && window.IsVisible && window.ComponentKind is null or DesktopComponentKind.Performance)
+            {
+                hasPerformanceCard = true;
+                hasVisiblePerformanceCard |= !suspended;
+            }
         }
-
-        var hasVisiblePerformanceCard = !_desktopHidden
-            && !_sessionLocked
-            && _windows.OfType<InformationWidgetWindow>().Any(window =>
-                window.IsVisible
-                && window.ComponentKind is null or DesktopComponentKind.Performance);
+        if (displaySuspended)
+        {
+            _performanceSampler.Stop();
+            return;
+        }
         var hasTopBarPerformance = _topBar.HasWindow
-            && !_sessionLocked
             && !IsManualGameMode
             && TopBarRules.IsModuleOn(_state.TopBar.Modules, TopBarModuleKind.Performance);
         var hasDockPerformance = _dock.HasWindows
-            && !_sessionLocked
             && !IsManualGameMode
             && BingLan.Core.Dock.DockWidgetRules.NeedsPerformance(_state.Dock);
-        if (hasVisiblePerformanceCard || hasTopBarPerformance || hasDockPerformance)
+        if (hasPerformanceCard || hasTopBarPerformance || hasDockPerformance)
         {
-            if (!_performanceSampler.IsRunning)
-            {
-                _performanceSampler.Start();
-            }
+            var hasVisibleConsumer = hasVisiblePerformanceCard
+                || (hasTopBarPerformance && _topBar.HasVisibleWindow)
+                || (hasDockPerformance && _dock.HasVisiblePerformance);
             _performanceSampler.SetMode(PerformanceSamplingRules.ResolveMode(
-                _fullScreenWatcher.IsFullScreenInFront || IsGameModeActive,
-                false));
+                IsGameModeActive, !hasVisibleConsumer, saving && !_dock.HasOpenPerformanceDetails));
+            if (!_performanceSampler.IsRunning) _performanceSampler.Start();
             return;
         }
         _performanceSampler.Stop();
@@ -354,7 +376,7 @@ public sealed partial class WidgetCoordinator : IDisposable
         {
             return false;
         }
-        if (_sessionLocked)
+        if (_sessionLocked || _powerMonitor is { DisplayOff: true } or { EnergySaving: true })
         {
             return true;
         }

@@ -12,6 +12,66 @@ using BingLan.Core.Models;
 /// </summary>
 internal static class DockMorphAnimatorTests
 {
+    internal static void AnchoredPanel(Action<Window> show, Action<Func<bool>, string> until)
+    {
+        var button = new Button { Width = 48, Height = 48, Content = "开关" };
+        var host = new Window
+        {
+            WindowStyle = WindowStyle.None, ShowInTaskbar = false, ShowActivated = false,
+            WindowStartupLocation = WindowStartupLocation.CenterScreen, Width = 360, Height = 90, Content = button
+        };
+        var previous = IceBlueDockWindow.Motion;
+        show(host);
+        try
+        {
+            foreach (var (motion, pointer) in new[] { (MotionLevel.Standard, true), (MotionLevel.Reduced, true),
+                (MotionLevel.Off, true), (MotionLevel.Standard, false) })
+            {
+                IceBlueDockWindow.Motion = motion;
+                var popup = new NonActivatingPopupMenu(button, System.Windows.Controls.Primitives.PlacementMode.Top);
+                var content = new Border { Width = 300, Height = 160, Background = Brushes.CornflowerBlue };
+                popup.AddContent(content, 400);
+                popup.AttachToggle(() => button, pointer);
+                var closed = 0;
+                popup.Closed += (_, _) => closed++;
+                try
+                {
+                    popup.IsOpen = true;
+                    until(() => content.IsLoaded, "控制中心未加载");
+                    var card = (Border)typeof(NonActivatingPopupMenu).GetField("_card",
+                        System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(popup)!;
+                    if (motion == MotionLevel.Standard && pointer && SystemParameters.MenuAnimation
+                        && CardMotionAnimator.AreSystemAnimationsEnabled() && !SystemParameters.HighContrast)
+                    {
+                        if (card.RenderTransform is not ScaleTransform scale)
+                            throw new InvalidOperationException("指针展开未使用同一套 Dock 形变");
+                        until(() => !scale.HasAnimatedProperties, "展开后动画未释放");
+                        var point = card.PointFromScreen(button.PointToScreen(new Point(24, 24)));
+                        if (Math.Abs(scale.CenterX - Math.Clamp(point.X, 0, card.ActualWidth)) > 1
+                            || Math.Abs(scale.CenterY - Math.Clamp(point.Y, 0, card.ActualHeight)) > 1)
+                            throw new InvalidOperationException("弹层缩放原点偏离实际触发按钮");
+                        popup.ToggleFromButton(true);
+                        if (card.IsHitTestVisible) throw new InvalidOperationException("收回期间不应误点磁贴");
+                        popup.ToggleFromButton(true);
+                        until(() => !scale.HasAnimatedProperties, "快速反向展开后动画未停止");
+                        if (!popup.IsOpen || !card.IsHitTestVisible || card.Opacity != 1 || closed != 0)
+                            throw new InvalidOperationException("过期的关闭回调不应关闭刚展开的控制中心");
+                    }
+                    else if (card.RenderTransform is ScaleTransform || card.HasAnimatedProperties)
+                        throw new InvalidOperationException("键盘、节能或减少动画时不应创建动画时钟");
+                    popup.ToggleFromButton(pointer);
+                    until(() => closed == 1 && !popup.IsOpen, "控制中心应只关闭一次");
+                }
+                finally { popup.IsOpen = false; }
+            }
+        }
+        finally
+        {
+            IceBlueDockWindow.Motion = previous;
+            host.Close();
+        }
+    }
+
     internal static void Run(Action<Window> show, Action pump, Action<Func<bool>, string> pumpUntil)
     {
         var surface = new Border { Width = 400, Height = 80, Background = Brushes.CornflowerBlue };
@@ -59,7 +119,10 @@ internal static class DockMorphAnimatorTests
 
             // 打断：收起进行中直接反向展开，被替换的收起不得触发完成事件。
             animator.BeginCollapse(new Point(430, 62), MotionLevel.Standard);
-            animator.BeginExpand(new Point(430, 62), MotionLevel.Standard);
+            pumpUntil(() => scale.ScaleX < 0.96d, "收起动画未进入中间帧");
+            animator.BeginExpand(new Point(40, 5), MotionLevel.Standard);
+            if (scale.CenterX != 430 || scale.CenterY != 62)
+                throw new InvalidOperationException("中断时鼠标已移动，反向展开不能在第一帧跳到另一个中心");
             pumpUntil(() => animator.ActiveKind == DockMorphKind.None, "反向展开没有完成");
             if (collapsed != 1)
             {

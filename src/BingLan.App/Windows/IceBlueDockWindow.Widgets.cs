@@ -83,13 +83,14 @@ public partial class IceBlueDockWindow
 
     private void ArmClockTimer()
     {
+        if (_closing || _sessionLocked || !IsVisible || !_minuteWidgets) return;
         if (_clockTimer is null)
         {
             _clockTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher);
             _clockTimer.Tick += OnClockTick;
         }
         var now = DateTime.Now;
-        var seconds = IsVisible && _clockTime is not null && _state.ShowClockSeconds;
+        var seconds = _clockTime is not null && _state.ShowClockSeconds;
         _clockTimer.Interval = ClockLayoutRules.NextTickDelay(now, seconds);
         _clockTimer.Start();
     }
@@ -97,7 +98,7 @@ public partial class IceBlueDockWindow
     private void OnClockTick(object? sender, EventArgs e)
     {
         _clockTimer?.Stop();
-        if (_closing || !_minuteWidgets)
+        if (_closing || _sessionLocked || !IsVisible || !_minuteWidgets)
         {
             return;
         }

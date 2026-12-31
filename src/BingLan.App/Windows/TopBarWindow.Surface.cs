@@ -232,6 +232,7 @@ public sealed partial class TopBarWindow
             return;
         }
         _sessionLocked = locked;
+        UpdatePerformanceVisibility();
         if (locked)
         {
             _backdropTimer.Stop();
@@ -243,7 +244,8 @@ public sealed partial class TopBarWindow
         if (RequestsReservation) _reservationRecovery.Restart(Environment.TickCount64);
         _foregroundTimer.Start();
         _ambientTimer.Start();
-        RefreshClock();
+        if (IsVisible && IsLoaded) RenderModules();
+        ArmClockTimer();
         UpdateBackdropSampling(immediate: true);
         RefreshSystemFacts();
         UpdateForForeground();

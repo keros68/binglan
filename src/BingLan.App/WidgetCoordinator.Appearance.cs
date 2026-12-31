@@ -6,6 +6,13 @@ namespace BingLan.App;
 
 public sealed partial class WidgetCoordinator
 {
+    private void ApplyMotionPreference()
+    {
+        var motion = _powerMonitor?.EnergySaving == true ? MotionLevel.Off : _state.Style.Motion;
+        IceBlueDockWindow.Motion = motion;
+        CardMotionAnimator.Motion = motion;
+    }
+
     private void UpdateWallpaperService()
     {
         if (_isExiting) return;
@@ -24,8 +31,7 @@ public sealed partial class WidgetCoordinator
         WidgetWindowBase.LitRimEnabled = _state.Style.LitRim;
         UpdateWallpaperService();
         ApplyItemSurface();
-        IceBlueDockWindow.Motion = _state.Style.Motion;
-        CardMotionAnimator.Motion = _state.Style.Motion;
+        ApplyMotionPreference();
         // The constructor runs this before the dock exists; the dock reads the settings itself
         // when it first applies, so there is nothing to refresh yet.
         if (_dock is not null && _state.Dock.IsEnabled && _state.Dock.HoverMagnification)

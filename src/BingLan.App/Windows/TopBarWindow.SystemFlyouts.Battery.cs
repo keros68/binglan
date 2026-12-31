@@ -314,6 +314,7 @@ public partial class TopBarWindow
                 currentBright = next;
                 brightPct.Text = $"{currentBright}%";
                 _ = ++_brightnessWriteVersion;
+                ShowActivityFeedback(new(TopBarActivityKind.Brightness, currentBright));
                 _ = _environment.SetBuiltInBrightnessAsync(currentBright);
             };
             Grid.SetColumn(brightSlider, 1);

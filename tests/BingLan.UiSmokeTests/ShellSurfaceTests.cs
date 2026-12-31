@@ -20,6 +20,210 @@ using Button = System.Windows.Controls.Button;
 
 internal static class ShellSurfaceTests
 {
+    internal static void DockSampling(Action<Window> show, Action pump)
+    {
+        using var sampler = new TopBarWindowTests.ScriptedSamplingService();
+        var state = new DockState
+        {
+            IsEnabled = true, ShowCpuWidget = true, VisibilityMode = DockVisibilityMode.SmartHide
+        };
+        var dock = new IceBlueDockWindow(state)
+        {
+            ControlCenterServices = new FakeControlCenterServices(),
+            PerformanceSampler = sampler
+        };
+        try
+        {
+            show(dock);
+            if (!dock.IsVisible) dock.Show();
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            var cpu = typeof(IceBlueDockWindow).GetField("_cpuText", flags)!;
+            string? VisibleCpu() => cpu.GetValue(dock) is TextBlock { IsVisible: true } text ? text.Text : null;
+            var posted = 0;
+            void CountUpdates(object? sender, System.Windows.Threading.DispatcherHookEventArgs args)
+            {
+                if (dock.Dispatcher.CheckAccess()) posted++;
+            }
+            void Burst(int start, int expected)
+            {
+                posted = 0;
+                dock.Dispatcher.Hooks.OperationPosted += CountUpdates;
+                try
+                {
+                    for (var i = 0; i < 10; i++)
+                        sampler.Emit(new PerformanceSnapshot(start + i, 0, 0, 0, DateTimeOffset.Now));
+                }
+                finally { dock.Dispatcher.Hooks.OperationPosted -= CountUpdates; }
+                Assert(posted == expected, $"Dock 连续收到十个读数时应排队 {expected} 次，实际 {posted} 次");
+            }
+            Burst(30, 1);
+            pump();
+            Assert(VisibleCpu() == "39%", "Dock 应呈现队列中的最新读数");
+            // A window-list refresh can replace the CPU control between samples.
+            state.ShowNetSpeedWidget = !state.ShowNetSpeedWidget;
+            typeof(IceBlueDockWindow).GetMethod("ApplyItems", flags)!.Invoke(dock, [Array.Empty<DockItem>()]);
+            Assert(VisibleCpu() == "39%", "重建图标行后应保留上次读数");
+            dock.SetSessionLocked(true);
+            Burst(50, 0);
+            dock.SetSessionLocked(false);
+            Assert(VisibleCpu() == "59%", "亮屏时立即显示最新读数");
+            dock.Hide();
+            Burst(70, 0);
+            dock.Show();
+            Assert(VisibleCpu() == "79%", "恢复显示时立即补画隐藏期间的最新读数");
+        }
+        finally { dock.Close(); }
+    }
+
+    internal static void ClockStopsWhenHidden(Action<Window> show)
+    {
+        var dock = new IceBlueDockWindow(new DockState
+        {
+            IsEnabled = true, ShowClockWidget = true, ShowClockSeconds = true,
+            VisibilityMode = DockVisibilityMode.SmartHide
+        }) { ControlCenterServices = new FakeControlCenterServices() };
+        try
+        {
+            show(dock);
+            if (!dock.IsVisible) dock.Show();
+            var timer = (System.Windows.Threading.DispatcherTimer?)typeof(IceBlueDockWindow)
+                .GetField("_clockTimer", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(dock);
+            if (timer is not { IsEnabled: true }) throw new InvalidOperationException("可见 Dock 秒钟应启动");
+            dock.SetSessionLocked(true);
+            if (timer.IsEnabled) throw new InvalidOperationException("息屏后不应继续更新 Dock 时钟");
+            dock.Hide();
+            dock.SetSessionLocked(false);
+            dock.Show();
+            if (!timer.IsEnabled) throw new InvalidOperationException("恢复显示时应重启 Dock 时钟");
+            dock.Hide();
+            if (timer.IsEnabled) throw new InvalidOperationException("隐藏后应暂停 Dock 时钟");
+        }
+        finally { dock.Close(); }
+    }
+
+    internal static void PassiveTaskbarYield(Action<Window> show)
+    {
+        // Feed a test-owned, non-activating HWND to the real smart-hide foreground path.
+        // Do not register an AppBar, reconfigure Explorer or move the mouse.
+        var previousMotion = IceBlueDockWindow.Motion;
+        var original = TaskbarEdgeGuard.FullHideOwnsTaskbars;
+        var dock = new IceBlueDockWindow(new DockState
+        {
+            IsEnabled = true, VisibilityMode = DockVisibilityMode.SmartHide, RevealMode = DockRevealMode.EdgeOnly
+        });
+        var fixture = new Window
+        {
+            ShowActivated = false, ShowInTaskbar = false, ResizeMode = ResizeMode.NoResize,
+            WindowStyle = WindowStyle.None, Width = 200, Height = 40
+        };
+        const BindingFlags instance = BindingFlags.Instance | BindingFlags.NonPublic;
+        var flags = typeof(IceBlueDockWindow).GetField("_suppressedBySystemMenu", instance)!;
+        var check = typeof(IceBlueDockWindow).GetMethod("UpdateForForegroundWindow", instance)!;
+        var cache = (Dictionary<PixelRect, (long ReadAt, TaskbarEdgeGuard.NativeTaskbarLayout? Layout)>)
+            typeof(TaskbarEdgeGuard).GetField("NativeLayouts", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+        try
+        {
+            IceBlueDockWindow.Motion = MotionLevel.Off;
+            TaskbarEdgeGuard.FullHideOwnsTaskbars = false;
+            show(dock);
+            show(fixture);
+            var bar = (DockAppBarController)typeof(IceBlueDockWindow).GetField("_appBar", instance)!.GetValue(dock)!;
+            var screen = bar.Monitor!.Bounds;
+            var handle = new WindowInteropHelper(fixture).Handle;
+            var known = new TaskbarEdgeGuard.NativeTaskbarLayout(DockEdge.Bottom, default, true, handle);
+            var existed = cache.TryGetValue(screen, out var previous);
+            try
+            {
+                Assert(!bar.IsReserved && bar.Bounds.HasArea, "智能隐藏不能改变工作区");
+                for (var i = 0; i < 20; i++)
+                {
+                    CheckAt(bar.Bounds.Top, true);
+                    CheckAt(bar.Bounds.Top, true);
+                    CheckAt(screen.Bottom - 2, false);
+                }
+            }
+            finally
+            {
+                if (existed) cache[screen] = previous;
+                else TaskbarEdgeGuard.InvalidateNativeTaskbarLayout(screen);
+            }
+
+            void CheckAt(int top, bool yields)
+            {
+                Assert(NativeMethods.SetWindowPos(handle, 0, screen.Left, top, screen.Width, screen.Bottom - bar.Bounds.Top,
+                    NativeMethods.SwpNoActivate | NativeMethods.SwpNoZOrder), "无法移动遮挡窗口");
+                cache[screen] = (Environment.TickCount64, known);
+                check.Invoke(dock, [nint.Zero]);
+                Assert((bool)flags.GetValue(dock)! == yields && dock.IsVisible != yields && !bar.IsReserved,
+                    $"非前台任务栏顶边 {top} 时，Dock 让位状态或工作区错误");
+            }
+        }
+        finally
+        {
+            fixture.Close();
+            dock.Close();
+            IceBlueDockWindow.Motion = previousMotion;
+            TaskbarEdgeGuard.FullHideOwnsTaskbars = original;
+        }
+    }
+
+    internal static void PassiveTaskbarOverlap(Action<Window> show)
+    {
+        // A test-owned HWND moves within the real monitor. The registered layout bounds stay stale.
+        var actual = MonitorCatalog.GetAll().First(m => m.IsPrimary);
+        var x = actual.Bounds.Left + 48;
+        var y = actual.Bounds.Top + 240;
+        var screen = actual with { Bounds = new PixelRect(x, y - 180, x + 480, y) };
+        var dock = new PixelRect(x + 80, y - 55, x + 400, y);
+        var fixture = new Window { ShowInTaskbar = false, ShowActivated = false, WindowStyle = WindowStyle.None,
+            ResizeMode = ResizeMode.NoResize, Width = 200, Height = 40 };
+        var cache = (Dictionary<PixelRect, (long ReadAt, TaskbarEdgeGuard.NativeTaskbarLayout? Layout)>)
+            typeof(TaskbarEdgeGuard).GetField("NativeLayouts", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+        var original = TaskbarEdgeGuard.FullHideOwnsTaskbars;
+        var existed = cache.TryGetValue(screen.Bounds, out var previous);
+        try
+        {
+            show(fixture);
+            var fixtureHandle = new WindowInteropHelper(fixture).Handle;
+            var registered = new TaskbarEdgeGuard.NativeTaskbarLayout(DockEdge.Bottom, default, true, fixtureHandle);
+            cache[screen.Bounds] = (Environment.TickCount64, registered);
+            TaskbarEdgeGuard.FullHideOwnsTaskbars = false;
+            for (var cycle = 0; cycle < 20; cycle++)
+            {
+                SetVisiblePixels(2, false);
+                SetVisiblePixels(9, true);
+                SetVisiblePixels(45, true);
+                SetVisiblePixels(8, false);
+            }
+            TaskbarEdgeGuard.FullHideOwnsTaskbars = true;
+            SetVisiblePixels(45, false);
+            TaskbarEdgeGuard.FullHideOwnsTaskbars = false;
+            cache[screen.Bounds] = (Environment.TickCount64, registered with { AutoHidden = false });
+            SetVisiblePixels(45, false);
+            cache[screen.Bounds] = (Environment.TickCount64, registered);
+            fixture.Hide();
+            Assert(!TaskbarEdgeGuard.AutoHiddenTaskbarOverlaps(screen, dock), "隐藏窗口不能让 Dock 一直避让");
+            fixture.Close();
+            Assert(!TaskbarEdgeGuard.AutoHiddenTaskbarOverlaps(screen, dock) && !cache.ContainsKey(screen.Bounds),
+                "任务栏窗口失效后立即使记录过期，下次重新查询");
+
+            void SetVisiblePixels(int pixels, bool expected)
+            {
+                Assert(NativeMethods.SetWindowPos(fixtureHandle, 0, x, y - pixels, 480, 48,
+                    NativeMethods.SwpNoActivate | NativeMethods.SwpNoZOrder), "无法移动测试窗口");
+                Assert(TaskbarEdgeGuard.AutoHiddenTaskbarOverlaps(screen, dock) == expected,
+                    $"非前台任务栏露出 {pixels} 像素时，避让状态应为 {expected}");
+            }
+        }
+        finally
+        {
+            TaskbarEdgeGuard.FullHideOwnsTaskbars = original;
+            if (existed) cache[screen.Bounds] = previous;
+            else TaskbarEdgeGuard.InvalidateNativeTaskbarLayout(screen.Bounds);
+            fixture.Close();
+        }
+    }
+
     internal static void Run(Action<Window> show, Action pump, Action<Func<bool>, string> pumpUntil)
     {
         var input = typeof(ShellSurfaceNativeMethods).GetNestedType("Input", BindingFlags.NonPublic)!;
@@ -773,6 +977,50 @@ internal static class ShellSurfaceTests
         }
     }
 
+    internal static void ControlActivity(Action<Window> show, Action<Func<bool>, string> until)
+    {
+        var button = new Button { Content = "控制中心" };
+        var host = new Window { Content = button, ShowActivated = false, ShowInTaskbar = false, Width = 300, Height = 80 };
+        show(host);
+        var menu = new NonActivatingPopupMenu(button, System.Windows.Controls.Primitives.PlacementMode.Top);
+        var services = new FakeControlCenterServices();
+        var environment = (TopBarWindowTests.FakeEnvironment)services.Environment;
+        var panel = new DockControlCenterPanel(menu, new DockState(), services,
+            new DockControlCenterPanel.Readings(services), 42, () => { }, _ => { });
+        Task Invoke(string name, params object?[] args) => (Task)typeof(DockControlCenterPanel)
+            .GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(panel, args)!;
+        void Finish(Task task)
+        {
+            until(() => task.IsCompleted, "控制中心调节结果未返回");
+            task.GetAwaiter().GetResult();
+        }
+        try
+        {
+            menu.IsOpen = true;
+            var delayed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            environment.MasterVolumeWriteOverride = value => value == 13 ? delayed.Task : Task.FromResult(value != 17);
+            var old = Invoke("SetVolumeAsync", 13);
+            Finish(Invoke("SetVolumeAsync", 65));
+            delayed.SetResult(true);
+            Finish(old);
+            Finish(Invoke("SetVolumeAsync", 17));
+            Finish(Invoke("SetBrightnessAsync", 48, null));
+            Finish(Invoke("SetBrightnessAsync", 25, "External"));
+            Assert(services.Feedback.All(f => f.Monitor == 42) && services.Feedback.Select(f => f.Activity).SequenceEqual(
+                [new(TopBarActivityKind.Volume, 65), new(TopBarActivityKind.Brightness, 48), new(TopBarActivityKind.Brightness, 25)]),
+                "不应提示失败或迟到的写入，内外屏调节都应发给操作所在屏幕");
+            var pending = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            environment.MasterVolumeWriteOverride = _ => pending.Task;
+            var closing = Invoke("SetVolumeAsync", 90);
+            menu.IsOpen = false;
+            until(() => services.AudioListenerCount == 0, "菜单关闭时应解除订阅");
+            pending.SetResult(true);
+            Finish(closing);
+            Assert(services.Feedback.Count == 3, "关闭控制中心后丢弃迟到的调节反馈");
+        }
+        finally { menu.IsOpen = false; host.Close(); }
+    }
+
     private sealed class FakeControlCenterServices : IDockControlCenterServices
     {
         public ITopBarEnvironment Environment { get; } = new TopBarWindowTests.FakeEnvironment();
@@ -803,6 +1051,9 @@ internal static class ShellSurfaceTests
 
         public Task<IReadOnlyList<ExternalMonitorBrightness>> ReadExternalMonitorsAsync() =>
             Task.FromResult<IReadOnlyList<ExternalMonitorBrightness>>([new ExternalMonitorBrightness(@"\\.\DISPLAY2", "外接屏 1", 40)]);
+
+        internal List<(nint Monitor, TopBarActivity Activity)> Feedback { get; } = [];
+        public void ReportActivity(nint monitor, TopBarActivity activity) => Feedback.Add((monitor, activity));
 
         internal List<(string Device, int Percent)> BrightnessWrites { get; } = [];
 

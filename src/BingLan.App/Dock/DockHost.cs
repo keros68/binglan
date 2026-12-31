@@ -93,6 +93,12 @@ internal sealed class DockHost : IDisposable
     /// <summary>The shared performance sampler the CPU and network speed widgets listen to.</summary>
     internal BingLan.Core.Services.IPerformanceSamplingService? PerformanceSampler { get; set; }
 
+    internal event Action? SamplingDemandChanged;
+
+    internal bool HasOpenPerformanceDetails => _windows.Values.Any(window => window.HasOpenPerformanceDetails);
+
+    internal bool HasVisiblePerformance => _windows.Values.Any(window => window.HasVisiblePerformanceDemand);
+
     internal bool HasWindows => _windows.Count > 0;
     internal Func<bool>? ShouldDeferTrayClose { get; set; }
     internal bool IsCloseDeferred { get; private set; }
@@ -307,6 +313,7 @@ internal sealed class DockHost : IDisposable
         }
         window.DockStateChanged += _stateChanged;
         window.IsVisibleChanged += (_, _) => DockPlacementChanged?.Invoke();
+        window.PerformanceDemandChanged += () => SamplingDemandChanged?.Invoke();
         window.LocationChanged += (_, _) => DockPlacementChanged?.Invoke();
         window.SizeChanged += (_, _) => DockPlacementChanged?.Invoke();
         window.SharedItemsChanged += RefreshSharedItems;

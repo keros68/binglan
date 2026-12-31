@@ -152,16 +152,7 @@ public sealed partial class TopBarWindow
             return true;
         }
 
-        TopBarModuleKind? owner = flyout == _todoFlyout
-            ? TopBarModuleKind.TodoSummary
-            : flyout == _clockFlyout ? TopBarModuleKind.Clock
-            : flyout == _inputMethodFlyout ? TopBarModuleKind.InputMethod
-            : flyout == _peripheralFlyout ? TopBarModuleKind.PeripheralBattery
-            : ResolveSystemFlyoutOwner(flyout);
-        if (owner is { } kind
-            && _modules.TryGetValue(kind, out var element)
-            && element is Button button
-            && button.IsLoaded)
+        if (flyout.PlacementTarget is Button { IsLoaded: true } button)
         {
             var topLeft = button.PointToScreen(new System.Windows.Point(0, 0));
             var bottomRight = button.PointToScreen(new System.Windows.Point(button.ActualWidth, button.ActualHeight));
@@ -200,15 +191,7 @@ public sealed partial class TopBarWindow
 
         // A click on a module that owns an open flyout toggles it; letting the poll
         // close it here would only make the same click re-open it.
-        TopBarModuleKind? owner = flyout == _todoFlyout
-            ? TopBarModuleKind.TodoSummary
-            : flyout == _clockFlyout ? TopBarModuleKind.Clock
-            : flyout == _inputMethodFlyout ? TopBarModuleKind.InputMethod
-            : flyout == _peripheralFlyout ? TopBarModuleKind.PeripheralBattery
-            : ResolveSystemFlyoutOwner(flyout);
-        if (owner is { } kind
-            && _modules.TryGetValue(kind, out var element)
-            && element is Button button)
+        if (flyout.PlacementTarget is Button { IsLoaded: true } button)
         {
             var topLeft = button.PointToScreen(new System.Windows.Point(0, 0));
             var bottomRight = button.PointToScreen(new System.Windows.Point(button.ActualWidth, button.ActualHeight));

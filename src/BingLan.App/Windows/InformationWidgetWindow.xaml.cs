@@ -19,10 +19,19 @@ namespace BingLan.App.Windows;
 public partial class InformationWidgetWindow : WidgetWindowBase
 {
     private readonly IPerformanceSamplingService _sampler;
+    private readonly PerformanceProjection? _performance;
+    private bool _runtimeSuspended;
+
+    internal void SetRuntimeSuspended(bool suspended)
+    {
+        if (_runtimeSuspended == suspended) return;
+        _runtimeSuspended = suspended;
+        RefreshVisibleContent();
+    }
+
     private readonly WeatherService _weather;
     private readonly bool _usesLegacyAppearance;
     private readonly DesktopComponentKind? _componentKind;
-    private readonly bool _subscribesSampler;
     private DesktopExperienceState _experience;
     private readonly DispatcherTimer _ambientTimer;
     private DateTimeOffset? _lastWeatherSuccess;
@@ -47,7 +56,8 @@ public partial class InformationWidgetWindow : WidgetWindowBase
         _weather = weather;
         _usesLegacyAppearance = experience is null;
         _componentKind = componentKind;
-        _subscribesSampler = componentKind is null or DesktopComponentKind.Performance;
+        if (componentKind is null or DesktopComponentKind.Performance)
+            _performance = new PerformanceProjection(Dispatcher, UpdatePerformance);
         _experience = experience ?? CreateExperienceFromLegacyAppearance(state);
         InitializeComponent();
         DataContext = state;
@@ -56,26 +66,16 @@ public partial class InformationWidgetWindow : WidgetWindowBase
         WidgetCornerRadius = state.CornerRadius;
         ApplyDesktopExperience(_experience);
 
-        if (_subscribesSampler)
-        {
-            _sampler.Sampled += OnSampled;
-        }
+        if (_performance is not null) _sampler.Sampled += _performance.Receive;
         _ambientTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher);
         _ambientTimer.Tick += OnAmbientTick;
-        if (componentKind is null or DesktopComponentKind.TimeDate)
-        {
-            IsVisibleChanged += (_, _) =>
-            {
-                if (!IsLoaded || !State.ShowSeconds) return;
-                if (IsVisible) UpdateClock();
-                ArmAmbientTimer();
-            };
-        }
+        IsVisibleChanged += (_, _) => RefreshVisibleContent();
         Closed += (_, _) =>
         {
-            if (_subscribesSampler)
+            if (_performance is not null)
             {
-                _sampler.Sampled -= OnSampled;
+                _performance.Active = false;
+                _sampler.Sampled -= _performance.Receive;
             }
             _ambientTimer.Stop();
             if (_systemEventsHooked)
@@ -97,7 +97,7 @@ public partial class InformationWidgetWindow : WidgetWindowBase
         }
 
         UpdateClock(force: true);
-        UpdatePerformance(new PerformanceSnapshot(0d, 0d, 0d, 0d, DateTimeOffset.Now));
+        UpdateClassicPerformance(new PerformanceSnapshot(0d, 0d, 0d, 0d, DateTimeOffset.MinValue));
         var cachedWeather = State.HasWeatherLocation
             ? _weather.GetLastSnapshot(
                 State.WeatherCity,
@@ -119,22 +119,17 @@ public partial class InformationWidgetWindow : WidgetWindowBase
         Loaded += (_, _) =>
         {
             // 时钟、问候和天气卡片无需启动性能采样。
-            if (_componentKind is null or DesktopComponentKind.Performance && !_sampler.IsRunning)
+            if (_performance is not null && !_runtimeSuspended && IsVisible && !_sampler.IsRunning)
             {
                 _sampler.Start();
             }
-            if (!_systemEventsHooked)
+            if (NeedsAmbientUpdates && !_systemEventsHooked)
             {
                 _systemEventsHooked = true;
                 SystemEvents.TimeChanged += OnSystemTimeChanged;
                 SystemEvents.PowerModeChanged += OnPowerModeChanged;
             }
-            if (_componentKind == DesktopComponentKind.Weather
-                || (_componentKind is null && !_sampler.IsRunning))
-            {
-                MaybeRefreshWeather(false);
-            }
-            ArmAmbientTimer();
+            RefreshVisibleContent();
         };
     }
 
@@ -1008,43 +1003,31 @@ public partial class InformationWidgetWindow : WidgetWindowBase
         }
     }
 
-    private void OnSampled(PerformanceSnapshot snapshot)
+    private bool NeedsAmbientUpdates => _componentKind is null or DesktopComponentKind.TimeDate
+        or DesktopComponentKind.Greeting or DesktopComponentKind.Weather;
+
+    private void RefreshVisibleContent()
     {
-        Dispatcher.BeginInvoke(() =>
+        if (_performance is not null) _performance.Active = IsVisible && !_runtimeSuspended;
+        if (!IsLoaded || !IsVisible || _runtimeSuspended)
         {
-            if (!IsLoaded)
-            {
-                return;
-            }
-            if (_componentKind is null && !ShowsSeconds)
-            {
-                UpdateClock(force: false);
-            }
-            if (_componentKind is null or DesktopComponentKind.Performance)
-            {
-                UpdatePerformance(snapshot);
-            }
-            if (_componentKind is null)
-            {
-                MaybeRefreshWeather(false);
-            }
-        });
+            _ambientTimer.Stop();
+            return;
+        }
+        if (_performance?.Latest is { } sample) UpdatePerformance(sample);
+        if (!NeedsAmbientUpdates) return;
+        if (_componentKind is not DesktopComponentKind.Weather) UpdateClock();
+        if (_componentKind is null or DesktopComponentKind.Weather) MaybeRefreshWeather(false);
+        ArmAmbientTimer();
     }
 
     private void OnAmbientTick(object? sender, EventArgs e)
     {
-        if (!IsLoaded)
-        {
-            return;
-        }
+        if (!IsLoaded || !IsVisible || _runtimeSuspended) return;
         var previousMinute = _lastClockMinuteKey;
-        if (ShowsSeconds || _componentKind is DesktopComponentKind.TimeDate or DesktopComponentKind.Greeting
-            || (_componentKind is null && !_sampler.IsRunning))
-        {
-            UpdateClock(force: false);
-        }
+        if (_componentKind is not DesktopComponentKind.Weather) UpdateClock(force: false);
         if (_componentKind == DesktopComponentKind.Weather
-            || (_componentKind is null && !_sampler.IsRunning
+            || (_componentKind is null
                 && (!ShowsSeconds || previousMinute != _lastClockMinuteKey || _weather.NextRetryAt <= DateTimeOffset.Now)))
         {
             MaybeRefreshWeather(false);
@@ -1057,15 +1040,21 @@ public partial class InformationWidgetWindow : WidgetWindowBase
 
     private void ArmAmbientTimer()
     {
+        if (_runtimeSuspended || !IsVisible || !NeedsAmbientUpdates
+            || (_componentKind == DesktopComponentKind.Weather && !State.HasWeatherLocation))
+        {
+            _ambientTimer.Stop();
+            return;
+        }
         var now = DateTime.Now;
         var nowOffset = DateTimeOffset.Now;
         var delayMs = ClockLayoutRules.NextTickDelay(now, ShowsSeconds).TotalMilliseconds;
         if ((_componentKind is null or DesktopComponentKind.Weather)
             && State.HasWeatherLocation
             && !_weatherInFlight
-            && _weather.NextRetryAt is { } retryAt
-            && retryAt > nowOffset)
+            && _weather.NextRetryAt is { } retryAt)
         {
+            // The retry may already be due when the UI drains its queue or the clock changes.
             var retryMs = Math.Clamp((retryAt - nowOffset).TotalMilliseconds + 100d, 1000d, 60_050d);
             delayMs = Math.Min(delayMs, retryMs);
         }
@@ -1074,32 +1063,11 @@ public partial class InformationWidgetWindow : WidgetWindowBase
     }
 
     private void OnSystemTimeChanged(object? sender, EventArgs e) =>
-        Dispatcher.BeginInvoke(() =>
-        {
-            if (!IsLoaded) return;
-            if (_componentKind is null or DesktopComponentKind.TimeDate or DesktopComponentKind.Greeting)
-            {
-                UpdateClock();
-            }
-            ArmAmbientTimer();
-        });
+        Dispatcher.BeginInvoke(RefreshVisibleContent);
 
     private void OnPowerModeChanged(object sender, PowerModeChangedEventArgs e)
     {
-        if (e.Mode != PowerModes.Resume) return;
-        Dispatcher.BeginInvoke(() =>
-        {
-            if (!IsLoaded) return;
-            if (_componentKind is null or DesktopComponentKind.TimeDate or DesktopComponentKind.Greeting)
-            {
-                UpdateClock();
-            }
-            if (_componentKind is null or DesktopComponentKind.Weather)
-            {
-                MaybeRefreshWeather(false);
-            }
-            ArmAmbientTimer();
-        });
+        if (e.Mode == PowerModes.Resume) Dispatcher.BeginInvoke(RefreshVisibleContent);
     }
 
     private void UpdateClock(bool force = true)
@@ -1161,13 +1129,18 @@ public partial class InformationWidgetWindow : WidgetWindowBase
     // CPU、RAM、上传、下载常驻可见，不以悬停为可见条件。
     private void UpdatePerformance(PerformanceSnapshot snapshot)
     {
+        if (_performanceTile is { } tile) tile.Update(snapshot);
+        else UpdateClassicPerformance(snapshot);
+    }
+
+    private void UpdateClassicPerformance(PerformanceSnapshot snapshot)
+    {
         CpuValueText.Text = PerformanceSamplingRules.FormatPercent(snapshot.CpuPercent);
         RamValueText.Text = PerformanceSamplingRules.FormatPercent(snapshot.MemoryPercent);
         CpuBarScale.ScaleX = PerformanceSamplingRules.ClampPercent(snapshot.CpuPercent) / 100d;
         RamBarScale.ScaleX = PerformanceSamplingRules.ClampPercent(snapshot.MemoryPercent) / 100d;
         UploadValueText.Text = PerformanceSamplingRules.FormatRate(snapshot.UploadBytesPerSecond);
         DownloadValueText.Text = PerformanceSamplingRules.FormatRate(snapshot.DownloadBytesPerSecond);
-        OnTilePerformance(snapshot);
     }
 
     public void RefreshConfiguredValues(bool refreshWeather)
@@ -1185,6 +1158,7 @@ public partial class InformationWidgetWindow : WidgetWindowBase
             State.WeatherCity.Trim(), null, null, null, null, "", false, null,
             State.HasWeatherLocation ? "等待首次更新" : null));
         MaybeRefreshWeather(true);
+        ArmAmbientTimer();
     }
 
     /// <summary>
@@ -1247,7 +1221,7 @@ public partial class InformationWidgetWindow : WidgetWindowBase
                 UpdateWeatherView(sharedSnapshot);
                 return;
             }
-            if (_lastWeatherSuccess is { } last &&
+            if (_weather.NextRetryAt is null && _lastWeatherSuccess is { } last &&
                 now - last < WeatherService.SuccessRefreshInterval)
             {
                 return;
@@ -1303,6 +1277,7 @@ public partial class InformationWidgetWindow : WidgetWindowBase
                     _lastWeatherSuccess = DateTimeOffset.Now;
                 }
                 UpdateWeatherView(snapshot);
+                ArmAmbientTimer();
             }
             else
             {

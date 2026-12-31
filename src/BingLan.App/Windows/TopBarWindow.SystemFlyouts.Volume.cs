@@ -58,6 +58,7 @@ public partial class TopBarWindow
         if (_facts is { } current)
         {
             _facts = current with { Volume = (clamped, muted) };
+            ShowActivityFeedback(new(muted ? TopBarActivityKind.Muted : TopBarActivityKind.Volume, clamped));
             RenderSystemModules();
         }
     }

@@ -40,6 +40,7 @@ public sealed partial class TopBarWindow
         var current = source;
         while (current is not null)
         {
+            if (ReferenceEquals(current, _activity?.Button)) return TopBarModuleKind.Clock;
             if (ReferenceEquals(current, _attentionPanel))
             {
                 return TopBarModuleKind.Attention;

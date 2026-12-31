@@ -28,6 +28,8 @@ internal interface IDockControlCenterServices
 {
     ITopBarEnvironment Environment { get; }
 
+    void ReportActivity(nint monitor, TopBarActivity activity);
+
     IDisposable? SubscribeAudioChanges(Action changed) => null;
 
     /// <summary>Whether BingLan's own alert lifts and chimes are held back.</summary>
@@ -63,6 +65,7 @@ internal sealed partial class DockControlCenterPanel
 
     private readonly DockState _state;
     private readonly IDockControlCenterServices _services;
+    private readonly nint _monitor;
     private readonly Action _layoutChanged;
     private readonly Action<string> _report;
     private readonly Action? _openTray;
@@ -113,6 +116,7 @@ internal sealed partial class DockControlCenterPanel
         DockState state,
         IDockControlCenterServices services,
         Readings readings,
+        nint monitor,
         Action layoutChanged,
         Action<string> report,
         Action? openTray = null)
@@ -121,6 +125,7 @@ internal sealed partial class DockControlCenterPanel
         _menu = menu;
         _state = state;
         _services = services;
+        _monitor = monitor;
         _layoutChanged = layoutChanged;
         _report = report;
         var highContrast = AccessibilityThemeManager.IsHighContrastEnabled || SystemParameters.HighContrast;
@@ -809,6 +814,11 @@ internal sealed partial class DockControlCenterPanel
             if (!await _services.Environment.SetMasterMuteAsync(!muted))
             {
                 _report("静音没有切换成功。");
+            }
+            else if (version == _volumeWriteVersion && !_audioClosed && _audio is { } applied)
+            {
+                _services.ReportActivity(_monitor, new(muted ? TopBarActivityKind.Volume : TopBarActivityKind.Muted,
+                    applied.MasterPercent));
             }
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)

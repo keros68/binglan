@@ -394,7 +394,7 @@ internal sealed partial class DockControlCenterPanel
         {
             var captured = monitor;
             panel.Children.Add(BuildBrightnessRow(named ? monitor.Label : null, $"{monitor.Label}亮度", monitor.Percent,
-                percent => _ = _services.SetExternalBrightnessAsync(captured.DeviceName, percent)));
+                percent => _ = SetBrightnessAsync(percent, captured.DeviceName)));
         }
         return panel.Children.Count == 0 ? null : panel;
     }
@@ -481,8 +481,12 @@ internal sealed partial class DockControlCenterPanel
         }
         try
         {
-            if (!await _services.Environment.SetMasterVolumeAsync(percent) && version == _volumeWriteVersion && !_audioClosed)
-                _report("音量没有调整成功。");
+            var applied = await _services.Environment.SetMasterVolumeAsync(percent);
+            if (version == _volumeWriteVersion && !_audioClosed)
+            {
+                if (applied) _services.ReportActivity(_monitor, new(TopBarActivityKind.Volume, percent));
+                else _report("音量没有调整成功。");
+            }
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
@@ -496,14 +500,16 @@ internal sealed partial class DockControlCenterPanel
         if (version == _volumeWriteVersion) await RefreshAudioAsync();
     }
 
-    private async Task SetBrightnessAsync(int percent)
+    private async Task SetBrightnessAsync(int percent, string? externalDevice = null)
     {
         var version = ++_brightnessWriteVersion;
-        var ok = await _services.Environment.SetBuiltInBrightnessAsync(percent);
-        if (ok && version == _brightnessWriteVersion && _battery is { } battery)
-        {
+        var ok = externalDevice is null
+            ? await _services.Environment.SetBuiltInBrightnessAsync(percent)
+            : await _services.SetExternalBrightnessAsync(externalDevice, percent);
+        if (!ok || version != _brightnessWriteVersion || _audioClosed) return;
+        if (externalDevice is null && _battery is { } battery)
             _battery = battery with { BrightnessPercent = percent };
-        }
+        _services.ReportActivity(_monitor, new(TopBarActivityKind.Brightness, percent));
     }
 
     // ---- Power row ----

@@ -27,7 +27,6 @@ public partial class IceBlueDockWindow
     private const double TrayPanelGapDip = 10d;
     private const double ControlCenterGapDip = 10d;
 
-    private long _controlCenterClosedAt;
     private int? _controlCenterOpening;
     private Button? _controlCenterButton;
     private NonActivatingPopupMenu? _controlCenterMenu;
@@ -60,24 +59,28 @@ public partial class IceBlueDockWindow
         var button = BuildDockCommandButton(glyph, "打开冰蓝控制中心", "控制中心");
         AutomationProperties.SetHelpText(button, "WLAN、蓝牙、音量、定时关机等常用开关和系统托盘");
         DockControlCenterPanel.Readings? pressed = null;
+        var pointerPress = false;
         button.PreviewMouseLeftButtonDown += (_, _) =>
         {
+            pointerPress = true;
             if (_controlCenterMenu is null && _controlCenterOpening is null && ControlCenterServices is { } services)
                 pressed = new DockControlCenterPanel.Readings(services);
         };
         // WPF releases capture before Click. Discard an abandoned press after that input event.
-        button.LostMouseCapture += (_, _) => Dispatcher.BeginInvoke(() => pressed = null);
+        button.LostMouseCapture += (_, _) => Dispatcher.BeginInvoke(() => { pressed = null; pointerPress = false; });
         button.Click += async (_, _) =>
         {
             var readings = pressed;
             pressed = null;
-            await ToggleControlCenterAsync(button, readings);
+            var fromPointer = pointerPress;
+            pointerPress = false;
+            await ToggleControlCenterAsync(button, readings, fromPointer);
         };
         _controlCenterButton = button;
         return button;
     }
 
-    private async Task ToggleControlCenterAsync(Button anchor, DockControlCenterPanel.Readings? readings)
+    private async Task ToggleControlCenterAsync(Button anchor, DockControlCenterPanel.Readings? readings, bool fromPointer)
     {
         if (_controlCenterOpening is { } pending && IsInvocationCurrent(pending))
         {
@@ -85,20 +88,9 @@ public partial class IceBlueDockWindow
             _controlCenterOpening = null;
             return;
         }
-        // The press on the button counts as a click outside the panel and starts closing it,
-        // but the popup reports Closed only a moment later, after this click. Until then the
-        // panel is still tracked here, so this click finishes the close instead of reopening.
-        if (_controlCenterMenu is { } current)
+        if (_controlCenterMenu is { IsOpen: true } current)
         {
-            current.IsOpen = false;
-            _controlCenterMenu = null;
-            _controlCenterClosedAt = 0;
-            return;
-        }
-        // The press on the button already closed an open panel; this click must not reopen it.
-        if (Environment.TickCount64 - _controlCenterClosedAt < ControlCenterToggleMilliseconds)
-        {
-            _controlCenterClosedAt = 0;
+            current.ToggleFromButton(fromPointer);
             return;
         }
         if (ControlCenterServices is not { } services)
@@ -125,14 +117,14 @@ public partial class IceBlueDockWindow
             _state,
             services,
             readings,
+            _appBar?.Monitor?.MonitorHandle ?? 0,
             () => DockStateChanged?.Invoke(),
             message => CommandFailed?.Invoke(message),
             () => OpenTraySurface(anchor, services, _state.ControlCenterOnLeft));
         HangFromDockEnd(menu, _state.ControlCenterOnLeft);
-        // A Closed that lands before the click (a slow click) still swallows that click.
+        menu.AttachToggle(() => _controlCenterButton, fromPointer);
         menu.Closed += (_, _) =>
         {
-            _controlCenterClosedAt = Environment.TickCount64;
             if (ReferenceEquals(_controlCenterMenu, menu))
             {
                 _controlCenterMenu = null;

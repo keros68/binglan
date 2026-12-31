@@ -127,8 +127,15 @@ public sealed partial class WidgetCoordinator
         }
     }
 
+    private void RefreshActivityClock()
+    {
+        if (_state.TopBar.IsEnabled && TopBarRules.EffectiveClockStyle(_state.TopBar) == TopBarClockStyle.Activity)
+            _topBar.RefreshClock();
+    }
+
     private void SyncFocusRuntime(bool advanceClocks)
     {
+        RefreshActivityClock();
         if (_isExiting || _exitRequested || _sessionEndedHandled || !HasActiveFocusCard())
         {
             StopFocusRuntime(disposing: false);
@@ -192,11 +199,11 @@ public sealed partial class WidgetCoordinator
             return;
         }
 
-        foreach (var window in _windows.OfType<FocusWidgetWindow>().ToArray())
+        if (!IsDisplaySuspended)
         {
-            if (!window.IsClosingOrClosed && window.IsVisible)
+            foreach (var window in _windows.OfType<FocusWidgetWindow>().ToArray())
             {
-                window.CommitEditorsIfFocusLeft();
+                if (!window.IsClosingOrClosed && window.IsVisible) window.CommitEditorsIfFocusLeft();
             }
         }
 
@@ -218,7 +225,8 @@ public sealed partial class WidgetCoordinator
             return;
         }
 
-        var anyEditing = _windows.OfType<FocusWidgetWindow>()
+        var visible = !IsDisplaySuspended && HasVisibleFocusCard();
+        var anyEditing = visible && _windows.OfType<FocusWidgetWindow>()
             .Any(win => !win.IsClosingOrClosed && win.IsVisible && win.IsInlineEditing);
         // An unacknowledged alert keeps its "时间到" text, but needs the 1 s tick only while
         // the card is still breathing.
@@ -228,7 +236,7 @@ public sealed partial class WidgetCoordinator
             _focusAlertActive && now - _focusAlertStartedAt < FocusAssistantRules.AlertBreathDuration,
             _focusAlertLiftedWindow is not null,
             anyEditing,
-            HasVisibleFocusCard());
+            visible);
 
         if (nextInterval is not { } interval)
         {
@@ -312,7 +320,7 @@ public sealed partial class WidgetCoordinator
         _focusAlertActive = true;
         _focusAlertStartedAt = now;
 
-        var wantsTopMost = _state.FocusAssistant.AlertTopMost;
+        var wantsTopMost = !IsDisplaySuspended && _state.FocusAssistant.AlertTopMost;
         var wantsSound = _state.FocusAssistant.AlertSound;
         if (!wantsTopMost && !wantsSound)
         {
@@ -452,6 +460,8 @@ public sealed partial class WidgetCoordinator
 
     private void RenderAllFocusWindows(DateTimeOffset now)
     {
+        // Keep due times and configured sounds independent of display refresh.
+        if (IsDisplaySuspended) return;
         foreach (var window in _windows.OfType<FocusWidgetWindow>().ToArray())
         {
             if (window.IsClosingOrClosed)
@@ -527,6 +537,7 @@ public sealed partial class WidgetCoordinator
     private void SetAlertsMuted(bool muted)
     {
         _alertsMuted = muted;
+        RefreshActivityClock();
         if (muted)
         {
             ReleaseActiveFocusAlertLifts();
@@ -536,6 +547,7 @@ public sealed partial class WidgetCoordinator
 
     private void OnFocusStateMutated(FocusWidgetWindow source)
     {
+        RefreshActivityClock();
         // The card's menu can turn the alert switches off while an alert is still showing.
         if (!_state.FocusAssistant.AlertTopMost)
         {

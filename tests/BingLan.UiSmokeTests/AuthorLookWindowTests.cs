@@ -18,7 +18,15 @@ internal static class AuthorLookWindowTests
         var taskbar = ReadTaskbar();
         var directory = Path.Combine(Path.GetTempPath(), $"BingLan-author-look-{Guid.NewGuid():N}");
         Directory.CreateDirectory(directory);
-        var coordinator = new WidgetCoordinator(interactiveQa: true, dataDirectory: directory, showOnboarding: true);
+        var desktop = Directory.CreateDirectory(Path.Combine(directory, "Desktop")).FullName;
+        var shared = Directory.CreateDirectory(Path.Combine(directory, "PublicDesktop")).FullName;
+        var document = Path.Combine(desktop, "报告.txt");
+        File.WriteAllText(document, "保留内容");
+        var folder = Directory.CreateDirectory(Path.Combine(shared, "资料")).FullName;
+        var coordinator = new WidgetCoordinator(interactiveQa: true, dataDirectory: directory, showOnboarding: true)
+        {
+            DesktopRoots = [desktop, shared]
+        };
         try
         {
             coordinator.Start();
@@ -60,18 +68,17 @@ internal static class AuthorLookWindowTests
                 $"默认收纳盒不应压住时间，实际 {own.Left:0},{own.Top:0} {own.ActualWidth:0}x{own.ActualHeight:0}");
 
             // 桌面项目只归进新加的两个盒子，不动用户自己的收纳盒。
-            var desktop = ((IReadOnlyList<string>)typeof(WidgetCoordinator)
-                .GetMethod("CollectImportableDesktopEntries", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, [])!).Count;
             var added = state.FileBoxes.Where(box => state.BeforeAuthorLook!.AddedBoxes.Contains(box.Id)).ToList();
-            int Filed() => added.Sum(box => box.Items.Count);
-            for (var i = 0; i < 100 && Filed() < desktop; i++) Wait(100);
-            Check(Filed() == desktop, $"桌面项目应全部归类，桌面 {desktop} 项，归类 {Filed()} 项");
+            for (var i = 0; i < 100 && added.Sum(box => box.Items.Count) < 2; i++) Wait(100);
+            var filed = added.SelectMany(box => box.Items).Select(item => item.Path).ToArray();
+            Check(filed.Length == 2 && filed.Contains(document) && filed.Contains(folder), "个人和公共桌面的项目应各归类一次");
 
             var ownBefore = state.BeforeAuthorLook!.Boxes.Single(box => box.Id == own.State.Id).Placement.Left;
             var undo = (Task<string>)typeof(WidgetCoordinator).GetMethod("UndoAuthorLookAsync", Hidden)!.Invoke(coordinator, [])!;
             while (!undo.IsCompleted) Wait(50);
             Wait(800);
             Check(state.BeforeAuthorLook is null && state.DesktopExperience.ActivePreset == DesktopLayoutPreset.Snow, "撤销后应回到晴雪");
+            Check(File.ReadAllText(document) == "保留内容" && Directory.Exists(folder), "应用和撤销外观均不能改动桌面原件");
             Check(Visible().OfType<FileBoxWindow>().All(box => box.State.DesktopCategory == DesktopGroupCategory.None), "撤销后应移除添加的收纳盒");
             Check(Visible().OfType<TodoWidgetWindow>().Single().ActualHeight > 100, "撤销后待办应重新展开");
             Check(Math.Abs(own.Left - ownBefore) < 3 && own.WidgetAppearance.BackgroundOpacity > 0.5,

@@ -699,11 +699,14 @@ public partial class SettingsWindow
             case TopBarModuleKind.Clock:
                 PopulateStyleCombo(
                     "时钟显示方式",
-                    "在「桌面模块 → 时间日期」设置小时制、秒数、日期和农历。关闭「显示日期」后仅显示时间。点击顶栏时钟可打开月历。",
+                    TopBarRules.EffectiveClockStyle(state) == TopBarClockStyle.Activity
+                        ? UiText.Get("ActivityHelp")
+                        : "在「桌面模块 → 时间日期」设置小时制、秒数、日期和农历。关闭「显示日期」后仅显示时间。点击顶栏时钟可打开月历。",
                     [
                         ("极简（周几 + 时间，Mac 风格）", "Compact"),
                         ("标准（日期 + 周几 + 时间）", "DateAndTime"),
-                        ("完整（含农历，跟随桌面设置）", "Full")
+                        ("完整（含农历，跟随桌面设置）", "Full"),
+                        (UiText.Get("ActivityClock"), "Activity")
                     ],
                     TopBarRules.EffectiveClockStyle(state).ToString());
                 break;
@@ -858,6 +861,7 @@ public partial class SettingsWindow
                 {
                     "Compact" => TopBarClockStyle.Compact,
                     "DateAndTime" => TopBarClockStyle.DateAndTime,
+                    "Activity" => TopBarClockStyle.Activity,
                     _ => TopBarClockStyle.Full
                 };
                 break;
@@ -946,6 +950,7 @@ public partial class SettingsWindow
         TopBarModuleKind.Weather when TopBarRules.EffectiveWeatherStyle(state) == TopBarWeatherStyle.TempAndCondition => "简明",
         TopBarModuleKind.Performance when TopBarRules.EffectivePerformanceStyle(state) == TopBarPerformanceStyle.CpuOnly => "极简",
         TopBarModuleKind.Performance when TopBarRules.EffectivePerformanceStyle(state) == TopBarPerformanceStyle.Compact => "精简",
+        TopBarModuleKind.Clock when TopBarRules.EffectiveClockStyle(state) == TopBarClockStyle.Activity => UiText.Get("ActivityClock"),
         TopBarModuleKind.Clock when TopBarRules.EffectiveClockStyle(state) == TopBarClockStyle.Compact => "极简",
         TopBarModuleKind.Clock when TopBarRules.EffectiveClockStyle(state) == TopBarClockStyle.DateAndTime => "标准",
         TopBarModuleKind.Attention when TopBarRules.EffectiveAttentionStyle(state) == TopBarAttentionStyle.IconOnly => "图标",

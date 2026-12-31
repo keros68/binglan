@@ -137,13 +137,16 @@ public sealed partial class WidgetCoordinator
         }
     }
 
-    private static string[] DesktopDirectories() =>
+    // Win32 desktops share the same known folders. Tests can supply isolated roots per coordinator.
+    internal string[]? DesktopRoots { private get; init; }
+
+    private string[] DesktopDirectories() => DesktopRoots ??
     [
         Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
         Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory)
     ];
 
-    private static IReadOnlyList<string> CollectImportableDesktopEntries() =>
+    private IReadOnlyList<string> CollectImportableDesktopEntries() =>
         FileMappingService.EnumerateDirectChildren(DesktopDirectories());
 
     /// <summary>

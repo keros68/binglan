@@ -75,6 +75,10 @@ internal sealed class TopBarHost : IDisposable
         foreach (var window in _windows.Values.ToArray()) window.SetSessionLocked(locked);
     }
 
+    internal event Action? SamplingDemandChanged;
+
+    internal bool HasVisibleWindow => _windows.Values.Any(window => window.IsVisible);
+
     internal bool HasWindow => _windows.Count > 0;
 
     internal bool HasConfiguredTargets() =>
@@ -120,6 +124,15 @@ internal sealed class TopBarHost : IDisposable
     internal void RefreshTodoSummary()
     {
         foreach (var window in _windows.Values.ToArray()) window.RefreshTodoSummary();
+    }
+
+    internal void ShowActivityFeedback(nint monitor, TopBarActivity activity)
+    {
+        if (monitor == 0) return;
+        foreach (var window in _windows.Values)
+        {
+            if (window.ActiveMonitorHandle == monitor) window.ShowActivityFeedback(activity);
+        }
     }
 
     internal void RefreshClock()
@@ -317,6 +330,7 @@ internal sealed class TopBarHost : IDisposable
                 if (!ReferenceEquals(peer, window)) peer.HandleShellEvent(shellEvent, handle);
             }
         };
+        window.IsVisibleChanged += (_, _) => SamplingDemandChanged?.Invoke();
         window.EnvironmentChanged += Apply;
         window.ShellRecovered += () => ShellRecovered?.Invoke();
         window.ExplorerNotified += () => ExplorerNotified?.Invoke();

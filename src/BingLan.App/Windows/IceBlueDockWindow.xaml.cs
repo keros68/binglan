@@ -205,6 +205,7 @@ public partial class IceBlueDockWindow : Window
     internal IceBlueDockWindow(DockState state, DesktopStyleState? style = null, DockRuntime? runtime = null)
     {
         _state = state;
+        _performance = new PerformanceProjection(Dispatcher, UpdatePerformanceWidgets);
         _runtime = runtime ?? new DockRuntime();
         _toggleCooldown = _runtime.ToggleCooldown;
         _launchCooldown = _runtime.LaunchCooldown;
@@ -307,15 +308,12 @@ public partial class IceBlueDockWindow : Window
         IsVisibleChanged += (_, _) =>
         {
             UpdateBackdropSampling(immediate: IsVisible);
-            if (!_closing && _clockTime is not null && _state.ShowClockSeconds)
-            {
-                if (IsVisible) UpdateClockTexts(DateTime.Now);
-                ArmClockTimer();
-            }
             if (!IsVisible)
             {
+                _clockTimer?.Stop();
                 _windowPreview.Close();
             }
+            else if (_minuteWidgets) OnClockTick(this, EventArgs.Empty);
         };
         AccessibilityThemeManager.HighContrastChanged += OnHighContrastChanged;
         _magTimer = new RenderFrameTicker(StepMagnification);

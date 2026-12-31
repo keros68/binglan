@@ -77,8 +77,11 @@ public sealed class WindowsPerformanceSamplingService : IPerformanceSamplingServ
     {
         lock (_gate)
         {
+            if (_mode == mode) return;
             _mode = mode;
-            _timer?.Change(CurrentInterval, CurrentInterval);
+            // Restoring a visible consumer should not wait for the old 15-second deadline.
+            var due = mode == PerformanceSamplingMode.Normal ? TimeSpan.Zero : CurrentInterval;
+            _timer?.Change(due, CurrentInterval);
         }
     }
 
@@ -87,6 +90,7 @@ public sealed class WindowsPerformanceSamplingService : IPerformanceSamplingServ
         long stoppedGeneration;
         lock (_gate)
         {
+            if (!IsRunning) return;
             stoppedGeneration = Interlocked.Increment(ref _sessionGeneration);
             NetworkChange.NetworkAddressChanged -= OnNetworkChanged;
             NetworkChange.NetworkAvailabilityChanged -= OnNetworkChanged;

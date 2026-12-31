@@ -472,8 +472,19 @@ internal static class Program
         Run("显示器排列切换后卡片回到该排列下的位置", () => DisplayLayoutWindowTests.Run(ShowAndPump, Pump), failures);
         Run("多屏独立卡片方案、负Y混合DPI落点、跨屏迁移与热拔插彻底销毁", () => MultiScreenUiTests.Run(ShowAndPump, Pump), failures);
         Run("Dock 隐藏把手的窗口样式、拖动与显隐", () => DockHandleTests.Run(ShowAndPump, Pump), failures);
+        Run("息屏、无人唤醒与节能通知只在状态切换时生效", PerformanceSamplingServiceTests.SessionPower, failures);
+        Run("Dock 只绘制最新读数，息屏和隐藏时停止调度", () => ShellSurfaceTests.DockSampling(ShowAndPump, Pump), failures);
+        Run("息屏和隐藏时暂停 Dock 秒钟", () => ShellSurfaceTests.ClockStopsWhenHidden(ShowAndPump), failures);
+        Run("控制中心调节只向同屏信息岛报告成功结果", () => ShellSurfaceTests.ControlActivity(ShowAndPump, PumpUntil), failures);
+        Run("顶栏性能更新与共享系统数据按需刷新", () => TopBarWindowTests.PerformanceProjection(ShowAndPump, Pump), failures);
+        Run("分段玻璃原生表面切换与释放", DockSegmentedGlassTests.NativeLifetime, failures);
+        Run("智能隐藏 Dock 在非前台任务栏展开和折回时让位、恢复", () => ShellSurfaceTests.PassiveTaskbarYield(ShowAndPump), failures);
+        Run("非前台测试窗口连续滑出和收回时读取实际遮挡", () => ShellSurfaceTests.PassiveTaskbarOverlap(ShowAndPump), failures);
+        Run("横竖 Dock 分段与整条切换保持长度和命中区域", DockInteractionPerformanceTests.SegmentedLayout, failures);
+        Run("Dock 外部文件拖放按缩略图选择目标并支持取消", () => DockFileDragTests.Run(ShowAndPump), failures);
         Run("Dock 合并悬停输入并保留未变图标与徽标", DockInteractionPerformanceTests.Run, failures);
         Run("Dock 跨屏共享后台运行点且不阻塞窗口更新", () => DockInteractionPerformanceTests.TestBackgroundRefresh(PumpUntil), failures);
+        Run("控制中心跟随按钮展开，打断关闭和减少动画", () => DockMorphAnimatorTests.AnchoredPanel(ShowAndPump, PumpUntil), failures);
         Run("Dock 形变动画的收敛点、完成与打断", () => DockMorphAnimatorTests.Run(ShowAndPump, Pump, PumpUntil), failures);
         Run("Dock 原生玻璃形变、层级、回退与窗口清理", () => DockGlassSurfaceTests.Run(ShowAndPump, Pump, PumpUntil), failures);
         Run("界面卡顿写入本地日志：卡住时的任务与恢复时长", () => UiDiagnosticsTests.Run(Pump, PumpUntil), failures);
@@ -481,6 +492,11 @@ internal static class Program
         Run("顶端信息条的窗口样式、模块与点击深链", () => TopBarWindowTests.Run(Pump), failures);
         Run("顶栏预留失败后自动恢复工作区", () => TopBarWindowTests.RecoverReservationAfterFallback(ShowAndPump, Pump), failures);
         Run("顶栏各模块在不同高度下垂直对齐", TopBarWindowTests.ModulesShareOneCenterLine, failures);
+        Run("动态信息岛固定宽度、点击目标和中英文文本", () => TopBarWindowTests.ActivityClock(ShowAndPump, Pump), failures);
+        Run("总览创建关联待办和计时后的保存与重载", () => LauncherActionsTests.CoordinatorActions(Pump), failures);
+        Run("总览命令执行后交出焦点", () => LauncherActionsTests.QuickActionHandoff(ShowAndPump, Pump), failures);
+        Run("总览快捷动作、文件暂存与输入法边界", () => LauncherActionsTests.Run(ShowAndPump, Pump, PumpUntil), failures);
+        Run("顶栏索引返回后复用相同结果并保持快捷方式选择", TopBarWindowTests.SearchIndexRefreshPreservesSelection, failures);
         Run("顶栏搜索重新激活后忽略排队的失焦关闭", () => TopBarWindowTests.SearchPopupIgnoresStaleDeactivation(Pump), failures);
         Run("Explorer 图标查询超时不积压重复调用", BugFixRegressionTests.TestDesktopVisibilityTimeoutKeepsShellSerialized, failures);
         Run("文件盒旧批次不能覆盖手动刷新的图标", FileTileProbeTests.Run, failures);
@@ -5951,9 +5967,16 @@ internal static class Program
         var coordinator = new WidgetCoordinator(interactiveQa: true, dataDirectory: temp);
         try
         {
+            const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            var state = (AppState)typeof(WidgetCoordinator).GetField("_state", flags)!.GetValue(coordinator)!;
+            state.TopBar.IsEnabled = false;
+            state.Dock.IsEnabled = false;
+            var performance = state.DesktopExperience.GetComponent(DesktopComponentKind.Performance);
+            performance.IsVisible = true;
             coordinator.Start();
             Pump();
             var widgets = Application.Current.Windows.OfType<WidgetWindowBase>().Where(window => window.IsVisible).ToList();
+            Assert(SamplerOf(coordinator).IsRunning, "单独开启的性能卡应启动采样");
             Assert(widgets.Count > 0, "启动后应显示桌面组件");
             var trayIcon = typeof(WidgetCoordinator)
                 .GetField("_trayIcon", System.Reflection.BindingFlags.Instance |
@@ -5967,11 +5990,19 @@ internal static class Program
             Pump();
             Assert(widgets.All(window => !window.IsVisible), "隐藏后桌面组件仍可见");
             Assert(toggle.Text == "显示桌面组件", "隐藏后菜单应改为显示桌面组件");
+            Assert(!SamplerOf(coordinator).IsRunning, "用户主动隐藏唯一的性能卡后采样应停止");
 
             toggle.PerformClick();
             Pump();
             Assert(widgets.All(window => window.IsVisible), "再次点击应恢复隐藏前可见的组件");
             Assert(toggle.Text == "隐藏桌面组件", "显示后菜单应恢复为隐藏桌面组件");
+            Assert(SamplerOf(coordinator).IsRunning, "重新显示性能卡应恢复采样");
+
+            performance.IsVisible = false;
+            typeof(WidgetCoordinator).GetMethod("ApplyDesktopExperience", flags)!
+                .Invoke(coordinator, [state.DesktopExperience]);
+            Pump();
+            Assert(!SamplerOf(coordinator).IsRunning, "设置已关闭的性能卡不能因窗口仍被复用而留住采样器");
         }
         finally
         {
@@ -5988,11 +6019,11 @@ internal static class Program
 
     private static void TestTopBarOnlyKeepsSamplerAlive()
     {
+        PerformanceSamplingServiceTests.DeadlinesAreStable();
         var temp = Path.Combine(Path.GetTempPath(), $"BingLan-sampler-{Guid.NewGuid():N}");
         Directory.CreateDirectory(temp);
-        var desktop = Directory.CreateDirectory(
-            Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory)).FullName;
-        var sample = Path.Combine(desktop, $"BingLan-Unclaimed-{Guid.NewGuid():N}.txt");
+        var desktop = Directory.CreateDirectory(Path.Combine(temp, "Desktop")).FullName;
+        var sample = Path.Combine(desktop, "Unclaimed.txt");
         var store = new LocalStateStore(temp);
         var savedState = new AppState { CleanDesktopEnabled = true };
         var savedTodo = TodoService.CreateDefaultWidget();
@@ -6005,7 +6036,7 @@ internal static class Program
         store.Save(savedState);
         // An unknown original state exercises clean-desktop startup without changing Explorer icons.
         File.WriteAllText(WidgetCoordinator.CleanDesktopCheckpointPath(temp) + ".invalid", string.Empty);
-        var coordinator = new WidgetCoordinator(interactiveQa: true, dataDirectory: temp);
+        var coordinator = new WidgetCoordinator(interactiveQa: true, dataDirectory: temp) { DesktopRoots = [desktop] };
         try
         {
             File.WriteAllText(sample, "未归类回归测试");
@@ -6036,7 +6067,7 @@ internal static class Program
             }
             Assert(
                 SamplerOf(coordinator).IsRunning,
-                "只开顶栏时共享采样服务应运行，顶栏时间/天气/性能才有刷新来源");
+                "只开含性能模块的顶栏时共享采样保持运行，时间和天气另有环境刷新");
             Assert(
                 Application.Current.Windows.OfType<TopBarWindow>().Any(window => window.IsLoaded),
                 "顶栏窗口应随启动打开");
@@ -6052,6 +6083,13 @@ internal static class Program
             Assert(Application.Current.Windows.OfType<WidgetWindowBase>()
                 .Where(window => window.IsVisible).SequenceEqual([unclaimed!]),
                 "已隐藏的组件保持隐藏");
+
+            var topBars = Application.Current.Windows.OfType<TopBarWindow>().Where(window => window.IsVisible).ToArray();
+            foreach (var bar in topBars) bar.Hide();
+            Assert(SamplerOf(coordinator).IsRunning && SamplerOf(coordinator).Mode == PerformanceSamplingMode.Reduced,
+                "顶栏全部隐藏时保留低频采样基线，不能持续全速采集或反复初始化");
+            foreach (var bar in topBars) bar.Show();
+            Assert(SamplerOf(coordinator).IsRunning, "顶栏重新可见时继续共享采样");
 
             state.TopBar.IsEnabled = false;
             InvokeApplyTopBar(coordinator);

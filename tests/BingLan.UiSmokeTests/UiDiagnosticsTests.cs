@@ -16,6 +16,7 @@ internal static class UiDiagnosticsTests
         {
             // A monitor started by an earlier test keeps running and writes here from now on.
             UiDiagnostics.Start(Dispatcher.CurrentDispatcher, directory);
+            VerifySuspendedProbes(pumpUntil);
             var path = Path.Combine(directory, "stall.log");
             pump();
             var offset = File.Exists(path) ? new FileInfo(path).Length : 0;
@@ -39,6 +40,35 @@ internal static class UiDiagnosticsTests
         finally
         {
             try { Directory.Delete(directory, true); } catch (IOException) { }
+        }
+    }
+
+    private static void VerifySuspendedProbes(Action<Func<bool>, string> pumpUntil)
+    {
+        var dispatcher = Dispatcher.CurrentDispatcher;
+        var probes = 0;
+        void Count(object? sender, DispatcherHookEventArgs e)
+        {
+            if (e.Operation.Priority == DispatcherPriority.Send && Thread.CurrentThread.Name == UiDiagnostics.WatchThreadName)
+                Interlocked.Increment(ref probes);
+        }
+        dispatcher.Hooks.OperationPosted += Count;
+        try
+        {
+            UiDiagnostics.SetDisplaySuspended(true);
+            // The already started 500 ms wait can still finish once.
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            pumpUntil(() => timer.ElapsedMilliseconds >= 1300, "未完成息屏观察");
+            if (Volatile.Read(ref probes) > 1)
+                throw new InvalidOperationException("息屏时卡顿探针不应仍每半秒调度");
+            UiDiagnostics.SetDisplaySuspended(false);
+            var before = Volatile.Read(ref probes);
+            pumpUntil(() => Volatile.Read(ref probes) > before, "亮屏后探针应恢复");
+        }
+        finally
+        {
+            UiDiagnostics.SetDisplaySuspended(false);
+            dispatcher.Hooks.OperationPosted -= Count;
         }
     }
 

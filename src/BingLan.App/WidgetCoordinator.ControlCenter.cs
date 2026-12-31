@@ -1,6 +1,7 @@
 using BingLan.App.Interop;
 using BingLan.App.Windows;
 using BingLan.Core.Dock;
+using BingLan.Core.TopBar;
 
 namespace BingLan.App;
 
@@ -15,6 +16,9 @@ public sealed partial class WidgetCoordinator
         public ITopBarEnvironment Environment => owner._topBarEnvironment;
 
         public IDisposable? SubscribeAudioChanges(Action changed) => AudioEndpointVolumeInterop.SubscribeChanges(changed);
+
+        public void ReportActivity(nint monitor, TopBarActivity activity) =>
+            owner._topBar.ShowActivityFeedback(monitor, activity);
 
         public bool AlertsMuted => owner._alertsMuted;
 

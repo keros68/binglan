@@ -6,10 +6,12 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
+using BingLan.App.Dock;
 using BingLan.App.Interop;
 using BingLan.App.Services;
 using BingLan.Core.Dock;
 using BingLan.Core.TopBar;
+using BingLan.Core.Models;
 using Border = System.Windows.Controls.Border;
 using Brush = System.Windows.Media.Brush;
 using Brushes = System.Windows.Media.Brushes;
@@ -45,6 +47,8 @@ internal sealed class NonActivatingPopupMenu
     private readonly bool _useDarkInk;
     private PopupGlassBackdrop? _glassBackdrop;
     private Border? _pressedRow;
+    private Func<FrameworkElement?>? _toggleButton;
+    private DockMorphAnimator? _panelMotion;
     private bool _watchingInput;
     private bool _lastWasSeparator = true;
     private int _itemCount;
@@ -200,6 +204,45 @@ internal sealed class NonActivatingPopupMenu
             }
             _popup.IsOpen = value;
         }
+    }
+
+    // The launcher button is also a toggle. Treat it as part of the popup so the
+    // outside-click watcher and the button's own Click can never both dismiss it.
+    internal void AttachToggle(Func<FrameworkElement?> button, bool fromPointer)
+    {
+        _toggleButton = button;
+        _popup.PopupAnimation = PopupAnimation.None;
+        if (fromPointer) Opened += (_, _) => AnimateAtButton(opening: true);
+    }
+
+    internal void ToggleFromButton(bool fromPointer)
+    {
+        var opening = _panelMotion?.IsCollapsing == true;
+        if (!fromPointer || !AnimateAtButton(opening)) IsOpen = false;
+    }
+
+    private bool AnimateAtButton(bool opening)
+    {
+        if (!IsOpen || IceBlueDockWindow.Motion != MotionLevel.Standard || !SystemParameters.MenuAnimation
+            || !CardMotionAnimator.AreSystemAnimationsEnabled() || SystemParameters.HighContrast
+            || _toggleButton?.Invoke() is not { IsVisible: true } button
+            || PresentationSource.FromVisual(button) is null) return false;
+
+        // A native glass plate occupies a separate HWND. Leave it and its mask
+        // aligned, and move only the content inside it. Solid panels move as a unit.
+        FrameworkElement surface = _glassBackdrop is null ? _card : _scroller;
+        if (PresentationSource.FromVisual(surface) is null || surface.ActualWidth <= 0 || surface.ActualHeight <= 0)
+            return false;
+        var point = surface.PointFromScreen(button.PointToScreen(new Point(button.ActualWidth / 2, button.ActualHeight / 2)));
+        var center = new Point(Math.Clamp(point.X, 0, surface.ActualWidth), Math.Clamp(point.Y, 0, surface.ActualHeight));
+        if (_panelMotion is null)
+        {
+            _panelMotion = new DockMorphAnimator(surface);
+            _panelMotion.CollapseCompleted += () => IsOpen = false;
+        }
+        _card.IsHitTestVisible = opening;
+        _panelMotion.BeginPanel(center, opening);
+        return true;
     }
 
     internal nint PopupHandle =>
@@ -386,6 +429,9 @@ internal sealed class NonActivatingPopupMenu
     private void OnPopupClosed(object? sender, EventArgs e)
     {
         StopWatching();
+        _panelMotion?.Snap();
+        _panelMotion = null;
+        _card.IsHitTestVisible = true;
         _glassBackdrop?.Dispose();
         _glassBackdrop = null;
         _pressedRow = null;
@@ -441,6 +487,7 @@ internal sealed class NonActivatingPopupMenu
             {
                 return;
             }
+            if (mouseArgs.ChangedButton == MouseButton.Left && _toggleButton?.Invoke()?.IsMouseOver == true) return;
             if (!IsCursorInsidePopup())
             {
                 _popup.IsOpen = false;
@@ -464,7 +511,7 @@ internal sealed class NonActivatingPopupMenu
         var escapeHeld = TopBarNativeMethods.IsKeyCurrentlyDown(TopBarNativeMethods.EscapeKey);
         var escapeLatch = _dismissState.IsEscapeArmed
             && TopBarNativeMethods.IsMouseButtonDown(TopBarNativeMethods.EscapeKey);
-        var pointerInside = IsCursorInsidePopup();
+        var pointerInside = IsCursorInsidePopup() || _toggleButton?.Invoke()?.IsMouseOver == true;
         var foreground = DockNativeMethods.GetForegroundWindow();
         var systemMenu = ShellSurfaceNativeMethods.IsOpenSystemMenu(foreground);
 

@@ -422,6 +422,45 @@ internal static class WidgetWindowTests
         }
     }
 
+    public static void PerformanceTilesReuseVisuals()
+    {
+        static IEnumerable<UIElement> Contents(Panel parent)
+        {
+            foreach (UIElement child in parent.Children)
+            {
+                yield return child;
+                if (child is Panel inner)
+                    foreach (var descendant in Contents(inner)) yield return descendant;
+            }
+        }
+
+        foreach (var (size, style) in new[] { (CardTile.Small, 0), (CardTile.Small, 1),
+            (CardTile.Standard, 1), (CardTile.Standard, 2), (CardTile.Large, 0), (CardTile.Large, 1) })
+        {
+            var tile = new PerformanceTileView();
+            var ink = System.Windows.Media.Brushes.White;
+            tile.Configure(size, style, ink, ink, ink, ink, null);
+            var controls = Contents(tile).ToArray();
+            var start = DateTimeOffset.UnixEpoch;
+            var first = new PerformanceSnapshot(11, 22, 0, 0, start);
+            tile.Update(first);
+            tile.Update(first);
+            tile.Update(new PerformanceSnapshot(91, 42, 2048, 4096, start.AddSeconds(15)));
+            Assert(controls.SequenceEqual(Contents(tile)), $"{size} 样式 {style} 收到采样时不应重建控件");
+            var text = string.Join(" ", controls.OfType<TextBlock>().Select(t =>
+                new System.Windows.Documents.TextRange(t.ContentStart, t.ContentEnd).Text));
+            Assert(text.Contains("91%") && text.Contains("42%") &&
+                text.Contains(PerformanceSamplingRules.FormatRate(2048)) && text.Contains(PerformanceSamplingRules.FormatRate(4096)),
+                $"{size} 样式 {style} 都应更新四项读数");
+            var fill = controls.OfType<Border>().First(item =>
+                item.Background is System.Windows.Media.SolidColorBrush brush && brush.Color.R == 255 && brush.Color.G == 159);
+            var line = controls.OfType<System.Windows.Shapes.Polyline>().SingleOrDefault();
+            Assert(size == CardTile.Large ? line?.Points.Count == 2 : line is null, "重复应用同一读数不应重复绘点");
+            tile.Update(new PerformanceSnapshot(0, 0, 0, 0, start.AddMinutes(2)));
+            Assert(fill.Background == ink && (line?.Points?.Count ?? 0) == 0, "负载下降后恢复颜色，休眠后清除过时趋势");
+        }
+    }
+
     public static void PerformanceAndWeatherTilesKeepTheirOwnLayoutFirst()
     {
         foreach (var kind in new[] { DesktopComponentKind.Performance, DesktopComponentKind.Weather })
@@ -476,6 +515,16 @@ internal static class WidgetWindowTests
                 var (largeWidth, largeHeight) = CardTileRules.Size(CardTile.Large, 1d);
                 Assert(tileHost.IsVisible && Math.Abs(window.ActualWidth - largeWidth) < 1d
                         && Math.Abs(window.ActualHeight - largeHeight) < 1d, $"{kind} 大档为 2×2 格子排版");
+
+                component.Tile = CardTile.Standard;
+                component.TileStyle = 0;
+                window.ApplyDesktopExperience(experience);
+                Pump();
+                Assert(panel.IsVisible && !tileHost.IsVisible, $"{kind} 切回标准档时恢复原排版");
+                if (kind == DesktopComponentKind.Performance)
+                {
+                    AssertEqual("91%", Require<TextBlock>(window, "CpuValueText").Text, "切回标准档立即显示格子排版收到的最新读数");
+                }
             }
             finally
             {
@@ -780,10 +829,37 @@ internal static class WidgetWindowTests
         ShowAndPump(performance);
         try
         {
-            sampler.Emit(new PerformanceSnapshot(12.3, 45.6, 102400d, 204800d, DateTimeOffset.Now));
+            var posted = 0;
+            void CountUpdates(object? sender, System.Windows.Threading.DispatcherHookEventArgs args)
+            {
+                if (performance.Dispatcher.CheckAccess()) posted++;
+            }
+            performance.Dispatcher.Hooks.OperationPosted += CountUpdates;
+            try
+            {
+                for (var i = 0; i < 10; i++)
+                    sampler.Emit(new PerformanceSnapshot(i + 3.3, 45.6, 102400d, 204800d, DateTimeOffset.Now));
+            }
+            finally { performance.Dispatcher.Hooks.OperationPosted -= CountUpdates; }
+            Assert(posted == 1, $"性能卡积压读数只排队一次，实际 {posted} 次");
             Pump();
-            AssertEqual("12%", Require<TextBlock>(performance, "CpuValueText").Text, "性能卡应刷新 CPU");
+            AssertEqual("12%", Require<TextBlock>(performance, "CpuValueText").Text, "性能卡应显示最后一次 CPU 读数");
             AssertEqual("0%", Require<TextBlock>(weather, "CpuValueText").Text, "天气卡不应刷新折叠的性能数值");
+            var timer = (System.Windows.Threading.DispatcherTimer)typeof(InformationWidgetWindow)
+                .GetField("_ambientTimer", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                .GetValue(performance)!;
+            Assert(!timer.IsEnabled, "只有性能卡时不需要日期或天气定时器");
+            performance.Hide();
+            sampler.Emit(new PerformanceSnapshot(67, 0, 0, 0, DateTimeOffset.Now));
+            Pump();
+            AssertEqual("12%", Require<TextBlock>(performance, "CpuValueText").Text, "隐藏期间不刷新控件");
+            performance.SetRuntimeSuspended(true);
+            performance.Show();
+            Pump();
+            AssertEqual("12%", Require<TextBlock>(performance, "CpuValueText").Text, "息屏时显示卡片仍不刷新");
+            performance.SetRuntimeSuspended(false);
+            AssertEqual("67%", Require<TextBlock>(performance, "CpuValueText").Text, "恢复时补上最新读数");
+            Assert(!timer.IsEnabled, "恢复后性能卡仍然不需要额外定时器");
         }
         finally
         {

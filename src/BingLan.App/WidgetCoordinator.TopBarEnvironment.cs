@@ -36,6 +36,13 @@ public sealed partial class WidgetCoordinator
 
         public bool ShowSeconds => owner.InformationState().ShowSeconds;
 
+        public FocusAssistantState? ActiveTimer => owner._state.DesktopExperience
+            .GetComponent(DesktopComponentKind.FocusAssistant).IsVisible ? owner._state.FocusAssistant : null;
+
+        public bool QuietMode => owner.IsGameModeActive || owner._alertsMuted;
+
+        public bool HasVisiblePeer => owner._topBar.HasVisibleWindow;
+
         public bool ShowDate => owner.InformationState().ShowDate;
 
         public bool ShowLunarDate => owner.InformationState().ShowLunarDate;

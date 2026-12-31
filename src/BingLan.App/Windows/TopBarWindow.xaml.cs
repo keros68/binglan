@@ -46,6 +46,12 @@ internal interface ITopBarEnvironment
 
     bool ShowSeconds => false;
 
+    FocusAssistantState? ActiveTimer => null;
+
+    bool QuietMode => false;
+
+    bool HasVisiblePeer => false;
+
     bool ShowDate => true;
 
     bool ShowLunarDate => true;
@@ -217,7 +223,6 @@ public sealed partial class TopBarWindow : Window
     private static readonly TimeSpan SmartHideCheckInterval = TimeSpan.FromMilliseconds(150);
     private static readonly TimeSpan FullScreenCheckInterval = TimeSpan.FromMilliseconds(500);
     private static readonly TimeSpan BackdropSampleInterval = TimeSpan.FromMilliseconds(1500);
-    private const int SystemInfoTickDivisor = 5;
     private const double CapsuleWidth = 176d;
     private double _capsuleCompactWidth = CapsuleWidth;
     private const double CapsuleHeight = 40d;
@@ -284,7 +289,7 @@ public sealed partial class TopBarWindow : Window
     private readonly Dictionary<TopBarModuleKind, FrameworkElement> _modules = [];
     private double _performanceReservedTextWidth;
     private TopBarAppBarController? _appBar;
-    private PerformanceSnapshot? _lastSnapshot;
+    private readonly PerformanceProjection _performance;
     private TopBarSystemFacts? _facts;
     private Popup? _todoFlyout;
     private Popup? _clockFlyout;
@@ -309,7 +314,6 @@ public sealed partial class TopBarWindow : Window
     private bool _trueFullScreenForeground;
     private bool _menuOpen;
     private NonActivatingPopupMenu? _barMenu;
-    private int _tick;
     private TextBlock? _inputMethodBadgeText;
     private TextBlock? _inputMethodNameText;
     private InputMethodBadgeState _inputMethodState;
@@ -371,6 +375,7 @@ public sealed partial class TopBarWindow : Window
         _style = style;
         _environment = environment;
         _sampler = sampler;
+        _performance = new PerformanceProjection(Dispatcher, RenderPerformanceModule);
         _enableExperimentalCapsule = enableExperimentalCapsule;
         _screenTarget = screenTarget;
         _ownsGlobalEvents = ownsGlobalEvents;
@@ -426,9 +431,18 @@ public sealed partial class TopBarWindow : Window
         _backdropTimer.Stop();
         IsVisibleChanged += (_, _) =>
         {
+            UpdatePerformanceVisibility();
             if (!IsVisible) CloseTrayPanel();
-            if (IsVisible && !_closing) RefreshClock();
-            else _clockTimer.Stop();
+            if (IsVisible && !_closing)
+            {
+                RefreshClock();
+                if (_performance.Active && _performance.Latest is { } sample) RenderPerformanceModule(sample);
+            }
+            else
+            {
+                _clockTimer.Stop();
+                if (_activity is { } slot) slot.FeedbackUntil = 0;
+            }
             UpdateBackdropSampling(immediate: IsVisible);
         };
         AccessibilityThemeManager.HighContrastChanged += OnHighContrastChanged;
@@ -444,7 +458,7 @@ public sealed partial class TopBarWindow : Window
                 UpdateForForeground();
             }
         };
-        _sampler.Sampled += OnSampled;
+        _sampler.Sampled += _performance.Receive;
         // A network address change is the one system fact with an event source; the
         // others ride the sampling or ambient tick.
         if (_ownsGlobalEvents)
@@ -908,6 +922,7 @@ public sealed partial class TopBarWindow : Window
     private void OnClosing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
         _closing = true;
+        _performance.Active = false;
         SetGlobalEventOwner(false);
         if (_barMenu is { } barMenu)
         {
@@ -930,7 +945,7 @@ public sealed partial class TopBarWindow : Window
         _nudgeRecheckTimer.Stop();
         _maximizeWatcher.Dispose();
         AccessibilityThemeManager.HighContrastChanged -= OnHighContrastChanged;
-        _sampler.Sampled -= OnSampled;
+        _sampler.Sampled -= _performance.Receive;
         _appBar?.Dispose();
         _appBar = null;
     }
@@ -955,9 +970,12 @@ public sealed partial class TopBarWindow : Window
         Dispatcher.BeginInvoke(() =>
         {
             if (_closing) return;
+            if (_sessionLocked) return;
             ArmClockTimer();
             RefreshSystemFacts();
-            _environment.RefreshWeatherIfDue();
+            if (_ownsGlobalEvents && (IsVisible || _environment.HasVisiblePeer)
+                && TopBarRules.IsModuleOn(_state.Modules, TopBarModuleKind.Weather))
+                _environment.RefreshWeatherIfDue();
             if (IsVisible && _peripheralRoot is not null)
             {
                 _environment.RefreshPeripheralBatteryIfDue();
@@ -966,8 +984,8 @@ public sealed partial class TopBarWindow : Window
         });
     }
 
-    private bool ShowsSeconds => _environment.ShowSeconds
-        && (_capsuleShowsTime || _modules.ContainsKey(TopBarModuleKind.Clock));
+    private bool ShowsSeconds => _activity?.Current.NeedsSeconds == true || (_environment.ShowSeconds
+        && (_capsuleShowsTime || _modules.ContainsKey(TopBarModuleKind.Clock)));
 
     private void ArmClockTimer()
     {
@@ -980,9 +998,13 @@ public sealed partial class TopBarWindow : Window
     {
         if (_closing || _sessionLocked || !IsVisible) return;
         var now = DateTime.Now;
-        if (!_sampler.IsRunning && now.Ticks / TimeSpan.TicksPerMinute != _lastModuleMinute)
+        if (now.Ticks / TimeSpan.TicksPerMinute != _lastModuleMinute)
         {
             RenderModules();
+        }
+        else if (_activity is { Current.NeedsSeconds: true } slot && !_environment.ShowSeconds)
+        {
+            RenderActivity(slot, now);
         }
         else if (ShowsSeconds)
         {
@@ -1002,81 +1024,21 @@ public sealed partial class TopBarWindow : Window
         {
             _environment.RefreshPeripheralBatteryIfDue();
         }
-        if (_sampler.IsRunning)
+        // A hidden owner still provides the slow system data for its visible peers.
+        if (_ownsGlobalEvents && (IsVisible || _environment.HasVisiblePeer))
         {
-            return;
-        }
-
-        // The owner can be smart-hidden while a peer remains visible on another screen.
-        if (_ownsGlobalEvents)
-        {
-            RefreshSystemFacts();
-            _environment.RefreshWeatherIfDue();
-        }
-        if (IsVisible) RenderModules();
-    }
-
-    private void OnSampled(PerformanceSnapshot snapshot)
-    {
-        _lastSnapshot = snapshot;
-        if (_sessionLocked)
-        {
-            return;
-        }
-
-        // System facts run asynchronously under a single-flight gate so wlanapi and audio COM
-        // queries never stall the shared performance sampling broadcast thread.
-        var needsBattery = TopBarRules.IsModuleOn(_state.Modules, TopBarModuleKind.Battery);
-        var needsVolume = TopBarRules.IsModuleOn(_state.Modules, TopBarModuleKind.Volume);
-        var needsNetwork = TopBarRules.IsModuleOn(_state.Modules, TopBarModuleKind.Network);
-        if (_ownsGlobalEvents
-            && (needsBattery || needsVolume || needsNetwork)
-            && Interlocked.Increment(ref _tick) % SystemInfoTickDivisor == 0
-            && Interlocked.CompareExchange(ref _periodicFactsInFlight, 1, 0) == 0)
-        {
-            var factsVersion = Volatile.Read(ref _systemFactsVersion);
-            _ = Task.Run(() =>
-            {
-                try
-                {
-                    if (_closing || _sessionLocked || !_ownsGlobalEvents)
-                    {
-                        return;
-                    }
-
-                    var facts = ReadSystemFacts(needsBattery, needsVolume, needsNetwork);
-                    Dispatcher.BeginInvoke(() =>
-                    {
-                        if (_closing || _sessionLocked || !_ownsGlobalEvents || factsVersion != Volatile.Read(ref _systemFactsVersion))
-                        {
-                            return;
-                        }
-                        ApplySharedSystemFacts(facts);
-                        SystemFactsChanged?.Invoke(facts);
-                    });
-                }
-                finally
-                {
-                    Volatile.Write(ref _periodicFactsInFlight, 0);
-                }
-            });
-        }
-
-        Dispatcher.BeginInvoke(() =>
-        {
-            if (_closing || _sessionLocked) return;
-            if (_ownsGlobalEvents)
-            {
+            RefreshSystemFacts(periodic: true);
+            if (TopBarRules.IsModuleOn(_state.Modules, TopBarModuleKind.Weather))
                 _environment.RefreshWeatherIfDue();
-            }
-            // A smart-hidden bar is not on screen; its projection waits until it shows.
-            if (!IsLoaded || !IsVisible || _closing)
-            {
-                return;
-            }
-            RenderModules();
-        });
+        }
+        if (!IsVisible) return;
+        if (ModuleText(TopBarModuleKind.Weather) is { } weather) RenderWeather(weather);
+        RenderPeripheralModule();
     }
+
+    private void UpdatePerformanceVisibility() =>
+        _performance.Active = IsVisible && !_sessionLocked && !_closing
+            && _modules.ContainsKey(TopBarModuleKind.Performance);
 
     // A read only fills the modules that were on when it started. Changing the modules starts a
     // new version, so a read begun under the old switches cannot overwrite a newer result.
@@ -1088,7 +1050,7 @@ public sealed partial class TopBarWindow : Window
         readVolume ? TopBarSystemInfo.ReadVolume() : null,
         readNetwork ? TopBarSystemInfo.ReadNetwork() : new TopBarNetworkStatus(false, false, string.Empty, null, null, string.Empty));
 
-    private void RefreshSystemFacts()
+    private void RefreshSystemFacts(bool periodic = false)
     {
         if (_closing || _sessionLocked || !_ownsGlobalEvents)
         {
@@ -1103,26 +1065,28 @@ public sealed partial class TopBarWindow : Window
             return;
         }
 
-        // The reads leave the UI thread: enumerating interfaces and the volume COM call
-        // are not free, and ApplyState can run on every display or settings change.
+        // Periodic reads share one slot. An explicit change (volume or network) can
+        // supersede an older read without waiting for it to finish.
+        if (periodic && Interlocked.CompareExchange(ref _periodicFactsInFlight, 1, 0) != 0) return;
         var version = Interlocked.Increment(ref _systemFactsVersion);
-        Task.Run(() =>
+        _ = Task.Run(() =>
         {
-            if (_closing || _sessionLocked || !_ownsGlobalEvents)
+            try
             {
-                return;
-            }
-
-            var facts = ReadSystemFacts(readBattery, readVolume, readNetwork);
-            Dispatcher.BeginInvoke(() =>
-            {
-                if (_closing || !_ownsGlobalEvents || version != Volatile.Read(ref _systemFactsVersion))
+                if (_closing || _sessionLocked || !_ownsGlobalEvents) return;
+                var facts = ReadSystemFacts(readBattery, readVolume, readNetwork);
+                Dispatcher.BeginInvoke(() =>
                 {
-                    return;
-                }
-                ApplySharedSystemFacts(facts);
-                SystemFactsChanged?.Invoke(facts);
-            });
+                    if (_closing || _sessionLocked || !_ownsGlobalEvents || version != Volatile.Read(ref _systemFactsVersion))
+                        return;
+                    ApplySharedSystemFacts(facts);
+                    SystemFactsChanged?.Invoke(facts);
+                });
+            }
+            finally
+            {
+                if (periodic) Volatile.Write(ref _periodicFactsInFlight, 0);
+            }
         });
     }
 
@@ -1181,6 +1145,7 @@ public sealed partial class TopBarWindow : Window
         _peripheralSignature = null;
         CenterHost.Children.Clear();
         _modules.Clear();
+        _activity = null;
         _performanceReservedTextWidth = 0d;
         _searchButton = null;
         CloseTodoFlyout(animate: false);
@@ -1674,7 +1639,9 @@ public sealed partial class TopBarWindow : Window
             Content = text,
             Focusable = true
         };
-        System.Windows.Automation.AutomationProperties.SetName(button, "时间日期模块");
+        if (TopBarRules.EffectiveClockStyle(_state) == TopBarClockStyle.Activity)
+            AddActivityButton(panel);
+        System.Windows.Automation.AutomationProperties.SetName(button, _activity is null ? "时间日期模块" : UiText.Get("Calendar"));
         button.Click += (_, _) => ToggleClockFlyout(button);
         _modules[TopBarModuleKind.Clock] = button;
         panel.Children.Add(button);
@@ -1770,7 +1737,11 @@ public sealed partial class TopBarWindow : Window
         return brush;
     }
 
-    internal void RefreshTodoSummary() => RenderModules();
+    internal void RefreshTodoSummary()
+    {
+        if (_activity is { } slot) slot.TodoMinute = -1;
+        RenderModules();
+    }
 
     private void RenderModules()
     {
@@ -1779,14 +1750,14 @@ public sealed partial class TopBarWindow : Window
             return;
         }
 
-        _tick++;
+        UpdatePerformanceVisibility();
         var now = DateTime.Now;
         var minute = now.Ticks / TimeSpan.TicksPerMinute;
         _lastModuleMinute = minute;
         if ((_todoFlyout?.IsOpen == true || _capsuleExpanded) && minute != _lastCountdownMinute)
         {
             _lastCountdownMinute = minute;
-            // Reuse the shared sampling cadence; no timer is owned by individual rows.
+            // All countdown rows share the clock minute boundary.
             foreach (var item in _environment.ReadTodoList()?.Items ?? [])
             {
                 if (item.DeadlineDate is not null) item.RefreshCountdownLabel();
@@ -1825,7 +1796,13 @@ public sealed partial class TopBarWindow : Window
             }
             else
             {
-                todo.Text = _environment.CountIncompleteTodos().ToString();
+                var count = _environment.CountIncompleteTodos();
+                todo.Text = count.ToString();
+                if (_activity is { } slot)
+                {
+                    slot.TodoCount = count;
+                    slot.TodoMinute = minute;
+                }
             }
         }
         RenderClock(now);
@@ -1834,23 +1811,21 @@ public sealed partial class TopBarWindow : Window
             RenderWeather(weather);
         }
         RenderPeripheralModule();
+        RenderPerformanceModule(_performance.Latest);
+        UpdateInputMethodVisuals();
+        RenderSystemModules();
+    }
+
+    private void RenderPerformanceModule(PerformanceSnapshot? snapshot)
+    {
         if (ModuleText(TopBarModuleKind.Performance) is { } performance)
         {
             var perfStyle = TopBarRules.EffectivePerformanceStyle(_state);
-            performance.Text = TopBarModuleRules.FormatPerformanceLabel(_lastSnapshot, perfStyle);
+            performance.Text = TopBarModuleRules.FormatPerformanceLabel(snapshot, perfStyle);
             if (_modules.TryGetValue(TopBarModuleKind.Performance, out var perfElement))
             {
-                SetModuleGlassToolTip(perfElement, TopBarModuleRules.FormatPerformanceTooltip(_lastSnapshot));
+                SetModuleGlassToolTip(perfElement, TopBarModuleRules.FormatPerformanceTooltip(snapshot));
             }
-        }
-
-        UpdateInputMethodVisuals();
-
-        // System facts change slowly and some calls are not free, so they refresh on a
-        // slower cadence than the clock; the input method also follows focus changes.
-        if (_tick % SystemInfoTickDivisor == 0)
-        {
-            RenderSystemModules();
         }
     }
 
@@ -2016,9 +1991,11 @@ public sealed partial class TopBarWindow : Window
     {
         if (ModuleText(TopBarModuleKind.Clock) is { } clock)
         {
-            clock.Text = TopBarModuleRules.FormatClock(now, _environment.Use24HourClock,
-                _environment.ShowDate, _environment.ShowLunarDate, TopBarRules.EffectiveClockStyle(_state),
-                _environment.ShowSeconds);
+            clock.Text = _activity is null
+                ? TopBarModuleRules.FormatClock(now, _environment.Use24HourClock, _environment.ShowDate,
+                    _environment.ShowLunarDate, TopBarRules.EffectiveClockStyle(_state), _environment.ShowSeconds)
+                : TimeOnlyText(now);
+            if (_activity is { } slot) RenderActivity(slot, now);
         }
         if (_capsuleShowsTime && _capsuleSummary is { } summary) summary.Text = TimeOnlyText(now);
         _calendar?.Update(now);

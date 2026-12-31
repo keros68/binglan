@@ -180,6 +180,7 @@ public sealed partial class WidgetCoordinator
         // raised desktop surface; lift it with the others.
         window.IsVisibleChanged += (_, e) =>
         {
+            if (window is InformationWidgetWindow) UpdateSamplingMode();
             if (e.NewValue is true)
             {
                 if (_desktopSurfaceWatcher.IsDesktopShown)

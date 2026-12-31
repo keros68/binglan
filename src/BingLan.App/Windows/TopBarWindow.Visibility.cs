@@ -392,7 +392,6 @@ public sealed partial class TopBarWindow
                 Show();
                 _appBar.EnsureLayer();
                 RenderModules();
-                RenderSystemModules();
                 UpdateBackdropSampling(immediate: true);
             }
             else

@@ -22,7 +22,23 @@ namespace BingLan.App.Windows;
 public partial class IceBlueDockWindow
 {
     private IPerformanceSamplingService? _performanceSampler;
-    private PerformanceSnapshot? _lastPerformance;
+    private readonly PerformanceProjection _performance;
+    internal event Action? PerformanceDemandChanged;
+    internal bool HasOpenPerformanceDetails => _performancePanel is not null;
+    internal bool HasVisiblePerformanceDemand => !_closing && !_sessionLocked &&
+        ((IsVisible && (_cpuWidget is not null || _netWidget is not null)) || HasOpenPerformanceDetails);
+
+    private void UpdatePerformanceDemand()
+    {
+        var active = HasVisiblePerformanceDemand;
+        if (_performance.Active == active) return;
+        _performance.Active = active;
+        if (active && _performance.Latest is { } sample) UpdatePerformanceWidgets(sample);
+        PerformanceDemandChanged?.Invoke();
+    }
+
+    private void OnPerformanceVisibilityChanged(object sender, DependencyPropertyChangedEventArgs e) =>
+        UpdatePerformanceDemand();
 
     private WeatherGlyph? _weatherIcon;
     private TextBlock? _weatherTemperature;
@@ -45,12 +61,16 @@ public partial class IceBlueDockWindow
         {
             if (_performanceSampler is { } previous)
             {
-                previous.Sampled -= OnPerformanceSampled;
+                _performance.Active = false;
+                previous.Sampled -= _performance.Receive;
+                IsVisibleChanged -= OnPerformanceVisibilityChanged;
             }
             _performanceSampler = value;
             if (value is not null)
             {
-                value.Sampled += OnPerformanceSampled;
+                value.Sampled += _performance.Receive;
+                IsVisibleChanged += OnPerformanceVisibilityChanged;
+                _performance.Active = HasVisiblePerformanceDemand;
             }
         }
     }
@@ -101,10 +121,7 @@ public partial class IceBlueDockWindow
             _minuteWidgets = true;
             ArmClockTimer();
         }
-        if (_lastPerformance is { } sample)
-        {
-            UpdatePerformanceWidgets(sample);
-        }
+        if (_performance.Active && _performance.Latest is { } sample) UpdatePerformanceWidgets(sample);
     }
 
     private Button InfoButton(FrameworkElement content, string name, string toolTip)
@@ -298,17 +315,6 @@ public partial class IceBlueDockWindow
         return button;
     }
 
-    private void OnPerformanceSampled(PerformanceSnapshot snapshot) =>
-        Dispatcher.BeginInvoke(() =>
-        {
-            if (_closing)
-            {
-                return;
-            }
-            _lastPerformance = snapshot;
-            UpdatePerformanceWidgets(snapshot);
-        });
-
     private void UpdatePerformanceWidgets(PerformanceSnapshot snapshot)
     {
         if (_cpuRing is not null && _cpuText is not null && _cpuWidget is not null)
@@ -360,16 +366,20 @@ public partial class IceBlueDockWindow
         var tile = new PerformanceTileView();
         // The performance card's thin-bar tile; it follows the same samples while open.
         tile.Configure(CardTile.Standard, 1, menu.TextBrush, Muted(menu.TextBrush), IceBlue, IceBlue, null);
-        if (_lastPerformance is { } sample)
+        if (_performance.Latest is { } sample)
         {
             tile.Update(sample);
         }
         _performancePanel = tile;
+        _performance.Active = HasVisiblePerformanceDemand;
+        PerformanceDemandChanged?.Invoke();
         menu.Closed += (_, _) =>
         {
             if (ReferenceEquals(_performancePanel, tile))
             {
                 _performancePanel = null;
+                _performance.Active = HasVisiblePerformanceDemand;
+                PerformanceDemandChanged?.Invoke();
             }
         };
         var stack = new StackPanel();
