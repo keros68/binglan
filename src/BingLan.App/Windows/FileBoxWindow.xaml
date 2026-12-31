@@ -208,7 +208,7 @@
                                FontSize="{DynamicResource FileTileNameFontSize}"
                                LineStackingStrategy="BlockLineHeight"
                                LineHeight="{DynamicResource FileTileNameLineHeight}"
-                               MaxHeight="{DynamicResource FileTileNameMaxHeight}"
+                               MaxHeight="{DynamicResource FileTileNameMaxHeight}" UseLayoutRounding="False"
                                TextAlignment="Center"
                                TextWrapping="Wrap"
                                TextTrimming="CharacterEllipsis"
@@ -375,14 +375,14 @@
                            Source="{Binding Icon}"
                            Stretch="Uniform"/>
                     <StackPanel Grid.Row="1" Margin="1,2,1,0">
-                        <!-- 文件名最多两行，固定行高让两行恰好落在格子剩余高度内；失效项让出一行给“已失效”。 -->
+                        <!-- 两行上限只在文字处保留小数。175% 下 30 DIP 舍入成 52 像素后，WPF 会把第二行整行省去。 -->
                         <TextBlock x:Name="TileName"
                                    HorizontalAlignment="Center"
                                    Style="{StaticResource FramelessIconNameTextStyle}"
                                    FontSize="{DynamicResource FileTileNameFontSize}"
                                    LineStackingStrategy="BlockLineHeight"
                                    LineHeight="{DynamicResource FileTileNameLineHeight}"
-                                   MaxHeight="{DynamicResource FileTileNameMaxHeight}"
+                                   MaxHeight="{DynamicResource FileTileNameMaxHeight}" UseLayoutRounding="False"
                                    TextAlignment="Center"
                                    TextWrapping="Wrap"
                                    TextTrimming="CharacterEllipsis"

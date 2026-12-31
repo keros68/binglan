@@ -32,10 +32,25 @@ internal static class FileTileNameFitTests
                 var lines = IconSizeRules.FileBoxNameLineHeight(level) * IconSizeRules.FileBoxNameMaxLines;
                 Assert(Math.Abs(name.FontSize - IconSizeRules.FileBoxNameFontSize(level)) < 0.01,
                     $"{level} 档文件名字号应为 {IconSizeRules.FileBoxNameFontSize(level)}，实际 {name.FontSize}");
-                Assert(Math.Abs(name.ActualHeight - lines) < 0.5,
-                    $"{level} 档长文件名应折成两行，实际高度 {name.ActualHeight}");
-                Assert(host.ActualHeight + 0.5 >= name.ActualHeight,
-                    $"{level} 档文件名区域只有 {host.ActualHeight}，放不下 {name.ActualHeight} 高的两行文字");
+                var actualDpi = VisualTreeHelper.GetDpi(box);
+                CheckLines(actualDpi.DpiScaleY);
+                // Apply fractional DPI only to this window's visual tree, never to Windows.
+                foreach (var scale in new[] { 1.0, 1.25, 1.5, 1.75, 2.0, 2.25 })
+                {
+                    VisualTreeHelper.SetRootDpi(box, new DpiScale(scale, scale));
+                    name.InvalidateMeasure();
+                    box.UpdateLayout();
+                    CheckLines(scale);
+                }
+                VisualTreeHelper.SetRootDpi(box, actualDpi);
+
+                void CheckLines(double scale)
+                {
+                    Assert(Math.Abs(name.ActualHeight - lines) < 0.5,
+                        $"{level} 档在 {scale:P0} 下长文件名应折成两行，实际高度 {name.ActualHeight}");
+                    Assert(host.ActualHeight + 0.5 >= name.ActualHeight,
+                        $"{level} 档在 {scale:P0} 下文件名区域只有 {host.ActualHeight}，放不下 {name.ActualHeight} 高的两行文字");
+                }
             }
         }
         finally
