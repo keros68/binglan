@@ -1546,7 +1546,7 @@ public sealed class LocalStateStore
                 && string.Equals(timeDate.Appearance.BackgroundColor, oldGlass.BackgroundColor, StringComparison.OrdinalIgnoreCase)
                 && string.Equals(timeDate.Appearance.TextColor, oldNakedText, StringComparison.OrdinalIgnoreCase))
             {
-                var nextLook = DesktopStyleRules.ComponentLook(DesktopComponentKind.TimeDate, state.Style, 0.18d);
+                var nextLook = DesktopStyleRules.ComponentLook(DesktopComponentKind.TimeDate, state.Style);
                 timeDate.Appearance.BackgroundColor = nextLook.BackgroundColor;
                 timeDate.Appearance.BackgroundOpacity = nextLook.BackgroundOpacity;
                 timeDate.Appearance.TextColor = nextLook.TextColor;
@@ -1678,9 +1678,44 @@ public sealed class LocalStateStore
         {
             state.TopBar.OctansBatteryPath = null;
         }
+        if (state.SchemaVersion < 91)
+        {
+            // Quick-launch no longer keeps a light strip on a clear desktop; refresh saved
+            // untouched strips so they still count as following the shared look.
+            ResetQuickLaunchClearStrip(state, state.DesktopExperience);
+            if (state.MultiScreen is not null)
+            {
+                foreach (var screen in state.MultiScreen.Screens.Values)
+                {
+                    ResetQuickLaunchClearStrip(state, screen.Experience);
+                }
+            }
+        }
         // Missing preferences use model defaults, including v87 Dock.InnerPaddingDip (5)
         // and v88 Dock.FlushWithMaximizedWindows (false). Preserve explicit round-tripped values.
         state.SchemaVersion = AppState.CurrentSchemaVersion;
+    }
+
+    private static void ResetQuickLaunchClearStrip(AppState state, DesktopExperienceState experience)
+    {
+        if (state.Style.Glass != GlassMode.Clear)
+        {
+            return;
+        }
+        var appearance = experience.GetComponent(DesktopComponentKind.QuickLaunch).Appearance;
+        var isOldStrip = appearance.BackgroundColor.Equals("#FFFFFF", StringComparison.OrdinalIgnoreCase)
+            && Math.Abs(appearance.BackgroundOpacity - 0.18d) < 0.005d
+            && appearance.TextColor.Equals(
+                DesktopStyleRules.NakedTextColor(state.Style),
+                StringComparison.OrdinalIgnoreCase);
+        if (!isOldStrip)
+        {
+            return;
+        }
+        var look = DesktopStyleRules.ComponentLook(DesktopComponentKind.QuickLaunch, state.Style);
+        appearance.BackgroundColor = look.BackgroundColor;
+        appearance.BackgroundOpacity = look.BackgroundOpacity;
+        appearance.TextColor = look.TextColor;
     }
 
     private static void MigratePlaybackSettings(AppState state)
@@ -1754,7 +1789,7 @@ public sealed class LocalStateStore
         experience.Components ??= [];
         var index = experience.Components.FindIndex(component => component.Kind == kind);
         var fresh = DesktopExperienceRules.CreateDefaultComponent(kind);
-        var look = DesktopStyleRules.ComponentLook(kind, style, 0d);
+        var look = DesktopStyleRules.ComponentLook(kind, style);
         fresh.Appearance.BackgroundColor = look.BackgroundColor;
         fresh.Appearance.BackgroundOpacity = look.BackgroundOpacity;
         fresh.Appearance.TextColor = look.TextColor;

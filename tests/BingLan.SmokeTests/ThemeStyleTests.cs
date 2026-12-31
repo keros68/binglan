@@ -156,50 +156,114 @@ internal static class ThemeStyleTests
 
     internal static void TestComponentLookFollowsSharedMaterial()
     {
-        const double clearBar = 0.18;
         var style = new DesktopStyleState();
         var experience = DesktopExperienceRules.CreateDefault();
         foreach (var component in experience.Components)
         {
-            Check(DesktopStyleRules.FollowsSharedLook(component, style, clearBar),
+            Check(DesktopStyleRules.FollowsSharedLook(component, style),
                 $"默认 {component.Kind} 卡片应视为跟随全局外观");
         }
 
         var weather = experience.GetComponent(DesktopComponentKind.Weather);
         weather.Appearance.BackgroundColor = "#A0B4E1";
-        Check(!DesktopStyleRules.FollowsSharedLook(weather, style, clearBar), "单独改过玻璃颜色的卡片应视为独立外观");
+        Check(!DesktopStyleRules.FollowsSharedLook(weather, style), "单独改过玻璃颜色的卡片应视为独立外观");
         weather.Appearance.BackgroundColor = "#ffffff";
-        Check(DesktopStyleRules.FollowsSharedLook(weather, style, clearBar), "颜色比较不区分大小写");
+        Check(DesktopStyleRules.FollowsSharedLook(weather, style), "颜色比较不区分大小写");
 
         var todo = experience.GetComponent(DesktopComponentKind.Todo);
         todo.Appearance.HeaderColor = "#123456";
-        Check(!DesktopStyleRules.FollowsSharedLook(todo, style, clearBar), "单独改过待办标题栏颜色也应视为独立外观");
+        Check(!DesktopStyleRules.FollowsSharedLook(todo, style), "单独改过待办标题栏颜色也应视为独立外观");
         todo.Appearance.HeaderColor = WidgetAppearanceRules.DefaultHeaderColor;
-        Check(DesktopStyleRules.FollowsSharedLook(todo, style, clearBar), "恢复默认标题栏颜色后应回到跟随全局外观");
+        Check(DesktopStyleRules.FollowsSharedLook(todo, style), "恢复默认标题栏颜色后应回到跟随全局外观");
 
-        var lightTime = DesktopStyleRules.ComponentLook(DesktopComponentKind.TimeDate, style, clearBar);
+        var lightTime = DesktopStyleRules.ComponentLook(DesktopComponentKind.TimeDate, style);
         Check(Math.Abs(lightTime.BackgroundOpacity - style.GlassDensity) < 0.001d
             && lightTime.TextColor == WidgetAppearanceRules.DefaultTextColor,
             "浅色玻璃下时间日期卡片应跟随全局卡片材质与字色");
 
         style.Glass = GlassMode.Dark;
-        var darkTime = DesktopStyleRules.ComponentLook(DesktopComponentKind.TimeDate, style, clearBar);
+        var darkTime = DesktopStyleRules.ComponentLook(DesktopComponentKind.TimeDate, style);
         Check(darkTime.BackgroundColor == "#16202C"
             && Math.Abs(darkTime.BackgroundOpacity - style.GlassDensity) < 0.001d
             && darkTime.TextColor == "#FFFFFF",
             "深色玻璃下时间日期卡片应跟随全局深色玻璃与白色文字");
 
         style.Glass = GlassMode.Clear;
-        var time = DesktopStyleRules.ComponentLook(DesktopComponentKind.TimeDate, style, clearBar);
-        var greetingLook = DesktopStyleRules.ComponentLook(DesktopComponentKind.Greeting, style, clearBar);
-        var strip = DesktopStyleRules.ComponentLook(DesktopComponentKind.QuickLaunch, style, clearBar);
+        var time = DesktopStyleRules.ComponentLook(DesktopComponentKind.TimeDate, style);
+        var greetingLook = DesktopStyleRules.ComponentLook(DesktopComponentKind.Greeting, style);
+        var quick = DesktopStyleRules.ComponentLook(DesktopComponentKind.QuickLaunch, style);
         Check(time.BackgroundOpacity == WidgetAppearanceRules.MinimumBackgroundOpacity && time.TextColor == "#FFFFFF",
             "无底板模式下时间日期应切换为壁纸裸文字");
         Check(greetingLook.BackgroundOpacity == WidgetAppearanceRules.MinimumBackgroundOpacity && greetingLook.TextColor == "#FFFFFF",
             "问候语始终保持壁纸裸文字");
-        Check(strip.BackgroundColor == "#FFFFFF" && strip.BackgroundOpacity == clearBar,
-            "无底板时快捷入口保留浅色细条");
-        Check(!DesktopStyleRules.FollowsSharedLook(weather, style, clearBar), "整体材质变化后未重新应用的卡片不再算跟随");
+        Check(quick.BackgroundOpacity == WidgetAppearanceRules.MinimumBackgroundOpacity && quick.TextColor == "#FFFFFF",
+            "无底板模式下快捷入口应与其他卡片一致切换为无底板裸图标");
+        Check(!DesktopStyleRules.FollowsSharedLook(weather, style), "整体材质变化后未重新应用的卡片不再算跟随");
+    }
+
+    internal static void TestQuickLaunchClearStripMigration()
+    {
+        var temp = Path.Combine(Path.GetTempPath(), $"binglan-quick-clear-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(temp);
+        try
+        {
+            var store = new LocalStateStore(temp);
+            File.WriteAllText(
+                store.StatePath,
+                """
+                {
+                  "SchemaVersion": 90,
+                  "Style": { "Glass": 2, "TextInk": 0 },
+                  "DesktopExperience": {
+                    "Components": [
+                      {
+                        "Kind": 6,
+                        "Appearance": {
+                          "BackgroundColor": "#FFFFFF",
+                          "BackgroundOpacity": 0.18,
+                          "TextColor": "#FFFFFF"
+                        }
+                      }
+                    ]
+                  }
+                }
+                """);
+            var migrated = store.Load();
+            var quick = migrated.DesktopExperience.GetComponent(DesktopComponentKind.QuickLaunch);
+            Check(migrated.SchemaVersion == AppState.CurrentSchemaVersion
+                && Math.Abs(quick.Appearance.BackgroundOpacity - WidgetAppearanceRules.MinimumBackgroundOpacity) < 0.001d
+                && DesktopStyleRules.FollowsSharedLook(quick, migrated.Style),
+                "v90 升级后纯透明模式下的默认快捷入口应改为无底板并继续跟随全局");
+
+            File.WriteAllText(
+                store.StatePath,
+                """
+                {
+                  "SchemaVersion": 90,
+                  "Style": { "Glass": 2, "TextInk": 0 },
+                  "DesktopExperience": {
+                    "Components": [
+                      {
+                        "Kind": 6,
+                        "Appearance": {
+                          "BackgroundColor": "#FFFFFF",
+                          "BackgroundOpacity": 0.18,
+                          "TextColor": "#FFCC00"
+                        }
+                      }
+                    ]
+                  }
+                }
+                """);
+            var custom = store.Load().DesktopExperience.GetComponent(DesktopComponentKind.QuickLaunch);
+            Check(Math.Abs(custom.Appearance.BackgroundOpacity - 0.18d) < 0.001d
+                && custom.Appearance.TextColor == "#FFCC00",
+                "改过文字色的快捷入口不应被迁移覆盖");
+        }
+        finally
+        {
+            Directory.Delete(temp, true);
+        }
     }
 
     internal static void TestGlassAndCenterClockPreset()
@@ -843,8 +907,7 @@ internal static class ThemeStyleTests
 
         var quickLightLook = DesktopStyleRules.ComponentLook(
             DesktopComponentKind.QuickLaunch,
-            new DesktopStyleState { Glass = GlassMode.Light, CardShadow = CardShadow.None },
-            0.18d);
+            new DesktopStyleState { Glass = GlassMode.Light, CardShadow = CardShadow.None });
         var quickLightRendered = DesktopStyleRules.ResolveRenderedCard(
             new WidgetAppearanceState
             {
@@ -859,8 +922,7 @@ internal static class ThemeStyleTests
         var quickClearStyle = new DesktopStyleState { Glass = GlassMode.Clear, CardShadow = CardShadow.None };
         var quickClearLook = DesktopStyleRules.ComponentLook(
             DesktopComponentKind.QuickLaunch,
-            quickClearStyle,
-            0.18d);
+            quickClearStyle);
         var quickClearRendered = DesktopStyleRules.ResolveRenderedCard(
             new WidgetAppearanceState
             {
@@ -874,8 +936,7 @@ internal static class ThemeStyleTests
 
         var quickClearDarkInk = DesktopStyleRules.ComponentLook(
             DesktopComponentKind.QuickLaunch,
-            new DesktopStyleState { Glass = GlassMode.Clear, TextInk = TextInk.Dark, CardShadow = CardShadow.None },
-            0.18d);
+            new DesktopStyleState { Glass = GlassMode.Clear, TextInk = TextInk.Dark, CardShadow = CardShadow.None });
         var quickClearDarkRendered = DesktopStyleRules.ResolveRenderedCard(
             new WidgetAppearanceState
             {
@@ -1036,7 +1097,7 @@ internal static class ThemeStyleTests
                 // Cards added after v46 keep their own default corner.
                 var expectedRadius = component.Kind == DesktopComponentKind.ResidentLauncher ? 22d : 12d;
                 Check(Math.Abs(component.CornerRadius - expectedRadius) < 0.0001d
-                    && DesktopStyleRules.FollowsSharedLook(component, migrated.Style, 0.18d),
+                    && DesktopStyleRules.FollowsSharedLook(component, migrated.Style),
                     $"迁移后默认组件 {component.Kind} 应跟随全局外观");
             }
 
@@ -1049,8 +1110,7 @@ internal static class ThemeStyleTests
                         component.Kind,
                         component.Appearance.TextColor,
                         migrated.Style,
-                        darkStyle,
-                        0.18d) == "#FFFFFF",
+                        darkStyle) == "#FFFFFF",
                     $"迁移后的组件 {component.Kind} 从浅色切深色玻璃时，文字应跟随切换为 #FFFFFF");
             }
 
@@ -1202,16 +1262,16 @@ internal static class ThemeStyleTests
             "用户自定义的卡片文字颜色在切换全局材质后必须保留");
 
         Check(DesktopStyleRules.ResolveComponentTransitionTextColor(
-                DesktopComponentKind.Weather, WidgetAppearanceRules.DefaultTextColor, prev, next, 0.18d) == "#FFFFFF",
+                DesktopComponentKind.Weather, WidgetAppearanceRules.DefaultTextColor, prev, next) == "#FFFFFF",
             "未自定义的内嵌组件文字应跟随新材质");
         Check(DesktopStyleRules.ResolveComponentTransitionTextColor(
-                DesktopComponentKind.Weather, "#AA2244", prev, next, 0.18d) == "#AA2244",
+                DesktopComponentKind.Weather, "#AA2244", prev, next) == "#AA2244",
             "用户自定义的天气文字颜色在切换全局材质后必须保留");
         Check(DesktopStyleRules.ResolveComponentTransitionTextColor(
-                DesktopComponentKind.TimeDate, WidgetAppearanceRules.DefaultTextColor, prev, next, 0.18d) == "#FFFFFF",
+                DesktopComponentKind.TimeDate, WidgetAppearanceRules.DefaultTextColor, prev, next) == "#FFFFFF",
             "未自定义的时间日期组件在浅色切深色玻璃时应跟随切换为白色");
         Check(DesktopStyleRules.ResolveComponentTransitionTextColor(
-                DesktopComponentKind.Greeting, "#FFFFFF", prev, next, 0.18d) == "#FFFFFF",
+                DesktopComponentKind.Greeting, "#FFFFFF", prev, next) == "#FFFFFF",
             "默认白色的裸问候语保持白色");
     }
 
@@ -1599,7 +1659,7 @@ internal static class ThemeStyleTests
             var v61TimeDate = v61Migrated.DesktopExperience.GetComponent(DesktopComponentKind.TimeDate);
             Check(Math.Abs(v61TimeDate.Appearance.BackgroundOpacity - 0.72d) < 0.001d
                 && Math.Abs(v61TimeDate.CornerRadius - WidgetAppearanceRules.DefaultCornerRadius) < 0.001d
-                && DesktopStyleRules.FollowsSharedLook(v61TimeDate, v61Migrated.Style, 0.18d)
+                && DesktopStyleRules.FollowsSharedLook(v61TimeDate, v61Migrated.Style)
                 && v61Migrated.InformationWidgets.Single().ShowLunarDate,
                 "v60 升级到 v61 时未自定义的时间日期应跟随全局玻璃外观并默认显示农历");
 
@@ -1607,7 +1667,7 @@ internal static class ThemeStyleTests
             v61TimeDate.CornerRadius = 0d;
             var changedInk = v61Migrated.Style.Clone();
             changedInk.TextInk = TextInk.White;
-            DesktopStyleRules.ApplySharedComponentLook(v61TimeDate, v61Migrated.Style, changedInk, 0.18d);
+            DesktopStyleRules.ApplySharedComponentLook(v61TimeDate, v61Migrated.Style, changedInk);
             Check(Math.Abs(v61TimeDate.CornerRadius) < 0.001d,
                 "用户显式设置的时间日期直角（0）在调整全局外观时不得被覆盖回 12 DIP");
 
@@ -1829,7 +1889,7 @@ internal static class ThemeStyleTests
             perfComp.Appearance.TextColor = "#D8A438";
             foreach (var comp in experience.Components)
             {
-                DesktopStyleRules.ApplySharedComponentLook(comp, prev, next, clearBarOpacity: 0.18d);
+                DesktopStyleRules.ApplySharedComponentLook(comp, prev, next);
             }
             Check(weatherComp.Appearance.TextColor == "#FFFFFF"
                 && Math.Abs(weatherComp.Appearance.BackgroundOpacity - WidgetAppearanceRules.MinimumBackgroundOpacity) < 0.0001d,

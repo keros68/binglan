@@ -492,8 +492,7 @@ public sealed partial class WidgetCoordinator
                 DesktopStyleRules.ApplySharedComponentLook(
                     component,
                     previousStyle,
-                    nextStyle,
-                    QuickPlacesWindow.ClearBarOpacity);
+                    nextStyle);
             }
         }
     }

@@ -284,7 +284,7 @@ public static class DesktopExperienceRules
         }
         else if (kind == DesktopComponentKind.ResidentLauncher)
         {
-            var look = DesktopStyleRules.ComponentLook(kind, new DesktopStyleState(), 0d);
+            var look = DesktopStyleRules.ComponentLook(kind, new DesktopStyleState());
             state.Appearance.BackgroundColor = look.BackgroundColor;
             state.Appearance.BackgroundOpacity = look.BackgroundOpacity;
             state.Appearance.TextColor = look.TextColor;

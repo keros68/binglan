@@ -643,22 +643,16 @@ public static class DesktopStyleRules
 
     /// <summary>
     /// The colours the shared material gives one built-in card. Greeting stays text straight
-    /// on the wallpaper, while TimeDate follows the shared card glass and text ink like other
-    /// desktop cards; on a clear desktop the quick-launch strip keeps a light frosted bar at
-    /// <paramref name="clearBarOpacity"/> so its line icons stay visible.
+    /// on the wallpaper, while the other built-in cards follow the shared card glass and text
+    /// ink like desktop cards; on a clear desktop every card drops its backing.
     /// </summary>
     public static ComponentGlass ComponentLook(
         DesktopComponentKind kind,
-        DesktopStyleState style,
-        double clearBarOpacity)
+        DesktopStyleState style)
     {
         ArgumentNullException.ThrowIfNull(style);
         var glass = Appearance(style);
         var nakedText = NakedTextColor(style);
-        if (kind == DesktopComponentKind.QuickLaunch && style.Glass == GlassMode.Clear)
-        {
-            return new ComponentGlass("#FFFFFF", clearBarOpacity, nakedText);
-        }
         if (kind == DesktopComponentKind.ResidentLauncher)
         {
             // Icons sit on the wallpaper whatever the shared material: a faint tint and naked text.
@@ -675,11 +669,10 @@ public static class DesktopStyleRules
     /// </summary>
     public static bool FollowsSharedLook(
         DesktopComponentState component,
-        DesktopStyleState style,
-        double clearBarOpacity)
+        DesktopStyleState style)
     {
         ArgumentNullException.ThrowIfNull(component);
-        var look = ComponentLook(component.Kind, style, clearBarOpacity);
+        var look = ComponentLook(component.Kind, style);
         var appearance = component.Appearance;
         if (component.Kind == DesktopComponentKind.AudioVisualizer)
         {
@@ -751,13 +744,12 @@ public static class DesktopStyleRules
         DesktopComponentKind kind,
         string currentTextColor,
         DesktopStyleState previousStyle,
-        DesktopStyleState nextStyle,
-        double clearBarOpacity)
+        DesktopStyleState nextStyle)
     {
         ArgumentNullException.ThrowIfNull(previousStyle);
         ArgumentNullException.ThrowIfNull(nextStyle);
-        var previousInk = ComponentLook(kind, previousStyle, clearBarOpacity).TextColor;
-        var nextInk = ComponentLook(kind, nextStyle, clearBarOpacity).TextColor;
+        var previousInk = ComponentLook(kind, previousStyle).TextColor;
+        var nextInk = ComponentLook(kind, nextStyle).TextColor;
         return string.Equals(currentTextColor, previousInk, StringComparison.OrdinalIgnoreCase)
             ? nextInk
             : currentTextColor;
@@ -805,21 +797,19 @@ public static class DesktopStyleRules
     public static void ApplySharedComponentLook(
         DesktopComponentState component,
         DesktopStyleState previousStyle,
-        DesktopStyleState nextStyle,
-        double clearBarOpacity)
+        DesktopStyleState nextStyle)
     {
         ArgumentNullException.ThrowIfNull(component);
         ArgumentNullException.ThrowIfNull(previousStyle);
         ArgumentNullException.ThrowIfNull(nextStyle);
-        var look = ComponentLook(component.Kind, nextStyle, clearBarOpacity);
+        var look = ComponentLook(component.Kind, nextStyle);
         component.Appearance.BackgroundColor = look.BackgroundColor;
         component.Appearance.BackgroundOpacity = look.BackgroundOpacity;
         component.Appearance.TextColor = ResolveComponentTransitionTextColor(
             component.Kind,
             component.Appearance.TextColor,
             previousStyle,
-            nextStyle,
-            clearBarOpacity);
+            nextStyle);
         if (component.Kind == DesktopComponentKind.Todo)
         {
             var glass = Appearance(nextStyle);

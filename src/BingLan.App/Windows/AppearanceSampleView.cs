@@ -59,7 +59,7 @@ public sealed class AppearanceSampleView : UserControl
             weatherHeadline,
             Text("最高 26°  ·  最低 18°", look.TextColor, 12, opacity: 0.76)), 400, 26);
 
-        var timeLook = DesktopStyleRules.ComponentLook(DesktopComponentKind.TimeDate, style, 0.18d);
+        var timeLook = DesktopStyleRules.ComponentLook(DesktopComponentKind.TimeDate, style);
         var timeIsClear = timeLook.BackgroundOpacity <= WidgetAppearanceRules.MinimumBackgroundOpacity + 0.005d;
         var clockStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         var clockText = Text("09:41", timeLook.TextColor, 44, true);

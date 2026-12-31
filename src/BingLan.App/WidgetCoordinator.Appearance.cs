@@ -59,8 +59,7 @@ public sealed partial class WidgetCoordinator
             DesktopStyleRules.ApplySharedComponentLook(
                 component,
                 _lastAppliedStyle,
-                style,
-                QuickPlacesWindow.ClearBarOpacity);
+                style);
         }
 
         var openWindowAppearances = new HashSet<WidgetAppearanceState>(ReferenceEqualityComparer.Instance);

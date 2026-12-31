@@ -156,6 +156,7 @@ Run("磨砂卡片底图", WallpaperFrostTests.Run);
 Run("作者同款外观", AuthorLookTests.Run);
 Run("卡片外观配色与居中时钟布局", ThemeStyleTests.TestGlassAndCenterClockPreset);
 Run("内置卡片是否跟随全局外观", ThemeStyleTests.TestComponentLookFollowsSharedMaterial);
+Run("纯透明快捷入口旧浅色细条迁移", ThemeStyleTests.TestQuickLaunchClearStripMigration);
 Run("主题包写入并清洗官方出处", ThemeStyleTests.TestThemeSourceProvenance);
 Run("内置材质在亮暗壁纸上的墨色对比度", ThemeStyleTests.TestBuiltInMaterialReadabilityContrast);
 Run("天气卡片最小高度随字号与疏密缩放", ThemeStyleTests.TestWeatherCardMinimumHeightScalesWithFontAndDensity);
@@ -1312,13 +1313,14 @@ static void TestTodoCountdownPersistence()
         var widget = state.TodoWidgets.Single();
         var item = TodoService.Add(widget, "交房租");
         Assert(TodoService.SetKind(widget, item.Id, TodoItemKind.Countdown), "应能设为倒数日");
-        Assert(TodoService.SetDeadline(widget, item.Id, new DateTime(2026, 12, 31)), "应能设置目标日期");
+        var target = DateTime.Today.AddDays(30);
+        Assert(TodoService.SetDeadline(widget, item.Id, target), "应能设置目标日期");
         store.Save(state);
 
         var reloaded = store.Load().TodoWidgets.Single().Items.Single(x => x.Text == "交房租");
-        Assert(reloaded.Kind == TodoItemKind.Countdown && reloaded.Date == new DateTime(2026, 12, 31),
+        Assert(reloaded.Kind == TodoItemKind.Countdown && reloaded.Date == target.Date,
             "倒数日类型与目标日期保存后再加载应保持一致");
-        Assert(TodoService.CountdownLabel(reloaded, new DateTime(2026, 12, 1)) == "还剩 30 天",
+        Assert(TodoService.CountdownLabel(reloaded, target.AddDays(-30)) == "还剩 30 天",
             "重载后应能按目标日期计算剩余天数");
     }
     finally

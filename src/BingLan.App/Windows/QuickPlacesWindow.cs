@@ -23,9 +23,6 @@ public sealed class QuickPlacesWindow : WidgetWindowBase
 {
     private const string IconFont = "Segoe Fluent Icons, Segoe MDL2 Assets";
 
-    /// <summary>The frosted bar kept behind the icons when cards have no backing.</summary>
-    internal const double ClearBarOpacity = 0.18d;
-
     private readonly StackPanel _row = new() { Orientation = Orientation.Horizontal };
     private readonly Viewbox _icons;
 

@@ -931,8 +931,7 @@ public partial class SettingsWindow
     private bool HasOwnLook(DesktopExperienceState experience, DesktopComponentKind kind) =>
         !DesktopStyleRules.FollowsSharedLook(
             experience.GetComponent(kind),
-            _maintenance.Style,
-            QuickPlacesWindow.ClearBarOpacity);
+            _maintenance.Style);
 
     // Gives one card the colours of the shared material again, as applying the global
     // material would.
@@ -940,7 +939,7 @@ public partial class SettingsWindow
     {
         var activeExperience = ActiveDesktopExperience;
         var component = activeExperience.GetComponent(kind);
-        var look = DesktopStyleRules.ComponentLook(kind, _maintenance.Style, QuickPlacesWindow.ClearBarOpacity);
+        var look = DesktopStyleRules.ComponentLook(kind, _maintenance.Style);
         component.Appearance.BackgroundColor = look.BackgroundColor;
         component.Appearance.BackgroundOpacity = look.BackgroundOpacity;
         component.Appearance.TextColor = look.TextColor;

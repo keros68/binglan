@@ -1589,8 +1589,7 @@ internal sealed class MultiScreenHost : IDisposable
                 DesktopStyleRules.ApplySharedComponentLook(
                     component,
                     previousStyle,
-                    nextStyle,
-                    QuickPlacesWindow.ClearBarOpacity);
+                    nextStyle);
             }
         }
 
