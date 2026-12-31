@@ -48,6 +48,8 @@ internal sealed class DockWindowPreviewController : IDisposable
     private int _fastRefreshTicks;
     private bool _watchingInput;
     private bool _switchOnly;
+    private bool _fileDrag;
+    private readonly DockDragHoverState _fileDragHover = new();
     private bool _disposed;
 
     internal DockWindowPreviewController(
@@ -90,6 +92,28 @@ internal sealed class DockWindowPreviewController : IDisposable
     internal bool IsOpen => _window is { IsShowing: true };
 
     internal bool IsActive => IsOpen || _pendingAnchor is not null;
+    internal bool IsFileDrag => _fileDrag && IsOpen;
+
+    internal bool ShowForFileDrag(UIElement anchor)
+    {
+        if (_disposed || !_ownerDock.IsVisible || !_isEnabled(anchor)) return false;
+        if (_fileDrag && ReferenceEquals(_activeAnchor, anchor) && IsOpen) return true;
+        if (_resolveItem(anchor)?.Group is not { } group
+            || group.Windows.Where(WindowCommandService.IsLiveFocusWindow).Take(2).Count() < 2)
+        {
+            return false;
+        }
+        Close();
+        _fileDrag = true;
+        _pendingAnchor = anchor;
+        ShowPendingAnchor(explicitRequest: true);
+        return IsFileDrag;
+    }
+
+    internal void EndFileDrag(UIElement? keepAnchor = null)
+    {
+        if (_fileDrag && (keepAnchor is null || !ReferenceEquals(keepAnchor, _activeAnchor))) Close();
+    }
 
     internal PixelRect PreviewBoundsPx => _window?.CurrentBoundsPx ?? default;
 
@@ -116,7 +140,7 @@ internal sealed class DockWindowPreviewController : IDisposable
 
     internal void Hover(UIElement anchor)
     {
-        if (_disposed || !_ownerDock.IsVisible || !_isEnabled(anchor))
+        if (_fileDrag || _disposed || !_ownerDock.IsVisible || !_isEnabled(anchor))
         {
             return;
         }
@@ -175,7 +199,7 @@ internal sealed class DockWindowPreviewController : IDisposable
 
     internal void Refresh()
     {
-        if (_disposed || !IsOpen)
+        if (_disposed || !IsOpen || _window is { IsMovingWindow: true })
         {
             return;
         }
@@ -193,7 +217,7 @@ internal sealed class DockWindowPreviewController : IDisposable
             return;
         }
 
-        var liveWindows = LiveWindows(item.Group, _switchOnly);
+        var liveWindows = LiveWindows(item.Group, _switchOnly && !_fileDrag);
         if (!DockPreviewRules.ShouldKeepPreviewOpenAfterClose(liveWindows.Length))
         {
             Close();
@@ -220,6 +244,8 @@ internal sealed class DockWindowPreviewController : IDisposable
         _activeAnchor = null;
         _activeHandles = [];
         _switchOnly = false;
+        _fileDrag = false;
+        _fileDragHover.Clear();
         _fastRefreshTicks = 0;
         DetachInputHook();
         _window?.HidePreview();
@@ -272,7 +298,7 @@ internal sealed class DockWindowPreviewController : IDisposable
             return;
         }
 
-        var liveWindows = LiveWindows(item.Group, explicitRequest);
+        var liveWindows = LiveWindows(item.Group, explicitRequest && !_fileDrag);
         if (!DockPreviewRules.ShouldKeepPreviewOpenAfterClose(liveWindows.Length))
         {
             Close();
@@ -360,6 +386,7 @@ internal sealed class DockWindowPreviewController : IDisposable
 
     private void OnWindowSelected(TrackedWindow window)
     {
+        if (_fileDrag) return;
         var anchor = _activeAnchor;
         Close();
         _activateWindow(window, anchor);
@@ -383,6 +410,7 @@ internal sealed class DockWindowPreviewController : IDisposable
 
     private void OnWatchTick()
     {
+        if (_window is { IsMovingWindow: true }) return;
         if (_disposed || !IsOpen)
         {
             _watchTimer.Stop();
@@ -393,6 +421,25 @@ internal sealed class DockWindowPreviewController : IDisposable
         {
             Close();
             return;
+        }
+
+        if (_fileDrag)
+        {
+            if (!ShellSurfaceNativeMethods.IsAnyMouseButtonPressed())
+            {
+                Close();
+                return;
+            }
+            var target = _window?.FileDragTarget();
+            var key = target is null ? null : $"{target.Handle}:{target.ProcessId}";
+            if (_fileDragHover.Hover(key, target is not null, DateTimeOffset.UtcNow)
+                && target is not null)
+            {
+                // Keep the OLE drag alive. The destination application receives the drop.
+                WindowCommandService.RaiseForDrag(target);
+                Close();
+                return;
+            }
         }
 
         if (IsPointerInActiveZone())

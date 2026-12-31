@@ -34,7 +34,7 @@ public partial class IceBlueDockWindow
         var commands = VisibleCommands;
         var edge = CurrentEdge;
         var infoWidgets = InfoWidgetKey;
-        var rowSettings = $"{_effectiveIconSize}|{commands}|{_state.ControlCenterOnLeft}|{infoWidgets}|{_dockOverflowing}|{edge}";
+        var rowSettings = $"{_effectiveIconSize}|{commands}|{_state.ControlCenterOnLeft}|{infoWidgets}|{_dockOverflowing}|{edge}|{_state.SegmentGroups}";
         var signature = $"{rowSettings}|{BuildSignature(items)}|{string.Join(",", items.Select(item => $"{(_attention.Wants(item) ? '!' : '-')}{_attention.UnreadCount(item)}"))}";
         if (string.Equals(signature, _lastSignature, StringComparison.Ordinal) && _itemButtons.Count == items.Count)
         {
@@ -113,15 +113,16 @@ public partial class IceBlueDockWindow
         {
             ItemPanel.Children.Add(BuildControlCenterButton());
         }
+        Border? leading = null, running = null, trailing = null;
         if (LeadingButtonCount > 0 && items.Count > 0)
         {
-            ItemPanel.Children.Add(BuildDivider());
+            ItemPanel.Children.Add(leading = BuildDivider());
         }
         for (var index = 0; index < items.Count; index++)
         {
             if (index > 0 && !items[index - 1].IsInRunningSection && items[index].IsInRunningSection)
             {
-                ItemPanel.Children.Add(BuildDivider());
+                ItemPanel.Children.Add(running = BuildDivider());
             }
             var parts = BuildItem(items[index]);
             _itemButtons.Add(parts);
@@ -129,7 +130,7 @@ public partial class IceBlueDockWindow
         }
         if (TrailingButtonCount > 0 && items.Count > 0)
         {
-            ItemPanel.Children.Add(BuildDivider());
+            ItemPanel.Children.Add(trailing = BuildDivider());
         }
         AddInfoWidgets();
         if (commands.Clock)
@@ -146,6 +147,18 @@ public partial class IceBlueDockWindow
             // Too many apps even at the minimum icon: the row scrolls, and this menu
             // keeps every app reachable without hunting for the scroll position.
             ItemPanel.Children.Add(BuildOverflowButton());
+        }
+
+        // Prefer shortcuts / apps / status. With room for another split, separate pinned and running apps.
+        if (_state.SegmentGroups && !_dockOverflowing)
+        {
+            var first = leading ?? running ?? trailing;
+            var second = leading is null ? (running is null ? null : trailing) : trailing ?? running;
+            DockSurface.SetGroups(IsVertical, first, second);
+        }
+        else
+        {
+            DockSurface.SetGroups(IsVertical, null, null);
         }
 
         if (countChanged && applyState)

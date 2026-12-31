@@ -1,3 +1,6 @@
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <windows.h>
 #include <DispatcherQueue.h>
 #include <windows.ui.composition.interop.h>
@@ -10,6 +13,9 @@
 #include <winrt/Windows.UI.Composition.Desktop.h>
 #include <cstdint>
 #include <memory>
+#include <array>
+#include <algorithm>
+#include <cmath>
 
 namespace
 {
@@ -49,6 +55,12 @@ namespace
         g_threadQueue = winrt::detach_abi(controller);
     }
 
+    struct BackdropSegment
+    {
+        CompositionRoundedRectangleGeometry geometry{ nullptr };
+        SpriteVisual glass{ nullptr };
+    };
+
     struct BackdropState
     {
         Compositor compositor{ nullptr };
@@ -60,11 +72,74 @@ namespace
         CompositionColorBrush tint{ nullptr };
         CompositionColorBrush stroke{ nullptr };
 
+        std::array<BackdropSegment, 2> extra{};
+        std::array<winrt::Windows::Foundation::Numerics::float4, 3> segments{};
+        uint32_t segmentCount = 0;
+        float2 baseOffset{}, baseSize{}, radius{};
+
+        void ClearExtra()
+        {
+            while (decoration.Shapes().Size() > 1) decoration.Shapes().RemoveAtEnd();
+            for (auto& part : extra)
+            {
+                if (part.glass)
+                {
+                    root.Children().Remove(part.glass);
+                    part.glass.Close();
+                    part.glass = nullptr;
+                }
+                if (part.geometry) { part.geometry.Close(); part.geometry = nullptr; }
+            }
+        }
+
+        void ApplyGeometry(CompositionRoundedRectangleGeometry const& shape, float2 offset, float2 size)
+        {
+            shape.Offset(offset);
+            shape.Size(size);
+            shape.CornerRadius(float2{ std::min(radius.x, size.x * 0.5f), std::min(radius.y, size.y * 0.5f) });
+        }
+
+        void ApplySegments()
+        {
+            if (segmentCount == 0)
+            {
+                geometry.Offset(baseOffset);
+                geometry.Size(baseSize);
+                geometry.CornerRadius(radius);
+                return;
+            }
+            for (uint32_t i = 0; i < segmentCount; ++i)
+            {
+                auto current = segments[i];
+                if (i == 0) ApplyGeometry(geometry, { current.x, current.y }, { current.z, current.w });
+                else
+                {
+                    auto& part = extra[i - 1];
+                    if (!part.geometry)
+                    {
+                        part.geometry = compositor.CreateRoundedRectangleGeometry();
+                        part.glass = compositor.CreateSpriteVisual();
+                        part.glass.Brush(glass.Brush());
+                        part.glass.Clip(compositor.CreateGeometricClip(part.geometry));
+                        part.glass.Size(root.Size());
+                        root.Children().InsertBelow(part.glass, decoration);
+                        auto shape = compositor.CreateSpriteShape(part.geometry);
+                        shape.FillBrush(tint);
+                        shape.StrokeBrush(stroke);
+                        shape.StrokeThickness(1.0f);
+                        decoration.Shapes().Append(shape);
+                    }
+                    ApplyGeometry(part.geometry, { current.x, current.y }, { current.z, current.w });
+                }
+            }
+        }
+
         void Close() noexcept
         {
             try
             {
                 if (target) target.Root(nullptr);
+                if (decoration && root) ClearExtra();
                 if (decoration) decoration.Close();
                 if (glass) glass.Close();
                 if (root) root.Close();
@@ -148,6 +223,7 @@ extern "C" __declspec(dllexport) void __stdcall BingLanBackdrop_Resize(void* raw
         state->root.Size(size);
         state->glass.Size(size);
         state->decoration.Size(size);
+        for (auto& part : state->extra) if (part.glass) part.glass.Size(size);
     }
     catch (...)
     {
@@ -180,9 +256,10 @@ extern "C" __declspec(dllexport) void __stdcall BingLanBackdrop_Update(
     try
     {
         auto* state = static_cast<BackdropState*>(rawState);
-        state->geometry.Offset(float2{ x, y });
-        state->geometry.Size(float2{ width, height });
-        state->geometry.CornerRadius(float2{ radiusX, radiusY });
+        state->baseOffset = float2{ x, y };
+        state->baseSize = float2{ width, height };
+        state->radius = float2{ radiusX, radiusY };
+        state->ApplySegments();
         state->root.Opacity(opacity);
         state->tint.Color(ColorHelper::FromArgb(fillA, fillR, fillG, fillB));
         state->stroke.Color(ColorHelper::FromArgb(borderA, borderR, borderG, borderB));
@@ -190,6 +267,28 @@ extern "C" __declspec(dllexport) void __stdcall BingLanBackdrop_Update(
     catch (...)
     {
     }
+}
+
+// Flat float rectangles (x, y, width, height), at most three. The default export remains unchanged.
+extern "C" __declspec(dllexport) HRESULT __stdcall BingLanBackdrop_SetSegments(
+    void* rawState, float const* rectangles, uint32_t count) noexcept
+{
+    if (rawState == nullptr || count > 3 || (count != 0 && rectangles == nullptr)) return E_INVALIDARG;
+    for (uint32_t i = 0; i < count * 4; ++i)
+        if (!std::isfinite(rectangles[i])) return E_INVALIDARG;
+    for (uint32_t i = 0; i < count; ++i)
+        if (rectangles[i * 4 + 2] <= 0 || rectangles[i * 4 + 3] <= 0) return E_INVALIDARG;
+    try
+    {
+        auto* state = static_cast<BackdropState*>(rawState);
+        if (count < state->segmentCount) state->ClearExtra();
+        state->segmentCount = count;
+        for (uint32_t i = 0; i < count; ++i)
+            state->segments[i] = { rectangles[i * 4], rectangles[i * 4 + 1], rectangles[i * 4 + 2], rectangles[i * 4 + 3] };
+        state->ApplySegments();
+        return S_OK;
+    }
+    catch (...) { return winrt::to_hresult(); }
 }
 
 extern "C" __declspec(dllexport) void __stdcall BingLanBackdrop_Destroy(void* rawState) noexcept

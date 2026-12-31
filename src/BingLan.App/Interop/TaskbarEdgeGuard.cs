@@ -144,7 +144,38 @@ internal static class TaskbarEdgeGuard
         return null;
     }
 
-    internal static bool IsVisibleTaskbarOverlapping(MonitorSnapshot monitor, CoreRect bounds)
+    // The passive foreground check must not traverse Explorer or query AppBar on every tick.
+    // Only a registered auto-hide bar can slide out without a foreground change. Explicit shell
+    // interactions use the more general fallback below, including third-party taskbars.
+    internal static bool AutoHiddenTaskbarOverlaps(MonitorSnapshot monitor, CoreRect bounds)
+    {
+        if (FullHideOwnsTaskbars || !bounds.HasArea) return false;
+        NativeTaskbarLayout? layout;
+        lock (NativeLayoutsGate)
+        {
+            var cached = NativeLayouts.GetValueOrDefault(monitor.Bounds);
+            layout = cached.Layout;
+            if (layout is null && cached.ReadAt != 0 && Environment.TickCount64 - cached.ReadAt < 5000)
+                return false;
+        }
+        // Fixed bars cannot slide out. Work-area changes and TaskbarCreated invalidate the entry.
+        if (layout is { AutoHidden: false }) return false;
+        layout ??= GetNativeTaskbarLayout(monitor.Bounds);
+        if (layout is null)
+        {
+            // A timed-out AppBar query leaves no cache entry. Back off here as well.
+            lock (NativeLayoutsGate)
+            {
+                if (NativeLayouts.Count < 32 && NativeLayouts.GetValueOrDefault(monitor.Bounds).Layout is null)
+                    NativeLayouts[monitor.Bounds] = (Environment.TickCount64, null);
+            }
+            return false;
+        }
+        return layout.AutoHidden
+            && VisibleWindowOverlaps(monitor, bounds, layout.Window, layout.Edge, ignoreCollapsedStrip: true);
+    }
+
+    internal static bool IsVisibleTaskbarOverlapping(MonitorSnapshot monitor, CoreRect bounds, bool ignoreCollapsedStrip = false)
     {
         if (!bounds.HasArea)
         {
@@ -153,16 +184,17 @@ internal static class TaskbarEdgeGuard
 
         // An auto-hide bar can slide across a neighboring monitor's bounds. Use its
         // registered monitor when known, but read the moving rectangle on every check.
-        var window = GetNativeTaskbarLayout(monitor.Bounds)?.Window ?? 0;
+        var layout = GetNativeTaskbarLayout(monitor.Bounds);
+        var window = layout?.Window ?? 0;
         if (window != 0 && DockNativeMethods.IsWindow(window))
         {
-            return VisibleWindowOverlaps(window, bounds);
+            return VisibleWindowOverlaps(monitor, bounds, window, layout?.Edge, ignoreCollapsedStrip);
         }
 
         foreach (var taskbar in TaskbarAdapter.FindTaskbars())
         {
             if (DockNativeMethods.MonitorFromWindow(taskbar, MonitorDefaultToNearest) == monitor.MonitorHandle
-                && VisibleWindowOverlaps(taskbar, bounds))
+                && VisibleWindowOverlaps(monitor, bounds, taskbar, null, ignoreCollapsedStrip))
             {
                 return true;
             }
@@ -170,10 +202,27 @@ internal static class TaskbarEdgeGuard
         return false;
     }
 
-    private static bool VisibleWindowOverlaps(nint window, CoreRect bounds) =>
-        TaskbarVisibilityMask.IsVisible(window)
-        && DockNativeMethods.GetWindowRect(window, out var rect)
-        && new CoreRect(rect.Left, rect.Top, rect.Right, rect.Bottom).Intersects(bounds);
+    private static bool VisibleWindowOverlaps(MonitorSnapshot monitor, CoreRect bounds, nint taskbar,
+        DockEdge? edge, bool ignoreCollapsedStrip)
+    {
+        // GetWindowRect already validates the handle, so the passive path needs one call.
+        if (!DockNativeMethods.GetWindowRect(taskbar, out var rect))
+        {
+            if (edge is not null) InvalidateNativeTaskbarLayout(monitor.Bounds);
+            return false;
+        }
+        var live = new CoreRect(rect.Left, rect.Top, rect.Right, rect.Bottom);
+        // Avoid looking up the Explorer window's mask on every tick of a collapsed bar.
+        if (!live.Intersects(bounds)) return false;
+        if (ignoreCollapsedStrip)
+        {
+            edge ??= TaskbarLayoutRules.InferDockedEdge(live, monitor.Bounds);
+            if (edge is { } known
+                    ? !DockVacateRules.ShouldYieldToVisibleTaskbar(live, monitor.Bounds, bounds, known)
+                    : !live.Intersects(monitor.Bounds)) return false;
+        }
+        return TaskbarVisibilityMask.IsVisible(taskbar);
+    }
 
     internal static CoreRect AvoidNativeTaskbar(CoreRect workArea, CoreRect monitor)
     {

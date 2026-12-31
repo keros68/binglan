@@ -1868,6 +1868,11 @@
                                             </StackPanel>
                                         </local:SettingsRow>
                                     </StackPanel>
+                                    <local:SettingsRow x:Name="DockSegmentsRow" Header="按功能分段"
+                                                       local:SettingsSearch.Keywords="Dock 分段 分组 底板 玻璃 Segments Groups">
+                                        <CheckBox x:Name="DockSegmentsCheckBox" Style="{StaticResource ToggleSwitchStyle}"
+                                                  Checked="DockSegments_Changed" Unchecked="DockSegments_Changed"/>
+                                    </local:SettingsRow>
                                     <local:SettingsRow x:Name="DockFrostedRow" Header="玻璃质感"
                                                        Description="动态壁纸或发黑时可改用清透玻璃"
                                                        local:SettingsSearch.Keywords="Dock 质感 磨砂玻璃 清透玻璃 毛玻璃">

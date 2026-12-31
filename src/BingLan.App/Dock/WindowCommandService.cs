@@ -515,8 +515,14 @@ internal static class WindowCommandService
             return;
         }
 
-        var target = group.Windows.FirstOrDefault(window => !NativeMethods.IsIconic(window.Handle))
-            ?? group.Windows[0];
+        var target = group.Windows.FirstOrDefault(window => IsLiveFocusWindow(window) && !NativeMethods.IsIconic(window.Handle))
+            ?? group.Windows.FirstOrDefault(IsLiveFocusWindow);
+        if (target is not null) RaiseForDrag(target);
+    }
+
+    internal static void RaiseForDrag(TrackedWindow target)
+    {
+        if (!IsLiveFocusWindow(target)) return;
         if (NativeMethods.IsIconic(target.Handle))
         {
             NativeMethods.ShowWindowAsync(target.Handle, DockNativeMethods.SwRestore);

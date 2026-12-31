@@ -63,11 +63,12 @@ public partial class IceBlueDockWindow : Window
     private Button? _recentButton;
     private bool _renderedControlCenterOnLeft;
     private string _renderedInfoWidgets = string.Empty;
+    private int _infoWidgetLimit = int.MaxValue;
 
     /// <summary>Which one-cell information widgets the row shows; a change rebuilds the row.</summary>
     private string InfoWidgetKey => ControlCenterServices is null
         ? string.Empty
-        : $"{_state.ShowWeatherWidget}|{DockWidgetRules.ClockDisplayMode(_state)}|{_state.ShowClockSeconds}|{_state.ShowCpuWidget}{_state.ShowNetSpeedWidget}";
+        : $"{_state.ShowWeatherWidget}|{DockWidgetRules.ClockDisplayMode(_state)}|{_state.ShowClockSeconds}|{_state.ShowCpuWidget}{_state.ShowNetSpeedWidget}|{InfoWidgetCount}";
     private nint _handle;
     private bool _closing;
     private CancellationTokenSource? _quickLinkWatchCts;
@@ -215,7 +216,7 @@ public partial class IceBlueDockWindow : Window
             this,
             anchor => (anchor == _recentButton ? _state.ShowRecentWindowsButton : _state.HoverWindowPreview)
                 && !_closing && !_sessionLocked && !_trueFullScreenForeground
-                && !_suppressedBySystemMenu && !_dragging && !_externalDragActive && !_menuOpen,
+                && !_suppressedBySystemMenu && !_dragging && !_menuOpen,
             ResolvePreviewItem,
             DisplayNameOf,
             () => CurrentEdge,
@@ -1066,6 +1067,15 @@ public partial class IceBlueDockWindow : Window
             : nativeSafe;
         var availableDip = DockEdgeRules.AvailableExtentPixels(safeArea, edge)
             * 96d / monitor.Dpi * DockLayoutMetrics.MaxExtentFraction;
+        _infoWidgetLimit = int.MaxValue;
+        if (_state.SegmentGroups && InfoWidgetCount is > 0 and var requested)
+        {
+            // Do not change preferences. A wider screen or fewer open apps bring the widgets back.
+            var fixedCells = items.Count + LeadingButtonCount + TrailingButtonCount - requested;
+            var floor = _state.AutoIconSize ? Math.Min(_state.IconSize, DockLayoutMetrics.MinIconDip) : _state.IconSize;
+            _infoWidgetLimit = DockSegmentRules.VisibleWidgets(requested, fixedCells, floor,
+                DividerCount(items) * DockLayoutMetrics.DividerDip, availableDip);
+        }
         var cellCount = items.Count + LeadingButtonCount + TrailingButtonCount;
         var dividersDip = DividerCount(items) * DockLayoutMetrics.DividerDip;
         var preferred = _state.AutoIconSize

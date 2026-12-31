@@ -149,9 +149,16 @@ public partial class IceBlueDockWindow
 
     private void OnSurfaceDragLeave(object sender, DragEventArgs e)
     {
-        if (!IsCursorInsideDockWindow())
+        if (!IsCursorInsideDockOrDragPreview())
         {
             EndExternalDrag();
+        }
+        else if (_externalDragActive && !_windowPreview.IsFileDrag)
+        {
+            // OLE also sends DragLeave on Escape while the mouse button can still be down.
+            // Do not let the timer raise a stale target. A new DragOver will rearm it.
+            _dragHover.Clear();
+            ClearDragTargetVisual();
         }
     }
 
@@ -160,13 +167,13 @@ public partial class IceBlueDockWindow
         if (_closing
             || !IsVisible
             || !ShellSurfaceNativeMethods.IsAnyMouseButtonPressed()
-            || !IsCursorInsideDockWindow())
+            || !IsCursorInsideDockOrDragPreview())
         {
             EndExternalDrag();
             return;
         }
 
-        if (_hoveredDragParts?.Button.Item is DockItem item)
+        if (IsCursorInsideDockWindow() && _hoveredDragParts?.Button.Item is DockItem item)
         {
             TryHoverRaise(item);
         }
@@ -177,6 +184,11 @@ public partial class IceBlueDockWindow
         if (_dragHover.Hover(item.Key, item.Group is not null, DateTimeOffset.UtcNow)
             && item.Group is { } group)
         {
+            if (group.Windows.Count > 1 && _hoveredDragParts is { } parts
+                && _windowPreview.ShowForFileDrag(parts.Button))
+            {
+                return;
+            }
             WindowCommandService.RaiseForDrag(group);
         }
     }
@@ -201,6 +213,7 @@ public partial class IceBlueDockWindow
             return;
         }
 
+        _windowPreview.EndFileDrag(keepAnchor: parts.Button);
         ClearDragTargetVisual();
         _hoveredDragParts = parts;
         _hoveredDragOpensWithApp = opensWithApp;
@@ -263,6 +276,7 @@ public partial class IceBlueDockWindow
 
     private void EndExternalDrag()
     {
+        _windowPreview.EndFileDrag();
         _externalDragActive = false;
         _dragHoverTimer.Stop();
         _dragHover.Clear();
@@ -283,6 +297,10 @@ public partial class IceBlueDockWindow
             && DockNativeMethods.GetWindowRect(_handle, out var rect)
             && rect.ContainsPoint(cursor.X, cursor.Y);
     }
+
+    private bool IsCursorInsideDockOrDragPreview() => IsCursorInsideDockWindow()
+        || (_windowPreview.IsFileDrag && DockNativeMethods.GetCursorPos(out var cursor)
+            && _windowPreview.ContainsScreenPoint(cursor.X, cursor.Y));
 
     private async Task OpenFilesWithItemAsync(DockItem item, IReadOnlyList<DroppedPathInfo> paths) =>
         Report(await WindowCommandService.OpenFilesAsync(item, DisplayNameOf(item), paths));

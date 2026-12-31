@@ -1,6 +1,7 @@
 <Window x:Class="BingLan.App.Windows.IceBlueDockWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:dock="clr-namespace:BingLan.App.Dock"
         Title="冰蓝 Dock"
         Width="180"
         Height="104"
@@ -51,7 +52,7 @@
             </Style.Triggers>
         </Style>
     </Window.Resources>
-    <Border x:Name="DockSurface"
+    <dock:DockSurfaceBorder x:Name="DockSurface"
             VerticalAlignment="Bottom"
             Padding="0"
             ClipToBounds="False"
@@ -74,5 +75,5 @@
                 </ScrollViewer>
             </Border>
         </Grid>
-    </Border>
+    </dock:DockSurfaceBorder>
 </Window>

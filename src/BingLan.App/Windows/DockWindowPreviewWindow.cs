@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Interop;
@@ -49,6 +50,9 @@ internal sealed class DockWindowPreviewWindow : Window
     private readonly TextBlock _headerCount;
     private readonly Border _contentHost;
     private readonly List<ThumbnailRegistration> _thumbnails = [];
+    private readonly List<(Border Card, TrackedWindow Window)> _dragTargets = [];
+    private bool _hasFileDrag;
+    private bool _movingWindow;
 
     private HwndSource? _source;
     private nint _handle;
@@ -80,6 +84,23 @@ internal sealed class DockWindowPreviewWindow : Window
         AllowsTransparency = false;
         ShowInTaskbar = false;
         ShowActivated = false;
+        AllowDrop = true;
+        PreviewDragEnter += TrackDrag;
+        PreviewDragOver += TrackDrag;
+        void TrackDrag(object sender, DragEventArgs e)
+        {
+            _hasFileDrag = e.Data.GetDataPresent(DataFormats.FileDrop);
+            // This surface chooses a destination window, never consumes or moves files.
+            e.Effects = System.Windows.DragDropEffects.None;
+            e.Handled = true;
+        }
+        PreviewDrop += (_, e) =>
+        {
+            _hasFileDrag = false;
+            e.Effects = System.Windows.DragDropEffects.None;
+            e.Handled = true;
+        };
+        PreviewDragLeave += (_, _) => _hasFileDrag = false;
         Topmost = false;
         SizeToContent = SizeToContent.Manual;
         UseLayoutRounding = true;
@@ -137,7 +158,29 @@ internal sealed class DockWindowPreviewWindow : Window
 
     internal bool IsShowing => _isShowing;
     internal bool HasActivePointerPress => _activePointerPressCount > 0;
+    internal bool IsMovingWindow => _movingWindow;
     internal PixelRect CurrentBoundsPx => _isShowing ? _currentBoundsPx : default;
+
+    internal TrackedWindow? FileDragTarget()
+    {
+        if (!_hasFileDrag || !DockNativeMethods.GetCursorPos(out var cursor)) return null;
+        return FileDragTarget(cursor.X, cursor.Y);
+    }
+
+    internal TrackedWindow? FileDragTarget(int screenX, int screenY)
+    {
+        if (!IsShowing) return null;
+        foreach (var (card, window) in _dragTargets)
+        {
+            if (!card.IsVisible) continue;
+            var point = card.PointFromScreen(new Point(screenX, screenY));
+            if (point.X >= 0 && point.Y >= 0 && point.X < card.ActualWidth && point.Y < card.ActualHeight)
+            {
+                return window;
+            }
+        }
+        return null;
+    }
 
     internal void ShowPreview(
         DockItem item,
@@ -237,6 +280,7 @@ internal sealed class DockWindowPreviewWindow : Window
         _headerCount.Visibility = showHeader ? Visibility.Visible : Visibility.Collapsed;
 
         var pendingSlots = new List<ThumbnailSlot>();
+        _dragTargets.Clear();
         _contentHost.Child = layout.Presentation == DockPreviewPresentation.ThumbnailCards
             ? BuildThumbnailRow(windows, layout, palette, pendingSlots)
             : BuildCompactList(windows, layout, palette);
@@ -308,6 +352,8 @@ internal sealed class DockWindowPreviewWindow : Window
 
     internal void HidePreview()
     {
+        _hasFileDrag = false;
+        _dragTargets.Clear();
         _activePointerPressCount = 0;
         UnregisterThumbnails();
         _contentHost.Child = null;
@@ -765,8 +811,10 @@ internal sealed class DockWindowPreviewWindow : Window
         TextBlock closeGlyph,
         double idleCloseOpacity)
     {
+        _dragTargets.Add((card, window));
         var leftPressedOnCard = false;
         var middlePressedOnCard = false;
+        var pressPoint = new Point();
 
         void ReleaseCardPresses()
         {
@@ -780,8 +828,13 @@ internal sealed class DockWindowPreviewWindow : Window
                 middlePressedOnCard = false;
                 _activePointerPressCount = Math.Max(0, _activePointerPressCount - 1);
             }
+            if (card.IsMouseCaptured) card.ReleaseMouseCapture();
         }
 
+        card.LostMouseCapture += (_, e) =>
+        {
+            if (ReferenceEquals(e.OriginalSource, card)) ReleaseCardPresses();
+        };
         card.MouseEnter += (_, _) =>
         {
             card.Background = palette.CardHoverFill;
@@ -801,7 +854,7 @@ internal sealed class DockWindowPreviewWindow : Window
         };
         card.MouseLeave += (_, _) =>
         {
-            ReleaseCardPresses();
+            if (!_movingWindow && !card.IsMouseCaptured) ReleaseCardPresses();
             card.Background = palette.CardFill;
             card.BorderBrush = palette.CardBorder;
             closeButton.Opacity = idleCloseOpacity;
@@ -815,8 +868,12 @@ internal sealed class DockWindowPreviewWindow : Window
             }
             if (e.ChangedButton == MouseButton.Left && !leftPressedOnCard)
             {
+                pressPoint = e.GetPosition(card);
                 leftPressedOnCard = true;
                 _activePointerPressCount++;
+                // The first move can already be outside a thumbnail. Keep the source until
+                // the drag threshold or button release, then let OLE own the pointer.
+                if (_allowClose) card.CaptureMouse();
             }
             else if (_allowClose && e.ChangedButton == MouseButton.Middle && !middlePressedOnCard)
             {
@@ -824,6 +881,16 @@ internal sealed class DockWindowPreviewWindow : Window
                 _activePointerPressCount++;
                 e.Handled = true;
             }
+        };
+        card.MouseMove += (_, e) =>
+        {
+            if (!leftPressedOnCard || e.LeftButton != MouseButtonState.Pressed || _movingWindow || !_allowClose) return;
+            var point = e.GetPosition(card);
+            if (Math.Abs(point.X - pressPoint.X) < SystemParameters.MinimumHorizontalDragDistance
+                && Math.Abs(point.Y - pressPoint.Y) < SystemParameters.MinimumVerticalDragDistance) return;
+            ReleaseCardPresses();
+            e.Handled = true;
+            TransferWindow(card, window);
         };
         card.MouseUp += (_, e) =>
         {
@@ -834,9 +901,12 @@ internal sealed class DockWindowPreviewWindow : Window
             }
             if (e.ChangedButton == MouseButton.Left && leftPressedOnCard)
             {
+                var point = e.GetPosition(card);
+                var inside = new Rect(card.RenderSize).Contains(point)
+                    && !IsDescendantOf(card.InputHitTest(point) as DependencyObject, closeButton);
                 ReleaseCardPresses();
                 e.Handled = true;
-                _selectWindow(window);
+                if (inside) _selectWindow(window);
             }
             else if (e.ChangedButton == MouseButton.Middle && middlePressedOnCard)
             {
@@ -845,6 +915,77 @@ internal sealed class DockWindowPreviewWindow : Window
                 _closeWindow(window);
             }
         };
+    }
+
+    private void TransferWindow(Border card, TrackedWindow window)
+    {
+        if (DockWindowTransfer.Capture(window) is not { } transfer)
+        {
+            _headerTitle.Text = UiText.Get("MoveUnsupported");
+            return;
+        }
+        var label = new TextBlock { Margin = new Thickness(8, 5, 8, 5) };
+        var tip = new ToolTip { Content = label, Placement = PlacementMode.AbsolutePoint, StaysOpen = true };
+        MonitorSnapshot? lastTarget = null;
+        label.Text = UiText.Get("MoveHint");
+        var released = false;
+        var releasePoint = new DockNativeMethods.NativePoint();
+        void Continue(object sender, QueryContinueDragEventArgs e)
+        {
+            if (e.EscapePressed || !IsShowing
+                || (e.KeyStates & (DragDropKeyStates.RightMouseButton | DragDropKeyStates.MiddleMouseButton)) != 0)
+            {
+                e.Action = DragAction.Cancel;
+                e.Handled = true;
+            }
+            else if ((e.KeyStates & DragDropKeyStates.LeftMouseButton) == 0)
+            {
+                released = DockNativeMethods.GetCursorPos(out releasePoint);
+                // No destination application receives a Drop. Only this process commits the move.
+                e.Action = DragAction.Cancel;
+                e.Handled = true;
+            }
+        }
+        void Feedback(object sender, GiveFeedbackEventArgs e)
+        {
+            if (!DockNativeMethods.GetCursorPos(out var cursor)) return;
+            var landing = transfer.Destination(cursor.X, cursor.Y);
+            Mouse.SetCursor(landing is null ? Cursors.No : Cursors.SizeAll);
+            if (!ReferenceEquals(lastTarget, landing?.Screen))
+            {
+                lastTarget = landing?.Screen;
+                label.Text = lastTarget is null ? UiText.Get("MoveHint") : UiText.Format("MoveTarget", lastTarget.Label);
+            }
+            // OLE uses physical screen coordinates. Popup offsets use the source window's DIP scale.
+            var scale = VisualTreeHelper.GetDpi(this);
+            tip.HorizontalOffset = (cursor.X + 18) / scale.DpiScaleX;
+            tip.VerticalOffset = (cursor.Y + 18) / scale.DpiScaleY;
+            tip.IsOpen = true;
+            e.UseDefaultCursors = false;
+            e.Handled = true;
+        }
+        _movingWindow = true;
+        card.QueryContinueDrag += Continue;
+        card.GiveFeedback += Feedback;
+        try
+        {
+            var data = new DataObject("BingLan.Private.WindowTransfer", Array.Empty<byte>(), autoConvert: false);
+            DragDrop.DoDragDrop(card, data, DragDropEffects.Move);
+        }
+        catch (COMException)
+        {
+            released = false;
+        }
+        finally
+        {
+            tip.IsOpen = false;
+            card.QueryContinueDrag -= Continue;
+            card.GiveFeedback -= Feedback;
+            _movingWindow = false;
+            Mouse.SetCursor(null);
+        }
+        if (released && IsShowing) transfer.Move(releasePoint.X, releasePoint.Y);
+        _environmentInvalidated();
     }
 
     private static FrameworkElement BuildThumbnailFallback(

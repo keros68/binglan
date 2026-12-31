@@ -1,5 +1,4 @@
 using System.Windows;
-using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using BingLan.Core.Dock;
@@ -27,7 +26,7 @@ internal enum DockMorphKind
 /// </summary>
 internal sealed class DockMorphAnimator
 {
-    private readonly Border _surface;
+    private readonly FrameworkElement _surface;
     private readonly ScaleTransform _scale = new(1, 1);
     private readonly DockFrameDiagnostics _frames;
     private DockMorphKind _active;
@@ -35,7 +34,7 @@ internal sealed class DockMorphAnimator
     // completion is tagged with the flight it belongs to; stale ones are ignored.
     private int _flight;
 
-    internal DockMorphAnimator(Border surface)
+    internal DockMorphAnimator(FrameworkElement surface)
     {
         _surface = surface;
         surface.RenderTransform = _scale;
@@ -55,17 +54,26 @@ internal sealed class DockMorphAnimator
     /// the centre at the handle; reversing a running collapse keeps its current size
     /// and just animates back to full.
     /// </summary>
-    internal void BeginExpand(Point center, MotionLevel motion)
+    internal void BeginExpand(Point center, MotionLevel motion) =>
+        Expand(center, DockMorphMotion.MorphScale(motion), DockMorphMotion.ExpandDuration(motion), "dock-expand");
+
+    internal void BeginPanel(Point center, bool opening)
     {
-        _frames?.Begin("dock-expand", useOwnRendering: true);
+        const double scale = 0.95d;
+        if (opening) Expand(center, scale, CardMotionRules.ItemDuration, "control-open");
+        else Collapse(center, scale, CardMotionRules.FoldDuration, "control-close", EasingMode.EaseOut);
+    }
+
+    private void Expand(Point center, double scale, TimeSpan length, string action)
+    {
+        _frames?.Begin(action, useOwnRendering: true);
         _active = DockMorphKind.Expand;
         ApplyCenter(center);
         // The base values are the fresh-start state; a replaced animation snapshots
         // the current size instead, which is exactly the interruption behaviour.
-        _scale.ScaleX = DockMorphMotion.MorphScale(motion);
-        _scale.ScaleY = DockMorphMotion.MorphScale(motion);
+        _scale.ScaleX = _scale.ScaleY = scale;
         _surface.Opacity = 0d;
-        var duration = new Duration(DockMorphMotion.ExpandDuration(motion));
+        var duration = new Duration(length);
         var flight = ++_flight;
         var scaleX = ToOne(duration, EasingMode.EaseOut);
         scaleX.Completed += (_, _) => OnExpandCompleted(flight);
@@ -76,28 +84,23 @@ internal sealed class DockMorphAnimator
     }
 
     /// <summary>Shrinks the row into the handle; <see cref="CollapseCompleted"/> fires at the end.</summary>
-    internal void BeginCollapse(Point center, MotionLevel motion)
+    internal void BeginCollapse(Point center, MotionLevel motion) =>
+        Collapse(center, DockMorphMotion.MorphScale(motion), DockMorphMotion.CollapseDuration(motion),
+            "dock-collapse", EasingMode.EaseIn);
+
+    private void Collapse(Point center, double scale, TimeSpan length, string action, EasingMode easing)
     {
-        _frames?.Begin("dock-collapse", useOwnRendering: true);
+        _frames?.Begin(action, useOwnRendering: true);
         _active = DockMorphKind.Collapse;
         ApplyCenter(center);
-        var duration = new Duration(DockMorphMotion.CollapseDuration(motion));
+        var duration = new Duration(length);
         var flight = ++_flight;
-        var scaleX = new DoubleAnimation(DockMorphMotion.MorphScale(motion), duration)
-        {
-            EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseIn }
-        };
+        DoubleAnimation To(double value) => new(value, duration) { EasingFunction = new QuadraticEase { EasingMode = easing } };
+        var scaleX = To(scale);
         scaleX.Completed += (_, _) => OnCollapseCompleted(flight);
         _scale.BeginAnimation(ScaleTransform.ScaleXProperty, scaleX);
-        _scale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(
-            DockMorphMotion.MorphScale(motion), duration)
-        {
-            EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseIn }
-        });
-        _surface.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0d, duration)
-        {
-            EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseIn }
-        });
+        _scale.BeginAnimation(ScaleTransform.ScaleYProperty, To(scale));
+        _surface.BeginAnimation(UIElement.OpacityProperty, To(0d));
         StateChanged?.Invoke();
     }
 
@@ -179,6 +182,9 @@ internal sealed class DockMorphAnimator
 
     private void ApplyCenter(Point center)
     {
+        // A changed centre shifts a partly scaled row by (1 - scale) * delta in one frame.
+        // Keep its original anchor until it comes to rest, even if the pointer has moved.
+        if (_scale.HasAnimatedProperties && Math.Abs(_scale.ScaleX - 1d) > 0.0001d) return;
         _scale.CenterX = center.X;
         _scale.CenterY = center.Y;
     }

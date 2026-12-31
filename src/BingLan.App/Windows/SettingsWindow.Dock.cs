@@ -321,6 +321,10 @@ public partial class SettingsWindow
         _loadingDockLook = true;
         try
         {
+            DockSegmentsRow.Header = UiText.Get("SegmentDock");
+            DockSegmentsRow.Description = UiText.Get("SegmentNote");
+            System.Windows.Automation.AutomationProperties.SetName(DockSegmentsCheckBox, DockSegmentsRow.Header);
+            DockSegmentsCheckBox.IsChecked = _dockState.SegmentGroups;
             DockFrostedRadio.IsChecked = _dockState.FrostedGlass;
             DockClearGlassRadio.IsChecked = !_dockState.FrostedGlass;
             DockFollowLookRadio.IsChecked = _dockState.FollowCardLook;
@@ -356,6 +360,13 @@ public partial class SettingsWindow
         _dockState.FollowCardLook = DockFollowLookRadio.IsChecked == true;
         ApplyDockChange(_dockState.FollowCardLook ? "Dock 跟随卡片外观" : "Dock 使用自定义外观");
         LoadDockLook();
+    }
+
+    private void DockSegments_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loadingDockLook || _loadingDock || DockSegmentsCheckBox is null) return;
+        _dockState.SegmentGroups = DockSegmentsCheckBox.IsChecked == true;
+        ApplyDockChange(UiText.Get(_dockState.SegmentGroups ? "SegmentOn" : "SegmentOff"));
     }
 
     private void DockFrosted_Changed(object sender, RoutedEventArgs e)

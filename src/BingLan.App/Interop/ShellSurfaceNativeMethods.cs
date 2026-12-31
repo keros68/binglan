@@ -339,12 +339,13 @@ internal static class ShellSurfaceNativeMethods
     internal static bool IsExplorerElevated() =>
         GetExplorerElevationStatus() == WindowElevationStatus.Elevated;
 
-    private static WindowElevationStatus QueryProcessElevationStatus(uint processId)
+    // Moving an existing window needs a confirmed result, even when BingLan itself is elevated.
+    internal static WindowElevationStatus QueryProcessElevationStatus(uint processId, bool requireVerification = false)
     {
         var process = DockNativeMethods.OpenProcess(DockNativeMethods.ProcessQueryLimitedInformation, false, processId);
         if (process == 0)
         {
-            return Marshal.GetLastWin32Error() == ErrorAccessDenied
+            return requireVerification || Marshal.GetLastWin32Error() == ErrorAccessDenied
                 ? WindowElevationStatus.Unknown
                 : WindowElevationStatus.Normal;
         }
@@ -354,7 +355,7 @@ internal static class ShellSurfaceNativeMethods
             {
                 // Protected or higher-integrity processes may refuse token queries;
                 // report Unknown rather than claiming administrator privileges outright.
-                return Marshal.GetLastWin32Error() == ErrorAccessDenied
+                return requireVerification || Marshal.GetLastWin32Error() == ErrorAccessDenied
                     ? WindowElevationStatus.Unknown
                     : WindowElevationStatus.Normal;
             }

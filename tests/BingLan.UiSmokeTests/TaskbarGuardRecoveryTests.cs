@@ -13,12 +13,80 @@ internal static class TaskbarGuardRecoveryTests
 
     internal static void Run(Action pump, Action<Func<bool>, string> pumpUntil)
     {
+        NativeGuardHostLifecycle();
         DisplayTimeoutRecovery();
         RestoreBeforeRestart(pumpUntil);
         FailedRestoreKeepsRecoveryPending(pumpUntil);
         DirectRestoreCompletesGuardRecovery(pumpUntil);
         IgnoreStoppedAndReplacedGuards(pump);
         RecheckAfterDelay(pumpUntil);
+    }
+
+    private static void NativeGuardHostLifecycle()
+    {
+        // The actual guard must recognize the host's birth time and prefer a clean stop.
+        // Use its test-only journal and return code, with no managed restore executable beside it.
+        var directory = Directory.CreateTempSubdirectory("BingLan-guard-");
+        var journalPath = Path.Combine(directory.FullName, "test.json");
+        var guardPath = Path.Combine(directory.FullName, TaskbarFullHideRecovery.GuardImageName);
+        try
+        {
+            Check(journalPath.Length < 260, "原生守护测试需要短于 MAX_PATH 的临时路径");
+            File.Copy(Path.Combine(AppContext.BaseDirectory, TaskbarFullHideRecovery.GuardImageName), guardPath);
+            using var host = StartGuard();
+            try
+            {
+                foreach (var scenario in new[] { "other-run", "stale-host", "normal-stop", "host-exit" })
+                {
+                    var run = Guid.NewGuid();
+                    using var stop = TaskbarFullHideRecovery.CreateStopEvent(run);
+                    using var ready = TaskbarFullHideRecovery.CreateReadyEvent(run);
+                    var journal = new TaskbarFullHideJournal(TaskbarFullHideJournal.CurrentSchemaVersion,
+                        scenario == "other-run" ? Guid.NewGuid() : run, host.Id,
+                        host.StartTime.ToUniversalTime().Ticks + (scenario == "stale-host" ? 1 : 0), 3);
+                    var json = System.Text.Json.JsonSerializer.Serialize(journal);
+                    File.WriteAllText(journalPath, json);
+                    var start = new ProcessStartInfo(guardPath)
+                    {
+                        UseShellExecute = false,
+                        CreateNoWindow = true,
+                        ArgumentList = { TaskbarFullHideRecovery.GuardSwitch, run.ToString("N"),
+                            "--test-journal", journalPath, "--test-no-restore" }
+                    };
+                    using var guard = Process.Start(start) ?? throw new InvalidOperationException("无法启动原生守护");
+                    try
+                    {
+                        var watchesHost = scenario is "normal-stop" or "host-exit";
+                        if (watchesHost)
+                        {
+                            Check(ready.WaitOne(5000) && !guard.HasExited, "原生守护应确认已监测正确的宿主");
+                            if (scenario == "normal-stop") stop.Set();
+                            else Release(host);
+                        }
+                        // 3 is the native guard's recovery decision with restoration suppressed.
+                        var expected = scenario switch { "other-run" => 1, "normal-stop" => 0, _ => 3 };
+                        Check(guard.WaitForExit(5000) && guard.ExitCode == expected, $"原生守护退出状态错误：{scenario}");
+                        Check(watchesHost == ready.WaitOne(0) && File.ReadAllText(journalPath) == json,
+                            "旧会话不能确认就绪，守护测试不能改写恢复记录");
+                    }
+                    finally
+                    {
+                        stop.Set();
+                        guard.WaitForExit(5000);
+                    }
+                }
+            }
+            finally
+            {
+                if (!host.HasExited) Release(host);
+            }
+        }
+        finally
+        {
+            File.Delete(journalPath);
+            File.Delete(guardPath);
+            directory.Delete();
+        }
     }
 
     private static void DisplayTimeoutRecovery()

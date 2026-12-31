@@ -16,6 +16,64 @@ internal sealed class DockCompositionBackdrop : IDisposable
     private nint _compositionState;
     private PixelRect? _bounds;
     private bool? _topmost;
+    private static bool? _supportsSegments;
+    private System.Windows.Rect[]? _lastSegments;
+    internal bool HasSegments => _lastSegments is not null;
+
+    internal static bool SupportsSegments
+    {
+        get
+        {
+            if (_supportsSegments is { } known) return known;
+            nint library = 0;
+            try
+            {
+                return (_supportsSegments = NativeLibrary.TryLoad("BingLan.Composition.dll", typeof(DockCompositionBackdrop).Assembly,
+                    null, out library) && NativeLibrary.TryGetExport(library, "BingLanBackdrop_SetSegments", out _)).Value;
+            }
+            catch (Exception error) when (error is DllNotFoundException or BadImageFormatException)
+            {
+                _supportsSegments = false;
+                return false;
+            }
+            finally { if (library != 0) NativeLibrary.Free(library); }
+        }
+    }
+
+    internal bool SetSegments(ReadOnlySpan<System.Windows.Rect> segments)
+    {
+        if (segments.Length > 3) throw new ArgumentOutOfRangeException(nameof(segments));
+        if (segments.SequenceEqual(_lastSegments)) return true;
+        if (!SupportsSegments || _compositionState == 0) return false;
+        var native = new NativeSegments
+        {
+            First = segments.Length > 0 ? new(segments[0]) : default,
+            Second = segments.Length > 1 ? new(segments[1]) : default,
+            Third = segments.Length > 2 ? new(segments[2]) : default
+        };
+        Marshal.ThrowExceptionForHR(BingLanBackdrop_SetSegments(_compositionState, in native, (uint)segments.Length));
+        if (segments.IsEmpty) _lastSegments = null;
+        else if (_lastSegments?.Length == segments.Length) segments.CopyTo(_lastSegments);
+        else _lastSegments = segments.ToArray();
+        return true;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeRect(System.Windows.Rect rect)
+    {
+        public float X = (float)rect.X + 0.5f;
+        public float Y = (float)rect.Y + 0.5f;
+        public float Width = (float)Math.Max(0, rect.Width - 1);
+        public float Height = (float)Math.Max(0, rect.Height - 1);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeSegments
+    {
+        public NativeRect First;
+        public NativeRect Second;
+        public NativeRect Third;
+    }
 
     /// <summary>
     /// Marks that Windows is ending the user session so teardown skips calling
@@ -182,6 +240,9 @@ internal sealed class DockCompositionBackdrop : IDisposable
         byte borderR,
         byte borderG,
         byte borderB);
+
+    [DllImport("BingLan.Composition.dll", CallingConvention = CallingConvention.StdCall, ExactSpelling = true)]
+    private static extern int BingLanBackdrop_SetSegments(nint state, in NativeSegments rectangles, uint count);
 
     [DllImport("BingLan.Composition.dll", CallingConvention = CallingConvention.StdCall, ExactSpelling = true)]
     private static extern void BingLanBackdrop_Destroy(nint state);

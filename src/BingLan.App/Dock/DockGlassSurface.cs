@@ -122,8 +122,10 @@ internal sealed class DockGlassSurface : IDisposable
         Sync();
     }
 
-    private static void BrushChanged(DependencyObject sender, DependencyPropertyChangedEventArgs e) =>
-        (sender.GetValue(ControllerProperty) as DockGlassSurface)?.Sync();
+    internal static void Refresh(DependencyObject surface) =>
+        (surface.GetValue(ControllerProperty) as DockGlassSurface)?.Sync();
+
+    private static void BrushChanged(DependencyObject sender, DependencyPropertyChangedEventArgs e) => Refresh(sender);
     private void Loaded(object sender, RoutedEventArgs e)
     {
         AttachWindow();
@@ -240,6 +242,12 @@ internal sealed class DockGlassSurface : IDisposable
                 _usingGlassFill = true;
                 return;
             }
+            var slices = _surface is DockSurfaceBorder dock ? dock.Slices : ReadOnlySpan<Rect>.Empty;
+            if (!slices.IsEmpty && !DockCompositionBackdrop.SupportsSegments)
+            {
+                Release();
+                return;
+            }
             if (_failed)
             {
                 Release();
@@ -256,7 +264,8 @@ internal sealed class DockGlassSurface : IDisposable
             var bounds = new PixelRect(native.Left, native.Top, native.Right, native.Bottom);
             if (!bounds.HasArea) return;
             var dpi = PresentationSource.FromVisual(_window)!.CompositionTarget.TransformToDevice;
-            var rect = _surface.TransformToAncestor(_window).TransformBounds(new Rect(_surface.RenderSize));
+            var transform = _surface.TransformToAncestor(_window);
+            var rect = transform.TransformBounds(new Rect(_surface.RenderSize));
             var radius = _surface.CornerRadius.TopLeft;
             var radiusX = radius * rect.Width / _surface.ActualWidth * dpi.M11;
             var radiusY = radius * rect.Height / _surface.ActualHeight * dpi.M22;
@@ -286,6 +295,22 @@ internal sealed class DockGlassSurface : IDisposable
                     visual.Stroke,
                     DockGlassRules.ComputeBackdropTintAlpha(visual.Fill.A, visual.FullTint));
                 _lastVisual = visual;
+            }
+            if (!slices.IsEmpty || _backdrop.HasSegments)
+            {
+                Span<Rect> segments = stackalloc Rect[3];
+                for (var i = 0; i < slices.Length; i++)
+                {
+                    var segment = transform.TransformBounds(slices[i]);
+                    segment.Transform(dpi);
+                    segment.Offset(-leftInsetPx, -topInsetPx);
+                    segments[i] = segment;
+                }
+                if (!_backdrop.SetSegments(segments[..slices.Length]))
+                {
+                    Release();
+                    return;
+                }
             }
             // Alpha 1 retains native layered-window hit testing over the whole surface.
             if (_surface.Background is not SolidColorBrush { Color.A: 1 })

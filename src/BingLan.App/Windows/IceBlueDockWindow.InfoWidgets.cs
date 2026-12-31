@@ -55,7 +55,7 @@ public partial class IceBlueDockWindow
         }
     }
 
-    private int InfoWidgetCount => ControlCenterServices is null ? 0 : DockWidgetRules.InfoWidgetCount(_state);
+    private int InfoWidgetCount => ControlCenterServices is null ? 0 : Math.Min(_infoWidgetLimit, DockWidgetRules.InfoWidgetCount(_state));
 
     private void ResetInfoWidgets()
     {
@@ -78,24 +78,25 @@ public partial class IceBlueDockWindow
         {
             return;
         }
-        if (_state.ShowWeatherWidget)
+        var remaining = InfoWidgetCount;
+        if (_state.ShowWeatherWidget && remaining-- > 0)
         {
             ItemPanel.Children.Add(BuildWeatherWidget());
         }
-        var dateOnly = DockWidgetRules.ClockDisplayMode(_state) == DockClockDisplayMode.DateOnly;
+        var dateOnly = DockWidgetRules.ClockDisplayMode(_state) == DockClockDisplayMode.DateOnly && remaining-- > 0;
         if (dateOnly)
         {
             ItemPanel.Children.Add(BuildDateWidget());
         }
-        if (_state.ShowCpuWidget)
+        if (_state.ShowCpuWidget && remaining-- > 0)
         {
             ItemPanel.Children.Add(BuildCpuWidget());
         }
-        if (_state.ShowNetSpeedWidget)
+        if (_state.ShowNetSpeedWidget && remaining > 0)
         {
             ItemPanel.Children.Add(BuildNetSpeedWidget());
         }
-        if (_state.ShowWeatherWidget || dateOnly)
+        if (_weatherWidget is not null || dateOnly)
         {
             _minuteWidgets = true;
             ArmClockTimer();

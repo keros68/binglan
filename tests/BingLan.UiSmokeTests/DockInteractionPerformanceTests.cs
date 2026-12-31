@@ -280,6 +280,60 @@ internal static class DockInteractionPerformanceTests
             "即使所有字段相同，菜单也应操作当前保存的固定项对象");
     }
 
+    internal static void SegmentedLayout()
+    {
+        foreach (var edge in new[] { DockEdge.Bottom, DockEdge.Left, DockEdge.Right })
+        {
+            var state = new DockState
+            {
+                SegmentGroups = true, Edge = edge, ShowStartMenuButton = false, ShowLauncherButton = false,
+                ShowDesktopButton = false, ShowTaskViewButton = true, FrostedGlass = false
+            };
+            var dock = new IceBlueDockWindow(state);
+            try
+            {
+                var apply = Bind<Action<IReadOnlyList<DockItem>>>(dock, "ApplyItems");
+                var length = Bind<Func<double>>(dock, "ContentLengthDip");
+                var layout = Bind<Action<double, double>>(dock, "ApplyOverflowLayout");
+                var rail = (DockSurfaceBorder)dock.FindName("DockSurface");
+                var panel = (StackPanel)dock.FindName("ItemPanel");
+                var folder = DockPinRules.CreateFromPath(@"D:\Work")!;
+                var groups = WindowGrouping.Group([new TrackedWindow(1, 1, "Editor", null, @"D:\Apps\Editor.exe", false, false)]);
+                var items = DockItemComposer.Compose([folder], groups, showRunningPinsSeparately: true);
+                layout(68, 0);
+                apply(items);
+                var originalLength = length();
+                bool vertical = edge != DockEdge.Bottom;
+                var size = vertical ? new Size(68, originalLength) : new Size(originalLength, 68);
+                void Arrange()
+                {
+                    rail.Measure(size);
+                    rail.Arrange(new Rect(size));
+                    rail.UpdateLayout();
+                }
+
+                Arrange();
+                Check(rail.Slices.Length == 3 && panel.Children.OfType<Border>().All(b => b.Opacity == 0),
+                    $"快捷按钮、固定项与运行项应在 {edge} 形成三段");
+                for (var i = 1; i < rail.Slices.Length; i++)
+                {
+                    var before = rail.Slices[i-1];
+                    var after = rail.Slices[i];
+                    var gap = vertical ? after.Top - before.Bottom : after.Left - before.Right;
+                    Check(Math.Abs(gap - DockSegmentRules.GapDip) < 0.01, "间距不应从图标单元格扣取");
+                }
+                var positions = panel.Children.OfType<Button>().Select(b => b.TranslatePoint(default, rail)).ToArray();
+                state.SegmentGroups = false;
+                apply(items);
+                Arrange();
+                Check(rail.Slices.IsEmpty && length() == originalLength &&
+                    positions.SequenceEqual(panel.Children.OfType<Button>().Select(b => b.TranslatePoint(default, rail))),
+                    "关闭分段应还原底板，保留所有按钮位置和条带长度");
+            }
+            finally { dock.Close(); }
+        }
+    }
+
     private static void TestRunningDivider()
     {
         var dock = new IceBlueDockWindow(new DockState
@@ -431,10 +485,11 @@ internal static class DockInteractionPerformanceTests
         }
     }
 
-    private static DragDropEffects RaiseDockDrag(UIElement target, DataObject data, RoutedEvent routedEvent)
+    internal static DragDropEffects RaiseDockDrag(UIElement target, DataObject data, RoutedEvent routedEvent,
+        DragDropEffects allowed = DragDropEffects.Move)
     {
         var args = (DragEventArgs?)Activator.CreateInstance(typeof(DragEventArgs), PrivateInstance, binder: null,
-            args: [data, DragDropKeyStates.LeftMouseButton, DragDropEffects.Move, target, new Point()],
+            args: [data, DragDropKeyStates.LeftMouseButton, allowed, target, new Point()],
             culture: null) ?? throw new InvalidOperationException("无法创建 WPF 拖放事件");
         args.RoutedEvent = routedEvent;
         target.RaiseEvent(args);

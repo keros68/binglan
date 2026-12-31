@@ -44,7 +44,14 @@ public partial class IceBlueDockWindow
         var isSystemSurface = ShellSurfaceNativeMethods.TryGetSystemMenu(activeWindow, out var surfaceKind, out var surfaceBounds);
         var temporaryTaskbarReveal = IsTemporaryTaskbarRevealActive?.Invoke() == true
             && (edge == DockEdge.Bottom || TaskbarCoversDock());
+        // Hover-expanding the native taskbar does not necessarily give Explorer focus.
+        // Use the same live overlap check while smart-hiding, even over the desktop.
+        var visibleTaskbarOverlap = UsesSmartHide && !temporaryTaskbarReveal
+            && !ShellSurfaceService.IsShellMenuInteractionActive
+            && !ShellSurfaceService.IsSilentTrayBootstrapActive
+            && TaskbarEdgeGuard.AutoHiddenTaskbarOverlaps(monitor, bounds);
         var shouldYield = temporaryTaskbarReveal
+            || visibleTaskbarOverlap
             || (!ShellSurfaceService.IsShellMenuInteractionActive
                 && isSystemSurface
                 && DockVacateRules.ShouldYieldToSystemSurface(
@@ -189,7 +196,7 @@ public partial class IceBlueDockWindow
         // Nothing can reveal the dock over a truly full-screen app, so check less often.
         _foregroundTimer.Interval = trueFullScreen ? FullScreenCheckInterval : SmartHideCheckInterval;
 
-        DockNativeMethods.GetCursorPos(out var cursor);
+        var cursorAvailable = DockNativeMethods.GetCursorPos(out var cursor);
         var revealDepth = Math.Max(2, (int)Math.Round(2 * monitor.Dpi / 96d));
         // Only a bar occupying the dock's own edge suppresses edge reveal; a bottom
         // Windows taskbar never blocks a left or right dock from revealing.
@@ -205,10 +212,10 @@ public partial class IceBlueDockWindow
 
         var now = DateTimeOffset.UtcNow;
         var handleRect = _handleWindow is null ? default : _handleWindow.CurrentRect;
-        var pointerOverHandle = _handleWindow is { IsVisible: true, IsDragActive: false }
+        var pointerOverHandle = cursorAvailable && _handleWindow is { IsVisible: true, IsDragActive: false }
             && handleRect.ContainsPoint(cursor.X, cursor.Y);
         _pointerOverHandle = pointerOverHandle;
-        var pointerOverStrip = IsVisible && !_suppressedBySystemMenu
+        var pointerOverStrip = cursorAvailable && IsVisible && !_suppressedBySystemMenu
             && bounds.ContainsPoint(cursor.X, cursor.Y);
         _handleRevealUntil = DockAutoHideState.UpdateHandleRevealDeadline(
             _handleRevealUntil,
@@ -229,7 +236,7 @@ public partial class IceBlueDockWindow
         }
         effectiveOverlaps |= monitorOverlaps;
         effectiveOverlapMaximized |= monitorMaximized;
-        var pointerOverPreview = _windowPreview.ContainsScreenPoint(cursor.X, cursor.Y);
+        var pointerOverPreview = cursorAvailable && _windowPreview.ContainsScreenPoint(cursor.X, cursor.Y);
         var pointerOverDock = pointerOverStrip || pointerOverHandle || pointerOverPreview;
         var input = new DockAutoHideInput(
             // This input is only built while smart-hiding, where a maximized window on
@@ -240,7 +247,7 @@ public partial class IceBlueDockWindow
                 _state.AutoHideAlways,
                 effectiveOverlaps || effectiveOverlapMaximized),
             ForegroundIsFullScreen: trueFullScreen,
-            PointerInRevealZone: edgeReveal != DockEdgeReveal.None
+            PointerInRevealZone: cursorAvailable && edgeReveal != DockEdgeReveal.None
                 && DockRevealRules.IsInRevealZone(
                     cursor.X,
                     cursor.Y,
@@ -268,7 +275,13 @@ public partial class IceBlueDockWindow
         {
             if (_autoHide.IsShown)
             {
-                ShowDock();
+                Point? anchor = null;
+                if (Motion == MotionLevel.Standard && (pointerOverHandle || input.PointerInRevealZone))
+                {
+                    var (x, y) = DockMorphMotion.RevealAnchor(bounds, edge, monitor.Dpi / 96d, cursor.X, cursor.Y);
+                    anchor = new Point(x, y);
+                }
+                RevealDockAt(anchor);
             }
             else
             {
@@ -375,7 +388,7 @@ public partial class IceBlueDockWindow
     // taskbar that is always shown sits beside it and never delays the return.
     private bool TaskbarCoversDock() =>
         _appBar is { Monitor: { } monitor } appBar
-        && TaskbarEdgeGuard.IsVisibleTaskbarOverlapping(monitor, appBar.Bounds);
+        && TaskbarEdgeGuard.IsVisibleTaskbarOverlapping(monitor, appBar.Bounds, ignoreCollapsedStrip: true);
 
     /// <summary>
     /// Presses that arrive right after the Dock slid in from hiding were aimed at whatever was
@@ -405,7 +418,9 @@ public partial class IceBlueDockWindow
         }
     }
 
-    private void ShowDock()
+    private void ShowDock() => RevealDockAt(null);
+
+    private void RevealDockAt(Point? anchor)
     {
         if (_closing || _suppressedBySystemMenu)
         {
@@ -425,7 +440,8 @@ public partial class IceBlueDockWindow
             // the animation cancels the deferred hide.
             _appBar?.SetFloatingOverride(null);
             var placement = _appBar?.Bounds ?? default;
-            _morph.BeginExpand(MorphCentre(placement), Motion);
+            if (MorphEnabled) _morph.BeginExpand(anchor ?? MorphCentre(placement), Motion);
+            else _morph.Snap();
         }
         if (!IsVisible)
         {
@@ -433,9 +449,7 @@ public partial class IceBlueDockWindow
             if (MorphEnabled && !_morph.IsCollapsing)
             {
                 var placement = _appBar?.Bounds ?? default;
-                // Reappear in place at the centred dock strip with a fade and a slight
-                // grow from the row's resting edge.
-                _morph.BeginReappear(BottomEdgeCentre(placement), Motion);
+                _morph.BeginReappear(anchor ?? BottomEdgeCentre(placement), Motion);
             }
             Show();
         }
