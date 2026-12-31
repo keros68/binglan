@@ -24,7 +24,7 @@ BingLan Desktop (冰蓝桌面) is a .NET 10 / WPF app that provides desktop card
 
 The interface is in Simplified Chinese. For features in a released build, see the guide included in its download.
 
-## New in the development build
+## New in 1.8.0
 
 - **Search and file handoff**. Search for an app by initials such as `vsc` or type `timer 10` in the Overview Card. Collect files from several folders in the temporary stash and drag them out together. Exiting BingLan clears the list and leaves the files in place.
 - **Window previews**. Hold a file over a Dock icon, then over a thumbnail to bring that window forward. Keep dragging into the app to drop the file. Drag the thumbnail itself to move a restored window to another monitor.
