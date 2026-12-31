@@ -24,14 +24,14 @@ internal static class ResidentLauncherTests
         Check(component.Placement.Width == DesktopExperienceRules.DefaultResidentLauncherWidth
             && component.Placement.Height == DesktopExperienceRules.DefaultResidentLauncherHeight,
             "常驻总览卡默认尺寸应为 760×470");
-        var look = DesktopStyleRules.ComponentLook(DesktopComponentKind.ResidentLauncher, new DesktopStyleState(), 0.18d);
+        var look = DesktopStyleRules.ComponentLook(DesktopComponentKind.ResidentLauncher, new DesktopStyleState());
         Check(Math.Abs(component.Appearance.BackgroundOpacity - 0.06d) < 0.001 && component.CornerRadius == 22d
             && component.Appearance.TextColor == look.TextColor,
             "常驻总览卡默认应为接近透明的底板、22 圆角与裸文字颜色");
         var clear = new DesktopStyleState { Glass = GlassMode.Clear };
         var dark = new DesktopStyleState { Glass = GlassMode.Dark };
-        Check(DesktopStyleRules.ComponentLook(DesktopComponentKind.ResidentLauncher, clear, 0.18d).BackgroundOpacity == 0.06d
-            && DesktopStyleRules.ComponentLook(DesktopComponentKind.ResidentLauncher, dark, 0.18d).BackgroundOpacity == 0.06d,
+        Check(DesktopStyleRules.ComponentLook(DesktopComponentKind.ResidentLauncher, clear).BackgroundOpacity == 0.06d
+            && DesktopStyleRules.ComponentLook(DesktopComponentKind.ResidentLauncher, dark).BackgroundOpacity == 0.06d,
             "切换全局材质时常驻总览卡仍保持接近透明的底板");
         Check(DesktopExperienceRules.ComponentOrder.Contains(DesktopComponentKind.ResidentLauncher),
             "常驻总览卡应出现在组件顺序中");

@@ -156,6 +156,7 @@ Run("磨砂卡片底图", WallpaperFrostTests.Run);
 Run("作者同款外观", AuthorLookTests.Run);
 Run("卡片外观配色与居中时钟布局", ThemeStyleTests.TestGlassAndCenterClockPreset);
 Run("内置卡片是否跟随全局外观", ThemeStyleTests.TestComponentLookFollowsSharedMaterial);
+Run("纯透明快捷入口旧浅色细条迁移", ThemeStyleTests.TestQuickLaunchClearStripMigration);
 Run("主题包写入并清洗官方出处", ThemeStyleTests.TestThemeSourceProvenance);
 Run("内置材质在亮暗壁纸上的墨色对比度", ThemeStyleTests.TestBuiltInMaterialReadabilityContrast);
 Run("天气卡片最小高度随字号与疏密缩放", ThemeStyleTests.TestWeatherCardMinimumHeightScalesWithFontAndDensity);

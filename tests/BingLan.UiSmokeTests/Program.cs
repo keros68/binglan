@@ -2228,8 +2228,7 @@ internal static class Program
                     var clearStyle = new DesktopStyleState { Glass = GlassMode.Clear, CardShadow = cardShadow };
                     var clearLook = DesktopStyleRules.ComponentLook(
                         DesktopComponentKind.QuickLaunch,
-                        clearStyle,
-                        QuickPlacesWindow.ClearBarOpacity);
+                        clearStyle);
                     var clearComponent = DesktopExperienceRules.CreateDefaultComponent(DesktopComponentKind.QuickLaunch);
                     clearComponent.Appearance.BackgroundColor = clearLook.BackgroundColor;
                     clearComponent.Appearance.BackgroundOpacity = clearLook.BackgroundOpacity;
@@ -9356,7 +9355,7 @@ internal static class Program
                 "有自己颜色的卡片应显示已独立设置并提供恢复跟随");
             ClickButton(Require<Button>(window, "ComponentFollowSharedLookButton"));
             Assert(applied > 0
-                    && DesktopStyleRules.FollowsSharedLook(experience.GetComponent(DesktopComponentKind.Weather), new DesktopStyleState(), QuickPlacesWindow.ClearBarOpacity)
+                    && DesktopStyleRules.FollowsSharedLook(experience.GetComponent(DesktopComponentKind.Weather), new DesktopStyleState())
                     && cardsPartRow.Description == "全部跟随全局"
                     && !cardsRestoreButton.IsEnabled,
                 "恢复跟随后卡片颜色回到全局外观，外观页桌面卡片行同步显示全部跟随全局并禁用恢复跟随");

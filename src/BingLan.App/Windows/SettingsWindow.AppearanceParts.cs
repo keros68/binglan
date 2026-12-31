@@ -133,7 +133,7 @@ public partial class SettingsWindow
                          experience.GetComponent(kind).IsVisible && HasOwnLook(experience, kind)).ToList())
             {
                 var component = experience.GetComponent(kind);
-                var look = DesktopStyleRules.ComponentLook(kind, _maintenance.Style, QuickPlacesWindow.ClearBarOpacity);
+                var look = DesktopStyleRules.ComponentLook(kind, _maintenance.Style);
                 component.Appearance.BackgroundColor = look.BackgroundColor;
                 component.Appearance.BackgroundOpacity = look.BackgroundOpacity;
                 component.Appearance.TextColor = look.TextColor;
