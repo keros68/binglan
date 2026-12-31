@@ -56,7 +56,8 @@ public partial class LauncherPanelWindow : Window
     private static readonly SemaphoreSlim IconGate = new(4, 4);
     private readonly Func<Task<LauncherPanelSnapshot>> _loadSnapshot;
     internal Func<Task<LauncherPanelSnapshot?>>? LoadGroupPreviewAsync { get; init; }
-    private readonly Action<LauncherPanelEntry, bool> _openTarget;
+    private readonly Action<LauncherPanelEntry, bool, string> _openTarget;
+    internal SearchChoiceHistory? SearchChoices { get; init; }
     private readonly Action<LauncherPanelEntry>? _runAsAdministrator;
     private readonly Func<IReadOnlyList<(Guid Id, string Title)>> _readFileBoxes;
     private readonly Func<Guid, string, Task<string>> _sendToFileBox;
@@ -115,7 +116,7 @@ public partial class LauncherPanelWindow : Window
 
     internal LauncherPanelWindow(
         Func<Task<LauncherPanelSnapshot>> loadSnapshot,
-        Action<LauncherPanelEntry, bool> openTarget,
+        Action<LauncherPanelEntry, bool, string> openTarget,
         Func<IReadOnlyList<(Guid Id, string Title)>> readFileBoxes,
         Func<Guid, string, Task<string>> sendToFileBox,
         nint previousForeground,
@@ -154,6 +155,11 @@ public partial class LauncherPanelWindow : Window
         _filter = _browseFilter = FilterForTab(_activeTab);
         _style = style ?? new DesktopStyleState();
         InitializeComponent();
+        Loaded += (_, _) =>
+        {
+            UpdateStashButton();
+            if (ExecuteQuickAction is not null) SearchBox.ToolTip = UiText.Get("LauncherSearchHelp");
+        };
         ManageCategoriesButton.Visibility = _saveOrganizer is not null && _readCategoryOverrides is not null
             ? Visibility.Visible : Visibility.Collapsed;
         Resources["LauncherIconSize"] = IconSizeRules.LauncherIcon(IconSizeLevel);
@@ -283,8 +289,8 @@ public partial class LauncherPanelWindow : Window
         }
         _glass.SetClearMode(_appearance.UseClearGlass || _hasWallpaperBackdrop);
         ApplyWallpaperTint(glass, clearMode);
-        MaterialButton.Content = _appearance.UseClearGlass ? "清透" : "磨砂";
-        MaterialButton.ToolTip = _appearance.UseClearGlass ? "切换为磨砂玻璃" : "切换为清透玻璃";
+        MaterialButton.Content = UiText.Get(_appearance.UseClearGlass ? "PanelClear" : "PanelFrost");
+        MaterialButton.ToolTip = UiText.Get(_appearance.UseClearGlass ? "PanelToFrost" : "PanelToClear");
     }
 
     private void ApplyWallpaperTint(DockGlass glass, bool clearMode)
@@ -413,11 +419,9 @@ public partial class LauncherPanelWindow : Window
         PinPanelButton.BorderBrush = _isPinned
             ? (Brush)FindResource("FloatingGlassFocusBrush")
             : (Brush)FindResource("FloatingGlassControlBorderBrush");
-        PinPanelButton.ToolTip = _isPinned
-            ? "已固定置顶（点击取消；拖动空白处移动，双击归位）"
-            : "固定并置顶（保持打开，可拖动空白处移到屏幕一侧）";
+        PinPanelButton.ToolTip = UiText.Get(_isPinned ? "PanelUnpinTip" : "PanelPinTip");
         System.Windows.Automation.AutomationProperties.SetName(
-            PinPanelButton, _isPinned ? "取消固定冰蓝总览卡" : "固定并置顶冰蓝总览卡");
+            PinPanelButton, UiText.Get(_isPinned ? "PanelUnpin" : "PanelPin"));
     }
 
     internal nint PreviousForeground { get; }
@@ -598,25 +602,48 @@ public partial class LauncherPanelWindow : Window
         _panelWorkArea = work;
         Width = bounds.DipWidth;
         BrowseNavigation.Width = bounds.NavigationDipWidth;
-        var stackTabs = bounds.DipWidth < LauncherLayoutRules.StackedTabsWidth;
-        Grid.SetRow(MainTabs, stackTabs ? 1 : 0);
-        Grid.SetColumn(MainTabs, stackTabs ? 0 : 1);
-        Grid.SetColumnSpan(MainTabs, stackTabs ? 5 : 1);
-        MainTabs.Margin = stackTabs ? new Thickness(0, 8, 0, 0) : new Thickness(10, 0, 0, 0);
+        ArrangeHeader(bounds.DipWidth);
         PanelContentGrid.Margin = bounds.DipWidth < LauncherLayoutRules.CompactMarginWidth
             ? new Thickness(16, 14, 16, 14)
             : new Thickness(26, 20, 26, 18);
         ApplyPanelHeight(center: true);
     }
 
-    private void ApplyPanelHeight(bool center = false)
+    private void ArrangeHeader(double width)
+    {
+        var rows = LauncherLayoutRules.HeaderRows(width);
+        if (Grid.GetRow(MainTabs) == rows - 1) return;
+        var stackTabs = rows > 1;
+        Grid.SetRow(MainTabs, rows - 1);
+        Grid.SetColumn(MainTabs, stackTabs ? 0 : 1);
+        Grid.SetColumnSpan(MainTabs, stackTabs ? HeaderPanel.ColumnDefinitions.Count : 1);
+        MainTabs.Margin = stackTabs ? new Thickness(0, 8, 0, 0) : new Thickness(10, 0, 0, 0);
+
+        // On a narrow portrait screen keep all commands and give the query its own row.
+        var split = rows == 3;
+        Grid.SetRow(SearchField, split ? 1 : 0);
+        Grid.SetColumnSpan(SearchField, split ? HeaderPanel.ColumnDefinitions.Count : 1);
+        SearchField.Margin = split ? new Thickness(0, 8, 0, 0) : default;
+        Grid.SetColumn(StashButton, split ? 0 : 2);
+        Grid.SetColumnSpan(StashButton, split ? 3 : 1);
+        StashButton.Margin = split ? default : new Thickness(8, 0, 0, 0);
+        foreach (Button tab in MainTabStrip.Children)
+        {
+            if (split) tab.Padding = new Thickness(6, 0, 6, 0);
+            else tab.ClearValue(Control.PaddingProperty);
+        }
+    }
+
+    private void ApplyPanelHeight(bool center = false, bool keepTop = false)
     {
         if (_handle == 0 || _closed || _dismissing || _activeMonitor is not { } monitor) return;
         var bounds = _fullBounds;
-        var height = IsPinnedPage
-            ? LauncherLayoutRules.PinnedHeight(bounds.DipWidth, bounds.DipHeight,
-                _snapshot is null ? _preferences.FavoriteKeys.Count : _rows.Count, IconSizeLevel)
-            : bounds.DipHeight;
+        var height = QuickActionButton.Visibility == Visibility.Visible
+            ? Math.Min(bounds.DipHeight, LauncherLayoutRules.ToolbarHeight(bounds.DipWidth))
+            : IsPinnedPage
+                ? LauncherLayoutRules.PinnedHeight(bounds.DipWidth, bounds.DipHeight,
+                    _snapshot is null ? _preferences.FavoriteKeys.Count : _rows.Count, IconSizeLevel)
+                : bounds.DipHeight;
         // WPF may round a half-pixel differently from SetWindowPos. Use a single
         // physical size for both, and don't resize on a same-row reorder.
         var scale = Math.Max(1d, monitor.Dpi / 96d);
@@ -629,7 +656,7 @@ public partial class LauncherPanelWindow : Window
         {
             // Keep the user's horizontal position and vertical center after a manual move.
             left = previous.Left;
-            top = Math.Clamp(previous.Top + (previous.Height - pixelHeight) / 2,
+            top = Math.Clamp(keepTop ? previous.Top : previous.Top + (previous.Height - pixelHeight) / 2,
                 _panelWorkArea.Top, Math.Max(_panelWorkArea.Top, _panelWorkArea.Bottom - pixelHeight));
         }
         Height = height;
@@ -670,6 +697,7 @@ public partial class LauncherPanelWindow : Window
         }
         _supplemental = [];
         _debounce.Stop();
+        if (UpdateQuickAction()) return;
         if (!_composing) _debounce.Start();
         UpdateFilters();
     }
@@ -677,6 +705,7 @@ public partial class LauncherPanelWindow : Window
     private void SuspendForComposition()
     {
         _composing = true;
+        UpdateQuickAction();
         _debounce.Stop();
         CancelSearch();
     }
@@ -709,7 +738,9 @@ public partial class LauncherPanelWindow : Window
 
     private async Task SearchAsync(bool preserveView = false, LauncherPanelSnapshot? groupPreview = null)
     {
-        if (_closed || _dismissing || _composing || (groupPreview ?? _snapshot) is not { } snapshot) return;
+        if (_closed || _dismissing || _composing) return;
+        if (UpdateQuickAction()) { CancelSearch(); return; }
+        if ((groupPreview ?? _snapshot) is not { } snapshot) return;
         snapshot = IncludeGroupEntries(snapshot);
         // Completing the same group view must not invalidate an Enter already queued
         // for a saved target. Text changes and IME composition still advance the version.
@@ -727,6 +758,7 @@ public partial class LauncherPanelWindow : Window
         var includeRecent = _preferences.ShowRecentFiles;
         var favoriteMode = _preferences.FavoriteMode;
         var independentFavorites = _preferences.FavoriteKeys.ToHashSet(StringComparer.Ordinal);
+        var preferredPath = SearchChoices?.PreferredPath(query);
         var openCounts = _preferences.OpenCounts.Count > 0
             ? new Dictionary<string, int>(_preferences.OpenCounts, StringComparer.OrdinalIgnoreCase)
             : null;
@@ -735,7 +767,7 @@ public partial class LauncherPanelWindow : Window
         try
         {
             var results = await Task.Run(() => BuildRows(
-                snapshot, supplemental, query, filter, includeRecent, favoriteMode, independentFavorites, canManageGroups, groupApps, openCounts), token);
+                snapshot, supplemental, query, filter, includeRecent, favoriteMode, independentFavorites, canManageGroups, groupApps, openCounts, preferredPath), token);
             if (!IsCurrent(version, token)) return;
             if (groupPreview is not null && (_snapshot is not null || !IsAtGroups || _composing || _dismissing)) return;
             Render(results, preserveSelection: preserveView);
@@ -789,7 +821,7 @@ public partial class LauncherPanelWindow : Window
             if (!IsCurrent(version, token)) return;
             _supplemental = extra;
             results = await Task.Run(() => BuildRows(
-                snapshot, extra, query, filter, includeRecent, favoriteMode, independentFavorites, canManageGroups, groupApps, openCounts), token);
+                snapshot, extra, query, filter, includeRecent, favoriteMode, independentFavorites, canManageGroups, groupApps, openCounts, preferredPath), token);
             if (!IsCurrent(version, token)) return;
             Render(results, preserveSelection: true);
             var diagnostics = new LocalFileSearchDiagnostics(
@@ -824,7 +856,8 @@ public partial class LauncherPanelWindow : Window
         IReadOnlySet<string> independentFavorites,
         bool canManageGroups,
         IReadOnlySet<string> groupApps,
-        IReadOnlyDictionary<string, int>? openCounts = null)
+        IReadOnlyDictionary<string, int>? openCounts = null,
+        string? preferredPath = null)
     {
         var favoriteKeys = snapshot.Favorites.Select(entry => entry.Key).ToHashSet(StringComparer.Ordinal);
         var dockKeys = snapshot.Favorites
@@ -897,9 +930,8 @@ public partial class LauncherPanelWindow : Window
             return all.OrderByDescending(row => row.IsFavorite)
                 .ThenBy(row => row.IsFavorite ? string.Empty : row.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
         }
-        var byCandidate = all.ToLookup(row => row.Entry.Candidate);
-        return TopBarSearchRules.Search(byCandidate.Select(group => group.Key), query, int.MaxValue, openCounts)
-            .SelectMany(candidate => byCandidate[candidate]).ToList();
+        return TopBarSearchRules.SearchRows(all, static row => row.Entry.Candidate, query,
+            openCounts: openCounts, preferredPath: preferredPath);
     }
 
     internal static HashSet<string> GroupApplicationKeys(IEnumerable<LauncherGroupState> groups) =>
@@ -1342,6 +1374,12 @@ public partial class LauncherPanelWindow : Window
                 args.Handled = true;
                 break;
             case Key.Return when inSearch || inResults:
+                if (inSearch && !_composing && Keyboard.Modifiers == ModifierKeys.None && QuickActionButton.IsVisible)
+                {
+                    RunQuickAction();
+                    args.Handled = true;
+                    break;
+                }
                 if (Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift))
                 {
                     _ = OpenSelectionAsAdministratorAsync();
@@ -1564,12 +1602,17 @@ public partial class LauncherPanelWindow : Window
             return;
         }
         _suppressNextClick = true;
+        DragFilePathsOut(ResultsList, [path], System.Windows.DragDropEffects.Copy | System.Windows.DragDropEffects.Link);
+    }
+
+    private System.Windows.DragDropEffects DragFilePathsOut(UIElement source, string[] paths, System.Windows.DragDropEffects allowedEffects)
+    {
         _draggingOut = true;
         var previousExStyle = _handle != 0 ? (long)NativeMethods.GetWindowLongPtr(_handle, NativeMethods.GwlExStyle) : 0L;
         var draggedEffect = System.Windows.DragDropEffects.None;
         try
         {
-            var data = BuildFileCopyDataObject(path);
+            var data = BuildFilesCopyDataObject(paths);
             // Make the panel click-through and invisible during drag so the underlying WeChat /
             // browser drop target is unobstructed while keeping the WPF drag source alive.
             Opacity = 0d;
@@ -1578,7 +1621,7 @@ public partial class LauncherPanelWindow : Window
             {
                 NativeMethods.SetWindowLongPtr(_handle, NativeMethods.GwlExStyle, (nint)(previousExStyle | NativeMethods.WsExTransparent));
             }
-            draggedEffect = DragDrop.DoDragDrop(ResultsList, data, System.Windows.DragDropEffects.Copy | System.Windows.DragDropEffects.Link);
+            draggedEffect = DragDrop.DoDragDrop(source, data, allowedEffects);
         }
         catch (System.Runtime.InteropServices.ExternalException) { }
         finally
@@ -1598,6 +1641,7 @@ public partial class LauncherPanelWindow : Window
                 Dismiss(restoreForeground: false);
             }
         }
+        return draggedEffect;
     }
 
     private void OnResultMouseUp(object sender, MouseButtonEventArgs args)
@@ -1779,6 +1823,13 @@ public partial class LauncherPanelWindow : Window
                 menu.Items.Add(copyFile);
             }
 
+            if (FileStash is not null)
+            {
+                var stash = new MenuItem { Header = UiText.Get("StashAdd") };
+                stash.Click += (_, _) => AddStashPaths([localPath]);
+                menu.Items.Add(stash);
+            }
+            AddLinkedTodoMenu(menu, row, localPath);
             var copyPath = new MenuItem { Header = "复制路径" };
             copyPath.Click += (_, _) => CopyTextToClipboard(localPath, $"已复制路径：{row.Name}");
             menu.Items.Add(copyPath);
@@ -1974,17 +2025,13 @@ public partial class LauncherPanelWindow : Window
         if (runAsAdministrator && (_runAsAdministrator is null || elevatedPath is null)) return;
         var path = elevatedPath ?? LocalPath(entry);
         if (locate && path is null) return;
+        var query = SearchBox.Text.Trim();
         _openingTarget = true;
         try
         {
             if (path is not null && (locate || runAsAdministrator || string.IsNullOrWhiteSpace(entry.Pinned?.AppUserModelId))
                 && !await CheckLocalTargetAsync(path)) return;
             if (!IsActivationCurrent(searchVersion)) return;
-            if (!locate && _saveOrganizer is not null && !string.IsNullOrWhiteSpace(entry.Candidate.Path))
-            {
-                _preferences.RecordOpen(entry.Candidate.Path);
-                _saveOrganizer();
-            }
             LaunchedTarget = true;
             ShellLauncher.AllowLaunchedForeground();
             if (!_isPinned)
@@ -1997,7 +2044,7 @@ public partial class LauncherPanelWindow : Window
             }
             else
             {
-                _openTarget(entry, locate);
+                _openTarget(entry, locate, query);
             }
         }
         catch (OperationCanceledException) { }
@@ -2039,6 +2086,7 @@ public partial class LauncherPanelWindow : Window
 
     private async Task<bool> CheckLocalTargetAsync(string path)
     {
+        if (_closing || _closed || _dismissing) return false;
         SetStatusText("正在检查项目…");
         var token = _lifetime.Token;
         try
@@ -2056,6 +2104,11 @@ public partial class LauncherPanelWindow : Window
             var exists = await check.WaitAsync(TimeSpan.FromMilliseconds(1200), token);
             if (!exists && !_closed && !_dismissing) SetStatusText("文件或应用已不存在，可继续选择其他项目");
             return exists;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            // The panel can close while the check is queued or while a worker probes the path.
+            return false;
         }
         catch (TimeoutException)
         {
@@ -2078,10 +2131,13 @@ public partial class LauncherPanelWindow : Window
         ClosePanel(restoreForeground: false);
     }
 
-    private static System.Windows.DataObject BuildFileCopyDataObject(string path)
+    private static System.Windows.DataObject BuildFileCopyDataObject(string path) => BuildFilesCopyDataObject([path]);
+
+    internal static System.Windows.DataObject BuildFilesCopyDataObject(string[] paths)
     {
         var data = new System.Windows.DataObject();
-        var list = new System.Collections.Specialized.StringCollection { path };
+        var list = new System.Collections.Specialized.StringCollection();
+        list.AddRange(paths);
         data.SetFileDropList(list);
         data.SetData("Preferred DropEffect", new MemoryStream(BitConverter.GetBytes(1)));
         return data;

@@ -116,7 +116,7 @@ internal static class LauncherPanelWindowTests
             typeof(LauncherPanelWindow).GetField("_snapshot", flags)!.SetValue(panel, snapshot);
             var filter = Enum.Parse(typeof(LauncherPanelWindow).GetNestedType("PanelFilter", BindingFlags.NonPublic)!, "All");
             var rows = typeof(LauncherPanelWindow).GetMethod("BuildRows", BindingFlags.Static | BindingFlags.NonPublic)!
-                .Invoke(null, [snapshot, Array.Empty<LauncherPanelEntry>(), "", filter, true, LauncherFavoriteMode.FollowDock, new HashSet<string>(), false, new HashSet<string>(), null]);
+                .Invoke(null, [snapshot, Array.Empty<LauncherPanelEntry>(), "", filter, true, LauncherFavoriteMode.FollowDock, new HashSet<string>(), false, new HashSet<string>(), null, null]);
             typeof(LauncherPanelWindow).GetMethod("Render", flags | BindingFlags.DeclaredOnly)!.Invoke(panel, [rows, false]);
             var surface = (FrameworkElement)panel.Content;
             void Layout(double width = 984)
@@ -220,6 +220,8 @@ internal static class LauncherPanelWindowTests
                 until(() => opened.Count == 1, "即时回车应完成当前查询的首阶段并打开结果");
                 Assert(opened[0].Entry.Key == second.Key && opened[0].Locate == locate,
                     "Enter 与 Ctrl+Enter 不得使用输入变化前的选中项");
+                Assert(panel.LaunchedTarget && !panel.IsVisible,
+                    "明确启动或定位时总览应让出前台，不恢复此前最小化的窗口");
             }
             finally { panel.Close(); }
         }
@@ -253,7 +255,7 @@ internal static class LauncherPanelWindowTests
                 .Invoke(guarded, []);
             until(() => guarded.VisibleEntries.Count == 1, "IME 组合结束后应恢复查询");
             pump();
-            Assert(launches == 0, "IME 恢复查询不得重放旧回车");
+            Assert(launches == 0 && !guarded.LaunchedTarget, "IME 恢复查询不得重放旧回车或标记已启动");
         }
         finally { guarded.Close(); }
 
@@ -283,7 +285,7 @@ internal static class LauncherPanelWindowTests
         var saves = 0;
         var snapshot = new LauncherPanelSnapshot([], [], false);
         var panel = new LauncherPanelWindow(() => Task.FromResult(snapshot),
-            (_, _) => throw new InvalidOperationException("分组整理不得打开项目"), () => [],
+            (_, _, _) => throw new InvalidOperationException("分组整理不得打开项目"), () => [],
             (_, _) => Task.FromResult("完成"), 0, MonitorCatalog.GetAll().First(),
             readGroups: () => groups, saveOrganizer: () => saves++);
         try
@@ -304,7 +306,7 @@ internal static class LauncherPanelWindowTests
                 // Supply the same incremental rows as an index reply without relying on this machine's index.
                 var build = typeof(LauncherPanelWindow).GetMethod("BuildRows", BindingFlags.Static | BindingFlags.NonPublic)!;
                 var filter = Enum.Parse(typeof(LauncherPanelWindow).GetNestedType("PanelFilter", BindingFlags.NonPublic)!, "All");
-                var rows = build.Invoke(null, [snapshot, new[] { entry }, name, filter, true, LauncherFavoriteMode.FollowDock, new HashSet<string>(), true, new HashSet<string>(), null]);
+                var rows = build.Invoke(null, [snapshot, new[] { entry }, name, filter, true, LauncherFavoriteMode.FollowDock, new HashSet<string>(), true, new HashSet<string>(), null, null]);
                 typeof(LauncherPanelWindow).GetMethod("Render", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)!
                     .Invoke(panel, [rows, false]);
                 SelectResult(panel, entry);
@@ -375,7 +377,7 @@ internal static class LauncherPanelWindowTests
         var saves = 0;
         var snapshot = new LauncherPanelSnapshot([], [], false);
         var panel = new LauncherPanelWindow(() => Task.FromResult(snapshot),
-            (_, _) => throw new InvalidOperationException("添加应用不得启动程序"), () => [],
+            (_, _, _) => throw new InvalidOperationException("添加应用不得启动程序"), () => [],
             (_, _) => Task.FromResult("完成"), 0, MonitorCatalog.GetAll().First(),
             readGroups: () => groups, saveOrganizer: () => saves++, initialTab: LauncherMainTab.Groups);
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
@@ -534,7 +536,7 @@ internal static class LauncherPanelWindowTests
         LauncherPanelEntry? pinned = null;
         var saves = 0;
         var panel = new LauncherPanelWindow(() => Task.FromResult(snapshot),
-            (_, _) => throw new InvalidOperationException("整理入口不能启动项目"), () => [],
+            (_, _, _) => throw new InvalidOperationException("整理入口不能启动项目"), () => [],
             (_, _) => Task.FromResult("完成"), 0, MonitorCatalog.GetAll().First(),
             pinToDock: entry =>
             {
@@ -767,7 +769,7 @@ internal static class LauncherPanelWindowTests
         var saves = 0;
         var snapshot = new LauncherPanelSnapshot([office, office2, office3, sparseDesign, unknown, auxiliary, file], [office], false);
         LauncherPanelWindow NewPanel() => new(() => Task.FromResult(snapshot),
-            (_, _) => throw new InvalidOperationException("分类整理不能启动项目"), () => [],
+            (_, _, _) => throw new InvalidOperationException("分类整理不能启动项目"), () => [],
             (_, _) => Task.FromResult("完成"), 0, MonitorCatalog.GetAll().First(),
             readGroups: () => groups, saveOrganizer: () => saves++, readCategoryOverrides: () => overrides,
             preferences: preferences);
@@ -974,7 +976,7 @@ internal static class LauncherPanelWindowTests
             var overrides = new Dictionary<string, LauncherAppCategory> { [entries[1].Key] = LauncherAppCategory.Office };
             prefs.Categories.Assign(entries[0].Key, [entries[0].Key], custom, overrides);
             var catalog = ResidentLauncherCatalog.Build(new LauncherPanelSnapshot(entries, [], false), overrides, prefs, []);
-            card.SetCatalog(catalog, [], null);
+            card.SetCatalog(catalog, []);
             const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
             var create = typeof(ResidentLauncherWindow).GetMethod("CreateTile", flags)!;
             var tiles = catalog.Apps.Select(app => (Button)create.Invoke(card, [app])!).ToArray();
@@ -1165,7 +1167,7 @@ internal static class LauncherPanelWindowTests
         var entry = new LauncherPanelEntry(new TopBarSearchCandidate(TopBarSearchItemKind.File, "发送测试", Path.GetFileName(path), path), "桌面");
         var sends = 0;
         var panel = new LauncherPanelWindow(() => Task.FromResult(new LauncherPanelSnapshot([entry], [], false)),
-            (_, _) => throw new InvalidOperationException("发送到分组盒不得启动文件"),
+            (_, _, _) => throw new InvalidOperationException("发送到分组盒不得启动文件"),
             () => [(state.Id, state.Title)], async (id, selectedPath) =>
             {
                 Assert(id == state.Id && selectedPath == path, "发送菜单应携带所选分组盒及原始路径");
@@ -1240,7 +1242,7 @@ internal static class LauncherPanelWindowTests
         var elevated = new List<LauncherPanelEntry>();
         var panel = new LauncherPanelWindow(
             () => Task.FromResult(snapshot),
-            (entry, locate) => opened.Add((entry, locate)),
+            (entry, locate, _) => opened.Add((entry, locate)),
             () => [],
             (_, _) => Task.FromResult("完成"),
             0,
@@ -1413,7 +1415,7 @@ internal static class LauncherPanelWindowTests
         var catalog = new LauncherPanelSnapshot([alpha, beta], [], false);
         var opened = new List<string>();
         LauncherPanelWindow CreatePending(Task<LauncherPanelSnapshot> full, Task<LauncherPanelSnapshot?> early) =>
-            new(() => full, (entry, _) => opened.Add(entry.Key), () => [], (_, _) => Task.FromResult("完成"),
+            new(() => full, (entry, _, _) => opened.Add(entry.Key), () => [], (_, _) => Task.FromResult("完成"),
                 0, MonitorCatalog.GetAll().First(), readGroups: () => groups, saveOrganizer: () => { },
                 initialTab: LauncherMainTab.Groups) { LoadGroupPreviewAsync = () => early };
 
@@ -1540,7 +1542,7 @@ internal static class LauncherPanelWindowTests
         var saves = 0;
         var snapshot = new LauncherPanelSnapshot(apps, [dock, apps[11]], false);
         var panel = new LauncherPanelWindow(() => Task.FromResult(snapshot),
-            (_, _) => throw new InvalidOperationException("排序不应启动应用"),
+            (_, _, _) => throw new InvalidOperationException("排序不应启动应用"),
             () => [], (_, _) => Task.FromResult("完成"), 0, MonitorCatalog.GetAll().First(),
             saveOrganizer: () => saves++, preferences: preferences);
         try
@@ -1629,7 +1631,7 @@ internal static class LauncherPanelWindowTests
         var snapshot = new LauncherPanelSnapshot([appA, appB], [appA], false, Places: [place]);
         var panel = new LauncherPanelWindow(
             () => Task.FromResult(snapshot),
-            (_, _) => throw new InvalidOperationException("浏览测试不得打开目标"),
+            (_, _, _) => throw new InvalidOperationException("浏览测试不得打开目标"),
             () => [],
             (_, _) => Task.FromResult("完成"),
             0,
@@ -1709,7 +1711,7 @@ internal static class LauncherPanelWindowTests
     }
 
     private static LauncherPanelWindow Create(Func<Task<LauncherPanelSnapshot>> snapshot, Action<LauncherPanelEntry, bool> open) =>
-        new(snapshot, open, () => [], (_, _) => Task.FromResult("完成"), 0, MonitorCatalog.GetAll().First());
+        new(snapshot, (entry, locate, _) => open(entry, locate), () => [], (_, _) => Task.FromResult("完成"), 0, MonitorCatalog.GetAll().First());
 
     private static T Require<T>(Window window, string name) where T : FrameworkElement =>
         window.FindName(name) as T ?? throw new InvalidOperationException("找不到 " + name);

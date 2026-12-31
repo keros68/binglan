@@ -17,6 +17,8 @@ public sealed partial class WidgetCoordinator
 {
     private static readonly TimeSpan LauncherToggleDismissDelay = TimeSpan.FromMilliseconds(300);
     private static readonly TimeSpan LauncherAppCacheLifetime = TimeSpan.FromMinutes(2);
+    private readonly SearchChoiceHistory _searchChoices = new();
+    private readonly LauncherFileStash _launcherFileStash = new();
     private LauncherPanelWindow? _launcherPanel;
     private long? _launcherLostFocusAt;
     // 列表过期后，下次打开时先用已有结果，同时在后台刷新。图标另由 LauncherIconCache 按闲置清理。
@@ -93,6 +95,11 @@ public sealed partial class WidgetCoordinator
             _state.LauncherPreferences, unpinFromDock: UnpinLauncherEntry, initialTab: targetTab,
             runAsAdministrator: RunLauncherTargetAsAdministrator)
         {
+            FileStash = _launcherFileStash,
+            ExecuteQuickAction = ExecuteLauncherAction,
+            ReadTodoTargets = ReadLauncherTodoTargets,
+            CreateLinkedTodo = CreateLauncherLinkedTodo,
+            SearchChoices = _searchChoices,
             LoadGroupPreviewAsync = ReadLauncherGroupPreviewAsync,
             CategoriesChanged = () => _ = RefreshResidentLaunchersAsync(categoriesOnly: true)
         };
@@ -225,22 +232,9 @@ public sealed partial class WidgetCoordinator
     private IReadOnlyList<(Guid Id, string Title)> ReadLauncherFileBoxes()
     {
         // A folder box shows its folder and cannot receive sent items.
-        var boxes = _state.FileBoxes.Where(box => !box.IsUnclaimedDesktop && box.SourceFolder is null).ToList();
-        var sameNames = boxes.GroupBy(box => box.Title, StringComparer.CurrentCultureIgnoreCase)
-            .Where(group => group.Count() > 1)
-            .Select(group => group.Key)
-            .ToHashSet(StringComparer.CurrentCultureIgnoreCase);
-        var labelCounts = new Dictionary<string, int>(StringComparer.CurrentCultureIgnoreCase);
-        return boxes.Select(box =>
-        {
-            if (!sameNames.Contains(box.Title))
-            {
-                return (box.Id, box.Title);
-            }
-            var index = labelCounts.GetValueOrDefault(box.Title) + 1;
-            labelCounts[box.Title] = index;
-            return (box.Id, $"{box.Title}（{index}）");
-        }).ToArray();
+        return WidgetTitleRules.DestinationLabels(_state.FileBoxes
+            .Where(box => !box.IsUnclaimedDesktop && box.SourceFolder is null)
+            .Select(box => (box.Id, box.Title)));
     }
 
     private async Task<string> SendLauncherPathToFileBoxAsync(Guid id, string path)
@@ -255,7 +249,7 @@ public sealed partial class WidgetCoordinator
         return _state.FileBoxes.Any(item => item.Id == id) ? status : "该文件收纳盒已移除。";
     }
 
-    private async void OpenLauncherTarget(LauncherPanelEntry entry, bool locate)
+    private async void OpenLauncherTarget(LauncherPanelEntry entry, bool locate, string query)
     {
         try
         {
@@ -265,6 +259,8 @@ public sealed partial class WidgetCoordinator
                 : entry.Pinned is { } pin
                     ? await WindowCommandService.LaunchAsync(pin)
                     : await OpenLauncherFileAsync(candidate.Path, candidate.DisplayName);
+            if (failure.Succeeded && !locate && !_isExiting)
+                RecordLauncherOpen(candidate, query);
             if (!failure.Succeeded && !_isExiting)
             {
                 _trayIcon.ShowBalloonTip(3000, "冰蓝总览卡", failure.Message, TrayTipKind.Info);
@@ -288,6 +284,13 @@ public sealed partial class WidgetCoordinator
             : new WindowCommandResult(false, ShellLauncher.OpenFailureMessage(failure, displayName));
     }
 
+    private void RecordLauncherOpen(TopBarSearchCandidate candidate, string query)
+    {
+        _state.LauncherPreferences.RecordOpen(candidate.Path);
+        _searchChoices.Record(query, candidate);
+        ScheduleSave();
+    }
+
     private async void RunLauncherTargetAsAdministrator(LauncherPanelEntry entry)
     {
         try
@@ -296,6 +299,7 @@ public sealed partial class WidgetCoordinator
             var result = entry.Pinned is { } pin
                 ? await WindowCommandService.LaunchAsAdministratorAsync(pin)
                 : await WindowCommandService.StartAsAdministratorAsync(candidate.Path, candidate.DisplayName);
+            if (result.Succeeded && !_isExiting) RecordLauncherOpen(candidate, string.Empty);
             if (!result.Succeeded && !_isExiting)
             {
                 _trayIcon.ShowBalloonTip(3000, "冰蓝总览卡", result.Message, TrayTipKind.Info);

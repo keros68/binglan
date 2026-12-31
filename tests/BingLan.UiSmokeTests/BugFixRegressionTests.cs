@@ -297,7 +297,7 @@ internal static class BugFixRegressionTests
         var snapshot = new LauncherPanelSnapshot([entry], [], false);
         var panel = new LauncherPanelWindow(
             () => Task.FromResult(snapshot),
-            static (_, _) => { },
+            static (_, _, _) => { },
             static () => Array.Empty<(Guid, string)>(),
             static (_, _) => Task.FromResult(string.Empty),
             0,

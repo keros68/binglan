@@ -495,6 +495,21 @@ public sealed partial class WidgetCoordinator
             _ => false
         };
 
+    // Both the top bar and overview can target a card without a visible window.
+    private void AddTodayTodo(TodoWidgetState todo, string text, string? linkedPath = null)
+    {
+        var today = DateTime.Today;
+        if (_windows.OfType<TodoWidgetWindow>().FirstOrDefault(window => window.State == todo && !window.IsClosingOrClosed) is { } card)
+        {
+            card.AddDatedItem(today, text, linkedPath);
+            return;
+        }
+        TodoService.Add(todo, text, today, linkedPath);
+        TodoService.NormalizeTodayCompletionOrder(todo, today);
+        RefreshTodoIndicators();
+        ScheduleSave();
+    }
+
     private void AddTodo()
     {
         if (!TryAddWidgetOnCurrentMainScreen(NewWidgetKind.Todo))

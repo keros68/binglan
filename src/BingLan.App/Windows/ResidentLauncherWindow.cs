@@ -1,3 +1,4 @@
+using BingLan.Core.TopBar;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -55,7 +56,6 @@ public sealed class ResidentLauncherWindow : WidgetWindowBase
 
     private ResidentCatalog _catalog = ResidentCatalog.Empty;
     private IReadOnlyList<LauncherGroupState> _groups = [];
-    private IReadOnlyDictionary<string, int>? _openCounts;
     private LauncherResidentPreferences _preferences = new();
     private CancellationTokenSource? _iconLoad;
     private System.Windows.Media.Effects.Effect? _labelEffect;
@@ -64,6 +64,9 @@ public sealed class ResidentLauncherWindow : WidgetWindowBase
     private readonly Grid _tileHost;
     private bool _chromeShown;
 
+    internal SearchChoiceHistory? SearchChoices { get; set; }
+    internal Func<IReadOnlyDictionary<string, int>>? ReadOpenCounts { get; set; }
+    internal string CurrentSearchQuery => _search.Text.Trim();
     internal event Action<LauncherPanelEntry>? LaunchRequested;
     internal event Action<LauncherPanelEntry>? LocateRequested;
     internal event Action<LauncherPanelEntry>? RunAsAdministratorRequested;
@@ -175,12 +178,10 @@ public sealed class ResidentLauncherWindow : WidgetWindowBase
         RenderTiles();
     }
 
-    internal void SetCatalog(ResidentCatalog catalog, IReadOnlyList<LauncherGroupState> groups,
-        IReadOnlyDictionary<string, int>? openCounts)
+    internal void SetCatalog(ResidentCatalog catalog, IReadOnlyList<LauncherGroupState> groups)
     {
         _catalog = catalog ?? ResidentCatalog.Empty;
         _groups = groups ?? [];
-        _openCounts = openCounts;
         if (_preferences.SelectedGroup is { } selected && _catalog.Chips.All(chip => chip.Key != selected))
         {
             _preferences.SelectedGroup = null;
@@ -390,7 +391,7 @@ public sealed class ResidentLauncherWindow : WidgetWindowBase
         }
         var query = _search.Text.Trim();
         var apps = query.Length > 0
-            ? _catalog.Search(query, _openCounts)
+            ? _catalog.Search(query, ReadOpenCounts?.Invoke(), SearchChoices?.PreferredPath(query))
             : _catalog.AppsFor(_preferences.SelectedGroup, _groups);
 
         ReleaseIcons();

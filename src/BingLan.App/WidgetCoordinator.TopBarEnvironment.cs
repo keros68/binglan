@@ -244,16 +244,7 @@ public sealed partial class WidgetCoordinator
                 todo = TodoService.CreateDefaultWidget();
                 owner._state.TodoWidgets.Add(todo);
             }
-            if (owner._windows.OfType<TodoWidgetWindow>().FirstOrDefault(window => window.State == todo) is { } card)
-            {
-                card.AddDatedItem(DateTime.Today, text);
-                return;
-            }
-
-            TodoService.Add(todo, text, DateTime.Today);
-            TodoService.NormalizeTodayCompletionOrder(todo, DateTime.Today);
-            owner.RefreshTodoIndicators();
-            owner.ScheduleSave();
+            owner.AddTodayTodo(todo, text);
         }
 
         public void TodoItemToggled()
@@ -272,8 +263,13 @@ public sealed partial class WidgetCoordinator
         public async Task<LauncherPanelSnapshot?> ReadSearchSnapshotAsync() =>
             await owner.ReadLauncherSnapshotAsync();
 
-        public void OpenSearchEntry(LauncherPanelEntry entry) =>
-            owner.OpenLauncherTarget(entry, locate: false);
+        public IReadOnlyDictionary<string, int>? ReadSearchOpenCounts() =>
+            owner._state.LauncherPreferences.OpenCounts;
+
+        public BingLan.Core.TopBar.SearchChoiceHistory? SearchChoices => owner._searchChoices;
+
+        public void OpenSearchEntry(LauncherPanelEntry entry, string query) =>
+            owner.OpenLauncherTarget(entry, locate: false, query);
 
         public void ToggleLauncherPanel() => owner.ToggleLauncherPanel();
 

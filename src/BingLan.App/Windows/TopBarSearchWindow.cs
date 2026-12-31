@@ -42,7 +42,9 @@ internal sealed class TopBarSearchWindow : Window
     private readonly MonitorSnapshot? _monitor;
     private readonly bool _everythingEnabled;
     private readonly Func<Task<LauncherPanelSnapshot?>>? _readSnapshot;
-    private readonly Action<LauncherPanelEntry>? _openEntry;
+    private readonly Action<LauncherPanelEntry, string>? _openEntry;
+    private readonly Func<IReadOnlyDictionary<string, int>?>? _readOpenCounts;
+    private readonly SearchChoiceHistory? _choices;
     private readonly Border _card;
     private readonly DockGlassSurface _glass;
     private readonly TextBox _input;
@@ -55,6 +57,7 @@ internal sealed class TopBarSearchWindow : Window
     private readonly TextBlock _status;
     private readonly DispatcherTimer _debounce;
     private readonly List<TopBarSearchRow> _rows = [];
+    private TopBarSearchRow? _pressedRow;
     private readonly Dictionary<TopBarSearchCandidate, LauncherPanelEntry> _entryLookup =
         new(ReferenceEqualityComparer.Instance);
 
@@ -88,8 +91,10 @@ internal sealed class TopBarSearchWindow : Window
         MonitorSnapshot? monitor,
         bool everythingEnabled,
         Func<Task<LauncherPanelSnapshot?>>? readSnapshot = null,
-        Action<LauncherPanelEntry>? openEntry = null,
-        bool opensUpward = false)
+        Action<LauncherPanelEntry, string>? openEntry = null,
+        bool opensUpward = false,
+        Func<IReadOnlyDictionary<string, int>?>? readOpenCounts = null,
+        SearchChoiceHistory? choices = null)
     {
         _look = look;
         _engine = engine ?? TopBarSearchRowRules.BingEngine;
@@ -100,6 +105,8 @@ internal sealed class TopBarSearchWindow : Window
         _everythingEnabled = everythingEnabled;
         _readSnapshot = readSnapshot;
         _openEntry = openEntry;
+        _readOpenCounts = readOpenCounts;
+        _choices = choices;
 
         WindowStyle = WindowStyle.None;
         AllowsTransparency = true;
@@ -204,6 +211,8 @@ internal sealed class TopBarSearchWindow : Window
         };
         ScrollViewer.SetHorizontalScrollBarVisibility(_list, ScrollBarVisibility.Disabled);
         AutomationProperties.SetName(_list, "搜索结果");
+        _list.PreviewMouseLeftButtonDown += (_, e) =>
+            _pressedRow = _renderedVersion == _version ? PointedRow(e.OriginalSource) : null;
         _list.PreviewMouseLeftButtonUp += OnListMouseUp;
 
         _status = new TextBlock
@@ -288,7 +297,7 @@ internal sealed class TopBarSearchWindow : Window
         ApplyTheme();
         if (_rows.Count > 0)
         {
-            RenderRows(_lastLocalAvailable, _renderedQuery, preserveSelection: true, diagnostics: _lastDiagnostics);
+            RenderRows(_lastLocalAvailable, _renderedQuery, preserveSelection: true, diagnostics: _lastDiagnostics, rebuild: true);
         }
     }
 
@@ -299,7 +308,7 @@ internal sealed class TopBarSearchWindow : Window
             ApplyTheme();
             if (_rows.Count > 0)
             {
-                RenderRows(_lastLocalAvailable, _renderedQuery, preserveSelection: true, diagnostics: _lastDiagnostics);
+                RenderRows(_lastLocalAvailable, _renderedQuery, preserveSelection: true, diagnostics: _lastDiagnostics, rebuild: true);
             }
         }
     }
@@ -515,6 +524,7 @@ internal sealed class TopBarSearchWindow : Window
     private void OnInputChanged(object? sender, TextChangedEventArgs e)
     {
         _debounce.Stop();
+        _pressedRow = null;
         _openFirstOnComplete = false;
         CancelSearch();
         _version++;
@@ -571,7 +581,10 @@ internal sealed class TopBarSearchWindow : Window
             SetStatus("正在检索本机应用与文件…");
         }
 
+        var openCounts = _readOpenCounts?.Invoke();
+        var preferredPath = _choices?.PreferredPath(query);
         var catalogCandidates = new List<TopBarSearchCandidate>();
+        IReadOnlyList<TopBarSearchCandidate> catalogMatches = [];
         var catalogAvailable = false;
         var catalogTimedOut = false;
 
@@ -638,15 +651,9 @@ internal sealed class TopBarSearchWindow : Window
 
             if (catalogCandidates.Count > 0)
             {
-                var fastLocal = TopBarSearchRules.Search(catalogCandidates, query, TopBarSearchRules.MaxResults);
-                if (fastLocal.Count > 0)
-                {
-                    _renderedQuery = query;
-                    _renderedVersion = version;
-                    _rows.Clear();
-                    _rows.AddRange(TopBarSearchRowRules.Compose(fastLocal, query, _engine));
-                    RenderRows(localAvailable: true, query, preserveSelection: false);
-                }
+                catalogMatches = TopBarSearchRules.Search(catalogCandidates, query, TopBarSearchRules.MaxResults, openCounts, preferredPath);
+                if (catalogMatches.Count > 0)
+                    PresentResults(catalogMatches, query, version, localAvailable: true);
             }
 
             // Phase 2: Everything IPC and/or Windows Search index for files across disk.
@@ -699,34 +706,24 @@ internal sealed class TopBarSearchWindow : Window
                 return;
             }
 
-            var merged = new List<TopBarSearchCandidate>(catalogCandidates.Count + present.Count);
-            merged.AddRange(catalogCandidates);
+            var catalogCount = catalogCandidates.Count;
             foreach (var candidate in present)
             {
                 if (!string.IsNullOrWhiteSpace(candidate.Path) && seenPaths.Add(candidate.Path))
                 {
-                    merged.Add(candidate);
+                    catalogCandidates.Add(candidate);
                 }
             }
 
-            IReadOnlyList<TopBarSearchCandidate> local = merged.Count > 0
-                ? TopBarSearchRules.Search(merged, query, TopBarSearchRules.MaxResults)
-                : [];
-            var sameQueryRefresh = _renderedVersion == version && string.Equals(_renderedQuery, query, StringComparison.Ordinal);
-            var previouslySelected = sameQueryRefresh && _list.SelectedIndex >= 0 && _list.SelectedIndex < _rows.Count
-                ? _rows[_list.SelectedIndex]
-                : null;
-            _renderedQuery = query;
-            _renderedVersion = version;
-            _rows.Clear();
-            _rows.AddRange(TopBarSearchRowRules.Compose(local, query, _engine));
+            var local = catalogCandidates.Count == catalogCount ? catalogMatches
+                : TopBarSearchRules.Search(catalogCandidates, query, TopBarSearchRules.MaxResults, openCounts, preferredPath);
             var diagnostics = new LocalFileSearchDiagnostics(
                 _everythingEnabled,
                 everythingStatus,
                 everythingWindowPresent,
                 windowsIndexAvailable,
                 usedEverything);
-            RenderRows(catalogAvailable || indexAvailable, query, preserveSelection: sameQueryRefresh, previouslySelected, diagnostics);
+            PresentResults(local, query, version, catalogAvailable || indexAvailable, diagnostics);
             if (_openFirstOnComplete && version == _version && _rows.Count > 0)
             {
                 _openFirstOnComplete = false;
@@ -747,18 +744,11 @@ internal sealed class TopBarSearchWindow : Window
         {
             if (!_closed && version == _version)
             {
-                IReadOnlyList<TopBarSearchCandidate> fallbackLocal = catalogCandidates.Count > 0
-                    ? TopBarSearchRules.Search(catalogCandidates, query, TopBarSearchRules.MaxResults)
-                    : [];
-                _renderedQuery = query;
-                _renderedVersion = version;
-                _rows.Clear();
-                _rows.AddRange(TopBarSearchRowRules.Compose(fallbackLocal, query, _engine));
-                RenderRows(localAvailable: catalogAvailable, query, preserveSelection: false);
-                if (_openFirstOnComplete && _rows.Count > 0 && (!catalogTimedOut || fallbackLocal.Count > 0))
+                PresentResults(catalogMatches, query, version, catalogAvailable);
+                if (_openFirstOnComplete && _rows.Count > 0 && (!catalogTimedOut || catalogMatches.Count > 0))
                 {
                     _openFirstOnComplete = false;
-                    OpenIndex(0);
+                    OpenIndex(_list.SelectedIndex >= 0 ? _list.SelectedIndex : 0);
                 }
             }
         }
@@ -773,23 +763,53 @@ internal sealed class TopBarSearchWindow : Window
         }
     }
 
+    private void PresentResults(IReadOnlyList<TopBarSearchCandidate> local, string query, int version,
+        bool localAvailable, LocalFileSearchDiagnostics? diagnostics = null)
+    {
+        var sameQuery = _renderedVersion == version && string.Equals(_renderedQuery, query, StringComparison.Ordinal);
+        // The index reply often adds nothing to the visible prefix. Compare by reference:
+        // identical labels and paths can launch different shortcut arguments.
+        if (sameQuery && local.Count > 0 && _rows.Count == local.Count && _list.Items.Count == local.Count)
+        {
+            var i = 0;
+            while (i < local.Count && ReferenceEquals(_rows[i].Local, local[i])) i++;
+            if (i == local.Count)
+            {
+                UpdateResultsStatus(localAvailable, query, diagnostics);
+                return;
+            }
+        }
+
+        var selected = sameQuery && _list.SelectedIndex >= 0 && _list.SelectedIndex < _rows.Count
+            ? _rows[_list.SelectedIndex] : null;
+        _renderedQuery = query;
+        _renderedVersion = version;
+        _rows.Clear();
+        _rows.AddRange(TopBarSearchRowRules.Compose(local, query, _engine));
+        RenderRows(localAvailable, query, sameQuery, selected, diagnostics);
+    }
+
     private void RenderRows(
         bool localAvailable,
         string query,
         bool preserveSelection,
         TopBarSearchRow? previouslySelected = null,
-        LocalFileSearchDiagnostics? diagnostics = null)
+        LocalFileSearchDiagnostics? diagnostics = null,
+        bool rebuild = false)
     {
-        _lastLocalAvailable = localAvailable;
-        _lastDiagnostics = diagnostics;
         var currentSelected = preserveSelection
             ? previouslySelected ?? (_list.SelectedIndex >= 0 && _list.SelectedIndex < _rows.Count ? _rows[_list.SelectedIndex] : null)
             : null;
 
-        _list.Items.Clear();
-        foreach (var row in _rows)
+        // Keep only the rows in use. A new theme replaces every visual.
+        var items = _list.Items;
+        if (rebuild) items.Clear();
+        while (items.Count > _rows.Count) items.RemoveAt(items.Count - 1);
+        for (var i = 0; i < _rows.Count; i++)
         {
-            _list.Items.Add(BuildRow(row));
+            var item = i == items.Count ? BuildRow() : (ResultItem)items[i];
+            SetResult(item, _rows[i]);
+            if (i == items.Count) items.Add(item);
         }
 
         var hasRows = _rows.Count > 0;
@@ -819,8 +839,15 @@ internal sealed class TopBarSearchWindow : Window
             }
         }
         _list.SelectedIndex = nextIndex;
+        if (nextIndex >= 0 && _list.IsVisible) _list.ScrollIntoView(_list.Items[nextIndex]);
+        UpdateResultsStatus(localAvailable, query, diagnostics);
+    }
 
-        if (!hasRows)
+    private void UpdateResultsStatus(bool localAvailable, string query, LocalFileSearchDiagnostics? diagnostics)
+    {
+        _lastLocalAvailable = localAvailable;
+        _lastDiagnostics = diagnostics;
+        if (_rows.Count == 0)
         {
             SetStatus(localAvailable ? "未找到匹配项" : "未找到匹配项，本机搜索暂不可用");
             return;
@@ -836,11 +863,16 @@ internal sealed class TopBarSearchWindow : Window
             diagnostics));
     }
 
-    private ListBoxItem BuildRow(TopBarSearchRow row)
+    private sealed class ResultItem(TextBlock glyph, TextBlock title, TextBlock location) : ListBoxItem
     {
-        var highContrast = AccessibilityThemeManager.IsHighContrastEnabled || SystemParameters.HighContrast;
+        internal TextBlock Glyph => glyph;
+        internal TextBlock Title => title;
+        internal TextBlock Location => location;
+    }
 
-        var glyphText = row.Kind == TopBarSearchRowKind.Browser
+    private void SetResult(ResultItem item, TopBarSearchRow row)
+    {
+        item.Glyph.Text = row.Kind == TopBarSearchRowKind.Browser
             ? "\uE774"
             : row.Local?.Kind switch
             {
@@ -848,6 +880,22 @@ internal sealed class TopBarSearchWindow : Window
                 TopBarSearchItemKind.App => "\uE737",
                 _ => "\uE8A5"
             };
+        var subtitleText = row.Subtitle;
+        if (row.Kind == TopBarSearchRowKind.Local
+            && row.Local is { } candidate
+            && _entryLookup.TryGetValue(candidate, out var entry)
+            && !string.IsNullOrWhiteSpace(entry.Source)
+            && candidate.Kind == TopBarSearchItemKind.App)
+        {
+            subtitleText = $"{entry.Source} · {subtitleText}";
+        }
+        item.Title.Text = row.Title;
+        item.Location.Text = subtitleText;
+    }
+
+    private ResultItem BuildRow()
+    {
+        var highContrast = AccessibilityThemeManager.IsHighContrastEnabled || SystemParameters.HighContrast;
 
         var iconBadge = new Border
         {
@@ -861,7 +909,6 @@ internal sealed class TopBarSearchWindow : Window
             Margin = new Thickness(0, 0, 10, 0),
             Child = new TextBlock
             {
-                Text = glyphText,
                 FontFamily = IconFont,
                 FontSize = 13.5,
                 Foreground = highContrast ? SystemColors.ControlTextBrush : _ink,
@@ -871,19 +918,8 @@ internal sealed class TopBarSearchWindow : Window
             }
         };
 
-        var subtitleText = row.Subtitle;
-        if (row.Kind == TopBarSearchRowKind.Local
-            && row.Local is { } candidate
-            && _entryLookup.TryGetValue(candidate, out var entry)
-            && !string.IsNullOrWhiteSpace(entry.Source)
-            && candidate.Kind == TopBarSearchItemKind.App)
-        {
-            subtitleText = $"{entry.Source} · {subtitleText}";
-        }
-
         var name = new TextBlock
         {
-            Text = row.Title,
             Foreground = _ink,
             FontSize = 13,
             FontWeight = FontWeights.Medium,
@@ -891,7 +927,6 @@ internal sealed class TopBarSearchWindow : Window
         };
         var location = new TextBlock
         {
-            Text = subtitleText,
             Foreground = _muted,
             FontSize = 11,
             Margin = new Thickness(0, 1, 0, 0),
@@ -912,7 +947,7 @@ internal sealed class TopBarSearchWindow : Window
         grid.Children.Add(iconBadge);
         grid.Children.Add(text);
 
-        var item = new ListBoxItem
+        var item = new ResultItem((TextBlock)iconBadge.Child, name, location)
         {
             Content = grid,
             Padding = new Thickness(8, 6, 8, 6),
@@ -1040,26 +1075,28 @@ internal sealed class TopBarSearchWindow : Window
         _ = SearchAsync(openFirstOnComplete: true);
     }
 
-    /// <summary>
-    /// Opens the row under the pointer. The container is hit-tested instead of reading
-    /// <c>SelectedIndex</c> because the ListBox applies its own selection after this
-    /// event, so the index would still point at the previously selected row.
-    /// </summary>
+    private TopBarSearchRow? PointedRow(object source)
+    {
+        if (source is not DependencyObject element
+            || ItemsControl.ContainerFromElement(_list, element) is not ListBoxItem item) return null;
+        var index = _list.ItemContainerGenerator.IndexFromContainer(item);
+        return index >= 0 && index < _rows.Count ? _rows[index] : null;
+    }
+
     private void OnListMouseUp(object sender, MouseButtonEventArgs e)
     {
-        var currentQuery = _input.Text.Trim();
-        if (_renderedVersion != _version || !string.Equals(_renderedQuery, currentQuery, StringComparison.Ordinal))
+        // An index reply can replace the row inside the same container between down and up.
+        var pressed = _pressedRow;
+        _pressedRow = null;
+        if (pressed is null || _renderedVersion != _version
+            || !string.Equals(_renderedQuery, _input.Text.Trim(), StringComparison.Ordinal)) return;
+
+        var released = PointedRow(e.OriginalSource);
+        if (ReferenceEquals(pressed, released)
+            || (pressed.Local is not null && ReferenceEquals(pressed.Local, released?.Local)))
         {
-            return;
+            OpenRow(pressed);
         }
-        if (e.OriginalSource is not DependencyObject source
-            || ItemsControl.ContainerFromElement(_list, source) is not ListBoxItem item)
-        {
-            return;
-        }
-        var index = _list.ItemContainerGenerator.IndexFromContainer(item);
-        _list.SelectedIndex = index;
-        OpenIndex(index);
     }
 
     private void OpenIndex(int index)
@@ -1081,8 +1118,9 @@ internal sealed class TopBarSearchWindow : Window
         {
             _openingResult = true;
             ShellLauncher.AllowLaunchedForeground();
+            var query = _renderedQuery;
             RequestClose();
-            _openEntry(entry);
+            _openEntry(entry, query);
             return;
         }
 

@@ -43,13 +43,9 @@ internal sealed record ResidentCatalog(IReadOnlyList<ResidentApp> Apps, IReadOnl
     }
 
     /// <summary>Name and pinyin-initial search across every app the card knows, hidden categories included.</summary>
-    internal IReadOnlyList<ResidentApp> Search(string query, IReadOnlyDictionary<string, int>? openCounts)
-    {
-        var byCandidate = Apps.ToLookup(app => app.Entry.Candidate);
-        return TopBarSearchRules.Search(byCandidate.Select(group => group.Key), query, int.MaxValue, openCounts)
-            .SelectMany(candidate => byCandidate[candidate])
-            .ToArray();
-    }
+    internal IReadOnlyList<ResidentApp> Search(string query, IReadOnlyDictionary<string, int>? openCounts, string? preferredPath = null)
+        => TopBarSearchRules.SearchRows(Apps, static app => app.Entry.Candidate, query,
+            openCounts: openCounts, preferredPath: preferredPath);
 }
 
 /// <summary>

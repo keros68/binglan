@@ -214,7 +214,9 @@ public sealed partial class TopBarWindow
             _environment.IsEverythingSearchEnabled,
             _environment.ReadSearchSnapshotAsync,
             _environment.OpenSearchEntry,
-            opensUpward: _state.ShowAtBottom);
+            opensUpward: _state.ShowAtBottom,
+            readOpenCounts: _environment.ReadSearchOpenCounts,
+            choices: _environment.SearchChoices);
         popup.Closed += (_, _) =>
         {
             if (ReferenceEquals(_searchPopup, popup))

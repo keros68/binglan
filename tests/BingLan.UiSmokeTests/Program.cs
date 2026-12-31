@@ -8254,7 +8254,7 @@ internal static class Program
 
             var monitor = MonitorCatalog.GetAll().First();
             var panel = new LauncherPanelWindow(
-                () => Task.FromResult(new LauncherPanelSnapshot([], [], false)), (_, _) => { },
+                () => Task.FromResult(new LauncherPanelSnapshot([], [], false)), (_, _, _) => { },
                 () => [], (_, _) => Task.FromResult(string.Empty), nint.Zero, monitor);
             var closed = false;
             panel.Closed += (_, _) => closed = true;

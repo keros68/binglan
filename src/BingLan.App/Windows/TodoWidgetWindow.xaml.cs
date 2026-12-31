@@ -1184,10 +1184,10 @@ public partial class TodoWidgetWindow : WidgetWindowBase
         }
     }
 
-    internal TodoItemState AddDatedItem(DateTime date, string text)
+    internal TodoItemState AddDatedItem(DateTime date, string text, string? linkedPath = null)
     {
         CaptureState();
-        var item = TodoService.Add(State, text, date);
+        var item = TodoService.Add(State, text, date, linkedPath);
         _items.Add(item);
         if (_cellsByDate.TryGetValue(date, out var cell)) cell.Items.Add(item);
         if (date == DateTime.Today)

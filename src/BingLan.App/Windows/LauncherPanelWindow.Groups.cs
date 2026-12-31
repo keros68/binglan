@@ -135,10 +135,8 @@ public partial class LauncherPanelWindow
             if (SearchCurrentCategory.IsChecked == true)
             {
                 var dirQuery = SearchBox.Text.Trim();
-                var byCandidate = _directoryRows.ToLookup(row => row.Entry.Candidate);
-                _rows = TopBarSearchRules.Search(byCandidate.Select(group => group.Key), dirQuery, int.MaxValue)
-                    .SelectMany(candidate => byCandidate[candidate])
-                    .ToList();
+                _rows = TopBarSearchRules.SearchRows(_directoryRows, static row => row.Entry.Candidate, dirQuery,
+                    openCounts: _preferences.OpenCounts);
                 return activeDirName;
             }
             _rows = typed;

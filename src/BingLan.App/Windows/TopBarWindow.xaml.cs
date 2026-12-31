@@ -188,7 +188,9 @@ internal interface ITopBarEnvironment
 
     Task<LauncherPanelSnapshot?> ReadSearchSnapshotAsync() => Task.FromResult<LauncherPanelSnapshot?>(null);
 
-    void OpenSearchEntry(LauncherPanelEntry entry) { }
+    IReadOnlyDictionary<string, int>? ReadSearchOpenCounts() => null;
+    SearchChoiceHistory? SearchChoices => null;
+    void OpenSearchEntry(LauncherPanelEntry entry, string query) { }
 
     void ToggleLauncherPanel();
 

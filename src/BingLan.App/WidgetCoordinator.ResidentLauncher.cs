@@ -61,8 +61,10 @@ public sealed partial class WidgetCoordinator
         Wire(window);
         window.ApplyPreferences(_state.LauncherPreferences.Resident);
         window.SetFullCardAvailable(_state.LauncherEnabled);
-        window.LaunchRequested += entry => LaunchFromResidentLauncher(entry);
-        window.LocateRequested += entry => OpenLauncherTarget(entry, locate: true);
+        window.SearchChoices = _searchChoices;
+        window.ReadOpenCounts = () => _state.LauncherPreferences.OpenCounts;
+        window.LaunchRequested += entry => LaunchFromResidentLauncher(entry, window.CurrentSearchQuery);
+        window.LocateRequested += entry => OpenLauncherTarget(entry, locate: true, string.Empty);
         window.RunAsAdministratorRequested += RunLauncherTargetAsAdministrator;
         window.RefreshRequested += () => _ = RefreshResidentLaunchersAsync(rescanApps: true);
         window.OpenFullCardRequested += ToggleLauncherPanel;
@@ -80,15 +82,10 @@ public sealed partial class WidgetCoordinator
         return window;
     }
 
-    private void LaunchFromResidentLauncher(LauncherPanelEntry entry)
+    private void LaunchFromResidentLauncher(LauncherPanelEntry entry, string query)
     {
-        if (!string.IsNullOrWhiteSpace(entry.Candidate.Path))
-        {
-            _state.LauncherPreferences.RecordOpen(entry.Candidate.Path);
-            ScheduleSave();
-        }
         ShellLauncher.AllowLaunchedForeground();
-        OpenLauncherTarget(entry, locate: false);
+        OpenLauncherTarget(entry, locate: false, query);
     }
 
     private async Task<LauncherPanelSnapshot> ReadResidentAppSnapshotAsync()
@@ -144,10 +141,9 @@ public sealed partial class WidgetCoordinator
             {
                 return;
             }
-            var openCounts = new Dictionary<string, int>(preferences.OpenCounts, StringComparer.OrdinalIgnoreCase);
             foreach (var window in _windows.OfType<ResidentLauncherWindow>().Where(win => !win.IsClosingOrClosed))
             {
-                window.SetCatalog(catalog, groups, openCounts);
+                window.SetCatalog(catalog, groups);
             }
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException

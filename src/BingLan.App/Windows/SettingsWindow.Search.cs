@@ -8,6 +8,13 @@ namespace BingLan.App.Windows;
 
 public partial class SettingsWindow
 {
+    internal void OpenLauncherSearch(string query)
+    {
+        SettingsSearchBox.Text = query;
+        SettingsSearchBox.Focus();
+        SettingsSearchBox.SelectAll();
+    }
+
     private (FrameworkElement Page, string Tag, string Title)[] SearchPages =>
     [
         (SchemePage, SettingsNavigationRules.SchemePageKey, "桌面方案"),
