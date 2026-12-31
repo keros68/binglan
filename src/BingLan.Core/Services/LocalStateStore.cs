@@ -1683,6 +1683,21 @@ public sealed class LocalStateStore
             // Keep every existing Dock continuous. The activity clock is an opt-in clock style.
             state.Dock.SegmentGroups = false;
             if (state.TopBar.ClockStyle == TopBarClockStyle.Activity) state.TopBar.ClockStyle = null;
+            foreach (var todo in state.TodoWidgets)
+            {
+                todo.DefaultReminderSound = false;
+                foreach (var item in todo.Items)
+                {
+                    item.ReminderEnabled = false;
+                    item.ReminderSound = false;
+                    item.ReminderSnoozeUntil = null;
+                    item.ReminderAcknowledgedFor = null;
+                }
+            }
+        }
+        foreach (var todo in state.TodoWidgets)
+        {
+            TodoReminderRules.Normalize(todo);
         }
         // Missing preferences use model defaults, including v87 Dock.InnerPaddingDip (5)
         // and v88 Dock.FlushWithMaximizedWindows (false). Preserve explicit round-tripped values.

@@ -405,6 +405,7 @@ public sealed partial class WidgetCoordinator
         {
             information.RefreshTodoMarks();
         }
+        SyncTodoReminderRuntime(evaluateNow: false);
     }
 
     private void Capture(WidgetWindowBase window)

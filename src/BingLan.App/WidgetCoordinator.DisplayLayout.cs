@@ -24,6 +24,7 @@ public sealed partial class WidgetCoordinator
         if (_fullScreenWatcher.IsFullScreenInFront || _fullScreenWatcher.IsTrueFullScreenInFront)
         {
             ReleaseActiveFocusAlertLifts();
+            DismissTodoReminderToast(acknowledge: false);
         }
         _cornerReveal.SetFullScreenState(
             _fullScreenWatcher.IsGameLikeFullScreenInFront,

@@ -123,6 +123,7 @@ public static class TodoService
         }
         item.IsCompleted = completed;
         StampCompletion(item);
+        item.RefreshCountdownLabel();
         return true;
     }
 
@@ -134,11 +135,15 @@ public static class TodoService
     /// </summary>
     public static void StampCompletion(TodoItemState item)
     {
-        if (item.IsCompleted && item.CompletedDate is null)
+        if (item.IsCompleted)
         {
-            item.CompletedDate = DateTimeOffset.Now;
+            item.ReminderSnoozeUntil = null;
+            if (item.CompletedDate is null)
+            {
+                item.CompletedDate = DateTimeOffset.Now;
+            }
         }
-        else if (!item.IsCompleted && item.CompletedDate is not null)
+        else if (item.CompletedDate is not null)
         {
             item.CompletedDate = null;
         }
@@ -173,6 +178,10 @@ public static class TodoService
         {
             item.DeadlineDate = null;
             item.DeadlineTime = null;
+            item.ReminderEnabled = false;
+            item.ReminderSound = false;
+            item.ReminderSnoozeUntil = null;
+            item.ReminderAcknowledgedFor = null;
         }
         ReorderDay(widget, item);
         return true;
@@ -211,11 +220,51 @@ public static class TodoService
         }
         item.DeadlineDate = date;
         item.DeadlineTime = time;
+        item.ReminderSnoozeUntil = null;
+        item.ReminderAcknowledgedFor = null;
+        if (date is null || time is null)
+        {
+            item.ReminderEnabled = false;
+            item.ReminderSound = false;
+        }
         if (item.Kind == TodoItemKind.Countdown)
         {
             item.Date = date;
         }
         ReorderDay(widget, item);
+        return true;
+    }
+
+    /// <summary>
+    /// Sets whether a timed deadline or countdown fires a local reminder (and optional chime).
+    /// Returns false when the item is missing, lacks a timed deadline, or already holds the state.
+    /// </summary>
+    public static bool SetReminder(TodoWidgetState widget, Guid itemId, bool enabled, bool sound)
+    {
+        var item = widget.Items.FirstOrDefault(x => x.Id == itemId);
+        if (item is null || item.Kind == TodoItemKind.Event)
+        {
+            return false;
+        }
+        var effectiveEnabled = enabled && item.DeadlineDate is not null && item.DeadlineTime is not null;
+        var effectiveSound = effectiveEnabled && sound;
+        if (item.ReminderEnabled == effectiveEnabled && item.ReminderSound == effectiveSound)
+        {
+            return false;
+        }
+        item.ReminderEnabled = effectiveEnabled;
+        item.ReminderSound = effectiveSound;
+        if (!effectiveEnabled)
+        {
+            item.ReminderSnoozeUntil = null;
+            item.ReminderAcknowledgedFor = null;
+        }
+        else
+        {
+            // Re-arming clears any previous acknowledgement so a newly re-enabled alarm fires.
+            item.ReminderSnoozeUntil = null;
+            item.ReminderAcknowledgedFor = null;
+        }
         return true;
     }
 
@@ -857,6 +906,32 @@ public static class TodoService
             > 0 => $"还剩 {days} 天",
             _ => $"已过 {-days} 天"
         };
+    }
+
+    /// <summary>
+    /// Formats a concise date (and clock time when set) to sit beside <see cref="CountdownLabel"/>
+    /// so users can read both the exact date/time and remaining countdown without hovering.
+    /// </summary>
+    public static string? DeadlineDateLabel(TodoItemState item, DateTime now)
+    {
+        if (item.Kind == TodoItemKind.Event || item.DeadlineDate is not { } target ||
+            (item.Kind == TodoItemKind.Todo && item.IsCompleted))
+        {
+            return null;
+        }
+        if (item.DeadlineTime is { } time)
+        {
+            var days = (target.Date - now.Date).Days;
+            var dayPrefix = days switch
+            {
+                0 => "今天",
+                1 => "明天",
+                -1 => "昨天",
+                _ => target.Year == now.Year ? $"{target:M月d日}" : $"{target:yyyy/M/d}"
+            };
+            return $"{dayPrefix} {time:HH:mm}";
+        }
+        return target.Year == now.Year ? $"{target:M月d日}" : $"{target:yyyy/M/d}";
     }
 
     public static void Normalize(TodoWidgetState widget)

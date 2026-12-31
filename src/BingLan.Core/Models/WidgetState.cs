@@ -178,6 +178,12 @@ public sealed class TodoWidgetState
     /// </summary>
     public bool CarryOverIncomplete { get; set; } = true;
 
+    /// <summary>
+    /// Whether newly enabled to-do deadline reminders default to playing the soft chime.
+    /// Defaults to false so reminders stay silent until the user explicitly opts in.
+    /// </summary>
+    public bool DefaultReminderSound { get; set; }
+
     /// <summary>Whether the card is folded up to its title bar.</summary>
     public bool IsCollapsed { get; set; }
 
@@ -262,6 +268,8 @@ public sealed class TodoItemState : INotifyPropertyChanged
             _isCompleted = value;
             OnPropertyChanged();
             OnPropertyChanged(nameof(CountdownLabel));
+            OnPropertyChanged(nameof(DeadlineDateLabel));
+            OnPropertyChanged(nameof(HasActiveReminder));
             OnPropertyChanged(nameof(IsDueSoon));
         }
     }
@@ -293,6 +301,10 @@ public sealed class TodoItemState : INotifyPropertyChanged
 
     private DateTime? _deadlineDate;
     private TimeOnly? _deadlineTime;
+    private bool _reminderEnabled;
+    private bool _reminderSound;
+    private DateTime? _reminderSnoozeUntil;
+    private DateTime? _reminderAcknowledgedFor;
 
     /// <summary>Optional local calendar deadline, independent of the entry's calendar placement.</summary>
     public DateTime? DeadlineDate
@@ -317,10 +329,102 @@ public sealed class TodoItemState : INotifyPropertyChanged
         }
     }
 
+    /// <summary>
+    /// Whether a timed deadline fires a non-activating corner reminder when reached.
+    /// Defaults to false; requires both <see cref="DeadlineDate"/> and <see cref="DeadlineTime"/>.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ReminderEnabled
+    {
+        get => _reminderEnabled;
+        set
+        {
+            if (_reminderEnabled == value)
+            {
+                return;
+            }
+            _reminderEnabled = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(HasActiveReminder));
+            OnPropertyChanged(nameof(DeadlineDescription));
+        }
+    }
+
+    /// <summary>
+    /// Whether an armed reminder plays the soft in-memory chime when reached. Defaults to false.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ReminderSound
+    {
+        get => _reminderSound;
+        set
+        {
+            if (_reminderSound == value)
+            {
+                return;
+            }
+            _reminderSound = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(DeadlineDescription));
+        }
+    }
+
+    /// <summary>Optional local snooze target time after the user postpones a fired reminder.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTime? ReminderSnoozeUntil
+    {
+        get => _reminderSnoozeUntil;
+        set
+        {
+            var normalized = value is { } dt ? DateTime.SpecifyKind(dt, DateTimeKind.Unspecified) : (DateTime?)null;
+            if (_reminderSnoozeUntil == normalized)
+            {
+                return;
+            }
+            _reminderSnoozeUntil = normalized;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(HasActiveReminder));
+            OnPropertyChanged(nameof(DeadlineDescription));
+        }
+    }
+
+    /// <summary>Local trigger timestamp last acknowledged by the user, preventing repeat alerts on restart.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTime? ReminderAcknowledgedFor
+    {
+        get => _reminderAcknowledgedFor;
+        set
+        {
+            var normalized = value is { } dt ? DateTime.SpecifyKind(dt, DateTimeKind.Unspecified) : (DateTime?)null;
+            if (_reminderAcknowledgedFor == normalized)
+            {
+                return;
+            }
+            _reminderAcknowledgedFor = normalized;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(HasActiveReminder));
+        }
+    }
+
+    /// <summary>Concise formatted calendar date (and optional clock time) paired with <see cref="CountdownLabel"/>.</summary>
+    [JsonIgnore]
+    public string? DeadlineDateLabel => TodoService.DeadlineDateLabel(this, DateTime.Now);
+
+    /// <summary>Whether this entry currently has an active timed reminder armed.</summary>
+    [JsonIgnore]
+    public bool HasActiveReminder => TodoReminderRules.HasArmedReminder(this);
+
+    /// <summary>Whether this entry has any deadline or target date set.</summary>
+    [JsonIgnore]
+    public bool HasDeadline => DeadlineDate is not null;
+
     [JsonIgnore]
     public string? DeadlineDescription => DeadlineDate is { } date
         ? $"{(Kind == TodoItemKind.Countdown ? "目标" : "截止")}：{date:yyyy-MM-dd}" +
-            (DeadlineTime is { } time ? $" {time:HH:mm}（本机时间）" : "")
+            (DeadlineTime is { } time ? $" {time:HH:mm}（本机时间）" : "") +
+            (HasActiveReminder
+                ? (ReminderSound ? " · 已开到点响铃提醒" : " · 已开到点提醒")
+                : "")
         : null;
 
     /// <summary>
@@ -401,7 +505,10 @@ public sealed class TodoItemState : INotifyPropertyChanged
     public void RefreshCountdownLabel()
     {
         OnPropertyChanged(nameof(CountdownLabel));
+        OnPropertyChanged(nameof(DeadlineDateLabel));
         OnPropertyChanged(nameof(DeadlineDescription));
+        OnPropertyChanged(nameof(HasDeadline));
+        OnPropertyChanged(nameof(HasActiveReminder));
         OnPropertyChanged(nameof(IsDueSoon));
     }
 

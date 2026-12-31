@@ -1,0 +1,237 @@
+using System;
+using System.IO;
+using System.Linq;
+using BingLan.Core.Models;
+using BingLan.Core.Services;
+
+namespace BingLan.SmokeTests;
+
+internal static class TodoReminderTests
+{
+    public static void Run()
+    {
+        TestDeadlineDateLabels();
+        TestQuickPresets();
+        TestReminderLifecycleSnoozeAndAck();
+        TestSuppressionMatrix();
+        TestSchemaV90ToV91MigrationAndRoundTrip();
+    }
+
+    private static void TestDeadlineDateLabels()
+    {
+        var now = new DateTime(2026, 12, 31, 10, 0, 0, DateTimeKind.Unspecified);
+        var widget = new TodoWidgetState();
+
+        var todayTimed = TodoService.Add(widget, "下午开会", now.Date);
+        TodoService.SetDeadline(widget, todayTimed.Id, now.Date, new TimeOnly(15, 30));
+        Check(TodoService.DeadlineDateLabel(todayTimed, now) == "今天 15:30", "当天带时间待办应显示 今天 HH:mm");
+        Check(TodoService.CountdownLabel(todayTimed, now) == "还剩 5 小时 30 分钟", "原倒计时文本格式必须保持不变");
+
+        var tomorrowTimed = TodoService.Add(widget, "提交报告", now.Date);
+        TodoService.SetDeadline(widget, tomorrowTimed.Id, now.Date.AddDays(1), new TimeOnly(9, 0));
+        Check(TodoService.DeadlineDateLabel(tomorrowTimed, now) == "明天 09:00", "次日带时间待办应显示 明天 HH:mm");
+
+        var crossYearTimed = TodoService.Add(widget, "元旦后复盘", now.Date);
+        TodoService.SetDeadline(widget, crossYearTimed.Id, new DateTime(2027, 1, 5), new TimeOnly(14, 0));
+        Check(TodoService.DeadlineDateLabel(crossYearTimed, now) == "2027/1/5 14:00", "跨年日期应包含年份");
+
+        var sameYearDateOnly = TodoService.Add(widget, "仅日期任务", now.Date);
+        TodoService.SetDeadline(widget, sameYearDateOnly.Id, new DateTime(2026, 12, 31));
+        Check(TodoService.DeadlineDateLabel(sameYearDateOnly, now) == "12月31日", "仅日期当年应显示 M月d日");
+
+        TodoService.SetCompleted(widget, todayTimed.Id, true);
+        Check(TodoService.DeadlineDateLabel(todayTimed, now) is null, "完成后应隐藏日期标签");
+
+        var ev = TodoService.Add(widget, "日程", now.Date);
+        TodoService.SetKind(widget, ev.Id, TodoItemKind.Event);
+        Check(TodoService.DeadlineDateLabel(ev, now) is null, "行程不显示截止日期标签");
+    }
+
+    private static void TestQuickPresets()
+    {
+        var morning = new DateTime(2026, 12, 31, 10, 12, 45, DateTimeKind.Unspecified); // Thursday
+        var (timed, dates) = TodoReminderRules.BuildQuickPresets(morning);
+        Check(timed.Count == 4, "快捷倒计时预设应为 4 项");
+        Check(timed[0].Label == "15分后" && timed[0].Time == new TimeOnly(10, 27) && timed[0].EnablesReminder,
+            "15分后预设应按整分钟计算并开启提醒");
+        Check(timed[1].Label == "30分后" && timed[1].Time == new TimeOnly(10, 42), "30分后预设时间错误");
+        Check(timed[2].Label == "1小时后" && timed[2].Time == new TimeOnly(11, 12), "1小时后预设时间错误");
+        Check(timed[3].Label == "今天 18:00" && timed[3].Date == morning.Date && timed[3].Time == new TimeOnly(18, 0),
+            "18点前第四项应为今天 18:00");
+
+        var lateEvening = new DateTime(2026, 12, 31, 19, 0, 0, DateTimeKind.Unspecified);
+        var (lateTimed, _) = TodoReminderRules.BuildQuickPresets(lateEvening);
+        Check(lateTimed[3].Label == "明天 09:00" && lateTimed[3].Date == new DateTime(2027, 1, 1)
+            && lateTimed[3].Time == new TimeOnly(9, 0),
+            "18点后第四项应切为明天 09:00");
+
+        Check(dates.Count == 4, "快捷日期预设应为 4 项");
+        Check(dates[0].Date == morning.Date && dates[0].Time is null && !dates[0].EnablesReminder, "今天快捷项不应强开时间");
+        Check(dates[1].Date == new DateTime(2027, 1, 1), "明天应正确跨年");
+        Check(dates[2].Date == new DateTime(2027, 1, 3), "3天后应正确计算");
+        Check(dates[3].Label == "下周一" && dates[3].Date == new DateTime(2027, 1, 4)
+            && dates[3].Date.DayOfWeek == DayOfWeek.Monday, "周四的下周一应为 2027-01-04");
+
+        var monday = new DateTime(2027, 1, 4, 9, 0, 0, DateTimeKind.Unspecified);
+        var (_, mondayDates) = TodoReminderRules.BuildQuickPresets(monday);
+        Check(mondayDates[3].Date == new DateTime(2027, 1, 11), "周一时的下周一应跳到 7 天后");
+    }
+
+    private static void TestReminderLifecycleSnoozeAndAck()
+    {
+        var now = new DateTime(2026, 12, 31, 14, 0, 0, DateTimeKind.Unspecified);
+        var widget = new TodoWidgetState();
+        var item = TodoService.Add(widget, "发版检查", now.Date);
+
+        // Date-only deadline cannot arm reminder.
+        TodoService.SetDeadline(widget, item.Id, now.Date);
+        Check(!TodoService.SetReminder(widget, item.Id, enabled: true, sound: true),
+            "仅日期未指定时间时不应允许开启到点提醒");
+        Check(!item.ReminderEnabled && !item.HasActiveReminder, "未指定时间时提醒应保持关闭");
+
+        // Timed deadline + opt-in reminder.
+        TodoService.SetDeadline(widget, item.Id, now.Date, new TimeOnly(14, 30));
+        Check(!item.ReminderEnabled, "仅设置截止时间不应默认开启提醒");
+        Check(TodoService.SetReminder(widget, item.Id, enabled: true, sound: true), "带时间待办应可开启提醒和提示音");
+        Check(item.HasActiveReminder && item.ReminderSound, "开启后应处于就绪状态");
+
+        var nextDelay = TodoReminderRules.ComputeNextTimerDelay([widget], now);
+        Check(nextDelay == TimeSpan.FromMinutes(30), $"下次定时器延迟应精确到 30 分钟，实际 {nextDelay}");
+        Check(TodoReminderRules.CollectDueReminders([widget], now.AddMinutes(29)).Count == 0, "未到点不应触发");
+
+        var due = TodoReminderRules.CollectDueReminders([widget], now.AddMinutes(30));
+        Check(due.Count == 1 && due[0].Item.Id == item.Id && due[0].TriggerTime == now.AddMinutes(30),
+            "到点应收集到该提醒");
+
+        // Deferred suppression prevents tight polling without mutating persisted acknowledgement.
+        var deferredDelay = TodoReminderRules.ComputeNextTimerDelay(
+            [widget],
+            now.AddMinutes(30),
+            (id, trigger) => id == item.Id && trigger == now.AddMinutes(30));
+        Check(deferredDelay is null, "当前唯一到期项被静默延后时不应继续空转定时");
+
+        // Snooze moves trigger +10 minutes.
+        var snoozedTo = TodoReminderRules.Snooze(item, now.AddMinutes(30));
+        Check(snoozedTo == now.AddMinutes(40), $"贪睡应延后 10 分钟，实际 {snoozedTo}");
+        Check(TodoReminderRules.CollectDueReminders([widget], now.AddMinutes(35)).Count == 0, "贪睡期间不应再次触发");
+        Check(TodoReminderRules.CollectDueReminders([widget], now.AddMinutes(40)).Count == 1, "贪睡到点应再次触发");
+
+        // Acknowledge silences current trigger, but changing deadline re-arms cleanly.
+        Check(TodoReminderRules.Acknowledge(item, now.AddMinutes(40)), "确认应记录已处理时刻");
+        Check(TodoReminderRules.CollectDueReminders([widget], now.AddMinutes(45)).Count == 0, "确认后不应重复触发");
+
+        TodoService.SetDeadline(widget, item.Id, now.Date, new TimeOnly(15, 0));
+        Check(item.ReminderEnabled && TodoReminderRules.GetTargetTriggerTime(item) == now.AddHours(1),
+            "修改为新截止时间后应自动清除旧确认并重新就绪");
+
+        // Completing suppresses reminder; clearing deadline disarms reminder completely.
+        TodoService.SetCompleted(widget, item.Id, true);
+        Check(TodoReminderRules.GetTargetTriggerTime(item) is null, "已完成待办不应触发提醒");
+        TodoService.SetCompleted(widget, item.Id, false);
+        TodoService.SetDeadline(widget, item.Id, null);
+        Check(!item.ReminderEnabled && !item.ReminderSound, "清除截止时间应同步关闭提醒与提示音");
+    }
+
+    private static void TestSuppressionMatrix()
+    {
+        Check(!TodoReminderRules.ShouldSuppressAlert(false, false, false, UserNotificationState.AcceptsNotifications),
+            "正常桌面环境应允许提醒");
+        Check(TodoReminderRules.ShouldSuppressAlert(true, false, false, UserNotificationState.AcceptsNotifications),
+            "全屏前台应用期间必须抑制提醒");
+        Check(TodoReminderRules.ShouldSuppressAlert(false, true, false, UserNotificationState.AcceptsNotifications),
+            "独占全屏期间必须抑制提醒");
+        Check(TodoReminderRules.ShouldSuppressAlert(false, false, true, UserNotificationState.AcceptsNotifications),
+            "游戏模式或静音期间必须抑制提醒");
+
+        foreach (var suppressed in new[]
+                 {
+                     UserNotificationState.Busy,
+                     UserNotificationState.RunningD3dFullScreen,
+                     UserNotificationState.PresentationMode,
+                     UserNotificationState.QuietTime
+                 })
+        {
+            Check(TodoReminderRules.ShouldSuppressAlert(false, false, false, suppressed),
+                $"专注助手状态 {suppressed} 下必须抑制提醒");
+            Check(!TodoReminderRules.ShouldAllowSound(true, false, false, false, suppressed),
+                $"专注助手状态 {suppressed} 下必须静音");
+        }
+
+        Check(!TodoReminderRules.ShouldAllowSound(false, false, false, false, UserNotificationState.AcceptsNotifications),
+            "未开启提示音时不应播放声音");
+        Check(TodoReminderRules.ShouldAllowSound(true, false, false, false, UserNotificationState.AcceptsNotifications),
+            "开启提示音且非免打扰时应允许播放");
+    }
+
+    private static void TestSchemaV90ToV91MigrationAndRoundTrip()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"binglan-todo-reminder-test-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var store = new LocalStateStore(dir);
+            var legacyJson = """
+            {
+              "SchemaVersion": 90,
+              "TodoWidgets": [
+                {
+                  "Id": "11111111-1111-1111-1111-111111111111",
+                  "Title": "今日待办",
+                  "Items": [
+                    {
+                      "Id": "22222222-2222-2222-2222-222222222222",
+                      "Text": "旧版带截止时间的待办",
+                      "Date": "2026-12-31T00:00:00",
+                      "DeadlineDate": "2026-12-31T00:00:00",
+                      "DeadlineTime": "18:00:00"
+                    }
+                  ]
+                }
+              ]
+            }
+            """;
+            File.WriteAllText(store.StatePath, legacyJson);
+
+            var migrated = store.Load();
+            Check(migrated.SchemaVersion == AppState.CurrentSchemaVersion, "旧版 v90 应升级到当前 SchemaVersion");
+            var migratedWidget = migrated.TodoWidgets.Single();
+            var migratedItem = migratedWidget.Items.Single();
+            Check(!migratedWidget.DefaultReminderSound, "迁移后新提醒默认提示音应保持关闭");
+            Check(!migratedItem.ReminderEnabled && !migratedItem.ReminderSound,
+                "旧版已有截止时间的待办迁移后不应静默开启提醒");
+            Check(migratedItem.DeadlineDate == new DateTime(2026, 12, 31)
+                && migratedItem.DeadlineTime == new TimeOnly(18, 0),
+                "迁移应保留原有截止日期与时间");
+
+            // Round-trip newly enabled reminder, sound, and snooze.
+            migratedWidget.DefaultReminderSound = true;
+            TodoService.SetReminder(migratedWidget, migratedItem.Id, enabled: true, sound: true);
+            var snoozeAt = new DateTime(2026, 12, 31, 18, 10, 0, DateTimeKind.Unspecified);
+            TodoReminderRules.Snooze(migratedItem, new DateTime(2026, 12, 31, 18, 0, 0, DateTimeKind.Unspecified));
+            store.Save(migrated);
+
+            var reloaded = store.Load();
+            var reloadedWidget = reloaded.TodoWidgets.Single();
+            var reloadedItem = reloadedWidget.Items.Single();
+            Check(reloadedWidget.DefaultReminderSound, "默认提示音偏好应保存重载");
+            Check(reloadedItem.ReminderEnabled && reloadedItem.ReminderSound
+                && reloadedItem.ReminderSnoozeUntil == snoozeAt,
+                "待办提醒开关、提示音与贪睡时刻应完整保存重载");
+        }
+        finally
+        {
+            if (Directory.Exists(dir))
+            {
+                Directory.Delete(dir, recursive: true);
+            }
+        }
+    }
+
+    private static void Check(bool condition, string message)
+    {
+        if (!condition)
+        {
+            throw new InvalidOperationException(message);
+        }
+    }
+}

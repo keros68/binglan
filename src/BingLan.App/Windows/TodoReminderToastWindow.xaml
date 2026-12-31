@@ -1,0 +1,110 @@
+<Window x:Class="BingLan.App.Windows.TodoReminderToastWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="待办到期提醒"
+        Width="332"
+        SizeToContent="Height"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        ResizeMode="NoResize"
+        ShowInTaskbar="False"
+        ShowActivated="False"
+        Topmost="True"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True"
+        TextOptions.TextFormattingMode="Display">
+    <Border x:Name="ToastSurface"
+            Margin="10"
+            Padding="14,12,14,12"
+            CornerRadius="12"
+            BorderThickness="1"
+            MouseEnter="Toast_MouseEnter"
+            MouseLeave="Toast_MouseLeave">
+        <Border.Effect>
+            <DropShadowEffect BlurRadius="16" ShadowDepth="4" Direction="270" Opacity="0.22" Color="#0A192E"/>
+        </Border.Effect>
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <Grid Grid.Row="0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Name="BellGlyph"
+                           Grid.Column="0"
+                           FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                           Text="&#xEA8F;"
+                           FontSize="13"
+                           VerticalAlignment="Center"
+                           Margin="0,1,7,0"/>
+                <TextBlock x:Name="HeaderText"
+                           Grid.Column="1"
+                           FontSize="12"
+                           FontWeight="SemiBold"
+                           VerticalAlignment="Center"
+                           Text="待办到期提醒"/>
+                <Button x:Name="CloseButton"
+                        Grid.Column="2"
+                        Width="24"
+                        Height="24"
+                        Padding="0"
+                        Margin="6,-4,-4,-4"
+                        Background="Transparent"
+                        BorderThickness="0"
+                        Content="×"
+                        FontSize="15"
+                        AutomationProperties.Name="关闭提醒"
+                        ToolTip="关闭提醒"
+                        Click="Dismiss_Click"/>
+            </Grid>
+
+            <StackPanel Grid.Row="1" Margin="0,8,0,10">
+                <TextBlock x:Name="PrimaryText"
+                           FontSize="15"
+                           FontWeight="SemiBold"
+                           TextWrapping="Wrap"
+                           TextTrimming="CharacterEllipsis"
+                           MaxHeight="44"/>
+                <TextBlock x:Name="SecondaryText"
+                           Margin="0,4,0,0"
+                           FontSize="12"
+                           TextWrapping="Wrap"
+                           Opacity="0.82"/>
+            </StackPanel>
+
+            <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button x:Name="CompleteButton"
+                        Content="完成"
+                        MinWidth="60"
+                        Padding="10,4"
+                        Margin="0,0,6,0"
+                        FontSize="12"
+                        FontWeight="SemiBold"
+                        AutomationProperties.Name="标记待办完成"
+                        Click="Complete_Click"/>
+                <Button x:Name="SnoozeButton"
+                        Content="10 分钟后"
+                        MinWidth="74"
+                        Padding="9,4"
+                        Margin="0,0,6,0"
+                        FontSize="12"
+                        AutomationProperties.Name="10 分钟后再提醒"
+                        Click="Snooze_Click"/>
+                <Button x:Name="AcknowledgeButton"
+                        Content="知道了"
+                        MinWidth="62"
+                        Padding="9,4"
+                        FontSize="12"
+                        AutomationProperties.Name="确认并关闭提醒"
+                        Click="Dismiss_Click"/>
+            </StackPanel>
+        </Grid>
+    </Border>
+</Window>

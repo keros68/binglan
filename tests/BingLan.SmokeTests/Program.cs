@@ -222,6 +222,7 @@ Run("旧版播放设置迁移保留菜单、顶栏顺序、其余 Dock 设置及
 Run("旧版主题中播放模块的名称与编号兼容", ThemeStyleTests.TestLegacyPlaybackOrder);
 Run("卡片格子：三档尺寸、拖动选档、样式、卡片大小、旧卡保持自由尺寸与主题", CardTileTests.Run);
 Run("时间卡月历的待办圆点：到期、过期、已完成与跨卡汇总", TodoCalendarMarksTests.Run);
+Run("待办日期与提醒：日期标签、快捷预设、到点/贪睡/确认、全屏专注助手抑制与 v90→v91 迁移", TodoReminderTests.Run);
 Run("天气逐小时：同一次请求、从当前小时起取 6 小时、缺值与旧回复", WeatherHourlyTests.Run);
 Run("计时卡片：默认关闭与安全迁移、置顶抑制矩阵、倒计时/番茄/提醒规则、使用日志与主题隐私隔离", FocusAssistantTests.Run);
 Run("循环提醒：未打卡补记、提前与撤销打卡留痕、跨日与暂停结算、静默后手动开始", FocusReminderSettlementTests.Run);

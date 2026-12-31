@@ -20,6 +20,7 @@ public partial class SettingsWindow
             TodoWeekCountPicker.SelectedIndex = weeks - 1;
             TodoWeekStartPicker.SelectedIndex = todo.State.WeekStartsOnSunday ? 1 : 0;
             TodoCarryOverCheckBox.IsChecked = todo.State.CarryOverIncomplete;
+            TodoDefaultReminderSoundCheckBox.IsChecked = todo.State.DefaultReminderSound;
         }
         finally
         {
@@ -66,5 +67,20 @@ public partial class SettingsWindow
         ComponentSettingsStatusText.Text = enabled
             ? $"“{todo.State.Title}”已开启未完成待办跨天保留"
             : $"“{todo.State.Title}”已恢复仅显示当天待办";
+    }
+
+    private void TodoDefaultReminderSound_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loadingTodoWeekCount
+            || _selectedComponentEntry?.Window is not TodoWidgetWindow todo)
+        {
+            return;
+        }
+
+        var enabled = TodoDefaultReminderSoundCheckBox.IsChecked == true;
+        todo.SetDefaultReminderSound(enabled);
+        ComponentSettingsStatusText.Text = enabled
+            ? $"“{todo.State.Title}”新开待办提醒时将默认附带提示音"
+            : $"“{todo.State.Title}”新开待办提醒时将默认静音";
     }
 }

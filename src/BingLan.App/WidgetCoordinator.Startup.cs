@@ -187,6 +187,7 @@ public sealed partial class WidgetCoordinator
             }
         }
         SyncUnclaimedDesktopWindow();
+        SyncTodoReminderRuntime(evaluateNow: true);
     }
 
     /// <summary>

@@ -600,6 +600,44 @@ public partial class TodoWidgetWindow : WidgetWindowBase
         NotifyStateChanged();
     }
 
+    /// <summary>设置窗口用：切换为待办新开提醒时是否默认附带提示音。</summary>
+    public void SetDefaultReminderSound(bool enabled)
+    {
+        if (State.DefaultReminderSound == enabled)
+        {
+            return;
+        }
+        State.DefaultReminderSound = enabled;
+        NotifyStateChanged();
+    }
+
+    /// <summary>
+    /// Refreshes list ordering, completion tracking, weekly cells, and countdown labels after
+    /// an external action (such as completing or snoozing from the reminder toast).
+    /// </summary>
+    internal void RefreshFromExternalTodoMutation()
+    {
+        _completedItemIds.Clear();
+        foreach (var item in State.Items)
+        {
+            if (item.IsCompleted)
+            {
+                _completedItemIds.Add(item.Id);
+            }
+            if (item.DeadlineDate is not null)
+            {
+                item.RefreshCountdownLabel();
+            }
+        }
+        NormalizeTodayList();
+        SyncTodayItems();
+        if (State.WeeklyView)
+        {
+            RenderWeekView();
+        }
+        RefreshSummary();
+    }
+
     private void WeekCountButton_Click(object sender, RoutedEventArgs e)
     {
         var menu = new System.Windows.Controls.ContextMenu

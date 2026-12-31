@@ -435,7 +435,30 @@ public partial class TodoWidgetWindow
             time = parsed;
             return true;
         }
+        // Compact 3-4 digit wall-clock entry (e.g., "930" -> 09:30, "1430" -> 14:30).
+        if ((trimmed.Length == 3 || trimmed.Length == 4)
+            && trimmed.All(char.IsAsciiDigit))
+        {
+            var split = trimmed.Length - 2;
+            var hour = int.Parse(trimmed[..split], System.Globalization.CultureInfo.InvariantCulture);
+            var minute = int.Parse(trimmed[split..], System.Globalization.CultureInfo.InvariantCulture);
+            if (hour is >= 0 and <= 23 && minute is >= 0 and <= 59)
+            {
+                time = new TimeOnly(hour, minute);
+                return true;
+            }
+        }
         return false;
+    }
+
+    private void DeadlineLabel_Click(object sender, MouseButtonEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not TodoItemState item)
+        {
+            return;
+        }
+        e.Handled = true;
+        OpenDeadlineEditor(item);
     }
 
     private void SetTargetDate_Click(object sender, RoutedEventArgs e)
@@ -480,26 +503,86 @@ public partial class TodoWidgetWindow
         };
         var timeBox = new System.Windows.Controls.TextBox
         {
-            Width = 68, MaxLength = 5, Margin = new Thickness(12, 0, 0, 0),
+            Width = 72, MaxLength = 5, Margin = new Thickness(12, 0, 0, 0),
             Padding = new Thickness(4, 2, 4, 2), BorderThickness = new Thickness(1),
             Background = (System.Windows.Media.Brush)FindResource("SettingsInputBrush"),
             BorderBrush = (System.Windows.Media.Brush)FindResource("SettingsInputBorderBrush"),
             Text = item.DeadlineTime?.ToString("HH:mm") ?? "09:00",
             IsEnabled = useTime.IsChecked == true,
-            ToolTip = "24 小时制，如 14:30"
+            ToolTip = "24 小时制，如 14:30 或 1430"
         };
         System.Windows.Automation.AutomationProperties.SetName(timeBox, isCountdown ? "目标时间" : "截止时间");
-        useTime.Checked += (_, _) => timeBox.IsEnabled = true;
-        useTime.Unchecked += (_, _) => timeBox.IsEnabled = false;
+
+        // Use ToggleButton (not CheckBox) so UI tests targeting the single time CheckBox remain unambiguous.
+        var reminderToggle = new System.Windows.Controls.Primitives.ToggleButton
+        {
+            Content = "到点提醒",
+            IsChecked = item.ReminderEnabled,
+            IsEnabled = useTime.IsChecked == true,
+            Padding = new Thickness(8, 3, 8, 3),
+            FontSize = 12,
+            ToolTip = "到点在屏幕角落显示不抢焦点的轻提醒（全屏、免打扰或专注助手期间不打扰）"
+        };
+        System.Windows.Automation.AutomationProperties.SetName(reminderToggle, "到点提醒");
+        var soundToggle = new System.Windows.Controls.Primitives.ToggleButton
+        {
+            Content = "提示音",
+            IsChecked = item.ReminderSound,
+            IsEnabled = useTime.IsChecked == true && item.ReminderEnabled,
+            Margin = new Thickness(6, 0, 0, 0),
+            Padding = new Thickness(8, 3, 8, 3),
+            FontSize = 12,
+            ToolTip = "到点同时播放柔和提示音"
+        };
+        System.Windows.Automation.AutomationProperties.SetName(soundToggle, "到点提示音");
+
+        void SyncReminderControls()
+        {
+            var timed = useTime.IsChecked == true;
+            timeBox.IsEnabled = timed;
+            reminderToggle.IsEnabled = timed;
+            soundToggle.IsEnabled = timed && reminderToggle.IsChecked == true;
+            if (!timed)
+            {
+                reminderToggle.IsChecked = false;
+                soundToggle.IsChecked = false;
+            }
+            else if (reminderToggle.IsChecked != true)
+            {
+                soundToggle.IsChecked = false;
+            }
+        }
+
+        useTime.Checked += (_, _) => SyncReminderControls();
+        useTime.Unchecked += (_, _) => SyncReminderControls();
+        reminderToggle.Checked += (_, _) =>
+        {
+            if (State.DefaultReminderSound && !item.ReminderEnabled)
+            {
+                soundToggle.IsChecked = true;
+            }
+            SyncReminderControls();
+        };
+        reminderToggle.Unchecked += (_, _) => SyncReminderControls();
+
         var timeRow = new System.Windows.Controls.StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal };
         timeRow.Children.Add(useTime);
         timeRow.Children.Add(timeBox);
+
+        var reminderRow = new System.Windows.Controls.StackPanel
+        {
+            Orientation = System.Windows.Controls.Orientation.Horizontal,
+            Margin = new Thickness(0, 8, 0, 0)
+        };
+        reminderRow.Children.Add(reminderToggle);
+        reminderRow.Children.Add(soundToggle);
+
         var error = new System.Windows.Controls.TextBlock
         {
             Foreground = System.Windows.Media.Brushes.Firebrick, TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(0, 6, 0, 0), Visibility = Visibility.Collapsed
         };
-        var panel = new System.Windows.Controls.StackPanel { Width = 240 };
+        var panel = new System.Windows.Controls.StackPanel { Width = 276 };
         panel.Resources["PrimaryTextBrush"] = FindResource("IceInkBrush");
         panel.Resources["SecondaryTextBrush"] = FindResource("IceMutedInkBrush");
         panel.Resources["WidgetCaretBrush"] = FindResource("IceInkBrush");
@@ -512,13 +595,56 @@ public partial class TodoWidgetWindow
         timeBox.TextChanged += (_, _) => error.Visibility = Visibility.Collapsed;
         panel.Children.Add(new System.Windows.Controls.TextBlock
         {
-            Text = isCountdown ? "倒数日目标" : "待办截止时间", FontWeight = FontWeights.SemiBold
+            Text = isCountdown ? "倒数日目标与提醒" : "待办日期与提醒", FontWeight = FontWeights.SemiBold
         });
+
+        var (timedPresets, datePresets) = TodoReminderRules.BuildQuickPresets(DateTime.Now);
+        System.Windows.Controls.WrapPanel BuildPresetRow(IReadOnlyList<TodoDeadlinePreset> presets, Thickness margin)
+        {
+            var row = new System.Windows.Controls.WrapPanel { Margin = margin };
+            foreach (var preset in presets)
+            {
+                var captured = preset;
+                var chip = new System.Windows.Controls.Button
+                {
+                    Content = captured.Label,
+                    Padding = new Thickness(7, 2, 7, 2),
+                    Margin = new Thickness(0, 0, 5, 4),
+                    FontSize = 12,
+                    MinWidth = 0
+                };
+                chip.Click += (_, _) =>
+                {
+                    invalidDateInput = false;
+                    error.Visibility = Visibility.Collapsed;
+                    datePicker.SelectedDate = captured.Date;
+                    if (captured.Time is { } presetTime)
+                    {
+                        useTime.IsChecked = true;
+                        timeBox.Text = presetTime.ToString("HH:mm");
+                        if (captured.EnablesReminder)
+                        {
+                            reminderToggle.IsChecked = true;
+                            if (State.DefaultReminderSound && !item.ReminderEnabled)
+                            {
+                                soundToggle.IsChecked = true;
+                            }
+                        }
+                    }
+                    SyncReminderControls();
+                };
+                row.Children.Add(chip);
+            }
+            return row;
+        }
+        panel.Children.Add(BuildPresetRow(timedPresets, new Thickness(0, 8, 0, 0)));
+        panel.Children.Add(BuildPresetRow(datePresets, new Thickness(0, 0, 0, 2)));
         panel.Children.Add(datePicker);
         panel.Children.Add(timeRow);
+        panel.Children.Add(reminderRow);
         panel.Children.Add(new System.Windows.Controls.TextBlock
         {
-            Text = "不指定时间时按天计算；时间使用本机时区。",
+            Text = "不指定时间时按天计算；到点提醒需勾选指定时间，全屏或免打扰时静默。",
             FontSize = 11, Margin = new Thickness(0, 8, 0, 0), TextWrapping = TextWrapping.Wrap
         });
         panel.Children.Add(error);
@@ -580,7 +706,7 @@ public partial class TodoWidgetWindow
             TimeOnly? time = null;
             if (useTime.IsChecked == true && (!TryParseEventTime(timeBox.Text, out time) || time is null))
             {
-                ShowError("请输入有效时间，如 14:30。");
+                ShowError("请输入有效时间，如 14:30 或 1430。");
                 return;
             }
             CaptureState();
@@ -588,6 +714,11 @@ public partial class TodoWidgetWindow
             var oldDate = item.Date;
             if (convertToCountdown) TodoService.SetKind(State, item.Id, TodoItemKind.Countdown);
             TodoService.SetDeadline(State, item.Id, date, time);
+            TodoService.SetReminder(
+                State,
+                item.Id,
+                enabled: time is not null && reminderToggle.IsChecked == true,
+                sound: time is not null && reminderToggle.IsChecked == true && soundToggle.IsChecked == true);
             popup.IsOpen = false;
             RefreshAfterDeadlineChange(item, oldDate);
         }

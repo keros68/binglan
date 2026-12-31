@@ -1246,6 +1246,13 @@
                                                   Style="{StaticResource ToggleSwitchStyle}"
                                                   Checked="TodoCarryOver_Changed" Unchecked="TodoCarryOver_Changed"/>
                                     </local:SettingsRow>
+                                    <local:SettingsRow Header="新提醒默认播放提示音"
+                                                       Description="为待办开启到点提醒时默认附带提示音；全屏、免打扰或专注助手期间自动静音"
+                                                       local:SettingsSearch.Keywords="待办 提醒 闹钟 提示音 声音 响铃 截止">
+                                        <CheckBox x:Name="TodoDefaultReminderSoundCheckBox" AutomationProperties.Name="待办新提醒默认播放提示音"
+                                                  Style="{StaticResource ToggleSwitchStyle}"
+                                                  Checked="TodoDefaultReminderSound_Changed" Unchecked="TodoDefaultReminderSound_Changed"/>
+                                    </local:SettingsRow>
                                 </local:SettingsGroup>
                             </StackPanel>
 
