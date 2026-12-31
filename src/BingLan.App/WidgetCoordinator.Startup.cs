@@ -95,6 +95,8 @@ public sealed partial class WidgetCoordinator
         var startupLayout = WindowScreenRecovery.RefreshProfile(ScreenProfileAccessor.IsMultiScreenEnabled(_state)).LayoutKey;
         EnsureUnclaimedDesktopBox();
         SyncMultiScreenRuntime();
+        // Once per run, whichever monitors are connected: replugging the main screen must not skip reminders.
+        StartTodoReminderRuntime();
         ApplyDisplayRecovery();
         if (!WindowScreenRecovery.SettleLayout(startupLayout))
             OnDisplayLayoutChanged();
@@ -187,7 +189,6 @@ public sealed partial class WidgetCoordinator
             }
         }
         SyncUnclaimedDesktopWindow();
-        SyncTodoReminderRuntime(evaluateNow: true);
     }
 
     /// <summary>

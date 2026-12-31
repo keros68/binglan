@@ -28,6 +28,7 @@ public static class TodoReminderRules
     public static readonly TimeSpan MaxHoverDisplayDuration = TimeSpan.FromSeconds(60);
     public static readonly TimeSpan SuppressedRecheckInterval = TimeSpan.FromSeconds(60);
     public static readonly TimeSpan MaxTimerInterval = TimeSpan.FromHours(1);
+    public const int MaxToastTitleLength = 30;
     public static readonly TimeSpan MinTimerInterval = TimeSpan.FromSeconds(1);
 
     /// <summary>
@@ -182,6 +183,46 @@ public static class TodoReminderRules
         item.ReminderAcknowledgedFor = expected;
         item.ReminderSnoozeUntil = null;
         return true;
+    }
+
+    /// <summary>
+    /// Marks reminders that came due while the app was closed as handled, so a launch never
+    /// opens with a backlog. The entries still read as overdue on their card.
+    /// </summary>
+    public static bool SkipMissed(IEnumerable<TodoWidgetState> widgets, DateTime now)
+    {
+        var changed = false;
+        foreach (var entry in CollectDueReminders(widgets, now))
+        {
+            changed |= Acknowledge(entry.Item, entry.TriggerTime);
+        }
+        return changed;
+    }
+
+    /// <summary>Whether no input arrived between two last-input ticks; unknown ticks count as attended.</summary>
+    public static bool WasUnattended(uint? inputBefore, uint? inputNow) =>
+        inputBefore is { } before && inputNow is { } now && before == now;
+
+    /// <summary>
+    /// Whether saving would arm a reminder in the past. Re-saving an unchanged, already armed
+    /// entry stays allowed so other fields can still be edited.
+    /// </summary>
+    public static bool IsNewReminderInPast(TodoItemState item, DateTime date, TimeOnly time, DateTime now) =>
+        date.Date.Add(time.ToTimeSpan()) <= StripKind(now)
+        && !(item.ReminderEnabled && item.DeadlineDate == date.Date && item.DeadlineTime == time);
+
+    /// <summary>One-line entry title for a merged toast, short enough that the buttons stay on screen.</summary>
+    public static string ToastTitle(string? text)
+    {
+        var title = string.Join(' ', (text ?? string.Empty).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        if (title.Length == 0)
+        {
+            return "未命名提醒";
+        }
+        var elements = new System.Globalization.StringInfo(title);
+        return elements.LengthInTextElements <= MaxToastTitleLength
+            ? title
+            : elements.SubstringByTextElements(0, MaxToastTitleLength) + "…";
     }
 
     /// <summary>

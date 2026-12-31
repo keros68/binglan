@@ -49,6 +49,7 @@
                            FontSize="12"
                            FontWeight="SemiBold"
                            VerticalAlignment="Center"
+                           AutomationProperties.LiveSetting="Assertive"
                            Text="待办到期提醒"/>
                 <Button x:Name="CloseButton"
                         Grid.Column="2"
@@ -75,7 +76,9 @@
                 <TextBlock x:Name="SecondaryText"
                            Margin="0,4,0,0"
                            FontSize="12"
-                           TextWrapping="Wrap"/>
+                           TextWrapping="Wrap"
+                           TextTrimming="CharacterEllipsis"
+                           MaxHeight="112"/>
             </StackPanel>
 
             <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right">

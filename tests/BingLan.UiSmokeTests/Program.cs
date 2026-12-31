@@ -327,6 +327,7 @@ internal static class Program
         Run("行程行不显示勾选框并显示时间", TestTodoEventRow, failures);
         Run("倒数日行不显示勾选框并显示剩余天数", TestTodoCountdownRow, failures);
         Run("待办截止时间设置、取消与分钟刷新", TestTodoDeadlineEditor, failures);
+        Run("待办到点提醒弹窗与日期按钮", () => TodoReminderToastTests.Run(Pump), failures);
         Run("待办正文右键可设置截止时间与倒数日", TestTodoTextContextMenu, failures);
         Run("今日待办字号缩放覆盖列表、周历、当日浮层与编辑窗", TestTodoFontScale, failures);
         Run("今日待办字体覆盖列表、周历、当日浮层与编辑窗", TestTodoFontFamily, failures);

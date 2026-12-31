@@ -23,6 +23,34 @@ public sealed partial class WidgetCoordinator
     // released automatically when the suppressing condition clears so reminders are not lost.
     private readonly Dictionary<Guid, DateTime> _suppressedTodoTriggers = [];
 
+    // Last user input when the open toast appeared, and when an unattended toast timed out.
+    private uint? _todoToastShownInput;
+    private uint? _todoAwayInput;
+
+    private bool IsTodoReminderUserAway()
+    {
+        if (_todoAwayInput is null)
+        {
+            return false;
+        }
+        if (TodoReminderRules.WasUnattended(_todoAwayInput, ShellSurfaceNativeMethods.GetLastInputTick()))
+        {
+            return true;
+        }
+        _todoAwayInput = null;
+        return false;
+    }
+
+    /// <summary>Starts reminders for this run; anything that came due while BingLan was closed is skipped.</summary>
+    private void StartTodoReminderRuntime()
+    {
+        if (TodoReminderRules.SkipMissed(_state.TodoWidgets, DateTime.Now))
+        {
+            ScheduleSave();
+        }
+        SyncTodoReminderRuntime(evaluateNow: true);
+    }
+
     private void SyncTodoReminderRuntime(bool evaluateNow)
     {
         if (_isExiting || _exitRequested || _sessionEndedHandled)
@@ -127,12 +155,12 @@ public sealed partial class WidgetCoordinator
         TodoReminderRules.ShouldSuppressAlert(
             _fullScreenWatcher.IsFullScreenInFront,
             _fullScreenWatcher.IsTrueFullScreenInFront || IsTrueFullScreenInFront(),
-            IsGameModeActive || _alertsMuted || _sessionLocked || _displayDisconnected,
+            IsGameModeActive || _alertsMuted || IsDisplaySuspended || _displayDisconnected || IsTodoReminderUserAway(),
             UserNotificationStateInterop.Query());
 
     private bool ShouldScheduleSuppressedRecheck() =>
         _suppressedTodoTriggers.Count > 0
-        && !_sessionLocked
+        && !IsDisplaySuspended
         && !_displayDisconnected
         && !IsGameModeActive
         && !_alertsMuted
@@ -216,7 +244,8 @@ public sealed partial class WidgetCoordinator
             return;
         }
 
-        var quiet = IsGameModeActive || _alertsMuted || _sessionLocked || _displayDisconnected;
+        var quiet = IsGameModeActive || _alertsMuted || IsDisplaySuspended || _displayDisconnected
+            || IsTodoReminderUserAway();
         var fullScreenInFront = _fullScreenWatcher.IsFullScreenInFront;
         var trueFullScreenInFront = _fullScreenWatcher.IsTrueFullScreenInFront || IsTrueFullScreenInFront();
         var notificationState = UserNotificationStateInterop.Query();
@@ -289,6 +318,7 @@ public sealed partial class WidgetCoordinator
     private void ShowTodoReminderToast(IReadOnlyList<DueTodoReminder> batch)
     {
         var targetMonitor = ResolveReminderTargetMonitor(batch[0].Widget);
+        _todoToastShownInput = ShellSurfaceNativeMethods.GetLastInputTick();
         if (_todoReminderToast is { } existing)
         {
             existing.ShowReminders(batch, _state.Style, targetMonitor);
@@ -383,6 +413,18 @@ public sealed partial class WidgetCoordinator
     private void OnTodoReminderDismissed(IReadOnlyList<DueTodoReminder> entries, bool timedOut)
     {
         StopTodoChimeIfIdle();
+        if (timedOut && ShellSurfaceNativeMethods.GetLastInputTick() is { } input
+            && TodoReminderRules.WasUnattended(_todoToastShownInput, input))
+        {
+            // Nobody touched the computer while the toast was up: keep it for their return.
+            _todoAwayInput = input;
+            foreach (var entry in entries.Where(IsEntryStillLive))
+            {
+                _suppressedTodoTriggers[entry.Item.Id] = entry.TriggerTime;
+            }
+            SyncTodoReminderRuntime(evaluateNow: false);
+            return;
+        }
         var changed = false;
         foreach (var entry in entries)
         {

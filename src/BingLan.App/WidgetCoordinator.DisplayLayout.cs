@@ -147,14 +147,9 @@ public sealed partial class WidgetCoordinator
             return;
         }
         _sessionLocked = locked;
-        if (locked)
-        {
-            DismissTodoReminderToast(acknowledge: false, requeueAsSuppressed: true);
-        }
-        else
+        if (!locked)
         {
             _desktopIconsWatcher.Rebind();
-            ReleaseSuppressedTodoReminders();
         }
         ApplyDisplayDemand();
     }

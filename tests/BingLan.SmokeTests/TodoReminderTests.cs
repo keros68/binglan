@@ -14,6 +14,7 @@ internal static class TodoReminderTests
         TestQuickPresets();
         TestReminderLifecycleSnoozeAndAck();
         TestSuppressionMatrix();
+        TestMissedUnattendedAndPastReminders();
         TestSchemaV90ToV91MigrationAndRoundTrip();
     }
 
@@ -236,6 +237,38 @@ internal static class TodoReminderTests
             "未开启提示音时不应播放声音");
         Check(TodoReminderRules.ShouldAllowSound(true, false, false, false, UserNotificationState.AcceptsNotifications),
             "开启提示音且非免打扰时应允许播放");
+    }
+
+    private static void TestMissedUnattendedAndPastReminders()
+    {
+        var now = new DateTime(2026, 12, 31, 14, 0, 0, DateTimeKind.Unspecified);
+        var widget = new TodoWidgetState();
+        var missed = TodoService.Add(widget, "关闭期间到点", now.Date);
+        TodoService.SetDeadline(widget, missed.Id, now.Date, new TimeOnly(13, 0));
+        TodoService.SetReminder(widget, missed.Id, enabled: true, sound: false);
+        var upcoming = TodoService.Add(widget, "稍后到点", now.Date);
+        TodoService.SetDeadline(widget, upcoming.Id, now.Date, new TimeOnly(15, 0));
+        TodoService.SetReminder(widget, upcoming.Id, enabled: true, sound: false);
+
+        Check(TodoReminderRules.SkipMissed([widget], now), "启动时应记录关闭期间错过的提醒");
+        Check(TodoReminderRules.CollectDueReminders([widget], now).Count == 0, "启动时不应补弹关闭期间错过的提醒");
+        Check(!missed.IsCompleted && missed.DeadlineDate is not null, "跳过提醒不应改变待办本身");
+        Check(TodoReminderRules.GetTargetTriggerTime(upcoming) == now.AddHours(1), "未到点的提醒应保留");
+        Check(!TodoReminderRules.SkipMissed([widget], now), "没有错过的提醒时不应触发保存");
+
+        Check(TodoReminderRules.WasUnattended(100u, 100u), "弹出期间没有任何输入应视为无人在场");
+        Check(!TodoReminderRules.WasUnattended(100u, 101u), "弹出期间有输入应视为有人在场");
+        Check(!TodoReminderRules.WasUnattended(null, 100u) && !TodoReminderRules.WasUnattended(100u, null),
+            "读不到输入时间时不应反复弹出");
+
+        Check(TodoReminderRules.IsNewReminderInPast(upcoming, now.Date, new TimeOnly(9, 0), now), "改到过去的时间应提示");
+        Check(!TodoReminderRules.IsNewReminderInPast(upcoming, now.Date, new TimeOnly(14, 1), now), "以后的时间应允许");
+        Check(!TodoReminderRules.IsNewReminderInPast(missed, now.Date, new TimeOnly(13, 0), now), "未改动的过期提醒应可重新保存");
+
+        Check(TodoReminderRules.ToastTitle("  第一行\r\n第二行 ") == "第一行 第二行", "多行待办在合并提醒中应显示为一行");
+        Check(TodoReminderRules.ToastTitle("  ") == "未命名提醒", "空待办应有占位名称");
+        Check(TodoReminderRules.ToastTitle(new string('长', 500)) == new string('长', TodoReminderRules.MaxToastTitleLength) + "…",
+            "过长的待办在合并提醒中应截断");
     }
 
     private static void TestSchemaV90ToV91MigrationAndRoundTrip()

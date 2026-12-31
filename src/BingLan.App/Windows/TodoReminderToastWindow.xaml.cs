@@ -78,6 +78,9 @@ public partial class TodoReminderToastWindow : Window
             RestartAutoCloseTimer(TodoReminderRules.AlertDisplayDuration);
         }
         RestartHardLifetimeTimer();
+        // The toast never takes focus, so screen readers need an explicit announcement.
+        System.Windows.Automation.Peers.UIElementAutomationPeer.CreatePeerForElement(HeaderText)?
+            .RaiseAutomationEvent(System.Windows.Automation.Peers.AutomationEvents.LiveRegionChanged);
     }
 
     internal void DismissSilently()
@@ -165,7 +168,7 @@ public partial class TodoReminderToastWindow : Window
                 .Take(3)
                 .Select(entry =>
                 {
-                    var title = string.IsNullOrWhiteSpace(entry.Item.Text) ? "未命名提醒" : entry.Item.Text.Trim();
+                    var title = TodoReminderRules.ToastTitle(entry.Item.Text);
                     var deadline = TodoReminderRules.GetOriginalDeadline(entry.Item) ?? entry.TriggerTime;
                     var stamp = deadline.Date == today
                         ? deadline.ToString("HH:mm")
@@ -182,6 +185,7 @@ public partial class TodoReminderToastWindow : Window
             CompleteButton.Visibility = Visibility.Collapsed;
             AcknowledgeButton.Content = "全部知道了";
         }
+        System.Windows.Automation.AutomationProperties.SetName(HeaderText, $"{HeaderText.Text}：{PrimaryText.Text}");
     }
 
     private void ApplyTheme(DesktopStyleState style)

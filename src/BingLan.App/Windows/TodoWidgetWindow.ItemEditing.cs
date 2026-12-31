@@ -706,6 +706,12 @@ public partial class TodoWidgetWindow
                 ShowError("请输入有效时间，如 14:30 或 1430。");
                 return;
             }
+            if (time is { } reminderTime && reminderToggle.IsChecked == true
+                && TodoReminderRules.IsNewReminderInPast(item, date.Value, reminderTime, DateTime.Now))
+            {
+                ShowError("提醒时间已过，请选择以后的时间，或关闭“到点提醒”。");
+                return;
+            }
             CaptureState();
             if (!State.Items.Contains(item)) { popup.IsOpen = false; return; }
             var oldDate = item.Date;

@@ -41,5 +41,13 @@ public sealed partial class WidgetCoordinator
             else SyncFocusRuntime(advanceClocks: true);
         }
         UpdateSamplingMode();
+        if (suspended)
+        {
+            DismissTodoReminderToast(acknowledge: false, requeueAsSuppressed: true);
+        }
+        else
+        {
+            ReleaseSuppressedTodoReminders();
+        }
     }
 }
