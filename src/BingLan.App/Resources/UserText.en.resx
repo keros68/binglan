@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <data name="ActivityClock" xml:space="preserve"><value>Live status</value></data>
+  <data name="ActivityHelp" xml:space="preserve"><value>The left side shows the date, to-do count, active timer or recent volume and brightness changes. Select it for details, or select the time for the calendar.</value></data>
+  <data name="ActivityDate" xml:space="preserve"><value>ddd, MMM d</value></data>
+  <data name="ActivityTodos" xml:space="preserve"><value>{0} to do</value></data>
+  <data name="ActivityCountdown" xml:space="preserve"><value>Timer {0}</value></data>
+  <data name="ActivityPhase" xml:space="preserve"><value>Focus {0}</value></data>
+  <data name="ActivityVolume" xml:space="preserve"><value>Vol. {0}%</value></data>
+  <data name="ActivityMuted" xml:space="preserve"><value>Muted</value></data>
+  <data name="ActivityBrightness" xml:space="preserve"><value>Light {0}%</value></data>
+  <data name="Calendar" xml:space="preserve"><value>Calendar</value></data>
+  <data name="ActivityBreak" xml:space="preserve"><value>Break {0}</value></data>
+  <data name="SegmentDock" xml:space="preserve"><value>Group Dock items</value></data>
+  <data name="SegmentNote" xml:space="preserve"><value>Separate controls, apps and widgets. Apps take priority when space is tight.</value></data>
+  <data name="SegmentOn" xml:space="preserve"><value>Dock groups enabled</value></data>
+  <data name="SegmentOff" xml:space="preserve"><value>Dock groups disabled</value></data>
+  <data name="Stash" xml:space="preserve"><value>Stash {0}</value></data>
+  <data name="StashHelp" xml:space="preserve"><value>Drop files here. Select to drag them out together. Cleared when BingLan exits.</value></data>
+  <data name="StashAdded" xml:space="preserve"><value>Added {0}.</value></data>
+  <data name="StashSkipped" xml:space="preserve"><value>Added {0}. Skipped {1} duplicates, invalid entries or items over the limit of {2}.</value></data>
+  <data name="StashPick" xml:space="preserve"><value>Add files…</value></data>
+  <data name="StashAdd" xml:space="preserve"><value>Add to stash</value></data>
+  <data name="StashDragAll" xml:space="preserve"><value>Drag all or click to copy</value></data>
+  <data name="StashCopy" xml:space="preserve"><value>Copy selection</value></data>
+  <data name="StashCopied" xml:space="preserve"><value>Copied {0}. Paste into the destination app.</value></data>
+  <data name="ClipboardError" xml:space="preserve"><value>Clipboard unavailable. Please try again.</value></data>
+  <data name="StashRemove" xml:space="preserve"><value>Remove selection</value></data>
+  <data name="StashClear" xml:space="preserve"><value>Clear stash</value></data>
+  <data name="StashMenuHint" xml:space="preserve"><value>Select files and drag a row to copy them together. The stash clears on exit.</value></data>
+  <data name="StashRejected" xml:space="preserve"><value>No files were accepted. Try again or remove missing items.</value></data>
+  <data name="LauncherCommand" xml:space="preserve"><value>Choose Apps or Files to search for this text.</value></data>
+  <data name="LauncherSearchHelp" xml:space="preserve"><value>Find apps and files, use /settings followed by a keyword, or type timer 10 for a ten-minute countdown.</value></data>
+  <data name="LauncherSettings" xml:space="preserve"><value>Open BingLan settings</value></data>
+  <data name="LauncherFindSettings" xml:space="preserve"><value>Find “{0}” in BingLan settings</value></data>
+  <data name="LauncherTimer" xml:space="preserve"><value>Start a {0}-minute timer and show its card</value></data>
+  <data name="LauncherBusy" xml:space="preserve"><value>A timer is running, paused or being edited. Finish it on the timer card first.</value></data>
+  <data name="LauncherUnavailable" xml:space="preserve"><value>Turn off Do Not Disturb and show the desktop cards first.</value></data>
+  <data name="LauncherClosing" xml:space="preserve"><value>BingLan is closing.</value></data>
+  <data name="LinkedTodo" xml:space="preserve"><value>Create a linked to-do…</value></data>
+  <data name="LinkedTodoCard" xml:space="preserve"><value>Add to a new to-do card</value></data>
+  <data name="LinkedTodoMissing" xml:space="preserve"><value>That card was removed. Choose another one.</value></data>
+  <data name="LinkedTodoAdded" xml:space="preserve"><value>Added to “{0}”. The file stays in its original location.</value></data>
+  <data name="TrialAction" xml:space="preserve"><value>Try cards</value></data>
+  <data name="TrialWindow" xml:space="preserve"><value>Try BingLan cards</value></data>
+  <data name="TrialHeading" xml:space="preserve"><value>Add tasks, edit notes and drag the cards</value></data>
+  <data name="TrialNote" xml:space="preserve"><value>Your trial edits disappear when you leave. The taskbar, desktop icons and startup settings stay unchanged.</value></data>
+  <data name="TrialExit" xml:space="preserve"><value>Exit without applying</value></data>
+  <data name="TrialContinue" xml:space="preserve"><value>Continue setup</value></data>
+  <data name="TrialTodoTitle" xml:space="preserve"><value>Sample tasks</value></data>
+  <data name="TrialNoteTitle" xml:space="preserve"><value>Sample note</value></data>
+  <data name="TrialNoteBody" xml:space="preserve"><value>Type here, resize the card or drag it around.
+
+This note disappears when you leave the trial.</value></data>
+  <data name="MoveUnsupported" xml:space="preserve"><value>Restore a standard, non-elevated window first</value></data>
+  <data name="MoveTarget" xml:space="preserve"><value>Move to {0}
+Release to move or press Esc to cancel</value></data>
+  <data name="MoveHint" xml:space="preserve"><value>Drag to another display or press Esc to cancel</value></data>
+  <data name="LauncherNamedTimer" xml:space="preserve"><value>The timer has a task name or repeat setting. Adjust it on the timer card. Your settings are unchanged.</value></data>
+  <data name="PanelTitle" xml:space="preserve"><value>BingLan overview</value></data>
+  <data name="PanelPlaceholder" xml:space="preserve"><value>Find apps, files and folders</value></data>
+  <data name="PanelAll" xml:space="preserve"><value>All</value></data>
+  <data name="PanelPinned" xml:space="preserve"><value>Pinned</value></data>
+  <data name="PanelApps" xml:space="preserve"><value>Apps</value></data>
+  <data name="PanelFiles" xml:space="preserve"><value>Files</value></data>
+  <data name="PanelGroups" xml:space="preserve"><value>Groups</value></data>
+  <data name="PanelAllTip" xml:space="preserve"><value>All results</value></data>
+  <data name="PanelPinnedTip" xml:space="preserve"><value>Pinned (Ctrl+4)</value></data>
+  <data name="PanelAppsTip" xml:space="preserve"><value>Apps (Ctrl+1)</value></data>
+  <data name="PanelFilesTip" xml:space="preserve"><value>Files (Ctrl+2)</value></data>
+  <data name="PanelGroupsTip" xml:space="preserve"><value>Groups (Ctrl+3)</value></data>
+  <data name="PanelClear" xml:space="preserve"><value>Clear</value></data>
+  <data name="PanelFrost" xml:space="preserve"><value>Frosted</value></data>
+  <data name="PanelGlass" xml:space="preserve"><value>Switch glass style</value></data>
+  <data name="PanelToClear" xml:space="preserve"><value>Use clear glass</value></data>
+  <data name="PanelToFrost" xml:space="preserve"><value>Use frosted glass</value></data>
+  <data name="PanelClose" xml:space="preserve"><value>Close overview</value></data>
+  <data name="PanelPin" xml:space="preserve"><value>Keep overview on top</value></data>
+  <data name="PanelUnpin" xml:space="preserve"><value>Unpin overview</value></data>
+  <data name="PanelPinTip" xml:space="preserve"><value>Keep open and on top. Drag an empty area to move.</value></data>
+  <data name="PanelUnpinTip" xml:space="preserve"><value>Click to unpin. Drag an empty area to move, or double-click to reset.</value></data>
+  <data name="StashEmpty" xml:space="preserve"><value>Stash</value></data>
+</root>

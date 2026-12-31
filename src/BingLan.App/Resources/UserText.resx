@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <data name="ActivityClock" xml:space="preserve"><value>动态信息岛</value></data>
+  <data name="ActivityHelp" xml:space="preserve"><value>左边显示日期、今日待办数或正在运行的计时，调节音量和亮度时短暂显示读数。点左边打开对应面板，点时间看月历。</value></data>
+  <data name="ActivityDate" xml:space="preserve"><value>M月d日 ddd</value></data>
+  <data name="ActivityTodos" xml:space="preserve"><value>待办 {0} 项</value></data>
+  <data name="ActivityCountdown" xml:space="preserve"><value>计时 {0}</value></data>
+  <data name="ActivityPhase" xml:space="preserve"><value>专注 {0}</value></data>
+  <data name="ActivityVolume" xml:space="preserve"><value>音量 {0}%</value></data>
+  <data name="ActivityMuted" xml:space="preserve"><value>已静音</value></data>
+  <data name="ActivityBrightness" xml:space="preserve"><value>亮度 {0}%</value></data>
+  <data name="Calendar" xml:space="preserve"><value>月历</value></data>
+  <data name="ActivityBreak" xml:space="preserve"><value>休息 {0}</value></data>
+  <data name="SegmentDock" xml:space="preserve"><value>按功能分段</value></data>
+  <data name="SegmentNote" xml:space="preserve"><value>分开快捷按钮、应用和信息。空间不足时优先保留应用。</value></data>
+  <data name="SegmentOn" xml:space="preserve"><value>已按功能分段</value></data>
+  <data name="SegmentOff" xml:space="preserve"><value>已恢复完整底板</value></data>
+  <data name="Stash" xml:space="preserve"><value>暂存 {0}</value></data>
+  <data name="StashHelp" xml:space="preserve"><value>拖入文件暂存，点击可批量拖出。退出冰蓝后清空。</value></data>
+  <data name="StashAdded" xml:space="preserve"><value>已暂存 {0} 项。</value></data>
+  <data name="StashSkipped" xml:space="preserve"><value>新增 {0} 项，跳过重复、无效或超限项 {1} 项。最多暂存 {2} 项。</value></data>
+  <data name="StashPick" xml:space="preserve"><value>添加文件…</value></data>
+  <data name="StashAdd" xml:space="preserve"><value>加入本次暂存</value></data>
+  <data name="StashDragAll" xml:space="preserve"><value>拖出全部（点击可复制）</value></data>
+  <data name="StashCopy" xml:space="preserve"><value>复制已选文件</value></data>
+  <data name="StashCopied" xml:space="preserve"><value>已复制 {0} 项，可粘贴到目标程序。</value></data>
+  <data name="ClipboardError" xml:space="preserve"><value>剪贴板暂时不可用，请重试。</value></data>
+  <data name="StashRemove" xml:space="preserve"><value>移除已选项</value></data>
+  <data name="StashClear" xml:space="preserve"><value>清空本次暂存</value></data>
+  <data name="StashMenuHint" xml:space="preserve"><value>勾选后拖动文件行可批量复制。退出冰蓝后清空。</value></data>
+  <data name="StashRejected" xml:space="preserve"><value>目标未接收文件。可重试或移除失效项。</value></data>
+  <data name="LauncherCommand" xml:space="preserve"><value>要搜索同名内容，可切换到「应用」或「文件」。</value></data>
+  <data name="LauncherSearchHelp" xml:space="preserve"><value>输入应用名或文件名。输入 /设置 关键词 查设置，输入 计时 10 开始十分钟倒计时。</value></data>
+  <data name="LauncherSettings" xml:space="preserve"><value>打开冰蓝设置</value></data>
+  <data name="LauncherFindSettings" xml:space="preserve"><value>在冰蓝设置中搜索「{0}」</value></data>
+  <data name="LauncherTimer" xml:space="preserve"><value>开始 {0} 分钟倒计时并显示计时卡</value></data>
+  <data name="LauncherBusy" xml:space="preserve"><value>已有计时正在运行、暂停或编辑。请先在计时卡上处理。</value></data>
+  <data name="LauncherUnavailable" xml:space="preserve"><value>请先退出免打扰并显示桌面卡片。</value></data>
+  <data name="LauncherClosing" xml:space="preserve"><value>冰蓝正在退出。</value></data>
+  <data name="LinkedTodo" xml:space="preserve"><value>新建关联待办…</value></data>
+  <data name="LinkedTodoCard" xml:space="preserve"><value>新建待办卡并添加</value></data>
+  <data name="LinkedTodoMissing" xml:space="preserve"><value>目标待办卡已移除，请重新选择。</value></data>
+  <data name="LinkedTodoAdded" xml:space="preserve"><value>已添加到「{0}」，原文件保留在原处。</value></data>
+  <data name="TrialAction" xml:space="preserve"><value>先体验卡片</value></data>
+  <data name="TrialWindow" xml:space="preserve"><value>冰蓝卡片体验</value></data>
+  <data name="TrialHeading" xml:space="preserve"><value>试试添加待办、编辑便签和拖动卡片</value></data>
+  <data name="TrialNote" xml:space="preserve"><value>试写内容不会保存。任务栏、桌面图标和开机启动保持原样。</value></data>
+  <data name="TrialExit" xml:space="preserve"><value>退出，暂不应用</value></data>
+  <data name="TrialContinue" xml:space="preserve"><value>继续选择方案</value></data>
+  <data name="TrialTodoTitle" xml:space="preserve"><value>体验待办</value></data>
+  <data name="TrialNoteTitle" xml:space="preserve"><value>体验便签</value></data>
+  <data name="TrialNoteBody" xml:space="preserve"><value>可以在这里输入文字、调整大小或拖动卡片。
+
+关闭体验后，这些内容会清空。</value></data>
+  <data name="MoveUnsupported" xml:space="preserve"><value>请先还原窗口，并使用普通权限窗口</value></data>
+  <data name="MoveTarget" xml:space="preserve"><value>移至 {0}
+松开鼠标移动，按 Esc 取消</value></data>
+  <data name="MoveHint" xml:space="preserve"><value>拖到另一显示器，按 Esc 取消</value></data>
+  <data name="LauncherNamedTimer" xml:space="preserve"><value>计时卡已有任务名称或循环设置。请在卡片上调整，原设置已保留。</value></data>
+  <data name="PanelTitle" xml:space="preserve"><value>冰蓝总览卡</value></data>
+  <data name="PanelPlaceholder" xml:space="preserve"><value>搜索应用、文件和文件夹</value></data>
+  <data name="PanelAll" xml:space="preserve"><value>全部</value></data>
+  <data name="PanelPinned" xml:space="preserve"><value>已固定</value></data>
+  <data name="PanelApps" xml:space="preserve"><value>应用</value></data>
+  <data name="PanelFiles" xml:space="preserve"><value>文件</value></data>
+  <data name="PanelGroups" xml:space="preserve"><value>我的分组</value></data>
+  <data name="PanelAllTip" xml:space="preserve"><value>全部结果</value></data>
+  <data name="PanelPinnedTip" xml:space="preserve"><value>已固定（Ctrl+4）</value></data>
+  <data name="PanelAppsTip" xml:space="preserve"><value>应用（Ctrl+1）</value></data>
+  <data name="PanelFilesTip" xml:space="preserve"><value>文件（Ctrl+2）</value></data>
+  <data name="PanelGroupsTip" xml:space="preserve"><value>我的分组（Ctrl+3）</value></data>
+  <data name="PanelClear" xml:space="preserve"><value>清透</value></data>
+  <data name="PanelFrost" xml:space="preserve"><value>磨砂</value></data>
+  <data name="PanelGlass" xml:space="preserve"><value>切换玻璃材质</value></data>
+  <data name="PanelToClear" xml:space="preserve"><value>切换为清透玻璃</value></data>
+  <data name="PanelToFrost" xml:space="preserve"><value>切换为磨砂玻璃</value></data>
+  <data name="PanelClose" xml:space="preserve"><value>关闭冰蓝总览卡</value></data>
+  <data name="PanelPin" xml:space="preserve"><value>固定并置顶冰蓝总览卡</value></data>
+  <data name="PanelUnpin" xml:space="preserve"><value>取消固定冰蓝总览卡</value></data>
+  <data name="PanelPinTip" xml:space="preserve"><value>固定并置顶（保持打开，可拖动空白处移到屏幕一侧）</value></data>
+  <data name="PanelUnpinTip" xml:space="preserve"><value>点击取消置顶。拖动空白处移动，双击归位。</value></data>
+  <data name="StashEmpty" xml:space="preserve"><value>暂存</value></data>
+</root>

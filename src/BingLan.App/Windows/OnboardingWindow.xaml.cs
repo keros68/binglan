@@ -42,6 +42,7 @@ public partial class OnboardingWindow : Window
     private bool _confirmedExit;
     private string? _selectedMonitorKey;
     private bool _monitorChangedByUser;
+    private OnboardingTrialWindow? _trial;
     private string? _downloadsFolder;
 
     public OnboardingWindow(OnboardingActions actions)
@@ -162,6 +163,7 @@ public partial class OnboardingWindow : Window
         ImportThemeButton.Visibility = _step == 0 && !_actions.IsMandatory
             ? Visibility.Visible
             : Visibility.Collapsed;
+        TrialCardsButton.Visibility = _step == 0 && _actions.IsMandatory ? Visibility.Visible : Visibility.Collapsed;
 
         if (currentStep == OnboardingStep.StarterApps)
         {
@@ -313,6 +315,34 @@ public partial class OnboardingWindow : Window
         }
 
         _searchCancellation?.Cancel();
+        _trial?.Close();
+    }
+
+    private void TrialCards_Click(object sender, RoutedEventArgs e)
+    {
+        if (_trial is not null) { _trial.Activate(); return; }
+        var trial = new OnboardingTrialWindow(SelectedGlassMode) { Owner = this };
+        _trial = trial;
+        Hide();
+        try { trial.ShowDialog(); }
+        catch
+        {
+            trial.Close();
+            Show();
+            throw;
+        }
+        finally { _trial = null; }
+        if (trial.ContinueSetup)
+        {
+            Show();
+            Activate();
+        }
+        else
+        {
+            _confirmedExit = true;
+            Close();
+            (_actions.ExitTrial ?? _actions.ExitApp)();
+        }
     }
 
     private void ContinueOnboarding_Click(object sender, RoutedEventArgs e)

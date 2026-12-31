@@ -48,5 +48,6 @@ public sealed class OnboardingActions
     public Action<bool> SetStartupEnabled { get; init; } = _ => { };
     public Action Complete { get; init; } = () => { };
     public Action ExitApp { get; init; } = () => { };
+    public Action? ExitTrial { get; init; }
     public Action OpenSettings { get; init; } = () => { };
 }

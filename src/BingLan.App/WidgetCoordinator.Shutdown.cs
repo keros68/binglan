@@ -263,7 +263,20 @@ public sealed partial class WidgetCoordinator
         }
     }
 
-    private async Task ExitAfterSaveAsync()
+    private async void ExitInitialTrial()
+    {
+        if (_desktopRuntimeStarted || _state.OnboardingCompleted)
+        {
+            Exit();
+            return;
+        }
+        if (_isExiting || _exitRequested || _sessionEndingPending || _sessionEndedHandled) return;
+        await ExitAfterSaveAsync(skipFinalSave: true);
+    }
+
+    private Task ExitAfterSaveAsync() => ExitAfterSaveAsync(skipFinalSave: false);
+
+    private async Task ExitAfterSaveAsync(bool skipFinalSave)
     {
         _exitRequested = true;
         _sessionEndingPending = false;
@@ -290,7 +303,7 @@ public sealed partial class WidgetCoordinator
                     && MonitorIdentityResolver.HasMultipleMonitors();
                 DisposeMultiScreenHost(capturePlacement: canCaptureSecondaryPlacement);
             });
-            if (!_exitWithoutSaving)
+            if (!_exitWithoutSaving && !skipFinalSave)
             {
                 RunTeardownStep("WidgetCoordinator.ExitAsync", "Save", () =>
                 {

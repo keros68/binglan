@@ -734,6 +734,7 @@ public sealed partial class WidgetCoordinator
                 }
             },
             ExitApp = Exit,
+            ExitTrial = ExitInitialTrial,
             OpenSettings = () => OpenSettings()
         });
         _onboardingWindow = guide;

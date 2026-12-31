@@ -463,6 +463,7 @@ internal static class Program
         Run("内存优化回归：动态缓存、图标去重、待办共享菜单与懒加载", () => MemoryOptimizationTests.Run(ShowAndPump, Pump, PumpUntil), failures);
         Run("便签尺寸输入后自动生效", TestAppearancePanelSizeAppliesOnItsOwn, failures);
         Run("首次使用引导完成时应用设置，重开引导只应用改动", TestOnboardingWizard, failures);
+        Run("首次体验使用临时卡片且退出不应用正式方案", () => OnboardingTrialTests.Run(ShowAndPump), failures);
         Run("开机启动受限时引导可完成，设置显示实际状态", TestStartupAccessFailure, failures);
         Run("卡片拖动吸附到相邻卡片且不会被系统吸附成半屏", () => SnapMoveTests.Run(ShowAndPump, Pump), failures);
         Run("远程桌面与本机控制台的切换事件", DisplaySessionTests.TestConnectionReasons, failures);
