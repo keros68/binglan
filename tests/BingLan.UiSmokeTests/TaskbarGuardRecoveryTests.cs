@@ -53,6 +53,9 @@ internal static class TaskbarGuardRecoveryTests
                         ArgumentList = { TaskbarFullHideRecovery.GuardSwitch, run.ToString("N"),
                             "--test-journal", journalPath, "--test-no-restore" }
                     };
+                    // .NET expands a short TEMP path (RUNNER~1) but the guard compares the raw one,
+                    // so give it the expanded form or it ignores the test journal.
+                    start.Environment["TMP"] = start.Environment["TEMP"] = Path.GetDirectoryName(directory.FullName);
                     using var guard = Process.Start(start) ?? throw new InvalidOperationException("无法启动原生守护");
                     try
                     {
