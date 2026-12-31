@@ -279,7 +279,7 @@ internal static class TrayIconArtwork
                 var name = Normalize(entry.Name);
                 if (TrayArtworkMatchRules.IsMissingName(name))
                 {
-                    if (ResolveUnnamed(entry, located, ReadPng, out var matchedUnnamed) is { } resolved)
+                    if (ResolveUnnamed(entry, located, ReadPng, taskbarClaimedRegistrationKeys, out var matchedUnnamed) is { } resolved)
                     {
                         result[entry.Key] = resolved;
                         RecordMatch(entry, matchedUnnamed);
@@ -604,7 +604,7 @@ internal static class TrayIconArtwork
 
     private static void RememberOverflowBindings(TrayEntry entry, string firstLine, LocatedIcon[] directMatches)
     {
-        if (entry.ExplorerProcessId == 0 || firstLine.Length == 0 || directMatches.Length == 0) return;
+        if (entry.ExplorerProcessId == 0 || directMatches.Length == 0) return;
         var distinctKeys = directMatches.Select(item => item.RegistrationKey).Distinct(StringComparer.Ordinal).Take(2).ToArray();
         if (distinctKeys.Length != 1) return;
         var match = directMatches[0];
@@ -648,12 +648,12 @@ internal static class TrayIconArtwork
             }
         }
 
-        if (cached.CapturedFirstLine.Length == 0 || currentFirstLine.Length == 0
-            || !TrayArtworkMatchRules.MatchesSameAppLabel(currentFirstLine, cached.CapturedFirstLine))
+        var cachedLabel = cached.CapturedFirstLine;
+        if ((cachedLabel.Length == 0) != (currentFirstLine.Length == 0)
+            || (cachedLabel.Length > 0 && !TrayArtworkMatchRules.MatchesSameAppLabel(currentFirstLine, cachedLabel)))
         {
-            if (cached.CapturedFirstLine.Length == 0
-                || (currentFirstLine.Length > 0
-                    && !TrayArtworkMatchRules.MatchesSameAppLabel(currentFirstLine, cached.CapturedFirstLine)))
+            if (cachedLabel.Length == 0
+                || (currentFirstLine.Length > 0 && !TrayArtworkMatchRules.MatchesSameAppLabel(currentFirstLine, cachedLabel)))
             {
                 lock (OverflowBindingGate)
                 {
@@ -1137,17 +1137,24 @@ internal static class TrayIconArtwork
         catch (Exception ex) when (ex is ElementNotAvailableException or COMException) { return null; }
     }
 
-    // Explorer's accessibility and shell rectangles can differ by a physical pixel at mixed DPI.
-    internal static bool MatchBounds(Rect bounds, Rect registered) => Math.Abs(registered.Left - bounds.Left) <= 2
-        && Math.Abs(registered.Top - bounds.Top) <= 2 && Math.Abs(registered.Right - bounds.Right) <= 2
-        && Math.Abs(registered.Bottom - bounds.Bottom) <= 2;
+    // Explorer's accessibility and shell rectangles can differ by a few physical pixels
+    // at mixed DPI or for Electron tray icons inset within the same overflow tile.
+    private const double TrayBoundsTolerance = 4;
+    internal static bool MatchBounds(Rect bounds, Rect registered) =>
+        Math.Abs(registered.Left - bounds.Left) <= TrayBoundsTolerance
+        && Math.Abs(registered.Top - bounds.Top) <= TrayBoundsTolerance
+        && Math.Abs(registered.Right - bounds.Right) <= TrayBoundsTolerance
+        && Math.Abs(registered.Bottom - bounds.Bottom) <= TrayBoundsTolerance;
 
-    private static Artwork? ResolveUnnamed(TrayEntry entry, List<LocatedIcon> locations,
-        Func<Snapshot, (byte[] Bytes, string Digest)> readPng, out LocatedIcon[] matchingLocations)
+    internal static Artwork? ResolveUnnamed(TrayEntry entry, List<LocatedIcon> locations,
+        Func<Snapshot, (byte[] Bytes, string Digest)> readPng,
+        HashSet<string>? taskbarClaimedRegistrationKeys, out LocatedIcon[] matchingLocations)
     {
-        matchingLocations = MatchLocatedForEntry(entry, locations,
-            allowVisibleOverflowGuidArtwork: entry.Source == "existing-overflow"
-                && TrayReader.IsVisibleOverflowWindow(entry.ExplorerProcessId));
+        var overflowVisible = entry.Source == "existing-overflow"
+            && TrayReader.IsVisibleOverflowWindow(entry.ExplorerProcessId);
+        matchingLocations = MatchLocatedForEntry(entry, locations, allowVisibleOverflowGuidArtwork: overflowVisible);
+        if (matchingLocations.Length == 0 && entry.Source == "existing-overflow" && !overflowVisible)
+            matchingLocations = ResolveCachedOverflowMatches(entry, "", locations, taskbarClaimedRegistrationKeys);
         if (matchingLocations.Length == 0) return null;
         var first = matchingLocations[0];
         var icon = first.Icon;
@@ -1155,6 +1162,7 @@ internal static class TrayIconArtwork
         // A shared overflow rectangle alone cannot distinguish two registrations.
         if (matchingLocations.Any(item => item.RegistrationKey != first.RegistrationKey
             || !item.Icon.Path.Equals(icon.Path, StringComparison.OrdinalIgnoreCase))) return null;
+        if (overflowVisible) RememberOverflowBindings(entry, "", matchingLocations);
         var metadata = TrayLocalAliases.ReadPeMetadata(icon.Path);
         var displayName = TrayArtworkMatchRules.ApplicationLabel(icon.Path, metadata.Product, metadata.Description);
         var app = TrayAppProfile.ForExecutable(icon.Path);

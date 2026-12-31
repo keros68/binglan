@@ -1,3 +1,4 @@
+using System.IO;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -266,6 +267,32 @@ internal static class TraySnapshotRecoveryTests
         var guidEntry = entry with { Key = guidRegistration.Key, Registration = guidRegistration };
         Check(TrayIconArtwork.MatchLocatedForEntry(guidEntry, [replacement, wps]) is [var selected] && selected == wps,
             "仅有 GUID 的无名托盘图标也应按注册身份识别");
+        var overflowTile = new Rect(2537, 2029, 90, 90);
+        Check(TrayIconArtwork.MatchBounds(overflowTile, new Rect(2535, 2029, 88, 90))
+                && !TrayIconArtwork.MatchBounds(overflowTile, new Rect(2447, 2029, 90, 90)),
+            "Explorer 与 Electron 托盘图标的注册矩形相差几像素时仍应匹配，相邻图标不能串位");
+
+        const uint overflowExplorer = 424242;
+        var path = Path.Combine(Path.GetTempPath(), "TrayUnnamedOverflowTest.exe");
+        var unnamedSnapshot = new TrayIconArtwork.Snapshot("5047538174925919178", "", "", "hyperConnect", path, 3, Guid.Empty);
+        var unnamed = new TrayIconArtwork.LocatedIcon(unnamedSnapshot, new Rect(2518, 2158, 72, 108), (nint)600, 601);
+        var overflowEntry = new TrayEntry("test-unnamed-overflow", "", "existing-overflow", overflowExplorer, null);
+        const System.Reflection.BindingFlags hidden = System.Reflection.BindingFlags.NonPublic
+            | System.Reflection.BindingFlags.Static;
+        var remember = typeof(TrayIconArtwork).GetMethod("RememberOverflowBindings", hidden)!;
+        var resolveCached = typeof(TrayIconArtwork).GetMethod("ResolveCachedOverflowMatches", hidden)!;
+        remember.Invoke(null, [overflowEntry, "", new[] { unnamed }]);
+        Check(TrayIconArtwork.ResolveUnnamed(overflowEntry, [unnamed], _ => ([], ""),
+                [unnamed.RegistrationKey], out _) is null,
+            "未命名折叠区图标已被常显区占用时不能复用缓存的注册");
+        var resolvedUnnamed = TrayIconArtwork.ResolveUnnamed(overflowEntry, [unnamed], _ => ([], ""), [], out var cachedMatch);
+        Check(resolvedUnnamed is not null && cachedMatch is [var cached]
+                && cached.RegistrationKey == unnamed.RegistrationKey,
+            "折叠区收起后，未命名图标仍应按展开时绑定的注册找到应用图标");
+        var mismatched = (Array)resolveCached.Invoke(null, [overflowEntry, "小米互联服务", new List<TrayIconArtwork.LocatedIcon> { unnamed }, null])!;
+        Check(mismatched.Length == 0
+                && TrayIconArtwork.ResolveUnnamed(overflowEntry, [unnamed], _ => ([], ""), [], out _) is null,
+            "未命名图标后来出现名称时，不能继续沿用名称缺失时记录的注册绑定");
     }
 
     private static void CacheRecovery()
