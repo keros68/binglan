@@ -220,6 +220,8 @@ internal sealed partial class TrayPanelWindow : Window
             {
                 if (!IsActive || _invoking)
                 {
+                    Services.RuntimeDiagnostics.Record("Tray",
+                        $"hidden skip={(!IsActive ? "inactive" : "busy")} count={_shown?.Length ?? 0}");
                     _offerHiddenIconRetry = true;
                     return true;
                 }

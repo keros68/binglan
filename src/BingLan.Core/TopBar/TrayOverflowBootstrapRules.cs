@@ -34,7 +34,10 @@ public static class TrayOverflowBootstrapRules
                 ? TrayOverflowBootstrapDecision.OfferRetry
                 : TrayOverflowBootstrapDecision.Skip;
         // Full hide can disable the taskbar's accessibility tree until input is enabled.
-        if (hasChevron is null && !taskbarHidden)
+        // The same applies to a slow or failed chevron probe at boot: when there is
+        // evidence of hidden icons (registration shortfall or read error), let the
+        // bootstrap confirm the button itself instead of silently offering retry.
+        if (hasChevron is null && !taskbarHidden && !hasMissingRegisteredIcons && !hasOverflowReadError)
             return TrayOverflowBootstrapDecision.OfferRetry;
         return TrayOverflowBootstrapDecision.Attempt;
     }
@@ -62,7 +65,14 @@ public static class TrayOverflowBootstrapRules
 
     public static bool IsOverflowReadable(bool hasButtons, bool hasReadError) => hasButtons && !hasReadError;
 
-    public static bool WasInterrupted(string result) => result is "focus-changed" or "cancelled" or "busy";
+    // A slow Explorer may recover, so a timed-out search is retried on the next open, but only
+    // twice in a row. After that the user gets the manual retry instead of repeated waits.
+    public const int MaxConsecutiveSearchTimeouts = 3;
+
+    public static bool ShouldForgetAttempt(string result, int consecutiveSearchTimeouts) =>
+        WasInterrupted(result) && (result != "search-timeout" || consecutiveSearchTimeouts < MaxConsecutiveSearchTimeouts);
+
+    public static bool WasInterrupted(string result) => result is "focus-changed" or "cancelled" or "busy" or "search-timeout";
 
     public static bool NeedsRetry(bool nativeOverflowClosed, bool readSameExplorer, bool buttonsReady,
         string result, bool unverifiedRegistrations, bool hasUnresolvedArtwork = false)

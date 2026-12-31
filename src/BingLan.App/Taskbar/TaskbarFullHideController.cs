@@ -1027,7 +1027,9 @@ internal sealed class TaskbarFullHideController : IDisposable
         _nativeTrayCount++;
         try
         {
-            var deadline = Environment.TickCount64 + 300;
+            // Opening the tray panel from boot can need several reconcile passes before the
+            // taskbar accepts input; wait longer than the lightweight Start/Win+X paths.
+            var deadline = Environment.TickCount64 + 800;
             do
             {
                 Reconcile();

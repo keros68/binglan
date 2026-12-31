@@ -11,6 +11,7 @@ namespace BingLan.App;
 public sealed partial class WidgetCoordinator
 {
     private CancellationTokenSource? _classicTrayOpening;
+    private int _traySearchTimeouts;
 
     private async Task<bool> SetClassicTrayVisibleAsync(bool visible, ClassicTraySession? expected = null)
     {
@@ -70,33 +71,77 @@ public sealed partial class WidgetCoordinator
         }
         try
         {
-            var observed = await probe.WaitAsync(TimeSpan.FromSeconds(2), cancellationToken);
-            if (observed.Pid != pid || TrayReader.ReadExplorerProcessId() != pid) return (null, true);
+            bool? hasChevron;
+            long? explorerStart;
+            var probeFailed = false;
+            try
+            {
+                var observed = await probe.WaitAsync(TimeSpan.FromSeconds(2), cancellationToken);
+                if (observed.Pid != pid || TrayReader.ReadExplorerProcessId() != pid)
+                {
+                    RuntimeDiagnostics.Record("Tray", "hidden skip=explorer");
+                    return (null, true);
+                }
+                hasChevron = observed.HasChevron;
+                explorerStart = observed.Start;
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { return default; }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                // A slow or failed UIA probe must not drop known-missing icons: continue with an
+                // unknown chevron and let the bootstrap verify the button before expanding it.
+                if (TrayReader.ReadExplorerProcessId() != pid)
+                {
+                    RuntimeDiagnostics.Record("Tray", "hidden skip=explorer");
+                    return (null, true);
+                }
+                probeFailed = true;
+                hasChevron = null;
+                explorerStart = TaskbarFullHideWindows.ReadExplorerStart(pid);
+                RuntimeDiagnostics.Record("Tray", $"hidden probe=failed type={exception.GetType().Name}");
+            }
             if (_exitRequested || _isExiting || _closingTrayOverflow is not null
-                || DockNativeMethods.GetForegroundWindow() != panel) return (null, true);
-            var explorer = new TrayExplorerInstance(pid, observed.Start);
+                || DockNativeMethods.GetForegroundWindow() != panel)
+            {
+                RuntimeDiagnostics.Record("Tray", "hidden skip=foreground");
+                return (null, true);
+            }
+            var explorer = new TrayExplorerInstance(pid, explorerStart);
             var missingButtons = snapshot.HasRegistrationShortfall || snapshot.HasOverflowReadError
-                || (!snapshot.HasReadableOverflow && observed.HasChevron == true);
+                || (!snapshot.HasReadableOverflow && hasChevron == true);
             var previous = _trayOverflowAttempt;
             if (previous?.Covers(explorer, unmatched, missingButtons) != true) previous = null;
             if (!snapshot.ShouldCheckHiddenIcons && !manualRetry) return (null, previous?.NeedsRetry ?? true);
             var decision = TrayOverflowBootstrapRules.Decide(explorer, snapshot.HasReadableOverflow,
-                observed.HasChevron, manualRetry, snapshot.HasOverflowReadError,
+                hasChevron, manualRetry, snapshot.HasOverflowReadError,
                 taskbarHidden: _taskbarFullHide.IsActive, hasMissingRegisteredIcons: snapshot.HasRegistrationShortfall || unmatched.Length > 0,
                 previousAttemptNeedsRetry: previous?.NeedsRetry);
+            RuntimeDiagnostics.Record("Tray",
+                $"hidden decide={decision} probe={(probeFailed ? "failed" : "ok")} "
+                + $"chevron={(hasChevron is null ? "unknown" : hasChevron.Value ? "yes" : "no")} "
+                + $"shortfall={snapshot.HasRegistrationShortfall} readError={snapshot.HasOverflowReadError} fullHide={_taskbarFullHide.IsActive}");
             if (decision == TrayOverflowBootstrapDecision.Skip) return default;
             if (decision == TrayOverflowBootstrapDecision.OfferRetry) return (null, true);
             var controller = _trayOverflow ??= new TrayOverflowController();
             if (controller.IsStopping || controller.IsBootstrapping || controller.IsInvoking || controller.HasPendingClaim)
+            {
+                RuntimeDiagnostics.Record("Tray", "hidden skip=busy");
                 return (null, true);
-            if (!beginLoading()) return (null, true);
+            }
+            if (!beginLoading())
+            {
+                RuntimeDiagnostics.Record("Tray", "hidden skip=inactive");
+                return (null, true);
+            }
             var attempt = new TrayOverflowAttempt(explorer, unmatched.ToHashSet(StringComparer.Ordinal), NeedsRetry: true);
             void RememberAttempt() => _trayOverflowAttempt = attempt;
             var (nativeOverflowClosed, result) =
                 await controller.BootstrapAsync(panel, pid, RememberAttempt, cancellationToken);
-            if (TrayOverflowBootstrapRules.WasInterrupted(result))
+            _traySearchTimeouts = result == "search-timeout" ? _traySearchTimeouts + 1 : 0;
+            if (TrayOverflowBootstrapRules.ShouldForgetAttempt(result, _traySearchTimeouts))
             {
                 if (ReferenceEquals(_trayOverflowAttempt, attempt)) _trayOverflowAttempt = null;
+                RuntimeDiagnostics.Record("Tray", $"hidden result={result} interrupted=True");
                 return (null, true);
             }
             if (cancellationToken.IsCancellationRequested) return default;
@@ -116,6 +161,9 @@ public sealed partial class WidgetCoordinator
                     ? new TrayOverflowAttempt(explorer, fresh.HiddenIconKeys().ToHashSet(StringComparer.Ordinal), needsRetry)
                     : null;
             }
+            RuntimeDiagnostics.Record("Tray",
+                $"hidden result={result} closed={nativeOverflowClosed} entries={fresh?.Entries.Length ?? -1} "
+                + $"readable={fresh?.HasReadableOverflow} retry={needsRetry}");
             return (fresh?.Entries, needsRetry);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { return default; }

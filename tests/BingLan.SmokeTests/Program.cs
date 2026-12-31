@@ -2691,6 +2691,9 @@ static void TestTrayOverflowBootstrap()
         Assert(Decide(current, chevron: null, hidden: hidden) == (hidden
                 ? TrayOverflowBootstrapDecision.Attempt : TrayOverflowBootstrapDecision.OfferRetry),
             "完全隐藏时即使注册清单不全也应先启用输入，再确认折叠区按钮");
+        Assert(Decide(current, chevron: null, unmatched: true) == TrayOverflowBootstrapDecision.Attempt
+            && Decide(current, chevron: null, readError: true) == TrayOverflowBootstrapDecision.Attempt,
+            "探测失败但确认有隐藏图标缺失时，应交给补齐流程自行确认展开按钮");
         Assert(Decide(current, hidden: hidden, previousRetry: true) == TrayOverflowBootstrapDecision.OfferRetry
             && Decide(current, readable: true, hidden: hidden, unmatched: true, previousRetry: true)
                 == TrayOverflowBootstrapDecision.OfferRetry, "同一批图标补齐失败后不能反复展开原生托盘");
@@ -2733,8 +2736,15 @@ static void TestTrayOverflowBootstrap()
 
     Assert(TrayOverflowBootstrapRules.WasInterrupted("focus-changed")
         && TrayOverflowBootstrapRules.WasInterrupted("cancelled") && TrayOverflowBootstrapRules.WasInterrupted("busy")
+        && TrayOverflowBootstrapRules.WasInterrupted("search-timeout")
         && !TrayOverflowBootstrapRules.WasInterrupted("button-missing"),
-        "切换应用或主动中断后，下次打开仍可自动补齐。找不到按钮时保留手动重试");
+        "切换应用、主动中断或查找展开按钮超时后，下次打开仍可自动补齐。找不到按钮时保留手动重试");
+    Assert(TrayOverflowBootstrapRules.ShouldForgetAttempt("search-timeout", 1)
+        && TrayOverflowBootstrapRules.ShouldForgetAttempt("search-timeout", 2)
+        && !TrayOverflowBootstrapRules.ShouldForgetAttempt("search-timeout", 3)
+        && TrayOverflowBootstrapRules.ShouldForgetAttempt("focus-changed", 3)
+        && !TrayOverflowBootstrapRules.ShouldForgetAttempt("button-missing", 1),
+        "连续三次查找超时后应改为手动重试，避免每次打开面板都等待");
     Assert(!TrayOverflowBootstrapRules.NeedsRetry(true, true, true, "opened", true), "按钮已齐时不因同名账户误报失败");
     Assert(!TrayOverflowBootstrapRules.NeedsRetry(true, true, true, "pending", false)
         && !TrayOverflowBootstrapRules.NeedsRetry(true, true, true, "toggle-unconfirmed", false)
